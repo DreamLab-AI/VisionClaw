@@ -408,11 +408,10 @@ impl AppState {
         let oxigraph_store = onto_repo.store().clone();
 
         // ADR-2219 boot guard (read-only): a provenance graph still in an earlier
-        // temporal form (v1: bare `dl:validTo`, `dl:validFrom` on versions; v2: the
-        // placeholder-namespace IRIs or `dl:Closure` records) cannot be read by the
-        // v3 readers, and the corpus sync would write a second history beside it.
-        // Corpus history stays off until the offline tool has rewritten the store;
-        // nothing is written here.
+        // temporal form (v1: `dl:validTo`; v2: placeholder-namespace IRIs, `dl:Closure`)
+        // cannot be read by the v3 readers, and the corpus sync would write a second
+        // history beside it. Corpus history stays off until the offline tool has
+        // rewritten the store; nothing is written here.
         match crate::services::corpus_history::legacy_forms(&oxigraph_store) {
             Ok(found) if found.any() => error!(
                 "[AppState::new] provenance graph is in an earlier temporal form ({}). \

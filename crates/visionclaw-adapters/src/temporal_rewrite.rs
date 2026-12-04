@@ -755,12 +755,8 @@ fn read_current(store: &Store) -> Result<(Vec<AssertionVersion>, Vec<ClosureReco
             continue;
         };
         let (Ok(vf), Ok(gt)) = (
-            one(&quads, TEMPORAL_VALID_FROM)
-                .map_err(|e| e)
-                .and_then(stamp),
-            one(&quads, TEMPORAL_RECORDED_FROM)
-                .map_err(|e| e)
-                .and_then(stamp),
+            one(&quads, TEMPORAL_VALID_FROM).and_then(stamp),
+            one(&quads, TEMPORAL_RECORDED_FROM).and_then(stamp),
         ) else {
             continue;
         };
@@ -1385,7 +1381,6 @@ mod tests {
     /// any size can be built without the retired builders.
     fn to_v2(q: &Quad) -> Option<Quad> {
         let t = |l: &str| format!("https://w3id.org/agent-memory/temporal#{l}");
-        let dl = |l: &str| format!("https://narrativegoldmine.com/ns/dl#{l}");
         let clock = |o: &Term| match named(o) {
             Some(c) if c == t("ValidTime") => {
                 Term::from(NamedNode::new_unchecked(old::MEMORY_VALID_TIME))
