@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: da7236c1466d77410e3e955de38ab454034b0958
+verified_commit: 97a78f4a3154188b8946f53b228db48482331474
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -331,6 +331,6 @@ Governed-path change since b188b0397: `src/app_state.rs` loses the `EventBus` an
 
 Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed paths). Governed changes since `745a46f12`: `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there.) and `src/app_state.rs` (the read-only ADR-2219 boot guard: it calls `corpus_history::legacy_forms` and logs; it writes nothing and touches neither the Oxigraph nor the SQLite wiring). Claims re-checked: `oxigraph = { version = "0.4" }` is at `Cargo.toml:99` (it was `:82`; the line numbers above are historical); `grep -n neo4rs Cargo.toml` finds nothing; `rusqlite = 0.43` and `tokio-rusqlite = 0.10` at `:100-101`; the default features (`:275`) still include `persistence-oxigraph`. The decision holds.
 
-## Re-verification — 2026-12-04 (`da7236c14`)
+## Re-verification — 2026-12-04 (`97a78f4a3`)
 
-Re-verified at `da7236c14` (`git diff 66326c866..da7236c14 -- src/app_state.rs`, with `Cargo.toml` unchanged in this change). The only governed change is the ADR-2219 boot-guard comment and log text in `AppState::new`, which now names the earlier temporal forms the guard finds; the block is shorter by none and longer by none, so no cited line moved, and nothing about how the Oxigraph store or the SQLite databases are opened changed. The decision and the claims above stand.
+Re-verified at `97a78f4a3` (`git diff 66326c866..97a78f4a3 -- src/app_state.rs`, with `Cargo.toml` unchanged in this change). The only governed change is the ADR-2219 boot-guard comment and log text in `AppState::new`, which now names the earlier temporal forms the guard finds; the block is shorter by none and longer by none, so no cited line moved, and nothing about how the Oxigraph store or the SQLite databases are opened changed. The decision and the claims above stand.

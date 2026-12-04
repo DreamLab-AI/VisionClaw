@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: da7236c1466d77410e3e955de38ab454034b0958
+verified_commit: 97a78f4a3154188b8946f53b228db48482331474
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_refit.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -126,10 +126,10 @@ Source and test, re-verified at `407d7d16326de969bd3af2fafa4fc85e440a6459` after
 
 **Vectors re-vendored (2026-11-25).** `estate-temporal-v2.json` is ontomark's `conformance/temporal/vectors-v2.json` at `66fcacf`, SHA-256 `334425f34523d63224fff92cde1c4268c18cdb989b479c731d271516c905a873` (the earlier pin `afd2bca7…` is superseded): 17 versions, 12 closures, 41 cases, the first 12/10/35 unchanged. The optional case key `expectValidTo` (version id → the reported effective end under the cut, or null) is checked through both the pure evaluator and the production SPARQL; every case passes through the production builders with no disagreement.
 
-**Re-verified 2026-12-04 at `da7236c1466d77410e3e955de38ab454034b0958` (steps 1 to 6 of the move to upstream terms).** Commands and results, in the worktree `wt/project-agent-memory-move`, `CARGO_TARGET_DIR=wt/.target-move-visionclaw`:
+**Re-verified 2026-12-04 at `97a78f4a3154188b8946f53b228db48482331474` (steps 1 to 6 of the move to upstream terms).** Commands and results, in the worktree `wt/project-agent-memory-move`, `CARGO_TARGET_DIR=wt/.target-move-visionclaw`:
 
 - `cargo test -p visionclaw-adapters`: lib 163 passed, 3 ignored (the v1 rehearsal, the v2 rewrite rehearsal at 158,635 versions, and a pre-existing timing test); `temporal_contract` 7 passed (vectors-v3, 41 cases, through the production builders, the pure evaluator and the SPARQL, both views, plus the scale test); `temporal_conformance` 1; `temporal_refit_cli` 5 (the real binary on an on-disk RocksDB store: v1 dry run, refusals, apply, idempotence, and the v2 rewrite dry run, wrong count, missing counts, apply, second run).
 - `cargo clippy -p visionclaw-adapters --all-targets -- -D warnings` and `cargo fmt --all --check`: clean.
 - `scripts/check-temporal-conformance.sh` (Jena 6.3.0, upstream `temporal-shapes.shacl.ttl` at v0.4.0, commit `f548c9159714396c4eb8c32f9cd43d949eb5fb89`): builders output `sh:conforms true`; the Oxigraph round trip is reported, and fails only the `xsd:dateTimeStamp` datatype checks (see the amendment).
-- Root crate: `cargo check --lib --no-default-features --features ontology,dev-auth,persistence-oxigraph,solid-pod-embed` finished. Its test targets cannot be compiled in this container; the three handler tests that match query text (`build_state_at_sparql_*` in `src/handlers/api_handler/ontology/mod.rs`) were updated to the new terms and **not run**.
+- Root crate: `cargo check --lib --no-default-features --features ontology,dev-auth,persistence-oxigraph,solid-pod-embed` finished. Its test targets cannot be compiled in this container; the three handler tests that match query text (`build_state_at_sparql_*` in `src/handlers/api_handler/ontology/mod.rs`) were updated to the new terms; their assertions were run as a throwaway copy against the adapters crate (3 passed), not in the root crate. The only root writer of versions, `decision_service`, goes through `build_assertion_version`, so it writes the allow-listed form the rewrite reads.
 - `git grep -n 'nova\.dev'` lists only: this ADR (history text), `legacy_v2.rs` (the constants the guard and the rewrite need), the frozen fixture `store-current-form.nq`, and two test files that name the old host to build refusal cases and to assert it is gone (`temporal_rewrite.rs` tests, `temporal_refit_cli.rs`). Nothing else in the tree, and nothing the application writes.
