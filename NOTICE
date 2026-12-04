@@ -42,8 +42,11 @@ travels inside the crate as LICENSE-UPSTREAM.txt. The upstream Lean 4 checker
 (`oo-cert`, theorem `OOCert.certificate_sound`) is never vendored: its
 independence from the engine is the warrant.
 
-Temporal contract v2 (ADR-2219) uses the clock concepts memory:ValidTime and
-memory:RecordedTime (http://nova.dev/memory#) and the version clock property
-names temporal:validFrom and temporal:recordedFrom (http://nova.dev/temporal#)
-from eljeffeg/memory-ontology (https://github.com/eljeffeg/memory-ontology),
-licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+Temporal contract v3 (ADR-2219) uses the terms of eljeffeg/memory-ontology
+(https://github.com/eljeffeg/memory-ontology, tag v0.4.0, namespace
+https://w3id.org/agent-memory/temporal#): the classes temporal:TemporalAssertion
+and temporal:Closure, the properties temporal:validFrom, temporal:recordedFrom,
+temporal:supersedes and temporal:closes, and the clocks temporal:ValidTime and
+temporal:RecordedTime, and validates its output against that repository's
+temporal SHACL shapes. The vocabulary is licensed under Creative Commons
+Attribution 4.0 International (CC BY 4.0).
