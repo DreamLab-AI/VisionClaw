@@ -1,5 +1,6 @@
-//! One-off offline refit of a provenance store from the v1 temporal form to
-//! `estate-temporal-v2` (VisionClaw ADR-2219).
+//! One-off offline refit of a provenance store from the v1 temporal form to the
+//! current form, `estate-temporal-v3` (VisionClaw ADR-2219). A store already in
+//! the v2 form is [`crate::temporal_rewrite`]'s job.
 //!
 //! v1 closed a version with a bare `dl:validTo` quad on it and identified
 //! versions without their recorded time. v2 closes with separate closure

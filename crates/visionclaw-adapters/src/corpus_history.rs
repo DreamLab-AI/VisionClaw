@@ -17,7 +17,7 @@
 //! unchanged corpus writes nothing.
 //!
 //! A triple that leaves the corpus is closed by a **closure record** (contract
-//! `estate-temporal-v2`, ADR-2219) written in the same transaction as the
+//! `estate-temporal-v3`, ADR-2219) written in the same transaction as the
 //! sync's activity and linked to it and to the agent. Versions never carry an
 //! end. Two syncs can never share an instant ([`monotonic_sync_instant`]).
 //!
