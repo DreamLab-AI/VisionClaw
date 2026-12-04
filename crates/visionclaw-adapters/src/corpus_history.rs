@@ -910,7 +910,6 @@ mod tests {
             apply: true,
             expect_versions: Some(open_and_closed_versions(&dump(&store))),
             expect_closes: Some(closure_records(&dump(&store))),
-            ..Default::default()
         };
         crate::temporal_rewrite::run(&old, &opts).expect("the rewrite applies");
         assert_eq!(

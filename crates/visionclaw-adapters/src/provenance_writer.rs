@@ -1530,6 +1530,60 @@ mod tests {
         assert!(build_correction(&v, &correction(Some(bad))).is_err());
     }
 
+    /// A version is recognised by `rdf:subject` (and `prov:Entity`), never by its
+    /// time predicates: closures share `temporal:validFrom` and `temporal:recordedFrom`
+    /// with versions, are never typed `prov:Entity` and reify nothing.
+    #[test]
+    fn closures_are_never_read_as_versions() {
+        use oxigraph::sparql::QueryResults;
+        let store = oxigraph::store::Store::new().unwrap();
+        let v = build_assertion_version(&input_open()).unwrap();
+        store.extend(v.provenance_quads.iter().cloned()).unwrap();
+        let end = t(2026, 9, 1, 0, 0, 0);
+        for (clocks, until) in [
+            (vec![Clock::ValidTime], Some(end)),
+            (vec![Clock::RecordedTime], None),
+            (vec![Clock::ValidTime, Clock::RecordedTime], Some(end)),
+        ] {
+            let c = build_closure(
+                &v.version,
+                &closure_input(&clocks, until, t(2026, 9, 2, 0, 0, 0)),
+            )
+            .unwrap();
+            // Each carries both time predicates, like a version does.
+            for p in [TEMPORAL_VALID_FROM, TEMPORAL_RECORDED_FROM] {
+                assert!(
+                    object_of(&c.provenance_quads, &c.closure_iri, p).is_some(),
+                    "{p}"
+                );
+            }
+            assert!(object_of(&c.provenance_quads, &c.closure_iri, RDF_SUBJECT).is_none());
+            store.extend(c.provenance_quads.iter().cloned()).unwrap();
+        }
+        // The production reader, far in the future with no cut, lists only versions.
+        let rows = |q: String| match store.query(&q).unwrap() {
+            QueryResults::Solutions(r) => r.map(|r| r.unwrap()).collect::<Vec<_>>(),
+            _ => panic!("SELECT"),
+        };
+        let late = t(2027, 1, 1, 0, 0, 0);
+        assert!(
+            rows(build_state_at_sparql(late, None)).is_empty(),
+            "closed, so no row, and no closure row"
+        );
+        let early = t(2026, 8, 8, 0, 0, 0);
+        let live = rows(build_state_at_sparql(early, Some(t(2026, 8, 9, 0, 0, 0))));
+        assert_eq!(
+            live.len(),
+            1,
+            "before any closure was recorded: the version only"
+        );
+        // The time predicates alone would match 1 version and 3 closures.
+        let by_time = rows(format!(
+            "SELECT ?s WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{ ?s <{TEMPORAL_VALID_FROM}> ?f ; <{TEMPORAL_RECORDED_FROM}> ?r }} }}"
+        ));
+        assert_eq!(by_time.len(), 4);
+    }
+
     // ── Temporal projection: state_at (half-open, boundary-exact) ───────────
 
     fn closure_rec(

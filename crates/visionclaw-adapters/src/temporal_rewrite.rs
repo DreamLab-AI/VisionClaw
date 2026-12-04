@@ -166,7 +166,7 @@ pub fn detect(store: &Store) -> Result<Form, RefitError> {
     let current = {
         let sparql = format!(
             "PREFIX temporal: <{TEMPORAL_NS}> PREFIX prov: <{PROV}> \
-             ASK {{ GRAPH <{GRAPH_PROVENANCE}> {{ ?e a prov:Entity ; temporal:validFrom ?f }} }}"
+             ASK {{ GRAPH <{GRAPH_PROVENANCE}> {{ ?e a prov:Entity ; <{RDF_NS}subject> ?s ; temporal:validFrom ?f }} }}"
         );
         matches!(
             store
@@ -1151,7 +1151,6 @@ mod tests {
             apply: true,
             expect_versions: Some(versions),
             expect_closes: Some(closes),
-            ..Options::default()
         }
     }
 
