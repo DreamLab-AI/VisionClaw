@@ -1,5 +1,14 @@
 //! `temporal-refit`: one-off offline refit of a VisionClaw provenance store to
-//! the `estate-temporal-v2` form (ADR-2219). Dry run unless `--apply`.
+//! the current temporal form, `estate-temporal-v3` (ADR-2219). Dry run unless
+//! `--apply`. It reads the store and picks the job:
+//!
+//! - **v2 store** (placeholder-namespace IRIs, `dl:Closure` records): rewrites the
+//!   vocabulary in place through the production builders; ids do not change.
+//!   `--apply` needs `--expect-versions` and `--expect-closes`.
+//! - **v1 store** (a bare `dl:validTo`): replays the corpus history through the
+//!   production planner. `--apply` needs all four `--expect-*` counts.
+//! - **current store**: reports "nothing to do". Empty, foreign or mixed stores
+//!   are refused.
 //!
 //! ```text
 //! temporal-refit <STORE_PATH> [--apply]
@@ -7,9 +16,8 @@
 //!                [--expect-other-activities N] [--expect-residue N]
 //! ```
 //!
-//! `--apply` is refused unless all four `--expect-*` counts are given: run
-//! without it first and pass the figures the dry run printed. `STORE_PATH` must
-//! be an existing RocksDB store; the tool never creates one.
+//! Run without `--apply` first and pass the figures the dry run printed.
+//! `STORE_PATH` must be an existing RocksDB store; the tool never creates one.
 //! Run it on a checkpoint copy first, then (application stopped) on the live
 //! volume. It never touches a running store: RocksDB's lock refuses a second
 //! opener. Exit status: 0 done, or the store is verifiably already refitted;
@@ -19,11 +27,12 @@
 use std::process::ExitCode;
 
 use oxigraph::store::Store;
-use visionclaw_adapters::temporal_refit::{run, Options, RefitError};
+use visionclaw_adapters::temporal_refit::{run as run_v1, Options, RefitError};
+use visionclaw_adapters::temporal_rewrite::{detect, run as run_v2, Form};
 
 const USAGE: &str = "usage: temporal-refit <STORE_PATH> [--apply] \
 [--expect-versions N] [--expect-closes N] [--expect-other-activities N] [--expect-residue N] \
-(--apply needs all four --expect-* counts)";
+(--apply needs --expect-versions and --expect-closes for a v2 store, all four counts for a v1 store)";
 
 fn count(flag: &str, value: Option<String>) -> Result<usize, String> {
     value
@@ -101,7 +110,11 @@ fn main() -> ExitCode {
         "temporal-refit {} {path}",
         if opts.apply { "APPLY" } else { "DRY RUN" }
     );
-    match run(&store, &opts) {
+    let result = detect(&store).and_then(|form| match form {
+        Form::V1 => run_v1(&store, &opts),
+        _ => run_v2(&store, &opts),
+    });
+    match result {
         Ok(report) => {
             report.lines.iter().for_each(|l| println!("{l}"));
             ExitCode::SUCCESS

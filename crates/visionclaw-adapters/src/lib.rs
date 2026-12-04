@@ -37,6 +37,7 @@ pub mod messages;
 pub mod oxigraph_ontology_repository;
 pub mod provenance_writer;
 pub mod temporal_refit;
+pub mod temporal_rewrite;
 pub mod temporal_vocab;
 pub use oxigraph_ontology_repository::OxigraphOntologyRepository;
 

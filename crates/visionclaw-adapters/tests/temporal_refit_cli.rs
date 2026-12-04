@@ -212,7 +212,11 @@ fn the_binary_dry_runs_refuses_applies_and_is_idempotent() {
     let again = refit(&[path]);
     assert!(again.status.success());
     assert!(out(&again).contains("nothing to do"), "{}", out(&again));
-    assert!(out(&again).contains("v2 versions"), "{}", out(&again));
+    assert!(
+        out(&again).contains("12 versions, 3 closure records"),
+        "{}",
+        out(&again)
+    );
 
     // Usage errors exit 2.
     assert_eq!(refit(&[]).status.code(), Some(2));
@@ -337,4 +341,97 @@ fn a_v1_entity_the_tool_cannot_read_fails_the_dry_run() {
         out(&dry)
     );
     assert_eq!(quad_count(path), before);
+}
+
+/// The v2 rewrite, end to end through the binary, on an on-disk store holding
+/// the frozen v2 fixture (built by the v2 builders at main 1c6a22ac8).
+#[test]
+fn the_binary_rewrites_a_v2_store_and_a_second_run_finds_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("oxigraph");
+    let path = path.to_str().unwrap();
+    {
+        let store = Store::open(path).unwrap();
+        store
+            .load_from_reader(
+                oxigraph::io::RdfFormat::NQuads,
+                include_bytes!("fixtures/temporal/store-current-form.nq").as_slice(),
+            )
+            .unwrap();
+    }
+    let before = quad_count(path);
+    assert_eq!(before, 230);
+
+    // Dry run: read-only, prints the counts to pass, writes nothing.
+    let dry = refit(&[path]);
+    let text = out(&dry);
+    assert!(dry.status.success(), "{text}");
+    assert!(
+        text.contains("DRY RUN")
+            && text.contains("versions: 15")
+            && text.contains("closure records: 9"),
+        "{text}"
+    );
+    assert!(!text.contains("[FAIL]"), "{text}");
+    assert_eq!(quad_count(path), before);
+
+    // A wrong count is refused (exit 1); --apply without counts is a usage error (exit 2).
+    let wrong = refit(&[
+        path,
+        "--apply",
+        "--expect-versions",
+        "16",
+        "--expect-closes",
+        "9",
+    ]);
+    assert_eq!(wrong.status.code(), Some(1), "{}", out(&wrong));
+    assert!(out(&wrong).contains("expected 16 versions, found 15"));
+    let bare = refit(&[path, "--apply"]);
+    assert_eq!(bare.status.code(), Some(2), "{}", out(&bare));
+    assert_eq!(quad_count(path), before);
+
+    // Apply.
+    let applied = refit(&[
+        path,
+        "--apply",
+        "--expect-versions",
+        "15",
+        "--expect-closes",
+        "9",
+    ]);
+    let text = out(&applied);
+    assert!(applied.status.success(), "{text}");
+    assert!(
+        text.contains("REWRITE COMPLETE") && !text.contains("[FAIL]"),
+        "{text}"
+    );
+    assert_eq!(quad_count(path), before - 75 + 99);
+
+    // Nothing left of the old form, and a second run finds nothing to do.
+    let store = Store::open_read_only(path).unwrap();
+    assert!(!store
+        .iter()
+        .map(Result::unwrap)
+        .any(|q| q.to_string().contains("nova.dev") || q.to_string().contains("ns/dl#Closure")));
+    drop(store);
+    let again = refit(&[path]);
+    let text = out(&again);
+    assert!(again.status.success(), "{text}");
+    assert!(
+        text.contains("nothing to do") && text.contains("15 versions, 9 closure records"),
+        "{text}"
+    );
+    let again = refit(&[
+        path,
+        "--apply",
+        "--expect-versions",
+        "15",
+        "--expect-closes",
+        "9",
+    ]);
+    assert!(
+        again.status.success() && out(&again).contains("nothing to do"),
+        "{}",
+        out(&again)
+    );
 }

@@ -742,6 +742,192 @@ mod tests {
         }
     }
 
+    /// The frozen v2 store (`tests/fixtures/temporal/store-current-form.nq`, built by
+    /// the v2 builders at main 1c6a22ac8), rewritten by the offline tool, equals
+    /// what today's production writers write for the same scenario: three syncs,
+    /// three decision versions (valid-time close, both-clock close, correction
+    /// with a replacement), two other activities.
+    #[test]
+    fn the_rewrite_of_the_frozen_v2_store_is_what_the_writers_write_now() {
+        use crate::provenance_emitter::{build_activity_quads, ActivityRecord};
+        use crate::provenance_writer::{
+            build_assertion_version, build_closure, build_correction, AssertionInput, Clock,
+            ClosureInput, CorrectionInput,
+        };
+        let store = Store::new().unwrap();
+        let g1 = graph(
+            vec![
+                node(1, "camera", true),
+                node(2, "device", true),
+                node(3, "lens", true),
+            ],
+            vec![sub_edge(1, 2), sub_edge(3, 2)],
+        );
+        sync(&store, &g1, t(9));
+        let g2 = graph(
+            vec![
+                node(1, "camera", true),
+                node(2, "device", true),
+                node(4, "tripod", true),
+            ],
+            vec![sub_edge(1, 2), sub_edge(4, 2)],
+        );
+        sync(&store, &g2, t(10));
+        let g3 = graph(
+            vec![node(2, "device", true), node(4, "tripod", true)],
+            vec![sub_edge(4, 2)],
+        );
+        sync(&store, &g3, t(11));
+        let decision = |n: u32, vf, ga, act: &str| AssertionInput {
+            subject: format!("urn:visionclaw:decision:d{n}"),
+            predicate: "http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string(),
+            object: format!("{DL_NS}DecisionRecord"),
+            valid_from: vf,
+            generated_at: ga,
+            activity_urn: act.to_string(),
+            agent_iri: AGENT.to_string(),
+        };
+        let d: Vec<_> = (1..=3)
+            .map(|n| {
+                build_assertion_version(&decision(
+                    n,
+                    t(8),
+                    t(8),
+                    "urn:visionclaw:execution:decision-1",
+                ))
+                .unwrap()
+            })
+            .collect();
+        for v in &d {
+            store.extend(v.provenance_quads.iter().cloned()).unwrap();
+        }
+        let ci = |clocks: Vec<Clock>,
+                  until: Option<DateTime<Utc>>,
+                  at,
+                  reason: Option<&str>,
+                  act: &str| ClosureInput {
+            clocks,
+            valid_until: until,
+            recorded_at: at,
+            activity_urn: act.to_string(),
+            agent_iri: AGENT.to_string(),
+            reason: reason.map(str::to_string),
+        };
+        let c1 = build_closure(
+            &d[0].version,
+            &ci(
+                vec![Clock::ValidTime],
+                Some(t(12)),
+                t(13),
+                None,
+                "urn:visionclaw:execution:close-1",
+            ),
+        )
+        .unwrap();
+        let c2 = build_closure(
+            &d[1].version,
+            &ci(
+                vec![Clock::ValidTime, Clock::RecordedTime],
+                Some(t(14)),
+                t(15),
+                Some("withdrawn and ended"),
+                "urn:visionclaw:execution:close-2",
+            ),
+        )
+        .unwrap();
+        let cor = build_correction(
+            &d[2].version,
+            &CorrectionInput {
+                recorded_at: t(16),
+                activity_urn: "urn:visionclaw:execution:correct-1".to_string(),
+                agent_iri: AGENT.to_string(),
+                reason: Some("corrected".to_string()),
+                replacement: Some(decision(
+                    3,
+                    t(8),
+                    t(16),
+                    "urn:visionclaw:execution:correct-1",
+                )),
+            },
+        )
+        .unwrap();
+        for qs in [
+            &c1.provenance_quads,
+            &c2.provenance_quads,
+            &cor.closure.provenance_quads,
+        ] {
+            store.extend(qs.iter().cloned()).unwrap();
+        }
+        store
+            .extend(
+                cor.replacement
+                    .as_ref()
+                    .unwrap()
+                    .provenance_quads
+                    .iter()
+                    .cloned(),
+            )
+            .unwrap();
+        for (i, stamp) in ["2026-11-10T08:00:00Z", "2026-11-11T09:00:00Z"]
+            .iter()
+            .enumerate()
+        {
+            store
+                .extend(
+                    build_activity_quads(&ActivityRecord {
+                        activity_urn: format!("urn:visionclaw:execution:sha256-12-{i:012x}"),
+                        agent_did: AGENT.to_string(),
+                        timestamp: stamp.to_string(),
+                        action: "propose".to_string(),
+                        derivation: "asserted".to_string(),
+                        used: None,
+                        generated: Some(format!("urn:visionclaw:decision:gen{i}")),
+                        informed_by: None,
+                    })
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let dump = |s: &Store| -> Vec<String> {
+            let mut lines: Vec<String> = s.iter().map(|q| format!("{} .", q.unwrap())).collect();
+            lines.sort();
+            lines
+        };
+
+        let old = Store::new().unwrap();
+        old.load_from_reader(
+            oxigraph::io::RdfFormat::NQuads,
+            include_bytes!("../tests/fixtures/temporal/store-current-form.nq").as_slice(),
+        )
+        .unwrap();
+        let opts = crate::temporal_refit::Options {
+            apply: true,
+            expect_versions: Some(open_and_closed_versions(&dump(&store))),
+            expect_closes: Some(closure_records(&dump(&store))),
+            ..Default::default()
+        };
+        crate::temporal_rewrite::run(&old, &opts).expect("the rewrite applies");
+        assert_eq!(
+            dump(&old),
+            dump(&store),
+            "rewrite(v2 fixture) == production writers"
+        );
+    }
+
+    fn open_and_closed_versions(lines: &[String]) -> usize {
+        lines
+            .iter()
+            .filter(|l| l.contains("/1999/02/22-rdf-syntax-ns#subject>"))
+            .count()
+    }
+
+    fn closure_records(lines: &[String]) -> usize {
+        lines
+            .iter()
+            .filter(|l| l.contains("temporal#Closure>"))
+            .count()
+    }
+
     fn provenance_len(store: &Store) -> usize {
         let g = NamedNodeRef::new_unchecked(GRAPH_PROVENANCE);
         store
