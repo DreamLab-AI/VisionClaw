@@ -1,7 +1,6 @@
 //! Conformance to the estate temporal contract (VisionFlow ADR-2022 P1; spec
-//! and vectors owned by ontomark `conformance/temporal/`), for both vector
-//! files: `estate-temporal-v1` (3 versions, 9 cases, inline `validTo`) and
-//! `estate-temporal-v2` (closure records).
+//! and vectors owned by ontomark `conformance/temporal/`): contract
+//! `estate-temporal-v3` (17 versions, 12 closure records, 41 cases).
 //!
 //! Every version and closure is built through the PRODUCTION builders
 //! ([`build_assertion_version`], [`build_closure`]), then the cases are answered
@@ -27,16 +26,12 @@ use visionclaw_adapters::provenance_writer::{
     ClosureRecord,
 };
 
-/// Vendored copy of ontomark `conformance/temporal/vectors.json` (contract v1).
-const VECTORS_V1: &str = include_str!("fixtures/temporal/estate-temporal-v1.json");
+/// Vendored copy of ontomark `conformance/temporal/vectors-v3.json` (contract
+/// `estate-temporal-v3`, ontomark 0.15.0): versions never carry an end; closures do.
+/// The v1 and v2 files are gone, deleted with the move to the upstream terms.
+const VECTORS_V3: &str = include_str!("fixtures/temporal/estate-temporal-v3.json");
 /// The SHA-256 ontomark publishes for that file; a drifted copy fails here.
-const VECTORS_V1_SHA256: &str = "6973aeef35e538412375dd6e4a9d9539f12f88fa7513d237371098da3bc46f75";
-
-/// Vendored copy of ontomark `conformance/temporal/vectors-v2.json` (contract v2,
-/// ontomark commit 66fcacf): versions never carry an end; closures do.
-const VECTORS_V2: &str = include_str!("fixtures/temporal/estate-temporal-v2.json");
-/// The SHA-256 ontomark publishes for that file.
-const VECTORS_V2_SHA256: &str = "334425f34523d63224fff92cde1c4268c18cdb989b479c731d271516c905a873";
+const VECTORS_V3_SHA256: &str = "192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3";
 
 const AGENT: &str = "did:nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
@@ -58,12 +53,12 @@ struct VectorVersion {
     predicate: String,
     object: String,
     valid_from: DateTime<Utc>,
-    /// v1 shorthand for a valid-time closure recorded at `generated_at`.
+    /// Shorthand for a valid-time closure recorded at `generated_at`.
     valid_to: Option<DateTime<Utc>>,
     generated_at: DateTime<Utc>,
 }
 
-/// A closure record of the v2 file.
+/// A closure record of the vectors file.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VectorClosure {
@@ -129,7 +124,7 @@ fn realise(v: &Vectors) -> World {
         by_id.insert(x.id.as_str(), q.version.clone());
         w.versions.push(q.version);
     }
-    // v1 shorthand → a closure recorded when the version was.
+    // The shorthand → a closure recorded when the version was.
     let inline = v.versions.iter().filter_map(|x| {
         x.valid_to.map(|end| VectorClosure {
             id: format!("inline-{}", x.id),
@@ -189,23 +184,18 @@ fn store_of(w: &World) -> Store {
 }
 
 #[test]
-fn vendored_vectors_match_the_published_pins() {
-    for (raw, pin, contract) in [
-        (VECTORS_V1, VECTORS_V1_SHA256, "estate-temporal-v1"),
-        (VECTORS_V2, VECTORS_V2_SHA256, "estate-temporal-v2"),
-    ] {
-        assert_eq!(
-            hex::encode(Sha256::digest(raw.as_bytes())),
-            pin,
-            "{contract}: re-vendor from ontomark and update the pin"
-        );
-        assert_eq!(load(raw).contract, contract);
-    }
+fn vendored_vectors_match_the_published_pin() {
+    assert_eq!(
+        hex::encode(Sha256::digest(VECTORS_V3.as_bytes())),
+        VECTORS_V3_SHA256,
+        "re-vendor from ontomark and update the pin"
+    );
+    assert_eq!(load(VECTORS_V3).contract, "estate-temporal-v3");
 }
 
 #[test]
-fn the_v2_vectors_are_well_formed() {
-    let v = load(VECTORS_V2);
+fn the_vectors_are_well_formed() {
+    let v = load(VECTORS_V3);
     assert_eq!(
         (v.versions.len(), v.closures.len(), v.cases.len()),
         (17, 12, 41)
@@ -217,7 +207,7 @@ fn the_v2_vectors_are_well_formed() {
             "{}: unknown version",
             c.id
         );
-        // A2: a closure closes at least one clock, and carries validUntil iff it
+        // A closure closes at least one clock, and carries validUntil iff it
         // closes valid time.
         assert!(!c.closes.is_empty(), "{}: closes no clock", c.id);
         assert_eq!(
@@ -227,27 +217,12 @@ fn the_v2_vectors_are_well_formed() {
             c.id
         );
     }
-    // Versions carry no end apart from v1's inline shorthand.
+    // Versions carry no end apart from one inline `validTo` shorthand, which the
+    // harness realises as a closure record.
     assert_eq!(
         v.versions.iter().filter(|x| x.valid_to.is_some()).count(),
         1
     );
-}
-
-/// Every vector closure is realised through the builder (so none is malformed)
-/// and the first nine v2 cases keep their v1 answers.
-#[test]
-fn v2_keeps_the_v1_versions_and_cases() {
-    let (one, two) = (load(VECTORS_V1), load(VECTORS_V2));
-    for (a, b) in one.versions.iter().zip(&two.versions) {
-        assert_eq!(
-            (&a.id, &a.subject, &a.object),
-            (&b.id, &b.subject, &b.object)
-        );
-    }
-    for (a, b) in one.cases.iter().zip(&two.cases) {
-        assert_eq!((&a.name, &a.t, &a.expect), (&b.name, &b.t, &b.expect));
-    }
 }
 
 fn pure_answer(w: &World, case: &Case) -> BTreeSet<String> {
@@ -259,7 +234,7 @@ fn pure_answer(w: &World, case: &Case) -> BTreeSet<String> {
 
 #[test]
 fn pure_state_at_conforms() {
-    for raw in [VECTORS_V1, VECTORS_V2] {
+    for raw in [VECTORS_V3] {
         let v = load(raw);
         let w = realise(&v);
         for case in &v.cases {
@@ -302,7 +277,7 @@ fn s(t: Option<&Term>) -> String {
 
 #[test]
 fn state_at_sparql_conforms() {
-    for raw in [VECTORS_V1, VECTORS_V2] {
+    for raw in [VECTORS_V3] {
         let v = load(raw);
         let w = realise(&v);
         let store = store_of(&w);
@@ -349,7 +324,7 @@ fn state_at_sparql_conforms() {
 
 #[test]
 fn state_at_subjects_view_conforms() {
-    for raw in [VECTORS_V1, VECTORS_V2] {
+    for raw in [VECTORS_V3] {
         let v = load(raw);
         let w = realise(&v);
         let store = store_of(&w);
