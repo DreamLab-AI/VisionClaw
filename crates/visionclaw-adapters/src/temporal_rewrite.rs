@@ -48,7 +48,6 @@ use crate::provenance_writer::{
     build_assertion_version, build_closure, build_state_at_sparql, effective_valid_to, state_at,
     AssertionInput, AssertionVersion, Clock, ClosureInput, ClosureRecord, GRAPH_PROVENANCE,
 };
-use crate::temporal_refit::{Options, RefitError, Report};
 use crate::temporal_vocab::{
     DL_REASON, TEMPORAL_CLOSURE, TEMPORAL_NS, TEMPORAL_RECORDED_FROM, TEMPORAL_VALID_FROM,
 };
@@ -60,13 +59,90 @@ const PROV_WAS_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
 const PROV_WAS_ATTRIBUTED_TO: &str = "http://www.w3.org/ns/prov#wasAttributedTo";
 const RDF_NS: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
+/// What the operator asked for.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Write the rewrite. Without it the tool only reports.
+    pub apply: bool,
+    /// Refuse unless the store holds exactly this many versions.
+    pub expect_versions: Option<usize>,
+    /// Refuse unless exactly this many closure records are found.
+    pub expect_closes: Option<usize>,
+}
+
+/// What a run did, for the operator.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// Human-readable lines, in order.
+    pub lines: Vec<String>,
+    /// True when the store was written.
+    pub applied: bool,
+    /// True when the store was already in the current form (nothing to do).
+    pub already_current: bool,
+}
+
+impl Report {
+    pub(crate) fn say(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+    }
+}
+
+/// Why a run stopped.
+#[derive(Debug)]
+pub enum RefitError {
+    /// Preflight found something the replay cannot reproduce; nothing was written.
+    Refused(Vec<String>),
+    /// The store could not be read or written.
+    Store(String),
+    /// The options are not enough for what was asked (an `--apply` without its
+    /// counts). Nothing was read or written.
+    Usage(String),
+    /// A verify step failed. Before the write, nothing was changed; after it,
+    /// restore the pre-rewrite checkpoint (with the previous image).
+    VerifyFailed {
+        /// True when the store had already been written.
+        after_write: bool,
+        /// Each failed check.
+        failures: Vec<String>,
+    },
+}
+
+impl std::fmt::Display for RefitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RefitError::Refused(why) => {
+                write!(f, "REFUSED (nothing written):")?;
+                why.iter().try_for_each(|w| write!(f, "\n  - {w}"))
+            }
+            RefitError::Store(e) => write!(f, "store error: {e}"),
+            RefitError::Usage(e) => write!(f, "{e}"),
+            RefitError::VerifyFailed {
+                after_write,
+                failures,
+            } => {
+                if *after_write {
+                    write!(
+                        f,
+                        "VERIFY FAILED AFTER WRITE: restore the pre-rewrite checkpoint (with the previous image)."
+                    )?;
+                } else {
+                    write!(f, "VERIFY FAILED before any write (store unchanged):")?;
+                }
+                failures.iter().try_for_each(|w| write!(f, "\n  - {w}"))
+            }
+        }
+    }
+}
+
+impl std::error::Error for RefitError {}
+
 /// Which temporal form a store is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     /// No versions, no old terms: an empty or foreign store.
     Empty,
-    /// The v1 form (a bare `dl:validTo`, `dl:validFrom` on versions): the job of
-    /// [`crate::temporal_refit`], which replays straight into the current form.
+    /// The v1 form (a bare `dl:validTo`, `dl:validFrom` on versions): detected so
+    /// that it is refused; no tool rewrites it any more.
     V1,
     /// The v2 form: this module's input.
     V2,
@@ -132,6 +208,7 @@ pub struct Plan {
     open_digest: String,
     open_count: usize,
     quads_before: usize,
+    census_before: BTreeMap<&'static str, usize>,
 }
 
 fn named(t: &Term) -> Option<&str> {
@@ -559,6 +636,7 @@ pub fn plan(store: &Store, opts: &Options) -> Result<Plan, RefitError> {
         cuts,
         before_cuts,
         quads_before,
+        census_before: census(store),
     })
 }
 
@@ -654,11 +732,25 @@ fn verify(store: &Store, plan: &Plan, report: &mut Report) -> Vec<String> {
             && count(&format!("{TEMPORAL_NS}supersedes")) == 1
             && count(&format!("{TEMPORAL_NS}closes")) >= 1
             && count(TEMPORAL_RECORDED_FROM) == 1
-            && count(TEMPORAL_VALID_FROM) == usize::from(closes_valid)
+            && count(TEMPORAL_VALID_FROM) == 1
             && count(PROV_GENERATED_AT_TIME) == 0
             && count(PROV_WAS_GENERATED_BY) == 1
             && count(PROV_WAS_ATTRIBUTED_TO) == 1;
-        if !ok {
+        let repeats_version = closes_valid
+            || plan
+                .versions
+                .iter()
+                .find(|v| {
+                    Some(v.entity_iri.as_str())
+                        == named_of(&quads, &format!("{TEMPORAL_NS}supersedes"))
+                })
+                .zip(
+                    one(&quads, TEMPORAL_VALID_FROM)
+                        .ok()
+                        .and_then(|t| stamp(t).ok()),
+                )
+                .is_some_and(|(v, at)| v.valid_from == at);
+        if !ok || !repeats_version {
             bad += 1;
         }
     }
@@ -666,6 +758,31 @@ fn verify(store: &Store, plan: &Plan, report: &mut Report) -> Vec<String> {
         bad == 0,
         "closures fully attributed",
         format!("{} closures, {bad} not (activity, agent, supersedes, clocks, recordedFrom, end iff valid time)", after_closures.len()),
+    );
+
+    // Term-for-term counts: nothing re-keyed, nothing lost.
+    let after = census(store);
+    let (b, a) = (&plan.census_before, &after);
+    let closures = plan.closures.len();
+    let mapped = b["v2 dl:closesVersion"] == a["v3 supersedes"]
+        && b["v2 dl:closes"] == a["v3 closes"]
+        && b["v2 dl:Closure (type)"] == a["v3 Closure (type)"]
+        && b["v2 validFrom"] + closures == a["v3 validFrom"]
+        && b["v2 recordedFrom"] + closures == a["v3 recordedFrom"]
+        && a["v3 TemporalAssertion (type)"] == plan.versions.len() + closures
+        && a.iter()
+            .filter(|(k, _)| k.starts_with("v2"))
+            .all(|(_, n)| *n == 0);
+    check(
+        mapped,
+        "term-for-term counts",
+        format!(
+            "after: {}",
+            a.iter()
+                .map(|(k, n)| format!("{k} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     );
 
     // The same open set.
@@ -799,24 +916,73 @@ fn read_current(store: &Store) -> Result<(Vec<AssertionVersion>, Vec<ClosureReco
         ) else {
             continue;
         };
+        let clocks_valid = clocks.contains(&Clock::ValidTime);
         closures.push(ClosureRecord {
             closure_iri: id.as_str().to_string(),
             version_iri: v.to_string(),
             clocks,
-            valid_until: one(&quads, TEMPORAL_VALID_FROM)
-                .ok()
-                .and_then(|t| stamp(t).ok()),
+            // Only a closure that closes valid time reports an end; every closure
+            // carries a `validFrom`, which a correction repeats from its version.
+            valid_until: clocks_valid
+                .then(|| {
+                    one(&quads, TEMPORAL_VALID_FROM)
+                        .ok()
+                        .and_then(|t| stamp(t).ok())
+                })
+                .flatten(),
             recorded_at: at,
         });
     }
     Ok((versions, closures))
 }
 
+fn named_of<'a>(quads: &'a [Quad], p: &str) -> Option<&'a str> {
+    one(quads, p).ok().and_then(named)
+}
+
+/// Quad counts per vocabulary term in the provenance graph, for the before/after
+/// figures the dry run prints (old terms and new terms; a type is counted by its class).
+fn census(store: &Store) -> BTreeMap<&'static str, usize> {
+    let g = prov_graph();
+    let by_predicate = |p: &str| {
+        store
+            .quads_for_pattern(None, Some(NamedNodeRef::new_unchecked(p)), None, Some(g))
+            .count()
+    };
+    let by_class = |c: &str| {
+        store
+            .quads_for_pattern(
+                None,
+                Some(rdf::TYPE),
+                Some(NamedNodeRef::new_unchecked(c).into()),
+                Some(g),
+            )
+            .count()
+    };
+    let t = |l: &str| format!("{TEMPORAL_NS}{l}");
+    BTreeMap::from([
+        ("v2 dl:Closure (type)", by_class(old::DL_CLOSURE)),
+        ("v2 dl:closesVersion", by_predicate(old::DL_CLOSES_VERSION)),
+        ("v2 dl:closes", by_predicate(old::DL_CLOSES)),
+        ("v2 dl:validUntil", by_predicate(old::DL_VALID_UNTIL)),
+        ("v2 validFrom", by_predicate(old::TEMPORAL_VALID_FROM)),
+        ("v2 recordedFrom", by_predicate(old::TEMPORAL_RECORDED_FROM)),
+        (
+            "v3 TemporalAssertion (type)",
+            by_class(&t("TemporalAssertion")),
+        ),
+        ("v3 Closure (type)", by_class(TEMPORAL_CLOSURE)),
+        ("v3 supersedes", by_predicate(&t("supersedes"))),
+        ("v3 closes", by_predicate(&t("closes"))),
+        ("v3 validFrom", by_predicate(TEMPORAL_VALID_FROM)),
+        ("v3 recordedFrom", by_predicate(TEMPORAL_RECORDED_FROM)),
+    ])
+}
+
 /// Run the rewrite: preflight, rehearse, verify and, with [`Options::apply`], write.
 ///
 /// `--apply` needs both `expect_versions` and `expect_closes` (the counts the
-/// dry run printed); `expect_other_activities` and `expect_residue` belong to
-/// the v1 refit and are refused here. A store already in the current form
+/// dry run printed). A store already in the current form
 /// returns a report with [`Report::already_current`] set and writes nothing; an
 /// empty or foreign store, and a store in a mixed form, are refused.
 pub fn run(store: &Store, opts: &Options) -> Result<Report, RefitError> {
@@ -837,15 +1003,7 @@ pub fn run(store: &Store, opts: &Options) -> Result<Report, RefitError> {
         }
     }
     match detect(store)? {
-        Form::V2 => {
-        if opts.expect_other_activities.is_some() || opts.expect_residue.is_some() {
-            return Err(RefitError::Usage(
-                "--expect-other-activities and --expect-residue belong to the v1 refit; \
-                 the v2 rewrite takes --expect-versions and --expect-closes"
-                    .to_string(),
-            ));
-        }
-        }
+        Form::V2 => {}
         Form::Current => {
             let (v, c) = read_current(store)?;
             report.already_current = true;
@@ -863,7 +1021,7 @@ pub fn run(store: &Store, opts: &Options) -> Result<Report, RefitError> {
         }
         Form::V1 => {
             return Err(RefitError::Refused(vec![
-                "the store is in the v1 form: run the v1 refit (the same tool, which detects it), not the v2 rewrite".to_string(),
+                "the store is in the v1 form, which no tool here rewrites any more (the live store left it with the 2026-11 refit): restore a v2 checkpoint".to_string(),
             ]))
         }
         Form::Mixed => {
@@ -879,6 +1037,9 @@ pub fn run(store: &Store, opts: &Options) -> Result<Report, RefitError> {
     report.say(format!("  versions: {}", plan.versions.len()));
     report.say(format!("  closure records: {}", plan.closures.len()));
     report.say(format!("  quads in the store: {}", plan.quads_before));
+    for (name, n) in &plan.census_before {
+        report.say(format!("  before: {name}: {n}"));
+    }
     report.say(format!(
         "  to delete: {} quads; to insert: {} quads",
         plan.delete.len(),
@@ -1089,7 +1250,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_needs_both_counts_and_the_v1_flags_are_refused() {
+    fn apply_needs_both_counts() {
         let store = fixture();
         let before = dump(&store);
         for opts in [
@@ -1110,11 +1271,6 @@ mod tests {
         ] {
             assert!(matches!(run(&store, &opts), Err(RefitError::Usage(_))));
         }
-        let v1_flag = Options {
-            expect_residue: Some(0),
-            ..apply(V, C)
-        };
-        assert!(matches!(run(&store, &v1_flag), Err(RefitError::Usage(_))));
         assert_eq!(dump(&store), before);
     }
 

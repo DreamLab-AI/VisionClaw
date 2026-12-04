@@ -1,14 +1,12 @@
 //! Conformance to the estate temporal contract (VisionFlow ADR-2022 P1; spec
 //! and vectors owned by ontomark `conformance/temporal/`): contract
-//! `estate-temporal-v3` (17 versions, 12 closure records, 41 cases).
+//! `estate-temporal-v3` (17 versions, 13 closure records, 41 cases).
 //!
 //! Every version and closure is built through the PRODUCTION builders
 //! ([`build_assertion_version`], [`build_closure`]), then the cases are answered
 //! twice: by the pure evaluator ([`state_at`]) and by the production SPARQL
 //! ([`build_state_at_sparql`], [`build_state_at_subjects_sparql`]) over an
-//! in-memory Oxigraph. A version's inline `validTo` is shorthand for a
-//! valid-time closure recorded at its `generatedAt`; the harness realises it as
-//! a closure record because the builders have no end input.
+//! in-memory Oxigraph.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
@@ -31,7 +29,7 @@ use visionclaw_adapters::provenance_writer::{
 /// The v1 and v2 files are gone, deleted with the move to the upstream terms.
 const VECTORS_V3: &str = include_str!("fixtures/temporal/estate-temporal-v3.json");
 /// The SHA-256 ontomark publishes for that file; a drifted copy fails here.
-const VECTORS_V3_SHA256: &str = "192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3";
+const VECTORS_V3_SHA256: &str = "f3a4b310de46cdf678a898958e9486584a48daf86d170046c9764ee78282b0ca";
 
 const AGENT: &str = "did:nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
@@ -53,8 +51,6 @@ struct VectorVersion {
     predicate: String,
     object: String,
     valid_from: DateTime<Utc>,
-    /// Shorthand for a valid-time closure recorded at `generated_at`.
-    valid_to: Option<DateTime<Utc>>,
     generated_at: DateTime<Utc>,
 }
 
@@ -124,32 +120,15 @@ fn realise(v: &Vectors) -> World {
         by_id.insert(x.id.as_str(), q.version.clone());
         w.versions.push(q.version);
     }
-    // The shorthand → a closure recorded when the version was.
-    let inline = v.versions.iter().filter_map(|x| {
-        x.valid_to.map(|end| VectorClosure {
-            id: format!("inline-{}", x.id),
-            version: x.id.clone(),
-            closes: vec!["valid".into()],
-            valid_until: Some(end),
-            recorded_at: x.generated_at,
-            reason: None,
-            agent: None,
-        })
-    });
-    for c in v
-        .closures
-        .iter()
-        .map(|c| VectorClosure {
-            id: c.id.clone(),
-            version: c.version.clone(),
-            closes: c.closes.clone(),
-            valid_until: c.valid_until,
-            recorded_at: c.recorded_at,
-            reason: c.reason.clone(),
-            agent: c.agent.clone(),
-        })
-        .chain(inline)
-    {
+    for c in v.closures.iter().map(|c| VectorClosure {
+        id: c.id.clone(),
+        version: c.version.clone(),
+        closes: c.closes.clone(),
+        valid_until: c.valid_until,
+        recorded_at: c.recorded_at,
+        reason: c.reason.clone(),
+        agent: c.agent.clone(),
+    }) {
         let clocks = c
             .closes
             .iter()
@@ -198,7 +177,7 @@ fn the_vectors_are_well_formed() {
     let v = load(VECTORS_V3);
     assert_eq!(
         (v.versions.len(), v.closures.len(), v.cases.len()),
-        (17, 12, 41)
+        (17, 13, 41)
     );
     let ids: BTreeSet<&str> = v.versions.iter().map(|x| x.id.as_str()).collect();
     for c in &v.closures {
@@ -217,12 +196,6 @@ fn the_vectors_are_well_formed() {
             c.id
         );
     }
-    // Versions carry no end apart from one inline `validTo` shorthand, which the
-    // harness realises as a closure record.
-    assert_eq!(
-        v.versions.iter().filter(|x| x.valid_to.is_some()).count(),
-        1
-    );
 }
 
 fn pure_answer(w: &World, case: &Case) -> BTreeSet<String> {

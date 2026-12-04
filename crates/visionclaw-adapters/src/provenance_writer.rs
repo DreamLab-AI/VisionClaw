@@ -624,8 +624,8 @@ pub fn build_assertion_version(
 ///
 /// Emits, in [`GRAPH_PROVENANCE`]: `<closure> a temporal:TemporalAssertion,
 /// temporal:Closure`, `temporal:supersedes <version>`, one `temporal:closes
-/// <clock>` per clock, `temporal:validFrom` (the end) iff valid time is closed,
-/// `temporal:recordedFrom` (when the close was recorded; both built as
+/// <clock>` per clock, `temporal:validFrom` (the end when valid time is closed,
+/// else the version's own `validFrom`), `temporal:recordedFrom` (always: when the close was recorded; both built as
 /// `xsd:dateTimeStamp`), `prov:wasGeneratedBy <activity>`, `prov:wasAttributedTo <agent>`, an
 /// optional `dl:reason`, and the activity's own `a prov:Activity` /
 /// `prov:wasAssociatedWith`. A closure has no `rdf:subject`/`predicate`/
@@ -688,15 +688,17 @@ pub fn build_closure(
             g.clone(),
         ));
     }
-    // The end of valid time is the closure's own valid-from.
-    if let Some(end) = input.valid_until.as_ref() {
-        q.push(Quad::new(
-            closure.clone(),
-            fixed(TEMPORAL_VALID_FROM),
-            stamp_literal(end),
-            g.clone(),
-        ));
-    }
+    // Every closure carries `temporal:validFrom`. When valid time is closed it is
+    // the end; otherwise (a correction) it repeats the closed version's own
+    // `validFrom`, as upstream's vectors do, because upstream's reference query
+    // reads only closing records that have one. Readers decide "closes valid
+    // time" from `temporal:closes` alone, never from the presence of this value.
+    q.push(Quad::new(
+        closure.clone(),
+        fixed(TEMPORAL_VALID_FROM),
+        stamp_literal(input.valid_until.as_ref().unwrap_or(&version.valid_from)),
+        g.clone(),
+    ));
     q.push(Quad::new(
         closure.clone(),
         fixed(TEMPORAL_RECORDED_FROM),
@@ -1403,9 +1405,17 @@ mod tests {
         input.reason = Some("corrected".to_string());
         let c = build_closure(&v, &input).unwrap();
         let q = &c.provenance_quads;
+        assert_eq!(
+            object_of(q, &c.closure_iri, TEMPORAL_VALID_FROM).map(|o| o.to_string()),
+            Some(
+                "\"2026-08-07T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>"
+                    .to_string()
+            ),
+            "a recorded-time closure repeats the version's validFrom, not an end"
+        );
         assert!(
-            object_of(q, &c.closure_iri, TEMPORAL_VALID_FROM).is_none(),
-            "a recorded-time closure has no valid-time end"
+            c.closure.valid_until.is_none(),
+            "and reports no valid-time end"
         );
         assert_eq!(
             object_of(q, &c.closure_iri, TEMPORAL_CLOSES).map(|o| o.to_string()),

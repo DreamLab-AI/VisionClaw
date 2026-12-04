@@ -183,7 +183,7 @@ pub struct LegacyForms {
     pub version_valid_from: bool,
     /// Any IRI of the retired placeholder namespace, as subject, predicate or object.
     pub placeholder_iri: bool,
-    /// A `dl:Closure` record (v2).
+    /// A retired v2 `dl:` closure term (`dl:Closure`, `dl:closesVersion`, `dl:closes`, `dl:validUntil`).
     pub dl_closure: bool,
 }
 
@@ -216,7 +216,7 @@ impl LegacyForms {
             found.push("placeholder-namespace IRIs");
         }
         if self.dl_closure {
-            found.push("dl:Closure records");
+            found.push("retired dl: closure terms");
         }
         found.join(" and ")
     }
@@ -252,7 +252,13 @@ pub fn legacy_forms(store: &Store) -> Result<LegacyForms, String> {
              || STRSTARTS(STR(?s), \"{p}\") )",
             p = crate::legacy_v2::PLACEHOLDER_PREFIX
         ))?,
-        dl_closure: ask(&format!("?c rdf:type <{}>", crate::legacy_v2::DL_CLOSURE))?,
+        dl_closure: ask(&format!(
+            "?s ?p ?o . FILTER ( ?p IN (<{}>, <{}>, <{}>) || (?p = rdf:type && ?o = <{}>) )",
+            crate::legacy_v2::DL_CLOSES_VERSION,
+            crate::legacy_v2::DL_CLOSES,
+            crate::legacy_v2::DL_VALID_UNTIL,
+            crate::legacy_v2::DL_CLOSURE
+        ))?,
     })
 }
 
@@ -602,7 +608,7 @@ pub fn verify_and_record(
     match legacy_forms(store) {
         Ok(found) if found.any() => {
             report.not_recorded_reason = Some(format!(
-                "the store holds an earlier temporal form ({}); run the refit tool before corpus history resumes",
+                "the store holds an earlier temporal form ({}); run the temporal-refit tool before corpus history resumes",
                 found.describe()
             ));
             return report;
@@ -900,7 +906,7 @@ mod tests {
             include_bytes!("../tests/fixtures/temporal/store-current-form.nq").as_slice(),
         )
         .unwrap();
-        let opts = crate::temporal_refit::Options {
+        let opts = crate::temporal_rewrite::Options {
             apply: true,
             expect_versions: Some(open_and_closed_versions(&dump(&store))),
             expect_closes: Some(closure_records(&dump(&store))),
@@ -1003,7 +1009,16 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
                 .clocks
                 .insert(clock);
         }
-        by_closure.into_values().collect()
+        by_closure
+            .into_values()
+            .map(|mut c| {
+                // Every closure carries a validFrom; it is an end only when valid time is closed.
+                if !c.clocks.contains(&Clock::ValidTime) {
+                    c.valid_until = None;
+                }
+                c
+            })
+            .collect()
     }
 
     /// ADR-2021: the activity id is minted by `uri::execution`, so it parses.
@@ -1271,11 +1286,18 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
         sync(&clean, &graph(vec![node(1, "camera", true)], vec![]), t(9));
         assert!(!legacy_forms(&clean).unwrap().any());
 
-        let by_class = Store::new().unwrap();
-        put(&by_class, "urn:x:c", rdf_type, DL_CLOSURE);
-        let f = legacy_forms(&by_class).unwrap();
-        assert!(f.dl_closure && !f.placeholder_iri && f.any());
-        assert!(f.describe().contains("dl:Closure"));
+        for (p, o) in [
+            (rdf_type, DL_CLOSURE),
+            (crate::legacy_v2::DL_CLOSES_VERSION, "urn:x:v"),
+            (crate::legacy_v2::DL_CLOSES, "urn:x:k"),
+            (crate::legacy_v2::DL_VALID_UNTIL, "urn:x:u"),
+        ] {
+            let store = Store::new().unwrap();
+            put(&store, "urn:x:c", p, o);
+            let f = legacy_forms(&store).unwrap();
+            assert!(f.dl_closure && !f.placeholder_iri && f.any(), "{p}");
+            assert!(f.describe().contains("retired dl:"));
+        }
 
         for (s, p, o) in [
             ("urn:x:c", "urn:x:closes", MEMORY_VALID_TIME),
@@ -1516,8 +1538,46 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
             assert!(r
                 .not_recorded_reason
                 .as_deref()
-                .is_some_and(|m| m.contains("refit tool") && m.contains("dl:validTo")));
+                .is_some_and(|m| m.contains("temporal-refit tool") && m.contains("dl:validTo")));
             assert_eq!(provenance_len(&store), before, "nothing was written");
+        }
+
+        /// The v2 form: the guard disables history, writes nothing, and the reason
+        /// names the tool to run, for each mark on its own.
+        #[tokio::test]
+        async fn a_v2_store_disables_history_and_writes_nothing() {
+            use crate::legacy_v2::{DL_CLOSURE, MEMORY_VALID_TIME};
+            let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+            for (s, p, o) in [
+                ("urn:x:c", rdf_type, DL_CLOSURE),
+                ("urn:x:c", "urn:x:closes", MEMORY_VALID_TIME),
+                ("urn:x:c", crate::legacy_v2::DL_VALID_UNTIL, "urn:x:u"),
+            ] {
+                let store = Arc::new(Store::new().unwrap());
+                let repo = OxigraphOntologyRepository::from_store(store.clone());
+                let g = corpus();
+                repo.save_ontology_graph(&g).await.unwrap();
+                store
+                    .insert(oxigraph::model::QuadRef::new(
+                        NamedNodeRef::new_unchecked(s),
+                        NamedNodeRef::new_unchecked(p),
+                        NamedNodeRef::new_unchecked(o),
+                        GraphNameRef::NamedNode(NamedNodeRef::new_unchecked(GRAPH_PROVENANCE)),
+                    ))
+                    .unwrap();
+                let before = provenance_len(&store);
+                let r = verify_and_record(&store, &g, &CorpusAgent::Ready(AGENT.into()), t(9));
+                assert!(!r.recorded);
+                assert!(
+                    r.not_recorded_reason
+                        .as_deref()
+                        .is_some_and(|m| m.contains("temporal-refit tool")
+                            && m.contains("earlier temporal form")),
+                    "{p}: {:?}",
+                    r.not_recorded_reason
+                );
+                assert_eq!(provenance_len(&store), before, "nothing was written");
+            }
         }
 
         #[tokio::test]

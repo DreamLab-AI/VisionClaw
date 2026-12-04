@@ -32,7 +32,7 @@
 //! The graph is append-only in operation (ADR-2016, ADR-2219): runtime writers
 //! only insert quads and no runtime path issues `DELETE`, `DROP` or `CLEAR`
 //! against it. It changes otherwise only by an operator-approved contract
-//! refit (see `temporal_refit`) or by erasure (ADR-2102).
+//! refit (see `temporal_rewrite`) or by erasure (ADR-2102).
 
 use std::sync::Arc;
 
