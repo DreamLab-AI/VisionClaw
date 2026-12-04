@@ -37,7 +37,7 @@ mkdir -p "$work"
 git -C "$UPSTREAM_REPO" show "$UPSTREAM_TAG:ontologies/temporal-shapes.shacl.ttl" >"$work/temporal-shapes.shacl.ttl"
 echo "shapes: $UPSTREAM_REPO @ $UPSTREAM_TAG ($(git -C "$UPSTREAM_REPO" rev-parse "$UPSTREAM_TAG^{commit}"))"
 
-(cd "$here" && cargo test -p visionclaw-adapters --test temporal_conformance)
+(cd "$here" && cargo test -p visionclaw-adapters --test temporal_conformance --test temporal_refit_cli)
 
 validate() { # name, must-conform
   shacl validate --shapes "$work/temporal-shapes.shacl.ttl" --data "$work/$1.nt" >"$work/$1.report.ttl"
@@ -47,6 +47,7 @@ validate() { # name, must-conform
 
 echo "== builders.nt (must conform)"; validate builders yes
 echo "== export.nt (must conform)"; validate export yes
+cp "$work/cli-export.nq" "$work/cli-export.nt" 2>/dev/null && { echo "== temporal-refit --export of a rewritten v2 store (must conform; Jena reads N-Quads as its triples)"; sed 's/ <urn:ngm:graph:provenance> \.$/ ./' "$work/cli-export.nq" >"$work/cli-export.nt"; validate cli-export yes; }
 echo "== store-dump.nt (reported only)"; validate store-dump no || true
 
 echo "== held.rq (upstream reference query) against the production evaluator"

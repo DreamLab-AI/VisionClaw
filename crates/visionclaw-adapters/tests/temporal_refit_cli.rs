@@ -190,4 +190,29 @@ fn the_binary_rewrites_a_v2_store_and_a_second_run_finds_nothing() {
         "{}",
         out(&again)
     );
+
+    // Export (read-only): the rewritten store as N-Quads with dateTimeStamp restored;
+    // the file is also what scripts/check-temporal-conformance.sh validates with Jena.
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("temporal-conformance");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("cli-export.nq");
+    let before = quad_count(path);
+    let exported = refit(&[path, "--export", file.to_str().unwrap()]);
+    assert!(exported.status.success(), "{}", out(&exported));
+    assert_eq!(quad_count(path), before, "export is read-only");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("temporal#validFrom> \"")
+            && text.contains("^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>")
+    );
+    let clocks: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("temporal#validFrom>") || l.contains("temporal#recordedFrom>"))
+        .collect();
+    assert!(clocks.len() >= 48);
+    assert!(clocks
+        .iter()
+        .all(|l| l.contains("^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>")));
+    let both = refit(&[path, "--export", file.to_str().unwrap(), "--apply"]);
+    assert_eq!(both.status.code(), Some(2));
 }
