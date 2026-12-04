@@ -1923,8 +1923,9 @@ mod tests {
             "prov:wasAttributedTo ?agent",
             // Closure records: two MINUS groups and the effective-end sub-select.
             "MINUS {",
-            "dl:closes memory:RecordedTime",
-            "dl:closes memory:ValidTime",
+            "temporal:closes temporal:RecordedTime",
+            "temporal:closes temporal:ValidTime",
+            "temporal:supersedes ?entity",
             "MIN(?end) AS ?validTo",
         ] {
             assert!(q.contains(needle), "missing clause: {needle}");
@@ -1933,8 +1934,11 @@ mod tests {
         // on the closing side, so the instant itself is excluded).
         assert!(q.contains(r#"?validFrom <= "2026-08-07T00:00:00Z"^^xsd:dateTime"#));
         assert!(q.contains(r#"?vEnd <= "2026-08-07T00:00:00Z"^^xsd:dateTime"#));
-        // The v1 forms are gone.
-        assert!(!q.contains("dl:validTo") && !q.contains("FILTER NOT EXISTS"));
+        // The retired forms are gone.
+        assert!(
+            !q.contains("dl:") && !q.contains("memory:") && !q.contains("FILTER NOT EXISTS"),
+            "no retired term and no NOT EXISTS form"
+        );
         // It is a read — never a mutation of the classified graph.
         assert!(q.trim_start().contains("SELECT"));
         assert!(!q.to_uppercase().contains("INSERT"));

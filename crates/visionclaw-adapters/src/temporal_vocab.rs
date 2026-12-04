@@ -1,36 +1,41 @@
-//! The vocabulary of temporal contract v2 (ADR-2219), in one place.
+//! The vocabulary of temporal contract `estate-temporal-v3` (ADR-2219), in one place.
 //!
-//! `temporal:` and `memory:` terms are taken from eljeffeg/memory-ontology
-//! (CC BY 4.0); `dl:` terms are VisionClaw's own.
+//! The `temporal:` terms are those of eljeffeg/memory-ontology (CC BY 4.0),
+//! namespace `https://w3id.org/agent-memory/temporal#`, tag v0.4.0; `dl:` terms
+//! are VisionClaw's own and are limited to the closure's optional reason, the
+//! corpus-sync writer marker and the decision-record terms. The retired forms
+//! (the placeholder namespace and the `dl:` closure terms) are named in one
+//! place only, [`crate::legacy_v2`], which the store rewrite and the boot guard
+//! use to recognise an old store.
 
-/// `dl:` namespace (decision layer; closure terms).
+/// `dl:` namespace (decision layer; the closure reason).
 pub const DL_NS: &str = "https://narrativegoldmine.com/ns/dl#";
 /// memory-ontology `temporal:` namespace.
-pub const TEMPORAL_NS: &str = "http://nova.dev/temporal#";
-/// memory-ontology `memory:` namespace.
-pub const MEMORY_NS: &str = "http://nova.dev/memory#";
+pub const TEMPORAL_NS: &str = "https://w3id.org/agent-memory/temporal#";
 
-/// A version's valid-time start (built as `xsd:dateTimeStamp`; stored and read back as `xsd:dateTime`, see the
-/// tests below).
-pub const TEMPORAL_VALID_FROM: &str = "http://nova.dev/temporal#validFrom";
-/// A version's recorded-time start (built as `xsd:dateTimeStamp`; stored and read back as `xsd:dateTime`).
-pub const TEMPORAL_RECORDED_FROM: &str = "http://nova.dev/temporal#recordedFrom";
-
-/// Class of a closure record.
-pub const DL_CLOSURE: &str = "https://narrativegoldmine.com/ns/dl#Closure";
+/// Class of every version and every closure.
+pub const TEMPORAL_ASSERTION: &str = "https://w3id.org/agent-memory/temporal#TemporalAssertion";
+/// Class of a closing record (also typed [`TEMPORAL_ASSERTION`], because the
+/// upstream shapes read asserted types only).
+pub const TEMPORAL_CLOSURE: &str = "https://w3id.org/agent-memory/temporal#Closure";
+/// A version's valid-time start; on a closure that closes valid time, the end
+/// it imposes (built as `xsd:dateTimeStamp`; stored and read back as
+/// `xsd:dateTime`, see the tests below).
+pub const TEMPORAL_VALID_FROM: &str = "https://w3id.org/agent-memory/temporal#validFrom";
+/// When a version or closure was recorded (built as `xsd:dateTimeStamp`; stored
+/// and read back as `xsd:dateTime`).
+pub const TEMPORAL_RECORDED_FROM: &str = "https://w3id.org/agent-memory/temporal#recordedFrom";
 /// Closure → the version it closes.
-pub const DL_CLOSES_VERSION: &str = "https://narrativegoldmine.com/ns/dl#closesVersion";
+pub const TEMPORAL_SUPERSEDES: &str = "https://w3id.org/agent-memory/temporal#supersedes";
 /// Closure → a clock it closes.
-pub const DL_CLOSES: &str = "https://narrativegoldmine.com/ns/dl#closes";
-/// Exclusive valid end of a valid-time closure (built as `xsd:dateTimeStamp`; stored and read back as `xsd:dateTime`).
-pub const DL_VALID_UNTIL: &str = "https://narrativegoldmine.com/ns/dl#validUntil";
-/// Optional application-policy reason on a closure.
-pub const DL_REASON: &str = "https://narrativegoldmine.com/ns/dl#reason";
-
+pub const TEMPORAL_CLOSES: &str = "https://w3id.org/agent-memory/temporal#closes";
 /// The valid-time clock.
-pub const MEMORY_VALID_TIME: &str = "http://nova.dev/memory#ValidTime";
+pub const TEMPORAL_VALID_TIME: &str = "https://w3id.org/agent-memory/temporal#ValidTime";
 /// The recorded-time clock.
-pub const MEMORY_RECORDED_TIME: &str = "http://nova.dev/memory#RecordedTime";
+pub const TEMPORAL_RECORDED_TIME: &str = "https://w3id.org/agent-memory/temporal#RecordedTime";
+
+/// Optional application-policy reason on a closure (upstream has no reason term).
+pub const DL_REASON: &str = "https://narrativegoldmine.com/ns/dl#reason";
 
 #[cfg(test)]
 mod tests {
@@ -41,20 +46,21 @@ mod tests {
     use oxigraph::store::Store;
 
     #[test]
-    fn prefixed_terms_agree_with_their_namespaces() {
-        assert_eq!(TEMPORAL_VALID_FROM, format!("{TEMPORAL_NS}validFrom"));
-        assert_eq!(TEMPORAL_RECORDED_FROM, format!("{TEMPORAL_NS}recordedFrom"));
-        assert_eq!(MEMORY_VALID_TIME, format!("{MEMORY_NS}ValidTime"));
-        assert_eq!(MEMORY_RECORDED_TIME, format!("{MEMORY_NS}RecordedTime"));
-        for t in [
-            DL_CLOSURE,
-            DL_CLOSES_VERSION,
-            DL_CLOSES,
-            DL_VALID_UNTIL,
-            DL_REASON,
+    fn terms_agree_with_their_namespaces() {
+        for (term, local) in [
+            (TEMPORAL_ASSERTION, "TemporalAssertion"),
+            (TEMPORAL_CLOSURE, "Closure"),
+            (TEMPORAL_VALID_FROM, "validFrom"),
+            (TEMPORAL_RECORDED_FROM, "recordedFrom"),
+            (TEMPORAL_SUPERSEDES, "supersedes"),
+            (TEMPORAL_CLOSES, "closes"),
+            (TEMPORAL_VALID_TIME, "ValidTime"),
+            (TEMPORAL_RECORDED_TIME, "RecordedTime"),
         ] {
-            assert!(t.starts_with(DL_NS), "{t}");
+            assert_eq!(term, format!("{TEMPORAL_NS}{local}"));
         }
+        assert_eq!(DL_REASON, format!("{DL_NS}reason"));
+        assert!(TEMPORAL_NS.starts_with("https://w3id.org/agent-memory/"));
     }
 
     /// The pinned Oxigraph (0.4.11) does not keep `xsd:dateTimeStamp` as a

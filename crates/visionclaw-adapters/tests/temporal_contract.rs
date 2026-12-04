@@ -513,15 +513,13 @@ fn the_reader_stays_fast_at_production_scale() {
     let reference = format!(
         "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> \
          PREFIX prov: <http://www.w3.org/ns/prov#> \
-         PREFIX dl: <https://narrativegoldmine.com/ns/dl#> \
-         PREFIX temporal: <http://nova.dev/temporal#> \
-         PREFIX memory: <http://nova.dev/memory#> \
+         PREFIX temporal: <https://w3id.org/agent-memory/temporal#> \
          PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> \
          SELECT ?entity WHERE {{ GRAPH <urn:ngm:graph:provenance> {{ \
-           ?entity a prov:Entity ; temporal:validFrom ?validFrom ; temporal:recordedFrom ?generatedAt . \
+           ?entity a prov:Entity ; rdf:subject ?sub ; temporal:validFrom ?validFrom ; temporal:recordedFrom ?generatedAt . \
            FILTER (?validFrom <= \"{t}\"^^xsd:dateTime && ?generatedAt <= \"{r}\"^^xsd:dateTime) \
-           FILTER NOT EXISTS {{ ?vc dl:closesVersion ?entity ; dl:closes memory:ValidTime ; \
-             dl:validUntil ?vEnd ; prov:generatedAtTime ?vcAt . \
+           FILTER NOT EXISTS {{ ?vc temporal:supersedes ?entity ; temporal:closes temporal:ValidTime ; \
+             temporal:validFrom ?vEnd ; temporal:recordedFrom ?vcAt . \
              FILTER (?vEnd <= \"{t}\"^^xsd:dateTime && ?vcAt <= \"{r}\"^^xsd:dateTime) }} }} }}",
         t = "2026-11-21T00:00:00Z",
         r = "2026-11-19T20:00:00Z"

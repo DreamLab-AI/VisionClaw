@@ -19,21 +19,24 @@
 //! insert (VisionClaw ADR-2016, ADR-2219). The asserted graph is the
 //! current-time projection.
 //!
-//! ## Versions and closure records (contract `estate-temporal-v2`)
+//! ## Versions and closure records (contract `estate-temporal-v3`)
 //!
 //! An assertion version **never carries an end**. Ending a version, or
-//! withdrawing it as wrong, is a separate *closure record* (`dl:Closure`) that
-//! names the version and the clock or clocks it closes — `memory:ValidTime`
-//! (the world changed; carries `dl:validUntil`) or `memory:RecordedTime` (the
-//! version was never true: a correction) — and is itself recorded at a time of
-//! its own (`prov:generatedAtTime`). A version is in `state(t, r)` iff it was
-//! recorded by `r`, is valid from `t`, and no closure recorded by `r` ends it
-//! (see [`state_at`]). The two clock concepts are those of
-//! `eljeffeg/memory-ontology` (CC BY 4.0, `http://nova.dev/memory#`).
+//! withdrawing it as wrong, is a separate *closure record*: a
+//! `temporal:TemporalAssertion` that is also a `temporal:Closure`, names the
+//! version with `temporal:supersedes` and the clock or clocks it closes with
+//! `temporal:closes` — `temporal:ValidTime` (the world changed; the closure's own
+//! `temporal:validFrom` is the end) or `temporal:RecordedTime` (the version was
+//! never true: a correction) — and is itself recorded at a time of its own
+//! (`temporal:recordedFrom`). It reifies no triple. A version is in `state(t, r)`
+//! iff it was recorded by `r`, is valid from `t`, and no closure recorded by `r`
+//! ends it (see [`state_at`]). The terms are those of `eljeffeg/memory-ontology`
+//! (CC BY 4.0, `https://w3id.org/agent-memory/temporal#`, tag v0.4.0).
 //!
 //! ## Portable reification, not RDF-star
 //!
-//! Each assertion version is a **content-addressed `prov:Entity`** carrying
+//! Each assertion version is a **content-addressed `prov:Entity`** and a
+//! `temporal:TemporalAssertion` carrying
 //! `rdf:subject`/`rdf:predicate`/`rdf:object` (the reified statement),
 //! `temporal:validFrom`, `temporal:recordedFrom`,
 //! `prov:wasGeneratedBy <activity>` and `prov:wasAttributedTo <agent>`. The
@@ -113,15 +116,10 @@ const RDF_OBJECT: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#object";
 
 const PROV_ENTITY: &str = "http://www.w3.org/ns/prov#Entity";
 const PROV_ACTIVITY: &str = "http://www.w3.org/ns/prov#Activity";
-const PROV_GENERATED_AT_TIME: &str = "http://www.w3.org/ns/prov#generatedAtTime";
 const PROV_WAS_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
 const PROV_WAS_ATTRIBUTED_TO: &str = "http://www.w3.org/ns/prov#wasAttributedTo";
 const PROV_WAS_ASSOCIATED_WITH: &str = "http://www.w3.org/ns/prov#wasAssociatedWith";
 
-use crate::temporal_vocab::{
-    DL_CLOSES, DL_CLOSES_VERSION, DL_CLOSURE, DL_REASON, DL_VALID_UNTIL, MEMORY_RECORDED_TIME,
-    MEMORY_VALID_TIME, TEMPORAL_RECORDED_FROM, TEMPORAL_VALID_FROM,
-};
 /// Decision-layer / bi-temporal vocabulary base (ADR-048/ADR-049 `dl:`).
 ///
 /// **Cross-track contract.** The `dl:` prefix is defined in ADR-048 §Ontology
@@ -131,7 +129,11 @@ use crate::temporal_vocab::{
 /// classifies, whose base is `https://narrativegoldmine.com/ns/v1#`). Any track
 /// emitting `dl:` terms (T4 decisions: `dl:caused`/`dl:precedentFor`) MUST use
 /// the same base so the asserted graph stays join-consistent.
-pub use crate::temporal_vocab::{DL_NS, MEMORY_NS, TEMPORAL_NS};
+pub use crate::temporal_vocab::{DL_NS, TEMPORAL_NS};
+use crate::temporal_vocab::{
+    DL_REASON, TEMPORAL_ASSERTION, TEMPORAL_CLOSES, TEMPORAL_CLOSURE, TEMPORAL_RECORDED_FROM,
+    TEMPORAL_RECORDED_TIME, TEMPORAL_SUPERSEDES, TEMPORAL_VALID_FROM, TEMPORAL_VALID_TIME,
+};
 
 /// URN kind + prefix for the assertion-version entity (uris.js `event` kind:
 /// owner-scoped, content-addressed).
@@ -232,8 +234,8 @@ impl AssertionVersionQuads {
     }
 }
 
-/// The two clocks a closure can close. Values of `dl:closes`; the IRIs are
-/// memory-ontology's `memory:ValidTime` and `memory:RecordedTime`.
+/// The two clocks a closure can close. Values of `temporal:closes`; the IRIs are
+/// memory-ontology's `temporal:ValidTime` and `temporal:RecordedTime`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Clock {
     /// World time: the fact stopped being true at `validUntil`.
@@ -244,11 +246,11 @@ pub enum Clock {
 }
 
 impl Clock {
-    /// The clock's IRI (`memory:ValidTime` / `memory:RecordedTime`).
+    /// The clock's IRI (`temporal:ValidTime` / `temporal:RecordedTime`).
     pub fn iri(self) -> &'static str {
         match self {
-            Clock::ValidTime => MEMORY_VALID_TIME,
-            Clock::RecordedTime => MEMORY_RECORDED_TIME,
+            Clock::ValidTime => TEMPORAL_VALID_TIME,
+            Clock::RecordedTime => TEMPORAL_RECORDED_TIME,
         }
     }
 
@@ -269,7 +271,7 @@ pub struct ClosureInput {
     /// Exclusive end of the valid interval; required iff `clocks` has
     /// [`Clock::ValidTime`], and later than the version's `validFrom`.
     pub valid_until: Option<DateTime<Utc>>,
-    /// When the close was recorded (`prov:generatedAtTime` on the closure);
+    /// When the close was recorded (`temporal:recordedFrom` on the closure);
     /// not before the version's own recorded time.
     pub recorded_at: DateTime<Utc>,
     /// The activity that recorded the close (minted by the caller).
@@ -377,7 +379,7 @@ fn content_address(input: &str) -> String {
 
 /// Canonical UTC RFC-3339, second precision, `Z` suffix — the single agreed
 /// timestamp form used BOTH in the content-address payload and in the
-/// `temporal:validFrom`/`temporal:recordedFrom`/`dl:validUntil` literals, so
+/// `temporal:validFrom`/`temporal:recordedFrom` literals, so
 /// the URN is deterministic across the JS/Rust boundary.
 fn iso_utc(dt: &DateTime<Utc>) -> String {
     dt.to_rfc3339_opts(SecondsFormat::Secs, true)
@@ -471,13 +473,8 @@ fn fixed(s: &str) -> NamedNode {
     NamedNode::new_unchecked(s)
 }
 
-/// `xsd:dateTime` in canonical form: for the PROV records (`prov:generatedAtTime`).
-fn dt_literal(dt: &DateTime<Utc>) -> Literal {
-    Literal::new_typed_literal(iso_utc(dt), xsd::DATE_TIME)
-}
-
 /// `xsd:dateTimeStamp` in canonical form (always carries the `Z`): for
-/// `temporal:validFrom`, `temporal:recordedFrom` and `dl:validUntil`. This is
+/// `temporal:validFrom` and `temporal:recordedFrom`, on versions and closures. This is
 /// the literal the builders emit. A store built on Oxigraph 0.4 keeps no
 /// distinct `xsd:dateTimeStamp` type and hands it back as `xsd:dateTime` (pinned
 /// by `temporal_vocab` tests; ADR-2219); the instant and its ordering are the same.
@@ -488,7 +485,7 @@ fn stamp_literal(dt: &DateTime<Utc>) -> Literal {
 /// Build the ADR-049 portable-reification quad set for one assertion version.
 ///
 /// Produces (in [`GRAPH_PROVENANCE`]):
-/// 1. `<entity> a prov:Entity`
+/// 1. `<entity> a prov:Entity, temporal:TemporalAssertion`
 /// 2. `<entity> rdf:subject <subject>`
 /// 3. `<entity> rdf:predicate <predicate>`
 /// 4. `<entity> rdf:object <object>`
@@ -498,6 +495,8 @@ fn stamp_literal(dt: &DateTime<Utc>) -> Literal {
 /// 8. `<entity> prov:wasAttributedTo <agent>`
 /// 9. `<activity> a prov:Activity`
 /// 10. `<activity> prov:wasAssociatedWith <agent>`
+///
+/// (the first line also types it `temporal:TemporalAssertion`, so the quad count is 11)
 ///
 /// and, in [`GRAPH_ASSERT`], the plain current triple `<subject> <predicate>
 /// <object>`. A version never carries an end (see [`build_closure`]). No
@@ -530,6 +529,12 @@ pub fn build_assertion_version(
             entity.clone(),
             fixed(RDF_TYPE),
             fixed(PROV_ENTITY),
+            prov_graph.clone(),
+        ),
+        Quad::new(
+            entity.clone(),
+            fixed(RDF_TYPE),
+            fixed(TEMPORAL_ASSERTION),
             prov_graph.clone(),
         ),
         Quad::new(
@@ -617,10 +622,11 @@ pub fn build_assertion_version(
 /// end (or gives an end without closing valid time), whose end is not after
 /// the version's `validFrom`, or that is recorded before the version was.
 ///
-/// Emits, in [`GRAPH_PROVENANCE`]: `<closure> a dl:Closure`,
-/// `dl:closesVersion <version>`, one `dl:closes <clock>` per clock,
-/// `dl:validUntil` iff valid time is closed (built as `xsd:dateTimeStamp`), `prov:generatedAtTime`,
-/// `prov:wasGeneratedBy <activity>`, `prov:wasAttributedTo <agent>`, an
+/// Emits, in [`GRAPH_PROVENANCE`]: `<closure> a temporal:TemporalAssertion,
+/// temporal:Closure`, `temporal:supersedes <version>`, one `temporal:closes
+/// <clock>` per clock, `temporal:validFrom` (the end) iff valid time is closed,
+/// `temporal:recordedFrom` (when the close was recorded; both built as
+/// `xsd:dateTimeStamp`), `prov:wasGeneratedBy <activity>`, `prov:wasAttributedTo <agent>`, an
 /// optional `dl:reason`, and the activity's own `a prov:Activity` /
 /// `prov:wasAssociatedWith`. A closure has no `rdf:subject`/`predicate`/
 /// `object` and is not a `prov:Entity`; closures are never closed.
@@ -659,39 +665,42 @@ pub fn build_closure(
     let closure = iri(&closure_iri)?;
     let g = fixed(GRAPH_PROVENANCE);
 
-    let mut q: Vec<Quad> = Vec::with_capacity(9);
+    let mut q: Vec<Quad> = Vec::with_capacity(11);
+    for class in [TEMPORAL_ASSERTION, TEMPORAL_CLOSURE] {
+        q.push(Quad::new(
+            closure.clone(),
+            fixed(RDF_TYPE),
+            fixed(class),
+            g.clone(),
+        ));
+    }
     q.push(Quad::new(
         closure.clone(),
-        fixed(RDF_TYPE),
-        fixed(DL_CLOSURE),
-        g.clone(),
-    ));
-    q.push(Quad::new(
-        closure.clone(),
-        fixed(DL_CLOSES_VERSION),
+        fixed(TEMPORAL_SUPERSEDES),
         version_node,
         g.clone(),
     ));
     for clock in &clocks {
         q.push(Quad::new(
             closure.clone(),
-            fixed(DL_CLOSES),
+            fixed(TEMPORAL_CLOSES),
             fixed(clock.iri()),
             g.clone(),
         ));
     }
+    // The end of valid time is the closure's own valid-from.
     if let Some(end) = input.valid_until.as_ref() {
         q.push(Quad::new(
             closure.clone(),
-            fixed(DL_VALID_UNTIL),
+            fixed(TEMPORAL_VALID_FROM),
             stamp_literal(end),
             g.clone(),
         ));
     }
     q.push(Quad::new(
         closure.clone(),
-        fixed(PROV_GENERATED_AT_TIME),
-        dt_literal(&input.recorded_at),
+        fixed(TEMPORAL_RECORDED_FROM),
+        stamp_literal(&input.recorded_at),
         g.clone(),
     ));
     q.push(Quad::new(
@@ -844,7 +853,7 @@ pub fn state_at_iso_utc(dt: &DateTime<Utc>) -> String {
 /// recorded by `r`, valid from `t`, with no applicable recorded-time closure and
 /// no applicable valid-time closure ending at or before `t`. Closures are
 /// excluded with two `MINUS` groups and the reported `?validTo` is the
-/// **effective end**, the minimum `dl:validUntil` among the valid-time closures
+/// **effective end**, the minimum closing `temporal:validFrom` among the valid-time closures
 /// recorded by `r`, read by an aggregating sub-select so each version yields
 /// exactly one row. This is the only form that scales: the multi-pattern
 /// `FILTER NOT EXISTS` took 12 s and `OPTIONAL` + `GROUP BY` 299 s on the
@@ -878,9 +887,7 @@ fn state_at_prologue() -> String {
     format!(
         "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
          PREFIX prov: <http://www.w3.org/ns/prov#>\n\
-         PREFIX dl: <{DL_NS}>\n\
          PREFIX temporal: <{TEMPORAL_NS}>\n\
-         PREFIX memory: <{MEMORY_NS}>\n\
          PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
     )
 }
@@ -914,10 +921,10 @@ fn state_at_where(
   OPTIONAL {{
     SELECT ?entity (MIN(?end) AS ?validTo) WHERE {{
       GRAPH <{GRAPH_PROVENANCE}> {{
-        ?ec dl:closesVersion ?entity ;
-            dl:closes memory:ValidTime ;
-            dl:validUntil ?end ;
-            prov:generatedAtTime ?endAt .{end_filter}
+        ?ec temporal:supersedes ?entity ;
+            temporal:closes temporal:ValidTime ;
+            temporal:validFrom ?end ;
+            temporal:recordedFrom ?endAt .{end_filter}
       }}
     }} GROUP BY ?entity
   }}"#
@@ -938,15 +945,15 @@ fn state_at_where(
             prov:wasAttributedTo ?agent .
     FILTER ( ?validFrom <= {t_lit}{recorded_filter} )
     MINUS {{
-      ?rc dl:closesVersion ?entity ;
-          dl:closes memory:RecordedTime ;
-          prov:generatedAtTime ?rcAt .{recorded_close_filter}
+      ?rc temporal:supersedes ?entity ;
+          temporal:closes temporal:RecordedTime ;
+          temporal:recordedFrom ?rcAt .{recorded_close_filter}
     }}
     MINUS {{
-      ?vc dl:closesVersion ?entity ;
-          dl:closes memory:ValidTime ;
-          dl:validUntil ?vEnd ;
-          prov:generatedAtTime ?vcAt .
+      ?vc temporal:supersedes ?entity ;
+          temporal:closes temporal:ValidTime ;
+          temporal:validFrom ?vEnd ;
+          temporal:recordedFrom ?vcAt .
       FILTER ( ?vEnd <= {t_lit}{valid_close_filter} )
     }}
   }}{end}
@@ -1223,8 +1230,8 @@ mod tests {
                 "a version carries no end: {p}"
             );
         }
-        // 10 provenance quads, + 1 asserted.
-        assert_eq!(q.provenance_quads.len(), 10);
+        // 11 provenance quads, + 1 asserted.
+        assert_eq!(q.provenance_quads.len(), 11);
     }
 
     #[test]
@@ -1287,49 +1294,86 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_time_closure_has_the_a2_shape() {
+    fn a_valid_time_closure_has_the_upstream_shape() {
         let v = a_version();
         let end = t(2026, 9, 1, 0, 0, 0);
-        let c = build_closure(&v, &closure_input(&[Clock::ValidTime], Some(end), end)).unwrap();
+        let rec = t(2026, 9, 2, 0, 0, 0);
+        let c = build_closure(&v, &closure_input(&[Clock::ValidTime], Some(end), rec)).unwrap();
         let q = &c.provenance_quads;
         let id = &c.closure_iri;
+        let types: BTreeSet<String> = q
+            .iter()
+            .filter(|x| {
+                x.subject.to_string() == format!("<{id}>") && x.predicate.as_str() == RDF_TYPE
+            })
+            .map(|x| x.object.to_string())
+            .collect();
         assert_eq!(
-            object_of(q, id, RDF_TYPE).map(|o| o.to_string()),
-            Some(format!("<{DL_CLOSURE}>"))
+            types,
+            BTreeSet::from([
+                format!("<{TEMPORAL_ASSERTION}>"),
+                format!("<{TEMPORAL_CLOSURE}>")
+            ])
         );
         assert_eq!(
-            object_of(q, id, DL_CLOSES_VERSION).map(|o| o.to_string()),
+            object_of(q, id, TEMPORAL_SUPERSEDES).map(|o| o.to_string()),
             Some(format!("<{}>", v.entity_iri))
         );
         assert_eq!(
-            object_of(q, id, DL_CLOSES).map(|o| o.to_string()),
-            Some(format!("<{MEMORY_VALID_TIME}>"))
+            object_of(q, id, TEMPORAL_CLOSES).map(|o| o.to_string()),
+            Some(format!("<{TEMPORAL_VALID_TIME}>"))
         );
-        let stamp = "\"2026-09-01T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>";
-        let dt = "\"2026-09-01T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime>";
+        let stamp = |v: &str| format!("\"{v}\"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>");
         assert_eq!(
-            object_of(q, id, DL_VALID_UNTIL).map(|o| o.to_string()),
-            Some(stamp.to_string())
+            object_of(q, id, TEMPORAL_VALID_FROM).map(|o| o.to_string()),
+            Some(stamp("2026-09-01T00:00:00Z")),
+            "the end of valid time is the closure's own validFrom"
         );
         assert_eq!(
-            object_of(q, id, PROV_GENERATED_AT_TIME).map(|o| o.to_string()),
-            Some(dt.to_string()),
-            "the closure's own recorded time is PROV"
+            object_of(q, id, TEMPORAL_RECORDED_FROM).map(|o| o.to_string()),
+            Some(stamp("2026-09-02T00:00:00Z")),
+            "the closure's recorded time is temporal:recordedFrom, a dateTimeStamp"
         );
         assert_eq!(
             object_of(q, id, PROV_WAS_ATTRIBUTED_TO).map(|o| o.to_string()),
             Some(format!("<{AGENT}>"))
         );
-        // Not a version: no reified statement, not a prov:Entity, never closed.
-        for p in [RDF_SUBJECT, RDF_PREDICATE, RDF_OBJECT, TEMPORAL_VALID_FROM] {
+        // Reifies nothing, is not a prov:Entity, never closed; no PROV time of its own.
+        for p in [RDF_SUBJECT, RDF_PREDICATE, RDF_OBJECT] {
             assert!(object_of(q, id, p).is_none(), "{p}");
         }
-        assert_ne!(
-            object_of(q, id, RDF_TYPE).map(|o| o.to_string()),
-            Some(format!("<{PROV_ENTITY}>"))
-        );
+        assert!(q
+            .iter()
+            .all(|x| x.predicate.as_str() != "http://www.w3.org/ns/prov#generatedAtTime"));
+        assert!(!types.contains(&format!("<{PROV_ENTITY}>")));
         for quad in q {
             assert_eq!(quad.graph_name.to_string(), format!("<{GRAPH_PROVENANCE}>"));
+        }
+    }
+
+    /// A version is typed as a temporal assertion (so upstream's `supersedes`
+    /// class check holds) and still never carries a closure's terms.
+    #[test]
+    fn a_version_is_a_temporal_assertion_and_not_a_closure() {
+        let q = build_assertion_version(&input_open()).unwrap();
+        let id = &q.entity_iri;
+        let types: BTreeSet<String> = q
+            .provenance_quads
+            .iter()
+            .filter(|x| {
+                x.subject.to_string() == format!("<{id}>") && x.predicate.as_str() == RDF_TYPE
+            })
+            .map(|x| x.object.to_string())
+            .collect();
+        assert_eq!(
+            types,
+            BTreeSet::from([
+                format!("<{PROV_ENTITY}>"),
+                format!("<{TEMPORAL_ASSERTION}>")
+            ])
+        );
+        for p in [TEMPORAL_SUPERSEDES, TEMPORAL_CLOSES] {
+            assert!(object_of(&q.provenance_quads, id, p).is_none(), "{p}");
         }
     }
 
@@ -1359,10 +1403,13 @@ mod tests {
         input.reason = Some("corrected".to_string());
         let c = build_closure(&v, &input).unwrap();
         let q = &c.provenance_quads;
-        assert!(object_of(q, &c.closure_iri, DL_VALID_UNTIL).is_none());
+        assert!(
+            object_of(q, &c.closure_iri, TEMPORAL_VALID_FROM).is_none(),
+            "a recorded-time closure has no valid-time end"
+        );
         assert_eq!(
-            object_of(q, &c.closure_iri, DL_CLOSES).map(|o| o.to_string()),
-            Some(format!("<{MEMORY_RECORDED_TIME}>"))
+            object_of(q, &c.closure_iri, TEMPORAL_CLOSES).map(|o| o.to_string()),
+            Some(format!("<{TEMPORAL_RECORDED_TIME}>"))
         );
         assert_eq!(
             object_of(q, &c.closure_iri, DL_REASON).map(|o| o.to_string()),
@@ -1385,7 +1432,7 @@ mod tests {
         let closes = c
             .provenance_quads
             .iter()
-            .filter(|q| q.predicate.as_str() == DL_CLOSES)
+            .filter(|q| q.predicate.as_str() == TEMPORAL_CLOSES)
             .count();
         assert_eq!(closes, 2);
         assert_eq!(c.closure.clocks.len(), 2);

@@ -23,10 +23,11 @@
 //!
 //! ## Stores in the old form
 //!
-//! A store that still holds the v1 form (a bare `dl:validTo`, or
-//! `dl:validFrom` on a version) is not read or extended here: [`legacy_forms`]
-//! finds it, boot logs it and the sync records no history until the offline
-//! refit has been run.
+//! A store that still holds an earlier form is not read or extended here:
+//! [`legacy_forms`] finds it, boot logs it and the sync records no history until
+//! the offline tool has been run. The earlier forms are v1 (a bare `dl:validTo`,
+//! or `dl:validFrom` on a version), and v2 (any IRI of the retired placeholder
+//! namespace, or a `dl:Closure`; see [`crate::legacy_v2`]).
 //!
 //! ## Scope
 //!
@@ -173,19 +174,33 @@ fn term_time(term: Option<&Term>) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
-/// Which parts of the pre-v2 (v1) temporal form a store still holds.
+/// Which parts of an earlier (v1 or v2) temporal form a store still holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LegacyForms {
     /// A bare `dl:validTo` quad on something in the provenance graph.
     pub bare_valid_to: bool,
-    /// A `dl:validFrom` on an assertion version (v2 uses `temporal:validFrom`).
+    /// A `dl:validFrom` on an assertion version (v2 and v3 use `temporal:validFrom`).
     pub version_valid_from: bool,
+    /// Any IRI of the retired placeholder namespace, as subject, predicate or object.
+    pub placeholder_iri: bool,
+    /// A `dl:Closure` record (v2).
+    pub dl_closure: bool,
 }
 
 impl LegacyForms {
     /// True when any v1 form is present.
     pub fn any(&self) -> bool {
+        self.bare_valid_to || self.version_valid_from || self.placeholder_iri || self.dl_closure
+    }
+
+    /// True when the v1 form (a bare `dl:validTo`, or `dl:validFrom` on a version) is present.
+    pub fn v1(&self) -> bool {
         self.bare_valid_to || self.version_valid_from
+    }
+
+    /// True when the v2 form (placeholder-namespace IRIs or `dl:Closure` records) is present.
+    pub fn v2(&self) -> bool {
+        self.placeholder_iri || self.dl_closure
     }
 
     /// A short description for logs and the sync report.
@@ -197,16 +212,23 @@ impl LegacyForms {
         if self.version_valid_from {
             found.push("dl:validFrom on versions");
         }
+        if self.placeholder_iri {
+            found.push("placeholder-namespace IRIs");
+        }
+        if self.dl_closure {
+            found.push("dl:Closure records");
+        }
         found.join(" and ")
     }
 }
 
-/// Read-only boot guard: does the provenance graph still hold the v1 form?
+/// Read-only boot guard: does the provenance graph still hold an earlier form?
 ///
-/// A v2 reader would see none of such a store's history (versions carry
-/// `dl:validFrom`, not `temporal:validFrom`) and the sync would open every
-/// public triple again beside it. The offline refit tool rewrites the store;
-/// until then corpus history is disabled. Never writes.
+/// A v3 reader would see none of such a store's history (v1 versions carry
+/// `dl:validFrom`, v2 versions the placeholder-namespace `validFrom`, not the
+/// upstream `temporal:validFrom`) and the sync would open every public triple
+/// again beside it. The offline tools rewrite the store; until then corpus
+/// history is disabled. Never writes.
 pub fn legacy_forms(store: &Store) -> Result<LegacyForms, String> {
     let ask = |body: &str| -> Result<bool, String> {
         let sparql = format!(
@@ -224,6 +246,13 @@ pub fn legacy_forms(store: &Store) -> Result<LegacyForms, String> {
     Ok(LegacyForms {
         bare_valid_to: ask("?s dl:validTo ?end")?,
         version_valid_from: ask("?v rdf:subject ?s ; dl:validFrom ?from")?,
+        placeholder_iri: ask(&format!(
+            "?s ?p ?o . FILTER ( STRSTARTS(STR(?p), \"{p}\") \
+             || (isIRI(?o) && STRSTARTS(STR(?o), \"{p}\")) \
+             || STRSTARTS(STR(?s), \"{p}\") )",
+            p = crate::legacy_v2::PLACEHOLDER_PREFIX
+        ))?,
+        dl_closure: ask(&format!("?c rdf:type <{}>", crate::legacy_v2::DL_CLOSURE))?,
     })
 }
 
@@ -274,7 +303,6 @@ pub fn open_corpus_versions(store: &Store) -> Result<Vec<AssertionVersion>, Stri
     let sparql = format!(
         r#"PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX prov: <http://www.w3.org/ns/prov#>
-PREFIX dl: <{DL_NS}>
 PREFIX temporal: <{TEMPORAL_NS}>
 SELECT ?entity ?subject ?predicate ?object ?validFrom ?generatedAt
 WHERE {{
@@ -287,7 +315,7 @@ WHERE {{
             temporal:recordedFrom ?generatedAt ;
             prov:wasGeneratedBy ?activity .
     ?activity <{CORPUS_SYNC_WRITER_PREDICATE}> "{CORPUS_SYNC_WRITER}" .
-    MINUS {{ ?closure dl:closesVersion ?entity }}
+    MINUS {{ ?closure temporal:supersedes ?entity }}
   }}
 }}"#
     );
@@ -574,7 +602,7 @@ pub fn verify_and_record(
     match legacy_forms(store) {
         Ok(found) if found.any() => {
             report.not_recorded_reason = Some(format!(
-                "the store holds the pre-v2 temporal form ({}); run the refit tool before corpus history resumes",
+                "the store holds an earlier temporal form ({}); run the refit tool before corpus history resumes",
                 found.describe()
             ));
             return report;
@@ -737,7 +765,7 @@ mod tests {
 PREFIX prov: <http://www.w3.org/ns/prov#>
 PREFIX temporal: <{TEMPORAL_NS}>
 SELECT ?e ?s ?p ?o ?f ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
-  ?e rdf:subject ?s ; rdf:predicate ?p ; rdf:object ?o ; temporal:validFrom ?f ;
+  ?e a prov:Entity ; rdf:subject ?s ; rdf:predicate ?p ; rdf:object ?o ; temporal:validFrom ?f ;
      temporal:recordedFrom ?g . }} }}"#
         );
         let QueryResults::Solutions(rows) = store.query(&sparql).unwrap() else {
@@ -760,11 +788,10 @@ SELECT ?e ?s ?p ?o ?f ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
     /// Every closure record in the store, as pure values.
     fn all_closures(store: &Store) -> Vec<ClosureRecord> {
         let sparql = format!(
-            r#"PREFIX prov: <http://www.w3.org/ns/prov#>
-PREFIX dl: <{DL_NS}>
+            r#"PREFIX temporal: <{TEMPORAL_NS}>
 SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
-  ?c a dl:Closure ; dl:closesVersion ?v ; dl:closes ?k ; prov:generatedAtTime ?g .
-  OPTIONAL {{ ?c dl:validUntil ?u }} }} }}"#
+  ?c a temporal:Closure ; temporal:supersedes ?v ; temporal:closes ?k ; temporal:recordedFrom ?g .
+  OPTIONAL {{ ?c temporal:validFrom ?u }} }} }}"#
         );
         let QueryResults::Solutions(rows) = store.query(&sparql).unwrap() else {
             panic!()
@@ -774,8 +801,8 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
             let r = r.unwrap();
             let id = term_str(r.get("c")).unwrap();
             let clock = match term_str(r.get("k")).unwrap().as_str() {
-                crate::temporal_vocab::MEMORY_VALID_TIME => Clock::ValidTime,
-                crate::temporal_vocab::MEMORY_RECORDED_TIME => Clock::RecordedTime,
+                crate::temporal_vocab::TEMPORAL_VALID_TIME => Clock::ValidTime,
+                crate::temporal_vocab::TEMPORAL_RECORDED_TIME => Clock::RecordedTime,
                 other => panic!("unknown clock {other}"),
             };
             by_closure
@@ -1010,7 +1037,7 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
             found,
             LegacyForms {
                 bare_valid_to: true,
-                version_valid_from: false
+                ..LegacyForms::default()
             }
         );
         assert!(found.describe().contains("dl:validTo"));
@@ -1032,6 +1059,63 @@ SELECT ?c ?v ?k ?u ?g WHERE {{ GRAPH <{GRAPH_PROVENANCE}> {{
                 .unwrap();
         }
         assert!(legacy_forms(&store2).unwrap().version_valid_from);
+    }
+
+    /// Guard cases for the v2 form: any IRI of the placeholder namespace (as
+    /// subject, predicate or object), or a `dl:Closure`, switches history off; a
+    /// v3 store does not.
+    #[test]
+    fn the_v2_form_is_found_by_either_of_its_marks() {
+        use crate::legacy_v2::{DL_CLOSURE, MEMORY_VALID_TIME, PLACEHOLDER_PREFIX};
+        let g = NamedNodeRef::new_unchecked(GRAPH_PROVENANCE);
+        let put = |store: &Store, s: &str, p: &str, o: &str| {
+            store
+                .insert(oxigraph::model::QuadRef::new(
+                    NamedNodeRef::new_unchecked(s),
+                    NamedNodeRef::new_unchecked(p),
+                    NamedNodeRef::new_unchecked(o),
+                    GraphNameRef::NamedNode(g),
+                ))
+                .unwrap();
+        };
+        let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+
+        // A v3 history is clean.
+        let clean = Store::new().unwrap();
+        sync(&clean, &graph(vec![node(1, "camera", true)], vec![]), t(9));
+        assert!(!legacy_forms(&clean).unwrap().any());
+
+        let by_class = Store::new().unwrap();
+        put(&by_class, "urn:x:c", rdf_type, DL_CLOSURE);
+        let f = legacy_forms(&by_class).unwrap();
+        assert!(f.dl_closure && !f.placeholder_iri && f.any());
+        assert!(f.describe().contains("dl:Closure"));
+
+        for (s, p, o) in [
+            ("urn:x:c", "urn:x:closes", MEMORY_VALID_TIME),
+            (
+                "urn:x:c",
+                &format!("{PLACEHOLDER_PREFIX}temporal#validFrom"),
+                "urn:x:o",
+            ),
+            (&format!("{PLACEHOLDER_PREFIX}x"), "urn:x:p", "urn:x:o"),
+        ] {
+            let store = Store::new().unwrap();
+            put(&store, s, p, o);
+            let f = legacy_forms(&store).unwrap();
+            assert!(f.placeholder_iri && !f.dl_closure && f.any(), "{s} {p} {o}");
+        }
+        // The same IRI outside the provenance graph is not this guard's business.
+        let elsewhere = Store::new().unwrap();
+        elsewhere
+            .insert(oxigraph::model::QuadRef::new(
+                NamedNodeRef::new_unchecked("urn:x:c"),
+                NamedNodeRef::new_unchecked("urn:x:p"),
+                NamedNodeRef::new_unchecked(MEMORY_VALID_TIME),
+                GraphNameRef::NamedNode(NamedNodeRef::new_unchecked(GRAPH_ASSERT)),
+            ))
+            .unwrap();
+        assert!(!legacy_forms(&elsewhere).unwrap().any());
     }
 
     #[test]
