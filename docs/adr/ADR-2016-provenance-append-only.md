@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: 43e6009235f8358e3096ba48616d3ad96e9df758
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -289,3 +289,7 @@ Re-verified at `41fcccb6efb6bb7f12551909f2e741a1d055f7d4`. Governed-path change 
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff 41fcccb6e..7da4c1798` over the governed paths). `src/services/ontology_mutation_service.rs`: the two `vault::parse` calls and the `vault::split` call gain a `Rules::PublicFlag` argument and a comment (the page is a knowledge page). `grep -nE 'INSERT DATA|DELETE|DROP|CLEAR'` over the file finds no SPARQL write, and `emit_activity_nonfatal` (`:216`) still resolves to the same insert-only primitive. Append-only holds. Read the diff and grepped; the root crate's tests were not run (they cannot be compiled in this container).
+
+## Re-verification — 2026-12-04 (`43e600923`)
+
+Re-verified at `43e600923` (`git diff 7da4c1798..43e600923` over the governed paths). The only governed change is one module-doc line in `provenance_emitter.rs`, which now points at `temporal_rewrite` instead of the deleted `temporal_refit`. The append-only claims are untouched; ADR-2219 (amended the same day) names the single contract rewrite as the operator-approved exception.
