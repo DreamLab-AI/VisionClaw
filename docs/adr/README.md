@@ -40,7 +40,7 @@ The [historical closeout routing note](../adr-history-closeout.md) points each f
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
 
-_167 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_168 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -211,3 +211,4 @@ _167 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2206](ADR-2206-community-hulls-show-cores-bridges-and-grounded-labels.md) | Community hulls show cores, bridges and grounded labels | — | 2026-11-20 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2219](ADR-2219-estate-temporal-contract-v2-closure-records.md) | Temporal contract v2 — versions never carry an end; closing is a closure record | DATA-authority-erasure | 2026-11-25 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2221](ADR-2221-vault-readers-accept-vocabulary-3-headers-beside-vocabulary-2.md) | The vault readers accept vocabulary 3 headers beside vocabulary 2, through one shared reading | VAULT-corpus-format | 2026-11-25 | accepted | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2232](ADR-2232-the-nostr-social-graph-is-a-third-graph-section.md) | The Nostr social graph is a third graph section, served as its own process on the frozen wire | BASELINE-architecture | 2026-12-08 | proposed | none | inactive | — | — | jjohare | visionclaw |
