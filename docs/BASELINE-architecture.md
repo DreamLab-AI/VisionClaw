@@ -278,6 +278,10 @@ owning ADR (the Protocol Registry becomes its owner).
 
 ### XR + React clients
 
+- **Private evidence (ADR-2127)**. Ontology → Query opens a local task report
+  through `TaskInspector`. Evidence stays in component state. Shared stores,
+  network requests and ontology mutations receive no report data.
+
 - **XR**: Godot 4 gdext client (`xr-client/rust`, separate workspace, Quest APK
   cdylib) forced to `gl_compatibility` — Vulkan multiview black-screens on
   SteamVR/Linux/NVIDIA (legacy ADR-136); glow/bloom off, Linear tonemap. 90fps

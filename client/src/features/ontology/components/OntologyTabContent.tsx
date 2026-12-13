@@ -23,6 +23,7 @@ import { OntologyPanel } from './OntologyPanel';
 import { OntologyBrowser } from './OntologyBrowser';
 import { InferencePanel } from './InferencePanel';
 import { SparqlConsole } from './SparqlConsole';
+import { TaskInspector } from './TaskInspector';
 import { OntologyExplorationControls, type OntologyScope } from './OntologyExplorationControls';
 import { OntologyForcesPanel } from './OntologyForcesPanel';
 import { useInferredEdgesStore } from '../store/useInferredEdgesStore';
@@ -76,8 +77,9 @@ export function OntologyTabContent() {
           <OntologyForcesPanel />
         </TabsContent>
 
-        <TabsContent value="query" className="space-y-4" role="tabpanel" aria-label="SPARQL query">
+        <TabsContent value="query" className="space-y-4" role="tabpanel" aria-label="SPARQL query and task evidence">
           <SparqlConsole />
+          <TaskInspector />
         </TabsContent>
 
         <TabsContent value="manage" className="space-y-4" role="tabpanel" aria-label="Ontology management">

@@ -99,3 +99,23 @@ Governed-path changes since `93302275e`:
 ## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
 
 Governed-path change: `crates/visionclaw-ontology/src/lib.rs` changes one doc line (the deleted `ontology_pipeline_service` is no longer listed). With `qualityGates.ontologyReasoning` off (default on), the shared engine holds no inferred closure, so answers come from asserted axioms only; the not-asserted versus false distinction is unchanged. **Decision unaffected.**
+
+## 2026-12-13 amendment — inspect a private analytical answer
+
+The Query pane accepts Loom ADR-140 `grounded-task/v1` reports locally.
+A reported record is a lexical match or explicit data binding. An empty
+selection means `not_asserted` for this search. Neither outcome establishes
+an OWL entailment. The displayed count covers the selected records only.
+Truncation and the report generation remain visible.
+
+The inspector follows answer → count → record or assertion → source →
+concept. It treats the file as untrusted display data, bounds file size
+and graph depth, rejects forward edges and renders values as text. It
+does not resolve links, call a model, persist inputs, or publish them to
+the shared graph. The user can clear the in-memory selection. Replay
+belongs to the local producer with current access to the original data.
+A structurally valid report carries no proof of authenticity.
+
+The React component and tests live under
+`client/src/features/ontology/components/TaskInspector.tsx` and
+`__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
