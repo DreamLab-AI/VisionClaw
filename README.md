@@ -130,7 +130,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [Stratum extension guide](stratum/README.md) covers shared coding skills, six optional sidecars and scheduled Dream reviews. [Public research](stratum/sidecars/research-tools/README.md) separates the operator’s search key from the coding workspace and includes local citation checks. These packages have their own build and approval process. The normal project launch does not install them.
+The [standalone Stratum catalogue](stratum/README.md#standalone-project-store) builds thirteen coding and research workflows without the Agentbox checkout. The [extension guide](stratum/README.md) also covers six optional sidecars and scheduled Dream reviews. [Public research](stratum/sidecars/research-tools/README.md) separates the operator’s search key from the coding workspace and includes local citation checks. These packages have their own build and approval process. The normal project launch does not install them.
 
 ## Working status
 
