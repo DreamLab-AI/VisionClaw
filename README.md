@@ -128,6 +128,10 @@ choice). The old `CODESCAPE=1` environment switch is gone; the menu and `--sidec
 
 The direct client port is loopback-only in the recorded deployment; hook ingest stays on the private container network. Codescape's main-port authentication remains open in its current implementation and `--require-auth` refuses startup. The development proxy is not production authentication. Microphone capture needs a secure browser context. Read [the extraction decision](docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md) and Codescape's own README before enabling it.
 
+## Optional Stratum extensions
+
+The [Stratum extension guide](stratum/README.md) covers shared coding skills, supervised tools and scheduled Dream reviews. These packages have their own build and approval process. The normal project launch does not install them.
+
 ## Working status
 
 **Source reviewed 21 October 2026 at `e2d4e2cc1`.** Recent commits add the consequence display/certification workflow and shared certificate crate. Source presence, tests at a revision, running services and device acceptance are separate evidence classes.
