@@ -45,8 +45,8 @@ same_file context/etc/stratum/profile.toml "$STRATUM_SDK/deploy/workhorse/profil
 
 same_file context/etc/stratum/sessions.toml "$STRATUM_SDK/deploy/workspace/sessions.toml"
 [[ ! -e store/profile.toml && ! -e context/store && ! -e context/notebooks ]]
-jq -e '.skills | length == 105' store/index.json >/dev/null
-for sample in skill-tuning/examples/{spec.json,edits.json,search-target.sh} cuda/example/kernel.cu pytorch-ml/example/train.py unsloth/example/train.py unsloth/example/job.json token-audit/examples/{claude,codex}.jsonl tree-search-coder/examples/{local,model}.json sparc-methodology/{references/roles.md,examples/slots.rs} voyager-skill-library/examples/{slots,metadata}.json expel-lesson-extractor/examples/{task,model}.json; do
+jq -e '.skills | length == 106' store/index.json >/dev/null
+for sample in stream-chain/examples/{analysis.json,refactor.json,test.json,optimise.json,availability.json,availability.sh} skill-tuning/examples/{spec.json,edits.json,search-target.sh} cuda/example/kernel.cu pytorch-ml/example/train.py unsloth/example/train.py unsloth/example/job.json token-audit/examples/{claude,codex}.jsonl tree-search-coder/examples/{local,model}.json sparc-methodology/{references/roles.md,examples/slots.rs} voyager-skill-library/examples/{slots,metadata}.json expel-lesson-extractor/examples/{task,model}.json; do
     same_file "$root/stratum/skills/$sample" "store/$sample"
 done
 find context store -type l -printf '%p -> %l\n' | LC_ALL=C sort | same_file - SYMLINKS
@@ -78,5 +78,5 @@ grep -Fq "stratum-notebook session start buildcheck" "$tmp/member/context/Docker
 [[ -x $tmp/member/context/notebooks/stratum-notebook ]]
 same_file "$root/stratum/clients/notebooks/stratum_kernel.py" "$tmp/member/context/notebooks/stratum_kernel.py"
 grep -Fq "$socket" "$tmp/member/store/profile.toml"
-jq -e '.skills | length == 106' "$tmp/member/store/index.json" >/dev/null
+jq -e '.skills | length == 107' "$tmp/member/store/index.json" >/dev/null
 echo "Standalone and member stores, release isolation and build arguments passed."
