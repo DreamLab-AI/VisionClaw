@@ -24,6 +24,8 @@ reject() {
 reject workspace-stage "$tmp/duplicate" --binary "$STRATUM_WORKER_BIN/stratum-skills"
 cp "$tmp/docker" "$tmp/stratum-workspace-attach"
 reject workspace-stage "$tmp/reserved" --binary "$tmp/stratum-workspace-attach"
+cp "$tmp/docker" "$tmp/stratum-notebook"
+reject workspace-stage "$tmp/both" --notebooks --binary "$tmp/stratum-notebook"
 reject workspace-stage "$tmp/conflict" --local-tools
 STRATUM_TOOLCHAIN_IMAGE=registry.example/workhorse:latest reject workspace-stage "$tmp/unpinned"
 "$launch" workspace-build "$RELEASE"
@@ -42,8 +44,8 @@ same_file() {
 same_file context/etc/stratum/profile.toml "$STRATUM_SDK/deploy/workhorse/profile.toml"
 
 same_file context/etc/stratum/sessions.toml "$STRATUM_SDK/deploy/workspace/sessions.toml"
-[[ ! -e store/profile.toml && ! -e context/store ]]
-jq -e '.skills | length == 95' store/index.json >/dev/null
+[[ ! -e store/profile.toml && ! -e context/store && ! -e context/notebooks ]]
+jq -e '.skills | length == 96' store/index.json >/dev/null
 find context store -type l -printf '%p -> %l\n' | LC_ALL=C sort | same_file - SYMLINKS
 sha256sum --check --quiet SHA256SUMS
 
@@ -67,8 +69,11 @@ name = "docs-review"
 command = "/usr/local/bin/stratum-ws-bridge"
 args = ["stdio", "--socket", "/run/member-apps/$socket.sock"]
 EOF
-"$launch" workspace-stage "$tmp/member" --bindings "$tmp/bind"
+"$launch" workspace-stage "$tmp/member" --notebooks --bindings "$tmp/bind"
 same_file context/etc/stratum/profile.toml "$tmp/member/context/etc/stratum/profile.toml"
+grep -Fq "stratum-notebook session start buildcheck" "$tmp/member/context/Dockerfile"
+[[ -x $tmp/member/context/notebooks/stratum-notebook ]]
+same_file "$root/stratum/clients/notebooks/stratum_kernel.py" "$tmp/member/context/notebooks/stratum_kernel.py"
 grep -Fq "$socket" "$tmp/member/store/profile.toml"
-jq -e '.skills | length == 96' "$tmp/member/store/index.json" >/dev/null
+jq -e '.skills | length == 97' "$tmp/member/store/index.json" >/dev/null
 echo "Standalone and member stores, release isolation and build arguments passed."
