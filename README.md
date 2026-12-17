@@ -153,7 +153,7 @@ Developers can [inspect a host application](stratum/providers/preview/README.md)
 
 The [standalone catalogue](stratum/README.md#standalone-project-store) builds **117 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fifteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping or withdrawing the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
-[Self-hosted credentials](stratum/providers/credential-broker/README.md) let members call approved chat and embedding services without putting a bearer token in the workspace. Managed calls require the local broker. For a [coding consultation](stratum/clients/companion/README.md#managed-consultation), review selected lines on the member’s client and approve a single signed request.
+[Self-hosted credentials](stratum/providers/credential-broker/README.md) let members call approved chat and embedding services without putting a bearer token in the workspace. Managed calls require the local broker. For a [coding consultation](stratum/clients/companion/README.md#managed-consultation), review selected lines on the member’s client and approve a single signed request. Operators can [verify and rotate encrypted bindings offline](stratum/providers/credential-broker/README.md#check-grants-and-rotate-offline).
 
 Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for short coding replies through an existing model-tools installation. The optional GPU service has no published port.
 
