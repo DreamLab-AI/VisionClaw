@@ -191,7 +191,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Coding session recovery](stratum/skills/lazy-fetch/SKILL.md) | Resume an interrupted task and check whether earlier validation still covers the working tree |
 | [Codex companion](stratum/clients/companion/README.md) | Review selected code excerpts, challenge a design or request a proposed fix through a member’s own Codex login. |
 | [Scheduled work](stratum/clients/schedule-review/README.md) | Check a private schedule export for missed work and timing changes before installing recurring or one-off jobs. One-off jobs need source builds of the CLI and controller. |
-| [Dream Machine](stratum/skills/dream-machine/SKILL.md) | Nominate a repository on pause, check the rotation across nights and trace improvements to paired measurements before a backlog review. |
+| [Dream Machine](stratum/skills/dream-machine/SKILL.md) | Nominate a repository on pause, [preapprove one night of source reviews](stratum/scripts/dream-inbox/README.md#preapprove-one-calendar-night) and trace improvements to paired measurements. |
 | [Nightly Dream review](stratum/scripts/dream-evidence/README.md#renew-a-night) | Inspect the previous allocation, verify experiment receipts and renew the queue without losing pauses or rotation history. |
 | [Dream inbox](stratum/scripts/dream-inbox/README.md) | Track source requests, run an optional [model review](stratum/scripts/dream-inbox/README.md#run-a-bounded-model-review), verify Git excerpts, reconcile signed decisions and prepare forum drafts. |
 | [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs |
