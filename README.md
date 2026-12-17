@@ -183,6 +183,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Sequential workflows](stratum/clients/chain/README.md) | Pass complete results between tools or coding sessions and resume interrupted work from a private checkpoint. |
 | [Codex companion](stratum/clients/companion/README.md) | Review selected code excerpts, challenge a design or request a proposed fix through a member’s own Codex login. |
 | [Scheduled work](stratum/clients/schedule-review/README.md) | Check a private schedule export for missed work and timing changes before installing recurring or one-off jobs. One-off jobs need source builds of the CLI and controller. |
+| [Nightly Dream review](stratum/scripts/dream-evidence/README.md#renew-a-night) | Inspect the previous allocation, verify experiment receipts and renew the queue without losing pauses or rotation history. |
 | [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs |
 | [Unsloth](stratum/skills/unsloth/SKILL.md) | Train private LoRA or QLoRA adapters and record a GGUF export with Selvedge |
 | [PyTorch and CUDA](stratum/providers/lab/README.md) | Prepare training and kernel jobs, then check returned files against the reviewed inputs and operator receipt |
