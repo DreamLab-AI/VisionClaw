@@ -130,7 +130,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **64 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **65 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
@@ -138,6 +138,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Offline CAD](stratum/clients/cad/README.md) | Model and draw parts, analyse loads, check boards and robot descriptions, and render on CPU |
 | [Architecture Studio](stratum/clients/aec/README.md) | Estimate workplace areas from seat counts and validate local furniture schedules |
 | [Offline diagrams](stratum/clients/diagrams/README.md) | Render Mermaid locally and verify repository diagrams against the Git revision they describe |
+| [Independent diagram review](stratum/clients/sealmap-review/README.md) | Check source fidelity locally and preview optional critical and premortem reviews |
 | [Planning and benchmarks](stratum/clients/evidence/README.md) | Check decisions against requirements, order dependent tasks and compare measured changes before review |
 | [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
