@@ -130,7 +130,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **91 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **92 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
@@ -140,6 +140,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Editorial review](stratum/skills/prose-sanitiser/SKILL.md) | Check drafts, invisible characters and metadata on a private copy |
 | [Source review](stratum/skills/security-testing/SKILL.md) | Scan a local snapshot and report rule IDs and locations without printing matched secrets |
 | [TerraCraft](stratum/skills/terracraft/SKILL.md) | Build a world archive from local map data and opt into online elevation |
+| [RuVector catalogue](stratum/skills/ruvector-catalog/SKILL.md) | Find Rust and npm candidates in a local checkout, verify bindings and plan a reversible migration |
 | [Model identity](stratum/skills/selvedge/SKILL.md) and [routing experiments](stratum/skills/weight-space-programming/SKILL.md) | Check model files, rehearse reversible edits and compare routing choices on labelled cases |
 | [Compute estimates](stratum/clients/compute/README.md) | Calculate planned and metered costs from a local rate card and flag budget overruns |
 | [UK document review](stratum/skills/uk-legal/SKILL.md) and [EU AI Act research](stratum/skills/eu-ai-act/SKILL.md) | Check quotations against local documents and request official sources for human review |
