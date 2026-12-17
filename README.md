@@ -151,7 +151,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 Developers can [inspect a host application](stratum/providers/preview/README.md) through an approved HTTPS origin in a private Stratum browser.
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **113 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fourteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **114 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fourteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
 **Blender, QGIS and ComfyUI start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, private ComfyUI queues, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
 
@@ -205,6 +205,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Podcast evidence](stratum/skills/podcast-knowledge-ingest/SKILL.md) | Check weekly assertions against transcripts and identify topics supported across episodes |
 | [UK solar planning](stratum/clients/solar/README.md) | Size a ground-mounted array offline and check shadows, yield and feeder scenarios |
 | [QGIS](stratum/skills/qgis/SKILL.md) | Inspect layers, analyse terrain and export maps in a [private QGIS session](stratum/providers/model-broker/qgis/README.md) |
+| [Unreal Engine](stratum/providers/unreal/README.md) | Review one editor action at a time, inspect the result and keep a private execution record. |
 | [Physics motion](stratum/skills/isaac-sim/SKILL.md) | Compare trajectories offline and bake them into Blender. [Isaac Sim jobs](stratum/providers/isaac-sim/README.md) require separate GPU verification. |
 | [Ontology](stratum/clients/ontology/README.md) | Check local concepts and citations, stage changes and optionally [query a reasoned graph](stratum/sidecars/ontology-tools/README.md) |
 | [Explainer](stratum/skills/explainer/SKILL.md) | Turn Markdown into an offline handbook and check its claims against source lines |
