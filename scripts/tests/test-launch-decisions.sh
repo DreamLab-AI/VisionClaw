@@ -32,12 +32,38 @@ DECISION_WEIGHTS=/fixture docker compose --env-file /dev/null \
 OPENJEV_MODEL_DIR=/fixture OPENJEV_WEIGHTS_SHA256=fixture docker compose --env-file /dev/null \
     -f stratum/providers/system-one/openjev.yaml config --format json >"$tmp/openjev-provider.json"
 python3 - "$tmp" "${JEV_DEPLOYMENT_TEST:-}" <<'PY'
-import json, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys
+
+def check_gpu(base, overlay, selector, backend):
+    cmd = ["docker", "compose", "--env-file", "/dev/null", "-f", base,
+           "-f", overlay, "-f", "embeddings.yaml", "config", "--format", "json"]
+    env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], DECISION_WEIGHTS="/fixture",
+               OPENJEV_MODEL_DIR="/fixture", OPENJEV_WEIGHTS_SHA256="fixture", DECISION_EMBED_GID="123")
+    for device in [None, "", "2", "GPU-12345678-1234-1234-1234-123456789abc"]:
+        result = subprocess.run(cmd, cwd="stratum/providers/system-one", capture_output=True,
+                                env=env if device is None else {**env, selector: device})
+        if not device:
+            assert result.returncode and selector.encode() in result.stderr
+            continue
+        result.check_returncode()
+        services = json.loads(result.stdout)["services"]
+        assert services["engine"]["environment"][backend] == "cuda"
+        for name, service in services.items():
+            assert "gpus" not in service
+            devices = service.get("deploy", {}).get("resources", {}).get("reservations", {}).get("devices", [])
+            assert devices == ([dict(driver="nvidia", capabilities=["gpu"], device_ids=[device])]
+                               if name == "engine" else [])
+
+check_gpu("compose.yaml", "gpu.yaml", "DECISION_GPU", "LAYA_DEVICE")
+check_gpu("openjev.yaml", "openjev-gpu.yaml", "OPENJEV_GPU", "OPENJEV_DEVICE")
+
 def config(name):
     return json.loads((pathlib.Path(sys.argv[1]) / (name + ".json")).read_text())
 for route_name, provider_name, expected_model in [
         ("local","provider","laya-typed-decisions"), ("openjev","openjev-provider","openjev")]:
     provider = config(provider_name)
+    for service in provider["services"].values():
+        assert "gpus" not in service and "devices" not in service.get("deploy", {}).get("resources", {}).get("reservations", {})
     network = provider["networks"]["decisions"]
     assert network["internal"]
     if route_name == "openjev":
