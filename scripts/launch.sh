@@ -105,7 +105,7 @@ ${YELLOW}Environments:${NC}
 ${YELLOW}Flags:${NC}
     ${GREEN}--with-agent${NC}   Also restart the agentic-workstation container
     STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
-    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim or none); remembered
+    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
 
 ${YELLOW}Examples:${NC}
@@ -1403,14 +1403,14 @@ clean_all() {
 # Show banner
 # ---------------------------------------------------------------------------
 # Optional sidecars: chosen at launch, default = what was chosen last time.
-# codescape is a compose profile of this stack; blender (gui-tools) and
-# isaac-sim are agentbox sidecars started through agentbox.sh afterwards.
+# Codescape is a Compose profile. Blender and QGIS start per installation.
 # ---------------------------------------------------------------------------
-SIDECAR_IDS=(codescape blender isaac-sim)
+SIDECAR_IDS=(codescape blender isaac-sim qgis)
 sidecar_label() {
     case "$1" in
         codescape) echo "Codescape     code-graph viewer, :${CODESCAPE_PORT:-4100}" ;;
-        blender)   echo "Blender+QGIS  GPU gui-tools sidecar" ;;
+        blender)   echo "Blender       private scene session" ;;
+        qgis)      echo "QGIS          private map session" ;;
         isaac-sim) echo "Isaac Sim     headless physics (needs GPU UUID)" ;;
     esac
 }
@@ -1545,32 +1545,21 @@ sidecar_summary() {
     (( ${#out[@]} )) && echo "${out[*]}" || echo "none"
 }
 
-# Blender and Isaac Sim live in the agentbox checkout. A failure here warns; it
-# never takes the main stack down. Already-running sidecars are left alone.
-start_agentbox_sidecars() {
-    local ab="$PROJECT_ROOT/agentbox/agentbox.sh" id name sub
-    for id in blender isaac-sim; do
-        if [[ "$id" == "blender" ]]; then name="gui-tools-service"; sub="gui-tools"; else name="isaac-sim"; sub="isaac-sim"; fi
-        if [[ "${SIDECAR_ON[$id]:-0}" != "1" ]]; then
-            # Deselecting never stops anything (a sidecar may hold a GPU job); say so.
-            if docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then
-                info "  - $id not selected but $name is still running; stop it with: $ab $sub down"
-            fi
-            continue
+# Deselecting never stops a service. A session can hold unsaved work.
+start_optional_sessions() {
+    local id ab="$PROJECT_ROOT/agentbox/agentbox.sh" np=0
+    for id in blender qgis; do
+        if [[ "${SIDECAR_ON[$id]:-0}" == 1 ]]; then
+            "$PROJECT_ROOT/stratum/providers/model-broker/sessions/start.sh" "$id" ||
+                warning "  - $id unavailable. Check the private session configuration. Main stack unaffected."
         fi
-        if [[ ! -x "$ab" ]]; then
-            warning "  - $id selected but $ab is missing; skipped"
-            continue
-        fi
-        if docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then
-            info "  - $id already running ($name)"
-            continue
-        fi
-        log "Starting $id sidecar..."
-        # --no-prompt must reach the GPU picker too, or an agent's launch would wait on it.
-        local np=0; [[ "$SIDECAR_PROMPT" == "false" ]] && np=1
-        ISAAC_SIM_NO_PROMPT="$np" "$ab" "$sub" up || warning "  - $id sidecar failed to start (main stack unaffected); see: $ab $sub logs"
     done
+    if docker inspect -f '{{.State.Running}}' isaac-sim 2>/dev/null | grep -q true; then
+        info "  - Isaac Sim already running. Leaving it in place."
+    elif [[ "${SIDECAR_ON[isaac-sim]:-0}" == 1 ]]; then
+        [[ "$SIDECAR_PROMPT" == "false" ]] && np=1
+        ISAAC_SIM_NO_PROMPT="$np" "$ab" isaac-sim up || warning "  - Isaac Sim unavailable. Main stack unaffected."
+    fi
 }
 
 show_banner() {
@@ -1611,7 +1600,7 @@ main() {
                 echo ""
             fi
             start_environment
-            start_agentbox_sidecars
+            start_optional_sessions
             ;;
         down)
             stop_environment
@@ -1646,7 +1635,7 @@ main() {
                 echo ""
             fi
             restart_environment
-            start_agentbox_sidecars
+            start_optional_sessions
             ;;
         restart-agent)
             check_prerequisites
