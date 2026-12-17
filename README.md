@@ -130,12 +130,13 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **38 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers ten optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **41 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers eleven optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
+| [Ontology](stratum/clients/ontology/README.md) | Check local concepts and citations, stage changes and optionally [query a reasoned graph](stratum/sidecars/ontology-tools/README.md) |
 | [Explainer](stratum/skills/explainer/SKILL.md) | Turn Markdown into an offline handbook and check its claims against source lines |
 | [Anatomy](stratum/skills/anatomy/SKILL.md) | Build interactive technical figures and check their geometry, keyboard input and mobile layout |
 | [Motion graphics](stratum/clients/motion/README.md) | Render local HTML scenes, check for frozen frames and master sound effects |
