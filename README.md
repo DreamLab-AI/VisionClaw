@@ -130,12 +130,13 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **43 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers twelve optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **44 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers twelve optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
+| [Transcript archive](stratum/skills/youtube-transcript-archiver/SKILL.md) | Resume a podcast backfill, preserve edited notes and review sources across episodes |
 | [UK solar planning](stratum/clients/solar/README.md) | Size a ground-mounted array offline and check shadows, yield and feeder scenarios |
 | [QGIS](stratum/skills/qgis/SKILL.md) | Inspect layers, analyse terrain and export maps in a [private QGIS session](stratum/providers/model-broker/qgis/README.md) |
 | [Ontology](stratum/clients/ontology/README.md) | Check local concepts and citations, stage changes and optionally [query a reasoned graph](stratum/sidecars/ontology-tools/README.md) |
