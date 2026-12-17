@@ -36,9 +36,9 @@ import json, os, pathlib, subprocess, sys
 
 def check_gpu(base, overlay, selector, backend):
     cmd = ["docker", "compose", "--env-file", "/dev/null", "-f", base,
-           "-f", overlay, "-f", "embeddings.yaml", "config", "--format", "json"]
+           "-f", overlay, "-f", "embeddings.yaml", "-f", "broker.yaml", "config", "--format", "json"]
     env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], DECISION_WEIGHTS="/fixture",
-               OPENJEV_MODEL_DIR="/fixture", OPENJEV_WEIGHTS_SHA256="fixture", DECISION_EMBED_GID="123")
+               OPENJEV_MODEL_DIR="/fixture", OPENJEV_WEIGHTS_SHA256="fixture", DECISION_EMBED_GID="123", DECISION_SOCKET_DIR="/fixture/broker")
     for device in [None, "", "2", "GPU-12345678-1234-1234-1234-123456789abc"]:
         result = subprocess.run(cmd, cwd="stratum/providers/system-one", capture_output=True,
                                 env=env if device is None else {**env, selector: device})
@@ -49,6 +49,13 @@ def check_gpu(base, overlay, selector, backend):
         services = json.loads(result.stdout)["services"]
         assert services["engine"]["environment"][backend] == "cuda"
         for name, service in services.items():
+            assert "ports" not in service
+            mounts = [v for v in service["volumes"] if v["target"] == "/run/decision-broker"]
+            if name == "facade":
+                assert service["environment"]["SSO_BROKER_SOCKET"] == "/run/decision-broker/decision.sock"
+                assert len(mounts) == 1 and mounts[0]["source"] == "/fixture/broker"
+            else:
+                assert not mounts
             assert "gpus" not in service
             devices = service.get("deploy", {}).get("resources", {}).get("reservations", {}).get("devices", [])
             assert devices == ([dict(driver="nvidia", capabilities=["gpu"], device_ids=[device])]
@@ -71,7 +78,7 @@ for route_name, provider_name, expected_model in [
         assert provider["services"]["engine"]["volumes"][0]["read_only"]
     engine = provider["services"]["engine"]
     assert "stratum-decision-facade" in engine["networks"]["decisions"]["aliases"]
-    assert all(p["host_ip"] == "127.0.0.1" and p["target"] == 8097 for p in engine["ports"])
+    assert all("ports" not in service for service in provider["services"].values())
     assert provider["services"]["facade"]["network_mode"] == "service:engine"
     local, external = config(route_name), config("external")
     route = local["networks"]["stratum_decisions"]
