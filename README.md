@@ -130,7 +130,16 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone Stratum catalogue](stratum/README.md#standalone-project-store) builds twenty-one workflows without the Agentbox checkout. [Three optional workspace tools](stratum/clients/workspace-tools/README.md) add local image processing, gateway-backed web summaries and member-funded Gemini URL analysis. The [extension guide](stratum/README.md) also covers nine optional sidecars and scheduled Dream reviews. [Private Blender sessions](stratum/providers/model-broker/blender/README.md) separate viewport and frame controls from Python execution. [Private rendering](stratum/sidecars/comfy-tools/README.md) gives each authorised installation its own ComfyUI queue. [Private mail](stratum/sidecars/mail-tools/README.md) keeps gateway credentials on the host and allows separate approvals for summaries, raw messages and inbox refresh. [Public research](stratum/sidecars/research-tools/README.md) separates the operator’s search key from the coding workspace and includes local citation checks. These packages have their own build and approval process. The normal project launch does not install them.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **24 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers ten optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+
+| Extension | What the member can do |
+|---|---|
+| [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
+| [Chrome](stratum/providers/model-broker/browser/README.md) | Inspect and interact with pages in a private browser profile |
+| [Blender](stratum/providers/model-broker/blender/README.md) | Check frames and capture the viewport with Python execution disabled |
+| [ComfyUI](stratum/sidecars/comfy-tools/README.md) | Inspect a private render queue and submit approved graphs |
+| [Mail](stratum/sidecars/mail-tools/README.md) | Request summaries, raw messages or inbox refresh under separate grants |
+| [Research](stratum/sidecars/research-tools/README.md) | Search through an operator service and check citations locally |
 
 ## Working status
 
