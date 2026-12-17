@@ -6,11 +6,14 @@ use visionclaw_jev::{config::Item, hub::JevHub, wire::Question};
 #[ignore = "requires the local System One façade"]
 async fn local_facade_answers_all_three_primitives() {
     if let Ok(url) = std::env::var("SYSTEM_ONE_SMOKE_ENDPOINT") {
+        let model = std::env::var("SYSTEM_ONE_SMOKE_MODEL")
+            .unwrap_or_else(|_| "laya-typed-decisions".into());
+        assert!(matches!(model.as_str(), "laya-typed-decisions" | "openjev"));
         let client = JevHub::with_transport(
             move |key| match key {
                 "VISIONCLAW_JEV" | "VISIONCLAW_JEV_LOCAL" => Some("1".into()),
                 "VISIONCLAW_JEV_ENDPOINT" => Some(url.clone()),
-                "VISIONCLAW_JEV_MODEL" => Some("laya-typed-decisions".into()),
+                "VISIONCLAW_JEV_MODEL" => Some(model.clone()),
                 "VISIONCLAW_JEV_TIMEOUT_MS" => Some("4000".into()),
                 _ => None,
             },
@@ -25,7 +28,10 @@ async fn local_facade_answers_all_three_primitives() {
         endpoint.url,
         "http://stratum-decision-facade:8097/v1/systemone"
     );
-    assert_eq!(endpoint.model, "laya-typed-decisions");
+    assert!(matches!(
+        endpoint.model.as_str(),
+        "laya-typed-decisions" | "openjev"
+    ));
     assert!(endpoint.bearer.is_none());
     check_answers(JevHub::from_env()).await;
 }

@@ -51,7 +51,12 @@ fn resolved_local_route_covers_all_items() {
             endpoint.url,
             "http://stratum-decision-facade:8097/v1/systemone"
         );
-        assert_eq!(endpoint.model, "laya-typed-decisions");
+        let expected = std::env::var("VISIONCLAW_JEV_MODEL").unwrap();
+        assert!(matches!(
+            expected.as_str(),
+            "laya-typed-decisions" | "openjev"
+        ));
+        assert_eq!(endpoint.model, expected);
         assert!(endpoint.bearer.is_none());
         assert_eq!(endpoint.timeout.as_millis(), 4000);
     }

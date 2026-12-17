@@ -105,7 +105,7 @@ ${YELLOW}Environments:${NC}
 
 ${YELLOW}Flags:${NC}
     ${GREEN}--with-workspace${NC}   Attach to your Stratum session after up or restart
-    STRATUM_DECISIONS=local selects a running Stratum provider. External routing is the default.
+    STRATUM_DECISIONS=local selects Laya. Use openjev for the separate OpenJev service. External routing is the default.
     STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
     ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis,loom,comfy or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
@@ -413,8 +413,14 @@ docker_compose() {
     local profile profiles profile_args=() files=(-f "$COMPOSE_FILE")
     case "${STRATUM_DECISIONS:-external}" in
         external) ;;
-        local) files+=(-f "$PROJECT_ROOT/stratum/providers/system-one/consumers.yaml") ;;
-        *) error "STRATUM_DECISIONS must be external or local"; return 1 ;;
+        local|openjev)
+            local -x STRATUM_ROUTE_MODEL=laya-typed-decisions STRATUM_ROUTE_NETWORK=stratum-decisions_decisions
+            if [[ $STRATUM_DECISIONS == openjev ]]; then
+                STRATUM_ROUTE_MODEL=openjev
+                STRATUM_ROUTE_NETWORK=stratum-openjev_decisions
+            fi
+            files+=(-f "$PROJECT_ROOT/stratum/providers/system-one/consumers.yaml") ;;
+        *) error "STRATUM_DECISIONS must be external, local or openjev"; return 1 ;;
     esac
     IFS=',' read -ra profiles <<< "$COMPOSE_PROFILES"
     for profile in "${profiles[@]}"; do
@@ -818,21 +824,23 @@ start_speech_engines() {
 # Check before stopping or recreating anything. Never launch a provider with
 # guessed weights or silently fall back to an external endpoint.
 check_decision_route() {
+    local project=stratum-decisions
     case "${STRATUM_DECISIONS:-external}" in
         external) return 0 ;;
         local) ;;
-        *) error "STRATUM_DECISIONS must be external or local"; return 1 ;;
+        openjev) project=stratum-openjev ;;
+        *) error "STRATUM_DECISIONS must be external, local or openjev"; return 1 ;;
     esac
-    local network=stratum-decisions_decisions engine facade
-    if ! docker network inspect "$network" | jq -e '
-        .[0] | .Internal == true and .Labels["com.docker.compose.project"] == "stratum-decisions"
+    local network=${project}_decisions engine facade
+    if ! docker network inspect "$network" | jq -e --arg project "$project" '
+        .[0] | .Internal == true and .Labels["com.docker.compose.project"] == $project
         and .Labels["com.docker.compose.network"] == "decisions"' >/dev/null; then
-        error "Local decisions require the private stratum-decisions network"
+        error "Local decisions require the private $project network"
         return 1
     fi
-    engine=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=stratum-decisions \
+    engine=$(docker ps -q --no-trunc --filter "label=com.docker.compose.project=$project" \
         --filter label=com.docker.compose.service=engine --filter health=healthy) || return 1
-    facade=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=stratum-decisions \
+    facade=$(docker ps -q --no-trunc --filter "label=com.docker.compose.project=$project" \
         --filter label=com.docker.compose.service=facade --filter health=healthy) || return 1
     if [[ ! $engine =~ ^[a-f0-9]{64}$ || ! $facade =~ ^[a-f0-9]{64}$ ]] ||
         ! docker inspect "$engine" "$facade" | jq -e --arg net "$network" '

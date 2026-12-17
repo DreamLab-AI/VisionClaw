@@ -147,7 +147,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-**Local decisions.** [Connect System One](stratum/providers/system-one/README.md#connect-project-services) to use the project’s private model for VisionClaw, Loom and Codescape. The launcher checks the provider before restart. Select Loom or Codescape independently in the development menu. Pod applications still need individual broker grants.
+**Local decisions.** Choose Laya for a shared option budget or [OpenJev](stratum/providers/system-one/openjev-engine/README.md) for independent option scoring. [Connect System One](stratum/providers/system-one/README.md#connect-project-services) to use the project’s private model for VisionClaw, Loom and Codescape. The launcher checks the provider before restart. Select Loom or Codescape independently in the development menu. Pod applications still need individual broker grants.
 
 Developers can [inspect a host application](stratum/providers/preview/README.md) through an approved HTTPS origin in a private Stratum browser.
 
