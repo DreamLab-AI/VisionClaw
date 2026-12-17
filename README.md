@@ -126,6 +126,8 @@ The launcher remembers the choice (`.launch-sidecars`, gitignored) and offers it
 non-interactive start use `./scripts/launch.sh up dev --sidecars=codescape` (or `--no-prompt` to reuse last time's
 choice). The old `CODESCAPE=1` environment switch is gone; the menu and `--sidecars` are the only inputs.
 
+Select `stratum-extensions` in Codescape to explore this project’s skills, providers, jobs, clients, scripts and sidecars. These directories are mounted read-only. Keep credentials, generated stores and job data outside them. If you override `CODESCAPE_REPO` or `CODESCAPE_PATH_MAP`, update both settings to match the new scene.
+
 The direct client port is loopback-only in the recorded deployment; hook ingest stays on the private container network. Codescape's main-port authentication remains open in its current implementation and `--require-auth` refuses startup. The development proxy is not production authentication. Microphone capture needs a secure browser context. Read [the extraction decision](docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md) and Codescape's own README before enabling it.
 
 ## Optional Stratum extensions

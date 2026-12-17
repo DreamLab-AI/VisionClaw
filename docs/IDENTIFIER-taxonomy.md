@@ -143,7 +143,16 @@ the graph store, not the reverse.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 
-`cross_from_agentbox()` (`src/uri/mod.rs:672-719`) is the federation boundary
+VisionClaw embeds [the version 1.1.0 contract](../src/uri/federation-kinds.json)
+from the URI source directory. The historical paths inside its description refer
+to the original build. The archived bridge revision is
+`2496889c00ec939f8c70f82e509304b38972f638`. Run
+`scripts/tests/test-federation-contract.sh` to check the pinned bytes and build
+inputs. Pass a reference checkout as the first argument to compare its bridge
+contract during migration. Preserve the fixture rows and run both translator
+suites before accepting a new version.
+
+`cross_from_agentbox()` (`src/uri/mod.rs`) is the federation boundary
 translator — the counterpart of agentbox `bc20-provenance-bridge.js::toVisionclaw`.
 Closed kind map:
 

@@ -212,16 +212,6 @@ services:
       - ${HOST_PROJECT_ROOT:-.}/src:/app/src:ro
       - ${HOST_PROJECT_ROOT:-.}/crates:/app/crates:ro
       - ${HOST_PROJECT_ROOT:-.}/docs:/app/docs:ro
-      # src/uri/mod.rs include_str!s agentbox/schema/federation-kinds.json at COMPILE
-      # time, so it must exist under /app or cargo cannot build the lib at all. The
-      # dev image carries no source (it all arrives via these mounts), so without
-      # this line every dev build fails with
-      #   error: couldn't read `src/uri/../../agentbox/schema/federation-kinds.json`
-      # Mount schema/ ONLY, never the whole submodule: agentbox carries 262 files
-      # that ADR-2008 counts as build inputs (an entire unrelated Rust crate), so
-      # mounting all of it would make every agentbox bump force a spurious ~12min
-      # rebuild of visionclaw. schema/ is JSON alone and matches no input glob.
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/schema:/app/agentbox/schema:ro
       # solid-pod-rs + whelk-rs are crates.io deps — fetched into cargo cache, no bind mount needed.
       - ${HOST_PROJECT_ROOT:-.}/client/src:/app/client/src:ro
       - ${HOST_PROJECT_ROOT:-.}/client/public:/app/client/public:ro
@@ -512,14 +502,14 @@ services:
       # The VisionFlow estate as one scene (`estate`, the default: its L0 is the
       # ten repositories) plus each member repository as its own scene, served
       # from the same mounts (nested roots; ?repo=<label> selects one).
-      CODESCAPE_REPO: ${CODESCAPE_REPO:-estate=/repos/estate,visionclaw=/repos/estate/visionclaw,agentbox=/repos/estate/agentbox,codescape=/repos/estate/codescape,solid-pod-rs=/repos/estate/solid-pod-rs,nostr-rust-forum=/repos/estate/nostr-rust-forum,dreamlab-ai-website=/repos/estate/dreamlab-ai-website,loom=/repos/estate/loom,knowledgeGraph=/repos/estate/knowledgeGraph,sidestr-rs=/repos/estate/sidestr-rs,visiontouch-rs=/repos/estate/visiontouch-rs}
+      CODESCAPE_REPO: ${CODESCAPE_REPO:-estate=/repos/estate,visionclaw=/repos/estate/visionclaw,stratum-extensions=/repos/estate/stratum-extensions,codescape=/repos/estate/codescape,solid-pod-rs=/repos/estate/solid-pod-rs,nostr-rust-forum=/repos/estate/nostr-rust-forum,dreamlab-ai-website=/repos/estate/dreamlab-ai-website,loom=/repos/estate/loom,knowledgeGraph=/repos/estate/knowledgeGraph,sidestr-rs=/repos/estate/sidestr-rs,visiontouch-rs=/repos/estate/visiontouch-rs}
       # Build trees and run output, should any reach a mount. Patterns are
       # gitignore-style relative to each root; never name a member repository.
       CODESCAPE_EXCLUDES: ${CODESCAPE_EXCLUDES:-target/**,node_modules/**,data/**,logs/**,.dev-inputs/**,archive/**,vircadia-world/**,dist/**,.venv/**}
       # Rewrites the paths agents report (their own view of the checkout) to the
       # mount paths above: "<agent-side>=<mount>:<agent-side>=<mount>". A path
       # under nested roots lights up in the estate scene and the member's.
-      CODESCAPE_PATH_MAP: ${CODESCAPE_PATH_MAP:-/home/devuser/workspace/project=/repos/estate/visionclaw:/home/devuser/workspace/project/agentbox=/repos/estate/agentbox:/home/devuser/workspace/agentbox=/repos/estate/agentbox:/home/devuser/workspace/codescape=/repos/estate/codescape:/home/devuser/workspace/project/codescape=/repos/estate/codescape:/home/devuser/workspace/solid-pod-rs=/repos/estate/solid-pod-rs:/home/devuser/workspace/nostr-rust-forum=/repos/estate/nostr-rust-forum:/home/devuser/workspace/dreamlab-ai-website=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/project2=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/loom=/repos/estate/loom:/home/devuser/workspace/project/loom=/repos/estate/loom:/home/devuser/workspace/knowledgeGraph=/repos/estate/knowledgeGraph:/home/devuser/workspace/sidestr-rs=/repos/estate/sidestr-rs:/home/devuser/workspace/visiontouch-rs=/repos/estate/visiontouch-rs}
+      CODESCAPE_PATH_MAP: ${CODESCAPE_PATH_MAP:-/home/devuser/workspace/project=/repos/estate/visionclaw:/home/devuser/workspace/project/stratum=/repos/estate/stratum-extensions:/home/devuser/workspace/codescape=/repos/estate/codescape:/home/devuser/workspace/project/codescape=/repos/estate/codescape:/home/devuser/workspace/solid-pod-rs=/repos/estate/solid-pod-rs:/home/devuser/workspace/nostr-rust-forum=/repos/estate/nostr-rust-forum:/home/devuser/workspace/dreamlab-ai-website=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/project2=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/loom=/repos/estate/loom:/home/devuser/workspace/project/loom=/repos/estate/loom:/home/devuser/workspace/knowledgeGraph=/repos/estate/knowledgeGraph:/home/devuser/workspace/sidestr-rs=/repos/estate/sidestr-rs:/home/devuser/workspace/visiontouch-rs=/repos/estate/visiontouch-rs}
       CODESCAPE_INGEST_TOKEN_FILE: /run/secrets/codescape-ingest-token
       CODESCAPE_ASR_URL: ${CODESCAPE_ASR_URL:-ws://nemotron-asr:8000/api/asr-streaming}
       CODESCAPE_TTS_URL: ${CODESCAPE_TTS_URL:-http://pocket-tts:8000}
@@ -559,7 +549,7 @@ services:
       # can read them, whatever the exclude list says.
       # Root ignore rules stay visible so graphicle applies them to the view.
       - ${HOST_PROJECT_ROOT:-.}/.gitignore:/repos/estate/visionclaw/.gitignore:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/.gitignore:/repos/estate/agentbox/.gitignore:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/.gitignore:/repos/estate/stratum-extensions/.gitignore:ro
       - ${HOST_PROJECT_ROOT:-.}/src:/repos/estate/visionclaw/src:ro
       - ${HOST_PROJECT_ROOT:-.}/crates:/repos/estate/visionclaw/crates:ro
       - ${HOST_PROJECT_ROOT:-.}/client/src:/repos/estate/visionclaw/client/src:ro
@@ -567,16 +557,14 @@ services:
       - ${HOST_PROJECT_ROOT:-.}/scripts:/repos/estate/visionclaw/scripts:ro
       - ${HOST_PROJECT_ROOT:-.}/docs:/repos/estate/visionclaw/docs:ro
       - ${HOST_PROJECT_ROOT:-.}/tests:/repos/estate/visionclaw/tests:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/config:/repos/estate/agentbox/config:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/services:/repos/estate/agentbox/services:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/management-api:/repos/estate/agentbox/management-api:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/crates:/repos/estate/agentbox/crates:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/lib:/repos/estate/agentbox/lib:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/scripts:/repos/estate/agentbox/scripts:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/skills:/repos/estate/agentbox/skills:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/voice:/repos/estate/agentbox/voice:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/tests:/repos/estate/agentbox/tests:ro
-      - ${HOST_PROJECT_ROOT:-.}/agentbox/docs:/repos/estate/agentbox/docs:ro
+      # The consuming project's extension sources have their own scene.
+      # Keep stores, job outputs and deployment settings outside these directories.
+      - ${HOST_PROJECT_ROOT:-.}/stratum/clients:/repos/estate/stratum-extensions/clients:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/jobs:/repos/estate/stratum-extensions/jobs:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/providers:/repos/estate/stratum-extensions/providers:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/scripts:/repos/estate/stratum-extensions/scripts:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/sidecars:/repos/estate/stratum-extensions/sidecars:ro
+      - ${HOST_PROJECT_ROOT:-.}/stratum/skills:/repos/estate/stratum-extensions/skills:ro
       # The rest of the VisionFlow estate, same source-only rule. The siblings
       # are the agentbox workspace checkouts (host path of the
       # multi-agent-docker_workspace volume; override with CODESCAPE_ESTATE_ROOT).

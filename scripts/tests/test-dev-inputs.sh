@@ -95,7 +95,12 @@ while read -r src; do
     found="$(find "$src" \( -name node_modules -o -name target -o -name .git \) -prune -o \( "${SECRET_NAMES[@]}" \) -print 2>/dev/null | head -5)"
     rel="${src#"$SECRETS_ROOT"/}"
     check "no secret files under $rel${found:+ (found: $found)}" '[[ -z "$found" ]]'
-done < <(bind_sources visionclaw "$SECRETS_ROOT")
+done < <(
+    bind_sources visionclaw "$SECRETS_ROOT"
+    bind_sources codescape "$SECRETS_ROOT" | while read -r dir; do
+        [[ $dir == "$SECRETS_ROOT"/stratum/* ]] && echo "$dir"
+    done
+)
 
 echo "== 3. publish (host side)"
 proj="$TMP/proj"; mkdir -p "$proj/client" "$proj/scripts/lib"
@@ -213,7 +218,7 @@ check "a missing stamp makes the wrapper refuse (rc=$rc)" '[[ $rc -ne 0 ]] && gr
 check "a refused build never reaches cargo" '[[ ! -e "$w/app/cargo.calls" ]]'
 
 echo "== 6. launch.sh: redeploy and compose drift (fake docker)"
-lp="$TMP/lp"; mkdir -p "$lp/scripts/lib" "$lp/bin" "$lp/src" "$lp/crates" "$lp/client/src" "$lp/agentbox"
+lp="$TMP/lp"; mkdir -p "$lp/scripts/lib" "$lp/bin" "$lp/src" "$lp/crates" "$lp/client/src"
 cp "$LAUNCH" "$lp/scripts/launch.sh"; cp "$ROOT/scripts/lib/"*.sh "$lp/scripts/lib/"; cp "$COMPOSE" "$lp/"
 printf 'X=1\n' > "$lp/.env"
 for f in "${INPUTS[@]}"; do printf 'v1 %s\n' "$f" > "$lp/$f"; done
@@ -279,8 +284,8 @@ check "up dev with newer sources redeploys rust-backend instead of stop/start (r
     '[[ $rc -eq 0 ]] && grep -q "restart rust-backend" "$lp/docker.calls" && ! grep -qE "^compose .* (stop|start) visionclaw" "$lp/docker.calls"'
 
 echo "== 6b. needs_recompile sees manifests and crates"
-nr="$TMP/nr"; mkdir -p "$nr/src" "$nr/client/src" "$nr/crates/a/src" "$nr/.dev-inputs"
-for f in src/main.rs client/src/app.ts crates/a/src/lib.rs crates/a/Cargo.toml Cargo.toml Cargo.lock build.rs; do
+nr="$TMP/nr"; mkdir -p "$nr/src/uri" "$nr/client/src" "$nr/crates/a/src" "$nr/.dev-inputs"
+for f in src/main.rs client/src/app.ts src/uri/federation-kinds.json crates/a/src/lib.rs crates/a/Cargo.toml Cargo.toml Cargo.lock build.rs; do
     : > "$nr/$f"; touch -d '2001-01-01' "$nr/$f"
 done
 recompile() {
@@ -298,7 +303,7 @@ recompile() {
     ' _ "$LAUNCH" "$nr"
 }
 check "nothing newer than the container: no recompile" '[[ "$(recompile)" == false ]]'
-for f in Cargo.toml Cargo.lock crates/a/src/lib.rs crates/a/Cargo.toml; do
+for f in Cargo.toml Cargo.lock src/uri/federation-kinds.json crates/a/src/lib.rs crates/a/Cargo.toml; do
     touch "$nr/$f"
     check "a newer $f triggers recompile" '[[ "$(recompile)" == true ]]'
     touch -d '2001-01-01' "$nr/$f"
