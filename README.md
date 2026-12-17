@@ -130,10 +130,11 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **46 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **51 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
+| [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
 | [Typed decisions](stratum/skills/system-one/SKILL.md) | Route requests and score evidence using [local inference](stratum/providers/system-one/README.md) or a separate grant for public data |
