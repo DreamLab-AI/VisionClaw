@@ -151,7 +151,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 Developers can [inspect a host application](stratum/providers/preview/README.md) through an approved HTTPS origin in a private Stratum browser.
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **116 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fourteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **117 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fourteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
 **Blender, QGIS and ComfyUI start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, private ComfyUI queues, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
 
@@ -189,6 +189,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Coding session recovery](stratum/skills/lazy-fetch/SKILL.md) | Resume an interrupted task and check whether earlier validation still covers the working tree |
 | [Codex companion](stratum/clients/companion/README.md) | Review selected code excerpts, challenge a design or request a proposed fix through a member’s own Codex login. |
 | [Scheduled work](stratum/clients/schedule-review/README.md) | Check a private schedule export for missed work and timing changes before installing recurring or one-off jobs. One-off jobs need source builds of the CLI and controller. |
+| [Dream Machine](stratum/skills/dream-machine/SKILL.md) | Nominate a repository on pause, check the rotation across nights and trace improvements to paired measurements before a backlog review. |
 | [Nightly Dream review](stratum/scripts/dream-evidence/README.md#renew-a-night) | Inspect the previous allocation, verify experiment receipts and renew the queue without losing pauses or rotation history. |
 | [Dream inbox](stratum/scripts/dream-inbox/README.md) | Review signed decisions, prepare forum requests or withdrawals and record publisher receipts on a private copy. |
 | [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs |
