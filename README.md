@@ -193,7 +193,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Scheduled work](stratum/clients/schedule-review/README.md) | Check a private schedule export for missed work and timing changes before installing recurring or one-off jobs. One-off jobs need source builds of the CLI and controller. |
 | [Dream Machine](stratum/skills/dream-machine/SKILL.md) | Nominate a repository on pause, check the rotation across nights and trace improvements to paired measurements before a backlog review. |
 | [Nightly Dream review](stratum/scripts/dream-evidence/README.md#renew-a-night) | Inspect the previous allocation, verify experiment receipts and renew the queue without losing pauses or rotation history. |
-| [Dream inbox](stratum/scripts/dream-inbox/README.md) | Track source requests, verify Git excerpts against retained runner input, review signed decisions and prepare forum drafts on a private copy. |
+| [Dream inbox](stratum/scripts/dream-inbox/README.md) | Track source requests, run an optional [model review](stratum/scripts/dream-inbox/README.md#run-a-bounded-model-review), verify Git excerpts, reconcile signed decisions and prepare forum drafts. |
 | [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs |
 | [Unsloth](stratum/skills/unsloth/SKILL.md) | Train private LoRA or QLoRA adapters and record a GGUF export with Selvedge |
 | [PyTorch and CUDA](stratum/providers/lab/README.md) | Prepare training and kernel jobs, then check returned files against the reviewed inputs and operator receipt |
