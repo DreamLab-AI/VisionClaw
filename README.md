@@ -173,6 +173,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Reports and strategy maps](stratum/clients/reports/README.md) | Create editable Wardley maps and verify a typeset report locally |
 | [Diagram tools](stratum/clients/diagram-tools/README.md) | Import draw.io or Mermaid and check SVG and animation controls offline |
 | [Chrome](stratum/providers/model-broker/browser/README.md) | Inspect pages, diagnose graphics and trace performance in a private profile |
+| [Speech engines](voice-stack/README.md) | Select CPU synthesis or GPU transcription independently. Existing providers stay external by default. |
 | [Blender](stratum/providers/model-broker/blender/README.md) | Check frames and capture the viewport with Python execution disabled |
 | [ComfyUI](stratum/sidecars/comfy-tools/README.md) | Inspect a private render queue and submit approved graphs |
 | [Mail](stratum/sidecars/mail-tools/README.md) | Request summaries, raw messages or inbox refresh under separate grants |

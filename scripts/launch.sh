@@ -104,6 +104,7 @@ ${YELLOW}Environments:${NC}
 
 ${YELLOW}Flags:${NC}
     ${GREEN}--with-agent${NC}   Also restart the agentic-workstation container
+    STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
     ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
 
@@ -777,10 +778,39 @@ is_container_running() {
     return 1
 }
 
+# Speech engines outlive individual app sessions. No implicit takeover of
+# containers owned by another project, even when the caller requests both.
+start_speech_engines() {
+    local root="$PROJECT_ROOT/stratum/providers/speech" name service owner
+    local -a services
+    case "${STRATUM_SPEECH:-external}" in
+        external) info "Speech engines managed externally" ; return 0 ;;
+        tts) services=(pocket-tts) ;;
+        asr) services=(speech-to-text) ;;
+        both) services=(pocket-tts speech-to-text) ;;
+        *) error "STRATUM_SPEECH must be external, tts, asr or both"; return 1 ;;
+    esac
+    local names
+    names=$(docker ps -a --format '{{.Names}}') || return 1
+    for service in "${services[@]}"; do
+        name="$service"
+        if [[ "$service" == speech-to-text ]]; then name=nemotron-asr; fi
+        if grep -Fxq "$name" <<< "$names"; then
+            owner=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}' "$name") || return 1
+            if [[ "$owner" != "stratum-speech/$service" ]]; then
+                error "Another service owns $name. Use STRATUM_SPEECH=external until its planned cutover."
+                return 1
+            fi
+        fi
+    done
+    docker compose -p stratum-speech -f "$root/compose.yaml" -f "$root/visionclaw.yaml" \
+        up -d --wait --no-recreate "${services[@]}"
+}
+
 # Start environment
 start_environment() {
     log "Starting $ENVIRONMENT environment..."
-    docker compose -f "$PROJECT_ROOT/agentbox/docker-compose.speech.yml" up -d --build --wait
+    start_speech_engines || return 1
 
     # ADR-2008 (2026-10-07): publish root build files before compose can start
     # the dev service, and label the service with its resolved config hash.
