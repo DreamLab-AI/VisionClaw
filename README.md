@@ -151,7 +151,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 The [standalone catalogue](stratum/README.md#standalone-project-store) builds **95 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
-**Blender and QGIS now start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
+**Blender, QGIS and ComfyUI start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, private ComfyUI queues, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
 
 | Extension | What the member can do |
 |---|---|

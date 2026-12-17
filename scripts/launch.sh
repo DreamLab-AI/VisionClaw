@@ -107,7 +107,7 @@ ${YELLOW}Flags:${NC}
     ${GREEN}--with-workspace${NC}   Attach to your Stratum session after up or restart
     STRATUM_DECISIONS=local selects a running Stratum provider. External routing is the default.
     STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
-    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis,loom or none); remembered
+    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis,loom,comfy or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
 
 ${YELLOW}Examples:${NC}
@@ -1113,11 +1113,12 @@ clean_all() {
 # Optional sidecars: chosen at launch, default = what was chosen last time.
 # Codescape is a Compose profile. Blender and QGIS start per installation.
 # ---------------------------------------------------------------------------
-SIDECAR_IDS=(codescape blender isaac-sim qgis loom)
+SIDECAR_IDS=(codescape blender isaac-sim qgis loom comfy)
 sidecar_label() {
     case "$1" in
         codescape) echo "Codescape     code-graph viewer, :${CODESCAPE_PORT:-4100}" ;;
         blender)   echo "Blender       private scene session" ;;
+        comfy)     echo "ComfyUI       private render session" ;;
         qgis)      echo "QGIS          private map session" ;;
         isaac-sim) echo "Isaac Sim     check local image and GPU for finite jobs" ;;
     esac
@@ -1256,7 +1257,7 @@ sidecar_summary() {
 # Deselecting never stops a service. A session can hold unsaved work.
 start_optional_sessions() {
     local id
-    for id in blender qgis; do
+    for id in blender qgis comfy; do
         if [[ "${SIDECAR_ON[$id]:-0}" == 1 ]]; then
             "$PROJECT_ROOT/stratum/providers/model-broker/sessions/start.sh" "$id" ||
                 warning "  - $id unavailable. Check the private session configuration. Main stack unaffected."
