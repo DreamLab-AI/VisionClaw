@@ -183,7 +183,7 @@ Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for s
 | [Design search](stratum/clients/uiux/README.md) | Choose type, colours and components locally and save page overrides without replacing project decisions |
 | [Web guidance and evidence](stratum/clients/web-guidance/README.md) | Find native browser features, scan frontend code and compare FAQ markup with page text offline |
 | [Offline diagrams](stratum/clients/diagrams/README.md) | Render Mermaid locally and verify repository diagrams against the Git revision they describe |
-| [Independent diagram review](stratum/clients/sealmap-review/README.md) | Check source fidelity locally and preview optional critical and premortem reviews |
+| [Independent diagram review](stratum/clients/sealmap-review/README.md) | Queue changed diagrams and sources, rotate local reviews and preview optional critical and premortem reviews |
 | [Planning and benchmarks](stratum/clients/evidence/README.md) | Check decisions against requirements, order dependent tasks and compare measured changes before review |
 | [SPARC](stratum/skills/sparc-methodology/SKILL.md) | Follow a feature from specification through tested delivery in one session or across authorised handoffs |
 | [Lessons from completed tasks](stratum/skills/expel-lesson-extractor/SKILL.md) | Review advice grounded in observed outcomes and retire it when later evidence conflicts |
