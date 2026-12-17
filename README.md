@@ -130,7 +130,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **69 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **70 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
@@ -142,6 +142,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Planning and benchmarks](stratum/clients/evidence/README.md) | Check decisions against requirements, order dependent tasks and compare measured changes before review |
 | [Notebooks](stratum/clients/notebooks/README.md) and [statistics](stratum/clients/statcraft/README.md) | Run a fresh Python kernel or analyse SPSS data with a local Rust engine |
 | [Research publishing](stratum/skills/provenance-tracking/SKILL.md) | Build articles and slides, then check the artefact, claims and retained source snapshots together |
+| [Paper Orchestra](stratum/clients/papers/README.md) | Check manuscript evidence, compare drafts and inspect a submission package before handing it to the author |
 | [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
