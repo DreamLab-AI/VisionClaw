@@ -171,6 +171,7 @@ Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for s
 | [Editorial review](stratum/skills/prose-sanitiser/SKILL.md) | Check drafts, invisible characters and metadata on a private copy |
 | [Source review](stratum/skills/security-testing/SKILL.md) | Scan a local snapshot and report rule IDs and locations without printing matched secrets |
 | [TerraCraft](stratum/skills/terracraft/SKILL.md) | Build a world archive from local map data and opt into online elevation |
+| [Forum backup](stratum/providers/credential-broker/forum.md) | Collect encrypted D1, R2 and KV snapshots with a separate offline recovery key |
 | [TopRank](stratum/skills/toprank/SKILL.md) | Rotate through static pages for crawl, metadata and structured data checks, with optional private browser comparisons, mobile Lighthouse trends and broker-collected Search Console reports |
 | [Reddit](stratum/skills/reddit/SKILL.md) | Look up terminology locally or read public threads through an approved member application |
 | [RuVector catalogue](stratum/skills/ruvector-catalog/SKILL.md) | Find Rust and npm candidates in a local checkout, verify bindings and plan a reversible migration |
