@@ -198,7 +198,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Unsloth](stratum/skills/unsloth/SKILL.md) | Train private LoRA or QLoRA adapters and record a GGUF export with Selvedge |
 | [PyTorch and CUDA](stratum/providers/lab/README.md) | Prepare training and kernel jobs, then check returned files against the reviewed inputs and operator receipt |
 | [CodeAct](stratum/skills/codeact/SKILL.md) | Run successive Python experiments with shared variables in a private kernel |
-| [Notebooks](stratum/clients/notebooks/README.md) and [statistics](stratum/clients/statcraft/README.md) | Run a fresh Python kernel or analyse SPSS data with a local Rust engine |
+| [Notebooks](stratum/clients/notebooks/README.md) and [statistics](stratum/clients/statcraft/README.md) | Run a fresh Python kernel or add `--statcraft "$archive"` for offline SPSS analysis |
 | [Research publishing](stratum/skills/provenance-tracking/SKILL.md) | Build articles and slides, then check the artefact, claims and retained source snapshots together |
 | [Paper Orchestra](stratum/clients/papers/README.md) | Check manuscript evidence, compare drafts and inspect a submission package before handing it to the author |
 | [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
