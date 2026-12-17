@@ -149,7 +149,7 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 **Local decisions.** [Connect System One](stratum/providers/system-one/README.md#connect-project-services) to use the project’s private model for VisionClaw, Loom and Codescape. The launcher checks the provider before restart. Select Loom or Codescape independently in the development menu. Pod applications still need individual broker grants.
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **108 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **109 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
 **Blender, QGIS and ComfyUI start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, private ComfyUI queues, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
 
@@ -213,7 +213,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Blender](stratum/providers/model-broker/blender/README.md) | Check frames and capture the viewport with Python execution disabled |
 | [ComfyUI](stratum/sidecars/comfy-tools/README.md) | Inspect a private render queue and submit approved graphs |
 | [Mail](stratum/sidecars/mail-tools/README.md) | Request summaries, raw messages or inbox refresh under separate grants |
-| [Research](stratum/sidecars/research-tools/README.md) | Search through an operator service and check citations locally |
+| [Research](stratum/sidecars/research-tools/README.md) | Search public sources, [look up library documentation](stratum/skills/context7/SKILL.md) and check citations locally |
 
 ## Working status
 
