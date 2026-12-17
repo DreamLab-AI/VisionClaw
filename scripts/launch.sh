@@ -1411,7 +1411,7 @@ sidecar_label() {
         codescape) echo "Codescape     code-graph viewer, :${CODESCAPE_PORT:-4100}" ;;
         blender)   echo "Blender       private scene session" ;;
         qgis)      echo "QGIS          private map session" ;;
-        isaac-sim) echo "Isaac Sim     headless physics (needs GPU UUID)" ;;
+        isaac-sim) echo "Isaac Sim     check local image and GPU for finite jobs" ;;
     esac
 }
 declare -A SIDECAR_ON=()
@@ -1547,18 +1547,16 @@ sidecar_summary() {
 
 # Deselecting never stops a service. A session can hold unsaved work.
 start_optional_sessions() {
-    local id ab="$PROJECT_ROOT/agentbox/agentbox.sh" np=0
+    local id
     for id in blender qgis; do
         if [[ "${SIDECAR_ON[$id]:-0}" == 1 ]]; then
             "$PROJECT_ROOT/stratum/providers/model-broker/sessions/start.sh" "$id" ||
                 warning "  - $id unavailable. Check the private session configuration. Main stack unaffected."
         fi
     done
-    if docker inspect -f '{{.State.Running}}' isaac-sim 2>/dev/null | grep -q true; then
-        info "  - Isaac Sim already running. Leaving it in place."
-    elif [[ "${SIDECAR_ON[isaac-sim]:-0}" == 1 ]]; then
-        [[ "$SIDECAR_PROMPT" == "false" ]] && np=1
-        ISAAC_SIM_NO_PROMPT="$np" "$ab" isaac-sim up || warning "  - Isaac Sim unavailable. Main stack unaffected."
+    if [[ "${SIDECAR_ON[isaac-sim]:-0}" == 1 ]]; then
+        stratum-isaac preflight ||
+            warning "  - Isaac Sim preflight failed. Check the operator installation. Main stack unaffected."
     fi
 }
 

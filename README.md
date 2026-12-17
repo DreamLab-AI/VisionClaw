@@ -130,9 +130,9 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **94 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **95 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
-**Blender and QGIS now start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running. Isaac Sim still uses Agentbox.
+**Blender and QGIS now start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.
 
 | Extension | What the member can do |
 |---|---|
@@ -167,6 +167,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Transcript archive](stratum/skills/youtube-transcript-archiver/SKILL.md) | Resume a podcast backfill, preserve edited notes and review sources across episodes |
 | [UK solar planning](stratum/clients/solar/README.md) | Size a ground-mounted array offline and check shadows, yield and feeder scenarios |
 | [QGIS](stratum/skills/qgis/SKILL.md) | Inspect layers, analyse terrain and export maps in a [private QGIS session](stratum/providers/model-broker/qgis/README.md) |
+| [Physics motion](stratum/skills/isaac-sim/SKILL.md) | Compare trajectories offline and bake them into Blender. [Isaac Sim jobs](stratum/providers/isaac-sim/README.md) require separate GPU verification. |
 | [Ontology](stratum/clients/ontology/README.md) | Check local concepts and citations, stage changes and optionally [query a reasoned graph](stratum/sidecars/ontology-tools/README.md) |
 | [Explainer](stratum/skills/explainer/SKILL.md) | Turn Markdown into an offline handbook and check its claims against source lines |
 | [Anatomy](stratum/skills/anatomy/SKILL.md) | Build interactive technical figures and check their geometry, keyboard input and mobile layout |

@@ -55,14 +55,16 @@ echo "optional private providers"
     printf '%s\n' '#!/bin/bash' 'echo "$1" >> "$PROJECT_ROOT/calls"' >"$path/start.sh"
     chmod +x "$path/start.sh"
     export PROJECT_ROOT
-    docker() { return 1; }
+    stratum-isaac() { echo "isaac-$1" >> "$PROJECT_ROOT/calls"; }
     sidecar_apply_list blender
     start_optional_sessions
     sidecar_apply_list qgis
     start_optional_sessions
+    sidecar_apply_list isaac-sim
+    start_optional_sessions
     sidecar_apply_list none
     start_optional_sessions
-    [[ $(cat "$PROJECT_ROOT/calls") == $'blender\nqgis' ]]
+    [[ $(cat "$PROJECT_ROOT/calls") == $'blender\nqgis\nisaac-preflight' ]]
 ) && ok "independent private sessions, deselection leaves them alone" || bad "private session selection"
 
 echo "menu keys"
