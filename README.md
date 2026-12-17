@@ -66,6 +66,8 @@ export STRATUM_KEY_FILE="$HOME/.config/stratum/member.nsec"
 
 The first command lists installed services. The second opens or resumes the private tmux session named `project`. The name selects a session, so the operator still needs to mount the checkout. Use `Ctrl-b d` to detach and repeat the command to return. These commands bypass deployment configuration and Docker. Without a local checkout, use `stratum app capabilities` and `stratum attach project` directly.
 
+If your workspace includes [Rune Notes](stratum/clients/notes/README.md), use `Ctrl-b w` to choose Notes. Press F3 to follow backlinks and F4 to return to today’s private VisionGraph journal. Publishing remains a separate review step.
+
 On the deployment host, `./scripts/launch.sh up dev --with-workspace` attaches after a successful launch instead of following logs. Set `STRATUM_WORKSPACE_SESSION=project` to override `main`. Operators can [prepare a worker and skill store](stratum/README.md#prepare-a-workspace-release) independently of the application.
 
 ## How it works
@@ -214,6 +216,7 @@ Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for s
 | [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
+| [Rune Notes](stratum/clients/notes/README.md) | Open a private VisionGraph journal, follow backlinks and return to today’s draft |
 | [Browser coding](stratum/clients/editor/README.md) | Open a private editor for one member over SSH with a fresh password and profile per session |
 | [SuperSplat editor](stratum/providers/preview/README.md#private-supersplat-editor) | Open one approved Gaussian splat in a private browser and check the scene before editing |
 | [Typed decisions](stratum/skills/system-one/SKILL.md) | Route requests and score evidence using [local inference](stratum/providers/system-one/README.md) or a separate grant for public data |
