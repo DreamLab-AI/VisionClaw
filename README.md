@@ -203,7 +203,7 @@ Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for s
 | [Nightly Dream review](stratum/scripts/dream-evidence/README.md#renew-a-night) | The [default and cutover registers start empty](stratum/jobs/dream-roster/README.md#start-empty). Review nominations before enabling scheduling. |
 | [Dream pull requests](stratum/scripts/dream-evidence/README.md#prepare-a-draft-pull-request) | Check the measured commit and protected paths, prepare a draft and recover a missing publication receipt. |
 | [Dream inbox](stratum/scripts/dream-inbox/README.md) | Track source requests, run an optional [model review](stratum/scripts/dream-inbox/README.md#run-a-bounded-model-review), verify Git excerpts, reconcile signed decisions and [publish one reviewed case](stratum/scripts/dream-inbox/README.md#publish-one-reviewed-case) through the governance signer. |
-| [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs |
+| [Coding usage](stratum/clients/usage/README.md) | Audit Claude Code and Codex tokens, cache use and tool calls from selected local logs. Review repeated shell actions with session-weighted scores |
 | [Unsloth](stratum/skills/unsloth/SKILL.md) | Train private LoRA or QLoRA adapters and record a GGUF export with Selvedge |
 | [PyTorch and CUDA](stratum/providers/lab/README.md) | Prepare training and kernel jobs, then check returned files against the reviewed inputs and operator receipt |
 | [CodeAct](stratum/skills/codeact/SKILL.md) | Run successive Python experiments with shared variables in a private kernel |
