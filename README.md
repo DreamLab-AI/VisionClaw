@@ -215,7 +215,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | [Ontology](stratum/clients/ontology/README.md) | Check local concepts and citations, stage changes and optionally [query a reasoned graph](stratum/sidecars/ontology-tools/README.md) |
 | [Explainer](stratum/skills/explainer/SKILL.md) | Turn Markdown into an offline handbook and check its claims against source lines |
 | [Anatomy](stratum/skills/anatomy/SKILL.md) | Build interactive technical figures and check their geometry, keyboard input and mobile layout |
-| [Motion graphics](stratum/clients/motion/README.md) | Render local HTML scenes, check for frozen frames and master sound effects |
+| [Motion graphics](stratum/clients/motion/README.md) | Render HTML and preview figures through [browser-tools](stratum/providers/model-broker/browser/README.md#enable-rendering). Check for frozen frames and master sound in the workspace |
 | [Video production](stratum/clients/video/README.md) | Turn local recordings into a [captioned walkthrough](stratum/skills/codebase-video/SKILL.md), check edits and review the finished cut |
 | [Reports and strategy maps](stratum/clients/reports/README.md) | Create editable Wardley maps and verify a typeset report locally |
 | [Diagram tools](stratum/clients/diagram-tools/README.md) | Import draw.io or Mermaid and check SVG and animation controls offline |
