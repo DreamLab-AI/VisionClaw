@@ -51,7 +51,22 @@ The current default is local corpus input; GitHub sync is optional and off ([ADR
 | API and WebSockets | `http://localhost:4000/api` | Backend ready and relevant access policy |
 | Codescape through dev proxy | `http://localhost:3001/codescape/` | Opt-in Codescape service |
 
-After a pull or merge, `./scripts/launch.sh redeploy dev` republishes build inputs and rebuilds/restarts the backend in place. Use `rebuild dev` for the launcher’s image/dependency workflow. Read the runbook before changing a running stack; this README refresh did not launch or redeploy it.
+After a pull or merge, `./scripts/launch.sh redeploy dev` republishes build inputs and rebuilds/restarts the backend in place. Use `rebuild dev` for the launcher’s image/dependency workflow. Read the runbook before changing a running stack.
+
+### Code from a laptop
+
+If you already have a Stratum workspace, you can skip the host setup above. Install the matching Stratum CLI, use your node’s HTTPS gate and point the client at your registered member Nostr key (mode `0600`). Keep the key on the laptop and out of the project’s `.env` files.
+
+```sh
+export STRATUM_ORIGIN=https://stratum.example
+export STRATUM_KEY_FILE="$HOME/.config/stratum/member.nsec"
+./scripts/launch.sh workspace-status
+./scripts/launch.sh workspace project
+```
+
+The first command lists installed services. The second opens or resumes the private tmux session named `project`. The name selects a session, so the operator still needs to mount the checkout. Use `Ctrl-b d` to detach and repeat the command to return. These commands bypass deployment configuration and Docker. Without a local checkout, use `stratum app capabilities` and `stratum attach project` directly.
+
+On the deployment host, `./scripts/launch.sh up dev --with-workspace` attaches after a successful launch instead of following logs. Set `STRATUM_WORKSPACE_SESSION=project` to override `main`. Operators can [prepare a worker and skill store](stratum/README.md#prepare-a-workspace-release) independently of the application.
 
 ## How it works
 
