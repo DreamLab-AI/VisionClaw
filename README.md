@@ -214,6 +214,7 @@ Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for s
 | [Engineering](stratum/skills/visioncraft/SKILL.md) | Turn [requirements](stratum/skills/prd2build/SKILL.md) into decisions and tests, manage local changes with Jujutsu and check Rust or [WebAssembly graphics](stratum/skills/wasm-js/SKILL.md) |
 | [Workspace tools](stratum/clients/workspace-tools/README.md) | Process images locally, summarise pages through the gateway or use a personal Gemini account |
 | [Design review](stratum/clients/design-checks/README.md) | Check HTML locally and measure responsive layouts in a private preview |
+| [Browser coding](stratum/clients/editor/README.md) | Open a private editor for one member over SSH with a fresh password and profile per session |
 | [SuperSplat editor](stratum/providers/preview/README.md#private-supersplat-editor) | Open one approved Gaussian splat in a private browser and check the scene before editing |
 | [Typed decisions](stratum/skills/system-one/SKILL.md) | Route requests and score evidence using [local inference](stratum/providers/system-one/README.md) or a separate grant for public data |
 | [Game development](stratum/skills/game-dev/SKILL.md) | Review game systems, run [Godot checks](stratum/clients/studio/README.md) and prepare a release build |
