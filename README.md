@@ -130,13 +130,15 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
-The [standalone catalogue](stratum/README.md#standalone-project-store) builds **82 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
+The [standalone catalogue](stratum/README.md#standalone-project-store) builds **85 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 | Extension | What the member can do |
 |---|---|
 | [Print preparation](stratum/clients/slicer/README.md) | Check printer and material profiles and generate a local slice for review |
 | [Offline CAD](stratum/clients/cad/README.md) | Model and draw parts, analyse loads, check boards and robot descriptions, and render on CPU |
 | [Architecture Studio](stratum/clients/aec/README.md) | Estimate workplace areas from seat counts and validate local furniture schedules |
+| [UK document review](stratum/skills/uk-legal/SKILL.md) and [EU AI Act research](stratum/skills/eu-ai-act/SKILL.md) | Check quotations against local documents and request official sources for human review |
+| [PDF signatures](stratum/skills/pdf-signing/SKILL.md) | Sign an approved revision with a member-provided identity and check the resulting signature |
 | [Animation](stratum/skills/manim/SKILL.md) and [media](stratum/skills/ffmpeg-processing/SKILL.md) | Render explanatory scenes, export chapter clips and verify playback locally |
 | [Artwork](stratum/skills/art/SKILL.md) and [books](stratum/skills/book-publishing/SKILL.md) | Prepare illustration proofs and typeset Unicode manuscripts with a checked bibliography |
 | [Design search](stratum/clients/uiux/README.md) | Choose type, colours and components locally and save page overrides without replacing project decisions |
