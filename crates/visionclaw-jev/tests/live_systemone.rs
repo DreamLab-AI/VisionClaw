@@ -1,23 +1,36 @@
 //! Synthetic-only integration probe; no corpus or user data is sent.
 use serde_json::json;
-use std::sync::Arc;
-use visionclaw_jev::{client::HttpTransport, config::Item, hub::JevHub, wire::Question};
+use visionclaw_jev::{config::Item, hub::JevHub, wire::Question};
 
 #[tokio::test]
 #[ignore = "requires the local System One façade"]
 async fn local_facade_answers_all_three_primitives() {
-    let endpoint = std::env::var("SYSTEM_ONE_SMOKE_ENDPOINT")
-        .unwrap_or_else(|_| "http://systemone:8097/v1/systemone".into());
-    let client = JevHub::with_transport(
-        move |key| match key {
-            "VISIONCLAW_JEV" | "VISIONCLAW_JEV_LOCAL" => Some("1".into()),
-            "VISIONCLAW_JEV_ENDPOINT" => Some(endpoint.clone()),
-            "VISIONCLAW_JEV_MODEL" => Some("laya-typed-decisions".into()),
-            "VISIONCLAW_JEV_TIMEOUT_MS" => Some("4000".into()),
-            _ => None,
-        },
-        Arc::new(HttpTransport::new().unwrap()),
+    if let Ok(url) = std::env::var("SYSTEM_ONE_SMOKE_ENDPOINT") {
+        let client = JevHub::with_transport(
+            move |key| match key {
+                "VISIONCLAW_JEV" | "VISIONCLAW_JEV_LOCAL" => Some("1".into()),
+                "VISIONCLAW_JEV_ENDPOINT" => Some(url.clone()),
+                "VISIONCLAW_JEV_MODEL" => Some("laya-typed-decisions".into()),
+                "VISIONCLAW_JEV_TIMEOUT_MS" => Some("4000".into()),
+                _ => None,
+            },
+            std::sync::Arc::new(visionclaw_jev::client::HttpTransport::new().unwrap()),
+        );
+        check_answers(client).await;
+        return;
+    }
+    let lookup = |key: &str| std::env::var(key).ok();
+    let endpoint = visionclaw_jev::config::resolve(Item::HealthTriage, &lookup).unwrap();
+    assert_eq!(
+        endpoint.url,
+        "http://stratum-decision-facade:8097/v1/systemone"
     );
+    assert_eq!(endpoint.model, "laya-typed-decisions");
+    assert!(endpoint.bearer.is_none());
+    check_answers(JevHub::from_env()).await;
+}
+
+async fn check_answers(client: JevHub) {
     let answers =
         client
             .ask(

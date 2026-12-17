@@ -448,7 +448,7 @@ services:
       # non-root user (65532) or that copy fails EACCES.
       - /run/loom:mode=0750,uid=65532,gid=65532
     ports:
-      - "${LOOM_PORT:-8090}:8080"
+      - "${LOOM_BIND:-127.0.0.1}:${LOOM_PORT:-8090}:8080"
     networks:
       visionclaw_network:
         aliases:

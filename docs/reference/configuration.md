@@ -416,7 +416,13 @@ An opt-in, typed-decision step (TypeSafe System One: Choice, Score and Noul over
 
 The adapter is the self-contained crate `crates/visionclaw-jev` (reqwest, no cross-repo dependency); the server builds on it and holds the only copy of any key. Browsers never hold a key: the client calls the authenticated `GET /api/jev/status`, `POST /api/jev/command` and `POST /api/jev/palette`, and the server builds fixed, versioned question sets.
 
-The shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
+Set `STRATUM_DECISIONS=local` in the launcher’s selected environment file to
+[connect the Stratum decision provider](../../stratum/providers/system-one/README.md#connect-project-services).
+The local route pins each enabled client to `laya-typed-decisions` on the internal
+provider network, disables cloud calls and clears the vendor key for this route.
+It leaves item switches and confidence thresholds in place.
+
+With `STRATUM_DECISIONS=external` (the migration default), the shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
 common System One block (`x-system-one-environment`, the same settings every estate
 repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, endpoint
 `http://agentbox:8094/v1/systemone` (the agentbox proxy on `visionclaw_network`, never a

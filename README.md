@@ -132,6 +132,8 @@ The direct client port is loopback-only in the recorded deployment; hook ingest 
 
 ## Optional Stratum extensions
 
+**Local decisions.** [Connect System One](stratum/providers/system-one/README.md#connect-project-services) to use the project’s private model for VisionClaw, Loom and Codescape. The launcher checks the provider before restart. Select Loom or Codescape independently in the development menu. Pod applications still need individual broker grants.
+
 The [standalone catalogue](stratum/README.md#standalone-project-store) builds **95 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers thirteen optional sidecars and scheduled Dream reviews. Install and approve each package separately from the normal project launch.
 
 **Blender and QGIS now start independently.** The [private session guide](stratum/providers/model-broker/sessions/README.md) covers software or NVIDIA rendering, offscreen map processing and access checks. Each installation needs an approved image and its own broker configuration. Existing shared GUI sessions stay running.

@@ -104,8 +104,9 @@ ${YELLOW}Environments:${NC}
 
 ${YELLOW}Flags:${NC}
     ${GREEN}--with-agent${NC}   Also restart the agentic-workstation container
+    STRATUM_DECISIONS=local selects a running Stratum provider. External routing is the default.
     STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
-    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis or none); remembered
+    ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis,loom or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
 
 ${YELLOW}Examples:${NC}
@@ -283,6 +284,10 @@ set_environment_vars() {
                     info "  - Minted Codescape ingest token at $cs_token"
                 fi
             fi
+            if [[ "${SIDECAR_ON[loom]:-0}" == 1 ]]; then
+                export COMPOSE_PROFILES="$COMPOSE_PROFILES,loom"
+                info "  - Loom profile selected"
+            fi
             export LOG_LEVEL="debug"
             export RESTART_POLICY="no"
             info "Environment: Development"
@@ -407,13 +412,18 @@ detect_gpu() {
 
 # Docker Compose wrapper: one --profile flag per entry in COMPOSE_PROFILES.
 docker_compose() {
-    local profile profiles profile_args=()
+    local profile profiles profile_args=() files=(-f "$COMPOSE_FILE")
+    case "${STRATUM_DECISIONS:-external}" in
+        external) ;;
+        local) files+=(-f "$PROJECT_ROOT/stratum/providers/system-one/consumers.yaml") ;;
+        *) error "STRATUM_DECISIONS must be external or local"; return 1 ;;
+    esac
     IFS=',' read -ra profiles <<< "$COMPOSE_PROFILES"
     for profile in "${profiles[@]}"; do
         profile_args+=(--profile "$profile")
     done
     cd "$PROJECT_ROOT"
-    docker compose -f "$COMPOSE_FILE" "${profile_args[@]}" "$@"
+    docker compose "${files[@]}" "${profile_args[@]}" "$@"
 }
 
 # Clean up conflicting containers and resources
@@ -807,6 +817,36 @@ start_speech_engines() {
         up -d --wait --no-recreate "${services[@]}"
 }
 
+# Check before stopping or recreating anything. Never launch a provider with
+# guessed weights or silently fall back to an external endpoint.
+check_decision_route() {
+    case "${STRATUM_DECISIONS:-external}" in
+        external) return 0 ;;
+        local) ;;
+        *) error "STRATUM_DECISIONS must be external or local"; return 1 ;;
+    esac
+    local network=stratum-decisions_decisions engine facade
+    if ! docker network inspect "$network" | jq -e '
+        .[0] | .Internal == true and .Labels["com.docker.compose.project"] == "stratum-decisions"
+        and .Labels["com.docker.compose.network"] == "decisions"' >/dev/null; then
+        error "Local decisions require the private stratum-decisions network"
+        return 1
+    fi
+    engine=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=stratum-decisions \
+        --filter label=com.docker.compose.service=engine --filter health=healthy) || return 1
+    facade=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=stratum-decisions \
+        --filter label=com.docker.compose.service=facade --filter health=healthy) || return 1
+    if [[ ! $engine =~ ^[a-f0-9]{64}$ || ! $facade =~ ^[a-f0-9]{64}$ ]] ||
+        ! docker inspect "$engine" "$facade" | jq -e --arg net "$network" '
+            .[0] as $engine | .[1] as $facade |
+            ($engine.NetworkSettings.Networks | keys) == [$net] and
+            ($engine.NetworkSettings.Networks[$net].Aliases | index("stratum-decision-facade") != null) and
+            $facade.HostConfig.NetworkMode == ("container:" + $engine.Id)' >/dev/null; then
+        error "Expected a healthy Stratum engine and facade sharing the private decision network"
+        return 1
+    fi
+}
+
 # Start environment
 start_environment() {
     log "Starting $ENVIRONMENT environment..."
@@ -856,6 +896,16 @@ start_environment() {
             trap cleanup_dev INT TERM
         fi
 
+        # Changing an optional profile does not change the app's config hash.
+        local -a selected=()
+        local profile
+        for profile in codescape loom; do
+            if [[ ",$COMPOSE_PROFILES," == *",$profile,"* ]]; then selected+=("$profile"); fi
+        done
+        if (( ${#selected[@]} )); then
+            docker_compose up -d --no-deps "${selected[@]}" || return 1
+        fi
+        start_optional_sessions
         docker_compose logs -f
         return 0
     fi
@@ -904,6 +954,7 @@ start_environment() {
         # Set up cleanup trap for dev environment
         trap cleanup_dev INT TERM
 
+        start_optional_sessions
         # Show logs and keep running
         docker_compose logs -f
     else
@@ -924,6 +975,7 @@ start_environment() {
         echo ""
         show_service_urls
         echo ""
+        start_optional_sessions
         info "View logs with: ${GREEN}./launch.sh logs $ENVIRONMENT${NC}"
         info "Stop with: ${GREEN}./launch.sh down $ENVIRONMENT${NC}"
     fi
@@ -1405,7 +1457,7 @@ clean_all() {
 # Optional sidecars: chosen at launch, default = what was chosen last time.
 # Codescape is a Compose profile. Blender and QGIS start per installation.
 # ---------------------------------------------------------------------------
-SIDECAR_IDS=(codescape blender isaac-sim qgis)
+SIDECAR_IDS=(codescape blender isaac-sim qgis loom)
 sidecar_label() {
     case "$1" in
         codescape) echo "Codescape     code-graph viewer, :${CODESCAPE_PORT:-4100}" ;;
@@ -1585,6 +1637,9 @@ main() {
         select_sidecars
     fi
     set_environment_vars
+    if [[ "$COMMAND" == up || "$COMMAND" == restart ]]; then
+        check_decision_route || return 1
+    fi
 
     # Execute command
     case "$COMMAND" in
@@ -1598,7 +1653,6 @@ main() {
                 echo ""
             fi
             start_environment
-            start_optional_sessions
             ;;
         down)
             stop_environment
@@ -1633,7 +1687,6 @@ main() {
                 echo ""
             fi
             restart_environment
-            start_optional_sessions
             ;;
         restart-agent)
             check_prerequisites
