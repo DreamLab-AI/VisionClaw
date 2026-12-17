@@ -153,6 +153,8 @@ Developers can [inspect a host application](stratum/providers/preview/README.md)
 
 The [standalone catalogue](stratum/README.md#standalone-project-store) builds **117 workflows** without an Agentbox checkout. The [extension guide](stratum/README.md) covers fifteen optional sidecars and scheduled Dream and podcast reviews. Before approving a sidecar, [test it with the project catalogue](stratum/README.md#verify-a-release-on-a-disposable-node). The test checks access for two members and confirms that stopping or withdrawing the service leaves shared skills available. Install and approve each package separately from the normal project launch.
 
+Operators can [serve Bonsai privately](stratum/providers/bonsai/README.md) for short coding replies through an existing model-tools installation. The optional GPU service has no published port.
+
 [Shared team memory](stratum/sidecars/memory-tools/README.md) adds an optional vector notebook with public-key grants for readers, contributors and curators. Agentbox remains the default for recall. Team notes stay in a separate database until an explicit cutover decision. Operators can [check recall on isolated copies](stratum/scripts/recall-check/README.md) before any change to the existing service.
 
 **Try the coding tools before rollout.** [Build a workspace with selected clients](stratum/README.md#check-a-coding-workspace-offline) and test session recovery, token accounting, cost estimates and schedule review in a disposable container. Include `--client diagrams --client web-guidance` to render diagrams and check local HTML offline. Add [private model and editorial tools](stratum/README.md#optional-model-tools) with `--weight-space DIR` and `--editorial DIR`. The probe leaves running member sessions alone.
