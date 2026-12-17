@@ -160,7 +160,7 @@ The [standalone catalogue](stratum/README.md#standalone-project-store) builds **
 | Extension | What the member can do |
 |---|---|
 | [Print preparation](stratum/clients/slicer/README.md) | Check printer and material profiles and generate a local slice for review |
-| [Offline CAD](stratum/clients/cad/README.md) | Model and draw parts, analyse loads, check boards and robot descriptions, and render on CPU |
+| [Offline CAD](stratum/clients/cad/README.md) | Add `--cad "$WHEEL_DIRECTORY"` to a workspace build for modelling, drawings, load analysis, PCB checks, robotics and CPU rendering |
 | [Architecture Studio](stratum/clients/aec/README.md) | Estimate workplace areas from seat counts and validate local furniture schedules |
 | [Editorial review](stratum/skills/prose-sanitiser/SKILL.md) | Check drafts, invisible characters and metadata on a private copy |
 | [Source review](stratum/skills/security-testing/SKILL.md) | Scan a local snapshot and report rule IDs and locations without printing matched secrets |
