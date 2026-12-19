@@ -45,7 +45,7 @@ Every arrow carries the same `did:nostr` identity primitive. No arrow carries a 
 
 ## agentbox — the agent container
 
-**Repository:** [github.com/DreamLab-AI/agentbox](https://github.com/DreamLab-AI/agentbox) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
+**Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
 
 agentbox is the sovereign, Nix-built container that runs `did:nostr`-keyed AI agents. It is the **only** data-manipulation surface in the ecosystem: agents reason over the knowledge base and propose enrichments; VisionClaw never edits triples directly. agentbox carries its own documentation pack — **do not duplicate its internals here.** Read it at source:
 

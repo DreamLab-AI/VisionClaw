@@ -146,7 +146,7 @@ The [work register](docs/TODO-unified.md), [known issues](docs/KNOWN_ISSUES.md) 
 
 ## Where it sits in VisionFlow
 
-[VisionFlow](https://github.com/DreamLab-AI/VisionFlow) owns the ecosystem map and compatibility records. [Ontomark](https://github.com/DreamLab-AI/ontomark) owns shared compilation; [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) distributes the public corpus; [Loom](https://github.com/DreamLab-AI/loom) serves grounding. [Agentbox](https://github.com/DreamLab-AI/agentbox) runs agents; [the forum kit](https://github.com/DreamLab-AI/nostr-rust-forum) supplies communication/review contracts; [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) supplies tier-specific pod primitives. Shared identifiers do not make these one runtime or one licence scope.
+[VisionFlow](https://github.com/DreamLab-AI/VisionFlow) owns the ecosystem map and compatibility records. [Ontomark](https://github.com/DreamLab-AI/ontomark) owns shared compilation; [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) distributes the public corpus; [Loom](https://github.com/DreamLab-AI/loom) serves grounding. Agentbox (a private repository since 19 December 2026; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) runs agents; [the forum kit](https://github.com/DreamLab-AI/nostr-rust-forum) supplies communication/review contracts; [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) supplies tier-specific pod primitives. Shared identifiers do not make these one runtime or one licence scope.
 
 ## Documentation, contribution and licence
 

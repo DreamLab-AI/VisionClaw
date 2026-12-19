@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | Substrate | agentbox |
-| Repo | github.com/DreamLab-AI/agentbox (submodule in VisionClaw) |
+| Repo | github.com/DreamLab-AI/agentbox (private since 19 December 2026; submodule in VisionClaw, so cloning it needs access) |
 | Runtime | Nix-based container (Docker) |
 | Ports (host-mapped) | 9090→9090 (mgmt API), 8080→8080 (code-server), 5901→5901 (VNC), 8484→8484 (Solid Pod), 8888→8888 (Jupyter), 9091→9091 (mgmt secondary), 9700→9700 (agent events) |
 | Internal-only | 7777 (nostr-relay, localhost bind), 9092 (opf-router), 9876 (blender-mcp), 9877 (qgis-mcp) |
