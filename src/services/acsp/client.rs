@@ -253,6 +253,8 @@ impl AcspClient {
             panel_pubkey: self.keys.public_key(),
             case_prefix,
             cursor,
+            roster: crate::services::signed_decision::ApproverRoster::from_env(),
+            policy: crate::services::signed_decision::AgentOnlyPolicy::from_env(),
         };
         let mut notifications = self.client.notifications();
         loop {
@@ -301,6 +303,36 @@ struct DecisionIntake {
     panel_pubkey: PublicKey,
     case_prefix: String,
     cursor: Option<Arc<SqliteEnrichmentRepository>>,
+    /// The approver roster (`VISIONCLAW_DECISION_APPROVERS`), read once per
+    /// subscription like the decide route reads it per request.
+    roster: crate::services::signed_decision::ApproverRoster,
+    /// Whether agent-only sign-off is allowed (owner ruling 2026-12-20).
+    policy: crate::services::signed_decision::AgentOnlyPolicy,
+}
+
+/// Run a relay decision and the request it answers through the same check the
+/// decide route uses ([`crate::services::signed_decision::verify_signed_decision`]):
+/// strict signatures, both events naming the case, exactly one request
+/// reference, no self-approval, a signer on the approver roster, and the
+/// forum's rationale rule at the request's tier. Until 2026-12-20 the relay
+/// path checked only the signatures and the binding, so any key answering one
+/// of this service's requests could open an ontology pull request; the roster
+/// applied only on the decide route (register VC-DECIDER-PUBKEY-ELEVATION-ONLY).
+fn verify_relay_decision(
+    case_id: &str,
+    decision: &Event,
+    request: &Event,
+    roster: &crate::services::signed_decision::ApproverRoster,
+) -> Result<crate::services::signed_decision::VerifiedDecision, String> {
+    use crate::services::signed_decision::{parse_event, verify_signed_decision};
+    let as_forum = |e: &Event, what: &str| {
+        serde_json::from_str::<serde_json::Value>(&e.as_json())
+            .map_err(|err| format!("{what}: {err}"))
+            .and_then(|v| parse_event(&v, what).map_err(|r| r.to_string()))
+    };
+    let decision = as_forum(decision, "decision")?;
+    let request = as_forum(request, "request")?;
+    verify_signed_decision(case_id, &decision, &request, roster).map_err(|r| r.to_string())
 }
 
 impl DecisionIntake {
@@ -314,14 +346,24 @@ impl DecisionIntake {
             warn!("[ACSP] refusing unbound decision {}", event.id);
             return None;
         }
+        // The decide route's check, so the decider's key is verified against
+        // the roster before the decision can reach elevation (and with an
+        // approval, an ontology pull request). Refused, the case stays open.
+        if let Err(why) = verify_relay_decision(&decision.case_id, event, &request, &self.roster) {
+            warn!(
+                "[ACSP] refusing decision {} on case {}: {why}; the case stays open",
+                event.id, decision.case_id
+            );
+            return None;
+        }
         // Owner rulings 2026-12-20: label the responder from the roster, and
         // refuse a custodial (agent-held) key answering this agent-signed
         // request unless agent-only sign-off is allowed.
         let Some(decision) = label_relay_decision(
             decision,
             &request.pubkey.to_hex(),
-            &crate::services::signed_decision::ApproverRoster::from_env(),
-            &crate::services::signed_decision::AgentOnlyPolicy::from_env(),
+            &self.roster,
+            &self.policy,
         ) else {
             warn!(
                 "[ACSP] refusing decision {} on case {}: a custodial key may not approve \
@@ -566,10 +608,35 @@ mod tests {
         case_id: &str,
         created_at: u64,
     ) -> Event {
-        let request = EventBuilder::new(Kind::Custom(31402), r#"{"fields":{}}"#)
-            .tags([Tag::identifier(case_id)])
-            .sign_with_keys(panel)
-            .unwrap();
+        journaled_pair_by(dir, panel, &approver(), case_id, created_at)
+    }
+
+    /// The one human approver the intake tests' roster lists.
+    fn approver() -> Keys {
+        Keys::parse("7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeef").unwrap()
+    }
+
+    fn test_roster() -> crate::services::signed_decision::ApproverRoster {
+        crate::services::signed_decision::ApproverRoster::parse(&approver().public_key().to_hex())
+            .unwrap()
+    }
+
+    fn journaled_pair_by(
+        dir: &std::path::Path,
+        panel: &Keys,
+        decider: &Keys,
+        case_id: &str,
+        created_at: u64,
+    ) -> Event {
+        let request = EventBuilder::new(
+            Kind::Custom(31402),
+            format!(
+                r#"{{"fields":{{"term":"Golden example","case":"{case_id}"}},"reasoning":"three notes agree","context_url":null}}"#
+            ),
+        )
+        .tags([Tag::identifier(case_id)])
+        .sign_with_keys(panel)
+        .unwrap();
         persist_once(
             &dir.join(format!("{}.json", request.id)),
             request.as_json().as_bytes(),
@@ -581,8 +648,37 @@ mod tests {
         )
         .tags([Tag::identifier(case_id), Tag::event(request.id)])
         .custom_created_at(Timestamp::from(created_at))
-        .sign_with_keys(&Keys::generate())
+        .sign_with_keys(decider)
         .unwrap()
+    }
+
+    /// VC-DECIDER-PUBKEY-ELEVATION-ONLY: a relay decision bound to one of
+    /// this service's requests but signed by a key off the approver roster is
+    /// not dispatched (it would have opened an ontology pull request); the
+    /// same decision by a roster key is. Self-approval by the panel key is
+    /// refused too.
+    #[tokio::test]
+    async fn a_relay_decision_needs_a_roster_signer_like_the_decide_route() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("acsp-requests");
+        fs::create_dir_all(&journal).unwrap();
+        let panel = Keys::generate();
+        let intake = DecisionIntake {
+            request_dir: journal.clone(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: "vc-elev-".into(),
+            cursor: None,
+            roster: test_roster(),
+            policy: crate::services::signed_decision::AgentOnlyPolicy { allowed: false, production: false, overridden: false },
+        };
+        let stranger = journaled_pair_by(&journal, &panel, &Keys::generate(), "vc-elev-s", 1_000);
+        assert!(intake.accept(&stranger).await.is_none(), "an off-roster key decided");
+        let own = journaled_pair_by(&journal, &panel, &panel, "vc-elev-p", 1_000);
+        assert!(intake.accept(&own).await.is_none(), "the proposer approved itself");
+        let human = journaled_pair_by(&journal, &panel, &approver(), "vc-elev-h", 1_000);
+        let got = intake.accept(&human).await.expect("a roster human's decision");
+        assert_eq!(got.responder_pubkey, approver().public_key().to_hex());
+        assert_eq!(got.approver_label.as_deref(), Some("human"));
     }
 
     #[tokio::test]
@@ -601,6 +697,8 @@ mod tests {
             panel_pubkey: panel.public_key(),
             case_prefix: "vc-elev-".into(),
             cursor: Some(repo.clone()),
+            roster: test_roster(),
+            policy: crate::services::signed_decision::AgentOnlyPolicy { allowed: false, production: false, overridden: false },
         };
 
         // Before the downtime: one decision processed, which sets the cursor.
