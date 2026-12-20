@@ -1,0 +1,15 @@
+# The adversarial fixture's vocabulary: version 3, the smallest set of keys
+# the fixture pages need. See ../../README.md.
+version: 3
+namespace: "urn:ngm:class:"
+working_private_store: git
+types:
+  Class: { owl: "owl:Class", required: [resource, status] }
+working_types:
+  Note: { status: [draft, final] }
+relations:
+  is-a:     { owl: "rdfs:subClassOf" }
+  requires: { owl: "vc:requires", restriction: true }
+  defines-as: { owl: "owl:equivalentClass", status: provisional }
+scalars:
+  aliases: { type: list }
