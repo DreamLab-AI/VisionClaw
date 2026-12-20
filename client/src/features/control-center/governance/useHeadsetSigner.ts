@@ -4,7 +4,7 @@
 // `DELETE /api/broker/headset-signer/pairings/{device_pubkey}`.
 // Same client, error shape and fail-soft logging as `useBrokerCaseQueue`.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import type { ApiError } from '../../../services/api/UnifiedApiClient';
 import { createLogger } from '../../../utils/loggerConfig';
@@ -13,13 +13,29 @@ import {
   parseErrorCode,
   parseHeadsetPairing,
   parseHeadsetPairings,
+  isFinalNostrConnectStatus,
+  parseNostrConnectOffer,
+  parseNostrConnectStatus,
+  validateNostrConnectInput,
   validatePairingInput,
   type HeadsetPairing,
+  type NostrConnectOffer,
+  type NostrConnectStatus,
 } from './headsetSigner';
 
 const logger = createLogger('headsetSigner');
 
 const PAIRINGS_PATH = '/broker/headset-signer/pairings';
+const NOSTRCONNECT_PATH = '/broker/headset-signer/nostrconnect';
+
+/** How often the status of a pairing by code is read. */
+const CODE_POLL_MS = 2_000;
+
+/** A pairing by code in progress: the code to scan and what the server says so far. */
+export interface CodePairing {
+  offer: NostrConnectOffer;
+  status: NostrConnectStatus;
+}
 
 /** The server answers a pairing within 110 s (two 50 s signer waits), so the request must outlast that. */
 const PAIR_TIMEOUT_MS = 115_000;
@@ -40,6 +56,12 @@ export interface HeadsetSigner {
   refresh: () => Promise<void>;
   pair: (deviceKey: string, bunkerUri: string) => Promise<HeadsetSignerResult>;
   unpair: (devicePubkey: string) => Promise<HeadsetSignerResult>;
+  /** The pairing by code in progress or just finished, if any. */
+  codePairing: CodePairing | null;
+  /** Ask the server for a `nostrconnect://` code and start polling its status. */
+  startCode: (deviceKey: string, relaysText: string) => Promise<HeadsetSignerResult>;
+  /** Stop watching the current code and clear it. */
+  cancelCode: () => void;
 }
 
 function failure(error: unknown, fallback: string): string {
@@ -55,6 +77,18 @@ export function useHeadsetSigner(): HeadsetSigner {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
   const [pairing, setPairing] = useState(false);
+  const [codePairing, setCodePairing] = useState<CodePairing | null>(null);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Bumped to cancel a poll loop that is still running. */
+  const pollGeneration = useRef(0);
+
+  const stopPolling = useCallback(() => {
+    pollGeneration.current += 1;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    pollTimer.current = null;
+  }, []);
+
+  useEffect(() => stopPolling, [stopPolling]);
 
   const refresh = useCallback(async () => {
     try {
@@ -118,5 +152,76 @@ export function useHeadsetSigner(): HeadsetSigner {
     }
   }, []);
 
-  return { pairings, loading, loadError, pairing, refresh, pair, unpair };
+  const watchCode = useCallback(
+    (offer: NostrConnectOffer) => {
+      const generation = pollGeneration.current;
+      const tick = async () => {
+        try {
+          const raw = await unifiedApiClient.getData<unknown>(
+            `${NOSTRCONNECT_PATH}/${encodeURIComponent(offer.pairingId)}`,
+          );
+          if (generation !== pollGeneration.current) return;
+          const status = parseNostrConnectStatus(raw);
+          if (status) {
+            setCodePairing({ offer, status });
+            if (isFinalNostrConnectStatus(status)) {
+              if (status.state === 'paired') await refresh();
+              return;
+            }
+          }
+        } catch (error) {
+          if (generation !== pollGeneration.current) return;
+          logger.debug('nostrconnect status fetch failed:', error);
+          const apiError = error as Partial<ApiError> | null;
+          if (apiError?.isApiError && parseErrorCode(apiError.data) === 'nostrconnect_pairing_not_found') {
+            setCodePairing({
+              offer,
+              status: {
+                state: 'failed',
+                code: 'nostrconnect_pairing_not_found',
+                error: 'That pairing code is no longer known to the server. Start again.',
+              },
+            });
+            return;
+          }
+          // Any other failure is transient: keep asking until the server answers.
+        }
+        if (generation === pollGeneration.current) pollTimer.current = setTimeout(tick, CODE_POLL_MS);
+      };
+      pollTimer.current = setTimeout(tick, CODE_POLL_MS);
+    },
+    [refresh],
+  );
+
+  const startCode = useCallback(
+    async (deviceKey: string, relaysText: string): Promise<HeadsetSignerResult> => {
+      const checked = validateNostrConnectInput(deviceKey, relaysText);
+      if (!checked.ok) return { ok: false, error: checked.message };
+      stopPolling();
+      setCodePairing(null);
+      try {
+        const resp = await unifiedApiClient.post(
+          NOSTRCONNECT_PATH,
+          { device_pubkey: checked.devicePubkey, relays: checked.relays },
+          { retries: 0 },
+        );
+        const offer = parseNostrConnectOffer(resp.data);
+        if (!offer) return { ok: false, error: 'The server did not return a pairing code.' };
+        setCodePairing({ offer, status: { state: 'waiting' } });
+        watchCode(offer);
+        return { ok: true };
+      } catch (error) {
+        logger.error('headset pairing code failed:', error);
+        return { ok: false, error: failure(error, 'A pairing code could not be made.') };
+      }
+    },
+    [stopPolling, watchCode],
+  );
+
+  const cancelCode = useCallback(() => {
+    stopPolling();
+    setCodePairing(null);
+  }, [stopPolling]);
+
+  return { pairings, loading, loadError, pairing, refresh, pair, unpair, codePairing, startCode, cancelCode };
 }

@@ -17,6 +17,17 @@
 //!   list, the human and device public keys and its own client key
 //!   ([`PairingStore`]); never a user secret. Unpairing deletes the row and
 //!   with it the client key.
+//! * **Pairing by code (`nostrconnect://`).** The other NIP-46 direction: the
+//!   control centre asks for a code ([`begin_nostrconnect`]), the server makes
+//!   the per-pairing client key and a random one-time secret, and shows a
+//!   `nostrconnect://` URI that the human's signer scans. The server is
+//!   SUBSCRIBED on the relays before the URI is shown (kind 24133 is ephemeral
+//!   and relays do not store it) and waits up to [`NOSTRCONNECT_WAIT`] for a
+//!   `connect` RESPONSE addressed to the client key whose result equals the
+//!   secret; the author of that event is the remote signer's key. From there it
+//!   is the same as the `bunker://` path: [`confirm_and_build`] asks the signer
+//!   for `get_public_key` and refuses unless it is the signed-in human's.
+//!   A connect response with any other secret is ignored.
 //! * **Deciding.** The headset sends a decision intent (case, action, the
 //!   human's own reasoning) over its NIP-98 channel. The server looks up the
 //!   pairing BY THE DEVICE KEY the request authenticated with (an unbound
@@ -57,6 +68,17 @@ pub const DEFAULT_SIGNER_TIMEOUT_SECS: u64 = 120;
 /// pairing. Two of these fit inside the route's 110 s request timeout
 /// (`main.rs`), which fits inside nginx's 120 s `/api` read timeout.
 pub const PAIRING_TIMEOUT: Duration = Duration::from_secs(50);
+
+/// How long a `nostrconnect://` code stays valid: the server listens on the
+/// relays for the signer's connect response for this long (five minutes), then
+/// gives up and reports `timed_out`.
+pub const NOSTRCONNECT_WAIT: Duration = Duration::from_secs(300);
+
+/// The app name shown in the signer when it scans a `nostrconnect://` code.
+pub const NOSTRCONNECT_APP_NAME: &str = "VisionClaw";
+
+/// The most relays a `nostrconnect://` code may name.
+pub const MAX_NOSTRCONNECT_RELAYS: usize = 8;
 
 /// The configured signer timeout.
 pub fn signer_timeout_from_env() -> Duration {
@@ -99,6 +121,19 @@ pub trait Nip46Transport: Send + Sync {
         matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
         timeout: Duration,
     ) -> Result<Event, TransportError>;
+
+    /// Subscribe on `relays` to kind-24133 events addressed to `client` (from
+    /// any author) and return the first for which `matches` holds, or
+    /// [`TransportError::TimedOut`] after `timeout`. Publishes nothing. The
+    /// subscription is in place before this future first yields to the caller's
+    /// wait, so an answer sent after the call starts is not missed.
+    async fn listen(
+        &self,
+        relays: &[RelayUrl],
+        client: &PublicKey,
+        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        timeout: Duration,
+    ) -> Result<Event, TransportError>;
 }
 
 /// The production transport: a short-lived `nostr-sdk` relay pool per round
@@ -106,15 +141,15 @@ pub trait Nip46Transport: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RelayTransport;
 
-#[async_trait]
-impl Nip46Transport for RelayTransport {
-    async fn round_trip(
-        &self,
+impl RelayTransport {
+    /// One short-lived relay pool: connect, subscribe with `filter`, publish
+    /// `request` if there is one (after subscribing), and return the first
+    /// kind-24133 event `accept` takes, or time out.
+    async fn session(
         relays: &[RelayUrl],
-        request: &Event,
-        signer: &PublicKey,
-        client: &PublicKey,
-        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        filter: Filter,
+        request: Option<&Event>,
+        accept: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
         timeout: Duration,
     ) -> Result<Event, TransportError> {
         let deadline = tokio::time::Instant::now() + timeout;
@@ -130,19 +165,14 @@ impl Nip46Transport for RelayTransport {
 
         let result = async {
             let mut notifications = pool.notifications();
-            let filter = Filter::new()
-                .kind(Kind::NostrConnect)
-                .author(*signer)
-                .pubkey(*client)
-                .since(Timestamp::from(
-                    request.created_at.as_u64().saturating_sub(10),
-                ));
             pool.subscribe(filter, None)
                 .await
                 .map_err(|e| TransportError::Relay(format!("subscribe: {e}")))?;
-            pool.send_event(request)
-                .await
-                .map_err(|e| TransportError::Relay(format!("publish: {e}")))?;
+            if let Some(request) = request {
+                pool.send_event(request)
+                    .await
+                    .map_err(|e| TransportError::Relay(format!("publish: {e}")))?;
+            }
             loop {
                 let next = tokio::time::timeout_at(deadline, notifications.recv())
                     .await
@@ -150,10 +180,7 @@ impl Nip46Transport for RelayTransport {
                 match next {
                     Ok(RelayPoolNotification::Event { event, .. }) => {
                         let event = *event;
-                        if event.kind == Kind::NostrConnect
-                            && event.pubkey == *signer
-                            && matches(&event)
-                        {
+                        if event.kind == Kind::NostrConnect && accept(&event) {
                             return Ok(event);
                         }
                     }
@@ -173,6 +200,46 @@ impl Nip46Transport for RelayTransport {
         .await;
         pool.shutdown().await;
         result
+    }
+}
+
+#[async_trait]
+impl Nip46Transport for RelayTransport {
+    async fn round_trip(
+        &self,
+        relays: &[RelayUrl],
+        request: &Event,
+        signer: &PublicKey,
+        client: &PublicKey,
+        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        timeout: Duration,
+    ) -> Result<Event, TransportError> {
+        let filter = Filter::new()
+            .kind(Kind::NostrConnect)
+            .author(*signer)
+            .pubkey(*client)
+            .since(Timestamp::from(
+                request.created_at.as_u64().saturating_sub(10),
+            ));
+        let signer = *signer;
+        let accept = move |e: &Event| e.pubkey == signer && matches(e);
+        Self::session(relays, filter, Some(request), &accept, timeout).await
+    }
+
+    async fn listen(
+        &self,
+        relays: &[RelayUrl],
+        client: &PublicKey,
+        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        timeout: Duration,
+    ) -> Result<Event, TransportError> {
+        let filter = Filter::new()
+            .kind(Kind::NostrConnect)
+            .pubkey(*client)
+            .since(Timestamp::from(
+                Timestamp::now().as_u64().saturating_sub(10),
+            ));
+        Self::session(relays, filter, None, matches, timeout).await
     }
 }
 
@@ -243,6 +310,9 @@ pub enum SignerError {
     BadUri(String),
     /// The device key is not a 64-character hex public key.
     BadDevice(String),
+    /// The relay list for a `nostrconnect://` code is empty, too long or has an
+    /// address that is not a websocket relay URL.
+    BadRelays(String),
     /// The signer did not answer in time.
     TimedOut,
     /// The relays failed.
@@ -263,6 +333,7 @@ impl SignerError {
         match self {
             Self::BadUri(_) => "signer_uri_invalid",
             Self::BadDevice(_) => "device_key_invalid",
+            Self::BadRelays(_) => "relays_invalid",
             Self::TimedOut => "signer_timed_out",
             Self::Transport(_) => "signer_unreachable",
             Self::Refused(_) => "signer_refused",
@@ -275,7 +346,11 @@ impl SignerError {
     /// Human-readable explanation.
     pub fn message(&self) -> String {
         match self {
-            Self::BadUri(m) | Self::BadDevice(m) | Self::Transport(m) | Self::Protocol(m) => {
+            Self::BadUri(m)
+            | Self::BadDevice(m)
+            | Self::BadRelays(m)
+            | Self::Transport(m)
+            | Self::Protocol(m) => {
                 m.clone()
             }
             Self::TimedOut => "the signer did not answer in time".into(),
@@ -376,12 +451,62 @@ fn typed(
     Ok(parsed)
 }
 
+/// Normalise and check the headset's device key (64-character hex).
+fn normalise_device(device_pubkey: &str) -> Result<String, SignerError> {
+    let device = device_pubkey.trim().to_ascii_lowercase();
+    if !crate::uri::is_pubkey_hex(&device) {
+        return Err(SignerError::BadDevice(
+            "the headset's device key must be a 64-character hex public key".into(),
+        ));
+    }
+    Ok(device)
+}
+
+/// The step both pairing paths end in: ask the (already connected) signer for
+/// `get_public_key`, refuse unless it is `human`
+/// ([`SignerError::WrongUser`]), and build the pairing around the client key.
+async fn confirm_and_build(
+    transport: &dyn Nip46Transport,
+    client_keys: Keys,
+    signer: PublicKey,
+    relays: Vec<RelayUrl>,
+    human: &PublicKey,
+    device: String,
+    timeout: Duration,
+) -> Result<SignerPairing, SignerError> {
+    let (result, error) = call(
+        transport,
+        &client_keys,
+        &signer,
+        &relays,
+        &NostrConnectRequest::GetPublicKey,
+        timeout,
+    )
+    .await?;
+    let user = typed(NostrConnectMethod::GetPublicKey, result, error)?
+        .to_get_public_key()
+        .map_err(|e| SignerError::Protocol(format!("get_public_key: {e}")))?;
+    if user != *human {
+        return Err(SignerError::WrongUser {
+            expected: human.to_hex(),
+            got: user.to_hex(),
+        });
+    }
+    Ok(SignerPairing {
+        human_pubkey: *human,
+        device_pubkey: device,
+        signer_pubkey: signer,
+        relays,
+        client_keys,
+    })
+}
+
 /// Pair a headset with the human's remote signer from a `bunker://` URI.
 ///
 /// `human` is the signed-in human (their NIP-98 identity); `device_pubkey` is
 /// the headset key they bind. The signer must accept `connect` and report
-/// `human` as its user. Only a `bunker://` URI is accepted: this server does
-/// not offer `nostrconnect://` pairing.
+/// `human` as its user. Only a `bunker://` URI is accepted here; pairing by a
+/// `nostrconnect://` code is [`begin_nostrconnect`] and [`complete_nostrconnect`].
 pub async fn pair(
     transport: &dyn Nip46Transport,
     bunker_uri: &str,
@@ -389,12 +514,7 @@ pub async fn pair(
     device_pubkey: &str,
     timeout: Duration,
 ) -> Result<SignerPairing, SignerError> {
-    let device = device_pubkey.trim().to_ascii_lowercase();
-    if !crate::uri::is_pubkey_hex(&device) {
-        return Err(SignerError::BadDevice(
-            "the headset's device key must be a 64-character hex public key".into(),
-        ));
-    }
+    let device = normalise_device(device_pubkey)?;
     let uri = NostrConnectURI::parse(bunker_uri.trim())
         .map_err(|e| SignerError::BadUri(format!("not a Nostr Connect URI: {e}")))?;
     let NostrConnectURI::Bunker {
@@ -404,7 +524,7 @@ pub async fn pair(
     } = uri
     else {
         return Err(SignerError::BadUri(
-            "give the bunker:// URI from your signer; nostrconnect:// pairing is not offered"
+            "give the bunker:// URI from your signer, or pair by code to use a nostrconnect:// link"
                 .into(),
         ));
     };
@@ -436,31 +556,229 @@ pub async fn pair(
             .map_err(|e| SignerError::Protocol(format!("connect: {e}")))?;
     }
 
-    let (result, error) = call(
+    confirm_and_build(
         transport,
-        &client_keys,
-        &remote_signer_public_key,
-        &relays,
-        &NostrConnectRequest::GetPublicKey,
+        client_keys,
+        remote_signer_public_key,
+        relays,
+        human,
+        device,
         timeout,
     )
-    .await?;
-    let user = typed(NostrConnectMethod::GetPublicKey, result, error)?
-        .to_get_public_key()
-        .map_err(|e| SignerError::Protocol(format!("get_public_key: {e}")))?;
-    if user != *human {
-        return Err(SignerError::WrongUser {
-            expected: human.to_hex(),
-            got: user.to_hex(),
-        });
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Pairing by `nostrconnect://` code
+// ---------------------------------------------------------------------------
+
+/// A `nostrconnect://` code on offer: the per-pairing client key, the one-time
+/// secret the signer must echo, and the URI that carries both the client's
+/// public key and the secret. Holds the client key, so it is not `Debug`.
+pub struct NostrConnectOffer {
+    /// The URI to show (as text or a QR code) for the signer to scan.
+    pub uri: String,
+    human: PublicKey,
+    device: String,
+    relays: Vec<RelayUrl>,
+    client_keys: Keys,
+    secret: String,
+}
+
+/// Make a `nostrconnect://` code for `human` to pair the headset
+/// `device_pubkey` over `relays`.
+///
+/// The client key is generated by the library; the secret is a random UUID (a
+/// nonce, not a key). The URI is the library's [`NostrConnectURI::Client`]
+/// (public key, relays, app metadata name [`NOSTRCONNECT_APP_NAME`]) with the
+/// NIP-46 `secret` parameter appended, because the library's client variant has
+/// no secret field. Nothing is sent: the caller starts [`complete_nostrconnect`]
+/// before showing the URI.
+pub fn begin_nostrconnect(
+    human: &PublicKey,
+    device_pubkey: &str,
+    relays: &[String],
+) -> Result<NostrConnectOffer, SignerError> {
+    let device = normalise_device(device_pubkey)?;
+    if relays.is_empty() {
+        return Err(SignerError::BadRelays(
+            "name at least one relay for the signer to answer on".into(),
+        ));
     }
-    Ok(SignerPairing {
-        human_pubkey: *human,
-        device_pubkey: device,
-        signer_pubkey: remote_signer_public_key,
+    if relays.len() > MAX_NOSTRCONNECT_RELAYS {
+        return Err(SignerError::BadRelays(format!(
+            "name at most {MAX_NOSTRCONNECT_RELAYS} relays"
+        )));
+    }
+    let relays = relays
+        .iter()
+        .map(|r| {
+            RelayUrl::parse(r.trim())
+                .map_err(|e| SignerError::BadRelays(format!("'{}' is not a relay URL: {e}", r.trim())))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let client_keys = Keys::generate();
+    let secret = uuid::Uuid::new_v4().simple().to_string();
+    let uri = format!(
+        "{}&secret={secret}",
+        NostrConnectURI::client(
+            client_keys.public_key(),
+            relays.iter().cloned(),
+            NOSTRCONNECT_APP_NAME
+        )
+    );
+    Ok(NostrConnectOffer {
+        uri,
+        human: *human,
+        device,
         relays,
         client_keys,
+        secret,
     })
+}
+
+/// Wait for the signer to scan `offer`, then finish exactly as the `bunker://`
+/// path does.
+///
+/// Listens on the offer's relays (subscribing first) for up to `wait` for a
+/// kind-24133 event addressed to the client key whose decrypted NIP-46 message
+/// is a response with `result == secret`; its author is the remote signer. A
+/// response with another secret is ignored. Then [`confirm_and_build`] asks that
+/// signer for `get_public_key` (answer within `step_timeout`) and refuses
+/// unless it is the signed-in human.
+pub async fn complete_nostrconnect(
+    transport: &dyn Nip46Transport,
+    offer: NostrConnectOffer,
+    wait: Duration,
+    step_timeout: Duration,
+) -> Result<SignerPairing, SignerError> {
+    let NostrConnectOffer {
+        human,
+        device,
+        relays,
+        client_keys,
+        secret,
+        ..
+    } = offer;
+    let matcher_keys = client_keys.clone();
+    let matches = move |e: &Event| {
+        e.verify().is_ok()
+            && matches!(
+                open_message(&matcher_keys, e),
+                Some(NostrConnectMessage::Response { ref result, .. })
+                    if result.as_deref() == Some(secret.as_str())
+            )
+    };
+    let connect = transport
+        .listen(&relays, &client_keys.public_key(), &matches, wait)
+        .await?;
+    confirm_and_build(
+        transport,
+        client_keys,
+        connect.pubkey,
+        relays,
+        &human,
+        device,
+        step_timeout,
+    )
+    .await
+}
+
+/// Where a `nostrconnect://` pairing stands. The control centre polls for it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum NostrConnectState {
+    /// The code is shown and the server is listening for the signer.
+    Waiting,
+    /// The signer connected as the signed-in human and the pairing is saved.
+    Paired { pairing: PairingView },
+    /// Refused or failed, with the [`SignerError::code`] and message.
+    Failed { code: String, error: String },
+    /// Nobody scanned the code (or the signer did not answer) in time.
+    TimedOut,
+}
+
+struct NostrConnectEntry {
+    human: String,
+    started: Instant,
+    state: NostrConnectState,
+}
+
+/// In-memory table of `nostrconnect://` pairings in flight (lost on restart).
+#[derive(Default)]
+pub struct NostrConnectAttempts {
+    inner: Mutex<HashMap<String, NostrConnectEntry>>,
+}
+
+impl NostrConnectAttempts {
+    /// Start tracking a pairing for `human`; returns its id.
+    pub fn start(&self, human: &str) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.retain(|_, p| p.started.elapsed() < KEEP_FINISHED);
+        map.insert(
+            id.clone(),
+            NostrConnectEntry {
+                human: human.to_ascii_lowercase(),
+                started: Instant::now(),
+                state: NostrConnectState::Waiting,
+            },
+        );
+        id
+    }
+
+    /// Record the outcome of pairing `id`.
+    pub fn finish(&self, id: &str, state: NostrConnectState) {
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(p) = map.get_mut(id) {
+            p.state = state;
+        } else {
+            warn!("[headset-signer] finished an unknown nostrconnect pairing {id}");
+        }
+    }
+
+    /// The state of pairing `id`, only for the human who started it.
+    pub fn state_for(&self, id: &str, human: &str) -> Option<NostrConnectState> {
+        let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.get(id)
+            .filter(|p| p.human == human.to_ascii_lowercase())
+            .map(|p| p.state.clone())
+    }
+}
+
+/// Run one `nostrconnect://` pairing to its end and record it: wait for the
+/// scan, confirm the user, save through [`PairingStore::save`] and set the
+/// final state of `id` in `attempts`. Nothing is stored unless every check
+/// passed.
+pub async fn run_nostrconnect(
+    hs: &HeadsetSigner,
+    id: &str,
+    offer: NostrConnectOffer,
+    wait: Duration,
+    step_timeout: Duration,
+) -> NostrConnectState {
+    let state = match complete_nostrconnect(hs.transport.as_ref(), offer, wait, step_timeout).await
+    {
+        Ok(pairing) => match hs.store.save(&pairing).await {
+            Ok(()) => NostrConnectState::Paired {
+                pairing: pairing.view(),
+            },
+            Err(e) => {
+                warn!("[headset-signer] nostrconnect pairing save failed: {e}");
+                NostrConnectState::Failed {
+                    code: "headset_signer_store".into(),
+                    error: e,
+                }
+            }
+        },
+        Err(SignerError::TimedOut) => NostrConnectState::TimedOut,
+        Err(e) => NostrConnectState::Failed {
+            code: e.code().into(),
+            error: e.message(),
+        },
+    };
+    hs.attempts.finish(id, state.clone());
+    state
 }
 
 /// Ask the paired signer to sign `unsigned` (whose pubkey is the paired
@@ -792,6 +1110,8 @@ pub struct HeadsetSigner {
     pub transport: Arc<dyn Nip46Transport>,
     pub timeout: Duration,
     pub requests: SignerRequests,
+    /// `nostrconnect://` pairings in flight.
+    pub attempts: NostrConnectAttempts,
 }
 
 impl HeadsetSigner {
@@ -803,6 +1123,7 @@ impl HeadsetSigner {
             transport: Arc::new(RelayTransport),
             timeout: signer_timeout_from_env(),
             requests: SignerRequests::default(),
+            attempts: NostrConnectAttempts::default(),
         })
     }
 }
@@ -841,6 +1162,19 @@ pub(crate) mod test_support {
         pub behaviour: Mutex<Behaviour>,
         /// Every request the signer received, decrypted.
         pub seen: Mutex<Vec<NostrConnectRequest>>,
+        /// Connect responses "sent" by [`FakeSigner::scan`], waiting for a
+        /// listener (the in-process counterpart of a relay's delivery).
+        inbox: Mutex<Vec<Event>>,
+        inbox_ready: tokio::sync::Notify,
+    }
+
+    /// What a signer sends when it scans a `nostrconnect://` code.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Scan {
+        /// Echoes the code's secret, as NIP-46 requires.
+        Honest,
+        /// Answers with a different secret (an impostor, or a stale code).
+        WrongSecret,
     }
 
     impl FakeSigner {
@@ -850,7 +1184,42 @@ pub(crate) mod test_support {
                 secret: secret.map(String::from),
                 behaviour: Mutex::new(Behaviour::Honest),
                 seen: Mutex::new(Vec::new()),
+                inbox: Mutex::new(Vec::new()),
+                inbox_ready: tokio::sync::Notify::new(),
             }
+        }
+
+        /// The connect response this signer sends when it scans `uri` (a
+        /// `nostrconnect://` code): a kind-24133 event from the signer's key,
+        /// NIP-44 encrypted to the code's client key, whose response result is
+        /// the code's secret (or a wrong one).
+        pub fn scan_event(&self, uri: &str, how: Scan) -> Event {
+            let parsed = NostrConnectURI::parse(uri).expect("a nostrconnect:// code");
+            let NostrConnectURI::Client { public_key, .. } = parsed else {
+                panic!("not a nostrconnect:// code: {uri}");
+            };
+            let (_, secret) = uri.rsplit_once("&secret=").expect("the code carries a secret");
+            let result = match how {
+                Scan::Honest => secret.to_string(),
+                Scan::WrongSecret => format!("not-{secret}"),
+            };
+            let message = NostrConnectMessage::Response {
+                id: "scan".into(),
+                result: Some(result),
+                error: None,
+            };
+            EventBuilder::nostr_connect(&self.user, public_key, message)
+                .unwrap()
+                .sign_with_keys(&self.user)
+                .unwrap()
+        }
+
+        /// Scan `uri` in-process: queue the connect response for whoever is
+        /// listening through [`Nip46Transport::listen`] on this signer.
+        pub fn scan(&self, uri: &str, how: Scan) {
+            let event = self.scan_event(uri, how);
+            self.inbox.lock().unwrap().push(event);
+            self.inbox_ready.notify_one();
         }
 
         pub fn set(&self, b: Behaviour) {
@@ -958,16 +1327,49 @@ pub(crate) mod test_support {
         use tokio_tungstenite::tungstenite::Message;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = RelayUrl::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+        // Every published event goes to every connection's matching
+        // subscriptions, as a real relay does.
+        let (bus, _) = tokio::sync::broadcast::channel::<Event>(64);
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
                 let signer = signer.clone();
+                let bus = bus.clone();
+                let mut bus_rx = bus.subscribe();
                 tokio::spawn(async move {
                     let Ok(ws) = tokio_tungstenite::accept_async(tcp).await else {
                         return;
                     };
                     let (mut tx, mut rx) = ws.split();
                     let mut subs: Vec<(String, Vec<Filter>)> = Vec::new();
-                    while let Some(Ok(msg)) = rx.next().await {
+                    loop {
+                        let msg = tokio::select! {
+                            incoming = rx.next() => match incoming {
+                                Some(Ok(msg)) => msg,
+                                _ => break,
+                            },
+                            broadcast = bus_rx.recv() => {
+                                if let Ok(event) = broadcast {
+                                    for (sub, filters) in &subs {
+                                        if filters.iter().any(|f| {
+                                            f.match_event(&event, MatchEventOptions::default())
+                                        }) {
+                                            let frame = serde_json::json!([
+                                                "EVENT",
+                                                sub,
+                                                serde_json::from_str::<serde_json::Value>(
+                                                    &event.as_json()
+                                                )
+                                                .unwrap()
+                                            ]);
+                                            if tx.send(Message::Text(frame.to_string())).await.is_err() {
+                                                return;
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        };
                         let Message::Text(text) = msg else { continue };
                         let Ok(serde_json::Value::Array(parts)) =
                             serde_json::from_str::<serde_json::Value>(&text)
@@ -994,6 +1396,7 @@ pub(crate) mod test_support {
                                     continue;
                                 };
                                 out.push(serde_json::json!(["OK", event.id.to_hex(), true, ""]));
+                                let _ = bus.send(event.clone());
                                 if event.kind == Kind::NostrConnect {
                                     if let Ok(Some(answer)) = signer.respond(&event) {
                                         for (sub, filters) in &subs {
@@ -1027,6 +1430,24 @@ pub(crate) mod test_support {
         url
     }
 
+    /// Publish `event` to the loopback relay at `relay` from a fresh
+    /// connection (a signer's phone, say) and wait for the relay's `OK`.
+    pub async fn publish_to(relay: &RelayUrl, event: &Event) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let (mut ws, _) = tokio_tungstenite::connect_async(relay.as_str())
+            .await
+            .expect("connect to the loopback relay");
+        ws.send(Message::Text(
+            serde_json::json!(["EVENT", serde_json::from_str::<serde_json::Value>(&event.as_json()).unwrap()])
+                .to_string(),
+        ))
+        .await
+        .unwrap();
+        let _ = ws.next().await;
+        let _ = ws.close(None).await;
+    }
+
     #[async_trait]
     impl Nip46Transport for FakeSigner {
         async fn round_trip(
@@ -1049,6 +1470,31 @@ pub(crate) mod test_support {
             } else {
                 tokio::time::sleep(timeout).await;
                 Err(TransportError::TimedOut)
+            }
+        }
+
+        async fn listen(
+            &self,
+            _relays: &[RelayUrl],
+            client: &PublicKey,
+            matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+            timeout: Duration,
+        ) -> Result<Event, TransportError> {
+            let deadline = tokio::time::Instant::now() + timeout;
+            loop {
+                let found = {
+                    let mut inbox = self.inbox.lock().unwrap();
+                    let at = inbox.iter().position(|e| {
+                        e.tags.public_keys().any(|p| p == client) && matches(e)
+                    });
+                    at.map(|i| inbox.remove(i))
+                };
+                if let Some(event) = found {
+                    return Ok(event);
+                }
+                tokio::time::timeout_at(deadline, self.inbox_ready.notified())
+                    .await
+                    .map_err(|_| TransportError::TimedOut)?;
             }
         }
     }
@@ -1224,6 +1670,170 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, SignerError::TimedOut);
+    }
+
+    // -- pairing by nostrconnect:// code ------------------------------------
+
+    const RELAY: &str = "wss://relay.example.test";
+
+    async fn signer_service(dir: &tempfile::TempDir, signer: Arc<FakeSigner>) -> HeadsetSigner {
+        HeadsetSigner {
+            store: PairingStore::open(&dir.path().join("hs.sqlite3")).await.unwrap(),
+            transport: signer,
+            timeout: T,
+            requests: SignerRequests::default(),
+            attempts: NostrConnectAttempts::default(),
+        }
+    }
+
+    #[test]
+    fn a_nostrconnect_code_carries_the_client_key_relays_name_and_secret() {
+        let human = Keys::generate().public_key();
+        let device = Keys::generate().public_key().to_hex();
+        let offer = begin_nostrconnect(&human, &device.to_ascii_uppercase(), &[RELAY.into()]).unwrap();
+        assert!(offer.uri.starts_with("nostrconnect://"));
+        let parsed = NostrConnectURI::parse(&offer.uri).unwrap();
+        let NostrConnectURI::Client { public_key, relays, metadata } = parsed else {
+            panic!("not a client URI")
+        };
+        assert_eq!(public_key, offer.client_keys.public_key());
+        assert_eq!(relays, vec![RelayUrl::parse(RELAY).unwrap()]);
+        assert_eq!(metadata.name, "VisionClaw");
+        assert!(offer.uri.ends_with(&format!("&secret={}", offer.secret)));
+        assert!(!offer.secret.is_empty());
+        assert_eq!(offer.device, device);
+        // Two codes never share a key or a secret.
+        let other = begin_nostrconnect(&human, &device, &[RELAY.into()]).unwrap();
+        assert_ne!(other.secret, offer.secret);
+        assert_ne!(other.client_keys.public_key(), offer.client_keys.public_key());
+    }
+
+    #[test]
+    fn a_nostrconnect_code_is_refused_for_a_bad_device_or_relays() {
+        let human = Keys::generate().public_key();
+        let device = Keys::generate().public_key().to_hex();
+        let code = |r: Result<NostrConnectOffer, SignerError>| r.err().map(|e| e.code());
+        assert_eq!(code(begin_nostrconnect(&human, "nope", &[RELAY.into()])), Some("device_key_invalid"));
+        assert_eq!(code(begin_nostrconnect(&human, &device, &[])), Some("relays_invalid"));
+        assert_eq!(
+            code(begin_nostrconnect(&human, &device, &["https://not-a-relay.example".into()])),
+            Some("relays_invalid")
+        );
+        assert_eq!(code(begin_nostrconnect(&human, &device, &["junk".into()])), Some("relays_invalid"));
+        let many: Vec<String> = (0..=MAX_NOSTRCONNECT_RELAYS).map(|i| format!("wss://r{i}.example")).collect();
+        assert_eq!(code(begin_nostrconnect(&human, &device, &many)), Some("relays_invalid"));
+    }
+
+    #[tokio::test]
+    async fn scanning_a_nostrconnect_code_pairs_and_stores_for_the_right_human_and_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let human = Keys::generate();
+        let signer = Arc::new(FakeSigner::new(human.clone(), None));
+        let hs = signer_service(&dir, signer.clone()).await;
+        let device = Keys::generate().public_key().to_hex();
+        let offer = begin_nostrconnect(&human.public_key(), &device, &[RELAY.into()]).unwrap();
+        let client_pubkey = offer.client_keys.public_key().to_hex();
+        let id = hs.attempts.start(&human.public_key().to_hex());
+        assert_eq!(hs.attempts.state_for(&id, &human.public_key().to_hex()), Some(NostrConnectState::Waiting));
+
+        signer.scan(&offer.uri, Scan::Honest);
+        let state = run_nostrconnect(&hs, &id, offer, Duration::from_secs(5), T).await;
+        let NostrConnectState::Paired { pairing } = &state else { panic!("{state:?}") };
+        assert_eq!(pairing.human_pubkey, human.public_key().to_hex());
+        assert_eq!(pairing.device_pubkey, device);
+        assert_eq!(pairing.signer_pubkey, human.public_key().to_hex());
+        assert_eq!(pairing.client_pubkey, client_pubkey);
+        assert_eq!(hs.attempts.state_for(&id, &human.public_key().to_hex()), Some(state.clone()));
+        // The same check as the bunker path: get_public_key was asked.
+        assert_eq!(signer.seen.lock().unwrap().as_slice(), &[NostrConnectRequest::GetPublicKey]);
+        let stored = hs.store.for_device(&device).await.unwrap().unwrap();
+        assert_eq!(stored.human_pubkey, human.public_key());
+        assert_eq!(stored.view(), *pairing);
+    }
+
+    #[tokio::test]
+    async fn a_connect_response_with_the_wrong_secret_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let human = Keys::generate();
+        let signer = Arc::new(FakeSigner::new(human.clone(), None));
+        let hs = signer_service(&dir, signer.clone()).await;
+        let device = Keys::generate().public_key().to_hex();
+        let offer = begin_nostrconnect(&human.public_key(), &device, &[RELAY.into()]).unwrap();
+        let id = hs.attempts.start(&human.public_key().to_hex());
+        signer.scan(&offer.uri, Scan::WrongSecret);
+        let state = run_nostrconnect(&hs, &id, offer, Duration::from_millis(300), T).await;
+        assert_eq!(state, NostrConnectState::TimedOut);
+        assert!(signer.seen.lock().unwrap().is_empty(), "no get_public_key was sent to an impostor");
+        assert!(hs.store.for_device(&device).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_signer_for_another_user_is_refused_and_nothing_is_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let (human, other) = (Keys::generate(), Keys::generate());
+        let signer = Arc::new(FakeSigner::new(other.clone(), None));
+        let hs = signer_service(&dir, signer.clone()).await;
+        let device = Keys::generate().public_key().to_hex();
+        let offer = begin_nostrconnect(&human.public_key(), &device, &[RELAY.into()]).unwrap();
+        let id = hs.attempts.start(&human.public_key().to_hex());
+        signer.scan(&offer.uri, Scan::Honest);
+        let state = run_nostrconnect(&hs, &id, offer, Duration::from_secs(5), T).await;
+        let NostrConnectState::Failed { code, error } = state else { panic!("{state:?}") };
+        assert_eq!(code, "signer_user_mismatch");
+        assert!(error.contains(&other.public_key().to_hex()));
+        assert!(hs.store.for_device(&device).await.unwrap().is_none());
+        assert!(hs.store.for_human(&human.public_key().to_hex()).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_nostrconnect_status_is_invisible_to_another_human() {
+        let attempts = NostrConnectAttempts::default();
+        let human = Keys::generate().public_key().to_hex();
+        let stranger = Keys::generate().public_key().to_hex();
+        let id = attempts.start(&human);
+        assert_eq!(attempts.state_for(&id, &human.to_ascii_uppercase()), Some(NostrConnectState::Waiting));
+        assert_eq!(attempts.state_for(&id, &stranger), None);
+        assert_eq!(attempts.state_for("unknown", &human), None);
+    }
+
+    /// The production transport end to end: the server subscribes through
+    /// `RelayTransport` on a loopback relay, a signer on its own connection
+    /// publishes the connect response, then answers `get_public_key` over the
+    /// same relay.
+    #[tokio::test]
+    async fn the_relay_transport_pairs_by_nostrconnect_over_a_loopback_relay() {
+        let dir = tempfile::tempdir().unwrap();
+        let human = Keys::generate();
+        let signer = Arc::new(FakeSigner::new(human.clone(), None));
+        let relay = loopback_relay(signer.clone()).await;
+        let mut hs = signer_service(&dir, signer.clone()).await;
+        hs.transport = Arc::new(RelayTransport);
+        let hs = Arc::new(hs);
+        let device = Keys::generate().public_key().to_hex();
+        let offer = begin_nostrconnect(&human.public_key(), &device, &[relay.to_string()]).unwrap();
+        let uri = offer.uri.clone();
+        let id = hs.attempts.start(&human.public_key().to_hex());
+        let task = {
+            let (hs, id) = (hs.clone(), id.clone());
+            tokio::spawn(async move {
+                run_nostrconnect(&hs, &id, offer, Duration::from_secs(20), Duration::from_secs(10)).await
+            })
+        };
+        // The signer scans; publish until the server (which may still be
+        // connecting) has taken it. A real relay drops ephemeral events with
+        // no subscriber, so a scan before the server listens is lost.
+        let connect = signer.scan_event(&uri, Scan::Honest);
+        let state = loop {
+            publish_to(&relay, &connect).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            if task.is_finished() {
+                break task.await.unwrap();
+            }
+        };
+        assert!(matches!(state, NostrConnectState::Paired { .. }), "{state:?}");
+        let stored = hs.store.for_device(&device).await.unwrap().unwrap();
+        assert_eq!(stored.human_pubkey, human.public_key());
+        assert_eq!(stored.relays, vec![relay]);
     }
 
     #[test]

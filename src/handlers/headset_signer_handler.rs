@@ -9,6 +9,16 @@
 //!   — the signed-in human pairs their remote signer for one headset, binding
 //!   that headset's device key to themselves. The signer must report the
 //!   human's own key.
+//! * `POST   /api/broker/headset-signer/nostrconnect` `{device_pubkey, relays}`
+//!   — pair by code instead: the server makes a `nostrconnect://` URI, starts
+//!   listening on `relays` for the signer's connect response (up to
+//!   [`headset_signer::NOSTRCONNECT_WAIT`], five minutes) and answers 202
+//!   `{pairing_id, uri, state: "waiting"}`. The human's signer scans the URI;
+//!   the same checks as the `bunker://` route then apply (the signer must
+//!   report the human's own key).
+//! * `GET    /api/broker/headset-signer/nostrconnect/{pairing_id}` — that
+//!   pairing's state, only for the human who started it: `waiting`, `paired`
+//!   (with the pairing), `failed` (with `code` and `error`) or `timed_out`.
 //! * `GET    /api/broker/headset-signer/pairings` — the caller's pairings
 //!   (public data only).
 //! * `DELETE /api/broker/headset-signer/pairings/{device_pubkey}` — unpair;
@@ -55,6 +65,16 @@ pub struct PairRequest {
     pub device_pubkey: String,
     /// The `bunker://` URI the human's signer offers.
     pub bunker_uri: String,
+}
+
+/// The pair-by-code request body.
+#[derive(Debug, Deserialize)]
+pub struct NostrConnectRequestBody {
+    /// The headset's device key (hex), shown on the headset.
+    pub device_pubkey: String,
+    /// Relays the signer will answer on (required, at least one).
+    #[serde(default)]
+    pub relays: Vec<String>,
 }
 
 /// The headset's decision intent.
@@ -248,6 +268,86 @@ pub async fn pair(
     }
 }
 
+/// `POST /api/broker/headset-signer/nostrconnect`
+pub async fn nostrconnect_start(
+    user: AuthenticatedUser,
+    body: web::Json<NostrConnectRequestBody>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
+    let Some(hs) = signer_of(&state) else {
+        return service_unavailable();
+    };
+    let Ok(human) = PublicKey::from_hex(&user.pubkey) else {
+        return HttpResponse::BadRequest().json(serde_json::json!({
+            "success": false, "code": "caller_key_invalid",
+            "error": "the signed-in identity is not a public key",
+        }));
+    };
+    if body.device_pubkey.trim().eq_ignore_ascii_case(&user.pubkey) {
+        return HttpResponse::BadRequest().json(serde_json::json!({
+            "success": false, "code": "device_key_invalid",
+            "error": "the device key is your own key; give the headset's device key",
+        }));
+    }
+    let offer = match headset_signer::begin_nostrconnect(&human, &body.device_pubkey, &body.relays)
+    {
+        Ok(offer) => offer,
+        Err(e) => {
+            return HttpResponse::BadRequest().json(serde_json::json!({
+                "success": false, "code": e.code(), "error": e.message(),
+            }))
+        }
+    };
+    let uri = offer.uri.clone();
+    let pairing_id = hs.attempts.start(&user.pubkey);
+    info!(
+        "[headset-signer] {} offered a nostrconnect code for device {} (pairing {pairing_id})",
+        user.pubkey, body.device_pubkey
+    );
+    let id = pairing_id.clone();
+    actix_web::rt::spawn(async move {
+        let outcome = headset_signer::run_nostrconnect(
+            &hs,
+            &id,
+            offer,
+            headset_signer::NOSTRCONNECT_WAIT,
+            headset_signer::PAIRING_TIMEOUT,
+        )
+        .await;
+        info!("[headset-signer] nostrconnect pairing {id}: {outcome:?}");
+    });
+    HttpResponse::Accepted().json(serde_json::json!({
+        "pairing_id": pairing_id,
+        "uri": uri,
+        "state": "waiting",
+        "expires_in_secs": headset_signer::NOSTRCONNECT_WAIT.as_secs(),
+    }))
+}
+
+/// `GET /api/broker/headset-signer/nostrconnect/{pairing_id}` — for the human
+/// who started it.
+pub async fn nostrconnect_state(
+    user: AuthenticatedUser,
+    path: web::Path<String>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
+    let Some(hs) = signer_of(&state) else {
+        return service_unavailable();
+    };
+    let id = path.into_inner();
+    match hs.attempts.state_for(&id, &user.pubkey) {
+        Some(s) => {
+            let mut body = serde_json::to_value(&s).unwrap_or_default();
+            body["pairing_id"] = serde_json::json!(id);
+            HttpResponse::Ok().json(body)
+        }
+        None => HttpResponse::NotFound().json(serde_json::json!({
+            "success": false, "code": "nostrconnect_pairing_not_found",
+            "error": "no such pairing for you",
+        })),
+    }
+}
+
 /// `GET /api/broker/headset-signer/pairings`
 pub async fn list(user: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
     let Some(hs) = signer_of(&state) else {
@@ -414,6 +514,14 @@ pub fn register(scope: actix_web::Scope) -> actix_web::Scope {
     scope
         .route("/headset-signer/pairings", web::post().to(pair))
         .route("/headset-signer/pairings", web::get().to(list))
+        .route(
+            "/headset-signer/nostrconnect",
+            web::post().to(nostrconnect_start),
+        )
+        .route(
+            "/headset-signer/nostrconnect/{pairing_id}",
+            web::get().to(nostrconnect_state),
+        )
         .route(
             "/headset-signer/pairings/{device_pubkey}",
             web::delete().to(unpair),

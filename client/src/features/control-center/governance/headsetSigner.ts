@@ -89,7 +89,7 @@ export function validatePairingInput(deviceKey: string, bunkerUri: string): Pair
       ok: false,
       field: 'bunkerUri',
       message:
-        'This is a nostrconnect:// link. The server only accepts the signer\'s own bunker:// URI; copy that from your signer instead.',
+        'This is a nostrconnect:// link. This field takes the signer\'s own bunker:// URI; to pair with a code your signer scans, use Pair by code instead.',
     };
   }
   if (!uri.startsWith('bunker://') || uri.length <= 'bunker://'.length) {
@@ -102,9 +102,104 @@ export function validatePairingInput(deviceKey: string, bunkerUri: string): Pair
   return { ok: true, devicePubkey: device.toLowerCase(), bunkerUri: uri };
 }
 
+/** The most relays a pair-by-code request may name (the server's limit). */
+export const MAX_NOSTRCONNECT_RELAYS = 8;
+
+/** What the human typed for pairing by code, checked and normalised for the start request. */
+export type NostrConnectInputResult =
+  | { ok: true; devicePubkey: string; relays: string[] }
+  | { ok: false; field: 'deviceKey' | 'relays'; message: string };
+
+/**
+ * Check the device key and the relay list (separated by spaces, commas or new lines) before
+ * anything is sent. Relays must be ws:// or wss:// addresses; duplicates are dropped.
+ */
+export function validateNostrConnectInput(deviceKey: string, relaysText: string): NostrConnectInputResult {
+  const device = deviceKey.trim();
+  if (!HEX_64.test(device)) {
+    return {
+      ok: false,
+      field: 'deviceKey',
+      message: 'The headset device key must be 64 hexadecimal characters, as shown on the headset.',
+    };
+  }
+  const relays = Array.from(new Set(relaysText.split(/[\s,]+/).filter((r) => r.length > 0)));
+  if (relays.length === 0) {
+    return { ok: false, field: 'relays', message: 'Give at least one relay your signer is connected to.' };
+  }
+  if (relays.length > MAX_NOSTRCONNECT_RELAYS) {
+    return { ok: false, field: 'relays', message: `Give at most ${MAX_NOSTRCONNECT_RELAYS} relays.` };
+  }
+  const bad = relays.find((r) => !/^wss?:\/\/[^/\s]+/i.test(r));
+  if (bad) {
+    return { ok: false, field: 'relays', message: `"${bad}" is not a relay address; it must start with wss:// or ws://.` };
+  }
+  return { ok: true, devicePubkey: device.toLowerCase(), relays };
+}
+
+/** The server's answer to starting a pairing by code. */
+export interface NostrConnectOffer {
+  pairingId: string;
+  /** The `nostrconnect://` URI the human's signer scans. */
+  uri: string;
+  /** How long the server listens for the signer, in seconds. */
+  expiresInSecs: number;
+}
+
+/** Parse the start answer; `null` when it has no id or no `nostrconnect://` URI. */
+export function parseNostrConnectOffer(raw: unknown): NostrConnectOffer | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const pairingId = str(r.pairing_id);
+  const uri = str(r.uri);
+  if (!pairingId || !uri || !uri.toLowerCase().startsWith('nostrconnect://')) return null;
+  const expires = typeof r.expires_in_secs === 'number' && r.expires_in_secs > 0 ? r.expires_in_secs : 300;
+  return { pairingId, uri, expiresInSecs: expires };
+}
+
+/** Where a pairing by code stands, as the status route reports it. */
+export type NostrConnectStatus =
+  | { state: 'waiting' }
+  | { state: 'paired'; pairing: HeadsetPairing }
+  | { state: 'failed'; code: string | undefined; error: string }
+  | { state: 'timed_out' };
+
+/** Parse the status answer; `null` for anything that is not a known state (the poll keeps waiting). */
+export function parseNostrConnectStatus(raw: unknown): NostrConnectStatus | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  switch (r.state) {
+    case 'waiting':
+      return { state: 'waiting' };
+    case 'timed_out':
+      return { state: 'timed_out' };
+    case 'paired': {
+      const pairing = parseHeadsetPairing(r.pairing);
+      return pairing ? { state: 'paired', pairing } : null;
+    }
+    case 'failed':
+      return {
+        state: 'failed',
+        code: str(r.code) ?? undefined,
+        error: str(r.error) ?? 'The headset could not be paired.',
+      };
+    default:
+      return null;
+  }
+}
+
+/** True once the status will not change again. */
+export function isFinalNostrConnectStatus(status: NostrConnectStatus): boolean {
+  return status.state !== 'waiting';
+}
+
 /** A server error code in plain words for the human; `fallback` covers unknown codes. */
 export function headsetSignerErrorMessage(code: string | undefined, fallback: string): string {
   switch (code) {
+    case 'relays_invalid':
+      return 'One of the relay addresses is not valid. Use wss:// addresses of relays your signer is connected to.';
+    case 'nostrconnect_pairing_not_found':
+      return 'That pairing code is no longer known to the server. Start again.';
     case 'signer_uri_invalid':
       return 'The signer URI is not a valid bunker:// address. Copy it again from your signer.';
     case 'device_key_invalid':

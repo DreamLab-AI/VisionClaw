@@ -10,19 +10,50 @@ import React, { useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { shortKey } from './decisionHistory';
-import { validatePairingInput } from './headsetSigner';
+import { headsetSignerErrorMessage, validateNostrConnectInput, validatePairingInput } from './headsetSigner';
 import { useHeadsetSigner } from './useHeadsetSigner';
 
 const INPUT_CLASS =
   'w-full rounded bg-white/5 px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 export const HeadsetSignerPairing: React.FC = () => {
-  const { pairings, loading, loadError, pairing, pair, unpair } = useHeadsetSigner();
+  const { pairings, loading, loadError, pairing, pair, unpair, codePairing, startCode, cancelCode } =
+    useHeadsetSigner();
   const [expanded, setExpanded] = useState(false);
   const [deviceKey, setDeviceKey] = useState('');
   const [bunkerUri, setBunkerUri] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [relaysText, setRelaysText] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [startingCode, setStartingCode] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const onPairByCode = async () => {
+    const checked = validateNostrConnectInput(deviceKey, relaysText);
+    if (!checked.ok) {
+      setCodeError(checked.message);
+      return;
+    }
+    setCodeError(null);
+    setStartingCode(true);
+    try {
+      const result = await startCode(deviceKey, relaysText);
+      if (!result.ok) setCodeError(result.error ?? 'A pairing code could not be made.');
+    } finally {
+      setStartingCode(false);
+    }
+  };
+
+  const onCopy = async (uri: string) => {
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setCodeError('The code could not be copied; select it and copy it by hand.');
+    }
+  };
 
   const onPair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,6 +147,109 @@ export const HeadsetSignerPairing: React.FC = () => {
               {pairing ? 'Waiting for your signer: approve the connection there' : 'Pair'}
             </button>
           </form>
+
+          <div className="mb-3 space-y-2 border-t border-white/10 pt-2" data-testid="headset-code-section">
+            <span className="block text-[11px] font-semibold">Pair by code</span>
+            <p className="text-[10px] text-muted-foreground">
+              Uses the device key above. Your signer scans the code instead of you pasting a bunker URI.
+            </p>
+            <label className="block text-[10px] text-muted-foreground">
+              Relays your signer uses (space or comma separated)
+              <input
+                type="text"
+                data-testid="headset-code-relays"
+                value={relaysText}
+                onChange={(e) => setRelaysText(e.target.value)}
+                placeholder="wss://relay.example"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={startingCode || codePairing?.status.state === 'waiting'}
+                className={INPUT_CLASS}
+              />
+            </label>
+            <button
+              type="button"
+              data-testid="headset-code-start"
+              onClick={onPairByCode}
+              disabled={startingCode || codePairing?.status.state === 'waiting'}
+              className="text-xs px-2 py-1 rounded bg-white/15 hover:bg-white/25 disabled:opacity-60"
+            >
+              Pair by code
+            </button>
+            {codeError && (
+              <p data-testid="headset-code-error" role="alert" className="text-[11px] text-red-400">
+                {codeError}
+              </p>
+            )}
+            {codePairing && (
+              <div data-testid="headset-code-panel" className="rounded bg-white/5 p-2 text-[11px] space-y-1">
+                {codePairing.status.state === 'waiting' && (
+                  <>
+                    <p data-testid="headset-code-waiting">
+                      Waiting for your signer: scan this code with it and approve the connection. The code
+                      works for {Math.round(codePairing.offer.expiresInSecs / 60)} minutes.
+                    </p>
+                    <textarea
+                      readOnly
+                      data-testid="headset-code-uri"
+                      aria-label="nostrconnect code"
+                      value={codePairing.offer.uri}
+                      onFocus={(e) => e.currentTarget.select()}
+                      rows={4}
+                      className={`${INPUT_CLASS} break-all`}
+                    />
+                    <button
+                      type="button"
+                      data-testid="headset-code-copy"
+                      onClick={() => onCopy(codePairing.offer.uri)}
+                      className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+                    >
+                      {copied ? 'Copied' : 'Copy code'}
+                    </button>{' '}
+                    <button
+                      type="button"
+                      data-testid="headset-code-cancel"
+                      onClick={() => {
+                        cancelCode();
+                        setCopied(false);
+                      }}
+                      className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+                {codePairing.status.state === 'paired' && (
+                  <p data-testid="headset-code-paired">
+                    Paired: headset {shortKey(codePairing.status.pairing.devicePubkey)} is bound to your signer.
+                  </p>
+                )}
+                {codePairing.status.state === 'failed' && (
+                  <p data-testid="headset-code-failed" role="alert" className="text-red-400">
+                    {headsetSignerErrorMessage(codePairing.status.code, codePairing.status.error)}
+                  </p>
+                )}
+                {codePairing.status.state === 'timed_out' && (
+                  <p data-testid="headset-code-timed-out" role="alert" className="text-red-400">
+                    Nobody scanned the code in time. Start again to get a new one.
+                  </p>
+                )}
+                {codePairing.status.state !== 'waiting' && (
+                  <button
+                    type="button"
+                    data-testid="headset-code-dismiss"
+                    onClick={() => {
+                      cancelCode();
+                      setCopied(false);
+                    }}
+                    className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20"
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {(error || loadError) && (
             <p data-testid="headset-signer-error" role="alert" className="mb-2 text-[11px] text-red-400">

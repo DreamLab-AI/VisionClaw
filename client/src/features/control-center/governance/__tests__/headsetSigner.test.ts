@@ -4,6 +4,10 @@ import {
   parseErrorCode,
   parseHeadsetPairing,
   parseHeadsetPairings,
+  isFinalNostrConnectStatus,
+  parseNostrConnectOffer,
+  parseNostrConnectStatus,
+  validateNostrConnectInput,
   validatePairingInput,
 } from '../headsetSigner';
 
@@ -120,5 +124,70 @@ describe('headsetSignerErrorMessage', () => {
   it('falls back for unknown or missing codes', () => {
     expect(headsetSignerErrorMessage('mystery', 'FALLBACK')).toBe('FALLBACK');
     expect(headsetSignerErrorMessage(undefined, 'FALLBACK')).toBe('FALLBACK');
+  });
+});
+
+describe('validateNostrConnectInput', () => {
+  it('accepts a device key and relays split by spaces, commas or lines, dropping duplicates', () => {
+    const r = validateNostrConnectInput(` ${DEVICE.toUpperCase()} `, 'wss://a.example, wss://b.example\nwss://a.example  ws://c.example');
+    expect(r).toEqual({
+      ok: true,
+      devicePubkey: DEVICE,
+      relays: ['wss://a.example', 'wss://b.example', 'ws://c.example'],
+    });
+  });
+
+  it('rejects a bad device key, no relays, too many relays and non-relay addresses', () => {
+    const badDevice = validateNostrConnectInput('abc', 'wss://a.example');
+    expect(badDevice.ok).toBe(false);
+    if (!badDevice.ok) expect(badDevice.field).toBe('deviceKey');
+    for (const text of ['', '  ,  ']) {
+      const r = validateNostrConnectInput(DEVICE, text);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.field).toBe('relays');
+    }
+    const many = Array.from({ length: 9 }, (_, i) => `wss://r${i}.example`).join(' ');
+    expect(validateNostrConnectInput(DEVICE, many).ok).toBe(false);
+    const http = validateNostrConnectInput(DEVICE, 'https://a.example');
+    expect(http.ok).toBe(false);
+    if (!http.ok) expect(http.message).toContain('https://a.example');
+  });
+});
+
+describe('nostrconnect parsers', () => {
+  it('parses the start answer and refuses one without a nostrconnect URI', () => {
+    expect(
+      parseNostrConnectOffer({ pairing_id: 'p1', uri: 'nostrconnect://abc?x=1', expires_in_secs: 300 }),
+    ).toEqual({ pairingId: 'p1', uri: 'nostrconnect://abc?x=1', expiresInSecs: 300 });
+    expect(parseNostrConnectOffer({ pairing_id: 'p1', uri: 'nostrconnect://abc' })?.expiresInSecs).toBe(300);
+    expect(parseNostrConnectOffer({ pairing_id: 'p1', uri: 'bunker://abc' })).toBeNull();
+    expect(parseNostrConnectOffer({ uri: 'nostrconnect://abc' })).toBeNull();
+    expect(parseNostrConnectOffer(null)).toBeNull();
+  });
+
+  it('parses each state and ignores unknown or malformed ones', () => {
+    expect(parseNostrConnectStatus({ state: 'waiting', pairing_id: 'p' })).toEqual({ state: 'waiting' });
+    expect(parseNostrConnectStatus({ state: 'timed_out' })).toEqual({ state: 'timed_out' });
+    expect(parseNostrConnectStatus({ state: 'failed', code: 'signer_user_mismatch', error: 'x' })).toEqual({
+      state: 'failed',
+      code: 'signer_user_mismatch',
+      error: 'x',
+    });
+    const paired = parseNostrConnectStatus({ state: 'paired', pairing: row() });
+    expect(paired && paired.state === 'paired' && paired.pairing.devicePubkey).toBe(DEVICE);
+    expect(parseNostrConnectStatus({ state: 'paired', pairing: { nope: 1 } })).toBeNull();
+    expect(parseNostrConnectStatus({ state: 'mystery' })).toBeNull();
+    expect(parseNostrConnectStatus('waiting')).toBeNull();
+  });
+
+  it('knows which states are final', () => {
+    expect(isFinalNostrConnectStatus({ state: 'waiting' })).toBe(false);
+    expect(isFinalNostrConnectStatus({ state: 'timed_out' })).toBe(true);
+    expect(isFinalNostrConnectStatus({ state: 'failed', code: undefined, error: 'x' })).toBe(true);
+  });
+
+  it('words the new error codes', () => {
+    expect(headsetSignerErrorMessage('relays_invalid', 'fb')).not.toBe('fb');
+    expect(headsetSignerErrorMessage('nostrconnect_pairing_not_found', 'fb')).not.toBe('fb');
   });
 });

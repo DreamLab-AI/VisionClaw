@@ -122,4 +122,62 @@ describe('HeadsetSignerPairing', () => {
     expect(alert.textContent).toContain('not available');
     expect(screen.getByTestId('headset-pairing')).toBeTruthy();
   });
+
+  it('pairs by code: shows the code, polls, and lists the paired headset', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      postSpy.mockResolvedValue({
+        data: { pairing_id: 'p1', uri: 'nostrconnect://abc?secret=s', state: 'waiting', expires_in_secs: 300 },
+        status: 202,
+      });
+      await open();
+      fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: DEVICE } });
+      fireEvent.change(screen.getByTestId('headset-code-relays'), { target: { value: 'wss://relay.example' } });
+      fireEvent.click(screen.getByTestId('headset-code-start'));
+
+      const uri = (await screen.findByTestId('headset-code-uri')) as HTMLTextAreaElement;
+      expect(uri.value).toBe('nostrconnect://abc?secret=s');
+      expect(postSpy.mock.calls[0][0]).toBe('/broker/headset-signer/nostrconnect');
+      expect(postSpy.mock.calls[0][1]).toEqual({ device_pubkey: DEVICE, relays: ['wss://relay.example'] });
+
+      getDataSpy.mockImplementation(async (path: string) =>
+        path === '/broker/headset-signer/nostrconnect/p1'
+          ? { state: 'paired', pairing_id: 'p1', pairing: pairingRow }
+          : { pairings: [pairingRow] },
+      );
+      await vi.advanceTimersByTimeAsync(2100);
+      await screen.findByTestId('headset-code-paired');
+      await screen.findByTestId('headset-pairing');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a signer mismatch from the status route in plain words', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      postSpy.mockResolvedValue({ data: { pairing_id: 'p2', uri: 'nostrconnect://abc?secret=s' }, status: 202 });
+      await open();
+      fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: DEVICE } });
+      fireEvent.change(screen.getByTestId('headset-code-relays'), { target: { value: 'wss://relay.example' } });
+      fireEvent.click(screen.getByTestId('headset-code-start'));
+      await screen.findByTestId('headset-code-uri');
+      getDataSpy.mockResolvedValue({ state: 'failed', code: 'signer_user_mismatch', error: 'raw text' });
+      await vi.advanceTimersByTimeAsync(2100);
+      const failed = await screen.findByTestId('headset-code-failed');
+      expect(failed.textContent).toContain('different person');
+      expect(failed.textContent).not.toContain('raw text');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a code request without relays and does not call the server', async () => {
+    await open();
+    fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: DEVICE } });
+    fireEvent.click(screen.getByTestId('headset-code-start'));
+    const alert = await screen.findByTestId('headset-code-error');
+    expect(alert.textContent).toContain('relay');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
 });
