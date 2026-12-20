@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: 9403971269134e5522dccbe500324a6c4ef509be
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -237,3 +237,7 @@ Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/visionclaw-domain/src/vault/mod.rs`: a doc comment only (`public_declared_false`: it feeds only `inclusion_reason`, never the gate; under `Rules::Visibility` a `visibility: shared|private` counts as the explicit "no"). The ADR-2014 class-marker semantics this record pins hold for a migrated page too (test `a_migrated_page_with_a_class_marker_keeps_the_adr_2014_semantics`). `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`940397126`)
+
+Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`, ADR-2221 amendment of 2026-12-20): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` changed in doc comments only. Through `vault_core::visibility` (`14ec1ad77`) the §V4 gate now fails closed on every vocabulary: a `visibility` that is not `public` vetoes `public: true` under vocabulary 2 and on knowledge pages, and a page in a `misc`/`_misc` folder at any depth is never public. The gate is still "public, or a valid `owl-class`"; a class marker still admits a page to the graph without making it publishable, and `visibility: shared|private` now counts as the explicit "no" of the ADR-2014 label under vocabulary 2 too. `cargo test -p vault-core -p vault -p visionclaw-domain` passes. The decision holds, narrowed as ADR-2221's amendment records.
