@@ -52,6 +52,42 @@ const TABLE_COLUMNS: &str = r#"(
     updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 )"#;
 
+/// DDL for the append-only role-change audit table. Created idempotently by
+/// [`RoleStore::new`] (this store's own scheme: inline DDL guarded by
+/// `IF NOT EXISTS`, as for `user_roles`; it has no `migrations/` file).
+///
+/// `old_role` / `new_role` are the *explicit assignment* before and after;
+/// `NULL` means "no explicit assignment" (the pubkey resolves to its ambient
+/// default). A revoke therefore records `new_role = NULL`. `actor` is the
+/// authenticated caller's pubkey (or a `system` label for non-HTTP changes).
+/// A row is written only when `old_role != new_role`.
+const AUDIT_TABLE_DDL: &str = r#"CREATE TABLE IF NOT EXISTS role_audit (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor     TEXT NOT NULL,
+    target    TEXT NOT NULL,
+    old_role  TEXT CHECK (old_role IS NULL OR old_role IN ('owner','admin','editor','viewer')),
+    new_role  TEXT CHECK (new_role IS NULL OR new_role IN ('owner','admin','editor','viewer')),
+    at        INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_role_audit_target ON role_audit (target, id);"#;
+
+/// One recorded role change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleAuditRecord {
+    /// Monotonic record id.
+    pub id: i64,
+    /// Pubkey (or system label) that made the change.
+    pub actor: String,
+    /// Pubkey whose role changed.
+    pub target: String,
+    /// Explicit role before the change (`None` = unassigned).
+    pub old_role: Option<UserRole>,
+    /// Explicit role after the change (`None` = assignment removed).
+    pub new_role: Option<UserRole>,
+    /// Unix seconds.
+    pub at: i64,
+}
+
 /// Errors from role storage. An unparseable stored role is a *hard error*
 /// (`InvalidRole`) — never silently coerced to a default that could grant
 /// elevated access.
@@ -236,6 +272,7 @@ impl RoleStore {
     pub async fn new(conn: Arc<Connection>) -> Result<Self, tokio_rusqlite::Error> {
         let (migrated, kept, total) = conn
             .call(|c| -> rusqlite::Result<_> {
+                c.execute_batch(AUDIT_TABLE_DDL)?;
                 let existing_sql: Option<String> = c
                     .query_row(
                         "SELECT sql FROM sqlite_master WHERE type='table' AND name='user_roles'",
@@ -384,9 +421,12 @@ impl RoleStore {
         let key = validate_pubkey(pubkey)?;
         let role_str = role.as_str().to_string();
         let assigned_by = assigned_by.map(canonicalise_pubkey);
+        let actor = assigned_by.clone().unwrap_or_else(|| "system".to_string());
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
-                c.execute(
+                let tx = c.transaction()?;
+                let old = read_role(&tx, &key)?.into_option();
+                tx.execute(
                     "INSERT INTO user_roles (pubkey, role, assigned_by, updated_at)
                      VALUES (?1, ?2, ?3, strftime('%s','now'))
                      ON CONFLICT(pubkey) DO UPDATE SET
@@ -395,6 +435,8 @@ impl RoleStore {
                         updated_at = excluded.updated_at",
                     rusqlite::params![key, role_str, assigned_by],
                 )?;
+                record_audit(&tx, &actor, &key, old, Some(role))?;
+                tx.commit()?;
                 Ok(())
             })
             .await?;
@@ -476,6 +518,7 @@ impl RoleStore {
                         updated_at = excluded.updated_at",
                     rusqlite::params![key, new_str, assigned_by],
                 )?;
+                record_audit(&tx, &assigned_by, &key, existing, Some(new_role))?;
                 tx.commit()?;
                 Ok(TxOutcome::Ok)
             })
@@ -505,6 +548,7 @@ impl RoleStore {
         caller: &CallerAuthority,
     ) -> Result<RemovalOutcome, RoleStoreError> {
         let key = canonicalise_pubkey(target);
+        let actor = caller.pubkey.clone();
         let caller = caller.clone();
         let default_role = self.default_role;
 
@@ -551,7 +595,8 @@ impl RoleStore {
                         return Ok(TxRemoval::Other(TxOutcome::LastOwner));
                     }
                 }
-                tx.execute("DELETE FROM user_roles WHERE pubkey = ?1", [key])?;
+                tx.execute("DELETE FROM user_roles WHERE pubkey = ?1", [&key])?;
+                record_audit(&tx, &actor, &key, Some(ex), None)?;
                 tx.commit()?;
                 Ok(TxRemoval::Removed {
                     previous_role: Some(ex),
@@ -577,6 +622,47 @@ impl RoleStore {
             effective_after,
             authority_reduced: previous_role.is_some_and(|prev| effective_after < prev),
         })
+    }
+
+    /// Audit records for `target`, oldest first. A retried revoke or an
+    /// assignment that leaves the role unchanged writes no record (nothing
+    /// changed), so these records chain: each `old_role` equals the previous
+    /// record's `new_role`.
+    pub async fn audit_for(&self, target: &str) -> Result<Vec<RoleAuditRecord>, RoleStoreError> {
+        let key = canonicalise_pubkey(target);
+        let rows = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare(
+                    "SELECT id, actor, target, old_role, new_role, at
+                     FROM role_audit WHERE target = ?1 ORDER BY id",
+                )?;
+                let rows = stmt
+                    .query_map([key], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, Option<String>>(3)?,
+                            r.get::<_, Option<String>>(4)?,
+                            r.get::<_, i64>(5)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows)
+            })
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, actor, target, old, new, at)| RoleAuditRecord {
+                id,
+                actor,
+                target,
+                old_role: old.as_deref().and_then(UserRole::parse),
+                new_role: new.as_deref().and_then(UserRole::parse),
+                at,
+            })
+            .collect())
     }
 
     /// Whether any pubkey currently holds `Owner`. Used by the startup lockout
@@ -672,6 +758,32 @@ impl RoleStore {
 // ---------------------------------------------------------------------------
 
 /// The current role of a target row as read inside a transaction.
+/// Append a role-change record inside the caller's open transaction, so the
+/// role update and its audit row commit or roll back together. No row is
+/// written when the role is unchanged (`old == new`).
+fn record_audit(
+    tx: &rusqlite::Transaction<'_>,
+    actor: &str,
+    target: &str,
+    old: Option<UserRole>,
+    new: Option<UserRole>,
+) -> rusqlite::Result<()> {
+    if old == new {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO role_audit (actor, target, old_role, new_role, at)
+         VALUES (?1, ?2, ?3, ?4, strftime('%s','now'))",
+        rusqlite::params![
+            actor,
+            target,
+            old.map(|r| r.as_str()),
+            new.map(|r| r.as_str())
+        ],
+    )?;
+    Ok(())
+}
+
 enum ExistingRole {
     None,
     Some(UserRole),
@@ -1434,5 +1546,60 @@ mod tests {
             outcome.authority_reduced,
             "with a Viewer default, removal really does reduce access"
         );
+    }
+
+    #[tokio::test]
+    async fn audit_one_record_per_change_with_actor_old_new() {
+        let store = mem_store().await;
+        let owner = caller_with_role(&store, PK_B, UserRole::Owner).await;
+        store.assign_checked(PK_A, UserRole::Editor, &owner).await.unwrap();
+        store.assign_checked(PK_A, UserRole::Admin, &owner).await.unwrap();
+        let log = store.audit_for(PK_A).await.unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].actor, PK_B);
+        assert_eq!(log[0].target, PK_A);
+        assert_eq!((log[0].old_role, log[0].new_role), (None, Some(UserRole::Editor)));
+        assert_eq!(
+            (log[1].old_role, log[1].new_role),
+            (Some(UserRole::Editor), Some(UserRole::Admin))
+        );
+        assert!(log[0].at > 0 && log[1].id > log[0].id);
+        // Re-assigning the same role is not a change: no record.
+        store.assign_checked(PK_A, UserRole::Admin, &owner).await.unwrap();
+        assert_eq!(store.audit_for(PK_A).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn retried_revoke_is_idempotent_and_writes_no_second_record() {
+        let store = mem_store().await;
+        let owner = caller_with_role(&store, PK_B, UserRole::Owner).await;
+        store.assign_checked(PK_A, UserRole::Editor, &owner).await.unwrap();
+        store.remove_checked(PK_A, false, &owner).await.unwrap();
+        let after_first = store.get(PK_A).await.unwrap();
+        let retry = store.remove_checked(PK_A, false, &owner).await.unwrap();
+        assert!(!retry.had_explicit_role);
+        assert_eq!(store.get(PK_A).await.unwrap(), after_first);
+        assert_eq!(after_first, None);
+        let log = store.audit_for(PK_A).await.unwrap();
+        assert_eq!(log.len(), 2, "grant + one revoke; the no-op retry writes nothing");
+        assert_eq!(log[1].actor, PK_B);
+        assert_eq!((log[1].old_role, log[1].new_role), (Some(UserRole::Editor), None));
+    }
+
+    #[tokio::test]
+    async fn concurrent_changes_chain_in_the_audit_log() {
+        let store = Arc::new(mem_store().await);
+        let owner = caller_with_role(&store, PK_B, UserRole::Owner).await;
+        let (s1, s2) = (store.clone(), store.clone());
+        let (o1, o2) = (owner.clone(), owner.clone());
+        let a = tokio::spawn(async move { s1.assign_checked(PK_A, UserRole::Editor, &o1).await });
+        let b = tokio::spawn(async move { s2.assign_checked(PK_A, UserRole::Admin, &o2).await });
+        a.await.unwrap().unwrap();
+        b.await.unwrap().unwrap();
+        let log = store.audit_for(PK_A).await.unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].old_role, None);
+        assert_eq!(log[1].old_role, log[0].new_role, "records must chain");
+        assert_eq!(store.get(PK_A).await.unwrap(), log[1].new_role);
     }
 }
