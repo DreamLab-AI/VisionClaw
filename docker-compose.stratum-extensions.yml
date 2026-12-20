@@ -1,0 +1,21 @@
+# Optional overlay: give the operator's Stratum extensions checkout its own
+# Codescape scene. scripts/launch.sh adds this file only when
+# STRATUM_EXTENSIONS_DIR is set; plain VisionClaw use never reads it.
+#
+#   STRATUM_EXTENSIONS_DIR=/path/to/extensions ./scripts/launch.sh up dev --sidecars=codescape
+#
+# Source directories only, read-only. Keep stores, job outputs and deployment
+# settings outside these directories.
+services:
+  codescape:
+    environment:
+      CODESCAPE_REPO: ${CODESCAPE_REPO:-estate=/repos/estate,visionclaw=/repos/estate/visionclaw,stratum-extensions=/repos/estate/stratum-extensions,codescape=/repos/estate/codescape,solid-pod-rs=/repos/estate/solid-pod-rs,nostr-rust-forum=/repos/estate/nostr-rust-forum,dreamlab-ai-website=/repos/estate/dreamlab-ai-website,loom=/repos/estate/loom,knowledgeGraph=/repos/estate/knowledgeGraph,sidestr-rs=/repos/estate/sidestr-rs,visiontouch-rs=/repos/estate/visiontouch-rs}
+      CODESCAPE_PATH_MAP: ${CODESCAPE_PATH_MAP:-/home/devuser/workspace/project=/repos/estate/visionclaw:/home/devuser/workspace/project/stratum=/repos/estate/stratum-extensions:/home/devuser/workspace/codescape=/repos/estate/codescape:/home/devuser/workspace/project/codescape=/repos/estate/codescape:/home/devuser/workspace/solid-pod-rs=/repos/estate/solid-pod-rs:/home/devuser/workspace/nostr-rust-forum=/repos/estate/nostr-rust-forum:/home/devuser/workspace/dreamlab-ai-website=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/project2=/repos/estate/dreamlab-ai-website:/home/devuser/workspace/loom=/repos/estate/loom:/home/devuser/workspace/project/loom=/repos/estate/loom:/home/devuser/workspace/knowledgeGraph=/repos/estate/knowledgeGraph:/home/devuser/workspace/sidestr-rs=/repos/estate/sidestr-rs:/home/devuser/workspace/visiontouch-rs=/repos/estate/visiontouch-rs}
+    volumes:
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/.gitignore:/repos/estate/stratum-extensions/.gitignore:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/clients:/repos/estate/stratum-extensions/clients:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/jobs:/repos/estate/stratum-extensions/jobs:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/providers:/repos/estate/stratum-extensions/providers:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/scripts:/repos/estate/stratum-extensions/scripts:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/sidecars:/repos/estate/stratum-extensions/sidecars:ro
+      - ${STRATUM_EXTENSIONS_DIR:?Set STRATUM_EXTENSIONS_DIR to your Stratum extensions checkout}/skills:/repos/estate/stratum-extensions/skills:ro

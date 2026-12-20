@@ -629,19 +629,11 @@ pub fn parse_dual(input: &str) -> Result<ParsedUri, UriError> {
 
 // ── BC20 cross-namespace ingest (urn:agentbox:* → urn:visionclaw:*) ──────────
 
-/// The shared federation kind artefact, embedded at build time (ADR-2061).
-///
-/// `agentbox/schema/federation-kinds.json` is the SINGLE versioned authority for
-/// which `urn:agentbox` kinds cross this boundary. The agentbox tree is the
-/// `./agentbox` submodule of this checkout, so the path resolves from `src/uri/`
-/// and the bytes compiled in here are byte-identical to the ones
-/// `management-api/lib/bc20-provenance-bridge.js` reads at load. Neither
-/// translator transcribes the kind list; [`cross_from_agentbox`] derives its
-/// closed map from this artefact, and the paired fixture
-/// `federation_kind_artefact_matches_translator` (plus its JS twin
-/// `tests/contract/federation-kind-parity.contract.spec.js`) turns any
-/// disagreement into a test failure.
-const FEDERATION_KINDS_JSON: &str = include_str!("../../agentbox/schema/federation-kinds.json");
+/// The ADR-2061 wire contract, frozen at version 1.1.0 for historical ingest.
+/// This file is an exact export of the bridge contract, including its original
+/// description of the build paths. Keep the bytes intact. The optional migration
+/// check compares the snapshot against the bridge before accepting an update.
+const FEDERATION_KINDS_JSON: &str = include_str!("federation-kinds.json");
 
 /// A fixture row: an input identifier and the output both translators must
 /// produce for it (`None` = the crossing is refused).
@@ -736,7 +728,7 @@ pub fn federation_kinds() -> &'static FederationKindArtefact {
     static ARTEFACT: std::sync::OnceLock<FederationKindArtefact> = std::sync::OnceLock::new();
     ARTEFACT.get_or_init(|| {
         serde_json::from_str(FEDERATION_KINDS_JSON).expect(
-            "agentbox/schema/federation-kinds.json is malformed - the federation kind \
+            "src/uri/federation-kinds.json is malformed - the federation kind \
              artefact is embedded at build time and must parse",
         )
     })
@@ -765,9 +757,8 @@ pub struct UrnCrossing {
 /// agentbox `bc20-provenance-bridge.js::toVisionclaw`.
 ///
 /// The kind map is **not written here**. It is derived from the shared artefact
-/// [`FEDERATION_KINDS_JSON`] (`agentbox/schema/federation-kinds.json`), the same
-/// bytes the JS bridge reads, so the two translators cannot drift. As of
-/// artefact 1.0.0 the crossing kinds are:
+/// [`FEDERATION_KINDS_JSON`] (`src/uri/federation-kinds.json`), frozen from
+/// the paired JS bridge. As of artefact 1.1.0 the crossing kinds are:
 ///
 ///   * `agent`    → `did:nostr:<pubkey>` (identity, structural round-trip)
 ///   * `activity` → `urn:visionclaw:execution:<sha256-12>` (unscoped)
@@ -1447,7 +1438,7 @@ mod tests {
 
     // ── ADR-2061: federation kind-map parity (the Rust half of the fixture) ──
     //
-    // Every case below is generated from `agentbox/schema/federation-kinds.json`
+    // Every case below is generated from `src/uri/federation-kinds.json`
     // — the same bytes `bc20-provenance-bridge.js` reads. Nothing here restates
     // the kind list, so a kind added to one translator but not the other, or to
     // the artefact with no arm on this side, fails rather than diverging
@@ -1515,7 +1506,7 @@ mod tests {
                 (None, None) => {}
                 (want, have) => panic!(
                     "kind `{}` disagrees with the shared artefact: expected {want:?}, translator produced {have:?}. \
-                     Either add the arm on this side or amend agentbox/schema/federation-kinds.json.",
+                     Either add the arm on this side or amend src/uri/federation-kinds.json.",
                     row.kind
                 ),
             }

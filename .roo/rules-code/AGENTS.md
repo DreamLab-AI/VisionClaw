@@ -4,4 +4,4 @@
 - **Local Deps**: `whelk` dependency is a local path (`./whelk-rs`), do not change to crates.io version without verifying.
 - **GPU Features**: `gpu` and `ontology` features are default in `Cargo.toml`; respect `cfg(feature = "gpu")` guards.
 - **Frontend Architecture**: `client/src/features/` architecture (Feature-Sliced Design inspired).
-- **Docker Mounts**: `multi-agent-docker/.env` controls volume mounts; changes require `rebuild-agent` (not just restart).
+- **Workspaces** use [Stratum member access](../../README.md#attach-to-a-stratum-workspace). Prepare worker releases separately from the application stack.

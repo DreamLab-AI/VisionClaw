@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-launch-sidecars.sh — launch.sh's optional-sidecar selection (codescape, blender, isaac-sim).
+# test-launch-sidecars.sh — launch.sh's optional-sidecar selection (codescape, blender, isaac-sim, qgis).
 # No Docker: it sources launch.sh with LAUNCH_SH_NO_MAIN=1 and drives the pure helpers.
 #   bash scripts/tests/test-launch-sidecars.sh
 set -uo pipefail
@@ -29,7 +29,7 @@ check "save then load round-trips" \
   "$( ( export LAUNCH_SIDECAR_STATE="$TMP/s2" LAUNCH_SH_NO_MAIN=1; source "$LAUNCH" 2>/dev/null
         sidecar_state_load; SIDECAR_ON[blender]=1; SIDECAR_ON[isaac-sim]=1; sidecar_state_save
         sidecar_state_load; sidecar_summary ) )" "blender isaac-sim"
-check "state file is plain key=value, one per sidecar" "$(sort "$TMP/s2" | tr '\n' ' ')" "blender=1 codescape=0 isaac-sim=1 "
+check "state file is plain key=value, one per sidecar" "$(sort "$TMP/s2" | tr '\n' ' ')" "blender=1 codescape=0 comfy=0 isaac-sim=1 loom=0 qgis=0 "
 
 echo "state file is data, never code"
 printf 'codescape=1\n$(touch %s/pwned)\nbogus=1\nblender=7\n' "$TMP" > "$TMP/s3"
@@ -43,14 +43,71 @@ check "none clears" "$(run eval 'sidecar_apply_list codescape; sidecar_apply_lis
 out="$(run eval 'sidecar_apply_list nonsense' 2>&1)"; rc=$?
 [[ $rc -ne 0 && "$out" == *"Unknown sidecar"* ]] && ok "unknown name is an error, not ignored" || bad "unknown name accepted (rc=$rc)"
 
+check "QGIS alone" "$(run eval 'sidecar_apply_list qgis; sidecar_summary')" "qgis"
+echo "optional private providers"
+(
+    export LAUNCH_SH_NO_MAIN=1
+    source "$LAUNCH"
+    PROJECT_ROOT="$TMP/isolated"
+    export STRATUM_EXTENSIONS_DIR="$TMP/extensions"
+    path="$STRATUM_EXTENSIONS_DIR/providers/model-broker/sessions"
+    mkdir -p "$path" "$PROJECT_ROOT"
+    # Only the selected provider may be invoked. Never start a shared GUI.
+    printf '%s\n' '#!/bin/bash' 'echo "$1" >> "$PROJECT_ROOT/calls"' >"$path/start.sh"
+    chmod +x "$path/start.sh"
+    export PROJECT_ROOT
+    stratum-isaac() { echo "isaac-$1" >> "$PROJECT_ROOT/calls"; }
+    sidecar_apply_list blender
+    start_optional_sessions
+    sidecar_apply_list qgis
+    start_optional_sessions
+    sidecar_apply_list comfy
+    start_optional_sessions
+    sidecar_apply_list isaac-sim
+    start_optional_sessions
+    sidecar_apply_list none
+    start_optional_sessions
+    [[ $(cat "$PROJECT_ROOT/calls") == $'blender\nqgis\ncomfy\nisaac-preflight' ]]
+) && ok "independent private sessions, deselection leaves them alone" || bad "private session selection"
+(
+    export LAUNCH_SH_NO_MAIN=1
+    source "$LAUNCH"
+    unset STRATUM_EXTENSIONS_DIR
+    PROJECT_ROOT="$TMP/no-extensions"; mkdir -p "$PROJECT_ROOT"
+    sidecar_apply_list blender
+    out=$(start_optional_sessions 2>&1)
+    [[ $out == *STRATUM_EXTENSIONS_DIR* && $out == *"blender skipped"* && ! -e "$PROJECT_ROOT/calls" ]]
+) && ok "without STRATUM_EXTENSIONS_DIR a session is skipped with a clear message" || bad "unset extensions dir"
+
+echo "profile changes on a running app"
+(
+    export LAUNCH_SH_NO_MAIN=1
+    source "$LAUNCH"
+    ENVIRONMENT=dev
+    sidecar_apply_list loom,blender
+    set_environment_vars >/dev/null
+    [[ $COMPOSE_PROFILES == dev,loom ]] || exit 1
+    start_speech_engines() { :; }
+    sync_dev_inputs() { :; }
+    compose_config_hash() { echo same; }
+    container_compose_hash() { echo same; }
+    is_container_running() { return 0; }
+    needs_recompile() { echo false; }
+    show_service_urls() { :; }
+    start_optional_sessions() { echo sessions >>"$TMP/events"; }
+    docker_compose() { echo "$*" >>"$TMP/events"; }
+    start_environment >/dev/null
+    [[ $(cat "$TMP/events") == $'up -d --no-deps loom\nsessions\nlogs -f' ]]
+) && ok "selected profiles and sessions start before logs" || bad "profile or session start order"
+
 echo "menu keys"
 check "space toggles the item under the cursor" \
   "$(run eval 'sidecar_state_load; SIDECAR_CURSOR=1; sidecar_menu_key " "; sidecar_summary')" "blender"
 check "down then toggle hits the next item" \
   "$(run eval 'sidecar_state_load; SIDECAR_CURSOR=0; sidecar_menu_key DOWN; sidecar_menu_key DOWN; sidecar_menu_key x; sidecar_summary')" "isaac-sim"
-check "up wraps from the top" "$(run eval 'SIDECAR_CURSOR=0; sidecar_menu_key UP; echo $SIDECAR_CURSOR')" "2"
+check "up wraps from the top" "$(run eval 'SIDECAR_CURSOR=0; sidecar_menu_key UP; echo $SIDECAR_CURSOR')" "5"
 check "a selects all, n selects none" \
-  "$(run eval 'sidecar_state_load; sidecar_menu_key a; s=$(sidecar_summary); sidecar_menu_key n; echo "$s|$(sidecar_summary)"')" "codescape blender isaac-sim|none"
+  "$(run eval 'sidecar_state_load; sidecar_menu_key a; s=$(sidecar_summary); sidecar_menu_key n; echo "$s|$(sidecar_summary)"')" "codescape blender isaac-sim qgis loom comfy|none"
 rc=$(run eval 'sidecar_menu_key ENTER && echo 0 || echo 1'); check "enter ends the menu" "$rc" "1"
 
 echo "rendering"
@@ -104,11 +161,11 @@ PY
 printf 'codescape=1\nblender=0\nisaac-sim=0\n' > "$TMP/p1"
 out="$(pty_run "$TMP/p1" 2 NONE)"
 [[ "$out" == FINISHED*"RESULT codescape" ]] && ok "no input: times out and applies the saved default ($out)" || bad "no-input pty: $out"
-check "the default is also written back" "$(tr '\n' ' ' < "$TMP/p1")" "codescape=1 blender=0 isaac-sim=0 "
+check "the default is also written back" "$(tr '\n' ' ' < "$TMP/p1")" "codescape=1 blender=0 isaac-sim=0 qgis=0 loom=0 comfy=0 "
 printf 'codescape=1\nblender=0\nisaac-sim=0\n' > "$TMP/p2"
 out="$(pty_run "$TMP/p2" 2 DOWN,SPACE,ENTER)"
 [[ "$out" == FINISHED*"RESULT codescape blender" ]] && ok "keys: down, space, enter selects blender too" || bad "key pty: $out"
-check "and saves it for next time" "$(tr '\n' ' ' < "$TMP/p2")" "codescape=1 blender=1 isaac-sim=0 "
+check "and saves it for next time" "$(tr '\n' ' ' < "$TMP/p2")" "codescape=1 blender=1 isaac-sim=0 qgis=0 loom=0 comfy=0 "
 printf 'codescape=0\nblender=0\nisaac-sim=0\n' > "$TMP/p3"
 out="$(pty_run "$TMP/p3" 3 DOWN)"      # a keypress, then silence: the countdown must be cancelled, so it waits (HUNG is correct)
 [[ "$out" == HUNG* ]] && ok "any keypress cancels the countdown (it waits for the operator)" || bad "countdown not cancelled: $out"

@@ -20,7 +20,8 @@ Script: [`scripts/dev/agent-beams-driver.cjs`](../../../scripts/dev/agent-beams-
 swarm definition: [`scripts/dev/agent-beams-swarm.json`](../../../scripts/dev/agent-beams-swarm.json).
 
 ```bash
-# from the agentbox container (nostr-tools + ws come from agentbox's management-api)
+# nostr-tools + ws come from client/node_modules (npm ci in client/);
+# set BEAMS_NODE_MODULES to use another install
 VISIONCLAW_URL=http://visionclaw_container:4000 \
 node scripts/dev/agent-beams-driver.cjs 15        # minutes to stream
 ```

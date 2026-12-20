@@ -53,6 +53,23 @@ The current default is local corpus input; GitHub sync is optional and off ([ADR
 
 After a pull or merge, `./scripts/launch.sh redeploy dev` republishes build inputs and rebuilds/restarts the backend in place. Use `rebuild dev` for the launcher’s image/dependency workflow. Read the runbook before changing a running stack; this README refresh did not launch or redeploy it.
 
+### Attach to a Stratum workspace
+
+The Agentbox workstation is retired: this repository no longer carries it as a submodule, the build no longer reads from it, and the launcher's `restart-agent`, `rebuild-agent` and `--with-agent` paths now exit with a pointer to the workspace commands. Agent work happens in a [Stratum](https://github.com/DreamLab-AI/stratum) workspace instead.
+
+If you already have a Stratum workspace, install the Stratum CLI, use your node's HTTPS gate and point the client at your registered member key (mode `0600`). Keep the key on your own machine and out of the project's `.env` files.
+
+```sh
+export STRATUM_ORIGIN=https://stratum.example
+export STRATUM_KEY_FILE="$HOME/.config/stratum/member.key"
+./scripts/launch.sh workspace-status      # list installed services
+./scripts/launch.sh workspace project     # open or resume the tmux session named "project"
+```
+
+These commands bypass deployment configuration and Docker. On the deployment host, `./scripts/launch.sh up dev --with-workspace` attaches after a successful launch instead of following logs (`STRATUM_WORKSPACE_SESSION` overrides the default session `main`).
+
+Features provided by a Stratum extensions checkout (local decision and speech providers, private Blender/QGIS/ComfyUI sessions, `workspace-stage` and `workspace-build`) need `STRATUM_EXTENSIONS_DIR` set to that checkout's path. There is no default; without it those features stop with a clear message and everything else works as before. See [the launcher reference](docs/reference/cli.md).
+
 ## How it works
 
 ```mermaid
@@ -125,6 +142,8 @@ git submodule update --init codescape
 The launcher remembers the choice (`.launch-sidecars`, gitignored) and offers it as the default next time. For a
 non-interactive start use `./scripts/launch.sh up dev --sidecars=codescape` (or `--no-prompt` to reuse last time's
 choice). The old `CODESCAPE=1` environment switch is gone; the menu and `--sidecars` are the only inputs.
+
+When `STRATUM_EXTENSIONS_DIR` is set, the launcher adds `docker-compose.stratum-extensions.yml`, which gives that checkout a `stratum-extensions` scene. Only its source directories are mounted, read-only; keep credentials, generated stores and job data outside them. If you override `CODESCAPE_REPO` or `CODESCAPE_PATH_MAP`, update both settings to match.
 
 The direct client port is loopback-only in the recorded deployment; hook ingest stays on the private container network. Codescape's main-port authentication remains open in its current implementation and `--require-auth` refuses startup. The development proxy is not production authentication. Microphone capture needs a secure browser context. Read [the extraction decision](docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md) and Codescape's own README before enabling it.
 
