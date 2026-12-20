@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -85,3 +85,7 @@ Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs`: roster loading as for ADR-2113; version IRI and property signatures are emitted by files that did not change, and `golden_parity` passes. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**

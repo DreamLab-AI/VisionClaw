@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -259,3 +259,7 @@ Governed-path change since `c143ef890`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 **Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` gains a three-line `STRATUM_DECISIONS=local` comment at `:163-165`, which moves the `ONTOLOGY_PULL_*` block down to `:262-265`. No ontology-pull setting changed. Anchors at `a33927b16`: `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` `docker-compose.unified.yml:141` (the record's `:134` is stale), the read-only `agent-workspace:/vault` mount `:233`; `env.example:262` documents the same default; `src/services/ontology_pull.rs` is unchanged in the range (`DEFAULT_RELEASE_URL` `:49`, `FileFetch` `:158`, `file_url_path` `:178`, `fetcher_for` `:184`, `spawn_boot_pull` `:446`), `src/main.rs` calls it at `:911`. The pull delivery model and the local-by-default feed hold. The record's statement that `build-local-release.sh` runs "in agentbox" describes the builder's host and was not re-checked; nothing in this range touches it. Read from the diff and source only; no test was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-20 (`0db8c8d84`)
+
+`vault build` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld`; ontomark is the single producer of the versioned contexts (its v3 bytes and sha256 are pinned in ontomark `conformance/contexts/`). The pod release is unaffected: `scripts/ontology/pack-pod-resources.py` reads `context/v1.jsonld`, which the build still writes, byte-identical to `api/schema/context.jsonld`. **Decision unaffected.** Checked by `cargo test -p vault` (all suites pass, golden parity 15/15). `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched.

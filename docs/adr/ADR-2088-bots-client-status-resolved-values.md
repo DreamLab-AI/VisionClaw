@@ -97,3 +97,7 @@ cargo test -p visionclaw-server --lib bots                → ok. 4 passed; 0 fa
 **Status: implementation complete and test-verified** on the uncommitted working
 tree above `b00c28a0d766c8cf46cd00b100dab60ef2dd74a4`. Re-run at the landing
 commit per standard practice.
+
+## Amendment — 2026-12-20 (`6a498d9a7`)
+
+The resolved host this record reports no longer falls back to `agentic-workstation`: that Agentbox host is gone. `MANAGEMENT_API_HOST` and `MCP_HOST` now have no default (`src/services/integration_config.rs`); with either unset the integration is off, the server starts without it and logs one line naming the variable. The port defaults (9090, 9500) apply only once a host is configured. The voice-intent receiver reads `VOICE_INTENT_URL` / `MANAGEMENT_URL`, with the old `AGENTBOX_*` names still accepted. The compose defaults that still name retired hosts are build configuration and are delivered as a patch, not changed here.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -225,3 +225,7 @@ Governed-path change on branch `feat/store-backup-and-restore` (ADR-2103): `src/
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `5db8ccf30`: `src/main.rs` drops the unused `EventBus` it handed to `PhysicsService::new` (CD-F1); nothing in this record's boot, profile or auth path moved. Re-run: `git diff 5db8ccf30..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. **Decision unaffected.**

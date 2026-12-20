@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -236,3 +236,7 @@ Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/services/role_store.rs` makes absence of `RBAC_DEFAULT_ROLE` (unset or empty) resolve to Viewer instead of Editor. This makes the record's first rule (flag absence widens nothing) true for the default role, where before absence granted write access to any signer. The fail-closed branches (`parse_default_role` refusing `admin`/`owner`/garbage to Viewer, role lookup errors to Viewer) are unchanged. The decision holds and is strengthened. Checked by the same `rbac role_store auth` test run (127 passed).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. `src/services/role_store.rs` gained the role-change audit (`83b7997a3`): one `role_audit` row per change, written in the role update's transaction. Defaults, the lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. **Decision unaffected.** One fail-closed rule moves with this branch: boot no longer refuses a missing `MANAGEMENT_API_KEY` when `MANAGEMENT_API_HOST` is unset, because the Management API integration is then off and no client holds the key (`src/app_state.rs`, `6a498d9a7`); with a host set the key is validated exactly as before, and the `JWT_SECRET` insecure-default check runs in both cases.

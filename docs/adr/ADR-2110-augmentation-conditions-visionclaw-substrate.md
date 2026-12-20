@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -377,3 +377,7 @@ Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed pa
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) close two of this record's open items. **Item 6** (three entry points with divergent authorisation): `/api/ingest/writeback` now requires an authenticated caller at Admin or Owner (the operator route's level) and attributes only to that caller, refusing a disagreeing `approvedBy` with 409; the two decide routes keep their gates. **Item 7** (`broker_pubkey` from the body on a syntactic check): closed. A decision is attributed only when it carries a signed kind-31403 that verifies with `nostr-bbs-core`, binds to the signed kind-31402 and to the stored case, is not signed by the 31402's signer and is signed by a key on `VISIONCLAW_DECISION_APPROVERS` (default empty); otherwise it is recorded unattributed and writes nothing back. `src/adapters/sqlite_enrichment_repository.rs` gains `record_decision_once`, so a replayed signed decision records and writes nothing; `src/actors/elevation_actor.rs` stores the opening request's id on the case. The rationale gate applies unchanged, to the signed reasoning. Checked by `cargo test --lib -- signed_decision enrichment_proposals ingest_writeback acsp elevation` (171 passed).
+
+## Amendment — 2026-12-20, rationale gate on signed decisions (`4b8695cb7`)
+
+The FR2.2 gate now also runs on the forum's own terms. A signed kind-31403 is refused (`422 rationale_required`) when the request it answers has a high or critical effective tier, computed by `nostr_bbs_core::governance::effective_tier` from the request's `risk-tier` and `tp-*` tags, and the decision's reasoning fails `check_rationale` (`src/services/signed_decision.rs`). The control centre enforces the same rule in the event builder, counting trimmed Unicode scalars against the contract's `min_human_rationale_chars` (20, checked against the vendored contract manifest in tests), and says on the card what is missing. The headset no longer sends a template rationale. The scope note above, that the forum's effective tier is not received, is therefore met for signed decisions; for unsigned ones the declared-tier gate is unchanged.

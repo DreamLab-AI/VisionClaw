@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -338,3 +338,7 @@ Re-verified at `462deb34b` (`git diff 66326c866..462deb34b -- src/app_state.rs`,
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`src/app_state.rs` now builds the MCP monitor and Management API clients only when `MCP_HOST` / `MANAGEMENT_API_HOST` are set (`6a498d9a7`); `MANAGEMENT_API_KEY` is validated whenever the Management API is configured, and the `JWT_SECRET` check runs either way. Storage wiring is unchanged. **Decision unaffected.**

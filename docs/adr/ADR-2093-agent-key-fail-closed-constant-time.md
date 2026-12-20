@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -139,3 +139,7 @@ Re-verified 2026-11-17 at c143ef890: `enrichment_proposals_handler.rs`: a shared
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/handlers/enrichment_proposals_handler.rs` keeps `require_agent_key` as the gate of `POST /api/enrichment-proposals/{id}/decide` (constant-time, fail-closed, unchanged) but the key no longer attributes anything: a decision is attributed only from a verified, bound, roster-signed kind-31403, and a body `broker_pubkey` is discarded. The decision this record makes (the key fails closed and is compared in constant time) holds; `agent_key_tests` pass.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`src/handlers/enrichment_proposals_handler.rs` changed in the decide path (signed client decisions, unattributed decisions left open, no service-signed kind-31403: `4b8695cb7`, `c908096d5`, `aeea8cfa5`). `require_agent_key` and its constant-time comparison are untouched. **Decision unaffected.**

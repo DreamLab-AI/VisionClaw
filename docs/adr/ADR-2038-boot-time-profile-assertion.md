@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -341,3 +341,7 @@ Governed-path change since `5db8ccf30`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Not re-stamped (no governed path changed). The audit's defect stands: `scripts/launch.sh` (prod pre-flight in `load_env_config`, after the required-settings loop) and the env templates never require `VISIONCLAW_SECURITY_PROFILE`, so a production `up` can start a release binary that then exits 2 at this record's assertion. A fix (refuse an empty or unknown profile; declare the variable in each template; a shell test) was written and withdrawn on 2026-12-20 under the owner's standing rule that launch scripts and build configuration are not changed in an estate sprint; it is handed to the owner as a patch. `implementation_status: partial` stands.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. **Decision unaffected.** The production pre-flight defect recorded in the 2026-12-20 note above is still open; this stamp covers only the governed-path change.

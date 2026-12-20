@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -148,3 +148,7 @@ The merge combines main's ADR-2192 changes (the two sections above it) with the 
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 2a93efd1d..b188b0397 -- src/settings/api/settings_routes.rs`). The cycle analysis, its one adjacency and the routes this record decides are untouched; the diff adds the ADR-2204 physics keys to the validator and key normaliser (`hierarchyAffinity` 0..=4, `hubDamping`, `weightMin`, `weightMax`, snake aliases). **One anchor is wrong:** item 4 cites the `spectral` and `clustered` whitelist at `settings_routes.rs:413-414`. Layout-mode validation no longer lists names there; it goes through `LayoutMode::parse` (`crates/visionclaw-domain/src/types/layout.rs:130-131` accepts both), with the accepted set named in the error text at `settings_routes.rs:1562`. `spectral` and `clustered` are still accepted, so the claim holds in a different form. Decision holds.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`xr-client/scripts/hud.gd` (and `scenes/HUD.tscn`) changed only in the intervention panel (`c908096d5`): an attribution notice label, a decide body carrying the outcome alone, and an outcome notice. Nothing this record governs is touched. **Decision unaffected.**

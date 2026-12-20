@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -456,3 +456,7 @@ Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed pa
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23; `src/actors/elevation_actor.rs` records the signed kind-31402's event id on a newly opened case (`request_event_id`) and builds its `PanelDefinition` and `ActionRequest` from the forum crate's types; `src/actors/decision_elevation_actor.rs` builds the same two types from the crate. No crate boundary or workspace member moves; the root crate gains `src/services/signed_decision.rs`. The decision holds.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+The governed actor changes are configuration and wiring only: the elevation and decision-elevation actors pass the enrichment store to the decision subscription as its cursor (`9261a2fad`); `agent_monitor_actor.rs` and `task_orchestrator_actor.rs` handle an unconfigured Management API or MCP host (`6a498d9a7`). No crate boundary moves. **Decision unaffected.**
