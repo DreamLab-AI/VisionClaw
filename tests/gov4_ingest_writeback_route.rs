@@ -11,6 +11,11 @@
 //! App with the writeback scope but NO `AppState`, so a reached handler fails at
 //! `web::Data<AppState>` extraction (→ 500) rather than 404-ing. A non-404 proves
 //! the route MATCHED; a 404 would mean it is unregistered (the exact GOV-4 bug).
+//!
+//! Since 2026-12-20 the handler also requires an authenticated caller entitled
+//! to decide and attributes the approval to that caller, never to `approvedBy`;
+//! those rules are unit-tested beside the handler
+//! (`ingest_writeback_handler::tests`).
 
 use actix_web::{http::StatusCode, test, web, App};
 use visionclaw_server::handlers::configure_ingest_writeback_routes;
