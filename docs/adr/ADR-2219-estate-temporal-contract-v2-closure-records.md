@@ -5,6 +5,8 @@ date: 2026-11-25
 decision_status: accepted
 implementation_status: complete
 activation_status: staged
+evidence_class: source+test
+acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
 verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
@@ -140,3 +142,5 @@ Source and test, re-verified at `407d7d16326de969bd3af2fafa4fc85e440a6459` after
 ## Status note — 2026-12-20 (estate audit, header facts only)
 
 Header changed from `partial`/`inactive` to `complete`/`staged`; `decision_status` and the body above are unchanged. Evidence, read in git at the golden-thread branch's base `a33927b16` (`git cat-file -e a33927b16:<path>`): `crates/visionclaw-adapters/src/temporal_rewrite.rs` (the v2-to-v3 store rewrite), `crates/visionclaw-adapters/src/legacy_v2.rs` (the guard's and the rewrite's retired-term constants) and `crates/visionclaw-adapters/tests/fixtures/temporal/estate-temporal-v3.json` (the vendored v3 vectors) are all present, so the stated implementation scope exists. Activation is `staged`, not `live`: the 2026-12-04 section records the rewrite applied to a copy of the live store and copied back, but this record holds no runtime acceptance of the build serving that store (profile, loaded artefact identity, observed result), which the status contract requires before `live`. No test was re-run for this note.
+
+The two header fields `evidence_class` and `acceptance_boundary` were added in the same pass, as the status contract requires of a record dated after 2026-10-31 that reaches `complete`.
