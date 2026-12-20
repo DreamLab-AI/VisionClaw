@@ -5,11 +5,18 @@
 // and decides a case through the WS-9 operator route
 // `POST /api/broker/cases/{id}/decide`. The open-case count it exposes drives
 // the ambient ACSP indicator.
+//
+// A decision is sent as the human's signed kind-31403 (`signedDecision.ts`),
+// signed with the human's own key through `nostrAuth.signHumanEvent`; the
+// server attributes and applies only a decision that arrives that way.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { webSocketService } from '../../../store/websocketStore';
 import { createLogger } from '../../../utils/loggerConfig';
+import { nostrAuth } from '../../../services/nostrAuthService';
+import type { ApiError } from '../../../services/api/UnifiedApiClient';
+import { signDecision } from './signedDecision';
 import {
   applyBrokerEvent,
   openCaseIds,
@@ -21,12 +28,38 @@ import {
 
 const logger = createLogger('brokerCaseQueue');
 
+/** What happened to a decision the human made. */
+export interface DecideResult {
+  ok: boolean;
+  /** The server attributed the decision to the human's key and may apply it. */
+  attributed?: boolean;
+  /** Why the decision was not sent or not accepted, for the human to read. */
+  error?: string;
+}
+
 export interface BrokerCaseQueue {
   cases: CaseView[];
   openCount: number;
   loading: boolean;
   refresh: () => Promise<void>;
-  decide: (caseId: string, outcome: string, reasoning?: string) => Promise<boolean>;
+  decide: (caseId: string, outcome: string, reasoning?: string) => Promise<DecideResult>;
+}
+
+/** Server refusal codes a human can act on, in their words. */
+function refusalMessage(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case 'decision_signer_not_approver':
+      return 'Your key is not on this server\'s approver roster, so the decision was not accepted.';
+    case 'decision_self_approval':
+      return 'The key that proposed this case cannot approve it.';
+    case 'rationale_required':
+      return fallback;
+    case 'decision_request_missing':
+    case 'decision_binding_mismatch':
+      return 'The decision does not match the request this case was opened with; refresh and try again.';
+    default:
+      return fallback;
+  }
 }
 
 export function useBrokerCaseQueue(): BrokerCaseQueue {
@@ -35,6 +68,8 @@ export function useBrokerCaseQueue(): BrokerCaseQueue {
   const [loading, setLoading] = useState(true);
   const openIdsRef = useRef<ReadonlySet<string>>(openIds);
   openIdsRef.current = openIds;
+  const casesRef = useRef<CaseView[]>(cases);
+  casesRef.current = cases;
 
   const refresh = useCallback(async () => {
     try {
@@ -70,11 +105,32 @@ export function useBrokerCaseQueue(): BrokerCaseQueue {
   }, [refresh]);
 
   const decide = useCallback(
-    async (caseId: string, outcome: string, reasoning?: string): Promise<boolean> => {
+    async (caseId: string, outcome: string, reasoning?: string): Promise<DecideResult> => {
+      const view = casesRef.current.find((c) => c.id === caseId);
+      const typed = reasoning ?? '';
+      let signedDecision;
+      try {
+        // Built and checked against the contract, then signed by the human's
+        // own key (an extension prompt for NIP-07 users).
+        signedDecision = await signDecision(
+          {
+            caseId,
+            requestEventId: view?.requestEventId ?? '',
+            action: outcome,
+            reasoning: typed,
+            tier: view?.tier,
+          },
+          (template) => nostrAuth.signHumanEvent(template),
+        );
+      } catch (error) {
+        logger.warn('decision not signed:', error);
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
       try {
         const apiResponse = await unifiedApiClient.post(`/broker/cases/${encodeURIComponent(caseId)}/decide`, {
           outcome,
-          reasoning,
+          reasoning: typed.trim().length > 0 ? typed : undefined,
+          signed_decision: signedDecision,
         });
         const ok = !!apiResponse.data?.success;
         if (ok) {
@@ -86,10 +142,14 @@ export function useBrokerCaseQueue(): BrokerCaseQueue {
           });
           refresh();
         }
-        return ok;
+        return { ok, attributed: !!apiResponse.data?.attributed };
       } catch (error) {
         logger.error('decide failed:', error);
-        return false;
+        const apiError = error as Partial<ApiError> | null;
+        if (apiError?.isApiError) {
+          return { ok: false, error: refusalMessage(apiError.data?.code, apiError.message ?? 'The decision was refused.') };
+        }
+        return { ok: false, error: 'The decision could not be sent.' };
       }
     },
     [refresh],

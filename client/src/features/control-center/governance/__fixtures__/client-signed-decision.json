@@ -1,0 +1,43 @@
+{
+  "human_pubkey": "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27",
+  "request": {
+    "kind": 31402,
+    "created_at": 1797799940,
+    "tags": [
+      [
+        "d",
+        "vc-elev-client-fixture"
+      ],
+      [
+        "risk-tier",
+        "high"
+      ]
+    ],
+    "content": "{\"fields\":{\"label\":\"Fixture class\"}}",
+    "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+    "id": "e25cc24298f95b16eb56a459fe2e9d8908fbd1fd943fd71379090bca78be0e10",
+    "sig": "3492248f776a26f4ea30b6164143b84608db4694b85516a27c12316f10ea03ba010873bba7703ef0a897a98ce186fd729bffb407b24035d80674f3389f195697"
+  },
+  "body": {
+    "outcome": "approve",
+    "reasoning": "The proposed definition matches its cited source.",
+    "signed_decision": {
+      "kind": 31403,
+      "created_at": 1797800000,
+      "tags": [
+        [
+          "d",
+          "vc-elev-client-fixture"
+        ],
+        [
+          "e",
+          "e25cc24298f95b16eb56a459fe2e9d8908fbd1fd943fd71379090bca78be0e10"
+        ]
+      ],
+      "content": "{\"action\":\"approve\",\"case_id\":\"vc-elev-client-fixture\",\"reasoning\":\"The proposed definition matches its cited source.\"}",
+      "pubkey": "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27",
+      "id": "2620b89e13c314ff7e90935b5eda3e8ff607e0d8722ec56b898f3a9b3bc52a1e",
+      "sig": "8182868529608c3a249d64751a98e62cd518db1e547f7a8f79e667edecf8f921d7f9f3752b95c93e9d47eb6290e838150f5086ba3b0a8323f5edcc3419a82eeb"
+    }
+  }
+}

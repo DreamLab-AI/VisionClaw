@@ -31,7 +31,8 @@ use std::collections::BTreeSet;
 
 use nostr_bbs_core::event::{verify_event_strict, NostrEvent};
 use nostr_bbs_core::governance::{
-    extract_d_tag, validate_governance_event, KIND_ACTION_REQUEST, KIND_ACTION_RESPONSE,
+    check_rationale, effective_tier, extract_d_tag, extract_tag, validate_governance_event,
+    RiskTier, TaskProperties, KIND_ACTION_REQUEST, KIND_ACTION_RESPONSE,
 };
 use serde::Deserialize;
 
@@ -151,6 +152,10 @@ pub enum DecisionRefusal {
     SelfApproval,
     /// The signer is not on the approver roster.
     NotOnRoster,
+    /// The request's effective tier needs the human's own rationale
+    /// (`nostr_bbs_core::governance::check_rationale`) and the decision lacks
+    /// one long enough.
+    RationaleRequired(String),
 }
 
 impl DecisionRefusal {
@@ -162,13 +167,17 @@ impl DecisionRefusal {
             Self::BindingMismatch(_) => "decision_binding_mismatch",
             Self::SelfApproval => "decision_self_approval",
             Self::NotOnRoster => "decision_signer_not_approver",
+            Self::RationaleRequired(_) => "rationale_required",
         }
     }
 
     /// Human-readable explanation.
     pub fn message(&self) -> String {
         match self {
-            Self::Malformed(m) | Self::BadSignature(m) | Self::BindingMismatch(m) => m.clone(),
+            Self::Malformed(m)
+            | Self::BadSignature(m)
+            | Self::BindingMismatch(m)
+            | Self::RationaleRequired(m) => m.clone(),
             Self::SelfApproval => {
                 "the decision is signed by the key that signed the proposal it answers".into()
             }
@@ -285,6 +294,21 @@ pub fn verify_signed_decision(
         ));
     }
 
+    // The forum's own rationale rule at the request's effective tier: the
+    // relay refuses such a decision, so it must not be applied here either.
+    let tier = effective_tier(
+        None,
+        TaskProperties::from_tags(&request.tags).as_ref(),
+        extract_tag(&request.tags, "risk-tier").map(RiskTier::parse),
+        RiskTier::default(),
+    );
+    check_rationale(tier, &action, content.reasoning.as_deref()).map_err(|e| {
+        DecisionRefusal::RationaleRequired(format!(
+            "a {}-tier request needs the deciding human's own rationale: {e}",
+            tier.as_str()
+        ))
+    })?;
+
     Ok(VerifiedDecision {
         case_id: case_id.to_string(),
         action,
@@ -359,6 +383,54 @@ mod tests {
     use nostr_sdk::prelude::Keys;
 
     const CASE: &str = "vc-elev-golden";
+
+    #[test]
+    fn a_high_tier_request_needs_the_humans_own_rationale() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let roster = ApproverRoster::parse(&human.public_key().to_hex()).unwrap();
+        let req = sign(
+            &agent,
+            31402,
+            vec![
+                vec!["d".into(), CASE.into()],
+                vec!["risk-tier".into(), "high".into()],
+            ],
+            r#"{"fields":{}}"#,
+        );
+        let decide = |reasoning: &str| {
+            sign(
+                &human,
+                31403,
+                vec![
+                    vec!["d".into(), CASE.into()],
+                    vec!["e".into(), req.id.clone()],
+                ],
+                &serde_json::json!({ "action": "approve", "reasoning": reasoning }).to_string(),
+            )
+        };
+        let short = verify_signed_decision(CASE, &decide("looks fine"), &req, &roster);
+        assert_eq!(short.unwrap_err().code(), "rationale_required");
+        let ok = verify_signed_decision(
+            CASE,
+            &decide("Checked the cited sources; the definition holds."),
+            &req,
+            &roster,
+        );
+        assert!(ok.is_ok());
+        // An untiered request (VisionClaw's own) takes the default tier: no
+        // rationale is demanded of it.
+        let plain = request(&agent, CASE);
+        let dec = sign(
+            &human,
+            31403,
+            vec![
+                vec!["d".into(), CASE.into()],
+                vec!["e".into(), plain.id.clone()],
+            ],
+            r#"{"action":"approve"}"#,
+        );
+        assert!(verify_signed_decision(CASE, &dec, &plain, &roster).is_ok());
+    }
 
     fn roster_of(keys: &[&Keys]) -> ApproverRoster {
         let raw: Vec<String> = keys.iter().map(|k| k.public_key().to_hex()).collect();

@@ -2,7 +2,8 @@ import { createLogger } from '../utils/loggerConfig';
 import { recordSignature } from './signStats';
 import { createErrorMetadata } from '../utils/loggerConfig';
 import { nip19 } from 'nostr-tools';
-import { getPublicKey, finalizeEvent, generateSecretKey } from 'nostr-tools/pure';
+import { getPublicKey, finalizeEvent, generateSecretKey, type EventTemplate } from 'nostr-tools/pure';
+import type { Event as NostrEvent } from 'nostr-tools';
 import type {} from '../types/nip07';
 
 const logger = createLogger('NostrAuthService');
@@ -344,6 +345,37 @@ class NostrAuthService {
     }
 
     return this.signWithNip07(url, method, body);
+  }
+
+  /**
+   * Sign an arbitrary Nostr event as the human: the passkey-derived key when
+   * one is held, otherwise the NIP-07 extension (which shows its own prompt).
+   *
+   * Never the ADR-2205 session key: that key is a delegate for NIP-98 request
+   * auth, and an event it signed would carry its own pubkey rather than the
+   * human's. Used for governance decisions (kind 31403), which the server
+   * attributes to the event's signer. Refused in dev mode, whose identity is
+   * an ephemeral stand-in with no key, and when the signer's key is not the
+   * signed-in user's.
+   */
+  public async signHumanEvent(template: EventTemplate): Promise<NostrEvent> {
+    if (this.isDevMode()) {
+      throw new Error('Dev mode has no signing key: sign in with a passkey or a NIP-07 extension to decide.');
+    }
+    let signed: NostrEvent;
+    if (this.localPrivateKey) {
+      signed = finalizeEvent(template, this.localPrivateKey);
+    } else if (this.hasNip07Provider()) {
+      recordSignature('SIGN', `nostr:kind:${template.kind}`);
+      signed = await window.nostr!.signEvent(template);
+    } else {
+      throw new Error('No signer available: sign in with a passkey or a NIP-07 extension to decide.');
+    }
+    const expected = this.currentUser?.pubkey;
+    if (expected && signed.pubkey !== expected) {
+      throw new Error("The signer's key is not the signed-in user's key.");
+    }
+    return signed;
   }
 
   /** Whether a live, unexpired session key is held (ADR-2205). */

@@ -54,6 +54,12 @@ export interface CaseView {
   confidence?: number;
   /** Generation provenance, when the proposal recorded any. */
   provenance?: CaseProvenance;
+  /**
+   * The id of the agent's signed kind-31402 request that opened the case. The
+   * human's signed kind-31403 decision must reference it (`e` tag); a case
+   * without one cannot be decided with attribution.
+   */
+  requestEventId?: string;
 }
 
 /** The two broker events P0 (`services/broker_events.rs`) publishes. */
@@ -170,6 +176,7 @@ export function toCaseView(c: InboxCase): CaseView {
     tier: str('risk_tier') ?? str('tier'),
     confidence: num(meta.confidence),
     provenance: toProvenance(meta.provenance),
+    requestEventId: str('request_event_id'),
   };
 }
 
@@ -181,7 +188,10 @@ export function toCaseView(c: InboxCase): CaseView {
  * Minimum length of a human rationale on a tier that requires one, counted in
  * Unicode scalars. Short enough that a real sentence clears it, long enough
  * that a keystroke does not. Must stay equal to the server's
- * `MIN_RATIONALE_CHARS` (`src/handlers/enrichment_proposals_handler.rs`).
+ * `MIN_RATIONALE_CHARS` (`src/handlers/enrichment_proposals_handler.rs`) and
+ * to the forum contract's `min_human_rationale_chars`
+ * (`nostr_bbs_core::governance::MIN_HUMAN_RATIONALE_CHARS`; checked against
+ * the vendored `__fixtures__/governance-v1/manifest.json` in tests).
  */
 export const MIN_RATIONALE_CHARS = 20;
 

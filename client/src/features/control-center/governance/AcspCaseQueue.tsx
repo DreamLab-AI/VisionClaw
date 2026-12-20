@@ -20,7 +20,10 @@
 //     `operator ${outcome} via control centre` template is deleted: a rationale
 //     the human did not write is a fabricated judgement (DDD invariant 1);
 //   * on a `high`/`critical` tier the decision is disabled until the rationale
-//     reaches `MIN_RATIONALE_CHARS`;
+//     reaches `MIN_RATIONALE_CHARS`, and the card says why;
+//   * the decision is sent as the human's signed kind-31403, so the card says
+//     plainly when it cannot be signed (no signed request on the case, no
+//     signer) or was not accepted (for example, a key off the roster);
 //   * the agent's SELF-ASSESSMENT (declared tier, confidence) renders BELOW the
 //     controls so it cannot anchor the reviewer before they have read the
 //     proposal, and each field renders only when the agent actually produced it;
@@ -30,7 +33,8 @@
 import React, { useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
-import { useBrokerCaseQueue } from './useBrokerCaseQueue';
+import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
+import { rationaleShortfall } from './signedDecision';
 import {
   MIN_RATIONALE_CHARS,
   canPublishDecision,
@@ -54,14 +58,19 @@ interface CaseCardProps {
   view: CaseView;
   busy: boolean;
   now: number;
+  /** The outcome of this card's last decision attempt, if it failed. */
+  error?: string;
   onDecide: (caseId: string, outcome: string, rationale: string) => void;
 }
 
-const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, onDecide }) => {
+const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide }) => {
   // The human's own words. Starts empty and is never seeded by the UI.
   const [rationale, setRationale] = useState('');
   const required = rationaleRequired(view.tier);
-  const canPublish = canPublishDecision(view.tier, rationale);
+  // Approve and reject are gated alike, so one verdict covers both buttons.
+  const shortfall = rationaleShortfall(view.tier, 'approve', rationale);
+  const signable = view.requestEventId !== undefined;
+  const canPublish = signable && canPublishDecision(view.tier, rationale) && !shortfall;
   const age = caseAgeLabel(view.createdAt, now);
 
   return (
@@ -131,6 +140,22 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, onDecide }) => {
         className="w-full mt-1 mb-2 text-[10px] rounded bg-black/20 p-1 text-foreground placeholder:text-muted-foreground"
       />
 
+      {shortfall && (
+        <p data-testid="acsp-rationale-shortfall" role="status" className="mb-2 text-[10px] text-amber-400">
+          {shortfall}
+        </p>
+      )}
+      {!signable && (
+        <p data-testid="acsp-case-unsignable" role="status" className="mb-2 text-[10px] text-amber-400">
+          This case has no signed request to answer, so a decision on it cannot be signed or applied here.
+        </p>
+      )}
+      {error && (
+        <p data-testid="acsp-decide-error" role="alert" className="mb-2 text-[10px] text-red-400">
+          {error}
+        </p>
+      )}
+
       <div className="flex gap-2" data-testid="acsp-case-controls">
         <button
           type="button"
@@ -169,6 +194,7 @@ export const AcspCaseQueue: React.FC = () => {
   const { cases, openCount, loading, decide } = useBrokerCaseQueue();
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Oldest first: the longest-waiting judgment is the one the reviewer sees.
   const pending = useMemo(
@@ -182,7 +208,13 @@ export const AcspCaseQueue: React.FC = () => {
     try {
       // The human's text verbatim, or nothing at all — never a template.
       const typed = rationale.trim();
-      await decide(caseId, outcome, typed.length > 0 ? rationale : undefined);
+      const result: DecideResult = await decide(caseId, outcome, typed.length > 0 ? rationale : undefined);
+      setErrors((prev) => {
+        const next = { ...prev };
+        if (result.ok) delete next[caseId];
+        else next[caseId] = result.error ?? 'The decision was not accepted.';
+        return next;
+      });
     } finally {
       setBusyId(null);
     }
@@ -217,7 +249,14 @@ export const AcspCaseQueue: React.FC = () => {
           ) : (
             <ul className="space-y-2">
               {pending.map((c) => (
-                <CaseCard key={c.id} view={c} busy={busyId === c.id} now={now} onDecide={onDecide} />
+                <CaseCard
+                  key={c.id}
+                  view={c}
+                  busy={busyId === c.id}
+                  now={now}
+                  error={errors[c.id]}
+                  onDecide={onDecide}
+                />
               ))}
             </ul>
           )}

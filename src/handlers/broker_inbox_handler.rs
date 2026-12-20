@@ -115,6 +115,11 @@ struct CaseMetadata {
     /// FR2.3 — generation provenance (`model`, `source_excerpt`, `confidence`)
     /// as recorded, or `null`. Rendered field by field, only where present.
     provenance: Option<serde_json::Value>,
+    /// The id of the signed kind-31402 that opened the case. The control
+    /// centre's signed kind-31403 references it (`e` tag), with the case id as
+    /// its `d` tag; `null` when the case was not opened by a request this
+    /// server published, and then no decision on it can be attributed.
+    request_event_id: Option<String>,
 }
 
 impl From<&EnrichmentProposal> for BrokerCase {
@@ -140,6 +145,7 @@ impl From<&EnrichmentProposal> for BrokerCase {
                 risk_tier: p.risk_tier.clone(),
                 confidence: p.confidence,
                 provenance: p.provenance.clone(),
+                request_event_id: p.request_event_id.clone(),
             },
             created_at_ms: p.created_at_ms,
             decided_at_ms: p.decided_at_ms,
@@ -293,9 +299,37 @@ mod tests {
             risk_tier: None,
             confidence: None,
             provenance: None,
+            request_event_id: None,
             created_at_ms: 1_700_000_000_000,
             decided_at_ms: None,
         }
+    }
+
+    #[test]
+    fn the_case_carries_what_a_signed_decision_must_bind_to() {
+        // The client builds the human's kind-31403 from the case: `d` is the
+        // case id and `e` the id of the signed kind-31402 that opened it.
+        let stored = crate::adapters::sqlite_enrichment_repository::EnrichmentProposal {
+            case_id: "vc-elev-1".into(),
+            category: Some("knowledge_enrichment".into()),
+            source_iri: None,
+            proposal_json: serde_json::json!({ "request_event_id": "ab".repeat(32) }),
+            status: "pending".into(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        let c = BrokerCase::from(&EnrichmentProposal::from_stored(&stored));
+        assert_eq!(c.id, "vc-elev-1");
+        let wire = serde_json::to_value(&c).unwrap();
+        assert_eq!(
+            wire["metadata"]["request_event_id"],
+            serde_json::json!("ab".repeat(32))
+        );
+
+        // A case opened without a signed request says so: null, not a guess.
+        let c = BrokerCase::from(&sample());
+        let wire = serde_json::to_value(&c).unwrap();
+        assert!(wire["metadata"]["request_event_id"].is_null());
     }
 
     #[test]

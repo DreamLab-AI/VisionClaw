@@ -537,7 +537,9 @@ impl From<DecisionRefusal> for AdmissionRefusal {
         use actix_web::http::StatusCode;
         let status = match r {
             DecisionRefusal::Malformed(_) => StatusCode::BAD_REQUEST,
-            DecisionRefusal::BadSignature(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            DecisionRefusal::BadSignature(_) | DecisionRefusal::RationaleRequired(_) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             DecisionRefusal::BindingMismatch(_) => StatusCode::CONFLICT,
             DecisionRefusal::SelfApproval | DecisionRefusal::NotOnRoster => StatusCode::FORBIDDEN,
         };
@@ -1232,6 +1234,11 @@ pub mod store {
         /// FR2.3: generation provenance (`model`, `source_excerpt`,
         /// `confidence`) as the proposal recorded it, or `None`.
         pub provenance: Option<serde_json::Value>,
+        /// The id of the signed kind-31402 that opened the case, when this
+        /// server published it. A human's signed kind-31403 must reference it
+        /// (`e` tag) to be attributed; `None` means no decision on the case
+        /// can be signed against a request this server holds.
+        pub request_event_id: Option<String>,
         pub created_at_ms: u64,
         pub decided_at_ms: Option<u64>,
     }
@@ -1259,6 +1266,7 @@ pub mod store {
                 // never a default the agent did not author (FR2.4).
                 confidence: j.get("confidence").and_then(|v| v.as_f64()),
                 provenance: j.get("provenance").filter(|v| v.is_object()).cloned(),
+                request_event_id: s("request_event_id"),
                 created_at_ms: (p.created_at.max(0) as u64) * 1000,
                 decided_at_ms: if p.status == "pending" {
                     None
@@ -1900,6 +1908,97 @@ mod signed_decision_tests {
         );
         assert_eq!(enrich.decisions_for(CASE).await.unwrap().len(), 1);
         assert_eq!(summary_text(&onto).await, after_first);
+    }
+
+    /// The body the web client posts, produced by its own code path
+    /// (`client/src/features/control-center/governance/signedDecision.ts`,
+    /// checked by `signedDecision.test.ts` against that code), with the
+    /// agent's signed request it answers.
+    const CLIENT_FIXTURE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/client/src/features/control-center/governance/__fixtures__/client-signed-decision.json"
+    ));
+
+    #[tokio::test]
+    async fn client_signed_decision_from_a_roster_key_is_applied_and_attributed() {
+        let fixture: serde_json::Value = serde_json::from_str(CLIENT_FIXTURE).unwrap();
+        let human = fixture["human_pubkey"].as_str().unwrap().to_string();
+        let request: NostrEvent = serde_json::from_value(fixture["request"].clone()).unwrap();
+        let case_id = "vc-elev-client-fixture";
+        // The client sends only the body; the request comes from this
+        // server's journal by the decision's `e` tag, as in production.
+        let body: BrokerDecisionRequest = serde_json::from_value(fixture["body"].clone()).unwrap();
+        assert!(body.signed_request.is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let stored = StoredProposal {
+            case_id: case_id.into(),
+            category: Some("knowledge_enrichment".into()),
+            source_iri: None,
+            proposal_json: serde_json::json!({
+                "risk_tier": "high",
+                "request_event_id": request.id,
+            }),
+            status: "pending".into(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        enrich.create_or_update(&stored).await.unwrap();
+        let journal = |id: &str| (id == request.id).then(|| request.clone());
+
+        // Off the roster: refused, nothing recorded.
+        let off = admit_decision(
+            case_id,
+            body.clone(),
+            Some(&stored),
+            journal,
+            &ApproverRoster::default(),
+        )
+        .unwrap_err();
+        assert_eq!(off.code, "decision_signer_not_approver");
+
+        let roster = ApproverRoster::parse(&human).unwrap();
+        let admitted = admit_decision(case_id, body, Some(&stored), journal, &roster).unwrap();
+        let signed = admitted.signed.clone().unwrap();
+        assert_eq!(signed.signer, human);
+        assert_eq!(signed.request_event_id, request.id);
+        // The high-tier rationale gate passes on the human's own words.
+        let tier = gate_tier(declared_tier_of(&stored.proposal_json).as_deref(), None);
+        check_rationale(
+            tier.as_deref(),
+            &admitted.body.outcome,
+            admitted.body.reasoning.as_deref(),
+        )
+        .unwrap();
+
+        let record =
+            record_decision_signed(case_id, &admitted.body, Some(signed.event_id.as_str()))
+                .unwrap();
+        assert!(record.attributed);
+        assert_eq!(
+            record.owner_did.as_deref(),
+            Some(format!("did:nostr:{human}").as_str())
+        );
+        let outcome = commit_decision(&enrich, &onto, &record, Some(&signed))
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            CommitOutcome {
+                inserted: true,
+                writeback_committed: true
+            }
+        );
+        let rows = enrich.decisions_for(case_id).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].attributed && rows[0].writeback_committed);
+        assert_eq!(rows[0].broker_pubkey.as_deref(), Some(human.as_str()));
+        assert_eq!(
+            rows[0].decision_event_id.as_deref(),
+            fixture["body"]["signed_decision"]["id"].as_str()
+        );
+        assert!(summary_text(&onto).await.contains("enrichmentDecision"));
     }
 
     #[tokio::test]

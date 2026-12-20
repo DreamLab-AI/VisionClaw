@@ -4,10 +4,28 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { finalizeEvent, getPublicKey, verifyEvent, type EventTemplate } from 'nostr-tools/pure';
+import { hexToBytes } from '@noble/hashes/utils';
 
-const { getDataSpy, postSpy } = vi.hoisted(() => ({
-  getDataSpy: vi.fn(),
-  postSpy: vi.fn(),
+// jsdom hands noble a Node-realm `TextEncoder` result that fails its
+// `instanceof Uint8Array` guard; nostr-tools captures the encoder at import.
+const { getDataSpy, postSpy, signSpy } = vi.hoisted(() => {
+  const NodeEncoder = globalThis.TextEncoder;
+  (globalThis as { TextEncoder: unknown }).TextEncoder = class {
+    encoding = 'utf-8';
+    encode(input?: string) {
+      return new Uint8Array(new NodeEncoder().encode(input));
+    }
+  };
+  return { getDataSpy: vi.fn(), postSpy: vi.fn(), signSpy: vi.fn() };
+});
+
+// The human's own key (test-only). The real signer is NIP-07 or passkey-derived.
+const HUMAN_SECRET = hexToBytes('2'.repeat(64));
+const REQUEST_ID = 'ab'.repeat(32);
+
+vi.mock('../../../../services/nostrAuthService', () => ({
+  nostrAuth: { signHumanEvent: (t: EventTemplate) => signSpy(t) },
 }));
 
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({
@@ -29,6 +47,8 @@ beforeEach(() => {
   cleanup();
   getDataSpy.mockReset();
   postSpy.mockReset();
+  signSpy.mockReset();
+  signSpy.mockImplementation(async (t: EventTemplate) => finalizeEvent(t, HUMAN_SECRET));
 });
 
 describe('AcspCaseQueue (D3)', () => {
@@ -39,12 +59,12 @@ describe('AcspCaseQueue (D3)', () => {
           id: 'case-7',
           category: 'knowledge_enrichment',
           status: 'pending',
-          metadata: { target_path: 'pages/foo.md', content: 'proposed body' },
+          metadata: { target_path: 'pages/foo.md', content: 'proposed body', request_event_id: REQUEST_ID },
         },
       ],
       total: 1,
     });
-    postSpy.mockResolvedValue({ data: { success: true } });
+    postSpy.mockResolvedValue({ data: { success: true, attributed: true } });
 
     render(<AcspCaseQueue />);
 
@@ -61,6 +81,60 @@ describe('AcspCaseQueue (D3)', () => {
     const [url, body] = postSpy.mock.calls[0];
     expect(url).toBe('/broker/cases/case-7/decide');
     expect(body).toMatchObject({ outcome: 'approve' });
+    // The decision travels as the human's signed kind-31403, bound to the case
+    // (d) and to the request that opened it (e).
+    const signed = body.signed_decision;
+    expect(verifyEvent(signed)).toBe(true);
+    expect(signed.kind).toBe(31403);
+    expect(signed.pubkey).toBe(getPublicKey(HUMAN_SECRET));
+    expect(signed.tags).toEqual([
+      ['d', 'case-7'],
+      ['e', REQUEST_ID],
+    ]);
+    expect(JSON.parse(signed.content)).toEqual({ action: 'approve', case_id: 'case-7', reasoning: '' });
+  });
+
+  it('shows why the server refused a decision', async () => {
+    getDataSpy.mockResolvedValue({
+      cases: [{ id: 'case-8', status: 'pending', metadata: { request_event_id: REQUEST_ID } }],
+      total: 1,
+    });
+    postSpy.mockRejectedValue(
+      Object.assign(new Error('not on roster'), {
+        isApiError: true,
+        status: 403,
+        data: { success: false, code: 'decision_signer_not_approver' },
+      }),
+    );
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+    fireEvent.click(await screen.findByTestId('acsp-approve'));
+    expect(await screen.findByTestId('acsp-decide-error')).toHaveTextContent(/approver roster/);
+  });
+
+  it('shows when the human has no signer, and sends nothing', async () => {
+    getDataSpy.mockResolvedValue({
+      cases: [{ id: 'case-9', status: 'pending', metadata: { request_event_id: REQUEST_ID } }],
+      total: 1,
+    });
+    signSpy.mockRejectedValue(new Error('No signer available: sign in with a passkey or a NIP-07 extension to decide.'));
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+    fireEvent.click(await screen.findByTestId('acsp-reject'));
+    expect(await screen.findByTestId('acsp-decide-error')).toHaveTextContent(/No signer available/);
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('says a case with no signed request cannot be decided here, and disables it', async () => {
+    getDataSpy.mockResolvedValue({
+      cases: [{ id: 'case-legacy', status: 'pending', metadata: { target_path: 'p.md' } }],
+      total: 1,
+    });
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+    expect(await screen.findByTestId('acsp-case-unsignable')).toHaveTextContent(/no signed request/);
+    expect((screen.getByTestId('acsp-approve') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('acsp-reject') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -85,6 +159,7 @@ const CRITICAL_CASE = {
     reasoning_summary: 'Frontier concept with 12 axiom references.',
     reasoning_hash: 'sha256-deadbeef',
     provenance: { model: 'qwen3.8-27B', source_excerpt: 'the seed sentence' },
+    request_event_id: REQUEST_ID,
   },
 };
 
@@ -148,25 +223,37 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
     const approve = (await screen.findByTestId('acsp-approve')) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
 
+    expect(screen.getByTestId('acsp-rationale-shortfall')).toHaveTextContent(
+      'A critical-risk case needs your own rationale: at least 20 characters.',
+    );
+
     const rationale = screen.getByTestId('acsp-rationale');
     fireEvent.change(rationale, { target: { value: 'too short' } });
     expect((screen.getByTestId('acsp-approve') as HTMLButtonElement).disabled).toBe(true);
+    // A clear message, counted as the contract counts: trimmed Unicode scalars.
+    expect(screen.getByTestId('acsp-rationale-shortfall')).toHaveTextContent('(9 so far)');
+    fireEvent.click(screen.getByTestId('acsp-approve'));
+    expect(signSpy).not.toHaveBeenCalled();
+    expect(postSpy).not.toHaveBeenCalled();
 
     const typed = 'Checked the axioms; the draft definition matches the corpus.';
     fireEvent.change(rationale, { target: { value: typed } });
     expect((screen.getByTestId('acsp-approve') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('acsp-rationale-shortfall')).toBeNull();
 
     fireEvent.click(screen.getByTestId('acsp-approve'));
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     const [, body] = postSpy.mock.calls[0];
-    // Byte-for-byte the human's own words — nothing the UI authored.
+    // Byte-for-byte the human's own words — nothing the UI authored — in the
+    // body and in the signed content alike.
     expect(body.reasoning).toBe(typed);
     expect(body.outcome).toBe('approve');
+    expect(JSON.parse(body.signed_decision.content).reasoning).toBe(typed);
   });
 
   it('never publishes a fabricated rationale on an untiered case', async () => {
     getDataSpy.mockResolvedValue({
-      cases: [{ id: 'c-low', status: 'pending', metadata: { target_path: 'p.md' } }],
+      cases: [{ id: 'c-low', status: 'pending', metadata: { target_path: 'p.md', request_event_id: REQUEST_ID } }],
       total: 1,
     });
     postSpy.mockResolvedValue({ data: { success: true } });
@@ -176,6 +263,7 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     const [, body] = postSpy.mock.calls[0];
     expect(body.reasoning).toBeUndefined();
+    expect(JSON.parse(body.signed_decision.content).reasoning).toBe('');
   });
 });
 
