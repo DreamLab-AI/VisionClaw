@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -220,3 +220,7 @@ Governed-path change on branch `feat/store-backup-and-restore` (ADR-2103): `docs
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397: `git diff e1e9f9891..b188b0397 -- src/utils/nip98.rs docs/SECURITY-profiles.md`. `nip98.rs` gains only `Nip98ValidationResult.session_principal` and the parse of a signed `session` tag (ADR-2205). The replay claim this record decides is untouched: `claim_signed_id` (`nip98.rs:578`) still runs once, after every other check and before the result is built, so an event signed by a bound session key is claimed under its own id exactly like any other. `SECURITY-profiles.md` gains the "Browser session keys" section; invariant 4 is unchanged. Decision holds. Not run: cargo (no build in this pass).
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `docs/SECURITY-profiles.md` records the Viewer default role and adds a section on who may approve a change to shared knowledge (signed kind-31403 decisions, `VISIONCLAW_DECISION_APPROVERS`, the ingest write-back gate). Nothing about NIP-98 replay resistance changes; `src/utils/nip98.rs` is untouched. The decision holds.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -255,3 +255,7 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service (d
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `c143ef890`: `src/main.rs` drops the unused `EventBus` it handed to `PhysicsService::new` (CD-F1); nothing in this record's boot, profile or auth path moved. Re-run: `git diff c143ef890..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` gains a three-line `STRATUM_DECISIONS=local` comment at `:163-165`, which moves the `ONTOLOGY_PULL_*` block down to `:262-265`. No ontology-pull setting changed. Anchors at `a33927b16`: `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` `docker-compose.unified.yml:141` (the record's `:134` is stale), the read-only `agent-workspace:/vault` mount `:233`; `env.example:262` documents the same default; `src/services/ontology_pull.rs` is unchanged in the range (`DEFAULT_RELEASE_URL` `:49`, `FileFetch` `:158`, `file_url_path` `:178`, `fetcher_for` `:184`, `spawn_boot_pull` `:446`), `src/main.rs` calls it at `:911`. The pull delivery model and the local-by-default feed hold. The record's statement that `build-local-release.sh` runs "in agentbox" describes the builder's host and was not re-checked; nothing in this range touches it. Read from the diff and source only; no test was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.

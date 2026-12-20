@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -155,3 +155,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff c143ef890..b188b0397 -- src/utils
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus` it handed to `PhysicsService::new` (CD-F1); nothing in this record's boot, profile or auth path moved. Re-run: `git diff b188b0397..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example env.development.template` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines, so the anchors this record gives for the dev service move up by ten), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` (`:163-165`) and `env.development.template` (`:364-366`) each gain a three-line comment on `STRATUM_DECISIONS=local`. Neither env file touches the dev-mode documentation. The two conditions of the 2026-11-16 owner ruling are still met in source. Anchors at `a33927b16`: `VISIONCLAW_DEV_MODE: "${VISIONCLAW_DEV_MODE:-0}"` at `docker-compose.unified.yml:126` (unchanged); the dev ports are `${VISIONCLAW_BIND:-127.0.0.1}:...:3001` and `...:4000` at `:237-238` (the record's "lines 247 and 248" are now `:237-238`); the lines that restore the LAN headset loop, `# VISIONCLAW_BIND=0.0.0.0` and `# VISIONCLAW_DEV_MODE=1`, remain at `env.example:71-72` and `env.development.template:113-114`; the `dev_full_bypass_active` arming code (`src/utils/auth.rs:116`, release stub `:129`) and the `SUSPECT_ENVS` entry (`src/main.rs:132`) are unchanged in the range, as is `scripts/launch.sh:205`'s refusal of `VISIONCLAW_DEV_MODE` in `.env.prod`. The decision holds. `activation_status: staged` is left as it is: no running container was inspected. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths. Also in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): the dev-mode principal (`DEV_MODE_PUBKEY`) is not a key, so a decision made under the LAN bypass is recorded unattributed and writes nothing back, on every decide route and on `/api/ingest/writeback`.

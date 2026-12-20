@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -452,3 +452,7 @@ Governed-path change since `b188b0397`: `src/actors/event_coordination.rs` is de
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed paths). Governed changes since `745a46f12`: `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there. ) and `src/actors/elevation_actor.rs` (one `vault::parse` call takes a `Rules` argument; no import or crate boundary moved). **Counts moved:** the workspace now has **19** members (the 12 this record counted, plus `visionclaw-wire`, `visionclaw-integration-tests`, `visionclaw-memory-cloud`, `visionclaw-tri-layout`, `visionclaw-jev`, `visionclaw-splat`, `visionclaw-backup`); `exclude` is unchanged (`xr-client/rust`, `agentbox/crates/headroom-napi`). `layer_direction.rs` and `ci.yml` are unchanged since the stamp. The split is still partial; the decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23; `src/actors/elevation_actor.rs` records the signed kind-31402's event id on a newly opened case (`request_event_id`) and builds its `PanelDefinition` and `ActionRequest` from the forum crate's types; `src/actors/decision_elevation_actor.rs` builds the same two types from the crate. No crate boundary or workspace member moves; the root crate gains `src/services/signed_decision.rs`. The decision holds.

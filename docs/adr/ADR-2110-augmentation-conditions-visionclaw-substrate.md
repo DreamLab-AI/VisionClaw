@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -373,3 +373,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff c143ef890..b188b0397 -- src/actor
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). `src/actors/elevation_actor.rs`: one `vault::parse` call gains `Rules::PublicFlag` and a comment (an elevated draft is a knowledge page); the drafting code is unchanged. Read the diff; not run.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) close two of this record's open items. **Item 6** (three entry points with divergent authorisation): `/api/ingest/writeback` now requires an authenticated caller at Admin or Owner (the operator route's level) and attributes only to that caller, refusing a disagreeing `approvedBy` with 409; the two decide routes keep their gates. **Item 7** (`broker_pubkey` from the body on a syntactic check): closed. A decision is attributed only when it carries a signed kind-31403 that verifies with `nostr-bbs-core`, binds to the signed kind-31402 and to the stored case, is not signed by the 31402's signer and is signed by a key on `VISIONCLAW_DECISION_APPROVERS` (default empty); otherwise it is recorded unattributed and writes nothing back. `src/adapters/sqlite_enrichment_repository.rs` gains `record_decision_once`, so a replayed signed decision records and writes nothing; `src/actors/elevation_actor.rs` stores the opening request's id on the case. The rationale gate applies unchanged, to the signed reasoning. Checked by `cargo test --lib -- signed_decision enrichment_proposals ingest_writeback acsp elevation` (171 passed).

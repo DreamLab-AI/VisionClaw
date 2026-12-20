@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -111,3 +111,7 @@ Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs` and `validate.rs`: as for ADR-2124; the `disjoint-with` consistency gate is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/actors/elevation_actor.rs` stores the published kind-31402's event id on the case row and takes its panel and request types from `nostr-bbs-core`; the Whelk gate wiring and probes are untouched. The decision holds; `cargo test --lib -- elevation` passes.

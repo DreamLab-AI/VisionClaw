@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -108,3 +108,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 5db8ccf30..b188b0397 -- Cargo.tom
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff b188b0397..66326c866` over the governed paths). The only governed change since `b188b0397` is `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there.). `[profile.dev-runtime]` is unchanged at `Cargo.toml:327-333` (`inherits = "release"`, `debug-assertions`, `overflow-checks`, `lto = "off"`, `codegen-units = 256`, `incremental = true`); `build.rs` and `scripts/rust-backend-wrapper.sh` have no diff. The decision holds. `scripts/tests/test_dev_launcher.py` was not re-run here.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23. `[profile.dev-runtime]` is unchanged. The decision holds.

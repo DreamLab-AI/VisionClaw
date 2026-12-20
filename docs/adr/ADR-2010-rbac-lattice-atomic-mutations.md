@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -217,3 +217,7 @@ The only governed-path change since `685bc974c` is `493148a3c`: the `PROD_WS` ng
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/services/role_store.rs src/utils/auth.rs`). `role_store.rs` changed only for the `rusqlite` 0.31 to 0.43 / `tokio-rusqlite` 0.5 to 0.10 upgrade: every `Connection::call` closure, including the two that open a transaction (`assign_checked`, closure at `:419`; `remove_checked`, closure at `:509`), gained `-> rusqlite::Result<_>` and nothing else (14 one-line changes, no statement, no `c.transaction()` boundary, no `TxOutcome` fold). The caller's authority is still re-read inside the same transaction, so the atomicity claim holds. `auth.rs` gains the ADR-2205 session-key scope refusal, which bears on this record's surface: a request signed by a bound session key is refused `403 session_key_scope` on every non-GET under `/api/admin/rbac` (`session_key_denied`), whatever the principal's own level, so role mutation needs the account's real signer. `resolve_access_level` (`auth.rs:60`) and `has_permission` are unmoved. Decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `UserRole::default_authenticated()` returns **Viewer**, not Editor, and `parse_default_role` maps an unset or empty `RBAC_DEFAULT_ROLE` to Viewer (`src/services/role_store.rs`). This record's Decision text names `editor` as the default "preserving the pre-RBAC grant"; **that clause no longer holds** and is superseded by this note: Editor and above must be granted (an explicit row, `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the legacy Admin fallback) or opted into for every signer with `RBAC_DEFAULT_ROLE=editor`. The lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. A consequence for the removal semantics: under the new default, removing an Editor or Admin row now reduces authority, and removing a Viewer row no longer raises it; the removal-raises-authority case is still covered under an explicit `editor` default (`removing_a_viewer_assignment_is_not_a_revocation`). Role-change audit, retry and multi-process tests (census work item 6) remain undone. Checked by `cargo test --lib -- rbac role_store auth security_profile admin` (127 passed; two GPU tests matched by the filter fail here for want of a CUDA device).

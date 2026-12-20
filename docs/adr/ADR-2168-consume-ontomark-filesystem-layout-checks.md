@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -119,3 +119,7 @@ Re-verified 2026-11-20 at 1f9e79db7: `git diff b188b0397..1f9e79db7 -- Cargo.loc
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 1f9e79db7..66326c866` over the governed paths). Governed changes since `1f9e79db7`: `Cargo.lock` and `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there.) and `crates/vault/src/main.rs` (`validate` and `gate` load the roster with `Roster::load` and call `validate_with`; the layout discovery and refusal code is untouched). Checked: `ontomark-compile` is still `0.6.3` in both manifests and the lock (`Cargo.lock:3999`); `shared-corpus-layout` is still the default feature; `crates/vault/tests/shared_layout.rs` passes (2 tests, in the `vault` suite run at this commit). `local.rs` and `crates/vault/Cargo.toml` have no diff. The decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml`, `crates/vault/Cargo.toml` and `Cargo.lock` bump `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (the lock changes that crate only). `ontomark-compile` and the `shared-corpus-layout` feature are unchanged. The decision holds; `cargo test -p vault` passes (351 unit tests plus the integration suites).

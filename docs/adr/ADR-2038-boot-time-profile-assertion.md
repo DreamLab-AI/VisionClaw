@@ -337,3 +337,7 @@ Governed-path change on branch `feat/store-backup-and-restore` (ADR-2103): `src/
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `5db8ccf30`: `src/main.rs` drops the unused `EventBus` it handed to `PhysicsService::new` (CD-F1); nothing in this record's boot, profile or auth path moved. Re-run: `git diff 5db8ccf30..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Not re-stamped (no governed path changed). The audit's defect stands: `scripts/launch.sh` (prod pre-flight in `load_env_config`, after the required-settings loop) and the env templates never require `VISIONCLAW_SECURITY_PROFILE`, so a production `up` can start a release binary that then exits 2 at this record's assertion. A fix (refuse an empty or unknown profile; declare the variable in each template; a shell test) was written and withdrawn on 2026-12-20 under the owner's standing rule that launch scripts and build configuration are not changed in an estate sprint; it is handed to the owner as a patch. `implementation_status: partial` stands.

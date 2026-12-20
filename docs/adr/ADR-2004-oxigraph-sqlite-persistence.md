@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -334,3 +334,7 @@ Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed pa
 ## Re-verification — 2026-12-04 (`462deb34b`)
 
 Re-verified at `462deb34b` (`git diff 66326c866..462deb34b -- src/app_state.rs`, with `Cargo.toml` unchanged in this change). The only governed change is the ADR-2219 boot-guard comment and log text in `AppState::new`, which now names the earlier temporal forms the guard finds; the block is shorter by none and longer by none, so no cited line moved, and nothing about how the Oxigraph store or the SQLite databases are opened changed. The decision and the claims above stand.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds.

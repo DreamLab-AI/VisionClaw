@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: [ADR-2039]
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
 verified_paths: [docker-compose.unified.yml, src/utils/auth.rs, src/settings/auth_extractor.rs, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: any change to the dev compose environment block, dev_full_bypass_active, enforce_release_env_hygiene, or the XR client's _auth_headers / _on_physics_completed
@@ -95,3 +95,7 @@ On 16 November 2026 the owner accepted ADR-2039 as amended and ruled that this r
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397 (record superseded by ADR-2039; note only): `git diff c143ef890..b188b0397 -- src/utils/auth.rs xr-client/scripts/graph_scene.gd`. `auth.rs` gains the proxy-hop check and ADR-2205 session-key scope; `graph_scene.gd` loses an unused constant. Neither touches `dev_full_bypass_respects_env_flag` or the default this record once set; the arming default is ADR-2039's.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`** (record superseded by ADR-2039; note only): `git diff b188b0397..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose change is the removal of the dev service's `agentbox/schema` bind mount (ten lines), the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` scene repoint; the dev service's `VISIONCLAW_DEV_MODE` line is not touched. Decision 1 (the `:-1` default) remains reversed on this tree, as the 2026-11-17 supersession note records: `docker-compose.unified.yml:126` reads `"${VISIONCLAW_DEV_MODE:-0}"` and the dev ports are published on `${VISIONCLAW_BIND:-127.0.0.1}` at `:237-238` (the 2026-11-17 note's `:247-248` are now `:237-238`). Decision 2 (the XR client's write-failure notice) is unchanged: `xr-client/scripts/graph_scene.gd` (`_describe_write_failure` `:2912`) and `hud.gd` (`flash_notice` `:2122`) are untouched in the range, as are `src/utils/auth.rs` and `src/settings/auth_extractor.rs`. The supersession stands and the arming default is ADR-2039's. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
