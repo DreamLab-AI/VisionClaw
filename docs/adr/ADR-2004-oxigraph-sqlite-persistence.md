@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -342,3 +342,7 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `src/app_state.rs` now builds the MCP monitor and Management API clients only when `MCP_HOST` / `MANAGEMENT_API_HOST` are set (`6a498d9a7`); `MANAGEMENT_API_KEY` is validated whenever the Management API is configured, and the `JWT_SECRET` check runs either way. Storage wiring is unchanged. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `Cargo.toml` adds a direct `nostr = 0.43.1` dependency (default features off; `std`, `nip44`, `nip46`) to switch on NIP-46 in the version `nostr-sdk` 0.43 already locks; `Cargo.lock` gains only an edge from `nostr` 0.43.1 to the already-present `aes`. `src/app_state.rs` opens one more per-writer SQLite file, `data/headset-signer.sqlite3` (the headset signer pairing store, mode 0600), as an optional field. Oxigraph and the existing stores are untouched. The decision holds.

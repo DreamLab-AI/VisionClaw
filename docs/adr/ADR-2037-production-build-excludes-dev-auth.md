@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -229,3 +229,7 @@ Governed-path change since `5db8ccf30`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). Nothing about the dev-auth feature or the release artefact changes. The decision holds.

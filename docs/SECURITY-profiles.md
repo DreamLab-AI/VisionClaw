@@ -76,12 +76,27 @@ optionality are governed structurally, not by these named vars (see divergences)
 
 ### Who may approve a change to shared knowledge (2026-12-20)
 
-- **`VISIONCLAW_DECISION_APPROVERS`** names the humans whose signed kind-31403
-  decisions are accepted as attributed: comma- or space-separated 64-hex keys
-  (`did:nostr:` accepted). **Default: empty, so nobody can approve by
-  signature** until it is set (in the deployment's env file, which compose
-  passes to the container). A malformed entry invalidates the whole value,
-  which also means nobody (`src/services/signed_decision.rs`).
+- **`VISIONCLAW_DECISION_APPROVERS`** names the keys whose signed kind-31403
+  decisions are accepted as attributed: comma- or space-separated entries,
+  `<key>` for a human approver or `<key>:custodial` for a key an agent holds on
+  the owner's behalf; a key is 64-hex (`did:nostr:` accepted) or an `npub`.
+  **Default: empty, so nobody can approve by signature** until it is set (in
+  the deployment's env file, which compose passes to the container). An unknown
+  label or malformed entry refuses start-up (exit 2) and, at request time,
+  means nobody (`src/services/signed_decision.rs`, ADR-2233).
+- **Agent-only sign-off** (a custodial key approving a proposal signed by a
+  custodial key or this service's agent key, no human anywhere): allowed by
+  default in development, refused in production (`is_production_profile`).
+  `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF` overrides either way; turning it on in
+  production also needs `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION`
+  or start-up is refused. Every such approval is marked `no_human_signer` and
+  listed at `GET /api/broker/decisions/agent-only`.
+- **Headset signing** (NIP-46): a headset decision is honoured only for a
+  device key a human paired to their own remote signer
+  (`/api/broker/headset-signer/pairings`; pairing store
+  `data/headset-signer.sqlite3`, mode 0600, not encrypted at rest). Unavailable
+  while `VISIONCLAW_DEV_MODE` is on. Signer wait:
+  `VISIONCLAW_HEADSET_SIGNER_TIMEOUT_SECS` (default 120).
 - The decide routes (`POST /api/enrichment-proposals/{id}/decide`, service key;
   `POST /api/broker/cases/{id}/decide`, power user) attribute a decision only
   from a `signed_decision` (kind 31403) that verifies with `nostr-bbs-core`,

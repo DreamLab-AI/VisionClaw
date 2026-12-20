@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -123,3 +123,7 @@ Re-verified at `66326c866` (`git diff 1f9e79db7..66326c866` over the governed pa
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml`, `crates/vault/Cargo.toml` and `Cargo.lock` bump `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (the lock changes that crate only). `ontomark-compile` and the `shared-corpus-layout` feature are unchanged. The decision holds; `cargo test -p vault` passes (351 unit tests plus the integration suites).
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `Cargo.toml` adds a direct `nostr = 0.43.1` dependency (default features off; `std`, `nip44`, `nip46`) to switch on NIP-46 in the version `nostr-sdk` 0.43 already locks; `Cargo.lock` gains only an edge from `nostr` 0.43.1 to the already-present `aes`. The Ontomark features are untouched. The decision holds.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -143,3 +143,7 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `src/handlers/enrichment_proposals_handler.rs` changed in the decide path (signed client decisions, unattributed decisions left open, no service-signed kind-31403: `4b8695cb7`, `c908096d5`, `aeea8cfa5`). `require_agent_key` and its constant-time comparison are untouched. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/handlers/enrichment_proposals_handler.rs` gains the labelled-roster authority, the custodial guard, label fields on the record and response, and two read handlers (case history, agent-only list). `require_agent_key` and `check_agent_key` are untouched. The decision holds.

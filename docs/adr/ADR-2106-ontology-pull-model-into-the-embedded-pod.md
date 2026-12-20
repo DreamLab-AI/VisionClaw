@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -263,3 +263,7 @@ Governed-path change since `c143ef890`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`0db8c8d84`)
 
 `vault build` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld`; ontomark is the single producer of the versioned contexts (its v3 bytes and sha256 are pinned in ontomark `conformance/contexts/`). The pod release is unaffected: `scripts/ontology/pack-pod-resources.py` reads `context/v1.jsonld`, which the build still writes, byte-identical to `api/schema/context.jsonld`. **Decision unaffected.** Checked by `cargo test -p vault` (all suites pass, golden parity 15/15). `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched.
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). The ontology pull is untouched. The decision holds.

@@ -73,3 +73,7 @@ this container.
 - Note for the docs: `xr-client/README.md` and `docs/XR-client.md` describe the headless suite as
   "141 tests"; the suite now reports **226**. The count is corrected in the governing doc as part
   of this change.
+
+## Amendment — 2026-12-20 (ADR-2233: the device key is bound to a human for decisions)
+
+`XR_NOSTR_SECRET` stays the headset's only credential and is still never a human's key. For governance decisions it is now bound to a human explicitly: the human pairs their own remote signer for that device key from the control centre (`POST /api/broker/headset-signer/pairings`), and a decision intent from the headset is honoured only for a paired device, by asking that human's signer to sign it (NIP-46). The device key authenticates the intent; it never attributes a decision. Built on branch `fix/golden-thread-2026-12-20` (`aafb185d2`); the GDScript was not run. Owner ruling, 2026-12-20: "go with NIP-46 for the headset".

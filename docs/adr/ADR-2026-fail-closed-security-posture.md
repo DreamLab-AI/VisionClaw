@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -240,3 +240,7 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. `src/services/role_store.rs` gained the role-change audit (`83b7997a3`): one `role_audit` row per change, written in the role update's transaction. Defaults, the lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. **Decision unaffected.** One fail-closed rule moves with this branch: boot no longer refuses a missing `MANAGEMENT_API_KEY` when `MANAGEMENT_API_HOST` is unset, because the Management API integration is then off and no client holds the key (`src/app_state.rs`, `6a498d9a7`); with a host set the key is validated exactly as before, and the `JWT_SECRET` insecure-default check runs in both cases.
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). Both are fail-closed: a bad setting refuses start-up rather than widening who may approve. The decision holds, and is extended by ADR-2233.

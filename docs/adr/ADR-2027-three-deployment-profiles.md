@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -416,3 +416,7 @@ Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched. `src/services/role_store.rs` gained the role-change audit (`83b7997a3`): one `role_audit` row per change, written in the role update's transaction. Defaults, the lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). The agent-only sign-off default follows this record's profile split (allowed in development, refused in production, using the forum gate's `is_production_profile`), with `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF` overriding it and `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION` required to turn it on in production (ADR-2233 D4). The three profiles themselves are unchanged. The decision holds.

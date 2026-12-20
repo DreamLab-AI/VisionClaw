@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -381,3 +381,7 @@ Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/gold
 ## Amendment — 2026-12-20, rationale gate on signed decisions (`4b8695cb7`)
 
 The FR2.2 gate now also runs on the forum's own terms. A signed kind-31403 is refused (`422 rationale_required`) when the request it answers has a high or critical effective tier, computed by `nostr_bbs_core::governance::effective_tier` from the request's `risk-tier` and `tp-*` tags, and the decision's reasoning fails `check_rationale` (`src/services/signed_decision.rs`). The control centre enforces the same rule in the event builder, counting trimmed Unicode scalars against the contract's `min_human_rationale_chars` (20, checked against the vendored contract manifest in tests), and says on the card what is missing. The headset no longer sends a template rationale. The scope note above, that the forum's effective tier is not received, is therefore met for signed decisions; for unsigned ones the declared-tier gate is unchanged.
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): the judgment surfaces gain the approver label (`human`/`custodial`) and a no-human-signer mark on every decision (`sqlite_enrichment_repository.rs`, migration 0008; `elevation_actor.rs`), two read routes in the broker scope (`broker_inbox_handler.rs`: case history and agent-only sign-offs), and in `AcspCaseQueue.tsx` a per-case History disclosure and an "Agent-only sign-offs" view. These add to the instrumented surfaces; none removes one. KPI reads do not carry the label yet (ADR-2233). The decision holds.
