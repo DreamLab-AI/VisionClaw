@@ -216,10 +216,13 @@ Emits the contract-C3 bundle:
 <out>/api/pages/<slug>.json, _domain-index.json
 <out>/api/census.json, validation-report.json
 <out>/api/markdown/                          --with-markdown-mirror only
-<out>/context/v1.jsonld, <out>/api/schema/context.jsonld  and  <out>/ns/v2.jsonld
-                                             (the same document; /ns/v2.jsonld
-                                             is the served path, and the property
-                                             IRIs inside still cite ns/v1#)
+<out>/context/v1.jsonld, <out>/api/schema/context.jsonld
+                                             (the same document; the property
+                                             IRIs inside cite ns/v1#). The
+                                             versioned /ns/v2, /context/v3 and
+                                             /ns/v3 contexts are not written:
+                                             `ontomark build` is their single
+                                             producer
 <out>/okf/index.md, concepts/<slug>.md
 <out>/publish/pages/<title>.md               public knowledge pages (Quartz slug `pages/<title>`)
 <out>/publish/working/<subdir>/<title>.md    public working pages, subdirectories kept

@@ -624,23 +624,30 @@ fn the_webvowl_graph_is_byte_identical() {
 }
 
 #[test]
-fn the_context_ships_at_both_served_paths() {
+fn the_context_ships_at_its_own_paths_and_not_at_ontomarks() {
     let (_scratch, out) = fixture_and_build();
     let v1 = read(&out.join("context/v1.jsonld"));
-    let v2 = read(&out.join("ns/v2.jsonld"));
-    assert_eq!(v1, v2, "the two paths serve the same document");
     // The old site's pinned URL, required by the publish workflow.
     let schema = read(&out.join("api/schema/context.jsonld"));
     assert_eq!(
-        schema, v2,
+        schema, v1,
         "/api/schema/context.jsonld is the same document"
     );
-    // The served path is /ns/v2.jsonld; the property IRIs inside still cite
-    // narrativegoldmine.com/ns/v1#.
+    // The property IRIs inside still cite narrativegoldmine.com/ns/v1#.
     assert!(
-        v2.contains("https://narrativegoldmine.com/ns/v1#"),
-        "the v1 property namespace must survive at the v2 path"
+        v1.contains("https://narrativegoldmine.com/ns/v1#"),
+        "the v1 property namespace must survive"
     );
+    // ontomark is the single producer of the versioned contexts (its pinned
+    // v3 bytes and sha256 are in ontomark `conformance/contexts/`). This build
+    // wrote different bytes under the same URL paths, so it writes none of
+    // them: a site served from it must take them from `ontomark build`.
+    for path in ["ns/v2.jsonld", "context/v3.jsonld", "ns/v3.jsonld"] {
+        assert!(
+            !out.join(path).exists(),
+            "{path} is ontomark's to produce, not this build's"
+        );
+    }
 }
 
 #[test]

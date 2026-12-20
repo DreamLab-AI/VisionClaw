@@ -430,27 +430,21 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
         "api/validation-report.json",
         to_indented(&report.summary())?,
     );
-    // The context is served from /ns/v2.jsonld; the property IRIs inside it
-    // still cite narrativegoldmine.com/ns/v1#. Every path ships, byte-identical,
-    // because consumers exist for each (contract C3). `/api/schema/context.jsonld`
-    // is the old site's pinned URL — its five prefixes are a strict subset of
-    // this document — and the publish workflow requires it.
+    // The vault's own context, at the two paths this build has always owned:
+    // `/context/v1.jsonld` and `/api/schema/context.jsonld` (the old site's
+    // pinned URL, required by the publish workflow), byte-identical. The
+    // property IRIs inside cite narrativegoldmine.com/ns/v1#.
+    //
+    // The versioned contexts at `ns/v2.jsonld`, `context/v3.jsonld` and
+    // `ns/v3.jsonld` are NOT written here: ontomark is their single producer
+    // (`ontomark build`; the v3 bytes and sha256 are pinned in ontomark
+    // `conformance/contexts/`). This build wrote different bytes under those
+    // URLs (v1 bytes at ns/v2, and v3 derived from v1), so two sites could
+    // serve two documents for one versioned URL (estate audit 2026-12-20).
     let context = okf::context(vocab);
     let context_json = to_indented(&context)?;
     staged.add("context/v1.jsonld", context_json.clone());
-    staged.add("api/schema/context.jsonld", context_json.clone());
-    staged.add("ns/v2.jsonld", context_json);
-    let mut v3 = context.clone();
-    v3["@context"]["reviewBinding"] = serde_json::json!({
-        "@id": "vc:reviewBinding",
-        "@context": {
-            "current": {"@id": "vc:currentReviewCount", "@type": "xsd:nonNegativeInteger"},
-            "stale": {"@id": "vc:staleReviewCount", "@type": "xsd:nonNegativeInteger"},
-            "unbound": {"@id": "vc:unboundReviewCount", "@type": "xsd:nonNegativeInteger"}
-        }
-    });
-    staged.add("context/v3.jsonld", to_indented(&v3)?);
-    staged.add("ns/v3.jsonld", to_indented(&v3)?);
+    staged.add("api/schema/context.jsonld", context_json);
 
     // WebVOWL graph — the explorer's build input.
     staged.add(
