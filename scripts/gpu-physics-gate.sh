@@ -72,8 +72,8 @@ have_bus=$(nvidia-smi --id="$CUDA_VISIBLE_DEVICES" --query-gpu=pci.bus --format=
 [[ $((have_bus)) -eq $want_bus ]] \
   || die "nvidia-smi GPU ${CUDA_VISIBLE_DEVICES} is on bus ${have_bus}, expected ${VISIONCLAW_EXPECT_PCI_BUS}"
 nvidia-smi --id="$CUDA_VISIBLE_DEVICES" --query-gpu=name,pci.bus_id,memory.used,memory.total --format=csv,noheader
-[[ -f agentbox/schema/federation-kinds.json ]] \
-  || die "the agentbox submodule is not checked out (git submodule update --init agentbox)"
+[[ -f src/uri/federation-kinds.json ]] \
+  || die "the embedded federation contract is missing from src/uri"
 
 step "PTX for the gitignored include_str! paths (finding L4), from this tree's own build"
 out_dir=$(cargo build -p visionclaw-gpu --message-format=json 2>/dev/null \

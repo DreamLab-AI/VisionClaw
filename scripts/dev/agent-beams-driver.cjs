@@ -5,7 +5,8 @@
 // token → register the swarm as agent nodes → stream notifications/agent_action over
 // /wss/agent-events. usage: node beam-driver.cjs <minutes> [flagTargets=0|1]
 const fs = require('fs');
-const NM = process.env.BEAMS_NODE_MODULES || require('path').join(__dirname, '..', '..', 'agentbox', 'management-api', 'node_modules');
+// nostr-tools and ws come from the client's own dependencies (npm ci in client/).
+const NM = process.env.BEAMS_NODE_MODULES || require('path').join(__dirname, '..', '..', 'client', 'node_modules');
 const { finalizeEvent, generateSecretKey, getPublicKey } = require(NM + '/nostr-tools');
 const WebSocket = require(NM + '/ws');
 const BASE = process.env.VISIONCLAW_URL || 'http://visionclaw_container:4000';

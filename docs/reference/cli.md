@@ -144,8 +144,26 @@ Docker-in-Docker, and picks the Cargo feature set (`gpu,ontology`, plus
 `dev-auth` for `dev`).
 
 ```bash
-./scripts/launch.sh [COMMAND] [ENVIRONMENT] [--with-agent]
+./scripts/launch.sh [COMMAND] [ENVIRONMENT] [--with-workspace]
 ```
+Workspace commands bypass deployment configuration. For [member access](../../README.md#attach-to-a-stratum-workspace), set `STRATUM_ORIGIN` and `STRATUM_KEY_FILE` in your shell. The old `restart-agent`, `rebuild-agent` and `--with-agent` paths have been retired.
+
+#### Stratum extensions (`STRATUM_EXTENSIONS_DIR`)
+
+Some features are supplied by a separate Stratum extensions checkout chosen by
+the operator. Set `STRATUM_EXTENSIONS_DIR` to its path, in your shell or in the
+selected `.env.<env>` (workspace commands read only the shell). There is no
+default, and plain VisionClaw use does not need it. A feature that does stops
+with a message naming the variable:
+
+| Feature | Reads from `$STRATUM_EXTENSIONS_DIR` |
+|---------|--------------------------------------|
+| `STRATUM_DECISIONS=local` or `openjev` | `providers/system-one/consumers.yaml` |
+| `STRATUM_SPEECH=tts`, `asr` or `both` | `providers/speech/compose.yaml`, `visionclaw.yaml` |
+| `blender`, `qgis`, `comfy` sidecars | `providers/model-broker/sessions/start.sh` (skipped with a warning when unset) |
+| `workspace-stage`, `workspace-build` | `scripts/workspace.sh` (pass the SDK and toolchain inputs it documents) |
+| Codescape `stratum-extensions` scene | `docker-compose.stratum-extensions.yml` mounts its source directories read-only |
+
 
 ### Commands
 
@@ -161,8 +179,10 @@ Docker-in-Docker, and picks the Cargo feature set (`gpu,ontology`, plus
 | `restart` | `down` then `up` |
 | `status` | Show container status and service URLs |
 | `clean` | Remove all containers, volumes, and images |
-| `restart-agent` | Restart the `agentic-workstation` sidecar |
-| `rebuild-agent` | Full rebuild of `agentic-workstation` with GPU/ComfyUI/CachyOS validation |
+| `workspace [NAME]` | Open or resume a member’s private tmux session through `stratum attach` |
+| `workspace-status` | List installed services through `stratum app capabilities` |
+| `workspace-stage NEW_DIR` | Prepare the worker context and a separate skill store |
+| `workspace-build NEW_DIR` | Stage and load an untagged local worker image with Docker Buildx |
 
 ### Environments
 
@@ -181,17 +201,14 @@ instead (ADR-2119). `dev` never starts the tunnel.
 
 | Flag | Effect |
 |------|--------|
-| `--with-agent` | Also (re)start the `agentic-workstation` container |
-| `--skip-comfyui` | (`rebuild-agent`) skip the ComfyUI deployment step |
-| `--comfyui-full` | (`rebuild-agent`) build full `open3d` support (30–60 min) |
-| `--skip-cachyos` | (`rebuild-agent`) skip CachyOS CUDA builds |
+| `--with-workspace` | After `up` or `restart`, attach to `STRATUM_WORKSPACE_SESSION` (default `main`) instead of following logs |
 
 ### Examples
 
 ```bash
 ./scripts/launch.sh                       # start dev (default command + env)
 ./scripts/launch.sh up dev                # start dev explicitly
-./scripts/launch.sh up dev --with-agent   # start dev + restart the agent sidecar
+./scripts/launch.sh up dev --with-workspace   # attach on success
 ./scripts/launch.sh redeploy dev          # after a merge/pull: rebuild + restart the backend in place
 ./scripts/launch.sh build prod            # build prod images (layer cache)
 ./scripts/launch.sh rebuild prod          # prod rebuild, no cache
