@@ -41,7 +41,6 @@ use crate::services::acsp::events::{
 use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
 
 /// Default target when only a management-API base URL is configured.
-const VOICE_INTENT_PATH: &str = "/v1/voice-intent";
 
 /// What went wrong on a dispatch. Kept coarse — the caller only needs to decide
 /// whether to speak an ack or a failure line.
@@ -135,22 +134,18 @@ impl VoiceIntentClient {
     /// Build from the environment, or `None` when unconfigured (the governed
     /// loop stays off and the caller falls back to the settings assistant —
     /// honest gating, never a fabricated dispatch). Requires:
-    ///  - `AGENTBOX_VOICE_INTENT_URL` (full URL) or `AGENTBOX_MANAGEMENT_URL`
-    ///    (base; `/v1/voice-intent` is appended);
+    ///  - `VOICE_INTENT_URL` (full URL) or `MANAGEMENT_URL` (base;
+    ///    `/v1/voice-intent` is appended), or the legacy `AGENTBOX_VOICE_INTENT_URL`
+    ///    / `AGENTBOX_MANAGEMENT_URL`; the neutral name wins when both are set
+    ///    (see [`crate::services::integration_config::voice_intent_endpoint`]);
     ///  - the panel key, resolved by
     ///    [`crate::services::acsp::key_file::load_panel_secret`] — the same
     ///    panel identity the ACSP producer uses, reused as the voice mandate
     ///    signer.
     pub fn from_env() -> Option<Arc<Self>> {
-        let endpoint = std::env::var("AGENTBOX_VOICE_INTENT_URL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                std::env::var("AGENTBOX_MANAGEMENT_URL")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .map(|base| format!("{}{}", base.trim_end_matches('/'), VOICE_INTENT_PATH))
-            })?;
+        let endpoint = crate::services::integration_config::voice_intent_endpoint(
+            crate::services::integration_config::process_env,
+        )?;
         let secret = match crate::services::acsp::key_file::load_panel_secret() {
             Ok(Some(s)) => s,
             Ok(None) => return None,

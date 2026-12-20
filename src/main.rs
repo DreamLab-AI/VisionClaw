@@ -723,14 +723,19 @@ async fn main() -> std::io::Result<()> {
     info!("Skipping redundant StartSimulation message to GraphServiceSupervisor for debugging stack overflow. Simulation should already be running from supervisor's started() method.");
 
     // --- Briefing + Nostr services ---
-    let management_api_client = ManagementApiClient::new(
-        std::env::var("MANAGEMENT_API_HOST").unwrap_or_else(|_| "agentic-workstation".to_string()),
-        std::env::var("MANAGEMENT_API_PORT")
-            .ok()
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(9090),
-        std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
-    );
+    // No default host: unset MANAGEMENT_API_HOST means the Management API is
+    // not configured (logged once, in AppState::new) and briefing calls fail
+    // fast with an explicit "not configured" error.
+    let management_api_client = match visionclaw_server::services::integration_config::management_api_target(
+        visionclaw_server::services::integration_config::process_env,
+    ) {
+        Some((host, port)) => ManagementApiClient::new(
+            host,
+            port,
+            std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
+        ),
+        None => ManagementApiClient::disabled(),
+    };
     let briefing_service = web::Data::new(BriefingService::new(management_api_client));
 
     // Oxigraph provenance for NostrBeadPublisher deferred to Phase 2 (ADR-11).

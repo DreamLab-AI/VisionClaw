@@ -1,12 +1,12 @@
 //! Management API Client for Multi-Agent Docker Container
 //!
 //! This client provides HTTP access to the Management API (port 9090) running in the
-//! agentic-workstation container. It handles all task creation, monitoring, and control
+//! agent-runtime host named by `MANAGEMENT_API_HOST` (there is no default host). It handles all task creation, monitoring, and control
 //! operations, replacing the legacy DockerHiveMind system.
 //!
 //! ## Architecture
 //!
-//! VisionClaw Container → ManagementApiClient (HTTP) → agentic-workstation:9090 → Management API
+//! VisionClaw Container → ManagementApiClient (HTTP) → $MANAGEMENT_API_HOST:9090 → Management API
 //!
 //! ## Features
 //!
@@ -25,7 +25,10 @@ use std::time::Duration;
 
 #[derive(Clone)]
 pub struct ManagementApiClient {
-    base_url: String,
+    /// `None` is the explicit disabled state: no Management API host is
+    /// configured, so every call fails fast with
+    /// [`ManagementApiError::NotConfigured`] and nothing touches the network.
+    base_url: Option<String>,
     api_key: String,
     client: Client,
 }
@@ -165,6 +168,8 @@ pub enum ManagementApiError {
     ApiError(String, StatusCode),
     DeserializationError(String),
     Timeout,
+    /// No Management API host is configured (`MANAGEMENT_API_HOST` unset).
+    NotConfigured,
 }
 
 impl std::fmt::Display for ManagementApiError {
@@ -178,6 +183,9 @@ impl std::fmt::Display for ManagementApiError {
                 write!(f, "Deserialization error: {}", msg)
             }
             ManagementApiError::Timeout => write!(f, "Request timeout"),
+            ManagementApiError::NotConfigured => {
+                write!(f, "Management API not configured (set MANAGEMENT_API_HOST)")
+            }
         }
     }
 }
@@ -212,10 +220,31 @@ impl ManagementApiClient {
         );
 
         Self {
-            base_url,
+            base_url: Some(base_url),
             api_key,
             client,
         }
+    }
+
+    /// The disabled client: every call returns
+    /// [`ManagementApiError::NotConfigured`] without any network I/O.
+    pub fn disabled() -> Self {
+        Self {
+            base_url: None,
+            api_key: String::new(),
+            client: Client::new(),
+        }
+    }
+
+    /// Whether a Management API host is configured.
+    pub fn is_configured(&self) -> bool {
+        self.base_url.is_some()
+    }
+
+    fn base(&self) -> Result<&str, ManagementApiError> {
+        self.base_url
+            .as_deref()
+            .ok_or(ManagementApiError::NotConfigured)
     }
 
     pub async fn create_task(
@@ -262,7 +291,7 @@ impl ManagementApiClient {
             with_beads,
             parent_bead_id,
         } = context;
-        let url = format!("{}/v1/tasks", self.base_url);
+        let url = format!("{}/v1/tasks", self.base()?);
 
         let mut request_body = serde_json::json!({
             "agent": agent,
@@ -334,7 +363,7 @@ impl ManagementApiClient {
     }
 
     pub async fn get_task_status(&self, task_id: &str) -> Result<TaskStatus, ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base_url, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, task_id);
 
         debug!("[ManagementApiClient] Getting task status: {}", task_id);
 
@@ -364,7 +393,7 @@ impl ManagementApiClient {
     }
 
     pub async fn list_tasks(&self) -> Result<TaskListResponse, ManagementApiError> {
-        let url = format!("{}/v1/tasks", self.base_url);
+        let url = format!("{}/v1/tasks", self.base()?);
 
         debug!("[ManagementApiClient] Listing tasks");
 
@@ -404,7 +433,7 @@ impl ManagementApiClient {
     {
         let url = format!(
             "{}{}",
-            self.base_url,
+            self.base()?,
             crate::services::chain_payments::CHAIN_PAYMENTS_PATH
         );
         let response = self
@@ -433,7 +462,7 @@ impl ManagementApiClient {
     }
 
     pub async fn stop_task(&self, task_id: &str) -> Result<(), ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base_url, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, task_id);
 
         info!("[ManagementApiClient] Stopping task: {}", task_id);
 
@@ -460,7 +489,7 @@ impl ManagementApiClient {
     }
 
     pub async fn get_system_status(&self) -> Result<SystemStatus, ManagementApiError> {
-        let url = format!("{}/v1/status", self.base_url);
+        let url = format!("{}/v1/status", self.base()?);
 
         debug!("[ManagementApiClient] Getting system status");
 
@@ -499,7 +528,7 @@ impl ManagementApiClient {
         brief_type: Option<&str>,
         slug: Option<&str>,
     ) -> Result<BriefResponse, ManagementApiError> {
-        let url = format!("{}/v1/briefs", self.base_url);
+        let url = format!("{}/v1/briefs", self.base()?);
 
         let mut body = serde_json::json!({
             "content": content,
@@ -554,7 +583,7 @@ impl ManagementApiClient {
         user_context: &UserContext,
         epic_bead_id: Option<&str>,
     ) -> Result<Vec<crate::types::user_context::RoleTask>, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/execute", self.base_url, brief_id);
+        let url = format!("{}/v1/briefs/{}/execute", self.base()?, brief_id);
 
         let mut body = serde_json::json!({
             "brief_path": brief_path,
@@ -602,7 +631,7 @@ impl ManagementApiClient {
         role_tasks: &[crate::types::user_context::RoleTask],
         user_context: &UserContext,
     ) -> Result<String, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/debrief", self.base_url, brief_id);
+        let url = format!("{}/v1/briefs/{}/debrief", self.base()?, brief_id);
 
         let body = serde_json::json!({
             "role_responses": role_tasks.iter().map(|rt| serde_json::json!({
@@ -644,7 +673,7 @@ impl ManagementApiClient {
     }
 
     pub async fn health_check(&self) -> Result<bool, ManagementApiError> {
-        let url = format!("{}/health", self.base_url);
+        let url = format!("{}/health", self.base()?);
 
         let response = self
             .client
@@ -669,8 +698,30 @@ mod tests {
             "test-key".to_string(),
         );
 
-        assert_eq!(client.base_url, "http://agentic-workstation:9090");
+        assert_eq!(
+            client.base_url.as_deref(),
+            Some("http://agentic-workstation:9090")
+        );
         assert_eq!(client.api_key, "test-key");
+    }
+
+    #[tokio::test]
+    async fn disabled_client_fails_fast_without_network() {
+        let client = ManagementApiClient::disabled();
+        assert!(!client.is_configured());
+        assert!(matches!(
+            client.list_tasks().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(matches!(
+            client.get_system_status().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(matches!(
+            client.health_check().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(ManagementApiClient::new("h".into(), 1, "k".into()).is_configured());
     }
 
     #[test]

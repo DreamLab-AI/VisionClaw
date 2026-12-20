@@ -197,7 +197,7 @@ fn decide_bots_graph_emit(
 }
 
 pub struct AgentMonitorActor {
-    _client: ClaudeFlowClient,
+    _client: Option<ClaudeFlowClient>,
     graph_service_addr: Addr<crate::actors::GraphServiceSupervisor>,
     /// `None` when the Management API credential failed validation and a dev
     /// relaxation kept the process alive (ADR-2094). Under the fail-closed
@@ -277,51 +277,55 @@ fn decide_management_api_credential(
 
 impl AgentMonitorActor {
     pub fn new(
-        client: ClaudeFlowClient,
+        client: Option<ClaudeFlowClient>,
         graph_service_addr: Addr<crate::actors::GraphServiceSupervisor>,
     ) -> Self {
         info!("[AgentMonitorActor] Initializing with Management API monitoring");
 
-        let host = std::env::var("MANAGEMENT_API_HOST")
-            .unwrap_or_else(|_| "agentic-workstation".to_string());
-        let port = std::env::var("MANAGEMENT_API_PORT")
-            .ok()
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(9090);
+        // No default host: with MANAGEMENT_API_HOST unset the integration is
+        // off (the not-configured line is logged once, in `AppState::new`), the
+        // credential is not required and the actor never polls.
+        let target = crate::services::integration_config::management_api_target(
+            crate::services::integration_config::process_env,
+        );
         // SECURITY (ADR-2094): the credential goes through the SAME validator
         // `AppState` boot uses. Before this, `AppState` failed closed on a
         // missing/weak `MANAGEMENT_API_KEY` while this constructor accepted an
         // empty-string fallback behind a single `warn!` — two policies for one
         // secret, and the actor's copy was the lax one.
-        let validation =
-            crate::app_state::validate_security_env_vars().map_err(|error| error.to_string());
-        let management_api_client =
-            match decide_management_api_credential(validation, insecure_defaults_allowed()) {
-                Ok(Some(api_key)) => Some(ManagementApiClient::new(host, port, api_key)),
-                Ok(None) => {
-                    // Dev-profile relaxation only (compile-gated to debug/`dev-auth`
-                    // builds). Loud, and the client is genuinely disabled — never a
-                    // client authenticating with an empty bearer token.
-                    error!(
-                        "[AgentMonitorActor] SECURITY: MANAGEMENT_API_KEY failed validation. \
+        let management_api_client = match target {
+            None => None,
+            Some((host, port)) => {
+                let validation = crate::app_state::validate_security_env_vars()
+                    .map_err(|error| error.to_string());
+                match decide_management_api_credential(validation, insecure_defaults_allowed()) {
+                    Ok(Some(api_key)) => Some(ManagementApiClient::new(host, port, api_key)),
+                    Ok(None) => {
+                        // Dev-profile relaxation only (compile-gated to debug/`dev-auth`
+                        // builds). Loud, and the client is genuinely disabled — never a
+                        // client authenticating with an empty bearer token.
+                        error!(
+                            "[AgentMonitorActor] SECURITY: MANAGEMENT_API_KEY failed validation. \
                      ALLOW_INSECURE_DEFAULTS is honoured in this dev build, so the Management \
                      API client is DISABLED — agent telemetry will be empty. Release builds \
                      refuse to start instead."
-                    );
-                    None
-                }
-                Err(error) => {
-                    // Fail-closed profile (docs/SECURITY-profiles.md Invariant 6:
-                    // security posture is asserted before the listener binds). The
-                    // actor is constructed inside `AppState::new` during boot, so an
-                    // unwind here is a boot error, exactly as `AppState`'s own call
-                    // to the validator is.
-                    panic!(
+                        );
+                        None
+                    }
+                    Err(error) => {
+                        // Fail-closed profile (docs/SECURITY-profiles.md Invariant 6:
+                        // security posture is asserted before the listener binds). The
+                        // actor is constructed inside `AppState::new` during boot, so an
+                        // unwind here is a boot error, exactly as `AppState`'s own call
+                        // to the validator is.
+                        panic!(
                         "[AgentMonitorActor] SECURITY: refusing to construct the Management API \
                      client without a valid MANAGEMENT_API_KEY (fail-closed): {error}"
                     );
+                    }
                 }
-            };
+            }
+        };
 
         Self {
             _client: client,
@@ -352,8 +356,8 @@ impl AgentMonitorActor {
         // relaxation. There is no unauthenticated poll to fall back to.
         let Some(api_client) = self.management_api_client.clone() else {
             debug!(
-                "[AgentMonitorActor] Management API client disabled (no valid \
-                 MANAGEMENT_API_KEY); skipping poll"
+                "[AgentMonitorActor] Management API client disabled (not configured, \
+                 or no valid MANAGEMENT_API_KEY); skipping poll"
             );
             return;
         };
