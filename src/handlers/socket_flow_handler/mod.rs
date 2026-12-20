@@ -11,6 +11,7 @@ pub mod position_updates;
 pub mod session_relay;
 pub mod transport;
 pub mod types;
+pub(crate) mod ws_auth;
 
 // Re-export public API (preserves all external imports)
 // REMOVED (ADR-2054): PushDirective — zero senders tree-wide, see actor_messages.rs.

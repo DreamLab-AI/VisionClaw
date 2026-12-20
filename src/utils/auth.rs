@@ -58,7 +58,23 @@ impl AccessLevel {
 /// (`is_power_user` → Admin, else Authenticated) so nothing regresses in
 /// contexts that never initialised the store (e.g. unit tests).
 async fn resolve_access_level(pubkey: &str, is_power_user: bool) -> AccessLevel {
-    match crate::services::role_store::global_role_store() {
+    access_level_from(
+        crate::services::role_store::global_role_store().as_deref(),
+        pubkey,
+        is_power_user,
+    )
+    .await
+}
+
+/// [`resolve_access_level`] against an explicit role store (or none). The
+/// `/wss` credential check calls this through the global store, and its tests
+/// with a private one, so the rule cannot differ between REST and the socket.
+pub(crate) async fn access_level_from(
+    store: Option<&crate::services::role_store::RoleStore>,
+    pubkey: &str,
+    is_power_user: bool,
+) -> AccessLevel {
+    match store {
         Some(store) => store
             .effective_role(pubkey, is_power_user)
             .await

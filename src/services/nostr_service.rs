@@ -592,6 +592,21 @@ impl NostrService {
         self
     }
 
+    /// Test hook: move `pubkey`'s session `secs` seconds into the past, so a
+    /// test can present a token that is real but outside `AUTH_TOKEN_EXPIRY`.
+    #[cfg(test)]
+    pub(crate) async fn age_session_for_test(&self, pubkey: &str, secs: i64) {
+        if let Some(user) = self.users.write().await.get_mut(pubkey) {
+            user.last_seen -= secs;
+        }
+    }
+
+    /// The configured session lifetime in seconds (`AUTH_TOKEN_EXPIRY`).
+    #[cfg(test)]
+    pub(crate) fn token_expiry_for_test(&self) -> i64 {
+        self.token_expiry
+    }
+
     /// Test hook: force legacy opaque sessions on or off regardless of env.
     #[cfg(test)]
     pub(crate) fn with_legacy_sessions(mut self, enabled: bool) -> Self {

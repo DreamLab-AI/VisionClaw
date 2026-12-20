@@ -52,6 +52,10 @@ pub struct SocketFlowServer {
     // Authentication state
     pub(crate) pubkey: Option<String>,
     pub(crate) is_power_user: bool,
+    /// The caller's role-store access level, resolved by `ws_auth::verify`
+    /// as REST resolves it. Meaningful only with `pubkey`; gates the socket's
+    /// shared-layout writes (VCX-01).
+    pub(crate) access: crate::utils::auth::AccessLevel,
     /// Whether the dev-session-token bypass is permitted for THIS connection —
     /// computed once at the WS handshake from the peer address + env opt-in via
     /// `crate::utils::auth::dev_bypass_permitted_for_addr`, so the WS auth path
@@ -130,6 +134,7 @@ impl SocketFlowServer {
             state_synced: false,
             pubkey: None,
             is_power_user: false,
+            access: crate::utils::auth::AccessLevel::ReadOnly,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok: false,
             connection_url: String::new(),

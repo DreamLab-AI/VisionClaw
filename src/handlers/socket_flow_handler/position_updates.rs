@@ -195,9 +195,10 @@ pub(crate) fn handle_node_drag_start(
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01: Reject unauthenticated clients
-    if act.pubkey.is_none() {
-        warn!("[Drag] Rejecting drag from unauthenticated client");
+    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
+    // resolved from the role store when the socket authenticated.
+    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
+        warn!("[Drag] Rejecting drag from a client without graph-write access");
         return;
     }
     let Some(data) = msg.get("data") else {
@@ -265,9 +266,10 @@ pub(crate) fn handle_node_drag_update(
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01: Reject unauthenticated clients
-    if act.pubkey.is_none() {
-        warn!("[Drag] Rejecting drag from unauthenticated client");
+    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
+    // resolved from the role store when the socket authenticated.
+    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
+        warn!("[Drag] Rejecting drag from a client without graph-write access");
         return;
     }
     let Some(data) = msg.get("data") else {
@@ -369,9 +371,10 @@ pub(crate) fn handle_node_drag_end(
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01: Reject unauthenticated clients
-    if act.pubkey.is_none() {
-        warn!("[Drag] Rejecting drag from unauthenticated client");
+    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
+    // resolved from the role store when the socket authenticated.
+    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
+        warn!("[Drag] Rejecting drag from a client without graph-write access");
         return;
     }
     let Some(data) = msg.get("data") else {
@@ -425,9 +428,10 @@ pub(crate) fn handle_node_pin(
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01: Reject unauthenticated clients
-    if act.pubkey.is_none() {
-        warn!("[Pin] Rejecting pin from unauthenticated client");
+    // VULN-01 / VCX-01: as REST `/api/physics/nodes/pin`: graph-write
+    // access from the role store and the power-user flag.
+    if !super::ws_auth::may_pin(act.pubkey.as_deref(), &act.access, act.is_power_user) {
+        warn!("[Pin] Rejecting pin from a client without pin access");
         return;
     }
     let Some(data) = msg.get("data") else {
@@ -477,9 +481,10 @@ pub(crate) fn handle_node_unpin(
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01: Reject unauthenticated clients
-    if act.pubkey.is_none() {
-        warn!("[Unpin] Rejecting unpin from unauthenticated client");
+    // VULN-01 / VCX-01: as REST `/api/physics/nodes/unpin`: graph-write
+    // access from the role store and the power-user flag.
+    if !super::ws_auth::may_pin(act.pubkey.as_deref(), &act.access, act.is_power_user) {
+        warn!("[Unpin] Rejecting unpin from a client without pin access");
         return;
     }
     let Some(data) = msg.get("data") else {
