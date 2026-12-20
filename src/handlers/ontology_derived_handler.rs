@@ -112,12 +112,23 @@ async fn write_derived(
 pub(crate) struct RegenerateReport {
     /// PROV-O activity URN of the regeneration marker.
     pub activity_urn: String,
-    /// Approved write-backs replayed from `enrichment_decisions`.
+    /// Approved write-backs replayed from `enrichment_decisions`: those that
+    /// cite a verified signed kind-31403 (`decision_event_id`).
     pub replayed: usize,
+    /// Committed attributed approvals that carry no signed event id (recorded
+    /// before signed decision ingest, or attributed from an authenticated
+    /// request rather than a signature). Their attribution cannot be
+    /// re-verified, so they were cleared and not replayed.
+    pub unverified_not_replayed: usize,
 }
 
 /// Clear `:summary` and `:observed`, replay every committed approved write-back
-/// from the persisted decisions, then write the regeneration marker.
+/// that cites a verified signed decision, then write the regeneration marker.
+///
+/// Since 2026-12-20 only decisions carrying a `decision_event_id` (a verified,
+/// bound kind-31403) are replayed. Older approvals were attributed from a
+/// request body or session and cannot be re-verified; replaying them would
+/// re-assert facts nobody signed, so they are left out and counted.
 ///
 /// The decide path writes `:summary` directly, so clearing the graph without a
 /// replay silently deleted every approved decision's write-back. The replay
@@ -143,8 +154,20 @@ pub(crate) async fn regenerate_derived(
         .await
         .map_err(|e| format!("clear observed failed: {e}"))?;
 
+    let (verified, unverified): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
+        d.decision_event_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
+    });
+    for d in &unverified {
+        warn!(
+            "[ontology-derived] regenerate: not replaying case {} (activity {}): no signed decision",
+            d.case_id, d.activity_urn
+        );
+    }
+
     let mut replayed = 0usize;
-    for d in &writebacks {
+    for d in &verified {
         ontology
             .append_derived_summary(
                 d.owner_did.as_deref(),
@@ -181,11 +204,14 @@ pub(crate) async fn regenerate_derived(
     Ok(RegenerateReport {
         activity_urn: activity,
         replayed,
+        unverified_not_replayed: unverified.len(),
     })
 }
 
 /// `POST /api/ontology/derived/regenerate` — clear `:summary`/`:observed`,
-/// replay approved write-backs from the persisted decisions, then re-mark. A
+/// replay approved write-backs that cite a verified signed decision, then
+/// re-mark. The response's `unverified_not_replayed` counts older approvals
+/// that were cleared and not replayed. A
 /// full re-derivation from a SELECT over `:assert`/`:inferred` is the WS-0
 /// LIMIT-clamp follow-on; it is deliberately NOT run unbounded here.
 async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
@@ -199,6 +225,7 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
             "success": true,
             "cleared": ["summary", "observed"],
             "replayed_writebacks": report.replayed,
+            "unverified_not_replayed": report.unverified_not_replayed,
             "activity_urn": report.activity_urn,
         })),
         Err(e) => {
@@ -285,8 +312,27 @@ mod tests {
             proposal_urn: attributed.then(|| format!("urn:visionclaw:kg:{PK}:{case_id}")),
             owner_did: attributed.then(|| format!("did:nostr:{PK}")),
             decided_at_ms: at,
+            // An attributed decision in these fixtures came from a verified
+            // signed kind-31403 unless a test says otherwise.
+            decision_event_id: attributed.then(|| format!("{:064x}", sha2_like(case_id))),
+            decision_created_at_s: attributed.then_some(at),
+        }
+    }
+
+    /// A stable 64-hex stand-in for a signed event id, distinct per case.
+    fn sha2_like(case_id: &str) -> u128 {
+        case_id.bytes().fold(0xcbf29ce484222325u128, |h, b| {
+            (h ^ b as u128).wrapping_mul(0x100000001b3)
+        })
+    }
+
+    /// An attributed, committed approval recorded before signed decision
+    /// ingest existed: no signed event id, so its attribution is unverifiable.
+    fn legacy_decision(case_id: &str, at: i64) -> StoredDecision {
+        StoredDecision {
             decision_event_id: None,
             decision_created_at_s: None,
+            ..decision(case_id, true, false, at)
         }
     }
 
@@ -372,6 +418,33 @@ mod tests {
         assert!(
             !after.contains("case-u") && !after.contains("case-x"),
             "{after}"
+        );
+    }
+
+    /// Replay restores only write-backs that cite a verified signed decision;
+    /// older approvals attributed from a request body cannot be re-verified,
+    /// so they are not replayed, and the report counts them.
+    #[tokio::test]
+    async fn regenerate_replays_only_verified_decisions_and_counts_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        decide_and_write_back(&onto, &enrich, decision("case-v", true, false, 10)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-l1", 20)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-l2", 30)).await;
+        assert!(summary_text(&onto).await.contains("case-l1"));
+
+        let report = regenerate_derived(&onto, &enrich).await.unwrap();
+
+        assert_eq!(report.replayed, 1);
+        assert_eq!(report.unverified_not_replayed, 2);
+        let after = summary_text(&onto).await;
+        assert!(
+            after.contains(&format!("urn:visionclaw:kg:{PK}:case-v")),
+            "{after}"
+        );
+        assert!(
+            !after.contains("case-l1") && !after.contains("case-l2"),
+            "an unverifiable approval was replayed: {after}"
         );
     }
 
