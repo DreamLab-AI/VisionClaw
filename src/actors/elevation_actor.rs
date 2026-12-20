@@ -1057,6 +1057,9 @@ impl Actor for ElevationActor {
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
         let addr = ctx.address();
+        // The decision cursor lives in the enrichment store, so a decision
+        // signed while this server was down is still delivered.
+        let cursor_repo = self.enrichment_repo.clone();
 
         // Connect the ACSP client, publish the panel definition, and start the
         // decision subscription. All async; results land back via messages.
@@ -1073,7 +1076,11 @@ impl Actor for ElevationActor {
                         let sub_client = client.clone();
                         tokio::spawn(async move {
                             sub_client
-                                .run_decision_subscription(CASE_PREFIX.into(), tx)
+                                .run_decision_subscription(
+                                    CASE_PREFIX.into(),
+                                    tx,
+                                    Some(cursor_repo),
+                                )
                                 .await;
                         });
                         let fwd_addr = addr.clone();

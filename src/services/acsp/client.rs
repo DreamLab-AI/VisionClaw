@@ -16,9 +16,10 @@ use log::{debug, info, warn};
 use nostr_sdk::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::{fs, io::Write, path::PathBuf};
+use std::{fs, io::Write, path::PathBuf, sync::Arc};
 
 use super::events::{ActionResponse, UnsignedAcspEvent, KIND_ACTION_RESPONSE};
+use crate::adapters::sqlite_enrichment_repository::{DecisionCursor, SqliteEnrichmentRepository};
 
 /// A human decision delivered for a previously opened broker case.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,53 +198,57 @@ impl AcspClient {
     /// ids, e.g. `vc-elev-`). Decisions are delivered through `sink`. The SDK
     /// pool owns reconnection; this future runs until the receiver side of
     /// `sink` drops.
+    ///
+    /// With a `cursor` store the subscription resumes from the newest decision
+    /// it processed before (less [`CURSOR_OVERLAP_SECS`]), so a decision signed
+    /// while this server was down is still delivered; events are de-duplicated
+    /// by id. Without one it starts at "now" and says so.
     pub async fn run_decision_subscription(
         &self,
         case_prefix: String,
         sink: tokio::sync::mpsc::UnboundedSender<CaseDecision>,
+        cursor: Option<Arc<SqliteEnrichmentRepository>>,
     ) {
+        let now = Timestamp::now().as_u64();
+        let stored = match &cursor {
+            Some(repo) => match repo.decision_cursor(&case_prefix).await {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!("[ACSP] decision cursor unreadable for '{case_prefix}': {e}; starting at now");
+                    None
+                }
+            },
+            None => {
+                warn!("[ACSP] no decision cursor store for '{case_prefix}': decisions signed while this server is down will be missed");
+                None
+            }
+        };
+        let since = subscription_since(stored.as_ref(), now);
+        info!(
+            "[ACSP] decision subscription '{case_prefix}' from {since} (cursor {:?})",
+            stored
+                .as_ref()
+                .map(|c| (c.created_at_s, c.event_id.as_str()))
+        );
         let filter = Filter::new()
             .kind(Kind::Custom(KIND_ACTION_RESPONSE))
-            .since(Timestamp::now());
+            .since(Timestamp::from(since));
         if let Err(e) = self.client.subscribe(filter, None).await {
             warn!("[ACSP] decision subscribe failed: {e}");
             return;
         }
 
+        let intake = DecisionIntake {
+            request_dir: self.request_dir.clone(),
+            panel_pubkey: self.keys.public_key(),
+            case_prefix,
+            cursor,
+        };
         let mut notifications = self.client.notifications();
         loop {
             match notifications.recv().await {
                 Ok(RelayPoolNotification::Event { event, .. }) => {
-                    if let Some(decision) = decision_from_event(&event, &case_prefix) {
-                        let Some(request_id) = request_reference(&event) else {
-                            continue;
-                        };
-                        let request =
-                            fs::read_to_string(self.request_dir.join(format!("{request_id}.json")))
-                                .ok()
-                                .and_then(|raw| Event::from_json(raw).ok());
-                        let Some(request) = request else {
-                            continue;
-                        };
-                        if request.pubkey != self.keys.public_key()
-                            || !response_matches_request(&event, &request)
-                        {
-                            warn!("[ACSP] refusing unbound decision {}", event.id);
-                            continue;
-                        }
-                        // Claim once before dispatch. A crash after this point requires
-                        // reconciliation; an uncertain mutation must never be replayed.
-                        if persist_once(
-                            &self
-                                .request_dir
-                                .join(format!("{request_id}.dispatched.json")),
-                            event.as_json().as_bytes(),
-                        )
-                        .is_err()
-                        {
-                            warn!("[ACSP] decision already dispatched or journal unavailable: {request_id}");
-                            continue;
-                        }
+                    if let Some(decision) = intake.accept(&event).await {
                         if sink.send(decision).is_err() {
                             info!("[ACSP] decision sink closed; subscription ending");
                             return;
@@ -259,6 +264,90 @@ impl AcspClient {
                     warn!("[ACSP] decision stream lagged, skipped {n} notifications");
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    }
+}
+
+/// How far before the stored cursor a resumed subscription starts, in
+/// seconds. Relays order by `created_at`, clocks are skewed and an event can
+/// be stored late; the overlap re-reads a little, and de-duplication by event
+/// id makes the re-read harmless.
+pub const CURSOR_OVERLAP_SECS: u64 = 300;
+
+/// The `since` of a decision subscription: the stored cursor less the overlap,
+/// or `now` on a first start.
+pub fn subscription_since(cursor: Option<&DecisionCursor>, now: u64) -> u64 {
+    cursor
+        .map(|c| c.created_at_s.saturating_sub(CURSOR_OVERLAP_SECS))
+        .unwrap_or(now)
+}
+
+/// Turns relay events into decisions for one subscription: binds each to the
+/// request this server signed, de-duplicates by event id and request, claims
+/// it once, and advances the cursor.
+struct DecisionIntake {
+    request_dir: PathBuf,
+    panel_pubkey: PublicKey,
+    case_prefix: String,
+    cursor: Option<Arc<SqliteEnrichmentRepository>>,
+}
+
+impl DecisionIntake {
+    async fn accept(&self, event: &Event) -> Option<CaseDecision> {
+        let decision = decision_from_event(event, &self.case_prefix)?;
+        let request_id = request_reference(event)?;
+        let request = fs::read_to_string(self.request_dir.join(format!("{request_id}.json")))
+            .ok()
+            .and_then(|raw| Event::from_json(raw).ok())?;
+        if request.pubkey != self.panel_pubkey || !response_matches_request(event, &request) {
+            warn!("[ACSP] refusing unbound decision {}", event.id);
+            return None;
+        }
+        // Already recorded (a re-read inside the overlap, or a decision that
+        // also arrived through the decide route): never re-applied.
+        if let Some(repo) = &self.cursor {
+            if repo
+                .decision_event_recorded(&decision.event_id)
+                .await
+                .unwrap_or(false)
+            {
+                debug!(
+                    "[ACSP] decision {} already recorded; skipped",
+                    decision.event_id
+                );
+                self.advance(&decision).await;
+                return None;
+            }
+        }
+        // Claim once before dispatch. A crash after this point requires
+        // reconciliation; an uncertain mutation must never be replayed.
+        if persist_once(
+            &self
+                .request_dir
+                .join(format!("{request_id}.dispatched.json")),
+            event.as_json().as_bytes(),
+        )
+        .is_err()
+        {
+            warn!("[ACSP] decision already dispatched or journal unavailable: {request_id}");
+            self.advance(&decision).await;
+            return None;
+        }
+        self.advance(&decision).await;
+        Some(decision)
+    }
+
+    async fn advance(&self, decision: &CaseDecision) {
+        if let Some(repo) = &self.cursor {
+            if let Err(e) = repo
+                .advance_decision_cursor(&self.case_prefix, decision.created_at, &decision.event_id)
+                .await
+            {
+                warn!(
+                    "[ACSP] decision cursor not advanced for '{}': {e}",
+                    self.case_prefix
+                );
             }
         }
     }
@@ -413,6 +502,139 @@ mod tests {
         assert!(persist_once(&path, b"replay").is_err());
         assert_eq!(fs::read(&path).unwrap(), b"signed response");
         assert!(persist_once(&dir.path().join("missing/request.json"), b"x").is_err());
+    }
+
+    /// A request this server signed (journaled as `publish` does) and a
+    /// human's decision on it dated `created_at`.
+    fn journaled_pair(
+        dir: &std::path::Path,
+        panel: &Keys,
+        case_id: &str,
+        created_at: u64,
+    ) -> Event {
+        let request = EventBuilder::new(Kind::Custom(31402), r#"{"fields":{}}"#)
+            .tags([Tag::identifier(case_id)])
+            .sign_with_keys(panel)
+            .unwrap();
+        persist_once(
+            &dir.join(format!("{}.json", request.id)),
+            request.as_json().as_bytes(),
+        )
+        .unwrap();
+        EventBuilder::new(
+            Kind::Custom(KIND_ACTION_RESPONSE),
+            r#"{"action":"approve","reasoning":"Checked against the cited source."}"#,
+        )
+        .tags([Tag::identifier(case_id), Tag::event(request.id)])
+        .custom_created_at(Timestamp::from(created_at))
+        .sign_with_keys(&Keys::generate())
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_decision_signed_while_down_is_processed_and_an_old_one_is_not_reapplied() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("acsp-requests");
+        fs::create_dir_all(&journal).unwrap();
+        let repo = Arc::new(
+            SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
+                .await
+                .unwrap(),
+        );
+        let panel = Keys::generate();
+        let intake = || DecisionIntake {
+            request_dir: journal.clone(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: "vc-elev-".into(),
+            cursor: Some(repo.clone()),
+        };
+
+        // Before the downtime: one decision processed, which sets the cursor.
+        let earlier = journaled_pair(&journal, &panel, "vc-elev-1", 1_000);
+        assert!(intake().accept(&earlier).await.is_some());
+        let cursor = repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        assert_eq!(cursor.created_at_s, 1_000);
+        assert_eq!(cursor.event_id, earlier.id.to_hex());
+
+        // Restart at 5_000. The subscription asks for events from the cursor
+        // (less the overlap), not from start-up.
+        let startup = 5_000;
+        let since = subscription_since(Some(&cursor), startup);
+        assert_eq!(since, 1_000 - CURSOR_OVERLAP_SECS);
+
+        // Signed during the downtime: dated before start-up, after the cursor.
+        let during = journaled_pair(&journal, &panel, "vc-elev-2", 3_000);
+        assert!(during.created_at.as_u64() >= since);
+        let restarted = intake();
+        let got = restarted.accept(&during).await.expect("processed");
+        assert_eq!(got.event_id, during.id.to_hex());
+        assert_eq!(
+            repo.decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at_s,
+            3_000
+        );
+
+        // The relay re-sends the old one (inside the overlap): not re-applied,
+        // and the cursor does not move back.
+        assert!(restarted.accept(&earlier).await.is_none());
+        assert_eq!(
+            repo.decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at_s,
+            3_000
+        );
+
+        // A decision already recorded by id (it came in through the decide
+        // route) is not dispatched again either.
+        let via_route = journaled_pair(&journal, &panel, "vc-elev-3", 3_100);
+        repo.create_or_update(
+            &crate::adapters::sqlite_enrichment_repository::EnrichmentProposal {
+                case_id: "vc-elev-3".into(),
+                category: None,
+                source_iri: None,
+                proposal_json: serde_json::json!({}),
+                status: "pending".into(),
+                created_at: 0,
+                updated_at: 0,
+            },
+        )
+        .await
+        .unwrap();
+        repo.record_decision(
+            &crate::adapters::sqlite_enrichment_repository::StoredDecision {
+                case_id: "vc-elev-3".into(),
+                outcome: "approve".into(),
+                attributed: true,
+                broker_pubkey: Some(via_route.pubkey.to_hex()),
+                reasoning: None,
+                writeback_triggered: true,
+                writeback_committed: false,
+                activity_urn: "urn:visionclaw:execution:sha256-12-000000000000".into(),
+                proposal_urn: None,
+                owner_did: None,
+                decided_at_ms: 0,
+                decision_event_id: Some(via_route.id.to_hex()),
+                decision_created_at_s: Some(3_100),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(restarted.accept(&via_route).await.is_none());
+    }
+
+    #[test]
+    fn a_first_start_subscribes_from_now() {
+        assert_eq!(subscription_since(None, 42), 42);
+        let young = DecisionCursor {
+            created_at_s: 10,
+            event_id: "aa".into(),
+        };
+        assert_eq!(subscription_since(Some(&young), 42), 0);
     }
 
     #[test]

@@ -105,7 +105,28 @@ CREATE INDEX IF NOT EXISTS enrichment_decision_case_idx
 -- a column the table does not yet have and abort the whole open.
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0003_enrichment_proposals');
+
+-- 0007 (golden thread, 2026-12-20): per-subscription cursor of the newest
+-- kind-31403 decision event processed, so decisions signed while the server
+-- was down are fetched on start-up (`migrations/sqlite/0007_acsp_decision_cursor.sql`).
+CREATE TABLE IF NOT EXISTS acsp_decision_cursor (
+    subscription  TEXT    PRIMARY KEY,
+    created_at_s  INTEGER NOT NULL,
+    event_id      TEXT    NOT NULL,
+    updated_at    INTEGER NOT NULL DEFAULT (unixepoch())
+) WITHOUT ROWID;
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0007_acsp_decision_cursor');
 "#;
+
+/// The newest kind-31403 decision event a subscription has processed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecisionCursor {
+    /// The event's `created_at`, seconds since the Unix epoch.
+    pub created_at_s: u64,
+    /// The event's id (hex).
+    pub event_id: String,
+}
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -710,6 +731,77 @@ impl SqliteEnrichmentRepository {
             .map_err(map_db_err)
     }
 
+    /// The newest kind-31403 decision event `subscription` has processed, or
+    /// `None` when it has processed none (a first start).
+    pub async fn decision_cursor(&self, subscription: &str) -> Result<Option<DecisionCursor>> {
+        let subscription = subscription.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.query_row(
+                    "SELECT created_at_s, event_id FROM acsp_decision_cursor
+                     WHERE subscription = ?1",
+                    [&subscription],
+                    |r| {
+                        Ok(DecisionCursor {
+                            created_at_s: r.get::<_, i64>(0)?.max(0) as u64,
+                            event_id: r.get(1)?,
+                        })
+                    },
+                )
+                .optional()
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Move `subscription`'s cursor to the event (`created_at_s`, `event_id`)
+    /// if that is later than the stored one, ordered by time and then by id.
+    /// Never moves it back, so out-of-order delivery cannot rewind it.
+    pub async fn advance_decision_cursor(
+        &self,
+        subscription: &str,
+        created_at_s: u64,
+        event_id: &str,
+    ) -> Result<()> {
+        let subscription = subscription.to_string();
+        let event_id = event_id.to_string();
+        let created_at_s = created_at_s.min(i64::MAX as u64) as i64;
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.execute(
+                    "INSERT INTO acsp_decision_cursor (subscription, created_at_s, event_id)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(subscription) DO UPDATE SET
+                         created_at_s = excluded.created_at_s,
+                         event_id     = excluded.event_id,
+                         updated_at   = unixepoch()
+                     WHERE excluded.created_at_s > acsp_decision_cursor.created_at_s
+                        OR (excluded.created_at_s = acsp_decision_cursor.created_at_s
+                            AND excluded.event_id > acsp_decision_cursor.event_id)",
+                    rusqlite::params![&subscription, created_at_s, &event_id],
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Whether a decision carrying the signed event `event_id` is recorded.
+    pub async fn decision_event_recorded(&self, event_id: &str) -> Result<bool> {
+        let event_id = event_id.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM enrichment_decisions
+                                   WHERE decision_event_id = ?1)",
+                    [&event_id],
+                    |r| r.get::<_, bool>(0),
+                )
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
     /// Flip `writeback_committed = 1` on the latest decision for a case + an
     /// activity URN, after the Oxigraph derived write returned `Ok`, and stamp
     /// the merged-enrichment stage timestamp (`committed_at_ms`, REC-10). Scoped
@@ -1185,6 +1277,68 @@ mod tests {
             "pending"
         );
         assert_eq!(repo.decisions_for("case-open").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_decision_cursor_only_moves_forward_and_survives_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("enrich.sqlite3");
+        let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        assert_eq!(repo.decision_cursor("vc-elev-").await.unwrap(), None);
+
+        repo.advance_decision_cursor("vc-elev-", 1_000, "bb")
+            .await
+            .unwrap();
+        // Older, and equal-time with a lower id: ignored.
+        repo.advance_decision_cursor("vc-elev-", 900, "ff")
+            .await
+            .unwrap();
+        repo.advance_decision_cursor("vc-elev-", 1_000, "aa")
+            .await
+            .unwrap();
+        let at = |t: u64, id: &str| {
+            Some(DecisionCursor {
+                created_at_s: t,
+                event_id: id.into(),
+            })
+        };
+        assert_eq!(
+            repo.decision_cursor("vc-elev-").await.unwrap(),
+            at(1_000, "bb")
+        );
+        // Same second, higher id: forward.
+        repo.advance_decision_cursor("vc-elev-", 1_000, "cc")
+            .await
+            .unwrap();
+        repo.advance_decision_cursor("vc-elev-", 1_200, "01")
+            .await
+            .unwrap();
+        // Another subscription is independent.
+        repo.advance_decision_cursor("vc-dec-", 5, "ee")
+            .await
+            .unwrap();
+        drop(repo);
+
+        let reopened = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        assert_eq!(
+            reopened.decision_cursor("vc-elev-").await.unwrap(),
+            at(1_200, "01")
+        );
+        assert_eq!(
+            reopened.decision_cursor("vc-dec-").await.unwrap(),
+            at(5, "ee")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recorded_decision_event_is_recognised_by_id() {
+        let repo = temp_repo().await;
+        repo.create_or_update(&proposal("case-ev")).await.unwrap();
+        assert!(!repo.decision_event_recorded("ev-1").await.unwrap());
+        repo.record_decision(&signed_decision("case-ev", "ev-1"))
+            .await
+            .unwrap();
+        assert!(repo.decision_event_recorded("ev-1").await.unwrap());
     }
 
     #[tokio::test]

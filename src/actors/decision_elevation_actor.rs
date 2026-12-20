@@ -39,7 +39,9 @@ use serde_json::json;
 use crate::adapters::decision_elevation_store::{
     status as case_status, DecisionCase, DecisionElevationStore,
 };
-use crate::adapters::sqlite_enrichment_repository::{status_for_outcome, StoredDecision};
+use crate::adapters::sqlite_enrichment_repository::{
+    status_for_outcome, SqliteEnrichmentRepository, StoredDecision,
+};
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
@@ -521,8 +523,20 @@ impl Actor for DecisionElevationActor {
                         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
                         let sub_client = client.clone();
                         tokio::spawn(async move {
+                            // The decision cursor lives in the enrichment store
+                            // (the same file the durable case store uses), so a
+                            // decision signed while this server was down is
+                            // still delivered.
+                            let db_path = DecisionElevationStore::default_db_path();
+                            let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
+                                Ok(repo) => Some(Arc::new(repo)),
+                                Err(e) => {
+                                    warn!("[DecisionElevation] decision cursor store unavailable at {}: {e}", db_path.display());
+                                    None
+                                }
+                            };
                             sub_client
-                                .run_decision_subscription(CASE_PREFIX.into(), tx)
+                                .run_decision_subscription(CASE_PREFIX.into(), tx, cursor)
                                 .await;
                         });
                         let fwd_addr = addr.clone();
