@@ -8,7 +8,9 @@
 //!   * `GET /api/broker/cases/{id}`       (broker-bridge.js:293) → one case
 //!   * `GET /api/broker/cases/{id}/history` (broker-bridge.js:641) → decision log
 //!
-//! WS-12 supplies the first two. The decide *write* path already lands in
+//! WS-12 supplied the first two; the decision log, and the agent-only sign-off
+//! list `GET /api/broker/decisions/agent-only`, followed on 2026-12-20 (each
+//! decision carries its approver label, `human` or `custodial`). The decide *write* path already lands in
 //! [`crate::handlers::enrichment_proposals_handler`] (WS-9); the bridge POSTs
 //! decisions there at `/api/enrichment-proposals/{id}/decide`. This module is
 //! the matching *read* side and it draws from the **same durable store WS-9
@@ -274,6 +276,17 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route(
                 "/cases/{id}/decide",
                 web::post().to(crate::handlers::enrichment_proposals_handler::decide_as_operator),
+            )
+            // Owner rulings 2026-12-20: the decision history, with each
+            // decision's approver label, and the list of approvals no human
+            // signed (agent-only sign-off), kept for review.
+            .route(
+                "/cases/{id}/history",
+                web::get().to(crate::handlers::enrichment_proposals_handler::case_history),
+            )
+            .route(
+                "/decisions/agent-only",
+                web::get().to(crate::handlers::enrichment_proposals_handler::agent_only_signoffs),
             ),
     );
 }

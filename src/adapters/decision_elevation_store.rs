@@ -444,6 +444,7 @@ mod tests {
             decided_at_ms: 1_700_000_000_000,
             decision_event_id: Some("event-abc".into()),
             decision_created_at_s: Some(1_700_000_000),
+            ..Default::default()
         };
         let id = store.record_decision(&d).await.unwrap();
 

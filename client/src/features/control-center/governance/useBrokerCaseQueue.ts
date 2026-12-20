@@ -16,6 +16,7 @@ import { webSocketService } from '../../../store/websocketStore';
 import { createLogger } from '../../../utils/loggerConfig';
 import { nostrAuth } from '../../../services/nostrAuthService';
 import type { ApiError } from '../../../services/api/UnifiedApiClient';
+import type { ApproverLabel } from './decisionHistory';
 import { signDecision } from './signedDecision';
 import {
   applyBrokerEvent,
@@ -33,6 +34,10 @@ export interface DecideResult {
   ok: boolean;
   /** The server attributed the decision to the human's key and may apply it. */
   attributed?: boolean;
+  /** Whose key approved: the owner's own (`human`) or an agent-held backup (`custodial`). */
+  approverLabel?: ApproverLabel | null;
+  /** No human signed anything: an agent's key approved an agent's proposal. */
+  noHumanSigner?: boolean;
   /** Why the decision was not sent or not accepted, for the human to read. */
   error?: string;
 }
@@ -142,7 +147,13 @@ export function useBrokerCaseQueue(): BrokerCaseQueue {
           });
           refresh();
         }
-        return { ok, attributed: !!apiResponse.data?.attributed };
+        const label = apiResponse.data?.approver_label;
+        return {
+          ok,
+          attributed: !!apiResponse.data?.attributed,
+          approverLabel: label === 'human' || label === 'custodial' ? label : null,
+          noHumanSigner: apiResponse.data?.no_human_signer === true,
+        };
       } catch (error) {
         logger.error('decide failed:', error);
         const apiError = error as Partial<ApiError> | null;

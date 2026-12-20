@@ -759,6 +759,9 @@ fn decision_record(d: &CaseDecision) -> StoredDecision {
         decided_at_ms: now_ms(),
         decision_event_id: (!d.event_id.is_empty()).then(|| d.event_id.clone()),
         decision_created_at_s: (d.created_at > 0).then_some(d.created_at as i64),
+        approver_label: d.approver_label.clone(),
+        no_human_signer: d.no_human_signer,
+        request_signer: d.request_signer.clone(),
     }
 }
 
@@ -1244,6 +1247,25 @@ mod tests {
     }
 
     #[test]
+    fn decision_record_carries_the_roster_label_and_the_no_human_mark() {
+        let d = CaseDecision {
+            case_id: "vc-decelev-l".into(),
+            action: "approve".into(),
+            responder_pubkey: "f".repeat(64),
+            event_id: "abc".into(),
+            created_at: 1_700_000_000,
+            approver_label: Some("custodial".into()),
+            no_human_signer: true,
+            request_signer: Some("e".repeat(64)),
+            ..Default::default()
+        };
+        let r = decision_record(&d);
+        assert_eq!(r.approver_label.as_deref(), Some("custodial"));
+        assert!(r.no_human_signer);
+        assert_eq!(r.request_signer.as_deref(), Some("e".repeat(64).as_str()));
+    }
+
+    #[test]
     fn decision_record_correlates_on_the_signed_event_id() {
         let d = CaseDecision {
             case_id: "vc-decelev-x".into(),
@@ -1252,6 +1274,7 @@ mod tests {
             responder_pubkey: "f".repeat(64),
             event_id: "abc123".into(),
             created_at: 1_700_000_000,
+            ..Default::default()
         };
         let r = decision_record(&d);
         assert_eq!(r.case_id, "vc-decelev-x");
@@ -1298,6 +1321,7 @@ mod tests {
             responder_pubkey: "not-hex".into(),
             event_id: String::new(),
             created_at: 0,
+            ..Default::default()
         };
         let r = decision_record(&d);
         assert!(!r.attributed, "a non-hex responder is unattributed");

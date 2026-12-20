@@ -176,6 +176,8 @@ pub(crate) async fn regenerate_derived(
                     d.proposal_urn.as_deref(),
                     &d.case_id,
                     &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
                 ),
             )
             .await
@@ -316,6 +318,7 @@ mod tests {
             // signed kind-31403 unless a test says otherwise.
             decision_event_id: attributed.then(|| format!("{:064x}", sha2_like(case_id))),
             decision_created_at_s: attributed.then_some(at),
+            ..Default::default()
         }
     }
 
@@ -356,6 +359,8 @@ mod tests {
                     d.proposal_urn.as_deref(),
                     &d.case_id,
                     &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
                 ),
             )
             .await

@@ -1,0 +1,223 @@
+// Decision history and agent-only sign-off views (custodial-key disclosure).
+//
+// The server labels every approver key on its roster `human` (the owner's own
+// key) or `custodial` (a key an agent holds on the owner's behalf). A custodial
+// decision must never read as a human's, and an approval with no human signer at
+// all (a custodial key approving an agent's proposal) must be easy to see.
+//
+// Renderer-free: wire types, defensive parsers (unknown JSON in, typed values
+// out, malformed rows dropped) and the presentation helpers the queue uses.
+// Fetching lives in `useDecisionHistory`.
+
+/** Who stands behind an approving key, as the server's roster records it. */
+export type ApproverLabel = 'human' | 'custodial';
+
+/** One decision on a case, from `GET /api/broker/cases/{id}/history`. */
+export interface CaseDecision {
+  outcome: string;
+  /** `false`: an unattributed recommendation (no verified signature; not applied). */
+  attributed: boolean;
+  approverLabel: ApproverLabel | null;
+  /** No human signed anything: an agent's key approved an agent's proposal. */
+  noHumanSigner: boolean;
+  decidedBy: string | null;
+  requestSigner: string | null;
+  reasoning: string | null;
+  decidedAtMs: number | null;
+  decisionEventId: string | null;
+  writebackCommitted: boolean;
+  activityUrn: string;
+  proposalUrn: string | null;
+}
+
+/** A triple written back to the graph by an approval. */
+export interface WrittenBackTriple {
+  s: string;
+  p: string;
+  o: string;
+}
+
+/** One approval with no human signer, from `GET /api/broker/decisions/agent-only`. */
+export interface AgentOnlyDecision {
+  caseId: string;
+  outcome: string;
+  requestSigner: string | null;
+  approvingKey: string | null;
+  decidedAtMs: number | null;
+  decisionEventId: string | null;
+  writebackCommitted: boolean;
+  activityUrn: string;
+  writtenBack: WrittenBackTriple[];
+}
+
+export interface AgentOnlyDecisions {
+  total: number;
+  decisions: AgentOnlyDecision[];
+}
+
+function obj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function str(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+function ms(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** Only the two labels the server defines; anything else is no label at all. */
+function label(v: unknown): ApproverLabel | null {
+  return v === 'human' || v === 'custodial' ? v : null;
+}
+
+/** Newest first; a row with no timestamp sorts last. Returns a new array. */
+function newestFirst<T extends { decidedAtMs: number | null }>(rows: T[]): T[] {
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => {
+      const x = a.row.decidedAtMs;
+      const y = b.row.decidedAtMs;
+      if (x === null && y === null) return a.i - b.i;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return y - x || a.i - b.i;
+    })
+    .map((e) => e.row);
+}
+
+/** Parse one history row, or `null` when it lacks an outcome or activity. */
+export function toCaseDecision(raw: unknown): CaseDecision | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const outcome = str(r.outcome);
+  const activityUrn = str(r.activity_urn);
+  if (!outcome || !activityUrn) return null;
+  return {
+    outcome,
+    attributed: r.attributed === true,
+    approverLabel: label(r.approver_label),
+    noHumanSigner: r.no_human_signer === true,
+    decidedBy: str(r.decided_by),
+    requestSigner: str(r.request_signer),
+    reasoning: str(r.reasoning),
+    decidedAtMs: ms(r.decided_at_ms),
+    decisionEventId: str(r.decision_event_id),
+    writebackCommitted: r.writeback_committed === true,
+    activityUrn,
+    proposalUrn: str(r.proposal_urn),
+  };
+}
+
+/** Parse the history response; any malformed payload yields an empty list. */
+export function parseCaseHistory(raw: unknown): CaseDecision[] {
+  const list = obj(raw)?.decisions;
+  if (!Array.isArray(list)) return [];
+  const rows: CaseDecision[] = [];
+  for (const item of list) {
+    const row = toCaseDecision(item);
+    if (row) rows.push(row);
+  }
+  return newestFirst(rows);
+}
+
+function toTriple(raw: unknown): WrittenBackTriple | null {
+  const t = obj(raw);
+  if (!t) return null;
+  const s = str(t.s);
+  const p = str(t.p);
+  const o = str(t.o);
+  return s && p && o ? { s, p, o } : null;
+}
+
+/** Parse one agent-only row, or `null` when it lacks a case, outcome or activity. */
+export function toAgentOnlyDecision(raw: unknown): AgentOnlyDecision | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const caseId = str(r.case_id);
+  const outcome = str(r.outcome);
+  const activityUrn = str(r.activity_urn);
+  if (!caseId || !outcome || !activityUrn) return null;
+  const triples: WrittenBackTriple[] = [];
+  if (Array.isArray(r.written_back)) {
+    for (const t of r.written_back) {
+      const triple = toTriple(t);
+      if (triple) triples.push(triple);
+    }
+  }
+  return {
+    caseId,
+    outcome,
+    requestSigner: str(r.request_signer),
+    approvingKey: str(r.approving_key),
+    decidedAtMs: ms(r.decided_at_ms),
+    decisionEventId: str(r.decision_event_id),
+    writebackCommitted: r.writeback_committed === true,
+    activityUrn,
+    writtenBack: triples,
+  };
+}
+
+/** Parse the agent-only response; malformed input yields `{ total: 0, decisions: [] }`. */
+export function parseAgentOnlyDecisions(raw: unknown): AgentOnlyDecisions {
+  const list = obj(raw)?.decisions;
+  const rows: AgentOnlyDecision[] = [];
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      const row = toAgentOnlyDecision(item);
+      if (row) rows.push(row);
+    }
+  }
+  const decisions = newestFirst(rows);
+  return { total: decisions.length, decisions };
+}
+
+// ---------------------------------------------------------------------------
+// Presentation
+// ---------------------------------------------------------------------------
+
+/**
+ * Who a decision is from, in words. An unattributed decision is a
+ * recommendation only, whatever label it carries; a custodial key is named as
+ * an agent-held backup so nobody reads it as the human's own.
+ */
+export function approverLabelText(label: ApproverLabel | null, attributed: boolean): string {
+  if (!attributed) return 'Unattributed recommendation (not applied)';
+  if (label === 'custodial') return 'Custodial backup (agent-held key)';
+  if (label === 'human') return 'Human approver';
+  return 'Approver not on the roster';
+}
+
+/** Shown when no human signed: an agent's key approved an agent's proposal. */
+export const noHumanSignerText = "No human signer: an agent's key approved an agent's proposal";
+
+/** The sentence shown with a decide result, or `undefined` when nothing needs saying. */
+export function decideDisclosure(
+  approverLabel: ApproverLabel | null | undefined,
+  noHumanSigner: boolean | undefined,
+): string | undefined {
+  const parts: string[] = [];
+  if (approverLabel === 'custodial') parts.push('Decided with a custodial key (an agent holds it on the owner\'s behalf), not a human\'s own.');
+  if (noHumanSigner) parts.push('No human signer.');
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+/** First 8 characters of a key followed by an ellipsis; the caller shows the full key in `title`. */
+export function shortKey(key: string | null | undefined): string {
+  if (!key) return 'unknown';
+  return key.length > 8 ? `${key.slice(0, 8)}…` : key;
+}
+
+/** A readable UTC timestamp, or `unknown time` when none was recorded. */
+export function formatDecidedAt(ms: number | null): string {
+  if (ms === null) return 'unknown time';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return 'unknown time';
+  return d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+}
+
+/** `s p o` for one written-back triple. */
+export function tripleText(t: WrittenBackTriple): string {
+  return `${t.s} ${t.p} ${t.o}`;
+}

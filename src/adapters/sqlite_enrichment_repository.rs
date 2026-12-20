@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS enrichment_decisions (
     -- ADR-2006: the signed event's own `created_at` (epoch seconds), kept
     -- beside the local receipt time so subscription lag stays measurable.
     decision_created_at_s INTEGER,
+    -- 0008 (owner rulings 2026-12-20): the roster label of the deciding key,
+    -- 'human' or 'custodial' (an agent-held backup); NULL when unattributed or
+    -- off the roster. `no_human_signer` = 1 when a custodial key approved a
+    -- proposal signed by a custodial key or this service's agent key.
+    -- `request_signer` is the key that signed the proposal (kind 31402).
+    -- Additive; an older store gains them via `apply_additive_migrations`.
+    approver_label       TEXT,
+    no_human_signer      INTEGER NOT NULL DEFAULT 0,
+    request_signer       TEXT,
     activity_urn         TEXT    NOT NULL,
     proposal_urn         TEXT,
     owner_did            TEXT,
@@ -194,7 +203,53 @@ fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
         "CREATE UNIQUE INDEX IF NOT EXISTS enrichment_decision_event_idx
              ON enrichment_decisions(decision_event_id)
              WHERE decision_event_id IS NOT NULL;",
+    )?;
+    // 0008 (owner rulings 2026-12-20, `migrations/sqlite/0008_decision_approver_label.sql`):
+    // roster labels and the agent-only sign-off mark. The partial index serves
+    // the agent-only review list.
+    add_column_if_missing(c, "enrichment_decisions", "approver_label", "TEXT")?;
+    add_column_if_missing(
+        c,
+        "enrichment_decisions",
+        "no_human_signer",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    add_column_if_missing(c, "enrichment_decisions", "request_signer", "TEXT")?;
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS enrichment_decision_no_human_idx
+             ON enrichment_decisions(decided_at_ms)
+             WHERE no_human_signer = 1;
+         INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0008_decision_approver_label');",
     )
+}
+
+/// The decision columns every full read selects, in [`row_to_decision`] order.
+const DECISION_COLUMNS: &str = "case_id, outcome, attributed, broker_pubkey, reasoning,
+     writeback_triggered, writeback_committed, activity_urn,
+     proposal_urn, owner_did, decided_at_ms,
+     decision_event_id, decision_created_at_s,
+     approver_label, no_human_signer, request_signer";
+
+/// One `enrichment_decisions` row selected with [`DECISION_COLUMNS`].
+fn row_to_decision(r: &rusqlite::Row<'_>) -> rusqlite::Result<StoredDecision> {
+    Ok(StoredDecision {
+        case_id: r.get(0)?,
+        outcome: r.get(1)?,
+        attributed: r.get::<_, i64>(2)? != 0,
+        broker_pubkey: r.get(3)?,
+        reasoning: r.get(4)?,
+        writeback_triggered: r.get::<_, i64>(5)? != 0,
+        writeback_committed: r.get::<_, i64>(6)? != 0,
+        activity_urn: r.get(7)?,
+        proposal_urn: r.get(8)?,
+        owner_did: r.get(9)?,
+        decided_at_ms: r.get(10)?,
+        decision_event_id: r.get(11)?,
+        decision_created_at_s: r.get(12)?,
+        approver_label: r.get(13)?,
+        no_human_signer: r.get::<_, i64>(14)? != 0,
+        request_signer: r.get(15)?,
+    })
 }
 
 /// Add `column` to `table` iff it is not already present. `ALTER TABLE … ADD
@@ -275,7 +330,7 @@ pub struct EnrichmentProposal {
 /// fields plus the `writeback_committed` truth bit that the in-memory ghost
 /// never had (it always claimed `triggered` regardless of whether any write
 /// landed).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoredDecision {
     pub case_id: String,
     pub outcome: String,
@@ -299,6 +354,19 @@ pub struct StoredDecision {
     /// time) so subscription lag stays measurable after a restart.
     #[serde(default)]
     pub decision_created_at_s: Option<i64>,
+    /// The roster label of the deciding key: `human`, or `custodial` for a
+    /// key an agent holds on the owner's behalf. `None` when unattributed or
+    /// off the roster (and for rows recorded before labels existed).
+    #[serde(default)]
+    pub approver_label: Option<String>,
+    /// True when no human signed anywhere: a custodial key approved a
+    /// proposal signed by a custodial key or this service's agent key
+    /// (agent-only sign-off, allowed only by policy).
+    #[serde(default)]
+    pub no_human_signer: bool,
+    /// The key that signed the proposal (kind 31402) this decision answers.
+    #[serde(default)]
+    pub request_signer: Option<String>,
 }
 
 /// One case's joined loop-trace row (REC-10, Insight Ingestion Loop v1). Joins a
@@ -333,7 +401,7 @@ pub struct LoopTraceRow {
 /// A broker decision projected for the unified provenance trace (REC-11). Carries
 /// the `did:nostr` attribution (`owner_did`) the trace joins on, the PROV-O
 /// activity URN, the outcome and the decision instant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProvenanceDecisionRow {
     pub case_id: String,
     pub owner_did: Option<String>,
@@ -342,6 +410,12 @@ pub struct ProvenanceDecisionRow {
     pub outcome: String,
     pub attributed: bool,
     pub decided_at_ms: i64,
+    /// `human` or `custodial` (agent-held key); `None` when unattributed.
+    #[serde(default)]
+    pub approver_label: Option<String>,
+    /// True when no human signed anywhere (agent-only sign-off).
+    #[serde(default)]
+    pub no_human_signer: bool,
 }
 
 /// A broker decision projected for the REC-4 KPI compute. Carries the outcome
@@ -662,6 +736,9 @@ impl SqliteEnrichmentRepository {
         let decided_at_ms = d.decided_at_ms;
         let decision_event_id = d.decision_event_id.clone();
         let decision_created_at_s = d.decision_created_at_s;
+        let approver_label = d.approver_label.clone();
+        let no_human_signer = d.no_human_signer as i64;
+        let request_signer = d.request_signer.clone();
         let status = status_for_outcome(&outcome).to_string();
 
         self.conn
@@ -695,8 +772,10 @@ impl SqliteEnrichmentRepository {
                              (case_id, outcome, attributed, broker_pubkey, reasoning,
                               writeback_triggered, writeback_committed, activity_urn,
                               proposal_urn, owner_did, decided_at_ms,
-                              decision_event_id, decision_created_at_s)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                              decision_event_id, decision_created_at_s,
+                              approver_label, no_human_signer, request_signer)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                                 ?14, ?15, ?16)",
                     )?;
                     ins.execute(rusqlite::params![
                         &case_id,
@@ -712,6 +791,9 @@ impl SqliteEnrichmentRepository {
                         decided_at_ms,
                         &decision_event_id,
                         decision_created_at_s,
+                        &approver_label,
+                        no_human_signer,
+                        &request_signer,
                     ])?;
                     decision_id = tx.last_insert_rowid();
 
@@ -925,38 +1007,33 @@ impl SqliteEnrichmentRepository {
         let case_id_owned = case_id.to_string();
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare_cached(
-                    "SELECT case_id, outcome, attributed, broker_pubkey, reasoning,
-                            writeback_triggered, writeback_committed, activity_urn,
-                            proposal_urn, owner_did, decided_at_ms,
-                            decision_event_id, decision_created_at_s
+                let mut stmt = c.prepare_cached(&format!(
+                    "SELECT {DECISION_COLUMNS}
                      FROM enrichment_decisions
                      WHERE case_id = ?1
-                     ORDER BY decided_at_ms DESC, id DESC",
-                )?;
-                let mut q = stmt.query(rusqlite::params![&case_id_owned])?;
-                let mut out = Vec::new();
-                while let Some(r) = q.next()? {
-                    let attributed: i64 = r.get(2)?;
-                    let writeback_triggered: i64 = r.get(5)?;
-                    let writeback_committed: i64 = r.get(6)?;
-                    out.push(StoredDecision {
-                        case_id: r.get(0)?,
-                        outcome: r.get(1)?,
-                        attributed: attributed != 0,
-                        broker_pubkey: r.get(3)?,
-                        reasoning: r.get(4)?,
-                        writeback_triggered: writeback_triggered != 0,
-                        writeback_committed: writeback_committed != 0,
-                        activity_urn: r.get(7)?,
-                        proposal_urn: r.get(8)?,
-                        owner_did: r.get(9)?,
-                        decided_at_ms: r.get(10)?,
-                        decision_event_id: r.get(11)?,
-                        decision_created_at_s: r.get(12)?,
-                    });
-                }
-                Ok(out)
+                     ORDER BY decided_at_ms DESC, id DESC"
+                ))?;
+                let rows = stmt.query_map(rusqlite::params![&case_id_owned], row_to_decision)?;
+                rows.collect()
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Every approval no human signed (`no_human_signer = 1`: a custodial key
+    /// approved a proposal signed by a custodial key or this service's agent
+    /// key), newest first. Backs the agent-only sign-off review list.
+    pub async fn agent_only_signoffs(&self) -> Result<Vec<StoredDecision>> {
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(&format!(
+                    "SELECT {DECISION_COLUMNS}
+                     FROM enrichment_decisions
+                     WHERE no_human_signer = 1
+                     ORDER BY decided_at_ms DESC, id DESC"
+                ))?;
+                let rows = stmt.query_map([], row_to_decision)?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)
@@ -969,40 +1046,16 @@ impl SqliteEnrichmentRepository {
     pub async fn committed_writebacks(&self) -> Result<Vec<StoredDecision>> {
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare_cached(
-                    "SELECT case_id, outcome, attributed, broker_pubkey, reasoning,
-                            writeback_triggered, writeback_committed, activity_urn,
-                            proposal_urn, owner_did, decided_at_ms,
-                            decision_event_id, decision_created_at_s
+                let mut stmt = c.prepare_cached(&format!(
+                    "SELECT {DECISION_COLUMNS}
                      FROM enrichment_decisions
                      WHERE writeback_committed = 1
                        AND writeback_triggered = 1
                        AND attributed = 1
-                     ORDER BY decided_at_ms ASC, id ASC",
-                )?;
-                let mut q = stmt.query([])?;
-                let mut out = Vec::new();
-                while let Some(r) = q.next()? {
-                    let attributed: i64 = r.get(2)?;
-                    let writeback_triggered: i64 = r.get(5)?;
-                    let writeback_committed: i64 = r.get(6)?;
-                    out.push(StoredDecision {
-                        case_id: r.get(0)?,
-                        outcome: r.get(1)?,
-                        attributed: attributed != 0,
-                        broker_pubkey: r.get(3)?,
-                        reasoning: r.get(4)?,
-                        writeback_triggered: writeback_triggered != 0,
-                        writeback_committed: writeback_committed != 0,
-                        activity_urn: r.get(7)?,
-                        proposal_urn: r.get(8)?,
-                        owner_did: r.get(9)?,
-                        decided_at_ms: r.get(10)?,
-                        decision_event_id: r.get(11)?,
-                        decision_created_at_s: r.get(12)?,
-                    });
-                }
-                Ok(out)
+                     ORDER BY decided_at_ms ASC, id ASC"
+                ))?;
+                let rows = stmt.query_map([], row_to_decision)?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)
@@ -1091,7 +1144,7 @@ impl SqliteEnrichmentRepository {
             .call(move |c| -> rusqlite::Result<_> {
                 let mut stmt = c.prepare_cached(
                     "SELECT case_id, owner_did, activity_urn, proposal_urn, outcome,
-                            attributed, decided_at_ms
+                            attributed, decided_at_ms, approver_label, no_human_signer
                      FROM enrichment_decisions
                      WHERE decided_at_ms >= ?1
                      ORDER BY decided_at_ms DESC, id DESC",
@@ -1108,6 +1161,8 @@ impl SqliteEnrichmentRepository {
                         outcome: r.get(4)?,
                         attributed: attributed != 0,
                         decided_at_ms: r.get(6)?,
+                        approver_label: r.get(7)?,
+                        no_human_signer: r.get::<_, i64>(8)? != 0,
                     });
                 }
                 Ok(out)
@@ -1220,6 +1275,7 @@ mod tests {
             decided_at_ms: 1_700_000_000_000,
             decision_event_id: None,
             decision_created_at_s: None,
+            ..Default::default()
         }
     }
 
@@ -1728,5 +1784,70 @@ mod tests {
 
         drop(repo);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_pre_0008_store_gains_the_approver_label_columns_and_keeps_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("enrichment.sqlite3");
+        {
+            let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+            repo.create_or_update(&proposal("case-old")).await.unwrap();
+            repo.record_decision(&signed_decision("case-old", &"e".repeat(64)))
+                .await
+                .unwrap();
+            repo.conn
+                .call(|c| -> rusqlite::Result<_> {
+                    c.execute_batch(
+                        "DROP INDEX IF EXISTS enrichment_decision_no_human_idx;
+                         ALTER TABLE enrichment_decisions DROP COLUMN approver_label;
+                         ALTER TABLE enrichment_decisions DROP COLUMN no_human_signer;
+                         ALTER TABLE enrichment_decisions DROP COLUMN request_signer;
+                         DELETE FROM schema_migrations WHERE id = '0008_decision_approver_label';",
+                    )
+                })
+                .await
+                .unwrap();
+        }
+        let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        // The old row reads back unlabelled, not as a human's.
+        let old = repo.decisions_for("case-old").await.unwrap();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].approver_label, None);
+        assert!(!old[0].no_human_signer);
+        // New rows carry the label, the mark and the proposal signer.
+        repo.create_or_update(&proposal("case-new")).await.unwrap();
+        let mut d = signed_decision("case-new", &"f".repeat(64));
+        d.approver_label = Some("custodial".into());
+        d.no_human_signer = true;
+        d.request_signer = Some("a".repeat(64));
+        repo.record_decision(&d).await.unwrap();
+        let rows = repo.decisions_for("case-new").await.unwrap();
+        assert_eq!(rows[0].approver_label.as_deref(), Some("custodial"));
+        assert!(rows[0].no_human_signer);
+        assert_eq!(
+            rows[0].request_signer.as_deref(),
+            Some("a".repeat(64).as_str())
+        );
+        let listed = repo.agent_only_signoffs().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].case_id, "case-new");
+        let migrated: bool = repo
+            .conn
+            .call(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM schema_migrations
+                                   WHERE id = '0008_decision_approver_label')",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .await
+            .unwrap();
+        assert!(migrated);
+        let provenance = repo.provenance_decisions_since(0).await.unwrap();
+        let new = provenance.iter().find(|p| p.case_id == "case-new").unwrap();
+        assert_eq!(new.approver_label.as_deref(), Some("custodial"));
+        assert!(new.no_human_signer);
     }
 }

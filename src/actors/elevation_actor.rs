@@ -1536,6 +1536,7 @@ impl ElevationActor {
                             responder_pubkey: SYSTEM_WHELK_GATE.to_string(),
                             event_id: String::new(),
                             created_at: 0,
+                            ..Default::default()
                         };
                         if let Err(e) = repo.record_decision(&decision_record(&synthetic)).await {
                             warn!("[Elevation] gate-reject persist failed for {case_id}: {e}");
@@ -1772,6 +1773,9 @@ fn decision_record(d: &CaseDecision) -> StoredDecision {
         // record so a restart can tell a re-delivered decision from a new one.
         decision_event_id: (!d.event_id.is_empty()).then(|| d.event_id.clone()),
         decision_created_at_s: (d.created_at > 0).then_some(d.created_at as i64),
+        approver_label: d.approver_label.clone(),
+        no_human_signer: d.no_human_signer,
+        request_signer: d.request_signer.clone(),
     }
 }
 

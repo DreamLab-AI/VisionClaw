@@ -20,14 +20,21 @@
 //!    its own proposal);
 //! 5. the signer of the 31403 is on the configured approver roster
 //!    ([`DECISION_APPROVERS_ENV`]); the roster is empty by default, so nobody
-//!    can approve by signature until an operator names the approvers.
+//!    can approve by signature until an operator names the approvers;
+//! 6. a custodial (agent-held) roster key does not approve a proposal signed
+//!    by a custodial roster key or this service's own agent key unless
+//!    agent-only sign-off is allowed ([`custodial_guard`], [`AgentOnlyPolicy`]).
+//!
+//! Every roster entry carries a label, `human` or `custodial`, which travels
+//! with the decision into the store, the API, the audit broadcast and the
+//! write-back provenance, so a custodial decision is never shown as a human's.
 //!
 //! The caller then binds the verified decision to the stored case, records it
 //! with its `decision_event_id` (unique, so a replay is idempotent) and only
 //! then writes back. A decision that arrives without a signed 31403 is recorded
 //! unattributed and writes nothing back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nostr_bbs_core::event::{verify_event_strict, NostrEvent};
 use nostr_bbs_core::governance::{
@@ -36,46 +43,126 @@ use nostr_bbs_core::governance::{
 };
 use serde::Deserialize;
 
-/// Environment variable naming the humans whose signed kind-31403 decisions
+/// Environment variable naming the keys whose signed kind-31403 decisions
 /// VisionClaw accepts as attributed: a comma- or whitespace-separated list of
-/// 64-character hex x-only public keys (a `did:nostr:` prefix is accepted).
+/// entries, each a public key optionally followed by a label.
+///
+/// * `<key>` — a **human** approver (the owner's own key).
+/// * `<key>:custodial` — a **custodial backup**: a key an agent holds on the
+///   owner's behalf (owner ruling, 2026-12-20: "my key approves with stratum
+///   agent backup"). Its decisions are accepted under the same verification
+///   and are recorded and shown as custodial wherever a decision appears.
+///
+/// `<key>` is a 64-character hex x-only public key (a `did:nostr:` prefix is
+/// accepted) or a NIP-19 `npub`. Any other label is refused.
 ///
 /// Unset or empty means **nobody**: every decision is recorded unattributed and
 /// nothing is written back until the operator names the approvers. A malformed
-/// entry makes the whole value invalid, which also fails closed to nobody (a
-/// typo must never widen who can approve).
+/// entry refuses start-up ([`startup_check`]); at request time it fails closed
+/// to nobody (a typo must never widen who can approve).
 pub const DECISION_APPROVERS_ENV: &str = "VISIONCLAW_DECISION_APPROVERS";
 
-/// The set of humans entitled to approve by signature.
+/// The label a roster entry carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ApproverLabel {
+    /// A human's own key (an entry with no label).
+    Human,
+    /// A custodial backup: a key held by an agent on the owner's behalf.
+    Custodial,
+}
+
+impl ApproverLabel {
+    /// The label as recorded in the store, the API and the write-back.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Custodial => "custodial",
+        }
+    }
+
+    /// Read a stored label back. Unknown values are `None`.
+    pub fn from_stored(s: &str) -> Option<Self> {
+        match s {
+            "human" => Some(Self::Human),
+            "custodial" => Some(Self::Custodial),
+            _ => None,
+        }
+    }
+}
+
+/// The keys entitled to approve by signature, each with its label.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ApproverRoster {
-    keys: BTreeSet<String>,
+    keys: BTreeMap<String, ApproverLabel>,
+}
+
+/// Parse one roster key: 64-hex (optionally `did:nostr:`-prefixed) or `npub`,
+/// returned as lowercase hex. Decoding is the `nostr` crate's NIP-19.
+fn parse_roster_key(key: &str) -> Option<String> {
+    if key.starts_with("npub1") {
+        use nostr_sdk::prelude::{FromBech32, PublicKey};
+        return PublicKey::from_bech32(key).ok().map(|pk| pk.to_hex());
+    }
+    let hex = key.strip_prefix("did:nostr:").unwrap_or(key);
+    let hex = hex.to_ascii_lowercase();
+    crate::uri::is_pubkey_hex(&hex).then_some(hex)
 }
 
 impl ApproverRoster {
     /// Parse a roster value. Entries are separated by commas or whitespace;
-    /// each must be a 64-character hex key, optionally prefixed `did:nostr:`,
-    /// and is stored lowercased. Any malformed entry rejects the whole value.
+    /// each is `<key>` (human) or `<key>:custodial`. Keys are stored as
+    /// lowercase hex. Any malformed key or unknown label rejects the whole
+    /// value, with a message naming the entry.
     pub fn parse(raw: &str) -> Result<Self, String> {
-        let mut keys = BTreeSet::new();
+        let mut keys = BTreeMap::new();
         for entry in raw
             .split(|c: char| c == ',' || c.is_whitespace())
             .filter(|e| !e.is_empty())
         {
-            let key = entry.strip_prefix("did:nostr:").unwrap_or(entry);
-            let key = key.to_ascii_lowercase();
-            if !crate::uri::is_pubkey_hex(&key) {
-                return Err(format!(
-                    "{DECISION_APPROVERS_ENV}: '{entry}' is not a 64-character hex public key"
-                ));
+            // `did:nostr:<hex>` contains colons itself: the label, when
+            // present, is whatever follows the last colon after the prefix.
+            let (prefix, rest) = match entry.strip_prefix("did:nostr:") {
+                Some(rest) => ("did:nostr:", rest),
+                None => ("", entry),
+            };
+            let (key_part, label) = match rest.rsplit_once(':') {
+                Some((k, l)) => (k, Some(l)),
+                None => (rest, None),
+            };
+            let label = match label {
+                None => ApproverLabel::Human,
+                Some(l) if l.eq_ignore_ascii_case("custodial") => ApproverLabel::Custodial,
+                Some(l) => {
+                    return Err(format!(
+                        "{DECISION_APPROVERS_ENV}: entry '{entry}' has the unknown label \
+                         '{l}'; the only label is 'custodial' (an entry with no label is a \
+                         human approver)"
+                    ))
+                }
+            };
+            let key = parse_roster_key(&format!("{prefix}{key_part}")).ok_or_else(|| {
+                format!(
+                    "{DECISION_APPROVERS_ENV}: '{entry}' is not a 64-character hex public key \
+                     or an npub"
+                )
+            })?;
+            if let Some(previous) = keys.insert(key, label) {
+                if previous != label {
+                    return Err(format!(
+                        "{DECISION_APPROVERS_ENV}: the key in '{entry}' is listed both as \
+                         {} and as {}",
+                        previous.as_str(),
+                        label.as_str()
+                    ));
+                }
             }
-            keys.insert(key);
         }
         Ok(Self { keys })
     }
 
     /// Read [`DECISION_APPROVERS_ENV`] from the process environment. Unset,
     /// empty or invalid all yield the empty roster; an invalid value is logged.
+    /// (An invalid value also refuses start-up: see [`startup_check`].)
     pub fn from_env() -> Self {
         match std::env::var(DECISION_APPROVERS_ENV) {
             Ok(raw) => Self::parse(&raw).unwrap_or_else(|e| {
@@ -88,7 +175,17 @@ impl ApproverRoster {
 
     /// Is `pubkey` (hex, any case) an approver?
     pub fn contains(&self, pubkey: &str) -> bool {
-        self.keys.contains(&pubkey.to_ascii_lowercase())
+        self.keys.contains_key(&pubkey.to_ascii_lowercase())
+    }
+
+    /// The label of `pubkey` (hex, any case), or `None` off the roster.
+    pub fn label_of(&self, pubkey: &str) -> Option<ApproverLabel> {
+        self.keys.get(&pubkey.to_ascii_lowercase()).copied()
+    }
+
+    /// Is `pubkey` a custodial entry?
+    pub fn is_custodial(&self, pubkey: &str) -> bool {
+        self.label_of(pubkey) == Some(ApproverLabel::Custodial)
     }
 
     /// Number of approvers configured.
@@ -96,9 +193,205 @@ impl ApproverRoster {
         self.keys.len()
     }
 
+    /// Number of custodial entries.
+    pub fn custodial_len(&self) -> usize {
+        self.keys
+            .values()
+            .filter(|l| **l == ApproverLabel::Custodial)
+            .count()
+    }
+
     /// True when nobody may approve by signature.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Agent-only sign-off (owner rulings, 2026-12-20)
+// ---------------------------------------------------------------------------
+
+/// Overrides whether a custodial approver may approve a proposal signed by a
+/// custodial roster key or by this service's own agent key (an agent approving
+/// an agent's proposal, no human anywhere). `1`/`true`/`yes`/`on` allows it,
+/// `0`/`false`/`no`/`off` refuses it; unset follows the profile.
+pub const ALLOW_AGENT_ONLY_SIGNOFF_ENV: &str = "VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF";
+
+/// The second, explicitly named setting a production profile needs before
+/// [`ALLOW_AGENT_ONLY_SIGNOFF_ENV`] may turn agent-only sign-off on there.
+/// Without it a production start is refused.
+pub const AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV: &str =
+    "VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION";
+
+/// Parse a boolean setting. `Ok(None)` when unset or blank.
+fn parse_switch(name: &str, raw: Option<&str>) -> Result<Option<bool>, String> {
+    let Some(v) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    match v.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(Some(true)),
+        "0" | "false" | "no" | "off" => Ok(Some(false)),
+        _ => Err(format!(
+            "{name}: '{v}' is not a switch value (use 1/true/yes/on or 0/false/no/off)"
+        )),
+    }
+}
+
+/// Whether agent-only sign-off is allowed, and why.
+///
+/// Owner ruling, 2026-12-20: "fine to have full agent signoff while in dev".
+/// The default follows the profile — allowed in development, refused in
+/// production ([`crate::handlers::enrichment_proposals_handler::is_production_profile`],
+/// the same notion the decide route's forum gate uses) — and
+/// [`ALLOW_AGENT_ONLY_SIGNOFF_ENV`] overrides it either way. Turning it on in
+/// production also needs [`AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentOnlyPolicy {
+    /// Agent-only sign-off is allowed.
+    pub allowed: bool,
+    /// The profile is production.
+    pub production: bool,
+    /// The value came from [`ALLOW_AGENT_ONLY_SIGNOFF_ENV`], not the profile.
+    pub overridden: bool,
+}
+
+impl AgentOnlyPolicy {
+    /// Agent-only sign-off refused (the production default).
+    pub const fn refused() -> Self {
+        Self {
+            allowed: false,
+            production: true,
+            overridden: false,
+        }
+    }
+
+    /// Resolve the policy from the profile and the two settings' raw values.
+    /// `Err` for a malformed switch, or for production with the override on
+    /// and no acknowledgement: start-up is refused for either.
+    pub fn resolve(
+        production: bool,
+        override_raw: Option<&str>,
+        ack_raw: Option<&str>,
+    ) -> Result<Self, String> {
+        let over = parse_switch(ALLOW_AGENT_ONLY_SIGNOFF_ENV, override_raw)?;
+        let ack = parse_switch(AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV, ack_raw)?.unwrap_or(false);
+        let allowed = over.unwrap_or(!production);
+        if production && allowed && !ack {
+            return Err(format!(
+                "{ALLOW_AGENT_ONLY_SIGNOFF_ENV} turns agent-only sign-off on in a production \
+                 profile, so a custodial (agent-held) key could approve an agent's proposal \
+                 with no human signer. Refusing to start: set \
+                 {AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV}=1 as well if that is intended, or \
+                 unset {ALLOW_AGENT_ONLY_SIGNOFF_ENV}."
+            ));
+        }
+        Ok(Self {
+            allowed,
+            production,
+            overridden: over.is_some(),
+        })
+    }
+
+    /// The policy for this process, read per request. A value that would be
+    /// refused at start-up fails closed here to refused.
+    pub fn from_env() -> Self {
+        let production = crate::handlers::enrichment_proposals_handler::is_production_profile();
+        Self::resolve(
+            production,
+            std::env::var(ALLOW_AGENT_ONLY_SIGNOFF_ENV).ok().as_deref(),
+            std::env::var(AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV)
+                .ok()
+                .as_deref(),
+        )
+        .unwrap_or_else(|e| {
+            log::error!("{e}; agent-only sign-off is refused");
+            Self {
+                allowed: false,
+                production,
+                overridden: true,
+            }
+        })
+    }
+
+    /// The one start-up log line for this policy, when there is one: always
+    /// when agent-only sign-off is enabled (it must stay noticed), never when
+    /// it is refused.
+    pub fn startup_notice(&self) -> Option<String> {
+        if !self.allowed {
+            return None;
+        }
+        Some(if self.production {
+            format!(
+                "agent-only sign-off is ENABLED in a production profile \
+                 ({ALLOW_AGENT_ONLY_SIGNOFF_ENV}, acknowledged by \
+                 {AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV}): a custodial key may approve an \
+                 agent's proposal with no human signer; each such approval is listed at \
+                 GET /api/broker/decisions/agent-only"
+            )
+        } else {
+            format!(
+                "agent-only sign-off is ENABLED (development profile{}): a custodial key may \
+                 approve an agent's proposal with no human signer; each such approval is \
+                 listed at GET /api/broker/decisions/agent-only. Turn it off \
+                 ({ALLOW_AGENT_ONLY_SIGNOFF_ENV}=0) and review that list before leaving \
+                 development.",
+                if self.overridden {
+                    ", by setting"
+                } else {
+                    " default"
+                }
+            )
+        })
+    }
+}
+
+/// What start-up learned about the decision settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupCheck {
+    /// The parsed roster.
+    pub roster: ApproverRoster,
+    /// The resolved agent-only sign-off policy.
+    pub policy: AgentOnlyPolicy,
+}
+
+/// Validate the decision settings at start-up. `Err` carries the message the
+/// server exits with: a malformed or unknown-label roster entry, a malformed
+/// switch, or agent-only sign-off turned on in production without the
+/// acknowledgement.
+pub fn startup_check(
+    production: bool,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<StartupCheck, String> {
+    let roster = ApproverRoster::parse(&get(DECISION_APPROVERS_ENV).unwrap_or_default())?;
+    let policy = AgentOnlyPolicy::resolve(
+        production,
+        get(ALLOW_AGENT_ONLY_SIGNOFF_ENV).as_deref(),
+        get(AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV).as_deref(),
+    )?;
+    Ok(StartupCheck { roster, policy })
+}
+
+/// [`startup_check`] against the process environment: logs the roster size
+/// and the agent-only notice, or prints the refusal and exits with status 2.
+pub fn startup_check_or_exit() -> StartupCheck {
+    let production = crate::handlers::enrichment_proposals_handler::is_production_profile();
+    match startup_check(production, |name| std::env::var(name).ok()) {
+        Ok(check) => {
+            log::info!(
+                "{DECISION_APPROVERS_ENV}: {} approver(s), {} of them custodial",
+                check.roster.len(),
+                check.roster.custodial_len()
+            );
+            if let Some(line) = check.policy.startup_notice() {
+                log::warn!("{line}");
+            }
+            check
+        }
+        Err(e) => {
+            eprintln!("FATAL: {e}");
+            log::error!("{e}");
+            std::process::exit(2);
+        }
     }
 }
 
@@ -122,6 +415,14 @@ pub struct VerifiedDecision {
     pub request_event_id: String,
     /// Hex public key of the agent that signed the 31402.
     pub request_signer: String,
+    /// The roster label of the signer: a human's own key or a custodial
+    /// (agent-held) backup.
+    pub approver_label: ApproverLabel,
+    /// True when no human signed anywhere: a custodial approver answered a
+    /// proposal signed by a custodial roster key or this service's agent key,
+    /// admitted only because agent-only sign-off is allowed
+    /// ([`AgentOnlyPolicy`]). Set by [`custodial_guard`].
+    pub no_human_signer: bool,
     /// The signed 31403 exactly as received, for forwarding to the forum.
     pub event: NostrEvent,
 }
@@ -156,6 +457,10 @@ pub enum DecisionRefusal {
     /// (`nostr_bbs_core::governance::check_rationale`) and the decision lacks
     /// one long enough.
     RationaleRequired(String),
+    /// A custodial approver answered a proposal signed by a custodial roster
+    /// key or this service's agent key, and agent-only sign-off is not
+    /// allowed: the case stays open for a human.
+    AgentOnlySignoff,
 }
 
 impl DecisionRefusal {
@@ -168,6 +473,7 @@ impl DecisionRefusal {
             Self::SelfApproval => "decision_self_approval",
             Self::NotOnRoster => "decision_signer_not_approver",
             Self::RationaleRequired(_) => "rationale_required",
+            Self::AgentOnlySignoff => "decision_agent_only_signoff",
         }
     }
 
@@ -183,6 +489,12 @@ impl DecisionRefusal {
             }
             Self::NotOnRoster => format!(
                 "the decision's signer is not on the approver roster ({DECISION_APPROVERS_ENV})"
+            ),
+            Self::AgentOnlySignoff => format!(
+                "a custodial (agent-held) approver may not approve a proposal signed by a \
+                 custodial roster key or this service's agent key: no human would have \
+                 signed. The case stays open for a human ({ALLOW_AGENT_ONLY_SIGNOFF_ENV} \
+                 allows it)"
             ),
         }
     }
@@ -318,8 +630,41 @@ pub fn verify_signed_decision(
         created_at: decision.created_at,
         request_event_id: request.id.clone(),
         request_signer: request.pubkey.to_ascii_lowercase(),
+        approver_label: roster
+            .label_of(&decision.pubkey)
+            .unwrap_or(ApproverLabel::Human),
+        no_human_signer: false,
         event: decision.clone(),
     })
+}
+
+/// The custodial guard (owner rulings, 2026-12-20). A decision whose signer is
+/// a custodial (agent-held) roster entry may not answer a proposal whose signer
+/// is ALSO a custodial roster key or one of `agent_keys` (this service's own
+/// agent key): that is an agent approving an agent's proposal with no human
+/// anywhere. It is refused unless `policy` allows agent-only sign-off; when it
+/// is allowed the decision is admitted and marked `no_human_signer`, so it is
+/// recorded, shown and listed as such. A human approver, or a custodial one
+/// answering a human-originated or third-party proposal, is unaffected.
+pub fn custodial_guard(
+    mut verified: VerifiedDecision,
+    roster: &ApproverRoster,
+    agent_keys: &BTreeSet<String>,
+    policy: &AgentOnlyPolicy,
+) -> Result<VerifiedDecision, DecisionRefusal> {
+    if verified.approver_label != ApproverLabel::Custodial {
+        return Ok(verified);
+    }
+    let proposer = verified.request_signer.to_ascii_lowercase();
+    let agent_proposal = roster.is_custodial(&proposer) || agent_keys.contains(&proposer);
+    if !agent_proposal {
+        return Ok(verified);
+    }
+    if !policy.allowed {
+        return Err(DecisionRefusal::AgentOnlySignoff);
+    }
+    verified.no_human_signer = true;
+    Ok(verified)
 }
 
 #[cfg(test)]
@@ -448,6 +793,238 @@ mod tests {
         assert!(roster.contains(&"A".repeat(64)));
         assert!(roster.contains(&"b".repeat(64)));
         assert!(ApproverRoster::parse(&format!("{a},not-a-key")).is_err());
+    }
+
+    // --- Roster labels and the custodial guard (owner rulings, 2026-12-20) --
+
+    fn npub(keys: &Keys) -> String {
+        use nostr_sdk::prelude::ToBech32;
+        keys.public_key().to_bech32().unwrap()
+    }
+
+    #[test]
+    fn hex_npub_and_did_entries_parse_with_their_labels() {
+        let (a, b, c, d) = (
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+        );
+        let raw = format!(
+            "{} {}, did:nostr:{}:custodial\n{}:CUSTODIAL",
+            a.public_key().to_hex().to_ascii_uppercase(),
+            npub(&b),
+            c.public_key().to_hex(),
+            npub(&d),
+        );
+        let roster = ApproverRoster::parse(&raw).unwrap();
+        assert_eq!(roster.len(), 4);
+        assert_eq!(roster.custodial_len(), 2);
+        assert_eq!(
+            roster.label_of(&a.public_key().to_hex()),
+            Some(ApproverLabel::Human)
+        );
+        assert_eq!(
+            roster.label_of(&b.public_key().to_hex()),
+            Some(ApproverLabel::Human)
+        );
+        assert!(roster.is_custodial(&c.public_key().to_hex()));
+        assert!(roster.is_custodial(&d.public_key().to_hex()));
+        // The npub and hex forms of one key are the same entry.
+        let same =
+            ApproverRoster::parse(&format!("{} {}", npub(&a), a.public_key().to_hex())).unwrap();
+        assert_eq!(same.len(), 1);
+    }
+
+    #[test]
+    fn an_unknown_label_or_a_contradiction_is_refused_with_a_clear_message() {
+        let k = Keys::generate().public_key().to_hex();
+        let err = ApproverRoster::parse(&format!("{k}:backup")).unwrap_err();
+        assert!(err.contains("unknown label 'backup'"), "{err}");
+        assert!(err.contains("custodial"), "{err}");
+        let err = ApproverRoster::parse(&format!("{k} {k}:custodial")).unwrap_err();
+        assert!(err.contains("both as human and as custodial"), "{err}");
+        assert!(ApproverRoster::parse("npub1notakey:custodial").is_err());
+        assert!(ApproverRoster::parse(&format!("{k}:")).is_err());
+    }
+
+    fn labelled(human: &[&Keys], custodial: &[&Keys]) -> ApproverRoster {
+        let mut raw: Vec<String> = human.iter().map(|k| k.public_key().to_hex()).collect();
+        raw.extend(
+            custodial
+                .iter()
+                .map(|k| format!("{}:custodial", k.public_key().to_hex())),
+        );
+        ApproverRoster::parse(&raw.join(",")).unwrap()
+    }
+
+    fn allowed() -> AgentOnlyPolicy {
+        AgentOnlyPolicy::resolve(false, None, None).unwrap()
+    }
+
+    fn guarded(
+        dec: &NostrEvent,
+        req: &NostrEvent,
+        roster: &ApproverRoster,
+        agent_keys: &BTreeSet<String>,
+        policy: &AgentOnlyPolicy,
+    ) -> Result<VerifiedDecision, DecisionRefusal> {
+        let v = verify_signed_decision(CASE, dec, req, roster)?;
+        custodial_guard(v, roster, agent_keys, policy)
+    }
+
+    #[test]
+    fn a_human_entry_approves_and_is_labelled_human() {
+        let (agent, human, backup) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = labelled(&[&human], &[&backup]);
+        let req = request(&agent, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let agents = BTreeSet::from([agent.public_key().to_hex()]);
+        let v = guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()).unwrap();
+        assert_eq!(v.approver_label, ApproverLabel::Human);
+        assert!(!v.no_human_signer);
+    }
+
+    #[test]
+    fn a_custodial_entry_approves_a_human_or_third_party_proposal_and_says_custodial() {
+        let (human, third_party, backup) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = labelled(&[&human], &[&backup]);
+        let agents = BTreeSet::from([Keys::generate().public_key().to_hex()]);
+        for proposer in [&human, &third_party] {
+            let req = request(proposer, CASE);
+            let dec = decision(&backup, CASE, &req.id, "approve");
+            let v = guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()).unwrap();
+            assert_eq!(v.approver_label, ApproverLabel::Custodial);
+            assert!(
+                !v.no_human_signer,
+                "a human or third party signed the proposal"
+            );
+        }
+    }
+
+    #[test]
+    fn a_custodial_entry_on_an_agents_proposal_is_refused_by_policy_and_marked_when_allowed() {
+        let (human, backup, other_backup, service) = (
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+        );
+        let roster = labelled(&[&human], &[&backup, &other_backup]);
+        let agents = BTreeSet::from([service.public_key().to_hex()]);
+        // Proposals signed by another custodial key and by the service's own
+        // agent key: no human anywhere.
+        for proposer in [&other_backup, &service] {
+            let req = request(proposer, CASE);
+            let dec = decision(&backup, CASE, &req.id, "approve");
+            assert_eq!(
+                guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()),
+                Err(DecisionRefusal::AgentOnlySignoff)
+            );
+            let v = guarded(&dec, &req, &roster, &agents, &allowed()).unwrap();
+            assert_eq!(v.approver_label, ApproverLabel::Custodial);
+            assert!(v.no_human_signer);
+        }
+        // The human approving the same agent proposal is never affected.
+        let req = request(&service, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let v = guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()).unwrap();
+        assert!(!v.no_human_signer);
+        // And the existing rule stands: a custodial key may not approve its
+        // own proposal, whatever the policy.
+        let req = request(&backup, CASE);
+        let dec = decision(&backup, CASE, &req.id, "approve");
+        assert_eq!(
+            guarded(&dec, &req, &roster, &agents, &allowed()),
+            Err(DecisionRefusal::SelfApproval)
+        );
+    }
+
+    #[test]
+    fn agent_only_signoff_follows_the_profile_and_the_override() {
+        // Development: allowed by default, refusable by setting.
+        let dev = AgentOnlyPolicy::resolve(false, None, None).unwrap();
+        assert!(dev.allowed && !dev.production && !dev.overridden);
+        assert!(
+            !AgentOnlyPolicy::resolve(false, Some("0"), None)
+                .unwrap()
+                .allowed
+        );
+        assert!(
+            !AgentOnlyPolicy::resolve(false, Some("off"), None)
+                .unwrap()
+                .allowed
+        );
+        // Production: refused by default.
+        let prod = AgentOnlyPolicy::resolve(true, None, None).unwrap();
+        assert!(!prod.allowed && prod.production);
+        assert!(
+            !AgentOnlyPolicy::resolve(true, Some("false"), None)
+                .unwrap()
+                .allowed
+        );
+        // Production with the override on needs the named acknowledgement.
+        let err = AgentOnlyPolicy::resolve(true, Some("1"), None).unwrap_err();
+        assert!(err.contains(AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV), "{err}");
+        assert!(AgentOnlyPolicy::resolve(true, Some("1"), Some("0")).is_err());
+        let acked = AgentOnlyPolicy::resolve(true, Some("true"), Some("1")).unwrap();
+        assert!(acked.allowed && acked.production && acked.overridden);
+        // A value that is not a switch is refused.
+        assert!(AgentOnlyPolicy::resolve(false, Some("maybe"), None).is_err());
+    }
+
+    fn env_of<'a>(pairs: &'a [(&'a str, String)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.clone())
+        }
+    }
+
+    #[test]
+    fn startup_states_agent_only_signoff_in_development_and_refuses_it_unacknowledged_in_production(
+    ) {
+        let backup = Keys::generate().public_key().to_hex();
+        let roster = (DECISION_APPROVERS_ENV, format!("{backup}:custodial"));
+
+        // Development: starts, and says once that agent-only sign-off is on.
+        let check = startup_check(false, env_of(&[roster.clone()])).unwrap();
+        assert_eq!(check.roster.custodial_len(), 1);
+        let line = check.policy.startup_notice().expect("a development notice");
+        assert!(
+            line.contains("ENABLED (development profile default)"),
+            "{line}"
+        );
+        assert!(line.contains("/api/broker/decisions/agent-only"), "{line}");
+        // Turned off in development: nothing to say.
+        let off = (ALLOW_AGENT_ONLY_SIGNOFF_ENV, "0".to_string());
+        let check = startup_check(false, env_of(&[roster.clone(), off])).unwrap();
+        assert_eq!(check.policy.startup_notice(), None);
+
+        // Production default: starts, refused, nothing to say.
+        let check = startup_check(true, env_of(&[roster.clone()])).unwrap();
+        assert!(!check.policy.allowed);
+        assert_eq!(check.policy.startup_notice(), None);
+        // Production with the override and no acknowledgement: refused.
+        let on = (ALLOW_AGENT_ONLY_SIGNOFF_ENV, "1".to_string());
+        let err = startup_check(true, env_of(&[roster.clone(), on.clone()])).unwrap_err();
+        assert!(err.contains("Refusing to start"), "{err}");
+        // With it: starts, and the notice says production.
+        let ack = (AGENT_ONLY_SIGNOFF_PRODUCTION_ACK_ENV, "1".to_string());
+        let check = startup_check(true, env_of(&[roster.clone(), on, ack])).unwrap();
+        assert!(check
+            .policy
+            .startup_notice()
+            .unwrap()
+            .contains("production profile"));
+
+        // An unknown roster label refuses start-up in either profile.
+        let bad = (DECISION_APPROVERS_ENV, format!("{backup}:deputy"));
+        for production in [false, true] {
+            let err = startup_check(production, env_of(&[bad.clone()])).unwrap_err();
+            assert!(err.contains("unknown label 'deputy'"), "{err}");
+        }
     }
 
     #[test]

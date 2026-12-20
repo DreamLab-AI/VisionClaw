@@ -285,3 +285,105 @@ describe('AcspCaseQueue — ageing and ordering (EXP-AC-006)', () => {
     expect(screen.getAllByTestId('acsp-case-age')[0]).toHaveTextContent('4d');
   });
 });
+
+describe('AcspCaseQueue decision history and agent-only sign-offs', () => {
+  const KEY_A = 'ab'.repeat(32);
+  const KEY_B = 'cd'.repeat(32);
+  const hrow = (over: Record<string, unknown>) => ({
+    outcome: 'approve', attributed: true, approver_label: 'human', no_human_signer: false,
+    decided_by: KEY_A, request_signer: KEY_B, reasoning: null, decided_at_ms: 1797800000000,
+    decision_event_id: KEY_A, writeback_committed: true, activity_urn: 'urn:a', proposal_urn: null, ...over,
+  });
+
+  function route(history: unknown, agentOnly: unknown) {
+    getDataSpy.mockImplementation(async (url: string) => {
+      if (url === '/broker/inbox') {
+        return {
+          cases: [{ id: 'c1', category: 'knowledge_enrichment', status: 'pending', metadata: { request_event_id: REQUEST_ID } }],
+        };
+      }
+      if (url === '/broker/cases/c1/history') return history;
+      if (url === '/broker/decisions/agent-only') return agentOnly;
+      throw new Error(`unexpected ${url}`);
+    });
+  }
+
+  async function open() {
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+  }
+
+  it('lists human, custodial and no-human rows distinctly, newest first', async () => {
+    route(
+      {
+        case_id: 'c1',
+        decisions: [
+          hrow({ activity_urn: 'urn:old', decided_at_ms: 1000 }),
+          hrow({ activity_urn: 'urn:nh', approver_label: 'custodial', no_human_signer: true, decided_at_ms: 3000 }),
+          hrow({ activity_urn: 'urn:cu', approver_label: 'custodial', decided_at_ms: 2000, decided_by: KEY_B }),
+        ],
+      },
+      { total: 0, decisions: [] },
+    );
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-history-toggle'));
+    const rows = await screen.findAllByTestId('acsp-history-row');
+    expect(rows.map((r) => r.getAttribute('data-kind'))).toEqual(['no-human', 'custodial', 'human']);
+    expect(rows[0]).toHaveTextContent('No human signer');
+    expect(rows[1]).toHaveTextContent('Custodial backup (agent-held key)');
+    expect(rows[1]).not.toHaveTextContent('No human signer');
+    expect(rows[2]).toHaveTextContent('Human approver');
+    expect(rows[2]).toHaveTextContent('abababab…');
+    expect(rows[2].querySelector(`[title="${KEY_A}"]`)).not.toBeNull();
+    expect(getDataSpy).toHaveBeenCalledWith('/broker/cases/c1/history');
+  });
+
+  it('marks an unattributed recommendation as not applied', async () => {
+    route({ decisions: [hrow({ attributed: false, approver_label: null, decided_by: null })] }, { decisions: [] });
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-history-toggle'));
+    const [row] = await screen.findAllByTestId('acsp-history-row');
+    expect(row).toHaveTextContent('Unattributed recommendation (not applied)');
+    expect(row.getAttribute('data-kind')).toBe('unattributed');
+  });
+
+  it('shows the agent-only view newest first with written-back triples', async () => {
+    const a = (over: Record<string, unknown>) => ({
+      case_id: 'c1', outcome: 'approve', request_signer: KEY_B, approving_key: KEY_A, decided_at_ms: 1,
+      decision_event_id: KEY_A, writeback_committed: true, activity_urn: 'urn:x', written_back: [], ...over,
+    });
+    route({ decisions: [] }, {
+      total: 2,
+      decisions: [
+        a({ case_id: 'older', decided_at_ms: 1000, activity_urn: 'urn:1' }),
+        a({ case_id: 'newer', decided_at_ms: 2000, activity_urn: 'urn:2', written_back: [{ s: 'urn:s', p: 'https://p.example/x', o: 'approve' }] }),
+      ],
+    });
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-view-agent-only'));
+    const rows = await screen.findAllByTestId('acsp-agent-only-row');
+    expect(rows[0]).toHaveTextContent('newer');
+    expect(rows[1]).toHaveTextContent('older');
+    expect(rows[0]).toHaveTextContent('urn:s https://p.example/x approve');
+    expect(rows[1]).toHaveTextContent('Nothing written back');
+    expect(rows[0]).toHaveTextContent('Proposal signer cdcdcdcd…');
+    expect(rows[0]).toHaveTextContent('Approving key abababab…');
+  });
+
+  it('says so when there are no agent-only sign-offs', async () => {
+    route({ decisions: [] }, { total: 0, decisions: [] });
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-view-agent-only'));
+    expect(await screen.findByTestId('acsp-agent-only-empty')).toBeInTheDocument();
+  });
+
+  it('discloses a custodial decide result', async () => {
+    route({ decisions: [] }, { decisions: [] });
+    postSpy.mockResolvedValue({ data: { success: true, attributed: true, approver_label: 'custodial', no_human_signer: true } });
+    await open();
+    fireEvent.click(await screen.findByText('Approve'));
+    const notice = await screen.findByTestId('acsp-decide-notice');
+    expect(notice).toHaveTextContent(/custodial key/);
+    expect(notice).toHaveTextContent(/No human signer/);
+  });
+});

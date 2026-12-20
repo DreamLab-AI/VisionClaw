@@ -44,10 +44,13 @@ use crate::domain::broker::{
 };
 use crate::services::broker_events;
 use crate::services::liveness_harness::CANARY_REC2_CASE;
-use crate::services::signed_decision::{self, ApproverRoster, DecisionRefusal, VerifiedDecision};
+use crate::services::signed_decision::{
+    self, AgentOnlyPolicy, ApproverRoster, DecisionRefusal, VerifiedDecision,
+};
 use crate::uri;
 use crate::AppState;
 use nostr_bbs_core::event::NostrEvent;
+use std::collections::BTreeSet;
 
 /// Broker decision payload (the body the decide routes accept).
 ///
@@ -122,6 +125,15 @@ pub struct RecordedDecision {
     /// Owner DID when attributed (`did:nostr:<pubkey>`).
     pub owner_did: Option<String>,
     pub decided_at_ms: u64,
+    /// The roster label of the deciding key, `human` or `custodial`; `None`
+    /// for an unattributed decision or a key the roster does not list.
+    pub approver_label: Option<String>,
+    /// True when no human signed anywhere: a custodial key approved a
+    /// proposal signed by a custodial key or this service's agent key.
+    pub no_human_signer: bool,
+    /// Hex public key that signed the proposal (kind 31402) the decision
+    /// answers, when it arrived signed.
+    pub request_signer: Option<String>,
 }
 
 /// JSON response — mirrors the shape the agentbox broker-bridge expects, now
@@ -150,6 +162,11 @@ struct DecideResponse {
     /// True when this exact signed decision was already recorded; nothing was
     /// recorded or written by this call.
     replayed: bool,
+    /// `human` or `custodial` (an agent-held backup key), `null` when
+    /// unattributed or off the roster.
+    approver_label: Option<String>,
+    /// True when no human signed anywhere (agent-only sign-off).
+    no_human_signer: bool,
 }
 
 /// WS broadcast envelope for the audit surface.
@@ -202,12 +219,14 @@ pub(crate) fn record_decision(
 
 /// [`record_decision`] for a decision that may carry a verified signed event:
 /// its event id joins the activity URN, so two distinct signed decisions with
-/// the same verb and signer never share an activity.
+/// the same verb and signer never share an activity, and its roster label and
+/// no-human-signer mark travel into the record.
 pub(crate) fn record_decision_signed(
     case_id: &str,
     req: &BrokerDecisionRequest,
-    decision_event_id: Option<&str>,
+    signed: Option<&VerifiedDecision>,
 ) -> Result<RecordedDecision, &'static str> {
+    let decision_event_id = signed.map(|v| v.event_id.as_str());
     let outcome = req.outcome.trim();
     if case_id.trim().is_empty() {
         return Err("empty case id");
@@ -253,6 +272,9 @@ pub(crate) fn record_decision_signed(
         proposal_urn,
         owner_did,
         decided_at_ms: now_ms(),
+        approver_label: signed.map(|v| v.approver_label.as_str().to_string()),
+        no_human_signer: signed.is_some_and(|v| v.no_human_signer),
+        request_signer: signed.map(|v| v.request_signer.clone()),
     })
 }
 
@@ -264,26 +286,53 @@ fn summary_triples_for(record: &RecordedDecision) -> Vec<(String, String, String
         record.proposal_urn.as_deref(),
         &record.case_id,
         &record.outcome,
+        record.approver_label.as_deref(),
+        record.no_human_signer,
     )
 }
+
+/// Predicate naming the roster label of the key that approved a write-back.
+pub const P_APPROVER_LABEL: &str = "https://narrativegoldmine.com/ns/v1#approverLabel";
+/// Predicate marking a write-back that no human signed (agent-only sign-off).
+pub const P_NO_HUMAN_SIGNER: &str = "https://narrativegoldmine.com/ns/v1#noHumanSigner";
 
 /// The `:summary` triples for one approved decision, from the columns that are
 /// persisted in `enrichment_decisions`. Shared by the decide path and by the
 /// regenerate replay so both produce byte-identical writes.
+///
+/// The write-back's provenance carries the approver's roster label
+/// ([`P_APPROVER_LABEL`], `human` or `custodial`) and, for an approval no
+/// human signed, [`P_NO_HUMAN_SIGNER`] `true`, so a reader of the graph cannot
+/// take a custodial (agent-held) key's approval for a human's. A decision
+/// recorded before labels existed has no label and gets neither triple, so its
+/// replay is unchanged.
 pub(crate) fn summary_triples(
     proposal_urn: Option<&str>,
     case_id: &str,
     outcome: &str,
+    approver_label: Option<&str>,
+    no_human_signer: bool,
 ) -> Vec<(String, String, String)> {
     const P_ENRICHMENT_DECISION: &str = "https://narrativegoldmine.com/ns/v1#enrichmentDecision";
     let subject = proposal_urn
         .map(str::to_string)
         .unwrap_or_else(|| format!("urn:ngm:enrichment-proposal:{case_id}"));
-    vec![(
-        subject,
+    let mut triples = vec![(
+        subject.clone(),
         P_ENRICHMENT_DECISION.to_string(),
         outcome.to_string(),
-    )]
+    )];
+    if let Some(label) = approver_label {
+        triples.push((
+            subject.clone(),
+            P_APPROVER_LABEL.to_string(),
+            label.to_string(),
+        ));
+    }
+    if no_human_signer {
+        triples.push((subject, P_NO_HUMAN_SIGNER.to_string(), "true".to_string()));
+    }
+    triples
 }
 
 /// Route the decision through the broker domain kernel (ADR-130 Decision 2) to
@@ -543,9 +592,49 @@ impl From<DecisionRefusal> for AdmissionRefusal {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
             DecisionRefusal::BindingMismatch(_) => StatusCode::CONFLICT,
-            DecisionRefusal::SelfApproval | DecisionRefusal::NotOnRoster => StatusCode::FORBIDDEN,
+            DecisionRefusal::SelfApproval
+            | DecisionRefusal::NotOnRoster
+            | DecisionRefusal::AgentOnlySignoff => StatusCode::FORBIDDEN,
         };
         Self::new(status, r.code(), r.message())
+    }
+}
+
+/// Who may approve, and under which rules: the labelled roster, this
+/// service's own agent keys (the ACSP panel key that signs VisionClaw's own
+/// proposals) and the agent-only sign-off policy.
+#[derive(Debug, Clone)]
+pub(crate) struct DecisionAuthority {
+    pub(crate) roster: ApproverRoster,
+    pub(crate) agent_keys: BTreeSet<String>,
+    pub(crate) policy: AgentOnlyPolicy,
+}
+
+impl DecisionAuthority {
+    /// The live authority: the roster and policy from the environment, and the
+    /// ACSP panel key when a forum client is configured.
+    pub(crate) fn live(state: &AppState) -> Self {
+        Self {
+            roster: ApproverRoster::from_env(),
+            agent_keys: state
+                .acsp_client
+                .as_ref()
+                .map(|c| c.pubkey_hex().to_ascii_lowercase())
+                .into_iter()
+                .collect(),
+            policy: AgentOnlyPolicy::from_env(),
+        }
+    }
+}
+
+/// A roster on its own: no agent keys known and agent-only sign-off refused.
+impl From<&ApproverRoster> for DecisionAuthority {
+    fn from(roster: &ApproverRoster) -> Self {
+        Self {
+            roster: roster.clone(),
+            agent_keys: BTreeSet::new(),
+            policy: AgentOnlyPolicy::refused(),
+        }
     }
 }
 
@@ -559,14 +648,19 @@ impl From<DecisionRefusal> for AdmissionRefusal {
 ///   id of the request it was opened with, that id must be the one answered.
 ///   A body `outcome` or `reasoning` that disagrees with the signed content is
 ///   refused. The admitted decision is attributed to the signer.
+/// * A custodial approver answering a proposal signed by a custodial roster
+///   key or this service's agent key is refused unless agent-only sign-off is
+///   allowed ([`signed_decision::custodial_guard`]); the case stays open.
 pub(crate) fn admit_decision(
     case_id: &str,
     mut body: BrokerDecisionRequest,
     stored: Option<&StoredProposal>,
     journal: impl Fn(&str) -> Option<NostrEvent>,
-    roster: &ApproverRoster,
+    authority: impl Into<DecisionAuthority>,
 ) -> Result<AdmittedDecision, AdmissionRefusal> {
     use actix_web::http::StatusCode;
+    let authority: DecisionAuthority = authority.into();
+    let roster = &authority.roster;
     if body.broker_pubkey.take().is_some() {
         warn!(
             "[enrichment-decide] case={case_id}: ignoring body broker_pubkey; only a signed \
@@ -594,6 +688,12 @@ pub(crate) fn admit_decision(
             })?,
     };
     let verified = signed_decision::verify_signed_decision(case_id, &decision, &request, roster)?;
+    let verified = signed_decision::custodial_guard(
+        verified,
+        roster,
+        &authority.agent_keys,
+        &authority.policy,
+    )?;
 
     let Some(stored) = stored else {
         return Err(AdmissionRefusal::new(
@@ -667,14 +767,14 @@ async fn admit_live(
         .await
         .ok()
         .flatten();
-    let roster = ApproverRoster::from_env();
+    let authority = DecisionAuthority::live(state);
     let acsp = state.acsp_client.clone();
     admit_decision(
         case_id,
         body,
         stored.as_ref(),
         |id| acsp.as_ref().and_then(|c| c.journaled_request(id)),
-        &roster,
+        authority,
     )
     .map_err(|refusal| {
         warn!(
@@ -781,6 +881,9 @@ pub(crate) async fn commit_decision(
         // replayed signed decision a no-op.
         decision_event_id: signed.map(|v| v.event_id.clone()),
         decision_created_at_s: signed.map(|v| v.created_at as i64),
+        approver_label: record.approver_label.clone(),
+        no_human_signer: record.no_human_signer,
+        request_signer: record.request_signer.clone(),
     };
     // Only an attributed decision closes the case. An unattributed one is a
     // recommendation: recorded, but the case stays open for a signed decision.
@@ -846,7 +949,7 @@ pub const ALLOW_DECIDE_WITHOUT_FORUM_ENV: &str = "ALLOW_DECIDE_WITHOUT_FORUM";
 /// assertions and no `dev-auth`, per [`crate::config::security_profile::BuildIdentity`])
 /// or when `APP_ENV` / `NODE_ENV` is `production` (case-insensitive), the same
 /// runtime signal the elevation actors use for their opt-in defaults.
-fn is_production_profile() -> bool {
+pub(crate) fn is_production_profile() -> bool {
     let env_prod = |name: &str| {
         std::env::var(name)
             .map(|v| v.eq_ignore_ascii_case("production"))
@@ -913,12 +1016,21 @@ pub(crate) async fn apply_decision(
     if let Some(resp) = forum_gate(state.acsp_client.is_some()) {
         return resp;
     }
-    let record = match record_decision_signed(
-        &case_id,
-        &body,
-        signed.as_ref().map(|v| v.event_id.as_str()),
-    ) {
-        Ok(r) => r,
+    let record = match record_decision_signed(&case_id, &body, signed.as_ref()) {
+        Ok(mut r) => {
+            // A decision attributed without a signed event (the ingest
+            // write-back route attributes to its authenticated caller) still
+            // carries the caller's roster label, so a custodial key is never
+            // shown as a human's.
+            if r.attributed && r.approver_label.is_none() {
+                r.approver_label = r
+                    .broker_pubkey
+                    .as_deref()
+                    .and_then(|pk| ApproverRoster::from_env().label_of(pk))
+                    .map(|l| l.as_str().to_string());
+            }
+            r
+        }
         Err(e) => {
             warn!("[enrichment-decide] rejected case={case_id}: {e}");
             return HttpResponse::BadRequest().json(serde_json::json!({
@@ -1013,6 +1125,8 @@ pub(crate) async fn apply_decision(
             forum_projection: "skipped",
             decision_event_id: signed.as_ref().map(|v| v.event_id.clone()),
             replayed: true,
+            approver_label: record.approver_label.clone(),
+            no_human_signer: record.no_human_signer,
         });
     }
     let writeback_committed = outcome.writeback_committed;
@@ -1103,9 +1217,11 @@ pub(crate) async fn apply_decision(
     }
 
     info!(
-        "[enrichment-decide] case={case_id} outcome={} attributed={} triggered={} committed={} forum_projection={} activity={}",
+        "[enrichment-decide] case={case_id} outcome={} attributed={} approver_label={} no_human_signer={} triggered={} committed={} forum_projection={} activity={}",
         record.outcome,
         record.attributed,
+        record.approver_label.as_deref().unwrap_or("-"),
+        record.no_human_signer,
         record.writeback_triggered,
         writeback_committed,
         forum_projection,
@@ -1125,7 +1241,160 @@ pub(crate) async fn apply_decision(
         forum_projection,
         decision_event_id: signed.as_ref().map(|v| v.event_id.clone()),
         replayed: false,
+        approver_label: record.approver_label.clone(),
+        no_human_signer: record.no_human_signer,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Decision history reads (owner rulings, 2026-12-20)
+// ---------------------------------------------------------------------------
+
+/// One decision as the control centre's case history shows it.
+#[derive(Debug, Serialize, PartialEq)]
+pub(crate) struct HistoryDecision {
+    outcome: String,
+    attributed: bool,
+    /// `human`, `custodial` (an agent-held backup key) or `null`.
+    approver_label: Option<String>,
+    no_human_signer: bool,
+    decided_by: Option<String>,
+    request_signer: Option<String>,
+    reasoning: Option<String>,
+    decided_at_ms: i64,
+    decision_event_id: Option<String>,
+    writeback_committed: bool,
+    activity_urn: String,
+    proposal_urn: Option<String>,
+}
+
+impl From<&StoredDecision> for HistoryDecision {
+    fn from(d: &StoredDecision) -> Self {
+        Self {
+            outcome: d.outcome.clone(),
+            attributed: d.attributed,
+            approver_label: d.approver_label.clone(),
+            no_human_signer: d.no_human_signer,
+            decided_by: d.broker_pubkey.clone(),
+            request_signer: d.request_signer.clone(),
+            reasoning: d.reasoning.clone(),
+            decided_at_ms: d.decided_at_ms,
+            decision_event_id: d.decision_event_id.clone(),
+            writeback_committed: d.writeback_committed,
+            activity_urn: d.activity_urn.clone(),
+            proposal_urn: d.proposal_urn.clone(),
+        }
+    }
+}
+
+/// One `{s, p, o}` triple a write-back put into `:summary`.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub(crate) struct WrittenTriple {
+    s: String,
+    p: String,
+    o: String,
+}
+
+/// One approval with no human signer, as the review list shows it.
+#[derive(Debug, Serialize, PartialEq)]
+pub(crate) struct AgentOnlyRow {
+    case_id: String,
+    outcome: String,
+    /// The key that signed the proposal (a custodial or agent key).
+    request_signer: Option<String>,
+    /// The custodial key that approved it.
+    approving_key: Option<String>,
+    decided_at_ms: i64,
+    decision_event_id: Option<String>,
+    writeback_committed: bool,
+    activity_urn: String,
+    /// What the write-back put into `:summary`; empty when nothing was written.
+    written_back: Vec<WrittenTriple>,
+}
+
+impl From<&StoredDecision> for AgentOnlyRow {
+    fn from(d: &StoredDecision) -> Self {
+        let written_back = if d.writeback_committed {
+            summary_triples(
+                d.proposal_urn.as_deref(),
+                &d.case_id,
+                &d.outcome,
+                d.approver_label.as_deref(),
+                d.no_human_signer,
+            )
+            .into_iter()
+            .map(|(s, p, o)| WrittenTriple { s, p, o })
+            .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            case_id: d.case_id.clone(),
+            outcome: d.outcome.clone(),
+            request_signer: d.request_signer.clone(),
+            approving_key: d.broker_pubkey.clone(),
+            decided_at_ms: d.decided_at_ms,
+            decision_event_id: d.decision_event_id.clone(),
+            writeback_committed: d.writeback_committed,
+            activity_urn: d.activity_urn.clone(),
+            written_back,
+        }
+    }
+}
+
+/// The case-history body for `case_id`.
+pub(crate) async fn case_history_body(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+) -> Result<serde_json::Value, String> {
+    let rows = repo
+        .decisions_for(case_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let decisions: Vec<HistoryDecision> = rows.iter().map(HistoryDecision::from).collect();
+    Ok(serde_json::json!({ "case_id": case_id, "decisions": decisions }))
+}
+
+/// The agent-only sign-off list body, newest first.
+pub(crate) async fn agent_only_body(
+    repo: &SqliteEnrichmentRepository,
+) -> Result<serde_json::Value, String> {
+    let rows = repo
+        .agent_only_signoffs()
+        .await
+        .map_err(|e| e.to_string())?;
+    let decisions: Vec<AgentOnlyRow> = rows.iter().map(AgentOnlyRow::from).collect();
+    Ok(serde_json::json!({ "total": decisions.len(), "decisions": decisions }))
+}
+
+/// `GET /api/broker/cases/{id}/history` — the case's decisions, newest first,
+/// each with its approver label (`human`/`custodial`) and no-human-signer
+/// mark. Read-only; mounted in the power-user-gated broker scope.
+pub async fn case_history(path: web::Path<String>, state: web::Data<AppState>) -> HttpResponse {
+    let case_id = path.into_inner();
+    match case_history_body(&state.sqlite_enrichment_repository, &case_id).await {
+        Ok(body) => HttpResponse::Ok().json(body),
+        Err(e) => {
+            warn!("[enrichment-decide] history read failed case={case_id}: {e}");
+            HttpResponse::InternalServerError()
+                .json(serde_json::json!({ "success": false, "error": e }))
+        }
+    }
+}
+
+/// `GET /api/broker/decisions/agent-only` — every approval no human signed
+/// (agent-only sign-off), newest first, with case, proposal signer, approving
+/// key, time and what was written back, so each can be reviewed. Read-only;
+/// mounted in the power-user-gated broker scope.
+pub async fn agent_only_signoffs(state: web::Data<AppState>) -> HttpResponse {
+    match agent_only_body(&state.sqlite_enrichment_repository).await {
+        Ok(body) => HttpResponse::Ok().json(body),
+        Err(e) => {
+            warn!("[enrichment-decide] agent-only list read failed: {e}");
+            HttpResponse::InternalServerError()
+                .json(serde_json::json!({ "success": false, "error": e }))
+        }
+    }
 }
 
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
@@ -1903,8 +2172,7 @@ mod signed_decision_tests {
         )
         .unwrap();
         let signed = admitted.signed.clone().unwrap();
-        let record =
-            record_decision_signed(CASE, &admitted.body, Some(signed.event_id.as_str())).unwrap();
+        let record = record_decision_signed(CASE, &admitted.body, Some(&signed)).unwrap();
         let signer = human.public_key().to_hex();
         assert_eq!(
             record.owner_did.as_deref(),
@@ -2006,9 +2274,7 @@ mod signed_decision_tests {
         )
         .unwrap();
 
-        let record =
-            record_decision_signed(case_id, &admitted.body, Some(signed.event_id.as_str()))
-                .unwrap();
+        let record = record_decision_signed(case_id, &admitted.body, Some(&signed)).unwrap();
         assert!(record.attributed);
         assert_eq!(
             record.owner_did.as_deref(),
@@ -2033,6 +2299,190 @@ mod signed_decision_tests {
             fixture["body"]["signed_decision"]["id"].as_str()
         );
         assert!(summary_text(&onto).await.contains("enrichmentDecision"));
+    }
+
+    fn authority(
+        human: &[&Keys],
+        custodial: &[&Keys],
+        agents: &[&Keys],
+        policy: AgentOnlyPolicy,
+    ) -> DecisionAuthority {
+        let mut raw: Vec<String> = human.iter().map(|k| k.public_key().to_hex()).collect();
+        raw.extend(
+            custodial
+                .iter()
+                .map(|k| format!("{}:custodial", k.public_key().to_hex())),
+        );
+        DecisionAuthority {
+            roster: ApproverRoster::parse(&raw.join(",")).unwrap(),
+            agent_keys: agents.iter().map(|k| k.public_key().to_hex()).collect(),
+            policy,
+        }
+    }
+
+    /// Admit, record and commit one signed decision on a fresh stored case,
+    /// as `apply_decision` does.
+    async fn decide_signed(
+        enrich: &SqliteEnrichmentRepository,
+        onto: &OxigraphOntologyRepository,
+        case_id: &str,
+        proposer: &Keys,
+        decider: &Keys,
+        authority: DecisionAuthority,
+    ) -> Result<RecordedDecision, AdmissionRefusal> {
+        let req = request(proposer, case_id);
+        let mut stored = stored_case(Some(&req.id));
+        stored.case_id = case_id.into();
+        enrich.create_or_update(&stored).await.unwrap();
+        let dec = decision(decider, case_id, &req.id, "approve");
+        let admitted = admit_decision(
+            case_id,
+            signed_body(&dec, Some(&req)),
+            Some(&stored),
+            no_journal,
+            authority,
+        )?;
+        let signed = admitted.signed.clone().unwrap();
+        let record = record_decision_signed(case_id, &admitted.body, Some(&signed)).unwrap();
+        let outcome = commit_decision(enrich, onto, &record, Some(&signed))
+            .await
+            .unwrap();
+        assert!(outcome.inserted && outcome.writeback_committed);
+        Ok(record)
+    }
+
+    #[tokio::test]
+    async fn a_custodial_decision_is_recorded_and_shown_as_custodial_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (human, backup, service) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let third_party = Keys::generate();
+        let auth = || {
+            authority(
+                &[&human],
+                &[&backup],
+                &[&service],
+                AgentOnlyPolicy::refused(),
+            )
+        };
+
+        let record = decide_signed(&enrich, &onto, "vc-elev-c1", &third_party, &backup, auth())
+            .await
+            .unwrap();
+        // The audit record (the enrichment_decision broadcast is this, serialised).
+        assert_eq!(record.approver_label.as_deref(), Some("custodial"));
+        assert!(!record.no_human_signer);
+        let audit = serde_json::to_value(&record).unwrap();
+        assert_eq!(audit["approver_label"], "custodial");
+        assert_eq!(
+            audit["request_signer"],
+            serde_json::json!(third_party.public_key().to_hex())
+        );
+        // The stored row and the case history.
+        let rows = enrich.decisions_for("vc-elev-c1").await.unwrap();
+        assert_eq!(rows[0].approver_label.as_deref(), Some("custodial"));
+        let history = case_history_body(&enrich, "vc-elev-c1").await.unwrap();
+        assert_eq!(history["decisions"][0]["approver_label"], "custodial");
+        assert_eq!(history["decisions"][0]["no_human_signer"], false);
+        // The write-back provenance.
+        let summary = summary_text(&onto).await;
+        assert!(summary.contains("approverLabel"), "{summary}");
+        assert!(summary.contains("custodial"), "{summary}");
+        assert!(!summary.contains("noHumanSigner"), "{summary}");
+        // Not an agent-only sign-off.
+        assert_eq!(agent_only_body(&enrich).await.unwrap()["total"], 0);
+
+        // The human's own decision is labelled human, in the row and the graph.
+        let record = decide_signed(&enrich, &onto, "vc-elev-h1", &service, &human, auth())
+            .await
+            .unwrap();
+        assert_eq!(record.approver_label.as_deref(), Some("human"));
+        let history = case_history_body(&enrich, "vc-elev-h1").await.unwrap();
+        assert_eq!(history["decisions"][0]["approver_label"], "human");
+    }
+
+    #[tokio::test]
+    async fn agent_only_signoff_is_refused_by_default_and_the_case_stays_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (backup, service) = (Keys::generate(), Keys::generate());
+        let refused = authority(&[], &[&backup], &[&service], AgentOnlyPolicy::refused());
+        let before = summary_text(&onto).await;
+        let err = decide_signed(&enrich, &onto, "vc-elev-a0", &service, &backup, refused)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (err.status, err.code),
+            (StatusCode::FORBIDDEN, "decision_agent_only_signoff")
+        );
+        assert!(enrich.decisions_for("vc-elev-a0").await.unwrap().is_empty());
+        assert_eq!(
+            enrich.get("vc-elev-a0").await.unwrap().unwrap().status,
+            "pending"
+        );
+        assert_eq!(summary_text(&onto).await, before);
+    }
+
+    #[tokio::test]
+    async fn an_allowed_agent_only_signoff_is_marked_and_listed_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (backup, other_backup, service) =
+            (Keys::generate(), Keys::generate(), Keys::generate());
+        let dev = AgentOnlyPolicy::resolve(false, None, None).unwrap();
+        let auth = || authority(&[], &[&backup, &other_backup], &[&service], dev);
+
+        let first = decide_signed(&enrich, &onto, "vc-elev-a1", &service, &backup, auth())
+            .await
+            .unwrap();
+        assert!(first.no_human_signer);
+        assert_eq!(first.approver_label.as_deref(), Some("custodial"));
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let second = decide_signed(&enrich, &onto, "vc-elev-a2", &other_backup, &backup, auth())
+            .await
+            .unwrap();
+        assert!(second.no_human_signer);
+
+        // The stored row, the history and the audit record all say so.
+        let rows = enrich.decisions_for("vc-elev-a1").await.unwrap();
+        assert!(rows[0].no_human_signer);
+        assert_eq!(
+            rows[0].request_signer.as_deref(),
+            Some(service.public_key().to_hex().as_str())
+        );
+        let history = case_history_body(&enrich, "vc-elev-a1").await.unwrap();
+        assert_eq!(history["decisions"][0]["no_human_signer"], true);
+        assert_eq!(
+            serde_json::to_value(&first).unwrap()["no_human_signer"],
+            true
+        );
+        // The write-back provenance says so.
+        assert!(summary_text(&onto).await.contains("noHumanSigner"));
+
+        // The review list: both, newest first, with what was written back.
+        let list = agent_only_body(&enrich).await.unwrap();
+        assert_eq!(list["total"], 2);
+        let rows = list["decisions"].as_array().unwrap();
+        assert_eq!(rows[0]["case_id"], "vc-elev-a2");
+        assert_eq!(rows[1]["case_id"], "vc-elev-a1");
+        assert_eq!(
+            rows[1]["request_signer"],
+            serde_json::json!(service.public_key().to_hex())
+        );
+        assert_eq!(
+            rows[1]["approving_key"],
+            serde_json::json!(backup.public_key().to_hex())
+        );
+        assert_eq!(rows[1]["writeback_committed"], true);
+        let written: Vec<&str> = rows[1]["written_back"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["p"].as_str().unwrap())
+            .collect();
+        assert!(written.iter().any(|p| p.ends_with("#enrichmentDecision")));
+        assert!(written.contains(&P_APPROVER_LABEL));
+        assert!(written.contains(&P_NO_HUMAN_SIGNER));
     }
 
     #[tokio::test]

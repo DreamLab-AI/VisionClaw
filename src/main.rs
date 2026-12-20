@@ -726,16 +726,17 @@ async fn main() -> std::io::Result<()> {
     // No default host: unset MANAGEMENT_API_HOST means the Management API is
     // not configured (logged once, in AppState::new) and briefing calls fail
     // fast with an explicit "not configured" error.
-    let management_api_client = match visionclaw_server::services::integration_config::management_api_target(
-        visionclaw_server::services::integration_config::process_env,
-    ) {
-        Some((host, port)) => ManagementApiClient::new(
-            host,
-            port,
-            std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
-        ),
-        None => ManagementApiClient::disabled(),
-    };
+    let management_api_client =
+        match visionclaw_server::services::integration_config::management_api_target(
+            visionclaw_server::services::integration_config::process_env,
+        ) {
+            Some((host, port)) => ManagementApiClient::new(
+                host,
+                port,
+                std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
+            ),
+            None => ManagementApiClient::disabled(),
+        };
     let briefing_service = web::Data::new(BriefingService::new(management_api_client));
 
     // Oxigraph provenance for NostrBeadPublisher deferred to Phase 2 (ADR-11).
@@ -959,6 +960,13 @@ async fn main() -> std::io::Result<()> {
         boot_profile.summary(),
         boot_profile.observed_flags
     );
+
+    // Owner rulings 2026-12-20: the labelled approver roster and the
+    // agent-only sign-off policy. An unknown roster label, a malformed entry or
+    // agent-only sign-off turned on in production without its acknowledgement
+    // refuses start-up (exit 2); in development an enabled agent-only sign-off
+    // is stated in one log line.
+    visionclaw_server::services::signed_decision::startup_check_or_exit();
 
     info!("main: All services and actors initialized. Configuring HTTP server.");
     // RES-a: capture the harness handle before `app_state_data` moves into the

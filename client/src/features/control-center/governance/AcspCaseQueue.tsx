@@ -27,14 +27,27 @@
 //   * the agent's SELF-ASSESSMENT (declared tier, confidence) renders BELOW the
 //     controls so it cannot anchor the reviewer before they have read the
 //     proposal, and each field renders only when the agent actually produced it;
+//   * a custodial key's decision is shown as custodial wherever it appears: a
+//     per-case History disclosure lists each decision with its approver label,
+//     and an "Agent-only sign-offs" view lists approvals with no human signer;
 //   * the queue sorts oldest first and badges each case's age, so a stalled case
 //     is visible rather than silently buried.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
+import { useAgentOnlyDecisions, useCaseHistory } from './useDecisionHistory';
+import {
+  approverLabelText,
+  decideDisclosure,
+  formatDecidedAt,
+  noHumanSignerText,
+  shortKey,
+  tripleText,
+  type CaseDecision,
+} from './decisionHistory';
 import {
   MIN_RATIONALE_CHARS,
   canPublishDecision,
@@ -52,6 +65,138 @@ function formatPayload(proposal: unknown): string {
   } catch {
     return String(proposal);
   }
+}
+
+/** A short key with the full key in its tooltip. */
+const KeyText: React.FC<{ value: string | null; label: string }> = ({ value, label }) => (
+  <span title={value ?? undefined} className="font-mono">
+    {label} {shortKey(value)}
+  </span>
+);
+
+/** One decision row; custodial and no-human rows are visibly distinct. */
+const DecisionRow: React.FC<{ decision: CaseDecision }> = ({ decision }) => {
+  const custodial = decision.attributed && decision.approverLabel === 'custodial';
+  const tone = decision.noHumanSigner
+    ? 'border-l-2 border-red-400 bg-red-500/10'
+    : custodial
+      ? 'border-l-2 border-amber-400 bg-amber-500/10'
+      : !decision.attributed
+        ? 'border-l-2 border-gray-500 bg-white/5'
+        : 'border-l-2 border-emerald-400 bg-white/5';
+  const kind = decision.noHumanSigner ? 'no-human' : custodial ? 'custodial' : decision.attributed ? 'human' : 'unattributed';
+  return (
+    <li data-testid="acsp-history-row" data-kind={kind} className={`rounded p-1 text-[10px] ${tone}`}>
+      <div className="flex justify-between gap-2">
+        <span className="font-medium">{decision.outcome}</span>
+        <span className="text-muted-foreground">{formatDecidedAt(decision.decidedAtMs)}</span>
+      </div>
+      <div data-testid="acsp-history-label" className={custodial ? 'text-amber-400 font-medium' : 'text-muted-foreground'}>
+        {approverLabelText(decision.approverLabel, decision.attributed)}
+      </div>
+      {decision.decidedBy && (
+        <div className="text-muted-foreground">
+          <KeyText value={decision.decidedBy} label="Deciding key" />
+        </div>
+      )}
+      {decision.noHumanSigner && (
+        <div data-testid="acsp-history-no-human" className="text-red-400 font-medium">
+          {noHumanSignerText}
+        </div>
+      )}
+      {decision.reasoning && <div className="text-muted-foreground break-words">Reasoning: {decision.reasoning}</div>}
+    </li>
+  );
+};
+
+/** The per-case History disclosure; loads on first open. */
+const CaseHistory: React.FC<{ caseId: string }> = ({ caseId }) => {
+  const [open, setOpen] = useState(false);
+  const history = useCaseHistory(caseId);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !history.loaded && !history.loading) void history.load();
+  };
+  return (
+    <div className="mt-2" data-testid="acsp-history">
+      <button
+        type="button"
+        data-testid="acsp-history-toggle"
+        aria-expanded={open}
+        onClick={toggle}
+        className="text-[10px] text-muted-foreground hover:text-foreground underline"
+      >
+        History
+      </button>
+      {open && (
+        <div className="mt-1">
+          {history.loading ? (
+            <p className="text-[10px] text-muted-foreground">Loading history…</p>
+          ) : history.error ? (
+            <p role="alert" data-testid="acsp-history-error" className="text-[10px] text-red-400">{history.error}</p>
+          ) : history.data.length === 0 ? (
+            <p data-testid="acsp-history-empty" className="text-[10px] text-muted-foreground">No decisions yet.</p>
+          ) : (
+            <ul className="space-y-1">
+              {history.data.map((d) => (
+                <DecisionRow key={d.activityUrn} decision={d} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** The "Agent-only sign-offs" view: approvals no human signed, newest first. */
+const AgentOnlyView: React.FC = () => {
+  const { data, loading, error } = useAgentOnlyDecisionsOnMount();
+  if (loading) return <p className="text-xs text-muted-foreground">Loading sign-offs…</p>;
+  if (error) return <p role="alert" data-testid="acsp-agent-only-error" className="text-xs text-red-400">{error}</p>;
+  if (data.length === 0) {
+    return <p data-testid="acsp-agent-only-empty" className="text-xs text-muted-foreground">No agent-only sign-offs.</p>;
+  }
+  return (
+    <ul className="space-y-2" data-testid="acsp-agent-only">
+      {data.map((d) => (
+        <li key={d.activityUrn} data-testid="acsp-agent-only-row" className="rounded border-l-2 border-red-400 bg-red-500/10 p-2 text-[10px]">
+          <div className="flex justify-between gap-2">
+            <span className="font-medium break-all">Case {d.caseId}: {d.outcome}</span>
+            <span className="text-muted-foreground shrink-0">{formatDecidedAt(d.decidedAtMs)}</span>
+          </div>
+          <div className="text-red-400 font-medium">{noHumanSignerText}</div>
+          <div className="text-muted-foreground">
+            <KeyText value={d.requestSigner} label="Proposal signer" />
+            {' · '}
+            <KeyText value={d.approvingKey} label="Approving key" />
+          </div>
+          <div data-testid="acsp-agent-only-written" className="text-muted-foreground break-all">
+            {d.writtenBack.length === 0 ? (
+              'Nothing written back'
+            ) : (
+              <ul>
+                {d.writtenBack.map((t, i) => (
+                  <li key={i}>{tripleText(t)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+/** Loads the agent-only rows once when the view mounts. */
+function useAgentOnlyDecisionsOnMount() {
+  const state = useAgentOnlyDecisions();
+  const { load } = state;
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { ...state, loading: state.loading || !state.loaded };
 }
 
 interface CaseCardProps {
@@ -177,6 +322,8 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide })
         </button>
       </div>
 
+      <CaseHistory caseId={view.id} />
+
       {/* --- the agent's SELF-ASSESSMENT, below the controls ---------------- */}
       {(view.tier || view.confidence !== undefined) && (
         <div data-testid="acsp-case-self-assessment" className="mt-2 text-[10px] text-muted-foreground">
@@ -195,6 +342,9 @@ export const AcspCaseQueue: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [view, setView] = useState<'pending' | 'agent-only'>('pending');
+  // What the last accepted decision says about whose key signed it.
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Oldest first: the longest-waiting judgment is the one the reviewer sees.
   const pending = useMemo(
@@ -209,6 +359,7 @@ export const AcspCaseQueue: React.FC = () => {
       // The human's text verbatim, or nothing at all — never a template.
       const typed = rationale.trim();
       const result: DecideResult = await decide(caseId, outcome, typed.length > 0 ? rationale : undefined);
+      setNotice(result.ok ? (decideDisclosure(result.approverLabel, result.noHumanSigner) ?? null) : null);
       setErrors((prev) => {
         const next = { ...prev };
         if (result.ok) delete next[caseId];
@@ -242,7 +393,31 @@ export const AcspCaseQueue: React.FC = () => {
             </button>
           </div>
 
-          {loading ? (
+          <div className="flex gap-2 mb-2" role="tablist" aria-label="Governance views">
+            {(['pending', 'agent-only'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                data-testid={`acsp-view-${v}`}
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={`text-[10px] px-2 py-0.5 rounded ${view === v ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                {v === 'pending' ? 'Pending' : 'Agent-only sign-offs'}
+              </button>
+            ))}
+          </div>
+
+          {notice && (
+            <p data-testid="acsp-decide-notice" role="status" className="mb-2 text-[10px] text-amber-400">
+              {notice}
+            </p>
+          )}
+
+          {view === 'agent-only' ? (
+            <AgentOnlyView />
+          ) : loading ? (
             <p className="text-xs text-muted-foreground">Loading cases…</p>
           ) : pending.length === 0 ? (
             <p className="text-xs text-muted-foreground">No pending judgments.</p>

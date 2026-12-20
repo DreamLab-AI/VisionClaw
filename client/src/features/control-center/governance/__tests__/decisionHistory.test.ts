@@ -1,0 +1,114 @@
+import { describe, it, expect } from 'vitest';
+import {
+  approverLabelText,
+  decideDisclosure,
+  formatDecidedAt,
+  noHumanSignerText,
+  parseAgentOnlyDecisions,
+  parseCaseHistory,
+  shortKey,
+} from '../decisionHistory';
+
+const KEY = 'ab'.repeat(32);
+const row = (over: Record<string, unknown> = {}) => ({
+  outcome: 'approve',
+  attributed: true,
+  approver_label: 'human',
+  no_human_signer: false,
+  decided_by: KEY,
+  request_signer: KEY,
+  reasoning: 'ok',
+  decided_at_ms: 1000,
+  decision_event_id: KEY,
+  writeback_committed: true,
+  activity_urn: 'urn:visionclaw:execution:a',
+  proposal_urn: 'urn:p',
+  ...over,
+});
+
+describe('parseCaseHistory', () => {
+  it('parses rows newest first', () => {
+    const out = parseCaseHistory({
+      case_id: 'c1',
+      decisions: [row({ decided_at_ms: 1, activity_urn: 'urn:a' }), row({ decided_at_ms: 9, activity_urn: 'urn:b' })],
+    });
+    expect(out.map((d) => d.activityUrn)).toEqual(['urn:b', 'urn:a']);
+    expect(out[0]).toMatchObject({ approverLabel: 'human', attributed: true, decidedBy: KEY, writebackCommitted: true });
+  });
+
+  it('treats unknown labels as no label and keeps nulls', () => {
+    const [d] = parseCaseHistory({ decisions: [row({ approver_label: 'root', decided_by: null, reasoning: null, proposal_urn: null })] });
+    expect(d.approverLabel).toBeNull();
+    expect(d.decidedBy).toBeNull();
+    expect(d.reasoning).toBeNull();
+  });
+
+  it('survives malformed input', () => {
+    expect(parseCaseHistory(null)).toEqual([]);
+    expect(parseCaseHistory('x')).toEqual([]);
+    expect(parseCaseHistory({ decisions: 'nope' })).toEqual([]);
+    expect(parseCaseHistory({ decisions: [null, 3, {}, { outcome: 'approve' }, row({ activity_urn: 'urn:ok' })] })).toHaveLength(1);
+  });
+
+  it('does not treat a truthy non-boolean as attributed', () => {
+    const [d] = parseCaseHistory({ decisions: [row({ attributed: 'yes', no_human_signer: 1 })] });
+    expect(d.attributed).toBe(false);
+    expect(d.noHumanSigner).toBe(false);
+  });
+});
+
+describe('parseAgentOnlyDecisions', () => {
+  const agent = (over: Record<string, unknown> = {}) => ({
+    case_id: 'c1', outcome: 'approve', request_signer: KEY, approving_key: KEY, decided_at_ms: 5,
+    decision_event_id: KEY, writeback_committed: true, activity_urn: 'urn:x', written_back: [], ...over,
+  });
+
+  it('sorts newest first and keeps well-formed triples only', () => {
+    const out = parseAgentOnlyDecisions({
+      total: 99,
+      decisions: [
+        agent({ decided_at_ms: 1, activity_urn: 'urn:old' }),
+        agent({ decided_at_ms: 7, activity_urn: 'urn:new', written_back: [{ s: 'urn:s', p: 'https://p', o: 'approve' }, { s: 'x' }, null] }),
+      ],
+    });
+    expect(out.total).toBe(2);
+    expect(out.decisions.map((d) => d.activityUrn)).toEqual(['urn:new', 'urn:old']);
+    expect(out.decisions[0].writtenBack).toEqual([{ s: 'urn:s', p: 'https://p', o: 'approve' }]);
+    expect(out.decisions[1].writtenBack).toEqual([]);
+  });
+
+  it('survives malformed input', () => {
+    expect(parseAgentOnlyDecisions(undefined)).toEqual({ total: 0, decisions: [] });
+    expect(parseAgentOnlyDecisions({ decisions: [{ case_id: 'c' }, 'x'] })).toEqual({ total: 0, decisions: [] });
+    expect(parseAgentOnlyDecisions({ decisions: [agent({ written_back: 'bad' })] }).decisions[0].writtenBack).toEqual([]);
+  });
+});
+
+describe('presentation helpers', () => {
+  it('words the approver label', () => {
+    expect(approverLabelText('human', true)).toBe('Human approver');
+    expect(approverLabelText('custodial', true)).toBe('Custodial backup (agent-held key)');
+    expect(approverLabelText('human', false)).toBe('Unattributed recommendation (not applied)');
+    expect(approverLabelText(null, false)).toBe('Unattributed recommendation (not applied)');
+    expect(approverLabelText(null, true)).toMatch(/not on the roster/);
+  });
+
+  it('words the no-human-signer text and decide disclosure', () => {
+    expect(noHumanSignerText).toMatch(/^No human signer/);
+    expect(decideDisclosure('custodial', false)).toMatch(/custodial key/);
+    expect(decideDisclosure('custodial', true)).toMatch(/No human signer/);
+    expect(decideDisclosure('human', false)).toBeUndefined();
+    expect(decideDisclosure(null, undefined)).toBeUndefined();
+  });
+
+  it('shortens keys', () => {
+    expect(shortKey(KEY)).toBe('abababab…');
+    expect(shortKey('abc')).toBe('abc');
+    expect(shortKey(null)).toBe('unknown');
+  });
+
+  it('formats time', () => {
+    expect(formatDecidedAt(0)).toBe('1970-01-01 00:00:00 UTC');
+    expect(formatDecidedAt(null)).toBe('unknown time');
+  });
+});

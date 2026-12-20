@@ -22,7 +22,7 @@ use super::events::{ActionResponse, UnsignedAcspEvent, KIND_ACTION_RESPONSE};
 use crate::adapters::sqlite_enrichment_repository::{DecisionCursor, SqliteEnrichmentRepository};
 
 /// A human decision delivered for a previously opened broker case.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CaseDecision {
     /// The case id (the 31402 d-tag this response answers).
     pub case_id: String,
@@ -47,6 +47,16 @@ pub struct CaseDecision {
     /// the gap between when the human decided and when this process saw it —
     /// is measurable after the fact rather than only loggable at the moment.
     pub created_at: u64,
+    /// The responder's label on the approver roster, `human` or `custodial`
+    /// (an agent-held backup key); `None` when the roster does not list it
+    /// (the forum relay's admin rule admitted it).
+    pub approver_label: Option<String>,
+    /// True when no human signed anywhere: a custodial responder answered a
+    /// request this service's agent key signed, admitted because agent-only
+    /// sign-off is allowed.
+    pub no_human_signer: bool,
+    /// The key that signed the request (kind 31402) the decision answers.
+    pub request_signer: Option<String>,
 }
 
 impl CaseDecision {
@@ -304,6 +314,24 @@ impl DecisionIntake {
             warn!("[ACSP] refusing unbound decision {}", event.id);
             return None;
         }
+        // Owner rulings 2026-12-20: label the responder from the roster, and
+        // refuse a custodial (agent-held) key answering this agent-signed
+        // request unless agent-only sign-off is allowed.
+        let Some(decision) = label_relay_decision(
+            decision,
+            &request.pubkey.to_hex(),
+            &crate::services::signed_decision::ApproverRoster::from_env(),
+            &crate::services::signed_decision::AgentOnlyPolicy::from_env(),
+        ) else {
+            warn!(
+                "[ACSP] refusing decision {} on case {}: a custodial key may not approve \
+                 this service's own proposal while agent-only sign-off is off; the case \
+                 stays open for a human",
+                event.id,
+                event.tags.identifier().unwrap_or_default()
+            );
+            return None;
+        };
         // Already recorded (a re-read inside the overlap, or a decision that
         // also arrived through the decide route): never re-applied.
         if let Some(repo) = &self.cursor {
@@ -424,7 +452,33 @@ pub fn decision_from_event(event: &Event, case_prefix: &str) -> Option<CaseDecis
         // decision can be correlated back to the request that produced it.
         event_id: event.id.to_hex(),
         created_at: event.created_at.as_u64(),
+        approver_label: None,
+        no_human_signer: false,
+        request_signer: None,
     })
+}
+
+/// Label a relay decision from the roster and apply the custodial guard: the
+/// request was signed by this service's panel key (an agent key), so a
+/// custodial responder is an agent approving an agent's proposal. `None` when
+/// that is refused by policy; the case then stays open for a human.
+pub fn label_relay_decision(
+    mut decision: CaseDecision,
+    request_signer: &str,
+    roster: &crate::services::signed_decision::ApproverRoster,
+    policy: &crate::services::signed_decision::AgentOnlyPolicy,
+) -> Option<CaseDecision> {
+    use crate::services::signed_decision::ApproverLabel;
+    let label = roster.label_of(&decision.responder_pubkey);
+    decision.approver_label = label.map(|l| l.as_str().to_string());
+    decision.request_signer = Some(request_signer.to_ascii_lowercase());
+    if label == Some(ApproverLabel::Custodial) {
+        if !policy.allowed {
+            return None;
+        }
+        decision.no_human_signer = true;
+    }
+    Some(decision)
 }
 
 #[cfg(test)]
@@ -620,6 +674,7 @@ mod tests {
                 decided_at_ms: 0,
                 decision_event_id: Some(via_route.id.to_hex()),
                 decision_created_at_s: Some(3_100),
+                ..Default::default()
             },
         )
         .await
@@ -655,5 +710,48 @@ mod tests {
             .sign_with_keys(&keys)
             .unwrap();
         assert!(decision_from_event(&wrong_kind, "vc-elev-").is_none());
+    }
+}
+
+#[cfg(test)]
+mod relay_label_tests {
+    use super::*;
+    use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
+
+    fn relay_decision(responder: &str) -> CaseDecision {
+        CaseDecision {
+            case_id: "vc-elev-r".into(),
+            action: "approve".into(),
+            reasoning: "fits".into(),
+            responder_pubkey: responder.into(),
+            event_id: "e".repeat(64),
+            created_at: 1_700_000_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_relay_decision_carries_its_roster_label_and_the_custodial_guard_applies() {
+        let (human, backup, panel) = ("1".repeat(64), "2".repeat(64), "3".repeat(64));
+        let roster = ApproverRoster::parse(&format!("{human},{backup}:custodial")).unwrap();
+        let dev = AgentOnlyPolicy::resolve(false, None, None).unwrap();
+        let prod = AgentOnlyPolicy::resolve(true, None, None).unwrap();
+
+        let d = label_relay_decision(relay_decision(&human), &panel, &roster, &prod).unwrap();
+        assert_eq!(d.approver_label.as_deref(), Some("human"));
+        assert!(!d.no_human_signer);
+        assert_eq!(d.request_signer.as_deref(), Some(panel.as_str()));
+
+        // The panel key signed the request: a custodial responder is agent-only.
+        assert!(label_relay_decision(relay_decision(&backup), &panel, &roster, &prod).is_none());
+        let d = label_relay_decision(relay_decision(&backup), &panel, &roster, &dev).unwrap();
+        assert_eq!(d.approver_label.as_deref(), Some("custodial"));
+        assert!(d.no_human_signer);
+
+        // A responder the roster does not list (the relay's admin rule
+        // admitted it) carries no label.
+        let other = "4".repeat(64);
+        let d = label_relay_decision(relay_decision(&other), &panel, &roster, &prod).unwrap();
+        assert_eq!(d.approver_label, None);
     }
 }
