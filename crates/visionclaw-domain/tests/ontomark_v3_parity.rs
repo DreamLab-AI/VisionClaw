@@ -36,9 +36,20 @@ fn golden() -> Value {
     serde_json::from_str(&std::fs::read_to_string(fixture().join("golden.json")).unwrap()).unwrap()
 }
 
-/// `(page, vocabulary version, reason)` where VisionClaw reads a page as NOT
-/// public although ontomark reads it as public. The reverse is never allowed.
-const FAIL_CLOSED: &[(&str, u32)] = &[("working/VcConflictPublic", 3)];
+/// `(page, vocabulary version)` where VisionClaw reads a page as NOT public
+/// although ontomark v0.10.0, which produced `golden.json`, read it as public.
+/// The reverse is never allowed. Each is a page where one field says "not
+/// public" beside one that says "public"; ontomark's own rule agrees with
+/// VisionClaw on all of them since its 2026-12-20 fail-closed ruling
+/// (`decide_public`, ontomark `36f75d8`). The same list, with reasons, is
+/// `FAIL_CLOSED` in `vault-core/tests/ontomark_v3_parity.rs`.
+const FAIL_CLOSED: &[(&str, u32)] = &[
+    ("working/VcConflictPublic", 3),
+    ("knowledge/VcKnowledgePublicShared", 2),
+    ("knowledge/VcKnowledgePublicShared", 3),
+    ("working/VcConflictShared", 2),
+    ("working/VcUnknownVis", 2),
+];
 
 #[test]
 fn the_kg_gate_and_the_publisher_predicate_match_ontomark() {

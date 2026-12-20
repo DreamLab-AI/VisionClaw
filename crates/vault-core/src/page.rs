@@ -39,6 +39,14 @@ use crate::slug::slugify;
 /// existence decision.
 pub const UNPUBLISHED_DIRS: &[&str] = &["_misc"];
 
+/// Folders whose pages are **held back** from publication at any depth,
+/// besides [`UNPUBLISHED_DIRS`]: `misc` is the owner's 2026-09-02 scratch-tray
+/// decision, which the vocabulary 3 migration moved to `working/misc/`.
+/// ontomark holds the same list (`HELD_BACK_DIRS` in its `build/publish.rs`),
+/// and the published site ignores `**/misc/**`. Like [`UNPUBLISHED_DIRS`] this
+/// is a publication rule: the pages are loaded, validated and ingested.
+pub const HELD_BACK_DIRS: &[&str] = &["misc"];
+
 /// Top-level vault folders that hold **no pages**: the Obsidian furniture that
 /// sits beside the pages at the vault root. `templates/` (Templater sources),
 /// `bases/` (`.base` views), `assets/` (binaries) and `journals/` (daily notes,
@@ -258,12 +266,13 @@ impl Page {
     /// Is the page public under `rules`? There is no context-free answer:
     /// `public: true` decides for knowledge pages and under vocabulary 2,
     /// `visibility: public` for working pages under vocabulary 3 or later
-    /// (see [`crate::visibility::Rules`]). Absent, unknown or contradictory
-    /// means not public: under `visibility` rules a `public` that disagrees
-    /// with `visibility` is a conflict and the page is not public.
+    /// (see [`crate::visibility::Rules`]), any field that says otherwise
+    /// vetoes, and a page in a held-back folder ([`is_held_back`] on its
+    /// [`Page::rel_path`]) is never public. Absent, unknown or contradictory
+    /// means not public.
     #[must_use]
     pub fn is_public(&self, rules: crate::visibility::Rules) -> bool {
-        crate::visibility::is_public(&self.frontmatter.map, rules)
+        crate::visibility::is_public(&self.frontmatter.map, rules.at(&self.rel_path))
     }
 
     /// The OKF lifecycle and trust block.
@@ -632,6 +641,29 @@ pub fn is_unpublished(rel: impl AsRef<Path>) -> bool {
         .is_some_and(|p| UNPUBLISHED_DIRS.contains(&p.to_string_lossy().as_ref()))
 }
 
+/// `true` when the page at `rel` is **held back** from publication whatever
+/// its header says: [`is_unpublished`], or any folder on its path (not the
+/// file name) is an [`UNPUBLISHED_DIRS`] or [`HELD_BACK_DIRS`] folder. `rel`
+/// may be vault-relative (`misc/x.md`) or repo-relative (`working/misc/x.md`):
+/// the folders match at any depth, so the answer is the same.
+///
+/// This is ontomark's `held_back` (`build/publish.rs`), which its projection
+/// applies before it asks whether a page is public. [`crate::visibility`]
+/// applies it through [`crate::visibility::Rules::at`].
+#[must_use]
+pub fn is_held_back(rel: impl AsRef<Path>) -> bool {
+    let rel = rel.as_ref();
+    if is_unpublished(rel) {
+        return true;
+    }
+    let mut dirs: Vec<_> = rel.iter().collect();
+    dirs.pop();
+    dirs.iter().any(|d| {
+        let d = d.to_string_lossy();
+        UNPUBLISHED_DIRS.contains(&d.as_ref()) || HELD_BACK_DIRS.contains(&d.as_ref())
+    })
+}
+
 /// Parse a single page given its path and the vault root it sits under.
 ///
 /// The id is `path` relative to `vault_root` without `.md`; a `path` that is
@@ -822,6 +854,43 @@ mod tests {
         // …and still outside the publish scope.
         assert!(is_unpublished("_misc/Held.md"));
         assert!(!is_unpublished("a/Held.md"));
+    }
+
+    #[test]
+    fn a_held_back_folder_holds_at_any_depth_and_never_by_file_name() {
+        for rel in [
+            "_misc/x.md",
+            "a/_misc/x.md",
+            "misc/x.md",
+            "working/misc/x.md",
+            "working/a/misc/x.md",
+        ] {
+            assert!(is_held_back(rel), "{rel} must be held back");
+        }
+        for rel in [
+            "a/b.md",
+            "misc.md",
+            "a/misc.md",
+            "miscellany/b.md",
+            "a/_miscx/b.md",
+        ] {
+            assert!(!is_held_back(rel), "{rel} must not be held back");
+        }
+        for d in HELD_BACK_DIRS {
+            assert!(!UNPUBLISHED_DIRS.contains(d), "{d} is in both lists");
+        }
+    }
+
+    #[test]
+    fn a_page_in_a_held_back_folder_is_not_public_whatever_its_rules() {
+        use crate::visibility::Rules;
+        let text = "---\npublic: true\nvisibility: public\n---\n\nBody.\n";
+        let held = parse_page("working", "working/misc/Held Scratch.md", text).unwrap();
+        let open = parse_page("working", "working/Open Note.md", text).unwrap();
+        for rules in [Rules::PublicFlag, Rules::Visibility] {
+            assert!(!held.is_public(rules), "{rules:?}");
+            assert!(open.is_public(rules), "{rules:?}");
+        }
     }
 
     #[test]

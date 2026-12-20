@@ -13,5 +13,6 @@ The digest of `SHA256SUMS` itself is pinned in that test:
 To update, replace the whole tree from a newer ontomark commit, then update
 the commit and the digest here and in the test. The bundle's own `README.md`
 describes the traps; `expected/inclusion.json` is ontomark's contract.
-The test compares `visibility::is_public` with that contract and names each
-difference in `KNOWN_DIFFERENCES`.
+The test requires the pages `visibility::is_public` reads as public to equal
+that contract exactly, under vocabulary 3, vocabulary 2 and no vocabulary;
+since 2026-12-20 there are no named differences.

@@ -3,7 +3,8 @@
 //! Which key publishes a page depends on the vault and the vocabulary version
 //! (`Rules`), exactly as ontomark's `is_public_under` decides it:
 //! `visibility: public` for a working page under vocabulary 3 or later,
-//! `public: true` alone everywhere else. A page that is migrated from the first
+//! `public: true` everywhere else, and on every vocabulary a field that says
+//! otherwise vetoes (2026-12-20). A page that is migrated from the first
 //! form to the second must stay published, and a re-render must never resolve
 //! a conflict by deleting a key.
 
@@ -26,7 +27,7 @@ fn a_migrated_page_stays_published_and_in_the_graph() {
 
 #[test]
 fn the_reviews_probe_pages_are_private_under_vocabulary_2() {
-    // `visibility` is not a key of vocabulary 2: it must never publish a page.
+    // `visibility` cannot publish a page under vocabulary 2.
     for page in [
         "---\ntype: Note\npublic: false\nvisibility: public\n---\n",
         "---\ntype: Note\nvisibility: public\n---\n",
@@ -79,14 +80,27 @@ fn under_vocabulary_3_a_conflict_fails_closed_and_is_reported() {
 }
 
 #[test]
-fn explicit_public_false_is_only_the_public_key_under_vocabulary_2() {
-    // ADR-2014's class-marker interaction: `visibility: shared` is not an
-    // explicit `public: false` when `visibility` is not a key of the vault.
+fn an_explicit_not_public_is_either_key_under_every_vocabulary() {
+    // ADR-2014's class-marker interaction: since `visibility` vetoes
+    // publication on every vocabulary (2026-12-20), `visibility: shared` is an
+    // explicit "no" under vocabulary 2 as well, like `public: false`.
     let page = "---\nowl-class: mv:Foo\nvisibility: shared\n---\n";
-    assert!(!parse(page, WORKING_V2).public_declared_false);
+    assert!(parse(page, WORKING_V2).public_declared_false);
     assert!(parse(page, WORKING_V3).public_declared_false);
     let page = "---\nowl-class: mv:Foo\npublic: false\n---\n";
     assert!(parse(page, WORKING_V2).public_declared_false);
+}
+
+#[test]
+fn under_vocabulary_2_a_visibility_that_is_not_public_vetoes_public_true() {
+    // ontomark's adversarial "Private Diary": `public: true` beside
+    // `visibility: private` is private on every vocabulary.
+    for v in ["private", "shared", "world"] {
+        let page = format!("---\ntype: Note\npublic: true\nvisibility: {v}\n---\n");
+        let meta = parse(&page, WORKING_V2);
+        assert!(!meta.is_kg_included() && !meta.is_publishable(), "{v}");
+        assert!(meta.visibility_problem.is_some(), "{v}");
+    }
 }
 
 #[test]
@@ -95,7 +109,7 @@ fn a_migrated_page_with_a_class_marker_keeps_the_adr_2014_semantics() {
     // shared`. That is the same declaration as `public: false` (ADR-2014): the
     // formal class is still admitted to the graph (it is structural), is not
     // publishable, and is labelled as included despite the explicit "no".
-    use visionclaw_domain::vault::InclusionReason::{FormalClass, FormalClassDespitePublicFalse};
+    use visionclaw_domain::vault::InclusionReason::FormalClassDespitePublicFalse;
     for visibility in ["shared", "private"] {
         let page = format!("---\ntype: Note\nowl-class: mv:Foo\nvisibility: {visibility}\n---\n");
         let migrated = parse(&page, WORKING_V3);
@@ -117,9 +131,9 @@ fn a_migrated_page_with_a_class_marker_keeps_the_adr_2014_semantics() {
             ),
             (true, false, FormalClassDespitePublicFalse)
         );
-        // Under vocabulary 2 `visibility` is not a key: no explicit "no" there.
+        // Under vocabulary 2 the same `visibility` is the same explicit "no".
         let v2 = parse(&page, WORKING_V2);
-        assert_eq!(v2.inclusion_reason(), FormalClass);
+        assert_eq!(v2.inclusion_reason(), FormalClassDespitePublicFalse);
         assert!(v2.is_kg_included() && !v2.is_publishable());
     }
     // A migrated PUBLIC page with a class marker is public and formal.

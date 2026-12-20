@@ -239,7 +239,9 @@ fn page_is_visible(file_name: &str, content: &str, caller: Option<&str>) -> bool
     };
     let mut node = visionclaw_domain::models::node::Node::default();
     // The flat markdown mirror has no vault layout and no vocabulary: the same
-    // `public: true` reading as `FileService`'s gate, never `visibility`.
+    // `public: true` reading as `FileService`'s gate. `visibility` cannot
+    // publish here but vetoes, and `Page::is_public` holds back a page whose
+    // `file_name` sits in a `misc`/`_misc` folder.
     if page.is_public(vault_core::visibility::Rules::PublicFlag) {
         node.metadata
             .insert("public".to_string(), "true".to_string());

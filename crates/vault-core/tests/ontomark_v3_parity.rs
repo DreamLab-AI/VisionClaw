@@ -34,15 +34,48 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[(
      names the same principal before and after the migration.",
 )];
 
-/// Pages whose publication VisionClaw reads as NOT public where ontomark reads
-/// them as public. `(page, vocabulary version, reason)`. The reverse (public in
-/// VisionClaw, private in ontomark) is never allowed, with no exception list.
-const FAIL_CLOSED: &[(&str, u32, &str)] = &[(
-    "working/VcConflictPublic",
-    3,
-    "`public: false` with `visibility: public`: ontomark lets `visibility` decide; \
+/// Pages whose publication VisionClaw reads as NOT public where ontomark
+/// v0.10.0 (the release `golden.json` was produced by) reads them as public.
+/// `(page, vocabulary version, reason)`. The reverse (public in VisionClaw,
+/// private in ontomark) is never allowed, with no exception list.
+///
+/// Every entry is a page where a field says "not public" beside one that says
+/// "public". ontomark's own rule now agrees with VisionClaw on all of them
+/// (`decide_public`, ontomark `36f75d8`, 2026-12-20: a page is public only if
+/// no field says otherwise); they stay listed because the golden answers are
+/// v0.10.0's and are vendored, not regenerated here.
+const FAIL_CLOSED: &[(&str, u32, &str)] = &[
+    (
+        "working/VcConflictPublic",
+        3,
+        "`public: false` with `visibility: public`: ontomark v0.10.0 let `visibility` decide; \
          VisionClaw fails closed and reports a conflict.",
-)];
+    ),
+    (
+        "knowledge/VcKnowledgePublicShared",
+        2,
+        "`public: true` with `visibility: shared` on a knowledge page: ontomark v0.10.0 ignored \
+         `visibility` there; VisionClaw (and ontomark since 36f75d8) fails closed.",
+    ),
+    (
+        "knowledge/VcKnowledgePublicShared",
+        3,
+        "As under vocabulary 2: a knowledge page is published by `public`, and `visibility: \
+         shared` vetoes it.",
+    ),
+    (
+        "working/VcConflictShared",
+        2,
+        "`public: true` with `visibility: shared` under vocabulary 2: ontomark v0.10.0 ignored \
+         `visibility` there; VisionClaw (and ontomark since 36f75d8) fails closed.",
+    ),
+    (
+        "working/VcUnknownVis",
+        2,
+        "`public: true` with `visibility: world` under vocabulary 2: an unreadable \
+         `visibility` vetoes on every vocabulary.",
+    ),
+];
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ontomark-vocab-v3")
@@ -174,14 +207,14 @@ fn the_reviews_probe_pages_are_not_public_under_vocabulary_2() {
 }
 
 #[test]
-fn a_knowledge_page_ignores_visibility_under_every_vocabulary() {
+fn a_knowledge_page_is_published_by_public_and_vetoed_by_visibility() {
     let fm = pages();
     for version in [2u32, 3] {
         let rules = |id: &str| Rules::for_path(id, Some(version));
         let is = |id: &str| visibility::is_public(&fm[id].map, rules(id));
         assert!(!is("knowledge/VcKnowledgeVisibilityOnly"), "v{version}");
         assert!(!is("knowledge/VcKnowledgeVisibilityConflict"), "v{version}");
-        assert!(is("knowledge/VcKnowledgePublicShared"), "v{version}");
+        assert!(!is("knowledge/VcKnowledgePublicShared"), "v{version}");
         assert!(is("knowledge/VcKnowledgePublicAndVisible"), "v{version}");
     }
 }

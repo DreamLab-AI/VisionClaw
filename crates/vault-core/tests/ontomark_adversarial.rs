@@ -9,20 +9,17 @@
 //! and compares the answer with the contract. The pages are read with
 //! vault-core's own `frontmatter` and `Vocabulary` readers.
 //!
-//! Each page is asked under the bundle's own vocabulary (3) and under
-//! vocabulary 2, because ontomark now fails closed on every version. Where
-//! VisionClaw answers differently the difference is listed in
-//! [`KNOWN_DIFFERENCES`]; the test fails if a listed difference disappears,
-//! if an unlisted one appears, or if VisionClaw's answer for a listed case
-//! changes. It never reads VisionClaw as more permissive than listed.
+//! Each page is asked under the bundle's own vocabulary (3), under
+//! vocabulary 2 and with no vocabulary, because ontomark fails closed on
+//! every version. VisionClaw's set of public pages must equal the contract's
+//! exactly under all three: there are no named differences.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vault_core::frontmatter::{self, Frontmatter};
-use vault_core::page::is_unpublished;
 use vault_core::slug::slugify;
 use vault_core::visibility::{is_public, Rules};
 use vault_core::Vocabulary;
@@ -32,32 +29,6 @@ const UPSTREAM_COMMIT: &str = "6757701cf35a9969c174bc54be531cde1a7f8667";
 
 /// sha256 of the bundle's `SHA256SUMS` file, as pinned by ontomark's owner.
 const SHA256SUMS_DIGEST: &str = "b2b15f3c795d6c68743198f35af784aabc66d747ece1e8f0071c4570ca8297a1";
-
-/// Cases where VisionClaw's `is_public` differs from the bundle.
-/// `(page, vocabulary version, VisionClaw, ontomark, reason)`.
-const KNOWN_DIFFERENCES: &[(&str, u32, bool, bool, &str)] = &[
-    (
-        "working/Private Diary",
-        2,
-        true,
-        false,
-        "`visibility: private` with `public: true`. ontomark now fails closed on every vocabulary \
-         version, so the page is private. VisionClaw ignores `visibility` under vocabulary 2: \
-         `Rules::for_page` returns `PublicFlag` (visibility.rs:61 falls through to the `_` arm) \
-         and `read` takes `public: true` alone (visibility.rs:188-191).",
-    ),
-    (
-        "working/misc/Held Scratch",
-        3,
-        true,
-        false,
-        "`visibility: public` in a held-back `working/misc/` folder. ontomark's publish step holds \
-         `misc` back at any depth (`HELD_BACK_DIRS`). VisionClaw's `is_public` is a header \
-         predicate and reads `visibility: public` as public (visibility.rs:226); the folder rule \
-         lives in `page::is_unpublished`, which holds back only a top-level `_misc` \
-         (page.rs:40, page.rs:628) and so does not catch this page either.",
-    ),
-];
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ontomark-adversarial")
@@ -90,7 +61,11 @@ fn the_bundle_is_vendored_unchanged() {
     assert_eq!(digest(&sums), SHA256SUMS_DIGEST, "SHA256SUMS was edited");
 
     let upstream = manifest("SHA256SUMS");
-    assert_eq!(upstream.len(), 16, "the bundle has 16 files besides SHA256SUMS");
+    assert_eq!(
+        upstream.len(),
+        16,
+        "the bundle has 16 files besides SHA256SUMS"
+    );
     for (hash, path) in &upstream {
         let bytes = std::fs::read(fixture().join(path)).unwrap();
         assert_eq!(&digest(&bytes), hash, "{path} was edited");
@@ -196,7 +171,7 @@ fn expected_public(case: &Case, inclusion: &Value) -> bool {
 }
 
 #[test]
-fn visionclaw_publishes_what_the_bundle_expects_except_the_named_differences() {
+fn visionclaw_publishes_exactly_what_the_bundle_expects() {
     let inclusion = read_json("expected/inclusion.json");
     assert_eq!(inclusion["contract"], "ontomark adversarial bundle 1");
 
@@ -206,55 +181,20 @@ fn visionclaw_publishes_what_the_bundle_expects_except_the_named_differences() {
     let cases = cases();
     assert_eq!(cases.len(), 9, "5 knowledge pages and 4 working pages");
 
-    // The bundle's own vocabulary, then vocabulary 2: ontomark fails closed on
-    // both, so the same expectation applies to both.
-    let mut observed: BTreeMap<(String, u32), (bool, bool)> = BTreeMap::new();
-    let mut compared = 0;
-    for case in &cases {
-        let want = expected_public(case, &inclusion);
-        for version in [vocab.version, 2] {
-            let rules = Rules::for_path(&case.rel, Some(version));
-            let ours = is_public(&case.fm.map, rules);
-            compared += 1;
-            if ours != want {
-                observed.insert((case.id.clone(), version), (ours, want));
-            }
-        }
-    }
-    assert_eq!(compared, cases.len() * 2);
-
-    let listed: BTreeMap<(String, u32), (bool, bool)> = KNOWN_DIFFERENCES
-        .iter()
-        .map(|(page, v, ours, theirs, _)| (((*page).to_owned(), *v), (*ours, *theirs)))
-        .collect();
-    assert_eq!(listed.len(), KNOWN_DIFFERENCES.len(), "a duplicate entry");
-    for (page, v, _, _, reason) in KNOWN_DIFFERENCES {
-        assert!(!reason.is_empty(), "{page} v{v}: a difference needs a reason");
-    }
-    assert_eq!(
-        observed, listed,
-        "VisionClaw and the bundle disagree on a different set of cases than \
-         KNOWN_DIFFERENCES lists: observed {observed:?}"
-    );
-}
-
-#[test]
-fn visionclaw_never_publishes_what_ontomark_keeps_private() {
-    // The safe direction, stated on its own: a page the bundle never exports
-    // is never public in VisionClaw under the bundle's vocabulary, except
-    // the held-back folder case, which the folder rule must cover.
-    let inclusion = read_json("expected/inclusion.json");
-    for case in cases() {
-        if expected_public(&case, &inclusion) {
-            continue;
-        }
-        let ours = is_public(&case.fm.map, Rules::for_path(&case.rel, Some(3)));
-        let named = KNOWN_DIFFERENCES
+    // The bundle's own vocabulary, then vocabulary 2, then none: ontomark
+    // fails closed on every version and holds a folder back whatever the
+    // version, so the same expectation applies to all three.
+    for version in [Some(vocab.version), Some(2), None] {
+        let expected: BTreeSet<&str> = cases
             .iter()
-            .any(|(p, v, ..)| *p == case.id && *v == 3);
-        assert!(!ours || named, "{}: public in VisionClaw only", case.id);
+            .filter(|c| expected_public(c, &inclusion))
+            .map(|c| c.id.as_str())
+            .collect();
+        let ours: BTreeSet<&str> = cases
+            .iter()
+            .filter(|c| is_public(&c.fm.map, Rules::for_path(&c.rel, version)))
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ours, expected, "vocabulary {version:?}");
     }
-    // The one named safe-direction gap under vocabulary 3 is not caught by the
-    // folder rule either: this pins that fact, so a fix there is noticed.
-    assert!(!is_unpublished("working/misc/Held Scratch.md"));
 }

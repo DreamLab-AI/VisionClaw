@@ -26,7 +26,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::Serialize;
-use vault_core::page::{is_unpublished, Page, Vault};
+use vault_core::page::{is_held_back, Page, Vault};
 use vault_core::secrets::{self, CredentialKind};
 
 /// One credential found in a page selected for publication.
@@ -113,30 +113,6 @@ pub struct Staging {
     pub per_vault: std::collections::BTreeMap<String, VaultPublished>,
 }
 
-/// Folders held back from publication at **any** depth, whatever the pages in
-/// them declare.
-///
-/// `_misc` is the projection's own rule ([`is_unpublished`], top level only).
-/// `misc` is the owner's 2026-09-02 scratch-tray decision, which the migration
-/// moved to `working/misc/`; the published site holds it back with the
-/// `**/misc/**` Quartz ignore pattern and the site's `stage-content.sh` with the
-/// same list. Staging a page Quartz then ignores would make the site's
-/// completeness check (`check-urls.sh` [0/7]: staged == built) fail, so the
-/// staging applies the same rule rather than relying on the renderer alone.
-const HELD_BACK_DIRS: &[&str] = &["_misc", "misc"];
-
-/// `true` when a page path (relative to its vault root) is outside the
-/// publish scope.
-fn held_back(rel: &Path) -> bool {
-    if is_unpublished(rel) {
-        return true;
-    }
-    let mut dirs: Vec<_> = rel.iter().collect();
-    dirs.pop();
-    dirs.iter()
-        .any(|d| HELD_BACK_DIRS.contains(&d.to_string_lossy().as_ref()))
-}
-
 /// The publish-tree directory a vault's pages land in.
 ///
 /// This is the published site's URL contract: knowledge pages are Quartz slug
@@ -187,7 +163,10 @@ pub fn stage(vaults: &[&Vault], vocabulary_version: Option<u32>) -> Result<Stagi
         let tree = tree_dir(vault.kind);
         let rules = vault.rules(vocabulary_version);
         for page in &vault.pages {
-            if held_back(&page.rel_path) {
+            // A held-back folder (`misc` or `_misc` at any depth) is outside the
+            // publish scope and not counted as considered. `Page::is_public`
+            // holds it back too; this keeps the counts what they were.
+            if is_held_back(&page.rel_path) {
                 continue;
             }
             counts.considered += 1;

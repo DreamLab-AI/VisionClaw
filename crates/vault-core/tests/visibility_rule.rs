@@ -18,8 +18,6 @@
 //! rules its vault would pass, which is how the vault build, the graph and
 //! the page API reach it.
 
-use std::collections::BTreeMap;
-
 use serde_yaml::{Mapping, Value};
 use vault_core::page::parse_page;
 use vault_core::visibility::{is_public, Rules};
@@ -68,13 +66,7 @@ fn ontomark(map: &Mapping, path: &str, version: Option<u32>) -> bool {
     }
 }
 
-const PUBLIC: &[Option<&str>] = &[
-    None,
-    Some("true"),
-    Some("false"),
-    Some("~"),
-    Some("'true'"),
-];
+const PUBLIC: &[Option<&str>] = &[None, Some("true"), Some("false"), Some("~"), Some("'true'")];
 const VISIBILITY: &[Option<&str>] = &[
     None,
     Some("public"),
@@ -132,8 +124,8 @@ fn matrix() -> Vec<(Cell, bool, bool, bool)> {
                     } else {
                         ("knowledge", vault_core::page::VaultKind::Knowledge)
                     };
-                    let page = parse_page(root, path, &format!("---\n{header}---\n\nBody.\n"))
-                        .unwrap();
+                    let page =
+                        parse_page(root, path, &format!("---\n{header}---\n\nBody.\n")).unwrap();
                     let by_page = page.is_public(Rules::for_page(kind, *version));
                     let theirs = ontomark(&map, path, *version);
                     out.push((
@@ -153,78 +145,52 @@ fn matrix() -> Vec<(Cell, bool, bool, bool)> {
     out
 }
 
-/// Why a cell differs, as far as the rule as it stands explains it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Gap {
-    /// A page in a held-back folder that its header publishes: VisionClaw's
-    /// rule has no location, and `page::is_unpublished` covers only a
-    /// top-level `_misc`.
-    HeldBackFolder,
-    /// `Rules::PublicFlag` (every knowledge page, every page without
-    /// vocabulary 3) ignores `visibility`, so `public: true` publishes a page
-    /// whose `visibility` says `shared`, `private`, an unknown value or null.
-    VisibilityIgnored,
-    /// `Rules::Visibility` reads a `public` that is null or a string as
-    /// absent, so `visibility: public` still publishes the page.
-    UnreadablePublicIgnored,
-}
-
-/// `ours` is VisionClaw's answer: a held-back page is a gap exactly when its
-/// header alone would publish it.
-fn classify(cell: &Cell, ours: bool) -> Option<Gap> {
-    let v3_working = cell.version == Some(3) && cell.path.starts_with("working/");
-    let h = cell.header.as_str();
-    if ontomark_held_back(cell.path) {
-        return ours.then_some(Gap::HeldBackFolder);
+#[test]
+fn visionclaw_publishes_exactly_what_ontomark_publishes_in_every_cell() {
+    let mut differ = Vec::new();
+    let mut public_cells = 0;
+    for (cell, by_rules, by_page, theirs) in matrix() {
+        if by_rules != theirs || by_page != theirs {
+            differ.push((cell, by_rules, by_page, theirs));
+        } else if theirs {
+            public_cells += 1;
+        }
     }
-    if !v3_working && h.starts_with("public: true, visibility:") && !h.ends_with("visibility: public")
-    {
-        return Some(Gap::VisibilityIgnored);
-    }
-    if v3_working
-        && (h == "public: ~, visibility: public" || h == "public: 'true', visibility: public")
-    {
-        return Some(Gap::UnreadablePublicIgnored);
-    }
-    None
+    assert!(
+        differ.is_empty(),
+        "(cell, by rules, by page, ontomark): {differ:#?}"
+    );
+    // The matrix is not vacuous: public pages exist under both rules.
+    // `public: true` alone or with `visibility: public` in the 11 cells read
+    // by `public` (5 unheld paths, less the working ones at version 3):
+    // 2 x 11 = 22; `visibility: public` alone or with `public: true` in the
+    // 4 unheld working paths at version 3: 2 x 4 = 8.
+    assert_eq!(public_cells, 30);
 }
 
 #[test]
-fn the_rule_as_it_stands_differs_from_ontomark_in_three_named_ways() {
-    let mut by_gap: BTreeMap<Gap, Vec<Cell>> = BTreeMap::new();
-    let mut unexplained = Vec::new();
-    let mut compared = 0;
-    for (cell, by_rules, by_page, theirs) in matrix() {
-        compared += 1;
-        assert_eq!(by_rules, by_page, "{cell:?}: the two ways in disagree");
-        match (by_rules == theirs, classify(&cell, by_rules)) {
-            (true, None) => {}
-            (false, Some(gap)) => {
-                // Every gap runs one way: VisionClaw publishes, ontomark does not.
-                assert!(by_rules && !theirs, "{cell:?}");
-                by_gap.entry(gap).or_default().push(cell);
-            }
-            (same, gap) => unexplained.push((cell, same, gap)),
+fn a_held_back_folder_is_held_at_any_depth_and_only_as_a_folder() {
+    let map: Mapping = serde_yaml::from_str("public: true\nvisibility: public").unwrap();
+    for path in [
+        "working/misc/Held Scratch.md",
+        "working/a/b/misc/x.md",
+        "misc/x.md",
+        "_misc/x.md",
+        "working/_misc/x.md",
+        "knowledge/misc/x.md",
+    ] {
+        for version in VERSIONS {
+            let rules = Rules::for_path(path, *version);
+            assert_eq!(rules, Rules::HeldBack, "{path}");
+            assert!(!is_public(&map, rules), "{path} {version:?}");
         }
     }
-    assert_eq!(compared, PUBLIC.len() * VISIBILITY.len() * PATHS.len() * VERSIONS.len());
-    assert!(unexplained.is_empty(), "{unexplained:#?}");
-    let counts: BTreeMap<Gap, usize> = by_gap.iter().map(|(g, c)| (*g, c.len())).collect();
-    // Held back: 5 held paths. Under `public` rules (both knowledge paths at
-    // 3 versions, the three working paths at 2) the 6 headers with
-    // `public: true` publish: 12 x 6 = 72; under `visibility` rules (the three
-    // working paths at version 3) the 4 headers with `visibility: public` and
-    // no `public: false`: 3 x 4 = 12. 84 in all.
-    // Visibility ignored: 4 headers (`public: true` with `visibility` shared,
-    // private, world or null) x 11 cells under `public` rules = 44.
-    // Unreadable public ignored: 2 headers x 4 working paths at version 3 = 8.
-    assert_eq!(
-        counts,
-        BTreeMap::from([
-            (Gap::HeldBackFolder, 84),
-            (Gap::VisibilityIgnored, 44),
-            (Gap::UnreadablePublicIgnored, 8),
-        ]),
-        "{by_gap:#?}"
-    );
+    for path in [
+        "working/misc.md",
+        "working/miscellany/x.md",
+        "working/_miscx/x.md",
+        "knowledge/x.md",
+    ] {
+        assert!(is_public(&map, Rules::for_path(path, Some(3))), "{path}");
+    }
 }

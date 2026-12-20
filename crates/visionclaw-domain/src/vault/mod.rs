@@ -76,13 +76,14 @@ pub struct PageMeta {
     pub owl_class_rejected: Option<String>,
     /// `visibility` as authored (`private`, `shared` or `public`), when the
     /// page carries the key, **whatever the rules**: under
-    /// [`Rules::PublicFlag`] it does not decide publication, but it is still
-    /// the author's text and a re-render writes it back verbatim.
+    /// [`Rules::PublicFlag`] it cannot publish a page (any value but `public`
+    /// vetoes), and it is the author's text, which a re-render writes back
+    /// verbatim.
     /// [`PageMeta::public`] is the answer under the parse rules.
     pub visibility: Option<String>,
     /// Why the `public` / `visibility` pair could not be read cleanly under the
-    /// parse rules: an unreadable `visibility`, a non-boolean `public`, or (under
-    /// [`Rules::Visibility`]) two keys that disagree. The page is not public when
+    /// parse rules: an unreadable `visibility`, a non-boolean `public`, or two
+    /// keys that disagree (under every rule, since 2026-12-20). The page is not public when
     /// two keys disagree or a value is unreadable; the reason is kept so an
     /// author can see it instead of finding the page silently excluded.
     pub visibility_problem: Option<vault_core::visibility::Problem>,
