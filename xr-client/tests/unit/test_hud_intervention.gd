@@ -97,3 +97,39 @@ func test_dwell_reticle_reflects_charge():
 	assert_false(reticle.visible, "reticle hides when the charge clears")
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+# Golden thread (2026-12-20): the headset holds no signer for the human's
+# kind-31403, so a decision made here is recorded unattributed and is not
+# applied. The panel must say so before the operator decides, the request must
+# not claim an identity or author a rationale, and the outcome must say what the
+# server actually did.
+
+func test_panel_says_headset_decisions_are_unattributed():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-9", "x")
+	var notice: Label = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/AttributionNotice")
+	assert_true(notice.visible, "the attribution notice shows with the case")
+	assert_eq(notice.text, hud.HEADSET_DECISION_NOTICE)
+	assert_true(notice.text.contains("unattributed"), "says the decision is unattributed")
+	assert_true(notice.text.contains("not applied"), "says the decision is not applied")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_decide_body_claims_no_identity_and_authors_no_rationale():
+	var hud: Node3D = await _make_hud()
+	var body: Dictionary = hud.decide_body("approve")
+	assert_eq(body, {"outcome": "approve"}, "only the outcome: no broker_pubkey, no template reasoning")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_decision_outcome_notice_reports_what_the_server_did():
+	var hud: Node3D = await _make_hud()
+	assert_true(hud.decision_outcome_notice(200, '{"success":true,"attributed":false}').contains("not applied"))
+	assert_true(hud.decision_outcome_notice(200, '{"success":true,"attributed":true}').contains("applied"))
+	assert_true(hud.decision_outcome_notice(422, '{"code":"rationale_required"}').contains("rationale"))
+	assert_true(hud.decision_outcome_notice(403, "").contains("refused"))
+	hud.queue_free()
+	await get_tree().process_frame

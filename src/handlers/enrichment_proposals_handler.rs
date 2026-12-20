@@ -773,10 +773,14 @@ pub(crate) async fn commit_decision(
         decision_event_id: signed.map(|v| v.event_id.clone()),
         decision_created_at_s: signed.map(|v| v.created_at as i64),
     };
-    let (_, inserted) = repo
-        .record_decision_once(&stored)
-        .await
-        .map_err(|e| format!("failed to persist decision: {e}"))?;
+    // Only an attributed decision closes the case. An unattributed one is a
+    // recommendation: recorded, but the case stays open for a signed decision.
+    let persisted = if record.attributed {
+        repo.record_decision_once(&stored).await
+    } else {
+        repo.record_unapplied_decision(&stored).await
+    };
+    let (_, inserted) = persisted.map_err(|e| format!("failed to persist decision: {e}"))?;
     if !inserted {
         return Ok(CommitOutcome {
             inserted,
@@ -1026,13 +1030,17 @@ pub(crate) async fn apply_decision(
             "knowledge_enrichment",
         );
     }
-    broker_events::broadcast_case_decided(
-        client_coordinator,
-        &case_id,
-        &record.activity_urn,
-        &kernel_action,
-        share_plan,
-    );
+    // Only an attributed decision decides the case; an unattributed one leaves
+    // it open, so the queues must not be told it closed.
+    if record.attributed {
+        broker_events::broadcast_case_decided(
+            client_coordinator,
+            &case_id,
+            &record.activity_urn,
+            &kernel_action,
+            share_plan,
+        );
+    }
 
     // gap-close item 2 (ADR-130 Decision 2): project the decision back to the
     // forum as a kind-31403 ActionResponse so an operator/bridge decision is
@@ -2039,6 +2047,10 @@ mod signed_decision_tests {
         assert_eq!(rows[0].broker_pubkey, None);
         assert_eq!(rows[0].decision_event_id, None);
         assert_eq!(summary_text(&onto).await, before);
+        // A recommendation, not a decision: the case stays open, so a human
+        // can still decide it with a signature (the headset's path, which
+        // holds no signer, depends on this).
+        assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "pending");
     }
 }
 

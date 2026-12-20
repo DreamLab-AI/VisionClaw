@@ -41,6 +41,7 @@ const BackendCaps := preload("res://scripts/backend_caps.gd")
 @onready var intervention_panel: PanelContainer = $HudViewport/HudControl/InterventionPanel
 @onready var case_title: Label = $HudViewport/HudControl/InterventionPanel/IVBox/CaseTitle
 @onready var case_summary: Label = $HudViewport/HudControl/InterventionPanel/IVBox/CaseSummary
+@onready var attribution_notice: Label = $HudViewport/HudControl/InterventionPanel/IVBox/AttributionNotice
 @onready var approve_button: Button = $HudViewport/HudControl/InterventionPanel/IVBox/Buttons/ApproveButton
 @onready var deny_button: Button = $HudViewport/HudControl/InterventionPanel/IVBox/Buttons/DenyButton
 @onready var dwell_reticle: Control = $HudViewport/HudControl/DwellReticle
@@ -2590,6 +2591,14 @@ func _on_mute_toggled(state: bool) -> void:
 
 # --- M2 intervention ---------------------------------------------------------
 
+## The headset has no signer for the human's own key, so it cannot send the
+## signed kind-31403 the server attributes. Its decisions are recorded as
+## unattributed recommendations: the case stays open, nothing is written, and
+## the decision takes effect only when a human signs it from the web control
+## centre. Shown on the panel before the operator decides.
+const HEADSET_DECISION_NOTICE: String = "Decisions made here are recorded unattributed and are not applied. Confirm from the web control centre, which signs with your key."
+
+
 ## Wire the decide path. `http_base` is the visionclaw-server origin (scheme +
 ## host + port, no trailing slash); `nostr_auth` is the Rust NostrAuth that mints
 ## the NIP-98 header.
@@ -2605,6 +2614,9 @@ func show_case(case_id: String, summary: String) -> void:
 		case_title.text = "Awaiting approval — %s" % case_id
 	if case_summary != null:
 		case_summary.text = summary
+	if attribution_notice != null:
+		attribution_notice.text = HEADSET_DECISION_NOTICE
+		attribution_notice.visible = true
 	if intervention_panel != null:
 		intervention_panel.visible = true
 	_refresh_overlay_shield()
@@ -2646,11 +2658,32 @@ func deny_selected_case() -> void:
 	_submit_decision("reject")
 
 
-# POST the decision to the shared broker decide core (power-user-gated). Signing
-# is Rust-side: each NIP-98 token is single-use, enforced by a server-side replay
-# cache that rejects any event id presented twice within its validity window (on
-# top of the ±60s freshness gate). The intent is emitted immediately so the loop
-# is observable even before the round-trip resolves.
+## The decide body the headset sends: the outcome only. It claims no identity
+## (the server attributes a decision only from a signed kind-31403, never from a
+## body field) and authors no rationale (a rationale the human did not write is
+## a fabricated judgement; on a high-risk case the server then asks for one).
+func decide_body(outcome: String) -> Dictionary:
+	return {"outcome": outcome}
+
+
+## What to tell the operator once the decide POST resolves.
+func decision_outcome_notice(response_code: int, body_text: String) -> String:
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	if response_code >= 200 and response_code < 300:
+		if bool(body.get("attributed", false)):
+			return "Decision recorded and applied."
+		return "Recorded unattributed: not applied until confirmed from the web control centre."
+	if str(body.get("code", "")) == "rationale_required":
+		return "This case needs your own written rationale: decide it from the web control centre."
+	return "Decision refused by the server (HTTP %d)." % response_code
+
+
+# POST the decision to the shared broker decide core (power-user-gated). The
+# NIP-98 header authenticates the request (Rust-signed, single-use); it does not
+# attribute the decision, which is recorded unattributed (see
+# HEADSET_DECISION_NOTICE). The intent is emitted immediately so the loop is
+# observable even before the round-trip resolves.
 func _submit_decision(outcome: String) -> void:
 	if _current_case_id.is_empty():
 		push_warning("HUD: no case selected for decision")
@@ -2668,12 +2701,7 @@ func _submit_decision(outcome: String) -> void:
 		return
 	var url := "%s/api/broker/cases/%s/decide" % [_http_base, case_id]
 	var auth: String = _nostr_auth.nip98_header(url, "POST")
-	var pubkey: String = _nostr_auth.pubkey_hex()
-	var body := {
-		"outcome": outcome,
-		"broker_pubkey": pubkey,
-		"reasoning": "in-headset operator decision",
-	}
+	var body := decide_body(outcome)
 	var headers := PackedStringArray([
 		"Authorization: %s" % auth,
 		"Content-Type: application/json",
@@ -2690,7 +2718,7 @@ func _on_decide_completed(
 	result: int,
 	response_code: int,
 	_headers: PackedStringArray,
-	_body: PackedByteArray
+	body: PackedByteArray
 ) -> void:
 	var transport_ok := result == HTTPRequest.RESULT_SUCCESS
 	var accepted := transport_ok and response_code >= 200 and response_code < 300
@@ -2699,6 +2727,8 @@ func _on_decide_completed(
 	if not accepted:
 		push_warning("HUD: decide failed for %s (result=%d code=%d)" % [
 			decided_case, result, response_code])
+	if transport_ok:
+		flash_notice(decision_outcome_notice(response_code, body.get_string_from_utf8()), 6.0)
 	emit_signal("case_decided", decided_case, _last_outcome, accepted)
 	if accepted and _current_case_id == decided_case:
 		clear_case()

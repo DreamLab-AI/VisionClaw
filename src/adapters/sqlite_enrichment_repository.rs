@@ -615,6 +615,19 @@ impl SqliteEnrichmentRepository {
     /// share one transaction, so of two concurrent deliveries of one signed
     /// decision exactly one sees `true`; only that one may write back.
     pub async fn record_decision_once(&self, d: &StoredDecision) -> Result<(i64, bool)> {
+        self.insert_decision(d, true).await
+    }
+
+    /// Record a decision that is NOT applied: the row is written, but the
+    /// proposal's status is left as it is, so the case stays open for a human
+    /// to decide with a signature. The decide routes use this for a decision
+    /// that arrived without a verified signed kind-31403 (a recommendation,
+    /// for example from the headset, which holds no signer).
+    pub async fn record_unapplied_decision(&self, d: &StoredDecision) -> Result<(i64, bool)> {
+        self.insert_decision(d, false).await
+    }
+
+    async fn insert_decision(&self, d: &StoredDecision, transition: bool) -> Result<(i64, bool)> {
         let case_id = d.case_id.clone();
         let outcome = d.outcome.clone();
         let attributed = d.attributed as i64;
@@ -681,12 +694,14 @@ impl SqliteEnrichmentRepository {
                     ])?;
                     decision_id = tx.last_insert_rowid();
 
-                    let mut upd = tx.prepare_cached(
-                        "UPDATE enrichment_proposals
-                         SET status = ?2, updated_at = unixepoch()
-                         WHERE case_id = ?1",
-                    )?;
-                    upd.execute(rusqlite::params![&case_id, &status])?;
+                    if transition {
+                        let mut upd = tx.prepare_cached(
+                            "UPDATE enrichment_proposals
+                             SET status = ?2, updated_at = unixepoch()
+                             WHERE case_id = ?1",
+                        )?;
+                        upd.execute(rusqlite::params![&case_id, &status])?;
+                    }
                 }
                 tx.commit()?;
                 Ok((decision_id, true))
@@ -1151,6 +1166,25 @@ mod tests {
         let decisions = repo.decisions_for("case-2").await.unwrap();
         assert_eq!(decisions.len(), 1);
         assert!(!decisions[0].writeback_committed);
+    }
+
+    #[tokio::test]
+    async fn an_unapplied_decision_is_recorded_and_leaves_the_case_open() {
+        let repo = temp_repo().await;
+        repo.create_or_update(&proposal("case-open")).await.unwrap();
+        let unattributed = StoredDecision {
+            attributed: false,
+            broker_pubkey: None,
+            owner_did: None,
+            ..decision("case-open", false)
+        };
+        let (id, inserted) = repo.record_unapplied_decision(&unattributed).await.unwrap();
+        assert!(id > 0 && inserted);
+        assert_eq!(
+            repo.get("case-open").await.unwrap().unwrap().status,
+            "pending"
+        );
+        assert_eq!(repo.decisions_for("case-open").await.unwrap().len(), 1);
     }
 
     #[tokio::test]

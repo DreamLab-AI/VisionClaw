@@ -70,6 +70,11 @@ text = "Awaiting approval"
 autowrap_mode = 2
 text = "-"
 
+[node name="AttributionNotice" type="Label" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
+modulate = Color(1, 0.75, 0.3, 1)
+autowrap_mode = 2
+text = "-"
+
 [node name="Buttons" type="HBoxContainer" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
 alignment = 1
 
