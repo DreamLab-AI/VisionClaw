@@ -137,11 +137,13 @@ struct DecideResponse {
     activity_urn: String,
     proposal_urn: Option<String>,
     owner_did: Option<String>,
-    /// gap-close item 2 (ADR-130 Decision 2): whether this decision was projected
-    /// back to the forum as a kind-31403 ActionResponse. `published` — the ACSP
-    /// event was accepted; `failed` — an AcspClient is configured but the publish
-    /// was rejected/errored; `skipped` — no AcspClient is configured (the loop is
-    /// degraded and this bit makes it visible rather than silent).
+    /// gap-close item 2 (ADR-130 Decision 2): whether the human's signed
+    /// kind-31403 was forwarded to the forum. `published` — the relay accepted
+    /// it; `failed` — an AcspClient is configured but the publish was
+    /// rejected/errored; `skipped` — no AcspClient is configured (the loop is
+    /// degraded and this bit makes it visible rather than silent);
+    /// `not_signed` — the decision carried no signed event, so nothing is
+    /// published (VisionClaw signs no decision of its own).
     forum_projection: &'static str,
     /// The signed kind-31403's event id when the decision arrived signed.
     decision_event_id: Option<String>,
@@ -729,6 +731,13 @@ pub async fn decide_as_operator(
     apply_decision(case_id, admitted, &state, &client_coordinator).await
 }
 
+/// The event the decide path forwards to the forum: the human's signed
+/// kind-31403 exactly as received, or nothing. VisionClaw never builds or signs
+/// a decision event of its own.
+pub(crate) fn forum_forward(signed: Option<&VerifiedDecision>) -> Option<&NostrEvent> {
+    signed.map(|v| &v.event)
+}
+
 /// Whether a recorded decision writes back into `:summary`: an approval-class
 /// outcome AND an attributed decider. Unattributed approvals are recorded but
 /// never written (no owner DID to scope the KG node).
@@ -1042,43 +1051,36 @@ pub(crate) async fn apply_decision(
         );
     }
 
-    // gap-close item 2 (ADR-130 Decision 2): project the decision back to the
-    // forum as a kind-31403 ActionResponse so an operator/bridge decision is
-    // visible in the forum's `broker_decisions` (previously REST decisions were
-    // invisible to the forum). When no AcspClient is configured this is a LOUD
-    // skip recorded as `forum_projection=skipped` — degraded, not silent.
-    let forum_projection: &'static str = match &state.acsp_client {
-        Some(client) => {
-            // A signed decision is forwarded as the human signed it; an
-            // unsigned one is projected under VisionClaw's panel key.
-            let published = match &signed {
-                Some(v) => client.publish_signed(&v.event).await,
-                None => {
-                    let reasoning = record.reasoning.clone().unwrap_or_default();
-                    let ev = crate::services::acsp::build_action_response(
-                        &case_id,
-                        &kernel_action,
-                        &reasoning,
-                    );
-                    client.publish(&ev).await
-                }
-            };
-            match published {
-                Ok(id) => {
-                    info!(
-                        "[enrichment-decide] forum projection published case={case_id} kind=31403 event={id}"
-                    );
-                    "published"
-                }
-                Err(e) => {
-                    warn!(
-                        "[enrichment-decide] DEGRADED: forum projection FAILED case={case_id}: {e} — decision recorded locally but NOT visible in the forum broker_decisions"
-                    );
-                    "failed"
-                }
-            }
+    // gap-close item 2 (ADR-130 Decision 2): the forum is the single authority
+    // for decisions, so a signed decision is forwarded to it exactly as the
+    // human signed it. VisionClaw produces no kind-31403 of its own (golden
+    // thread, 2026-12-20): an unsigned decision is a local recommendation and
+    // is not published; a service-signed 31403 would put VisionClaw's panel
+    // key where a human's signature belongs. With no AcspClient configured a
+    // signed decision cannot be forwarded: a LOUD skip, degraded not silent.
+    let forum_projection: &'static str = match (forum_forward(signed.as_ref()), &state.acsp_client)
+    {
+        (None, _) => {
+            info!(
+                "[enrichment-decide] case={case_id}: unsigned decision recorded as a recommendation; nothing published to the forum"
+            );
+            "not_signed"
         }
-        None => {
+        (Some(event), Some(client)) => match client.publish_signed(event).await {
+            Ok(id) => {
+                info!(
+                    "[enrichment-decide] forum projection published case={case_id} kind=31403 event={id}"
+                );
+                "published"
+            }
+            Err(e) => {
+                warn!(
+                    "[enrichment-decide] DEGRADED: forum projection FAILED case={case_id}: {e} — decision recorded locally but NOT visible in the forum broker_decisions"
+                );
+                "failed"
+            }
+        },
+        (Some(_), None) => {
             warn!(
                 "[enrichment-decide] DEGRADED: forum projection SKIPPED for case={case_id} — no AcspClient configured (set FORUM_RELAY_URL + ACSP_PANEL_NOSTR_KEY_FILE or ACSP_PANEL_NOSTR_PRIVKEY). The decision is recorded + written locally but is INVISIBLE to the forum broker_decisions."
             );
@@ -1722,6 +1724,30 @@ mod signed_decision_tests {
             admitted.body.broker_pubkey.as_deref(),
             Some(signer.as_str())
         );
+    }
+
+    #[test]
+    fn only_the_humans_signed_event_is_forwarded_to_the_forum() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let admitted = admit_decision(
+            CASE,
+            signed_body(&dec, Some(&req)),
+            Some(&stored_case(Some(&req.id))),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap();
+        // Forwarded byte for byte: same id and signature, the human's key.
+        let forwarded = forum_forward(admitted.signed.as_ref()).unwrap();
+        assert_eq!(
+            serde_json::to_value(forwarded).unwrap(),
+            serde_json::to_value(&dec).unwrap()
+        );
+        assert_eq!(forwarded.pubkey, human.public_key().to_hex());
+        // An unsigned decision produces no forum event at all.
+        assert!(forum_forward(None).is_none());
     }
 
     #[test]

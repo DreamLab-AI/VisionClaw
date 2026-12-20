@@ -277,25 +277,6 @@ pub struct CaseSpec {
     pub request: ActionRequest,
 }
 
-/// Build a kind-31403 ActionResponse (decision) event for `case_id`.
-///
-/// Normally a human admin publishes 31403 from the forum UI; VisionClaw uses
-/// this to **project** an operator/bridge REST decision back to the forum so the
-/// decision is visible in the forum's `broker_decisions` (ADR-130 Decision 2 /
-/// gap-close item 2). The d-tag is the case id (the 31402 it answers); content
-/// is the `{action, reasoning}` shape the consumer and [`ActionResponse`] parse.
-pub fn build_action_response(case_id: &str, action: &str, reasoning: &str) -> UnsignedAcspEvent {
-    let content = ActionResponse {
-        action: action.to_string(),
-        reasoning: reasoning.to_string(),
-    };
-    UnsignedAcspEvent {
-        kind: KIND_ACTION_RESPONSE,
-        tags: vec![vec!["d".into(), case_id.into()]],
-        content: serde_json::to_string(&content).expect("ActionResponse serialises"),
-    }
-}
-
 /// Build a kind-31402 ActionRequest (broker case) event.
 pub fn build_action_request(spec: &CaseSpec) -> UnsignedAcspEvent {
     UnsignedAcspEvent {
@@ -652,16 +633,14 @@ mod broker_kernel_reconciliation {
 /// the forum can read ours.
 ///
 /// The pinned crate exposes `validate_governance_event` (kind range plus a
-/// non-empty `d` tag), typed content structs, and `check_rationale`. It has no
-/// single "validate this 31402/31403" entry point, so content rules are
-/// asserted by deserialising into the crate's own types and calling
-/// `check_rationale` for the 31403 human-rationale rule.
+/// non-empty `d` tag) and typed content structs. It has no single "validate
+/// this 31402" entry point, so content rules are asserted by deserialising into
+/// the crate's own types. VisionClaw builds no kind-31403: a decision is the
+/// human's own signed event, forwarded unchanged (2026-12-20).
 #[cfg(test)]
 mod forum_contract {
     use super::*;
-    use nostr_bbs_core::governance::{
-        self as forum, check_rationale, validate_governance_event, RationaleError, RiskTier,
-    };
+    use nostr_bbs_core::governance::{self as forum, validate_governance_event};
     use nostr_bbs_core::NostrEvent;
 
     /// Wrap an unsigned builder output in the forum's event type. Id and
@@ -1053,95 +1032,6 @@ mod forum_contract {
         let forum_ev = assert_forum_accepts(&ev);
         assert_eq!(forum_ev.kind, 31402);
         serde_json::from_str::<forum::ActionRequest>(&forum_ev.content).unwrap();
-    }
-
-    #[test]
-    fn action_response_31403_parses_as_forum_type() {
-        let reasoning = "Checked the axioms against the corpus; the draft holds.";
-        let ev = assert_forum_accepts(&build_action_response(
-            "vc-elev-finality-mechanism",
-            "approve",
-            reasoning,
-        ));
-        assert_eq!(ev.kind, 31403);
-        let parsed: forum::ActionResponse =
-            serde_json::from_str(&ev.content).expect("forum ActionResponse parses");
-        assert_eq!(parsed.action, "approve");
-        assert_eq!(parsed.reasoning, reasoning);
-        // The d-tag must be the case id of the 31402 it answers.
-        assert_eq!(
-            forum::extract_d_tag(&ev.tags),
-            Some("vc-elev-finality-mechanism")
-        );
-    }
-
-    /// FR2.2: at a High or Critical effective tier a human decision needs a
-    /// rationale of at least `MIN_HUMAN_RATIONALE_CHARS`. A representative
-    /// rationale built by VisionClaw passes at every tier.
-    #[test]
-    fn action_response_31403_with_a_real_rationale_passes_every_tier() {
-        let ev = build_action_response(
-            "c1",
-            "approve",
-            "Checked the axioms against the corpus; the draft holds.",
-        );
-        let parsed: forum::ActionResponse = serde_json::from_str(&ev.content).unwrap();
-        for tier in [
-            RiskTier::Low,
-            RiskTier::Medium,
-            RiskTier::High,
-            RiskTier::Critical,
-        ] {
-            assert_eq!(
-                check_rationale(tier, &parsed.action, Some(&parsed.reasoning)),
-                Ok(()),
-                "tier {tier:?}"
-            );
-        }
-    }
-
-    /// The forum refuses a short rationale at a consequential tier; the builder
-    /// passes the text through verbatim, so the rule bites for short input.
-    /// This documents that the check runs over VisionClaw's output.
-    #[test]
-    fn action_response_31403_short_rationale_is_refused_at_high_tier() {
-        let ev = build_action_response("c1", "approve", "ok");
-        let parsed: forum::ActionResponse = serde_json::from_str(&ev.content).unwrap();
-        assert_eq!(
-            check_rationale(RiskTier::High, &parsed.action, Some(&parsed.reasoning)),
-            Err(RationaleError::TooShort { chars: 2 })
-        );
-        assert_eq!(
-            check_rationale(RiskTier::Medium, &parsed.action, Some(&parsed.reasoning)),
-            Ok(())
-        );
-    }
-
-    /// Every action word VisionClaw's kernel projection can emit is one the
-    /// forum treats as a human decision needing a rationale (or knowingly not).
-    #[test]
-    fn projected_action_vocabulary_is_known_to_the_forum() {
-        for action in ["approve", "reject", "amend", "delegate"] {
-            assert!(forum::outcome_requires_rationale(action), "{action}");
-        }
-    }
-
-    /// KNOWN CONTRACT VIOLATION (reported, not fixed): the decide path projects
-    /// `record.reasoning.unwrap_or_default()`, so a decision recorded without
-    /// reasoning is published as a 31403 with an empty rationale. At a High or
-    /// Critical effective tier the forum relay refuses that. The builder must
-    /// not invent a rationale (the forum forbids filling one in), so the fix
-    /// belongs at the decide route (require reasoning when the case tier is
-    /// High+), not here. This test pins the current behaviour and will fail,
-    /// prompting a revisit, once the producer stops emitting empty rationales.
-    #[test]
-    fn known_failure_empty_rationale_projection_is_refused_at_high_tier() {
-        let ev = build_action_response("c1", "approve", "");
-        let parsed: forum::ActionResponse = serde_json::from_str(&ev.content).unwrap();
-        assert_eq!(
-            check_rationale(RiskTier::High, &parsed.action, Some(&parsed.reasoning)),
-            Err(RationaleError::Missing)
-        );
     }
 }
 
