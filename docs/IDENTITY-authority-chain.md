@@ -127,7 +127,8 @@ a Viewer→ReadOnly — this is what actually denies Viewer writes
 
 `effective_role` (`role_store.rs:194`) resolves precedence: explicit row →
 `Admin` for a legacy power user (`POWER_USER_PUBKEYS`, `nostr_service.rs:134`) →
-else `UserRole::default_authenticated()` = **Editor**. It **fails closed to
+else the configured default, `UserRole::default_authenticated()` = **Viewer**
+when `RBAC_DEFAULT_ROLE` is unset or empty (it was Editor until 2026-12-20). It **fails closed to
 Viewer** on any lookup/parse error (`:204`). Role writes go through
 `assign_checked`/`revoke_checked` (`:243`, `:310`), which enforce the `can_assign`
 lattice and the last-Owner invariant atomically inside one transaction.
@@ -162,10 +163,13 @@ Consequences, by code:
 - **Anonymous reads pass.** `public_reads_enabled` (`rbac_gate.rs:121`) *fails
   closed* structurally (absent flag ⇒ auth required) but the deployment sets it
   explicitly ⇒ every `/api` GET is public; startup logs a `warn!` (`:188`).
-- **Any authenticated pubkey is an Editor.** An unassigned pubkey that passes
-  NIP-98 becomes Editor — `UserRole::default_authenticated()`
-  (`src/models/rbac.rs:70`), reached from `parse_default_role` for both unset and
-  empty `RBAC_DEFAULT_ROLE` (`role_store.rs:197-198`) — i.e. can write the graph.
+- **Any authenticated pubkey is an Editor where the deployment opts in.** The
+  development compose service sets `RBAC_DEFAULT_ROLE=editor` (demo-open), so an
+  unassigned pubkey that passes NIP-98 can write the graph there. Since
+  2026-12-20 the code default for an unset or empty `RBAC_DEFAULT_ROLE` is
+  Viewer (`UserRole::default_authenticated()`, `src/models/rbac.rs`), so a
+  deployment that does not set it, such as the production service, admits
+  unknown signers read-only.
 - **Ownerless boot is allowed.** `RBAC_ALLOW_OWNERLESS=1` downgrades the
   no-Owner condition from a fail-closed startup error to a warning
   (`main.rs:717`–`737`).

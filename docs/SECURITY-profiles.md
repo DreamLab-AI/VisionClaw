@@ -61,9 +61,11 @@ optionality are governed structurally, not by these named vars (see divergences)
 - Effective role precedence: explicit assignment → `Admin` if power-user → else
   the configured unassigned-signer default: **`RBAC_DEFAULT_ROLE`**
   (`editor`|`viewer`, parsed fail-closed in `src/services/role_store.rs`
-  `parse_default_role`), defaulting to **`Editor`** for pre-RBAC compatibility.
-  Under `viewer`, an *unassigned but authenticated* pubkey reads only until an
-  Admin grants a role. Unrecognised values (including `admin`/`owner`) fail
+  `parse_default_role`), defaulting to **`Viewer`** when unset or empty
+  (2026-12-20; it was `Editor` for pre-RBAC compatibility until then). Under
+  `viewer`, an *unassigned but authenticated* pubkey reads only until an Admin
+  grants a role; `editor` is an explicit opt-in that the demo-open and
+  single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
   (`src/services/role_store.rs:204-208`).
@@ -205,8 +207,9 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 
 1. Absence of any security flag must **widen nothing** — every flag fails closed
    except `PUBKEY_VISIBILITY_FILTER`, which fails *safe* (filter on) with the same effect.
-2. `default_authenticated()` and the `Editor` mapping are load-bearing: changing
-   the default role silently re-grants or revokes write access estate-wide.
+2. `default_authenticated()` (`Viewer` since 2026-12-20) and the `Editor`
+   mapping are load-bearing: changing the default role silently re-grants or
+   revokes write access estate-wide.
 3. Release builds must retain the boot-time refusal of dev-auth env/argv
    (`main.rs:117-155`) and the report-mode acknowledgement gate.
 4. NIP-98 must keep both layers — window **and** single-use cache. Removing the

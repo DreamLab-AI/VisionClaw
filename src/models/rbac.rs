@@ -33,11 +33,11 @@ use crate::utils::auth::AccessLevel;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum UserRole {
-    /// Read-only access.
+    /// Read-only access; the default for an authenticated signer with no
+    /// assignment.
     Viewer,
-    /// Read + graph/content mutation (the default for an authenticated user,
-    /// preserving the historical "any authenticated user may write graph"
-    /// behaviour of `AccessLevel::Authenticated`).
+    /// Read + graph/content mutation. Must be granted (or opted into with
+    /// `RBAC_DEFAULT_ROLE=editor`); it is not the default.
     Editor,
     /// User & settings management; everything below Owner.
     Admin,
@@ -57,16 +57,19 @@ impl UserRole {
     }
 
     /// The default role assigned to an authenticated user who has never been
-    /// explicitly granted a role.
+    /// explicitly granted a role: `Viewer`, the least-privileged role that can
+    /// read. Editor and above must be granted (an explicit assignment,
+    /// `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the
+    /// legacy Admin fallback) or opted into for every signer with
+    /// `RBAC_DEFAULT_ROLE=editor`, which the demo-open and single-tenant
+    /// profiles declare.
     ///
-    /// Chosen as `Editor` (not `Viewer`) deliberately: `main`'s pre-RBAC
-    /// `verify_access` mapped every authenticated NIP-98 user to
-    /// `AccessLevel::Authenticated` (read + write-graph). Defaulting to `Editor`
-    /// preserves that behaviour exactly, so enabling RBAC does not silently
-    /// revoke write access from existing users. `Viewer` is an explicit,
-    /// admin-applied downgrade.
+    /// Until 2026-12-20 this was `Editor`, preserving the pre-RBAC "any
+    /// authenticated user may write the graph" behaviour; a key never seen
+    /// before could then reach graph writes and the decision routes. The estate
+    /// audit of that date closed it.
     pub const fn default_authenticated() -> Self {
-        UserRole::Editor
+        UserRole::Viewer
     }
 
     /// Does holding this role satisfy a `required` minimum role?
@@ -223,8 +226,13 @@ mod tests {
         assert_eq!(parsed, UserRole::Owner);
     }
 
+    /// A key the server has never seen may read, and nothing more: Editor and
+    /// above must be granted (estate audit 2026-12-20, golden thread).
     #[test]
-    fn default_authenticated_is_editor() {
-        assert_eq!(UserRole::default_authenticated(), UserRole::Editor);
+    fn default_authenticated_is_viewer() {
+        assert_eq!(UserRole::default_authenticated(), UserRole::Viewer);
+        assert!(!UserRole::default_authenticated()
+            .to_access_level()
+            .has_permission(&AccessLevel::WriteGraph));
     }
 }

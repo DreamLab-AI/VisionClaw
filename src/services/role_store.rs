@@ -33,10 +33,10 @@ pub const RBAC_OWNER_PUBKEY_ENV: &str = "RBAC_OWNER_PUBKEY";
 pub const RBAC_ALLOW_OWNERLESS_ENV: &str = "RBAC_ALLOW_OWNERLESS";
 
 /// Role granted to an authenticated pubkey with no explicit assignment.
-/// Accepted values: `editor` (compatibility default — preserves pre-RBAC
-/// behaviour where every authenticated user could write) and `viewer`
-/// (multi-user-locked posture: unknown signers read only until an Admin
-/// grants a role). Any other value fails closed to `viewer` with an error
+/// Accepted values: `viewer` (the default when unset or empty: unknown signers
+/// read only until an Admin grants a role) and `editor` (an explicit opt-in
+/// that lets every signer write the graph, declared by the demo-open and
+/// single-tenant profiles). Any other value fails closed to `viewer` with an error
 /// log — a typo must never widen access.
 pub const RBAC_DEFAULT_ROLE_ENV: &str = "RBAC_DEFAULT_ROLE";
 
@@ -120,8 +120,9 @@ impl CallerAuthority {
 /// ADR-2010: "revoke" is a misnomer for this operation. Deleting the explicit
 /// row does not deny the target — it drops them back to whatever the ambient
 /// rules grant: `Admin` if they are a legacy power user, otherwise the
-/// configured unassigned-signer default (`Editor` unless overridden). For a
-/// target sitting at `Viewer`, removal *raises* their authority. Callers get
+/// configured unassigned-signer default (`Viewer` unless overridden). Under an
+/// `editor` default, for a target sitting at `Viewer`, removal *raises* their
+/// authority. Callers get
 /// the post-removal effective role and an explicit statement of whether access
 /// was actually reduced, so an operator is never told "revoked" when the user
 /// still holds write access.
@@ -186,8 +187,9 @@ pub struct RoleStore {
 /// Parse an [`RBAC_DEFAULT_ROLE_ENV`] value into the unassigned-signer
 /// default role.
 ///
-/// - `None` (unset) / explicitly empty `""` → `Editor` (ADR-2010 compatibility
-///   default; compose `${VAR:-editor}` interpolation makes empty ≡ unset)
+/// - `None` (unset) / explicitly empty `""` → `Viewer`, the least-privileged
+///   reading role ([`UserRole::default_authenticated`]); empty ≡ unset because
+///   compose interpolation produces it
 /// - `editor` → `Editor`; `viewer` → `Viewer` (case-insensitive, trimmed)
 /// - anything else present — including whitespace-only — → **fail closed** to
 ///   `Viewer` with an error log. `admin` and `owner` are deliberately rejected
@@ -212,8 +214,7 @@ fn parse_default_role(value: Option<&str>) -> UserRole {
 
 /// Read and parse [`RBAC_DEFAULT_ROLE_ENV`] from the process environment.
 /// A present-but-non-UTF-8 value is a *present invalid* value and fails closed
-/// to `Viewer` — it must not be conflated with "unset" (which would widen to
-/// Editor).
+/// to `Viewer`; it is never treated as an explicit `editor`.
 fn resolve_default_role() -> UserRole {
     match std::env::var(RBAC_DEFAULT_ROLE_ENV) {
         Ok(v) => parse_default_role(Some(&v)),
@@ -354,7 +355,7 @@ impl RoleStore {
     ///
     /// Precedence: explicit assignment → `Admin` for legacy power users → else
     /// the configured unassigned-signer default ([`RBAC_DEFAULT_ROLE_ENV`],
-    /// `Editor` unless overridden). **Fails closed** to `Viewer` on any error
+    /// `Viewer` unless overridden). **Fails closed** to `Viewer` on any error
     /// (including an invalid stored role) — never up to Admin/power-user.
     pub async fn effective_role(&self, pubkey: &str, is_power_user: bool) -> UserRole {
         match self.get(pubkey).await {
@@ -853,18 +854,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unassigned_user_gets_editor_default() {
+    async fn unassigned_user_gets_viewer_default() {
         let store = mem_store().await;
         assert_eq!(store.get(PK_A).await.unwrap(), None);
-        assert_eq!(store.effective_role(PK_A, false).await, UserRole::Editor);
+        assert_eq!(store.effective_role(PK_A, false).await, UserRole::Viewer);
     }
 
     #[test]
     fn default_role_parse_lattice() {
-        // Unset and explicitly-empty preserve the ADR-2010 compatibility
-        // default (compose `${VAR:-editor}` makes empty ≡ unset).
-        assert_eq!(parse_default_role(None), UserRole::Editor);
-        assert_eq!(parse_default_role(Some("")), UserRole::Editor);
+        // Unset and explicitly-empty give the least-privileged reading role:
+        // Editor and above must be granted (empty ≡ unset under compose
+        // interpolation).
+        assert_eq!(parse_default_role(None), UserRole::Viewer);
+        assert_eq!(parse_default_role(Some("")), UserRole::Viewer);
         // Explicit values, case-insensitive.
         assert_eq!(parse_default_role(Some("editor")), UserRole::Editor);
         assert_eq!(parse_default_role(Some("Viewer")), UserRole::Viewer);
@@ -1205,7 +1207,7 @@ mod tests {
             RoleStoreError::CallerAuthorityChanged {
                 admission: UserRole::Owner,
                 // the store default for an unassigned signer
-                current: UserRole::Editor,
+                current: UserRole::Viewer,
             }
         ));
     }
@@ -1314,12 +1316,16 @@ mod tests {
 
     // ---- ADR-2010 removal versus revocation ----------------------------------
 
-    /// Removing a Viewer assignment RAISES the target's authority to the
-    /// unassigned default. The outcome must say so rather than reporting a
-    /// revocation.
+    /// Under an `editor` unassigned default (RBAC_DEFAULT_ROLE=editor, the
+    /// demo-open and single-tenant posture), removing a Viewer assignment
+    /// RAISES the target's authority to that default. The outcome must say so
+    /// rather than reporting a revocation.
     #[tokio::test]
     async fn removing_a_viewer_assignment_is_not_a_revocation() {
-        let store = mem_store().await;
+        let conn = Connection::open_in_memory().await.expect("open db");
+        let store = RoleStore::new_with_default(Arc::new(conn), UserRole::Editor)
+            .await
+            .expect("create table");
         store.set(PK_A, UserRole::Viewer, None).await.unwrap();
         let caller = caller_with_role(&store, PK_B, UserRole::Owner).await;
 
@@ -1348,7 +1354,7 @@ mod tests {
 
         let outcome = store.remove_checked(PK_A, false, &caller).await.unwrap();
         assert_eq!(outcome.previous_role, Some(UserRole::Admin));
-        assert_eq!(outcome.effective_after, UserRole::Editor);
+        assert_eq!(outcome.effective_after, UserRole::Viewer);
         assert!(outcome.authority_reduced);
         assert!(
             !outcome.revocation_requires_explicit_viewer(),
@@ -1407,7 +1413,7 @@ mod tests {
         let outcome = store.remove_checked(PK_A, false, &caller).await.unwrap();
         assert!(!outcome.had_explicit_role);
         assert_eq!(outcome.previous_role, None);
-        assert_eq!(outcome.effective_after, UserRole::Editor);
+        assert_eq!(outcome.effective_after, UserRole::Viewer);
         assert!(!outcome.authority_reduced);
     }
 
