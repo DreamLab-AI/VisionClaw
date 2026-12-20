@@ -1081,6 +1081,13 @@ async fn main() -> std::io::Result<()> {
             .wrap(TimeoutMiddleware::with_config(
                 visionclaw_server::middleware::TimeoutConfig::new(Duration::from_secs(30))
                     .with_override("/api/admin/sync", Duration::from_secs(600))
+                    // Pairing a headset signer waits for the human to approve
+                    // `connect` and `get_public_key` on their signer (NIP-46),
+                    // up to two PAIRING_TIMEOUT waits; under nginx's 120 s.
+                    .with_override(
+                        "/api/broker/headset-signer/pairings",
+                        Duration::from_secs(110),
+                    )
             ))
 
 

@@ -269,6 +269,12 @@ pub struct AppState {
     // and keep WS-9 migrations independent.
     pub sqlite_enrichment_repository: Arc<SqliteEnrichmentRepository>,
 
+    /// Headset decisions signed by the human's own remote signer (NIP-46,
+    /// owner ruling 2026-12-20): the pairing store (data/headset-signer.sqlite3,
+    /// mode 0600), the relay transport and the decisions in flight. `None` when
+    /// the store could not be opened; the headset routes then answer 503.
+    pub headset_signer: Option<Arc<crate::services::headset_signer::HeadsetSigner>>,
+
     // gap-close item 2 (ADR-130 Decision 2): optional shared ACSP client that
     // projects operator/bridge REST decisions back to the forum as kind-31403
     // ActionResponse events, so `apply_decision` is visible in the forum's
@@ -459,6 +465,17 @@ impl AppState {
         crate::handlers::enrichment_proposals_handler::store::init(
             sqlite_enrichment_repository.clone(),
         );
+        let headset_signer = match crate::services::headset_signer::HeadsetSigner::open(
+            std::path::Path::new(&data_dir),
+        )
+        .await
+        {
+            Ok(h) => Some(Arc::new(h)),
+            Err(e) => {
+                log::warn!("headset signer pairing store unavailable: {e}");
+                None
+            }
+        };
 
         // RES-a: durable LivenessCanary store — SEPARATE db file so its
         // single-writer posture stays isolated. The harness seeds the P0-wave
@@ -1363,6 +1380,7 @@ impl AppState {
             settings_repository,
             sqlite_settings_repository,
             sqlite_enrichment_repository,
+            headset_signer,
             acsp_client,
             liveness_harness,
             sqlite_kpi_repository,

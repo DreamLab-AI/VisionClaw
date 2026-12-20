@@ -99,37 +99,45 @@ func test_dwell_reticle_reflects_charge():
 	await get_tree().process_frame
 
 
-# Golden thread (2026-12-20): the headset holds no signer for the human's
-# kind-31403, so a decision made here is recorded unattributed and is not
-# applied. The panel must say so before the operator decides, the request must
-# not claim an identity or author a rationale, and the outcome must say what the
-# server actually did.
+# NIP-46 (owner ruling 2026-12-20): the headset holds only a device key. A
+# decision made here asks the human's own paired signer to sign it; the panel
+# says so, the request claims no identity and carries only the human's own
+# reasoning, and every state the server reports is shown honestly.
 
-func test_panel_says_headset_decisions_are_unattributed():
+func test_panel_says_decisions_are_signed_by_your_own_signer():
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-9", "x")
 	var notice: Label = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/AttributionNotice")
-	assert_true(notice.visible, "the attribution notice shows with the case")
+	assert_true(notice.visible, "the signing notice shows with the case")
 	assert_eq(notice.text, hud.HEADSET_DECISION_NOTICE)
-	assert_true(notice.text.contains("unattributed"), "says the decision is unattributed")
-	assert_true(notice.text.contains("not applied"), "says the decision is not applied")
+	assert_true(notice.text.contains("your own signer"), "says the human's signer signs")
+	assert_true(notice.text.contains("never reaches this headset"), "says the key stays on the signer")
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_decide_body_claims_no_identity_and_authors_no_rationale():
+func test_signer_decision_body_claims_no_identity_and_carries_only_the_humans_reasoning():
 	var hud: Node3D = await _make_hud()
-	var body: Dictionary = hud.decide_body("approve")
-	assert_eq(body, {"outcome": "approve"}, "only the outcome: no broker_pubkey, no template reasoning")
+	assert_eq(hud.signer_decision_body("approve", ""), {"action": "approve", "reasoning": ""},
+		"no pubkey, no template reasoning")
+	hud.set_decision_reasoning("I read the cited notes.")
+	assert_eq(hud._decision_reasoning, "I read the cited notes.")
 	hud.queue_free()
 	await get_tree().process_frame
 
 
-func test_decision_outcome_notice_reports_what_the_server_did():
+func test_signer_states_are_shown_honestly():
 	var hud: Node3D = await _make_hud()
-	assert_true(hud.decision_outcome_notice(200, '{"success":true,"attributed":false}').contains("not applied"))
-	assert_true(hud.decision_outcome_notice(200, '{"success":true,"attributed":true}').contains("applied"))
-	assert_true(hud.decision_outcome_notice(422, '{"code":"rationale_required"}').contains("rationale"))
-	assert_true(hud.decision_outcome_notice(403, "").contains("refused"))
+	var awaiting := '{"state":"awaiting_signer","request_id":"r1"}'
+	assert_true(hud.signer_state_notice(202, awaiting).contains("Awaiting your signer"))
+	assert_false(hud.signer_state_is_final(202, awaiting), "awaiting keeps polling")
+	var applied := '{"state":"applied","attributed":true,"approver_label":"human"}'
+	assert_true(hud.signer_state_notice(200, applied).contains("applied"))
+	assert_true(hud.signer_state_is_final(200, applied))
+	assert_true(hud.signer_state_notice(200, '{"state":"refused","code":"decision_signer_not_approver","error":"not on the roster"}').contains("not on the roster"))
+	assert_true(hud.signer_state_notice(200, '{"state":"timed_out"}').contains("stays open"))
+	assert_true(hud.signer_state_notice(403, '{"code":"device_not_paired"}').contains("not paired"))
+	assert_true(hud.signer_state_notice(422, '{"code":"rationale_required"}').contains("rationale"))
+	assert_true(hud.signer_state_is_final(403, ""), "an error ends the request")
 	hud.queue_free()
 	await get_tree().process_frame

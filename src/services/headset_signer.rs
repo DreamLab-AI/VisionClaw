@@ -1,0 +1,1245 @@
+//! Headset decisions signed by the human's own remote signer (NIP-46).
+//!
+//! Owner ruling, 2026-12-20: "go with NIP-46 for the headset". The headset
+//! holds only a device key (`XR_NOSTR_SECRET`), which authenticates its
+//! requests and is never a human's. For the headset to make an attributed
+//! decision, the HUMAN'S OWN signer must sign the kind-31403, with the human's
+//! key never leaving that signer and never reaching the headset or this
+//! server. This server is therefore the NIP-46 ("Nostr Connect") client on the
+//! headset's behalf:
+//!
+//! * **Pairing.** A signed-in human (a control-centre session, NIP-98) gives a
+//!   `bunker://` URI from their signer and names the headset's device key. The
+//!   server generates a per-pairing client key with the library, connects to
+//!   the signer (`connect`, with the URI's secret), asks it for the user's
+//!   public key (`get_public_key`) and refuses the pairing unless that key is
+//!   the signed-in human's. It stores only the signer's public key, the relay
+//!   list, the human and device public keys and its own client key
+//!   ([`PairingStore`]); never a user secret. Unpairing deletes the row and
+//!   with it the client key.
+//! * **Deciding.** The headset sends a decision intent (case, action, the
+//!   human's own reasoning) over its NIP-98 channel. The server looks up the
+//!   pairing BY THE DEVICE KEY the request authenticated with (an unbound
+//!   device is refused), builds the unsigned kind-31403 exactly as the
+//!   control centre does ([`crate::services::signed_decision::decision_template`]),
+//!   sends `sign_event` to the paired signer and waits with a timeout. The
+//!   human approves on their signer. The returned event must be the one asked
+//!   for (same pubkey, time, kind, tags and content) and verify; it then goes
+//!   through the same signed-decision ingest as any other decision.
+//!
+//! No cryptography is written here: key generation, NIP-44 encryption of the
+//! NIP-46 messages, the message types and event signing/verification are the
+//! `nostr` crate's (0.43.1, features `nip44` and `nip46`, the version under the
+//! `nostr-sdk` relay pool already in the tree). A known property of that
+//! dependency: its NIP-44 decryption compares the MAC with `!=` (variable
+//! time) and refuses plaintexts over 65,408 bytes; NIP-46 messages here are a
+//! few hundred bytes. Neither is worked around here.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use log::{debug, warn};
+use nostr_sdk::prelude::*;
+use serde::Serialize;
+use tokio_rusqlite::Connection;
+
+/// How long the server waits for the human to approve on their signer, in
+/// seconds. Default [`DEFAULT_SIGNER_TIMEOUT_SECS`].
+pub const SIGNER_TIMEOUT_ENV: &str = "VISIONCLAW_HEADSET_SIGNER_TIMEOUT_SECS";
+
+/// Default wait for the human's signer.
+pub const DEFAULT_SIGNER_TIMEOUT_SECS: u64 = 120;
+
+/// Wait for each of the signer's answers to `connect` and `get_public_key` at
+/// pairing. Two of these fit inside the route's 110 s request timeout
+/// (`main.rs`), which fits inside nginx's 120 s `/api` read timeout.
+pub const PAIRING_TIMEOUT: Duration = Duration::from_secs(50);
+
+/// The configured signer timeout.
+pub fn signer_timeout_from_env() -> Duration {
+    std::env::var(SIGNER_TIMEOUT_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|s| *s > 0)
+        .map(Duration::from_secs)
+        .unwrap_or(Duration::from_secs(DEFAULT_SIGNER_TIMEOUT_SECS))
+}
+
+// ---------------------------------------------------------------------------
+// Transport
+// ---------------------------------------------------------------------------
+
+/// Why a relay round trip failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransportError {
+    /// No matching answer arrived in time.
+    TimedOut,
+    /// The relays could not be reached or refused the request.
+    Relay(String),
+}
+
+/// Carries NIP-46 events between this server (the client) and a remote
+/// signer. The production implementation is [`RelayTransport`]; tests use an
+/// in-process signer built from the same library at this boundary.
+#[async_trait]
+pub trait Nip46Transport: Send + Sync {
+    /// Publish `request` (a kind-24133 event already signed by the client key)
+    /// to `relays` and return the first kind-24133 event authored by `signer`
+    /// and addressed to `client` for which `matches` holds, or
+    /// [`TransportError::TimedOut`] after `timeout`.
+    async fn round_trip(
+        &self,
+        relays: &[RelayUrl],
+        request: &Event,
+        signer: &PublicKey,
+        client: &PublicKey,
+        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        timeout: Duration,
+    ) -> Result<Event, TransportError>;
+}
+
+/// The production transport: a short-lived `nostr-sdk` relay pool per round
+/// trip, subscribed to the signer's answers before the request is sent.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RelayTransport;
+
+#[async_trait]
+impl Nip46Transport for RelayTransport {
+    async fn round_trip(
+        &self,
+        relays: &[RelayUrl],
+        request: &Event,
+        signer: &PublicKey,
+        client: &PublicKey,
+        matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+        timeout: Duration,
+    ) -> Result<Event, TransportError> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let pool = Client::default();
+        for relay in relays {
+            pool.add_relay(relay.clone())
+                .await
+                .map_err(|e| TransportError::Relay(format!("add relay {relay}: {e}")))?;
+        }
+        pool.connect().await;
+        pool.wait_for_connection(timeout.min(Duration::from_secs(10)))
+            .await;
+
+        let result = async {
+            let mut notifications = pool.notifications();
+            let filter = Filter::new()
+                .kind(Kind::NostrConnect)
+                .author(*signer)
+                .pubkey(*client)
+                .since(Timestamp::from(
+                    request.created_at.as_u64().saturating_sub(10),
+                ));
+            pool.subscribe(filter, None)
+                .await
+                .map_err(|e| TransportError::Relay(format!("subscribe: {e}")))?;
+            pool.send_event(request)
+                .await
+                .map_err(|e| TransportError::Relay(format!("publish: {e}")))?;
+            loop {
+                let next = tokio::time::timeout_at(deadline, notifications.recv())
+                    .await
+                    .map_err(|_| TransportError::TimedOut)?;
+                match next {
+                    Ok(RelayPoolNotification::Event { event, .. }) => {
+                        let event = *event;
+                        if event.kind == Kind::NostrConnect
+                            && event.pubkey == *signer
+                            && matches(&event)
+                        {
+                            return Ok(event);
+                        }
+                    }
+                    Ok(RelayPoolNotification::Shutdown) => {
+                        return Err(TransportError::Relay("relay pool shut down".into()))
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        debug!("[headset-signer] notification stream lagged by {n}");
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                        return Err(TransportError::Relay("relay pool closed".into()))
+                    }
+                }
+            }
+        }
+        .await;
+        pool.shutdown().await;
+        result
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The NIP-46 client
+// ---------------------------------------------------------------------------
+
+/// A headset's binding to a human's remote signer.
+#[derive(Clone)]
+pub struct SignerPairing {
+    /// The human who paired (their own public key; the signer must sign as it).
+    pub human_pubkey: PublicKey,
+    /// The headset's device key (hex), the identity its NIP-98 requests carry.
+    pub device_pubkey: String,
+    /// The remote signer's public key (from the `bunker://` URI).
+    pub signer_pubkey: PublicKey,
+    /// Relays the signer listens on.
+    pub relays: Vec<RelayUrl>,
+    /// This server's per-pairing client key. Never logged or serialised
+    /// except into the pairing store.
+    client_keys: Keys,
+}
+
+impl std::fmt::Debug for SignerPairing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignerPairing")
+            .field("human_pubkey", &self.human_pubkey.to_hex())
+            .field("device_pubkey", &self.device_pubkey)
+            .field("signer_pubkey", &self.signer_pubkey.to_hex())
+            .field("relays", &self.relays)
+            .field("client_pubkey", &self.client_keys.public_key().to_hex())
+            .finish()
+    }
+}
+
+/// The public view of a pairing, for the control centre.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PairingView {
+    pub device_pubkey: String,
+    pub human_pubkey: String,
+    pub signer_pubkey: String,
+    pub relays: Vec<String>,
+    pub client_pubkey: String,
+}
+
+impl SignerPairing {
+    /// The client key's public half.
+    pub fn client_pubkey(&self) -> PublicKey {
+        self.client_keys.public_key()
+    }
+
+    /// The public view (no secret).
+    pub fn view(&self) -> PairingView {
+        PairingView {
+            device_pubkey: self.device_pubkey.clone(),
+            human_pubkey: self.human_pubkey.to_hex(),
+            signer_pubkey: self.signer_pubkey.to_hex(),
+            relays: self.relays.iter().map(|r| r.to_string()).collect(),
+            client_pubkey: self.client_pubkey().to_hex(),
+        }
+    }
+}
+
+/// Why pairing or signing failed. Each has a stable machine code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignerError {
+    /// The URI is not a usable `bunker://` URI.
+    BadUri(String),
+    /// The device key is not a 64-character hex public key.
+    BadDevice(String),
+    /// The signer did not answer in time.
+    TimedOut,
+    /// The relays failed.
+    Transport(String),
+    /// The signer answered with an error (for example, the human declined).
+    Refused(String),
+    /// The signer's answer did not follow NIP-46.
+    Protocol(String),
+    /// The signer signs as a different user than the signed-in human.
+    WrongUser { expected: String, got: String },
+    /// The signer returned a different event than it was asked to sign.
+    Altered(String),
+}
+
+impl SignerError {
+    /// Stable machine-readable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::BadUri(_) => "signer_uri_invalid",
+            Self::BadDevice(_) => "device_key_invalid",
+            Self::TimedOut => "signer_timed_out",
+            Self::Transport(_) => "signer_unreachable",
+            Self::Refused(_) => "signer_refused",
+            Self::Protocol(_) => "signer_protocol_error",
+            Self::WrongUser { .. } => "signer_user_mismatch",
+            Self::Altered(_) => "signer_altered_event",
+        }
+    }
+
+    /// Human-readable explanation.
+    pub fn message(&self) -> String {
+        match self {
+            Self::BadUri(m) | Self::BadDevice(m) | Self::Transport(m) | Self::Protocol(m) => {
+                m.clone()
+            }
+            Self::TimedOut => "the signer did not answer in time".into(),
+            Self::Refused(m) => format!("the signer refused: {m}"),
+            Self::WrongUser { expected, got } => {
+                format!("the signer signs as {got}, not as the signed-in human {expected}")
+            }
+            Self::Altered(m) => {
+                format!("the signer returned a different event than it was asked to sign: {m}")
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for SignerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code(), self.message())
+    }
+}
+
+impl From<TransportError> for SignerError {
+    fn from(e: TransportError) -> Self {
+        match e {
+            TransportError::TimedOut => Self::TimedOut,
+            TransportError::Relay(m) => Self::Transport(m),
+        }
+    }
+}
+
+/// Decrypt a kind-24133 event addressed to `client_keys` into a NIP-46
+/// message (the library's NIP-44 and message parser).
+fn open_message(client_keys: &Keys, event: &Event) -> Option<NostrConnectMessage> {
+    let plain = nip44::decrypt(client_keys.secret_key(), &event.pubkey, &event.content).ok()?;
+    NostrConnectMessage::from_json(plain).ok()
+}
+
+/// Send one NIP-46 request and return the raw `(result, error)` of its
+/// response. An `auth_url` interim answer is skipped: the real answer follows
+/// under the same id.
+async fn call(
+    transport: &dyn Nip46Transport,
+    client_keys: &Keys,
+    signer: &PublicKey,
+    relays: &[RelayUrl],
+    request: &NostrConnectRequest,
+    timeout: Duration,
+) -> Result<(Option<String>, Option<String>), SignerError> {
+    let message = NostrConnectMessage::request(request);
+    let id = message.id().to_string();
+    let event = EventBuilder::nostr_connect(client_keys, *signer, message)
+        .map_err(|e| SignerError::Protocol(format!("build request: {e}")))?
+        .sign_with_keys(client_keys)
+        .map_err(|e| SignerError::Protocol(format!("sign request: {e}")))?;
+    let matcher_keys = client_keys.clone();
+    let matcher_id = id.clone();
+    let matches = move |e: &Event| {
+        e.verify().is_ok()
+            && matches!(
+                open_message(&matcher_keys, e),
+                Some(NostrConnectMessage::Response { ref id, ref result, .. })
+                    if *id == matcher_id && result.as_deref() != Some("auth_url")
+            )
+    };
+    let answer = transport
+        .round_trip(
+            relays,
+            &event,
+            signer,
+            &client_keys.public_key(),
+            &matches,
+            timeout,
+        )
+        .await?;
+    match open_message(client_keys, &answer) {
+        Some(NostrConnectMessage::Response { result, error, .. }) => Ok((result, error)),
+        _ => Err(SignerError::Protocol(
+            "the signer's answer is not a NIP-46 response".into(),
+        )),
+    }
+}
+
+/// Turn a raw response into the typed result for `method`, mapping a signer
+/// error to [`SignerError::Refused`].
+fn typed(
+    method: NostrConnectMethod,
+    result: Option<String>,
+    error: Option<String>,
+) -> Result<ResponseResult, SignerError> {
+    if let Some(error) = error.filter(|e| !e.trim().is_empty()) {
+        return Err(SignerError::Refused(error));
+    }
+    let result = result.ok_or_else(|| SignerError::Protocol("empty response".into()))?;
+    let parsed = ResponseResult::parse(method, result)
+        .map_err(|e| SignerError::Protocol(format!("{method} response: {e}")))?;
+    if parsed.is_error() {
+        return Err(SignerError::Refused("the signer answered 'error'".into()));
+    }
+    Ok(parsed)
+}
+
+/// Pair a headset with the human's remote signer from a `bunker://` URI.
+///
+/// `human` is the signed-in human (their NIP-98 identity); `device_pubkey` is
+/// the headset key they bind. The signer must accept `connect` and report
+/// `human` as its user. Only a `bunker://` URI is accepted: this server does
+/// not offer `nostrconnect://` pairing.
+pub async fn pair(
+    transport: &dyn Nip46Transport,
+    bunker_uri: &str,
+    human: &PublicKey,
+    device_pubkey: &str,
+    timeout: Duration,
+) -> Result<SignerPairing, SignerError> {
+    let device = device_pubkey.trim().to_ascii_lowercase();
+    if !crate::uri::is_pubkey_hex(&device) {
+        return Err(SignerError::BadDevice(
+            "the headset's device key must be a 64-character hex public key".into(),
+        ));
+    }
+    let uri = NostrConnectURI::parse(bunker_uri.trim())
+        .map_err(|e| SignerError::BadUri(format!("not a Nostr Connect URI: {e}")))?;
+    let NostrConnectURI::Bunker {
+        remote_signer_public_key,
+        relays,
+        secret,
+    } = uri
+    else {
+        return Err(SignerError::BadUri(
+            "give the bunker:// URI from your signer; nostrconnect:// pairing is not offered"
+                .into(),
+        ));
+    };
+    if relays.is_empty() {
+        return Err(SignerError::BadUri(
+            "the bunker:// URI names no relay".into(),
+        ));
+    }
+    let client_keys = Keys::generate();
+
+    let (result, error) = call(
+        transport,
+        &client_keys,
+        &remote_signer_public_key,
+        &relays,
+        &NostrConnectRequest::Connect {
+            public_key: remote_signer_public_key,
+            secret: secret.clone(),
+        },
+        timeout,
+    )
+    .await?;
+    // NIP-46: a signer answers `connect` with "ack", or with the secret the
+    // URI carried. Anything else is not a connection.
+    let echoed_secret = matches!((&result, &secret), (Some(r), Some(s)) if r == s);
+    if !echoed_secret {
+        typed(NostrConnectMethod::Connect, result, error)?
+            .to_ack()
+            .map_err(|e| SignerError::Protocol(format!("connect: {e}")))?;
+    }
+
+    let (result, error) = call(
+        transport,
+        &client_keys,
+        &remote_signer_public_key,
+        &relays,
+        &NostrConnectRequest::GetPublicKey,
+        timeout,
+    )
+    .await?;
+    let user = typed(NostrConnectMethod::GetPublicKey, result, error)?
+        .to_get_public_key()
+        .map_err(|e| SignerError::Protocol(format!("get_public_key: {e}")))?;
+    if user != *human {
+        return Err(SignerError::WrongUser {
+            expected: human.to_hex(),
+            got: user.to_hex(),
+        });
+    }
+    Ok(SignerPairing {
+        human_pubkey: *human,
+        device_pubkey: device,
+        signer_pubkey: remote_signer_public_key,
+        relays,
+        client_keys,
+    })
+}
+
+/// Ask the paired signer to sign `unsigned` (whose pubkey is the paired
+/// human) and return the signed event, refusing any answer that is not that
+/// exact event, correctly signed.
+pub async fn request_signature(
+    transport: &dyn Nip46Transport,
+    pairing: &SignerPairing,
+    unsigned: UnsignedEvent,
+    timeout: Duration,
+) -> Result<Event, SignerError> {
+    let (result, error) = call(
+        transport,
+        &pairing.client_keys,
+        &pairing.signer_pubkey,
+        &pairing.relays,
+        &NostrConnectRequest::SignEvent(unsigned.clone()),
+        timeout,
+    )
+    .await?;
+    let signed = typed(NostrConnectMethod::SignEvent, result, error)?
+        .to_sign_event()
+        .map_err(|e| SignerError::Protocol(format!("sign_event: {e}")))?;
+    same_event(&unsigned, &signed)?;
+    signed
+        .verify()
+        .map_err(|e| SignerError::Altered(format!("the signature does not verify: {e}")))?;
+    Ok(signed)
+}
+
+/// The signed event must be the unsigned one asked for, field by field.
+fn same_event(asked: &UnsignedEvent, got: &Event) -> Result<(), SignerError> {
+    if got.pubkey != asked.pubkey {
+        return Err(SignerError::Altered(format!(
+            "signed by {} instead of {}",
+            got.pubkey.to_hex(),
+            asked.pubkey.to_hex()
+        )));
+    }
+    if got.kind != asked.kind {
+        return Err(SignerError::Altered(format!(
+            "kind {} instead of {}",
+            got.kind, asked.kind
+        )));
+    }
+    if got.created_at != asked.created_at {
+        return Err(SignerError::Altered("a different created_at".into()));
+    }
+    if got.content != asked.content {
+        return Err(SignerError::Altered("different content".into()));
+    }
+    let tags = |t: &Tags| -> Vec<Vec<String>> { t.iter().map(|t| t.as_slice().to_vec()).collect() };
+    if tags(&got.tags) != tags(&asked.tags) {
+        return Err(SignerError::Altered("different tags".into()));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Pairing store
+// ---------------------------------------------------------------------------
+
+/// Schema of the pairing store (its own file, `data/headset-signer.sqlite3`).
+pub const PAIRING_SCHEMA: &str = r#"
+PRAGMA secure_delete = ON;
+CREATE TABLE IF NOT EXISTS headset_signer_pairings (
+    device_pubkey      TEXT    PRIMARY KEY,
+    human_pubkey       TEXT    NOT NULL,
+    signer_pubkey      TEXT    NOT NULL,
+    relays_json        TEXT    NOT NULL,
+    client_secret_hex  TEXT    NOT NULL,
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch())
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS headset_signer_human_idx
+    ON headset_signer_pairings(human_pubkey);
+"#;
+
+/// Durable pairings. Holds this server's per-pairing client secret keys, so
+/// the file is created and kept at mode 0600 (owner read/write only), the same
+/// protection the server's own panel key file has
+/// ([`crate::services::acsp::key_file`]); it is not encrypted at rest.
+/// `secure_delete` is on, so an unpaired client key is overwritten in the
+/// file, not merely unlinked from the b-tree.
+pub struct PairingStore {
+    conn: Connection,
+    path: PathBuf,
+}
+
+fn store_err<E: std::fmt::Display>(e: E) -> String {
+    format!("headset signer store: {e}")
+}
+
+impl PairingStore {
+    /// Open (or create) the store at `path` with owner-only permissions.
+    pub async fn open(path: &Path) -> Result<Self, String> {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(store_err)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(store_err)?;
+        // Re-assert: a file that already existed keeps its old mode otherwise.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(store_err)?;
+        drop(file);
+        let conn = Connection::open(path).await.map_err(store_err)?;
+        conn.call(|c| -> rusqlite::Result<()> { c.execute_batch(PAIRING_SCHEMA) })
+            .await
+            .map_err(store_err)?;
+        Ok(Self {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The store's file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Save `pairing`, replacing any earlier pairing of the same device.
+    pub async fn save(&self, pairing: &SignerPairing) -> Result<(), String> {
+        let device = pairing.device_pubkey.clone();
+        let human = pairing.human_pubkey.to_hex();
+        let signer = pairing.signer_pubkey.to_hex();
+        let relays = serde_json::to_string(
+            &pairing
+                .relays
+                .iter()
+                .map(|r| r.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .map_err(store_err)?;
+        let secret = pairing.client_keys.secret_key().to_secret_hex();
+        self.conn
+            .call(move |c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO headset_signer_pairings
+                         (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(device_pubkey) DO UPDATE SET
+                         human_pubkey = excluded.human_pubkey,
+                         signer_pubkey = excluded.signer_pubkey,
+                         relays_json = excluded.relays_json,
+                         client_secret_hex = excluded.client_secret_hex,
+                         created_at = unixepoch()",
+                    rusqlite::params![device, human, signer, relays, secret],
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(store_err)
+    }
+
+    /// The pairing of `device_pubkey`, if the device is bound.
+    pub async fn for_device(&self, device_pubkey: &str) -> Result<Option<SignerPairing>, String> {
+        let device = device_pubkey.to_ascii_lowercase();
+        let row = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                use rusqlite::OptionalExtension;
+                c.query_row(
+                    "SELECT device_pubkey, human_pubkey, signer_pubkey, relays_json,
+                            client_secret_hex
+                     FROM headset_signer_pairings WHERE device_pubkey = ?1",
+                    [&device],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, String>(4)?,
+                        ))
+                    },
+                )
+                .optional()
+            })
+            .await
+            .map_err(store_err)?;
+        row.map(|(device, human, signer, relays, secret)| {
+            let relays: Vec<String> = serde_json::from_str(&relays).map_err(store_err)?;
+            Ok(SignerPairing {
+                human_pubkey: PublicKey::from_hex(&human).map_err(store_err)?,
+                device_pubkey: device,
+                signer_pubkey: PublicKey::from_hex(&signer).map_err(store_err)?,
+                relays: relays
+                    .iter()
+                    .map(|r| RelayUrl::parse(r).map_err(store_err))
+                    .collect::<Result<_, _>>()?,
+                client_keys: Keys::parse(&secret).map_err(store_err)?,
+            })
+        })
+        .transpose()
+    }
+
+    /// The pairings `human_pubkey` made, public view only.
+    pub async fn for_human(&self, human_pubkey: &str) -> Result<Vec<PairingView>, String> {
+        let human = human_pubkey.to_ascii_lowercase();
+        let devices: Vec<String> = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare(
+                    "SELECT device_pubkey FROM headset_signer_pairings
+                     WHERE human_pubkey = ?1 ORDER BY created_at DESC, device_pubkey",
+                )?;
+                let rows = stmt.query_map([&human], |r| r.get::<_, String>(0))?;
+                rows.collect()
+            })
+            .await
+            .map_err(store_err)?;
+        let mut out = Vec::with_capacity(devices.len());
+        for d in devices {
+            if let Some(p) = self.for_device(&d).await? {
+                out.push(p.view());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Unpair `device_pubkey`, if `human_pubkey` paired it. Deletes the row and
+    /// so the client key. Returns whether a pairing was removed.
+    pub async fn remove(&self, human_pubkey: &str, device_pubkey: &str) -> Result<bool, String> {
+        let human = human_pubkey.to_ascii_lowercase();
+        let device = device_pubkey.to_ascii_lowercase();
+        self.conn
+            .call(move |c| -> rusqlite::Result<bool> {
+                let n = c.execute(
+                    "DELETE FROM headset_signer_pairings
+                     WHERE device_pubkey = ?1 AND human_pubkey = ?2",
+                    rusqlite::params![device, human],
+                )?;
+                Ok(n > 0)
+            })
+            .await
+            .map_err(store_err)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pending headset decisions
+// ---------------------------------------------------------------------------
+
+/// Where a headset decision stands. The headset polls for it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SignerDecisionState {
+    /// Sent to the human's signer; waiting for them to approve there.
+    AwaitingSigner,
+    /// Signed, verified and admitted; `attributed` and `writeback_committed`
+    /// say what the decide core did.
+    Applied {
+        decision_event_id: String,
+        attributed: bool,
+        approver_label: Option<String>,
+        no_human_signer: bool,
+        writeback_committed: bool,
+    },
+    /// Refused, with the reason (by the signer, or by the ingest).
+    Refused { code: String, error: String },
+    /// The signer did not answer in time. Nothing was recorded; the case
+    /// stays open.
+    TimedOut,
+}
+
+struct Pending {
+    device: String,
+    case_id: String,
+    started: Instant,
+    state: SignerDecisionState,
+}
+
+/// In-memory table of headset decisions in flight (lost on restart: a signer
+/// answer that arrives after a restart is not received, and the case simply
+/// stays open).
+#[derive(Default)]
+pub struct SignerRequests {
+    inner: Mutex<HashMap<String, Pending>>,
+}
+
+/// Finished entries are kept this long for the headset to read.
+const KEEP_FINISHED: Duration = Duration::from_secs(3600);
+
+impl SignerRequests {
+    /// Start tracking a request for `device` on `case_id`; returns its id.
+    pub fn start(&self, device: &str, case_id: &str) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.retain(|_, p| p.started.elapsed() < KEEP_FINISHED);
+        map.insert(
+            id.clone(),
+            Pending {
+                device: device.to_ascii_lowercase(),
+                case_id: case_id.to_string(),
+                started: Instant::now(),
+                state: SignerDecisionState::AwaitingSigner,
+            },
+        );
+        id
+    }
+
+    /// Record the outcome of request `id`.
+    pub fn finish(&self, id: &str, state: SignerDecisionState) {
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(p) = map.get_mut(id) {
+            p.state = state;
+        } else {
+            warn!("[headset-signer] finished an unknown request {id}");
+        }
+    }
+
+    /// The state of request `id`, only for the device that made it.
+    pub fn state_for(&self, id: &str, device: &str) -> Option<(String, SignerDecisionState)> {
+        let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.get(id)
+            .filter(|p| p.device == device.to_ascii_lowercase())
+            .map(|p| (p.case_id.clone(), p.state.clone()))
+    }
+}
+
+/// The live service: the pairing store, the transport, the timeout and the
+/// table of decisions in flight.
+pub struct HeadsetSigner {
+    pub store: PairingStore,
+    pub transport: Arc<dyn Nip46Transport>,
+    pub timeout: Duration,
+    pub requests: SignerRequests,
+}
+
+impl HeadsetSigner {
+    /// Open the store under `data_dir` with the relay transport and the
+    /// configured timeout.
+    pub async fn open(data_dir: &Path) -> Result<Self, String> {
+        Ok(Self {
+            store: PairingStore::open(&data_dir.join("headset-signer.sqlite3")).await?,
+            transport: Arc::new(RelayTransport),
+            timeout: signer_timeout_from_env(),
+            requests: SignerRequests::default(),
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    //! An in-process remote signer built from the same library: real keys,
+    //! real NIP-46 messages, real NIP-44 encryption, at the transport
+    //! boundary (no relay process is available to the tests).
+    use super::*;
+
+    /// How the fake signer behaves on `sign_event`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Behaviour {
+        /// Signs exactly what it was asked to.
+        Honest,
+        /// Signs with altered content.
+        AlterContent,
+        /// Signs with a different kind.
+        AlterKind,
+        /// Signs with an extra tag.
+        AlterTags,
+        /// Signs with a different key than the user's.
+        OtherKey,
+        /// Never answers.
+        Silent,
+        /// Answers with an error (the human declined).
+        Decline,
+    }
+
+    /// A remote signer holding `user` (its NIP-46 key is the user key, which
+    /// NIP-46 allows). Accepts `connect` with `secret`.
+    pub struct FakeSigner {
+        pub user: Keys,
+        pub secret: Option<String>,
+        pub behaviour: Mutex<Behaviour>,
+        /// Every request the signer received, decrypted.
+        pub seen: Mutex<Vec<NostrConnectRequest>>,
+    }
+
+    impl FakeSigner {
+        pub fn new(user: Keys, secret: Option<&str>) -> Self {
+            Self {
+                user,
+                secret: secret.map(String::from),
+                behaviour: Mutex::new(Behaviour::Honest),
+                seen: Mutex::new(Vec::new()),
+            }
+        }
+
+        pub fn set(&self, b: Behaviour) {
+            *self.behaviour.lock().unwrap() = b;
+        }
+
+        /// A `bunker://` URI for this signer.
+        pub fn bunker_uri(&self) -> String {
+            NostrConnectURI::Bunker {
+                remote_signer_public_key: self.user.public_key(),
+                relays: vec![RelayUrl::parse("wss://relay.example.test").unwrap()],
+                secret: self.secret.clone(),
+            }
+            .to_string()
+        }
+
+        fn answer(&self, req: &NostrConnectRequest) -> Option<NostrConnectResponse> {
+            let behaviour = *self.behaviour.lock().unwrap();
+            match req {
+                NostrConnectRequest::Connect { public_key, secret } => {
+                    if *public_key != self.user.public_key() || *secret != self.secret {
+                        return Some(NostrConnectResponse::with_error("bad connect"));
+                    }
+                    Some(NostrConnectResponse::with_result(ResponseResult::Ack))
+                }
+                NostrConnectRequest::GetPublicKey => Some(NostrConnectResponse::with_result(
+                    ResponseResult::GetPublicKey(self.user.public_key()),
+                )),
+                NostrConnectRequest::SignEvent(unsigned) => {
+                    let mut u = unsigned.clone();
+                    u.id = None;
+                    let keys = match behaviour {
+                        Behaviour::Silent => return None,
+                        Behaviour::Decline => {
+                            return Some(NostrConnectResponse::with_error("user declined"))
+                        }
+                        Behaviour::AlterContent => {
+                            u.content = u.content.replace("approve", "reject");
+                            self.user.clone()
+                        }
+                        Behaviour::AlterKind => {
+                            u.kind = Kind::Custom(1);
+                            self.user.clone()
+                        }
+                        Behaviour::AlterTags => {
+                            let mut tags: Vec<Tag> = u.tags.to_vec();
+                            tags.push(Tag::parse(["t", "extra"]).unwrap());
+                            u.tags = Tags::from_list(tags);
+                            self.user.clone()
+                        }
+                        Behaviour::OtherKey => {
+                            let other = Keys::generate();
+                            u.pubkey = other.public_key();
+                            other
+                        }
+                        Behaviour::Honest => self.user.clone(),
+                    };
+                    let signed = u.sign_with_keys(&keys).expect("sign");
+                    Some(NostrConnectResponse::with_result(
+                        ResponseResult::SignEvent(Box::new(signed)),
+                    ))
+                }
+                _ => Some(NostrConnectResponse::with_error("unsupported")),
+            }
+        }
+    }
+
+    impl FakeSigner {
+        /// Answer one kind-24133 request event as a remote signer would:
+        /// decrypt, record, answer, encrypt back to the sender. `None` when
+        /// the signer stays silent.
+        pub fn respond(&self, request: &Event) -> Result<Option<Event>, TransportError> {
+            request
+                .verify()
+                .map_err(|e| TransportError::Relay(e.to_string()))?;
+            let plain = nip44::decrypt(self.user.secret_key(), &request.pubkey, &request.content)
+                .map_err(|e| TransportError::Relay(e.to_string()))?;
+            let msg = NostrConnectMessage::from_json(plain)
+                .map_err(|e| TransportError::Relay(e.to_string()))?;
+            let id = msg.id().to_string();
+            let req = msg
+                .to_request()
+                .map_err(|e| TransportError::Relay(e.to_string()))?;
+            self.seen.lock().unwrap().push(req.clone());
+            Ok(self.answer(&req).map(|res| {
+                EventBuilder::nostr_connect(
+                    &self.user,
+                    request.pubkey,
+                    NostrConnectMessage::response(id, res),
+                )
+                .unwrap()
+                .sign_with_keys(&self.user)
+                .unwrap()
+            }))
+        }
+    }
+
+    /// A minimal NIP-01 relay on a loopback port that hosts `signer`: it
+    /// accepts `REQ`/`EVENT`/`CLOSE`, answers `OK` and `EOSE`, and delivers the
+    /// signer's answer to every subscription whose filter matches (the
+    /// library's `Filter::match_event`). Lets the production
+    /// [`RelayTransport`] run end to end over real websockets.
+    pub async fn loopback_relay(signer: Arc<FakeSigner>) -> RelayUrl {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = RelayUrl::parse(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let signer = signer.clone();
+                tokio::spawn(async move {
+                    let Ok(ws) = tokio_tungstenite::accept_async(tcp).await else {
+                        return;
+                    };
+                    let (mut tx, mut rx) = ws.split();
+                    let mut subs: Vec<(String, Vec<Filter>)> = Vec::new();
+                    while let Some(Ok(msg)) = rx.next().await {
+                        let Message::Text(text) = msg else { continue };
+                        let Ok(serde_json::Value::Array(parts)) =
+                            serde_json::from_str::<serde_json::Value>(&text)
+                        else {
+                            continue;
+                        };
+                        let mut out: Vec<serde_json::Value> = Vec::new();
+                        match parts.first().and_then(|v| v.as_str()) {
+                            Some("REQ") => {
+                                let sub = parts[1].as_str().unwrap_or_default().to_string();
+                                let filters = parts[2..]
+                                    .iter()
+                                    .filter_map(|f| Filter::from_json(f.to_string()).ok())
+                                    .collect();
+                                subs.push((sub.clone(), filters));
+                                out.push(serde_json::json!(["EOSE", sub]));
+                            }
+                            Some("CLOSE") => {
+                                let sub = parts[1].as_str().unwrap_or_default();
+                                subs.retain(|(s, _)| s != sub);
+                            }
+                            Some("EVENT") => {
+                                let Ok(event) = Event::from_json(parts[1].to_string()) else {
+                                    continue;
+                                };
+                                out.push(serde_json::json!(["OK", event.id.to_hex(), true, ""]));
+                                if event.kind == Kind::NostrConnect {
+                                    if let Ok(Some(answer)) = signer.respond(&event) {
+                                        for (sub, filters) in &subs {
+                                            if filters.iter().any(|f| {
+                                                f.match_event(&answer, MatchEventOptions::default())
+                                            }) {
+                                                out.push(serde_json::json!([
+                                                    "EVENT",
+                                                    sub,
+                                                    serde_json::from_str::<serde_json::Value>(
+                                                        &answer.as_json()
+                                                    )
+                                                    .unwrap()
+                                                ]));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        for m in out {
+                            if tx.send(Message::Text(m.to_string())).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        url
+    }
+
+    #[async_trait]
+    impl Nip46Transport for FakeSigner {
+        async fn round_trip(
+            &self,
+            _relays: &[RelayUrl],
+            request: &Event,
+            signer: &PublicKey,
+            client: &PublicKey,
+            matches: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
+            timeout: Duration,
+        ) -> Result<Event, TransportError> {
+            assert_eq!(*signer, self.user.public_key(), "addressed to this signer");
+            assert_eq!(request.pubkey, *client, "sent by the client key");
+            let Some(answer) = self.respond(request)? else {
+                tokio::time::sleep(timeout).await;
+                return Err(TransportError::TimedOut);
+            };
+            if matches(&answer) {
+                Ok(answer)
+            } else {
+                tokio::time::sleep(timeout).await;
+                Err(TransportError::TimedOut)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+
+    const T: Duration = Duration::from_millis(200);
+
+    #[tokio::test]
+    async fn pairing_connects_and_binds_the_device_to_the_human() {
+        let human = Keys::generate();
+        let signer = FakeSigner::new(human.clone(), Some("s3cret"));
+        let device = Keys::generate().public_key().to_hex();
+        let p = pair(
+            &signer,
+            &signer.bunker_uri(),
+            &human.public_key(),
+            &device,
+            T,
+        )
+        .await
+        .unwrap();
+        assert_eq!(p.human_pubkey, human.public_key());
+        assert_eq!(p.device_pubkey, device);
+        assert_eq!(p.signer_pubkey, human.public_key());
+        let seen = signer.seen.lock().unwrap().clone();
+        assert!(matches!(seen[0], NostrConnectRequest::Connect { .. }));
+        assert_eq!(seen[1], NostrConnectRequest::GetPublicKey);
+    }
+
+    #[tokio::test]
+    async fn pairing_refuses_a_signer_for_another_user_and_bad_input() {
+        let (human, other) = (Keys::generate(), Keys::generate());
+        let signer = FakeSigner::new(other, None);
+        let device = Keys::generate().public_key().to_hex();
+        let err = pair(
+            &signer,
+            &signer.bunker_uri(),
+            &human.public_key(),
+            &device,
+            T,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code(), "signer_user_mismatch");
+
+        let err = pair(
+            &signer,
+            &signer.bunker_uri(),
+            &human.public_key(),
+            "nope",
+            T,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code(), "device_key_invalid");
+
+        let client_uri = NostrConnectURI::client(
+            Keys::generate().public_key(),
+            [RelayUrl::parse("wss://relay.example.test").unwrap()],
+            "VisionClaw",
+        )
+        .to_string();
+        let err = pair(&signer, &client_uri, &human.public_key(), &device, T)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "signer_uri_invalid");
+
+        // The secret must match.
+        let strict = FakeSigner::new(human.clone(), Some("right"));
+        let wrong_secret = strict.bunker_uri().replace("right", "wrong");
+        let err = pair(&strict, &wrong_secret, &human.public_key(), &device, T)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "signer_refused");
+    }
+
+    #[tokio::test]
+    async fn the_store_keeps_public_data_and_the_client_key_at_0600_and_unpair_deletes_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let human = Keys::generate();
+        let signer = FakeSigner::new(human.clone(), None);
+        let device = Keys::generate().public_key().to_hex();
+        let p = pair(
+            &signer,
+            &signer.bunker_uri(),
+            &human.public_key(),
+            &device,
+            T,
+        )
+        .await
+        .unwrap();
+        let store = PairingStore::open(&dir.path().join("hs.sqlite3"))
+            .await
+            .unwrap();
+        store.save(&p).await.unwrap();
+        let mode = std::fs::metadata(store.path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "mode {mode:o}");
+
+        let back = store.for_device(&device).await.unwrap().unwrap();
+        assert_eq!(back.view(), p.view());
+        assert_eq!(back.client_pubkey(), p.client_pubkey());
+        let listed = store.for_human(&human.public_key().to_hex()).await.unwrap();
+        assert_eq!(listed, vec![p.view()]);
+        // The public view carries no secret.
+        let json = serde_json::to_string(&listed).unwrap();
+        assert!(!json.contains(&p.client_keys.secret_key().to_secret_hex()));
+        assert!(!format!("{p:?}").contains(&p.client_keys.secret_key().to_secret_hex()));
+
+        // Only the human who paired may unpair.
+        let stranger = Keys::generate().public_key().to_hex();
+        assert!(!store.remove(&stranger, &device).await.unwrap());
+        assert!(store
+            .remove(&human.public_key().to_hex(), &device)
+            .await
+            .unwrap());
+        assert!(store.for_device(&device).await.unwrap().is_none());
+        // secure_delete: the client secret is not left in the file.
+        drop(store);
+        let bytes = std::fs::read(dir.path().join("hs.sqlite3")).unwrap();
+        let secret = p.client_keys.secret_key().to_secret_hex();
+        assert!(
+            !bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
+            "the unpaired client key is still in the file"
+        );
+    }
+
+    /// The production transport end to end over websockets: pair, then sign,
+    /// through a loopback relay hosting the in-process signer.
+    #[tokio::test]
+    async fn the_relay_transport_pairs_and_signs_over_a_loopback_relay() {
+        let human = Keys::generate();
+        let signer = Arc::new(FakeSigner::new(human.clone(), Some("loop")));
+        let relay = loopback_relay(signer.clone()).await;
+        let uri = NostrConnectURI::Bunker {
+            remote_signer_public_key: human.public_key(),
+            relays: vec![relay],
+            secret: Some("loop".into()),
+        }
+        .to_string();
+        let device = Keys::generate().public_key().to_hex();
+        let wait = Duration::from_secs(10);
+        let pairing = pair(&RelayTransport, &uri, &human.public_key(), &device, wait)
+            .await
+            .unwrap();
+        let unsigned = EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve"}"#)
+            .tags([Tag::parse(["d", "vc-elev-loop"]).unwrap()])
+            .build(human.public_key());
+        let signed = request_signature(&RelayTransport, &pairing, unsigned, wait)
+            .await
+            .unwrap();
+        assert_eq!(signed.pubkey, human.public_key());
+        assert!(signed.verify().is_ok());
+
+        // A silent signer times out over the relay too.
+        signer.set(Behaviour::Silent);
+        let unsigned = EventBuilder::new(Kind::Custom(31403), "{}").build(human.public_key());
+        let err = request_signature(
+            &RelayTransport,
+            &pairing,
+            unsigned,
+            Duration::from_millis(800),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, SignerError::TimedOut);
+    }
+
+    #[test]
+    fn the_request_table_answers_only_the_device_that_asked() {
+        let reqs = SignerRequests::default();
+        let dev = "a".repeat(64);
+        let id = reqs.start(&dev, "case-1");
+        assert_eq!(
+            reqs.state_for(&id, &dev),
+            Some(("case-1".into(), SignerDecisionState::AwaitingSigner))
+        );
+        assert_eq!(reqs.state_for(&id, &"b".repeat(64)), None);
+        reqs.finish(&id, SignerDecisionState::TimedOut);
+        assert_eq!(
+            reqs.state_for(&id, &dev.to_ascii_uppercase()),
+            Some(("case-1".into(), SignerDecisionState::TimedOut))
+        );
+    }
+}

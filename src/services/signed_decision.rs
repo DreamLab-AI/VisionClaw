@@ -541,6 +541,28 @@ struct DecisionContent {
     reasoning: Option<String>,
 }
 
+/// The forum's rationale rule (`nostr_bbs_core::governance::check_rationale`)
+/// at `request`'s effective tier: a resolving decision on a high or critical
+/// request needs the deciding human's own words.
+pub fn check_request_rationale(
+    request: &NostrEvent,
+    action: &str,
+    reasoning: Option<&str>,
+) -> Result<(), DecisionRefusal> {
+    let tier = effective_tier(
+        None,
+        TaskProperties::from_tags(&request.tags).as_ref(),
+        extract_tag(&request.tags, "risk-tier").map(RiskTier::parse),
+        RiskTier::default(),
+    );
+    check_rationale(tier, action, reasoning).map_err(|e| {
+        DecisionRefusal::RationaleRequired(format!(
+            "a {}-tier request needs the deciding human's own rationale: {e}",
+            tier.as_str()
+        ))
+    })
+}
+
 /// Verify a signed 31403 against the signed 31402 it answers, for `case_id`.
 pub fn verify_signed_decision(
     case_id: &str,
@@ -608,18 +630,7 @@ pub fn verify_signed_decision(
 
     // The forum's own rationale rule at the request's effective tier: the
     // relay refuses such a decision, so it must not be applied here either.
-    let tier = effective_tier(
-        None,
-        TaskProperties::from_tags(&request.tags).as_ref(),
-        extract_tag(&request.tags, "risk-tier").map(RiskTier::parse),
-        RiskTier::default(),
-    );
-    check_rationale(tier, &action, content.reasoning.as_deref()).map_err(|e| {
-        DecisionRefusal::RationaleRequired(format!(
-            "a {}-tier request needs the deciding human's own rationale: {e}",
-            tier.as_str()
-        ))
-    })?;
+    check_request_rationale(request, &action, content.reasoning.as_deref())?;
 
     Ok(VerifiedDecision {
         case_id: case_id.to_string(),
@@ -636,6 +647,69 @@ pub fn verify_signed_decision(
         no_human_signer: false,
         event: decision.clone(),
     })
+}
+
+/// Kind of the human's decision (the contract's `action-response`).
+pub const KIND_DECISION: u16 = 31403;
+
+/// The decision verbs the governance contract allows (`manifest.json`
+/// `decision_actions`), as the control centre's builder lists them.
+pub const DECISION_ACTIONS: [&str; 7] = [
+    "approve",
+    "reject",
+    "amend",
+    "delegate",
+    "promote",
+    "demote",
+    "precedent",
+];
+
+/// The tags and content of an unsigned kind-31403, built exactly as the
+/// control centre builds it (`client/src/features/control-center/governance/signedDecision.ts`
+/// `buildDecisionTemplate`): tags `["d", case]`, `["e", request id]`; content
+/// the canonical JSON (the forum crate's [`canonical_json_string`], sorted
+/// keys, compact) of `action`, `case_id`, `iri` when there is one, and the
+/// human's `reasoning` verbatim. Refuses what that builder refuses, except the
+/// rationale rule, which the ingest applies at the request's effective tier.
+pub fn decision_template(
+    case_id: &str,
+    request_event_id: &str,
+    action: &str,
+    reasoning: &str,
+    iri: Option<&str>,
+) -> Result<(Vec<Vec<String>>, String), DecisionRefusal> {
+    let case_id = case_id.trim();
+    if case_id.is_empty() {
+        return Err(DecisionRefusal::Malformed(
+            "the decision names no case".into(),
+        ));
+    }
+    if !crate::uri::is_pubkey_hex(request_event_id) {
+        return Err(DecisionRefusal::BindingMismatch(
+            "this case has no signed request to answer, so a decision on it cannot be signed"
+                .into(),
+        ));
+    }
+    if !DECISION_ACTIONS.contains(&action) {
+        return Err(DecisionRefusal::Malformed(format!(
+            "'{action}' is not a decision the contract allows"
+        )));
+    }
+    let mut content = serde_json::json!({
+        "action": action,
+        "case_id": case_id,
+        "reasoning": reasoning,
+    });
+    if let Some(iri) = iri {
+        content["iri"] = serde_json::json!(iri);
+    }
+    Ok((
+        vec![
+            vec!["d".to_string(), case_id.to_string()],
+            vec!["e".to_string(), request_event_id.to_string()],
+        ],
+        nostr_bbs_core::governance::canonical_json_string(&content),
+    ))
 }
 
 /// The custodial guard (owner rulings, 2026-12-20). A decision whose signer is
@@ -1025,6 +1099,49 @@ mod tests {
             let err = startup_check(production, env_of(&[bad.clone()])).unwrap_err();
             assert!(err.contains("unknown label 'deputy'"), "{err}");
         }
+    }
+
+    /// Reproduce the control centre's golden decision (its own fixture,
+    /// written by `signedDecision.ts`) and the forum contract's golden 31403:
+    /// same tags, same content bytes, same NIP-01 id.
+    #[test]
+    fn the_template_matches_the_control_centre_and_the_contract_byte_for_byte() {
+        use nostr_sdk::prelude::{EventBuilder, Kind, PublicKey, Tag, Timestamp};
+        let check = |golden: &serde_json::Value, iri: Option<&str>| {
+            let content: serde_json::Value =
+                serde_json::from_str(golden["content"].as_str().unwrap()).unwrap();
+            let (tags, body) = decision_template(
+                golden["tags"][0][1].as_str().unwrap(),
+                golden["tags"][1][1].as_str().unwrap(),
+                content["action"].as_str().unwrap(),
+                content["reasoning"].as_str().unwrap(),
+                iri,
+            )
+            .unwrap();
+            assert_eq!(body, golden["content"].as_str().unwrap());
+            assert_eq!(serde_json::json!(tags), golden["tags"]);
+            let mut unsigned = EventBuilder::new(Kind::Custom(31403), body)
+                .tags(tags.into_iter().map(|t| Tag::parse(t).unwrap()))
+                .custom_created_at(Timestamp::from(golden["created_at"].as_u64().unwrap()))
+                .build(PublicKey::from_hex(golden["pubkey"].as_str().unwrap()).unwrap());
+            assert_eq!(unsigned.id().to_hex(), golden["id"].as_str().unwrap());
+        };
+        let client: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/client/src/features/control-center/governance/__fixtures__/client-signed-decision.json"
+        )))
+        .unwrap();
+        check(&client["body"]["signed_decision"], None);
+        let contract: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/governance-contract-v1/31403-action-response.json"
+        )))
+        .unwrap();
+        check(&contract, Some("urn:ngm:class:golden-example"));
+
+        assert!(decision_template("c", "nope", "approve", "", None).is_err());
+        assert!(decision_template("c", &"a".repeat(64), "rubber-stamp", "", None).is_err());
+        assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
     }
 
     #[test]

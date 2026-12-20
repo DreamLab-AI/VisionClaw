@@ -7,6 +7,7 @@ import { graphDataManager, type GraphData } from '../features/graph/managers/gra
 import { NodeContextMenu } from '../features/graph/components/NodeContextMenu';
 import { AgentOpsSurface } from '../features/control-center/agents/AgentOpsSurface';
 import { AcspCaseQueue } from '../features/control-center/governance/AcspCaseQueue';
+import { HeadsetSignerPairing } from '../features/control-center/governance/HeadsetSignerPairing';
 import { KpiPanel } from '../features/control-center/kpi/KpiPanel';
 import { createLogger } from '../utils/loggerConfig';
 
@@ -92,6 +93,9 @@ const MainLayoutContent: React.FC = () => {
         {/* REC-2/D3 (PRD-023 WP-4): broker case queue + ambient ACSP open-case
             indicator, driven by broker:* WS events. */}
         <AcspCaseQueue />
+
+        {/* Pair the human's own NIP-46 signer so a headset can ask it to sign decisions. */}
+        <HeadsetSignerPairing />
       </div>
 
       {/* Right: status (outermost), then KPIs. */}

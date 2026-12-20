@@ -13,6 +13,7 @@ pub mod file_service;
 pub mod github;
 pub mod github_sync_service;
 pub mod graph_serialization;
+pub mod headset_signer;
 pub mod integration_config;
 pub mod management_api_client;
 pub mod mcp_relay_manager;

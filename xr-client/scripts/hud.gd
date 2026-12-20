@@ -126,6 +126,10 @@ var _last_outcome: String = ""
 # request and its response; the completion handler must attribute the verdict to
 # the case that was actually submitted, not whatever is on screen now.
 var _pending_case_id: String = ""
+# NIP-46 (owner ruling 2026-12-20): the human's own reasoning for the next
+# decision, and the server's id for a decision awaiting the human's signer.
+var _decision_reasoning: String = ""
+var _signer_request_id: String = ""
 var _open_case_count: int = 0
 var _pulse_time: float = 0.0
 
@@ -2591,12 +2595,15 @@ func _on_mute_toggled(state: bool) -> void:
 
 # --- M2 intervention ---------------------------------------------------------
 
-## The headset has no signer for the human's own key, so it cannot send the
-## signed kind-31403 the server attributes. Its decisions are recorded as
-## unattributed recommendations: the case stays open, nothing is written, and
-## the decision takes effect only when a human signs it from the web control
-## centre. Shown on the panel before the operator decides.
-const HEADSET_DECISION_NOTICE: String = "Decisions made here are recorded unattributed and are not applied. Confirm from the web control centre, which signs with your key."
+## The headset holds only a device key, never the human's. A decision made here
+## is a request: the server asks the human's own remote signer (NIP-46, paired
+## from the web control centre) to sign the kind-31403, the human approves it
+## there, and only that signed event is attributed and applied. Shown on the
+## panel before the operator decides.
+const HEADSET_DECISION_NOTICE: String = "Decisions made here are signed by your own signer: approve each one there. Your key never reaches this headset."
+
+## Seconds between polls of a decision awaiting the human's signer.
+const SIGNER_POLL_SECONDS: float = 2.0
 
 
 ## Wire the decide path. `http_base` is the visionclaw-server origin (scheme +
@@ -2658,32 +2665,66 @@ func deny_selected_case() -> void:
 	_submit_decision("reject")
 
 
-## The decide body the headset sends: the outcome only. It claims no identity
-## (the server attributes a decision only from a signed kind-31403, never from a
-## body field) and authors no rationale (a rationale the human did not write is
-## a fabricated judgement; on a high-risk case the server then asks for one).
-func decide_body(outcome: String) -> Dictionary:
-	return {"outcome": outcome}
+## The human's own reasoning for the next decision, typed or dictated. Sent
+## verbatim; the headset never writes one of its own.
+func set_decision_reasoning(text: String) -> void:
+	_decision_reasoning = text
 
 
-## What to tell the operator once the decide POST resolves.
-func decision_outcome_notice(response_code: int, body_text: String) -> String:
+## The decision intent the headset sends: the action and the human's own
+## reasoning. It claims no identity: the server finds the human's signer by
+## this headset's device key, and attributes only what that signer signs.
+func signer_decision_body(action: String, reasoning: String) -> Dictionary:
+	return {"action": action, "reasoning": reasoning}
+
+
+## This headset's device key (hex), which the human binds in the control centre.
+func _device_key() -> String:
+	if _nostr_auth == null:
+		return ""
+	return str(_nostr_auth.pubkey_hex())
+
+
+## Whether a server answer ends a headset decision (anything but awaiting).
+func signer_state_is_final(response_code: int, body_text: String) -> bool:
+	if response_code < 200 or response_code >= 300:
+		return true
 	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
 	var body: Dictionary = parsed if parsed is Dictionary else {}
-	if response_code >= 200 and response_code < 300:
-		if bool(body.get("attributed", false)):
-			return "Decision recorded and applied."
-		return "Recorded unattributed: not applied until confirmed from the web control centre."
-	if str(body.get("code", "")) == "rationale_required":
-		return "This case needs your own written rationale: decide it from the web control centre."
-	return "Decision refused by the server (HTTP %d)." % response_code
+	return str(body.get("state", "")) != "awaiting_signer"
 
 
-# POST the decision to the shared broker decide core (power-user-gated). The
-# NIP-98 header authenticates the request (Rust-signed, single-use); it does not
-# attribute the decision, which is recorded unattributed (see
-# HEADSET_DECISION_NOTICE). The intent is emitted immediately so the loop is
-# observable even before the round-trip resolves.
+## What to tell the operator, from the intent's answer or a state poll.
+func signer_state_notice(response_code: int, body_text: String) -> String:
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	var code := str(body.get("code", ""))
+	if response_code < 200 or response_code >= 300:
+		if code == "device_not_paired":
+			return "This headset is not paired with your signer. Pair it from the web control centre with device key %s." % _device_key()
+		if code == "rationale_required":
+			return "This case needs your own written rationale before your signer is asked."
+		return "Decision refused by the server (HTTP %d)." % response_code
+	match str(body.get("state", "")):
+		"awaiting_signer":
+			return "Awaiting your signer: approve the decision there."
+		"applied":
+			if not bool(body.get("attributed", false)):
+				return "Signed, but recorded unattributed: not applied."
+			if str(body.get("approver_label", "")) == "custodial":
+				return "Signed with a custodial (agent-held) key and applied."
+			return "Signed by you and applied."
+		"refused":
+			return "Refused: %s" % str(body.get("error", code))
+		"timed_out":
+			return "Your signer did not answer in time. The case stays open."
+	return "Unexpected answer from the server (HTTP %d)." % response_code
+
+
+# POST the decision intent (power-user-gated, NIP-98 with the device key). The
+# server answers 202 while it asks the human's signer; the HUD then polls the
+# request until it is applied, refused or timed out. The intent is emitted
+# immediately so the loop is observable before the round-trip resolves.
 func _submit_decision(outcome: String) -> void:
 	if _current_case_id.is_empty():
 		push_warning("HUD: no case selected for decision")
@@ -2699,9 +2740,9 @@ func _submit_decision(outcome: String) -> void:
 	if _nostr_auth == null or _http_base.is_empty() or decide_http == null:
 		push_warning("HUD: intervention not configured; decision not dispatched")
 		return
-	var url := "%s/api/broker/cases/%s/decide" % [_http_base, case_id]
+	var url := "%s/api/broker/cases/%s/signer-decisions" % [_http_base, case_id]
 	var auth: String = _nostr_auth.nip98_header(url, "POST")
-	var body := decide_body(outcome)
+	var body := signer_decision_body(outcome, _decision_reasoning)
 	var headers := PackedStringArray([
 		"Authorization: %s" % auth,
 		"Content-Type: application/json",
@@ -2712,6 +2753,29 @@ func _submit_decision(outcome: String) -> void:
 		return
 	_last_outcome = outcome
 	_pending_case_id = case_id
+	_signer_request_id = ""
+
+
+# GET the state of the decision awaiting the human's signer.
+func _poll_signer_request() -> void:
+	if _signer_request_id.is_empty() or _nostr_auth == null or decide_http == null:
+		return
+	var url := "%s/api/broker/signer-decisions/%s" % [_http_base, _signer_request_id]
+	var auth: String = _nostr_auth.nip98_header(url, "GET")
+	var err := decide_http.request(url, PackedStringArray(["Authorization: %s" % auth]), HTTPClient.METHOD_GET)
+	if err != OK:
+		push_warning("HUD: signer state poll failed to start (%d)" % err)
+		_finish_signer_decision(false)
+
+
+func _finish_signer_decision(applied: bool) -> void:
+	var decided_case := _pending_case_id
+	_pending_case_id = ""
+	_signer_request_id = ""
+	_decision_reasoning = ""
+	emit_signal("case_decided", decided_case, _last_outcome, applied)
+	if applied and _current_case_id == decided_case:
+		clear_case()
 
 
 func _on_decide_completed(
@@ -2720,18 +2784,30 @@ func _on_decide_completed(
 	_headers: PackedStringArray,
 	body: PackedByteArray
 ) -> void:
-	var transport_ok := result == HTTPRequest.RESULT_SUCCESS
-	var accepted := transport_ok and response_code >= 200 and response_code < 300
-	var decided_case := _pending_case_id
-	_pending_case_id = ""
-	if not accepted:
-		push_warning("HUD: decide failed for %s (result=%d code=%d)" % [
-			decided_case, result, response_code])
-	if transport_ok:
-		flash_notice(decision_outcome_notice(response_code, body.get_string_from_utf8()), 6.0)
-	emit_signal("case_decided", decided_case, _last_outcome, accepted)
-	if accepted and _current_case_id == decided_case:
-		clear_case()
+	if result != HTTPRequest.RESULT_SUCCESS:
+		push_warning("HUD: decide failed for %s (result=%d)" % [_pending_case_id, result])
+		flash_notice("The server could not be reached. The case stays open.", 6.0)
+		_finish_signer_decision(false)
+		return
+	var text := body.get_string_from_utf8()
+	flash_notice(signer_state_notice(response_code, text), 6.0)
+	if not signer_state_is_final(response_code, text):
+		if _signer_request_id.is_empty():
+			var parsed: Variant = JSON.parse_string(text)
+			if parsed is Dictionary:
+				_signer_request_id = str(parsed.get("request_id", ""))
+		if _signer_request_id.is_empty():
+			_finish_signer_decision(false)
+			return
+		get_tree().create_timer(SIGNER_POLL_SECONDS).timeout.connect(_poll_signer_request)
+		return
+	var parsed_final: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	var final: Dictionary = parsed_final if parsed_final is Dictionary else {}
+	var applied := response_code >= 200 and response_code < 300 \
+		and str(final.get("state", "")) == "applied" and bool(final.get("attributed", false))
+	if not applied:
+		push_warning("HUD: decision for %s not applied (code=%d)" % [_pending_case_id, response_code])
+	_finish_signer_decision(applied)
 
 
 ## Beat readout from beat_pulse.gd (~4 Hz). `mic_on` is the real capture state

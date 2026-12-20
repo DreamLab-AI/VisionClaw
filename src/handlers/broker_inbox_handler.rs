@@ -265,8 +265,11 @@ pub async fn case_by_id(path: web::Path<String>) -> HttpResponse {
 /// `ontology_handler.rs:913-918`. The agentbox bridge authenticates through the
 /// same middleware via its `X-Agent-Key` service credential.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
+    // Owner ruling 2026-12-20: headset decisions signed by the human's own
+    // remote signer (NIP-46): pairing from the control centre, and the
+    // headset's decision intent and its state, bound to the device key.
     cfg.service(
-        web::scope("/broker")
+        crate::handlers::headset_signer_handler::register(web::scope("/broker"))
             .wrap(RequireAuth::power_user())
             .route("/inbox", web::get().to(inbox))
             .route("/cases/{id}", web::get().to(case_by_id))
