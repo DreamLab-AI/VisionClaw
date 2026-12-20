@@ -115,6 +115,10 @@ pub(crate) struct RegenerateReport {
     /// Approved write-backs replayed from `enrichment_decisions`: those that
     /// cite a verified signed kind-31403 (`decision_event_id`).
     pub replayed: usize,
+    /// The replayed write-backs by who signed them (human, custodial, no
+    /// human signer, unlabelled), so the report never presents a custodial
+    /// or agent-only approval as a human's.
+    pub replayed_by_signer: crate::services::kpi_compute::SignerCounts,
     /// Committed attributed approvals that carry no signed event id (recorded
     /// before signed decision ingest, or attributed from an authenticated
     /// request rather than a signature). Their attribution cannot be
@@ -167,6 +171,7 @@ pub(crate) async fn regenerate_derived(
     }
 
     let mut replayed = 0usize;
+    let mut signer_classes = Vec::with_capacity(verified.len());
     for d in &verified {
         ontology
             .append_derived_summary(
@@ -183,6 +188,11 @@ pub(crate) async fn regenerate_derived(
             .await
             .map_err(|e| format!("replay of write-back for case {} failed: {e}", d.case_id))?;
         replayed += 1;
+        signer_classes.push(crate::services::kpi_compute::SignerClass::of(
+            None,
+            d.approver_label.as_deref(),
+            d.no_human_signer,
+        ));
     }
 
     // Provenance marker so the regeneration is observable + idempotent.
@@ -206,6 +216,7 @@ pub(crate) async fn regenerate_derived(
     Ok(RegenerateReport {
         activity_urn: activity,
         replayed,
+        replayed_by_signer: crate::services::kpi_compute::SignerCounts::tally(signer_classes),
         unverified_not_replayed: unverified.len(),
     })
 }
@@ -227,6 +238,7 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
             "success": true,
             "cleared": ["summary", "observed"],
             "replayed_writebacks": report.replayed,
+            "replayed_by_signer": report.replayed_by_signer,
             "unverified_not_replayed": report.unverified_not_replayed,
             "activity_urn": report.activity_urn,
         })),
@@ -433,14 +445,30 @@ mod tests {
     async fn regenerate_replays_only_verified_decisions_and_counts_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let (onto, enrich) = repos(dir.path()).await;
-        decide_and_write_back(&onto, &enrich, decision("case-v", true, false, 10)).await;
+        let mut custodial = decision("case-c", true, false, 15);
+        custodial.approver_label = Some("custodial".into());
+        let mut agent_only = decision("case-n", true, false, 16);
+        agent_only.approver_label = Some("custodial".into());
+        agent_only.no_human_signer = true;
+        let mut human = decision("case-v", true, false, 10);
+        human.approver_label = Some("human".into());
+        decide_and_write_back(&onto, &enrich, human).await;
+        decide_and_write_back(&onto, &enrich, custodial).await;
+        decide_and_write_back(&onto, &enrich, agent_only).await;
         decide_and_write_back(&onto, &enrich, legacy_decision("case-l1", 20)).await;
         decide_and_write_back(&onto, &enrich, legacy_decision("case-l2", 30)).await;
         assert!(summary_text(&onto).await.contains("case-l1"));
 
         let report = regenerate_derived(&onto, &enrich).await.unwrap();
 
-        assert_eq!(report.replayed, 1);
+        assert_eq!(report.replayed, 3);
+        // Custodial and agent-only approvals are replayed (they are verified
+        // decisions) but counted apart from the human one.
+        let s = report.replayed_by_signer;
+        assert_eq!(
+            (s.human, s.custodial, s.no_human_signer, s.unlabelled, s.system),
+            (1, 1, 1, 0, 0)
+        );
         assert_eq!(report.unverified_not_replayed, 2);
         let after = summary_text(&onto).await;
         assert!(

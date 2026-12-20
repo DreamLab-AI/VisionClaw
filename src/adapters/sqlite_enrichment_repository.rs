@@ -433,11 +433,27 @@ pub struct KpiDecisionRow {
     pub activity_urn: String,
     pub decided_at_ms: i64,
     pub decided_by: Option<String>,
+    /// The roster label of the approving key (`human` or `custodial`), or
+    /// `None` for a row recorded before labels existed or without a verified
+    /// signer. Every decision count splits on it: a custodial approval is never
+    /// counted as a human review.
+    pub approver_label: Option<String>,
+    /// The approval had no human signer at all (agent-only sign-off).
+    pub no_human_signer: bool,
 }
 
 /// A decided-case row as SQLite hands it back, before the proposal body is
-/// parsed: `(case_id, outcome, decided_by, decided_at_ms, proposal_json)`.
-type RawDecidedCase = (String, String, Option<String>, i64, Option<String>);
+/// parsed: `(case_id, outcome, decided_by, decided_at_ms, proposal_json,
+/// approver_label, no_human_signer)`.
+type RawDecidedCase = (
+    String,
+    String,
+    Option<String>,
+    i64,
+    Option<String>,
+    Option<String>,
+    bool,
+);
 
 /// One DECIDED case, joined to the proposal that requested it — the HITL
 /// Precision read (FR5.3). `requested_action` is what the agent asked for; the
@@ -452,6 +468,10 @@ pub struct DecidedCaseRow {
     pub requested_action: String,
     pub decided_by: Option<String>,
     pub decided_at_ms: i64,
+    /// The terminal decision's roster label (see [`KpiDecisionRow::approver_label`]).
+    pub approver_label: Option<String>,
+    /// The terminal decision had no human signer (agent-only sign-off).
+    pub no_human_signer: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -927,7 +947,8 @@ impl SqliteEnrichmentRepository {
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
                 let mut stmt = c.prepare_cached(
-                    "SELECT outcome, activity_urn, decided_at_ms, broker_pubkey
+                    "SELECT outcome, activity_urn, decided_at_ms, broker_pubkey,
+                            approver_label, no_human_signer
                      FROM enrichment_decisions
                      WHERE decided_at_ms >= ?1
                      ORDER BY decided_at_ms DESC, id DESC",
@@ -940,6 +961,8 @@ impl SqliteEnrichmentRepository {
                         activity_urn: r.get(1)?,
                         decided_at_ms: r.get(2)?,
                         decided_by: r.get(3)?,
+                        approver_label: r.get(4)?,
+                        no_human_signer: r.get::<_, i64>(5)? != 0,
                     });
                 }
                 Ok(out)
@@ -965,7 +988,7 @@ impl SqliteEnrichmentRepository {
                 // share a millisecond.
                 let mut stmt = c.prepare_cached(
                     "SELECT d.case_id, d.outcome, d.broker_pubkey, d.decided_at_ms,
-                            p.proposal_json
+                            p.proposal_json, d.approver_label, d.no_human_signer
                      FROM enrichment_decisions d
                      LEFT JOIN enrichment_proposals p ON p.case_id = d.case_id
                      WHERE d.decided_at_ms >= ?1
@@ -980,7 +1003,15 @@ impl SqliteEnrichmentRepository {
                 let mut q = stmt.query(rusqlite::params![cutoff_ms])?;
                 let mut out = Vec::new();
                 while let Some(r) = q.next()? {
-                    out.push((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?));
+                    out.push((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get::<_, i64>(6)? != 0,
+                    ));
                 }
                 Ok(out)
             })
@@ -990,12 +1021,22 @@ impl SqliteEnrichmentRepository {
         Ok(raw
             .into_iter()
             .map(
-                |(case_id, outcome, decided_by, decided_at_ms, proposal_json)| DecidedCaseRow {
+                |(
+                    case_id,
+                    outcome,
+                    decided_by,
+                    decided_at_ms,
+                    proposal_json,
+                    approver_label,
+                    no_human_signer,
+                )| DecidedCaseRow {
                     case_id,
                     outcome,
                     requested_action: requested_action_of(proposal_json.as_deref()),
                     decided_by,
                     decided_at_ms,
+                    approver_label,
+                    no_human_signer,
                 },
             )
             .collect())
@@ -1570,6 +1611,64 @@ mod tests {
         assert_eq!(
             decided[0].requested_action, "approve",
             "an unlabelled proposal requests its own approval"
+        );
+    }
+
+    /// Both KPI reads carry the approver's roster label and the agent-only
+    /// mark, so the compute can count human, custodial and no-human-signer
+    /// approvals apart instead of folding them into one "human" series.
+    #[tokio::test]
+    async fn kpi_reads_carry_the_approver_label_and_the_no_human_signer_mark() {
+        let repo = temp_repo().await;
+        for (case, label, no_human) in [
+            ("case-h", Some("human"), false),
+            ("case-c", Some("custodial"), false),
+            ("case-n", Some("custodial"), true),
+            ("case-u", None, false),
+        ] {
+            repo.create_or_update(&proposal(case)).await.unwrap();
+            let mut d = decision(case, true);
+            d.activity_urn = format!("urn:visionclaw:execution:sha256-12-{case}");
+            d.approver_label = label.map(str::to_string);
+            d.no_human_signer = no_human;
+            repo.record_decision(&d).await.unwrap();
+        }
+
+        let mut rows: Vec<_> = repo
+            .decisions_since(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.activity_urn, r.approver_label, r.no_human_signer))
+            .collect();
+        rows.sort();
+        let label = |s: &str| Some(s.to_string());
+        assert_eq!(
+            rows,
+            vec![
+                ("urn:visionclaw:execution:sha256-12-case-c".into(), label("custodial"), false),
+                ("urn:visionclaw:execution:sha256-12-case-h".into(), label("human"), false),
+                ("urn:visionclaw:execution:sha256-12-case-n".into(), label("custodial"), true),
+                ("urn:visionclaw:execution:sha256-12-case-u".into(), None, false),
+            ]
+        );
+
+        let mut cases: Vec<_> = repo
+            .decided_cases_since(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.case_id, r.approver_label, r.no_human_signer))
+            .collect();
+        cases.sort();
+        assert_eq!(
+            cases,
+            vec![
+                ("case-c".into(), label("custodial"), false),
+                ("case-h".into(), label("human"), false),
+                ("case-n".into(), label("custodial"), true),
+                ("case-u".into(), None, false),
+            ]
         );
     }
 

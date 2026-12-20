@@ -56,9 +56,10 @@ pub const KPI_MESH_VELOCITY: &str = "mesh_velocity";
 pub const KPI_HITL_PRECISION: &str = "hitl_precision";
 
 /// The named derivation of HITL Precision, reported on the tile either way.
-const HITL_SOURCE: &str = "warranted ÷ decided over human-decided enrichment cases \
+const HITL_SOURCE: &str = "warranted ÷ decided over enrichment cases decided by a human roster key \
      (outcome ≠ requested action, or amend/delegate, or intent_match == false); \
-     system:whelk-gate outcomes excluded";
+     custodial, no-human-signer, unlabelled and system:whelk-gate decisions are \
+     counted apart and never in this figure";
 
 /// Cap on per-decision lineage rows written for one Trust-Variance snapshot, so a
 /// pathologically large window cannot bloat the lineage table. The aggregate
@@ -146,12 +147,131 @@ pub fn is_system_actor(decided_by: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
-/// The outcome series for a human-only KPI (Trust Variance). Rows resolved by a
-/// system actor are dropped; an unattributed row is kept (an unattributed 31403
-/// is still a human's, just not a claimed one).
+// ---------------------------------------------------------------------------
+// Who signed (owner rulings 2026-12-20: custodial approvers, agent-only sign-off)
+// ---------------------------------------------------------------------------
+
+/// Who signed a decision, as every decision count reports it.
+///
+/// The approver roster labels each key `human` or `custodial` (a key an agent
+/// holds on the owner's behalf), and an approval with no human signer at all is
+/// marked so. A "human" figure counts [`SignerClass::Human`] only: a custodial
+/// approval is a real, verified decision, but no human reviewed the case, so
+/// folding it into a human-in-the-loop figure would overstate human review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignerClass {
+    /// Signed by a key the roster lists as a human's own.
+    Human,
+    /// Signed by a custodial roster key, on a proposal a human or a third
+    /// party signed.
+    Custodial,
+    /// Agent-only sign-off: no human signed either the proposal or the
+    /// decision. Counted here and not again under `Custodial`.
+    NoHumanSigner,
+    /// No roster label recorded: a row from before labels existed, or one
+    /// recorded without a verified signer. Not evidence of human review.
+    Unlabelled,
+    /// The reserved non-human gate (`system:whelk-gate`).
+    System,
+}
+
+impl SignerClass {
+    /// Classify one stored decision. The gate is checked first (it has no
+    /// roster label), then the agent-only mark (which a custodial label also
+    /// carries), then the label itself.
+    pub fn of(decided_by: Option<&str>, approver_label: Option<&str>, no_human_signer: bool) -> Self {
+        use crate::services::signed_decision::ApproverLabel;
+        if is_system_actor(decided_by) {
+            return Self::System;
+        }
+        if no_human_signer {
+            return Self::NoHumanSigner;
+        }
+        match approver_label.and_then(ApproverLabel::from_stored) {
+            Some(ApproverLabel::Human) => Self::Human,
+            Some(ApproverLabel::Custodial) => Self::Custodial,
+            None => Self::Unlabelled,
+        }
+    }
+
+    /// The lineage `source_ref` and wire name of this class.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Custodial => "custodial",
+            Self::NoHumanSigner => "no_human_signer",
+            Self::Unlabelled => "unlabelled",
+            Self::System => "system",
+        }
+    }
+}
+
+/// Decisions (or decided cases) counted by [`SignerClass`]. Reported beside
+/// every decision-derived figure so a reader sees exactly how much of it a
+/// human signed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct SignerCounts {
+    pub human: u64,
+    pub custodial: u64,
+    pub no_human_signer: u64,
+    pub unlabelled: u64,
+    pub system: u64,
+}
+
+impl SignerCounts {
+    /// Count a sequence of classes.
+    pub fn tally(classes: impl IntoIterator<Item = SignerClass>) -> Self {
+        let mut c = Self::default();
+        for class in classes {
+            match class {
+                SignerClass::Human => c.human += 1,
+                SignerClass::Custodial => c.custodial += 1,
+                SignerClass::NoHumanSigner => c.no_human_signer += 1,
+                SignerClass::Unlabelled => c.unlabelled += 1,
+                SignerClass::System => c.system += 1,
+            }
+        }
+        c
+    }
+
+    /// Every counted decision, whoever signed it.
+    pub fn total(&self) -> u64 {
+        self.human + self.custodial + self.no_human_signer + self.unlabelled + self.system
+    }
+
+    /// One lineage row per class, so a persisted snapshot records the split.
+    fn lineage_rows(&self) -> Vec<(String, String, Option<f64>)> {
+        [
+            (SignerClass::Human, self.human),
+            (SignerClass::Custodial, self.custodial),
+            (SignerClass::NoHumanSigner, self.no_human_signer),
+            (SignerClass::Unlabelled, self.unlabelled),
+            (SignerClass::System, self.system),
+        ]
+        .into_iter()
+        .map(|(class, n)| ("signer_class".to_string(), class.as_str().to_string(), Some(n as f64)))
+        .collect()
+    }
+}
+
+impl KpiDecisionRow {
+    /// Who signed this decision.
+    pub fn signer_class(&self) -> SignerClass {
+        SignerClass::of(
+            self.decided_by.as_deref(),
+            self.approver_label.as_deref(),
+            self.no_human_signer,
+        )
+    }
+}
+
+/// The outcome series for a human-only KPI (Trust Variance): decisions signed
+/// by a human roster key only. Gate, custodial, no-human-signer and unlabelled
+/// rows are dropped (they are counted by [`SignerCounts`] instead).
 pub fn human_decision_outcomes(rows: &[KpiDecisionRow]) -> Vec<String> {
     rows.iter()
-        .filter(|r| !is_system_actor(r.decided_by.as_deref()))
+        .filter(|r| r.signer_class() == SignerClass::Human)
         .map(|r| r.outcome.clone())
         .collect()
 }
@@ -167,12 +287,25 @@ pub struct DecidedCase {
     pub requested_action: String,
     /// The deciding identity; `system:whelk-gate` for a gate outcome.
     pub decided_by: Option<String>,
+    /// The terminal decision's roster label (`human`/`custodial`), if any.
+    pub approver_label: Option<String>,
+    /// The terminal decision had no human signer (agent-only sign-off).
+    pub no_human_signer: bool,
     /// True when some trajectory row for this case recorded `intent_match ==
     /// Some(false)` — the agent did not do what it declared.
     pub intent_mismatch: bool,
 }
 
 impl DecidedCase {
+    /// Who signed this case's terminal decision.
+    pub fn signer_class(&self) -> SignerClass {
+        SignerClass::of(
+            self.decided_by.as_deref(),
+            self.approver_label.as_deref(),
+            self.no_human_signer,
+        )
+    }
+
     /// Was escalating this case to a human WARRANTED? (DDD §3 "warranted
     /// escalation".) True when the human changed the outcome, did work only a
     /// human can do (`amend`/`delegate`), or the agent's act diverged from its
@@ -203,17 +336,24 @@ pub struct HitlPrecision {
     pub value: Option<f64>,
     pub warranted: u64,
     pub decided: u64,
+    /// Every decided case in the window by who signed it. `decided` equals
+    /// `signers.human`; the other classes are reported, never folded in.
+    pub signers: SignerCounts,
 }
 
-/// Warranted ÷ decided over human-decided cases.
+/// Warranted ÷ decided over cases decided by a human roster key.
 ///
 /// Cases resolved by a system actor are excluded from BOTH terms (DDD invariant
-/// 8), so a window containing only gate rejections reports no value at all
-/// rather than a precision no human earned.
+/// 8), and so are custodial, no-human-signer and unlabelled decisions (owner
+/// rulings 2026-12-20: a custodial or agent-only approval is recorded and shown
+/// as such, never as a human's). A window with no human-decided case reports no
+/// value at all rather than a precision no human earned; the split is in
+/// `signers` either way.
 pub fn hitl_precision(cases: &[DecidedCase]) -> HitlPrecision {
+    let signers = SignerCounts::tally(cases.iter().map(DecidedCase::signer_class));
     let human: Vec<&DecidedCase> = cases
         .iter()
-        .filter(|c| !is_system_actor(c.decided_by.as_deref()))
+        .filter(|c| c.signer_class() == SignerClass::Human)
         .collect();
     let decided = human.len() as u64;
     let warranted = human.iter().filter(|c| c.is_warranted()).count() as u64;
@@ -226,6 +366,7 @@ pub fn hitl_precision(cases: &[DecidedCase]) -> HitlPrecision {
         value,
         warranted,
         decided,
+        signers,
     }
 }
 
@@ -277,6 +418,8 @@ pub fn decided_cases_with_intent(
             outcome: r.outcome.clone(),
             requested_action: r.requested_action.clone(),
             decided_by: r.decided_by.clone(),
+            approver_label: r.approver_label.clone(),
+            no_human_signer: r.no_human_signer,
             intent_mismatch: trajectories.iter().any(|t| {
                 trajectory_names_case(t, &r.case_id)
                     && intent_match(
@@ -320,6 +463,10 @@ pub struct KpiTile {
     /// The named source event stream. Always present — for computed KPIs it
     /// documents the derivation; for awaiting KPIs it names what is missing.
     pub source: &'static str,
+    /// For a decision-derived KPI: the decisions behind it by who signed them
+    /// (human, custodial, no human signer, unlabelled, system gate).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signers: Option<SignerCounts>,
 }
 
 impl KpiTile {
@@ -337,6 +484,7 @@ impl KpiTile {
             snapshot_id: None,
             window_days: None,
             source,
+            signers: None,
         }
     }
 }
@@ -402,6 +550,11 @@ impl KpiComputeService {
             .await
             .map_err(|e| format!("decision read failed: {e}"))?;
         let escalation_volume = decisions.len() as u64;
+        // Every decision in the window by who signed it. The escalation volume
+        // counts them all (an escalation is one whoever answered it); the
+        // human-only figures below count `human` alone.
+        let decision_signers =
+            SignerCounts::tally(decisions.iter().map(KpiDecisionRow::signer_class));
 
         // FR5.3: HITL Precision reads DECIDED CASES (one row per case) joined to
         // the trajectory rows that name them, so an agent whose act diverged
@@ -433,7 +586,7 @@ impl KpiComputeService {
             computed_at_ms: now,
             sha: sha.clone(),
         };
-        let ar_lineage = vec![
+        let mut ar_lineage = vec![
             (
                 "agent_event_volume".to_string(),
                 "wss/agent-events window count".to_string(),
@@ -445,6 +598,7 @@ impl KpiComputeService {
                 Some(escalation_volume as f64),
             ),
         ];
+        ar_lineage.extend(decision_signers.lineage_rows());
         let ar_id = self
             .kpi_repo
             .insert_snapshot_with_lineage(&ar_snapshot, &ar_lineage)
@@ -472,9 +626,10 @@ impl KpiComputeService {
                 Some(*count),
             ));
         }
+        tv_lineage.extend(decision_signers.lineage_rows());
         for d in decisions
             .iter()
-            .filter(|d| !is_system_actor(d.decided_by.as_deref()))
+            .filter(|d| d.signer_class() == SignerClass::Human)
             .take(MAX_DECISION_LINEAGE_ROWS)
         {
             tv_lineage.push((
@@ -505,7 +660,13 @@ impl KpiComputeService {
         let evidence = format!(
             "KPI snapshots persisted: augmentation_ratio={ar_value:.3} (id={ar_id}, \
              agent_volume={agent_volume}, escalations={escalation_volume}), \
-             trust_variance={tv_value:.3} (id={tv_id}, sample={tv_sample})"
+             trust_variance={tv_value:.3} (id={tv_id}, sample={tv_sample}); decisions by signer: \
+             human={} custodial={} no_human_signer={} unlabelled={} system={}",
+            decision_signers.human,
+            decision_signers.custodial,
+            decision_signers.no_human_signer,
+            decision_signers.unlabelled,
+            decision_signers.system,
         );
         if let Err(e) = self.harness.observe(CANARY_REC4_KPI, &evidence).await {
             warn!("[kpi] failed to record {CANARY_REC4_KPI} fire: {e}");
@@ -527,6 +688,7 @@ impl KpiComputeService {
             snapshot_id: Some(ar_id),
             window_days: Some(KPI_WINDOW_MS / (24 * 60 * 60 * 1000)),
             source: "agent-action volume (/wss/agent-events) ÷ ACSP escalation volume (enrichment_decisions)",
+            signers: Some(decision_signers),
         };
         let tv_tile = KpiTile {
             kpi: KPI_TRUST_VARIANCE.to_string(),
@@ -540,7 +702,8 @@ impl KpiComputeService {
             sample_count: Some(tv_sample as i64),
             snapshot_id: Some(tv_id),
             window_days: Some(KPI_WINDOW_MS / (24 * 60 * 60 * 1000)),
-            source: "Gini-Simpson dispersion of enrichment_decisions outcomes (30-day rolling)",
+            source: "Gini-Simpson dispersion of outcomes of enrichment decisions signed by a human roster key (30-day rolling)",
+            signers: Some(decision_signers),
         };
         let mesh_tile = KpiTile::awaiting(
             KPI_MESH_VELOCITY,
@@ -565,6 +728,7 @@ impl KpiComputeService {
                 snapshot_id: None,
                 window_days: Some(KPI_WINDOW_MS / (24 * 60 * 60 * 1000)),
                 source: HITL_SOURCE,
+                signers: Some(hitl.signers),
             }
         } else {
             let hitl_value = hitl.value.unwrap_or(0.0);
@@ -581,10 +745,10 @@ impl KpiComputeService {
                 computed_at_ms: now,
                 sha: sha.clone(),
             };
-            let mut hitl_lineage: Vec<(String, String, Option<f64>)> = Vec::new();
+            let mut hitl_lineage: Vec<(String, String, Option<f64>)> = hitl.signers.lineage_rows();
             for c in decided_cases
                 .iter()
-                .filter(|c| !is_system_actor(c.decided_by.as_deref()))
+                .filter(|c| c.signer_class() == SignerClass::Human)
                 .take(MAX_DECISION_LINEAGE_ROWS)
             {
                 hitl_lineage.push((
@@ -615,6 +779,7 @@ impl KpiComputeService {
                 snapshot_id: Some(hitl_id),
                 window_days: Some(KPI_WINDOW_MS / (24 * 60 * 60 * 1000)),
                 source: HITL_SOURCE,
+                signers: Some(hitl.signers),
             }
         };
 
@@ -785,8 +950,92 @@ mod tests {
             outcome: outcome.into(),
             requested_action: requested.into(),
             decided_by: Some("aaaa".into()),
+            approver_label: Some("human".into()),
+            no_human_signer: false,
             intent_mismatch: false,
         }
+    }
+
+    fn signed_by(mut c: DecidedCase, label: Option<&str>, no_human: bool) -> DecidedCase {
+        c.approver_label = label.map(str::to_string);
+        c.no_human_signer = no_human;
+        c
+    }
+
+    /// Owner rulings 2026-12-20: a custodial approval, an agent-only approval
+    /// and an unlabelled one are each counted apart and none of them is a
+    /// human review. Only the human-labelled case reaches the precision.
+    #[test]
+    fn hitl_precision_counts_only_human_signers_and_reports_the_rest_apart() {
+        let cases = vec![
+            decided("h1", "reject", "approve"),
+            decided("h2", "approve", "approve"),
+            signed_by(decided("c1", "reject", "approve"), Some("custodial"), false),
+            signed_by(decided("c2", "reject", "approve"), Some("custodial"), false),
+            signed_by(decided("n1", "approve", "approve"), Some("custodial"), true),
+            signed_by(decided("u1", "reject", "approve"), None, false),
+        ];
+        let p = hitl_precision(&cases);
+        assert_eq!((p.warranted, p.decided), (1, 2), "two human cases, one warranted");
+        assert_eq!(p.value, Some(0.5));
+        assert_eq!(
+            p.signers,
+            SignerCounts {
+                human: 2,
+                custodial: 2,
+                no_human_signer: 1,
+                unlabelled: 1,
+                system: 0
+            }
+        );
+        assert_eq!(p.signers.total(), 6);
+    }
+
+    #[test]
+    fn a_custodial_only_window_reports_no_human_precision() {
+        let p = hitl_precision(&[
+            signed_by(decided("c1", "reject", "approve"), Some("custodial"), false),
+            signed_by(decided("n1", "approve", "approve"), Some("custodial"), true),
+        ]);
+        assert_eq!(p.decided, 0);
+        assert_eq!(p.value, None, "no human reviewed anything in this window");
+        assert_eq!((p.signers.custodial, p.signers.no_human_signer), (1, 1));
+    }
+
+    #[test]
+    fn signer_class_checks_the_gate_then_the_agent_only_mark_then_the_label() {
+        use SignerClass::*;
+        assert_eq!(SignerClass::of(Some(SYSTEM_WHELK_GATE), None, false), System);
+        assert_eq!(SignerClass::of(Some("aa"), Some("custodial"), true), NoHumanSigner);
+        assert_eq!(SignerClass::of(Some("aa"), Some("human"), true), NoHumanSigner);
+        assert_eq!(SignerClass::of(Some("aa"), Some("custodial"), false), Custodial);
+        assert_eq!(SignerClass::of(Some("aa"), Some("human"), false), Human);
+        assert_eq!(SignerClass::of(Some("aa"), None, false), Unlabelled);
+        assert_eq!(SignerClass::of(None, Some("bogus"), false), Unlabelled);
+    }
+
+    #[test]
+    fn signer_counts_become_one_lineage_row_per_class() {
+        let rows = SignerCounts {
+            human: 3,
+            custodial: 2,
+            no_human_signer: 1,
+            unlabelled: 0,
+            system: 4,
+        }
+        .lineage_rows();
+        let names: Vec<_> = rows.iter().map(|r| (r.1.as_str(), r.2)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("human", Some(3.0)),
+                ("custodial", Some(2.0)),
+                ("no_human_signer", Some(1.0)),
+                ("unlabelled", Some(0.0)),
+                ("system", Some(4.0)),
+            ]
+        );
+        assert!(rows.iter().all(|r| r.0 == "signer_class"));
     }
 
     #[test]
@@ -877,27 +1126,23 @@ mod tests {
         assert!((p.value.unwrap() - 0.25).abs() < 1e-9);
     }
 
+    fn kpi_row(outcome: &str, by: Option<&str>, label: Option<&str>, no_human: bool) -> KpiDecisionRow {
+        KpiDecisionRow {
+            outcome: outcome.into(),
+            activity_urn: format!("urn:{outcome}"),
+            decided_at_ms: 1,
+            decided_by: by.map(str::to_string),
+            approver_label: label.map(str::to_string),
+            no_human_signer: no_human,
+        }
+    }
+
     #[test]
     fn trust_variance_human_series_excludes_the_whelk_gate() {
         let rows = vec![
-            KpiDecisionRow {
-                outcome: "reject".into(),
-                activity_urn: "urn:1".into(),
-                decided_at_ms: 1,
-                decided_by: Some(SYSTEM_WHELK_GATE.into()),
-            },
-            KpiDecisionRow {
-                outcome: "approve".into(),
-                activity_urn: "urn:2".into(),
-                decided_at_ms: 2,
-                decided_by: Some("aaaa".into()),
-            },
-            KpiDecisionRow {
-                outcome: "approve".into(),
-                activity_urn: "urn:3".into(),
-                decided_at_ms: 3,
-                decided_by: None,
-            },
+            kpi_row("reject", Some(SYSTEM_WHELK_GATE), None, false),
+            kpi_row("approve", Some("aaaa"), Some("human"), false),
+            kpi_row("approve", Some("bbbb"), Some("human"), false),
         ];
         let human = human_decision_outcomes(&rows);
         assert_eq!(human, vec!["approve".to_string(), "approve".to_string()]);
@@ -905,6 +1150,25 @@ mod tests {
         let (value, _conf, sample) = trust_variance(&human);
         assert_eq!(sample, 2);
         assert_eq!(value, 0.0, "two agreeing humans ⇒ no dispersion");
+    }
+
+    /// The human outcome series takes human-labelled decisions only. A
+    /// custodial, agent-only or unlabelled decision (the last includes the
+    /// unattributed rows this series used to keep) is not a human's.
+    #[test]
+    fn trust_variance_human_series_excludes_custodial_agent_only_and_unlabelled() {
+        let rows = vec![
+            kpi_row("approve", Some("aaaa"), Some("human"), false),
+            kpi_row("reject", Some("cccc"), Some("custodial"), false),
+            kpi_row("amend", Some("cccc"), Some("custodial"), true),
+            kpi_row("reject", None, None, false),
+        ];
+        assert_eq!(human_decision_outcomes(&rows), vec!["approve".to_string()]);
+        let counts = SignerCounts::tally(rows.iter().map(KpiDecisionRow::signer_class));
+        assert_eq!(
+            (counts.human, counts.custodial, counts.no_human_signer, counts.unlabelled),
+            (1, 1, 1, 1)
+        );
     }
 
     #[test]
@@ -958,6 +1222,8 @@ mod tests {
             requested_action: "approve".into(),
             decided_by: Some("aaaa".into()),
             decided_at_ms: 1,
+            approver_label: Some("human".into()),
+            no_human_signer: false,
         }];
         let joined = decided_cases_with_intent(&rows, &trajectories);
         assert!(!joined[0].intent_mismatch);
@@ -986,6 +1252,8 @@ mod tests {
             requested_action: "approve".into(),
             decided_by: Some("aaaa".into()),
             decided_at_ms: 1,
+            approver_label: Some("human".into()),
+            no_human_signer: false,
         }];
         let joined = decided_cases_with_intent(&rows, &trajectories);
         assert!(

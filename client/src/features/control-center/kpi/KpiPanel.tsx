@@ -39,6 +39,12 @@ const Tile: React.FC<{ tile: KpiTileView }> = ({ tile }) => (
       </div>
     )}
 
+    {tile.signersText && (
+      <div className="text-[10px] text-muted-foreground" data-testid="kpi-signers">
+        {tile.signersText}
+      </div>
+    )}
+
     <div className="text-[9px] text-muted-foreground line-clamp-2 mt-1" title={tile.source}>
       {tile.source}
     </div>
