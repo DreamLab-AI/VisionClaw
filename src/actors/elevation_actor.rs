@@ -1170,15 +1170,19 @@ impl Handler<VoiceTranscript> for ElevationActor {
             let repo = self.enrichment_repo.clone();
             ctx.spawn(
                 actix::fut::wrap_future::<_, Self>(async move {
-                    let published =
-                        acsp.publish(&build_action_request(&spec)).await.map(|_| ());
-                    // Durable projection of the voice-commanded open case.
-                    if published.is_ok() {
+                    let published = acsp.publish(&build_action_request(&spec)).await;
+                    // Durable projection of the voice-commanded open case,
+                    // with the id of the signed 31402 that opened it, so a
+                    // signed decision must answer exactly that request.
+                    if let Ok(request_id) = &published {
+                        let mut proposal = proposal;
+                        proposal.proposal_json["request_event_id"] =
+                            serde_json::json!(request_id);
                         if let Err(e) = repo.create_or_update(&proposal).await {
                             warn!("[Elevation] voice pending-case persist failed: {e}");
                         }
                     }
-                    published
+                    published.map(|_| ())
                 })
                 .map(move |result, act, _ctx| match result {
                     Ok(()) => {
@@ -1292,12 +1296,16 @@ impl Handler<RunCycle> for ElevationActor {
                     let (spec, pending) = ElevationActor::case_for(&c, voice, priority);
                     let case_id = spec.case_id.clone();
                     match acsp.publish(&build_action_request(&spec)).await {
-                        Ok(_) => {
+                        Ok(request_id) => {
                             // Durable projection: persist the open case as
                             // state=pending so /api/broker/inbox shows it BEFORE
-                            // any decision. Failure is logged loudly, never fatal
-                            // to the working set.
-                            let proposal = ElevationActor::pending_proposal(&spec, &pending);
+                            // any decision, with the id of the signed 31402 that
+                            // opened it (a signed decision must answer exactly
+                            // that request). Failure is logged loudly, never
+                            // fatal to the working set.
+                            let mut proposal = ElevationActor::pending_proposal(&spec, &pending);
+                            proposal.proposal_json["request_event_id"] =
+                                serde_json::json!(request_id);
                             if let Err(e) = repo.create_or_update(&proposal).await {
                                 warn!("[Elevation] pending-case persist failed for {case_id}: {e}");
                             }

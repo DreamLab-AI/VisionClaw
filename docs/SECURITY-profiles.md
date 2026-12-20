@@ -74,6 +74,26 @@ optionality are governed structurally, not by these named vars (see divergences)
   for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
   `WriteSettings` under `/api/settings`, else `WriteGraph` (denies Viewer writes).
 
+### Who may approve a change to shared knowledge (2026-12-20)
+
+- **`VISIONCLAW_DECISION_APPROVERS`** names the humans whose signed kind-31403
+  decisions are accepted as attributed: comma- or space-separated 64-hex keys
+  (`did:nostr:` accepted). **Default: empty, so nobody can approve by
+  signature** until it is set (in the deployment's env file, which compose
+  passes to the container). A malformed entry invalidates the whole value,
+  which also means nobody (`src/services/signed_decision.rs`).
+- The decide routes (`POST /api/enrichment-proposals/{id}/decide`, service key;
+  `POST /api/broker/cases/{id}/decide`, power user) attribute a decision only
+  from a `signed_decision` (kind 31403) that verifies with `nostr-bbs-core`,
+  answers the signed kind-31402 (`signed_request`, or the server's own request
+  journal) and the stored case, is not signed by the 31402's signer and is
+  signed by a roster approver. Without one the decision is recorded
+  unattributed and writes nothing back; a body `broker_pubkey` and the HTTP
+  caller's identity are never attribution. A replay of the same signed event
+  is a no-op.
+- `POST /api/ingest/writeback` requires an authenticated caller with Admin or
+  Owner and attributes to that caller; a disagreeing `approvedBy` is refused.
+
 ### NIP-98 replay resistance (landing 2026-08-31)
 
 Two-layer scheme (`src/utils/nip98.rs`): (1) a 60s freshness window

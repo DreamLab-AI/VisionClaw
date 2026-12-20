@@ -606,6 +606,15 @@ impl SqliteEnrichmentRepository {
     /// `upsert_file_sha1s` tx pattern (sqlite_settings_repository.rs:296-310).
     /// Never split into two `call` closures (single-writer atomicity).
     pub async fn record_decision(&self, d: &StoredDecision) -> Result<i64> {
+        self.record_decision_once(d).await.map(|(id, _)| id)
+    }
+
+    /// [`Self::record_decision`], also reporting whether this call inserted the
+    /// row (`true`) or found a decision with the same `decision_event_id`
+    /// already recorded (`false`, the replay case). The check and the insert
+    /// share one transaction, so of two concurrent deliveries of one signed
+    /// decision exactly one sees `true`; only that one may write back.
+    pub async fn record_decision_once(&self, d: &StoredDecision) -> Result<(i64, bool)> {
         let case_id = d.case_id.clone();
         let outcome = d.outcome.clone();
         let attributed = d.attributed as i64;
@@ -643,7 +652,7 @@ impl SqliteEnrichmentRepository {
                             .optional()?;
                         if let Some(id) = existing {
                             tx.commit()?;
-                            return Ok(id);
+                            return Ok((id, false));
                         }
                     }
 
@@ -680,7 +689,7 @@ impl SqliteEnrichmentRepository {
                     upd.execute(rusqlite::params![&case_id, &status])?;
                 }
                 tx.commit()?;
-                Ok(decision_id)
+                Ok((decision_id, true))
             })
             .await
             .map_err(map_db_err)

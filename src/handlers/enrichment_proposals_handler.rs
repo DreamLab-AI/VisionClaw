@@ -36,26 +36,39 @@ use serde::{Deserialize, Serialize};
 use crate::actors::messages::BroadcastMessage;
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
-    EnrichmentProposal as StoredProposal, StoredDecision,
+    EnrichmentProposal as StoredProposal, SqliteEnrichmentRepository, StoredDecision,
 };
+use crate::adapters::OxigraphOntologyRepository;
 use crate::domain::broker::{
     BrokerCase, CaseCategory, DecisionOrchestrator, DecisionOutcome, SubjectKind, SubjectRef,
 };
 use crate::services::broker_events;
 use crate::services::liveness_harness::CANARY_REC2_CASE;
+use crate::services::signed_decision::{self, ApproverRoster, DecisionRefusal, VerifiedDecision};
 use crate::uri;
 use crate::AppState;
+use nostr_bbs_core::event::NostrEvent;
 
-/// Broker decision payload (the exact body agentbox broker-bridge POSTs).
-#[derive(Debug, Clone, Deserialize)]
+/// Broker decision payload (the body the decide routes accept).
+///
+/// Attribution (2026-12-20): a decision is attributed only when it carries a
+/// signed kind-31403 (`signed_decision`) that verifies, binds to the signed
+/// kind-31402 it answers and is signed by a roster approver
+/// ([`crate::services::signed_decision`]). `broker_pubkey` in the body never
+/// attributes a decision on the decide routes; it is accepted for wire
+/// compatibility and dropped with a warning.
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct BrokerDecisionRequest {
     /// The verdict: "approve" / "reject" / etc. Accepts `outcome` (agentbox
-    /// field name) or `decision`/`verdict` as aliases.
-    #[serde(alias = "decision", alias = "verdict")]
+    /// field name) or `decision`/`verdict` as aliases. With a signed decision
+    /// it may be omitted (the signed content supplies it) and, if present,
+    /// must equal the signed action.
+    #[serde(default, alias = "decision", alias = "verdict")]
     pub outcome: String,
-    /// Deciding broker's did:nostr hex pubkey (attribution). Optional: an
-    /// unattributed decision is recorded with `attributed: false` rather than
-    /// rejected, so the loop stays closed for render compatibility.
+    /// The attribution the decide core records. Set by the server only: on the
+    /// decide routes from a verified signed decision, on the ingest write-back
+    /// route from the authenticated caller. A value in a decide-route body is
+    /// discarded.
     #[serde(default, alias = "pubkey")]
     pub broker_pubkey: Option<String>,
     /// Free-text rationale.
@@ -68,6 +81,14 @@ pub struct BrokerDecisionRequest {
     /// so a forwarded tier can only tighten it (estate register ER-7).
     #[serde(default)]
     pub effective_tier: Option<String>,
+    /// The human's signed kind-31403 decision, as a NIP-01 event object.
+    #[serde(default, alias = "signedDecision")]
+    pub signed_decision: Option<serde_json::Value>,
+    /// The agent's signed kind-31402 request the decision answers. Optional
+    /// when VisionClaw published the request itself: it is then read from the
+    /// ACSP request journal by the decision's `e` tag.
+    #[serde(default, alias = "signedRequest")]
+    pub signed_request: Option<serde_json::Value>,
 }
 
 /// Classify an outcome → `(writeback, status)`. `writeback` is true for
@@ -122,6 +143,11 @@ struct DecideResponse {
     /// was rejected/errored; `skipped` — no AcspClient is configured (the loop is
     /// degraded and this bit makes it visible rather than silent).
     forum_projection: &'static str,
+    /// The signed kind-31403's event id when the decision arrived signed.
+    decision_event_id: Option<String>,
+    /// True when this exact signed decision was already recorded; nothing was
+    /// recorded or written by this call.
+    replayed: bool,
 }
 
 /// WS broadcast envelope for the audit surface.
@@ -169,6 +195,17 @@ pub(crate) fn record_decision(
     case_id: &str,
     req: &BrokerDecisionRequest,
 ) -> Result<RecordedDecision, &'static str> {
+    record_decision_signed(case_id, req, None)
+}
+
+/// [`record_decision`] for a decision that may carry a verified signed event:
+/// its event id joins the activity URN, so two distinct signed decisions with
+/// the same verb and signer never share an activity.
+pub(crate) fn record_decision_signed(
+    case_id: &str,
+    req: &BrokerDecisionRequest,
+    decision_event_id: Option<&str>,
+) -> Result<RecordedDecision, &'static str> {
     let outcome = req.outcome.trim();
     if case_id.trim().is_empty() {
         return Err("empty case id");
@@ -192,10 +229,16 @@ pub(crate) fn record_decision(
 
     // PROV-O activity: content-addressed over the full decision tuple so the
     // same decision is idempotent and the crossing round-trips via BC20.
-    let activity_urn = uri::execution(format!(
-        "enrichment-decide:{case_id}:{outcome}:{}",
-        req.broker_pubkey.as_deref().unwrap_or("anon")
-    ));
+    let activity_urn = match decision_event_id {
+        None => uri::execution(format!(
+            "enrichment-decide:{case_id}:{outcome}:{}",
+            req.broker_pubkey.as_deref().unwrap_or("anon")
+        )),
+        Some(event_id) => uri::execution(format!(
+            "enrichment-decide:{case_id}:{outcome}:{}:{event_id}",
+            req.broker_pubkey.as_deref().unwrap_or("anon")
+        )),
+    };
 
     Ok(RecordedDecision {
         case_id: case_id.to_string(),
@@ -433,8 +476,214 @@ pub fn check_rationale(
     })
 }
 
-/// `POST /api/enrichment-proposals/{id}/decide` — the agentbox broker-bridge
-/// service-to-service decide route (gated by `X-Agent-Key`).
+// ---------------------------------------------------------------------------
+// Signed decision admission (golden thread, 2026-12-20)
+// ---------------------------------------------------------------------------
+//
+// A decision is attributed only when it arrives with a signed kind-31403 that
+// verifies, binds to the signed kind-31402 it answers and to the stored case,
+// and is signed by a roster approver. Neither the body's `broker_pubkey` nor
+// the identity that authenticated the HTTP request (the bridge's service key,
+// the operator's session) confers attribution on these routes: a decision
+// without a signed event is recorded unattributed and writes nothing back.
+// This is the design held on `held/decider-attribution-86c6227f2` (which made
+// bridge decisions unattributed) completed with the signed path it lacked.
+
+/// A decision that passed admission: the body the decide core records, with
+/// the attribution the server established, and the verified signed event when
+/// there is one.
+#[derive(Debug, Clone)]
+pub(crate) struct AdmittedDecision {
+    pub(crate) body: BrokerDecisionRequest,
+    pub(crate) signed: Option<VerifiedDecision>,
+}
+
+impl AdmittedDecision {
+    /// A decision whose attribution the server already established (or
+    /// deliberately left empty), with no signed event.
+    pub(crate) fn unsigned(body: BrokerDecisionRequest) -> Self {
+        Self { body, signed: None }
+    }
+}
+
+/// Why a decision was refused at admission, as an HTTP status and body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AdmissionRefusal {
+    pub(crate) status: actix_web::http::StatusCode,
+    pub(crate) code: &'static str,
+    pub(crate) error: String,
+}
+
+impl AdmissionRefusal {
+    fn new(status: actix_web::http::StatusCode, code: &'static str, error: String) -> Self {
+        Self {
+            status,
+            code,
+            error,
+        }
+    }
+
+    fn response(&self) -> HttpResponse {
+        HttpResponse::build(self.status).json(serde_json::json!({
+            "success": false,
+            "code": self.code,
+            "error": self.error,
+        }))
+    }
+}
+
+impl From<DecisionRefusal> for AdmissionRefusal {
+    fn from(r: DecisionRefusal) -> Self {
+        use actix_web::http::StatusCode;
+        let status = match r {
+            DecisionRefusal::Malformed(_) => StatusCode::BAD_REQUEST,
+            DecisionRefusal::BadSignature(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            DecisionRefusal::BindingMismatch(_) => StatusCode::CONFLICT,
+            DecisionRefusal::SelfApproval | DecisionRefusal::NotOnRoster => StatusCode::FORBIDDEN,
+        };
+        Self::new(status, r.code(), r.message())
+    }
+}
+
+/// Admit a decide-route body for `case_id`.
+///
+/// * Any body `broker_pubkey` is discarded: it never attributes.
+/// * Without `signed_decision` the decision is admitted unattributed.
+/// * With one, the signed 31403 must verify against its 31402 (from
+///   `signed_request`, else `journal` by the decision's `e` tag) under
+///   `roster`; the case must be stored, and when the stored case records the
+///   id of the request it was opened with, that id must be the one answered.
+///   A body `outcome` or `reasoning` that disagrees with the signed content is
+///   refused. The admitted decision is attributed to the signer.
+pub(crate) fn admit_decision(
+    case_id: &str,
+    mut body: BrokerDecisionRequest,
+    stored: Option<&StoredProposal>,
+    journal: impl Fn(&str) -> Option<NostrEvent>,
+    roster: &ApproverRoster,
+) -> Result<AdmittedDecision, AdmissionRefusal> {
+    use actix_web::http::StatusCode;
+    if body.broker_pubkey.take().is_some() {
+        warn!(
+            "[enrichment-decide] case={case_id}: ignoring body broker_pubkey; only a signed \
+             kind-31403 decision attributes"
+        );
+    }
+    let signed_request = body.signed_request.take();
+    let Some(raw_decision) = body.signed_decision.take() else {
+        return Ok(AdmittedDecision::unsigned(body));
+    };
+
+    let decision = signed_decision::parse_event(&raw_decision, "signed_decision")?;
+    let request = match signed_request {
+        Some(raw) => signed_decision::parse_event(&raw, "signed_request")?,
+        None => signed_decision::request_reference(&decision.tags)
+            .and_then(|id| journal(id))
+            .ok_or_else(|| {
+                AdmissionRefusal::new(
+                    StatusCode::CONFLICT,
+                    "decision_request_missing",
+                    "the decision's request (kind 31402) was neither supplied as \
+                     signed_request nor published by this server"
+                        .into(),
+                )
+            })?,
+    };
+    let verified = signed_decision::verify_signed_decision(case_id, &decision, &request, roster)?;
+
+    let Some(stored) = stored else {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_binding_mismatch",
+            format!("no stored case {case_id} for the decision to bind to"),
+        ));
+    };
+    if let Some(opened_with) = stored
+        .proposal_json
+        .get("request_event_id")
+        .and_then(|v| v.as_str())
+    {
+        if opened_with != verified.request_event_id {
+            return Err(AdmissionRefusal::new(
+                StatusCode::CONFLICT,
+                "decision_binding_mismatch",
+                format!(
+                    "case {case_id} was opened by request {opened_with}, not {}",
+                    verified.request_event_id
+                ),
+            ));
+        }
+    }
+
+    let claimed = body.outcome.trim();
+    if !claimed.is_empty() && !claimed.eq_ignore_ascii_case(&verified.action) {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_outcome_mismatch",
+            format!(
+                "the body says '{claimed}' but the signed decision says '{}'",
+                verified.action
+            ),
+        ));
+    }
+    if let Some(r) = body
+        .reasoning
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        if r != verified.reasoning.trim() {
+            return Err(AdmissionRefusal::new(
+                StatusCode::CONFLICT,
+                "decision_reasoning_mismatch",
+                "the body's reasoning differs from the signed decision's".into(),
+            ));
+        }
+    }
+
+    body.outcome = verified.action.clone();
+    body.reasoning = Some(verified.reasoning.clone()).filter(|r| !r.trim().is_empty());
+    body.broker_pubkey = Some(verified.signer.clone());
+    Ok(AdmittedDecision {
+        body,
+        signed: Some(verified),
+    })
+}
+
+/// Admit `body` for `case_id` against the live store, request journal and the
+/// configured approver roster.
+async fn admit_live(
+    case_id: &str,
+    body: BrokerDecisionRequest,
+    state: &AppState,
+) -> Result<AdmittedDecision, HttpResponse> {
+    let stored = state
+        .sqlite_enrichment_repository
+        .get(case_id)
+        .await
+        .ok()
+        .flatten();
+    let roster = ApproverRoster::from_env();
+    let acsp = state.acsp_client.clone();
+    admit_decision(
+        case_id,
+        body,
+        stored.as_ref(),
+        |id| acsp.as_ref().and_then(|c| c.journaled_request(id)),
+        &roster,
+    )
+    .map_err(|refusal| {
+        warn!(
+            "[enrichment-decide] refused case={case_id}: {} {}",
+            refusal.code, refusal.error
+        );
+        refusal.response()
+    })
+}
+
+/// `POST /api/enrichment-proposals/{id}/decide` — the service-to-service decide
+/// route (gated by `X-Agent-Key`). The key authenticates a service, not a
+/// human: the decision is attributed only through a signed kind-31403.
 pub async fn decide(
     req: HttpRequest,
     path: web::Path<String>,
@@ -442,29 +691,23 @@ pub async fn decide(
     state: web::Data<AppState>,
     client_coordinator: web::Data<actix::Addr<ClientCoordinatorActor>>,
 ) -> HttpResponse {
-    // Gate first: service-to-service call from the agentbox broker-bridge.
     if let Err(resp) = require_agent_key(&req) {
         return resp;
     }
-    apply_decision(
-        path.into_inner(),
-        body.into_inner(),
-        &state,
-        &client_coordinator,
-    )
-    .await
+    let case_id = path.into_inner();
+    let admitted = match admit_live(&case_id, body.into_inner(), &state).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    apply_decision(case_id, admitted, &state, &client_coordinator).await
 }
 
 /// `POST /api/broker/cases/{id}/decide` — the control-centre operator decide
-/// path (REC-2 / D3, PRD-023 WP-4). Mounted inside the `power_user()`-gated
-/// broker scope, so a human operator authenticated as a power user decides a
-/// queued case through the SAME kernel + persistence + `broker:case_decided`
-/// path as the agentbox bridge. The auth differs (session power-user vs the
-/// service `X-Agent-Key`); the decision core does not.
-///
-/// The operator's own pubkey attributes the decision (HITL provenance) when the
-/// body does not carry a broker pubkey and the operator presents a canonical
-/// x-only-hex key — a malformed key downgrades to unattributed, never an error.
+/// path (REC-2 / D3, PRD-023 WP-4), mounted inside the `power_user()`-gated
+/// broker scope. The operator's session gates the route; it no longer
+/// attributes the decision. Attribution needs the operator's signed kind-31403
+/// (`signed_decision`); without it the decision is recorded unattributed and
+/// writes nothing back.
 pub async fn decide_as_operator(
     user: crate::settings::auth_extractor::AuthenticatedUser,
     path: web::Path<String>,
@@ -472,11 +715,111 @@ pub async fn decide_as_operator(
     state: web::Data<AppState>,
     client_coordinator: web::Data<actix::Addr<ClientCoordinatorActor>>,
 ) -> HttpResponse {
-    let mut req = body.into_inner();
-    if req.broker_pubkey.is_none() && uri::is_pubkey_hex(&user.pubkey) {
-        req.broker_pubkey = Some(user.pubkey.clone());
+    let case_id = path.into_inner();
+    debug!(
+        "[enrichment-decide] operator {} deciding case={case_id}",
+        user.pubkey
+    );
+    let admitted = match admit_live(&case_id, body.into_inner(), &state).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    apply_decision(case_id, admitted, &state, &client_coordinator).await
+}
+
+/// Whether a recorded decision writes back into `:summary`: an approval-class
+/// outcome AND an attributed decider. Unattributed approvals are recorded but
+/// never written (no owner DID to scope the KG node).
+pub(crate) fn should_write_back(record: &RecordedDecision) -> bool {
+    record.writeback_triggered && record.attributed
+}
+
+/// What persisting a decision did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CommitOutcome {
+    /// False when a decision with the same signed event id was already
+    /// recorded: a replay, which records and writes nothing.
+    pub(crate) inserted: bool,
+    /// True only when the Oxigraph `:summary` write landed.
+    pub(crate) writeback_committed: bool,
+}
+
+/// Persist `record` (with the signed event's id when there is one), then, only
+/// for a newly inserted attributed approval, write it back into `:summary` and
+/// mark it committed.
+pub(crate) async fn commit_decision(
+    repo: &SqliteEnrichmentRepository,
+    ontology: &OxigraphOntologyRepository,
+    record: &RecordedDecision,
+    signed: Option<&VerifiedDecision>,
+) -> Result<CommitOutcome, String> {
+    let stored = StoredDecision {
+        case_id: record.case_id.clone(),
+        outcome: record.outcome.clone(),
+        attributed: record.attributed,
+        broker_pubkey: record.broker_pubkey.clone(),
+        reasoning: record.reasoning.clone(),
+        writeback_triggered: record.writeback_triggered,
+        writeback_committed: false,
+        activity_urn: record.activity_urn.clone(),
+        proposal_urn: record.proposal_urn.clone(),
+        owner_did: record.owner_did.clone(),
+        decided_at_ms: record.decided_at_ms as i64,
+        // ADR-2006: the signed kind-31403's id and timestamp, NULL for a
+        // decision that arrived without one. The partial unique index makes a
+        // replayed signed decision a no-op.
+        decision_event_id: signed.map(|v| v.event_id.clone()),
+        decision_created_at_s: signed.map(|v| v.created_at as i64),
+    };
+    let (_, inserted) = repo
+        .record_decision_once(&stored)
+        .await
+        .map_err(|e| format!("failed to persist decision: {e}"))?;
+    if !inserted {
+        return Ok(CommitOutcome {
+            inserted,
+            writeback_committed: false,
+        });
     }
-    apply_decision(path.into_inner(), req, &state, &client_coordinator).await
+
+    let mut writeback_committed = false;
+    if should_write_back(record) {
+        match ontology
+            .append_derived_summary(
+                record.owner_did.as_deref(),
+                &record.activity_urn,
+                summary_triples_for(record),
+            )
+            .await
+        {
+            Ok(()) => {
+                // REC-10: stamp the merged-enrichment stage instant so Mesh
+                // Velocity (insight-to-integration time) is computable.
+                if let Err(e) = repo
+                    .mark_writeback_committed(
+                        &record.case_id,
+                        &record.activity_urn,
+                        now_ms() as i64,
+                    )
+                    .await
+                {
+                    warn!(
+                        "[enrichment-decide] commit-mark failed case={}: {e}",
+                        record.case_id
+                    );
+                }
+                writeback_committed = true;
+            }
+            Err(e) => warn!(
+                "[enrichment-decide] derived write failed case={}: {e}",
+                record.case_id
+            ),
+        }
+    }
+    Ok(CommitOutcome {
+        inserted,
+        writeback_committed,
+    })
 }
 
 /// Environment variable that opts a production deployment out of the
@@ -545,16 +888,21 @@ fn forum_gate(forum_configured: bool) -> Option<HttpResponse> {
 /// after their own auth gate, so there is exactly one decision path.
 pub(crate) async fn apply_decision(
     case_id: String,
-    body: BrokerDecisionRequest,
+    admitted: AdmittedDecision,
     state: &AppState,
     client_coordinator: &actix::Addr<ClientCoordinatorActor>,
 ) -> HttpResponse {
+    let AdmittedDecision { body, signed } = admitted;
     // Production without a forum client would record decisions that never reach
     // the single authority; refuse before anything is minted or persisted.
     if let Some(resp) = forum_gate(state.acsp_client.is_some()) {
         return resp;
     }
-    let record = match record_decision(&case_id, &body) {
+    let record = match record_decision_signed(
+        &case_id,
+        &body,
+        signed.as_ref().map(|v| v.event_id.as_str()),
+    ) {
         Ok(r) => r,
         Err(e) => {
             warn!("[enrichment-decide] rejected case={case_id}: {e}");
@@ -617,66 +965,42 @@ pub(crate) async fn apply_decision(
         }
     }
 
-    // Persist the decision (atomic INSERT decision + UPDATE proposal.status).
-    let stored = StoredDecision {
-        case_id: case_id.clone(),
-        outcome: record.outcome.clone(),
-        attributed: record.attributed,
-        broker_pubkey: record.broker_pubkey.clone(),
-        reasoning: record.reasoning.clone(),
-        writeback_triggered: record.writeback_triggered,
-        writeback_committed: false,
-        activity_urn: record.activity_urn.clone(),
-        proposal_urn: record.proposal_urn.clone(),
-        owner_did: record.owner_did.clone(),
-        decided_at_ms: record.decided_at_ms as i64,
-        // ADR-2006: this decision arrives over the REST surface rather than as
-        // a signed kind-31403 event, so it carries no forum event id. The
-        // column stays NULL and the partial unique index does not constrain it.
-        decision_event_id: None,
-        decision_created_at_s: None,
-    };
-    if let Err(e) = repo.record_decision(&stored).await {
-        warn!("[enrichment-decide] persist failed case={case_id}: {e}");
-        return HttpResponse::InternalServerError().json(serde_json::json!({
-            "success": false,
-            "error": format!("failed to persist decision: {e}"),
-        }));
-    }
-
-    // REAL write-back: on an attributed approval, write the fenced summary into
-    // Oxigraph :summary, then mark committed. Unattributed approvals are
-    // recorded but NOT written (no owner DID to scope an owner-less KG node).
-    let mut writeback_committed = false;
-    if record.writeback_triggered && record.attributed {
-        match state
-            .ontology_repository
-            .append_derived_summary(
-                record.owner_did.as_deref(),
-                &record.activity_urn,
-                summary_triples_for(&record),
-            )
-            .await
-        {
-            Ok(()) => {
-                // REC-10: stamp the merged-enrichment stage instant so Mesh
-                // Velocity (insight-to-integration time) is computable for this
-                // loop. The write has just landed, so `now` is the integration
-                // instant.
-                if let Err(e) = repo
-                    .mark_writeback_committed(&case_id, &record.activity_urn, now_ms() as i64)
-                    .await
-                {
-                    warn!("[enrichment-decide] commit-mark failed case={case_id}: {e}");
-                }
-                writeback_committed = true;
-            }
+    // Persist the decision (atomic INSERT decision + UPDATE proposal.status),
+    // then, for a newly recorded attributed approval only, the REAL fenced
+    // Oxigraph :summary write-back. Unattributed approvals are recorded but NOT
+    // written (no owner DID to scope an owner-less KG node). A replayed signed
+    // decision is recognised by its event id and records and writes nothing.
+    let outcome =
+        match commit_decision(repo, &state.ontology_repository, &record, signed.as_ref()).await {
+            Ok(o) => o,
             Err(e) => {
-                warn!("[enrichment-decide] derived write failed case={case_id}: {e}");
-                writeback_committed = false;
+                warn!("[enrichment-decide] persist failed case={case_id}: {e}");
+                return HttpResponse::InternalServerError().json(serde_json::json!({
+                    "success": false,
+                    "error": e,
+                }));
             }
-        }
+        };
+    if !outcome.inserted {
+        info!(
+            "[enrichment-decide] case={case_id}: signed decision {} already recorded; replay is a no-op",
+            signed.as_ref().map(|v| v.event_id.as_str()).unwrap_or("")
+        );
+        return HttpResponse::Ok().json(DecideResponse {
+            success: true,
+            decision: record.outcome.clone(),
+            attributed: record.attributed,
+            writeback_triggered: record.writeback_triggered,
+            writeback_committed: false,
+            activity_urn: record.activity_urn.clone(),
+            proposal_urn: record.proposal_urn.clone(),
+            owner_did: record.owner_did.clone(),
+            forum_projection: "skipped",
+            decision_event_id: signed.as_ref().map(|v| v.event_id.clone()),
+            replayed: true,
+        });
     }
+    let writeback_committed = outcome.writeback_committed;
 
     // Broadcast to connected clients so the loop is observable.
     if let Ok(json) = serde_json::to_string(&DecisionBroadcast {
@@ -715,10 +1039,21 @@ pub(crate) async fn apply_decision(
     // skip recorded as `forum_projection=skipped` — degraded, not silent.
     let forum_projection: &'static str = match &state.acsp_client {
         Some(client) => {
-            let reasoning = record.reasoning.clone().unwrap_or_default();
-            let ev =
-                crate::services::acsp::build_action_response(&case_id, &kernel_action, &reasoning);
-            match client.publish(&ev).await {
+            // A signed decision is forwarded as the human signed it; an
+            // unsigned one is projected under VisionClaw's panel key.
+            let published = match &signed {
+                Some(v) => client.publish_signed(&v.event).await,
+                None => {
+                    let reasoning = record.reasoning.clone().unwrap_or_default();
+                    let ev = crate::services::acsp::build_action_response(
+                        &case_id,
+                        &kernel_action,
+                        &reasoning,
+                    );
+                    client.publish(&ev).await
+                }
+            };
+            match published {
                 Ok(id) => {
                     info!(
                         "[enrichment-decide] forum projection published case={case_id} kind=31403 event={id}"
@@ -776,6 +1111,8 @@ pub(crate) async fn apply_decision(
         proposal_urn: record.proposal_urn.clone(),
         owner_did: record.owner_did.clone(),
         forum_projection,
+        decision_event_id: signed.as_ref().map(|v| v.event_id.clone()),
+        replayed: false,
     })
 }
 
@@ -1160,6 +1497,7 @@ mod tests {
             broker_pubkey: Some(PK.into()),
             reasoning: Some("looks good".into()),
             effective_tier: None,
+            ..Default::default()
         };
         let rec = record_decision("case-7", &req).expect("record");
         assert!(rec.attributed);
@@ -1184,6 +1522,7 @@ mod tests {
             broker_pubkey: None,
             reasoning: None,
             effective_tier: None,
+            ..Default::default()
         };
         let rec = record_decision("case-9", &req).expect("record");
         assert!(!rec.attributed);
@@ -1200,6 +1539,7 @@ mod tests {
             broker_pubkey: Some("not-a-real-pubkey".into()),
             reasoning: None,
             effective_tier: None,
+            ..Default::default()
         };
         let rec = record_decision("case-1", &req).expect("record");
         assert!(
@@ -1216,6 +1556,7 @@ mod tests {
             broker_pubkey: None,
             reasoning: None,
             effective_tier: None,
+            ..Default::default()
         };
         assert!(record_decision("", &ok).is_err());
         let empty_outcome = BrokerDecisionRequest {
@@ -1223,6 +1564,7 @@ mod tests {
             broker_pubkey: None,
             reasoning: None,
             effective_tier: None,
+            ..Default::default()
         };
         assert!(record_decision("case-x", &empty_outcome).is_err());
     }
@@ -1253,6 +1595,7 @@ mod tests {
             broker_pubkey: Some(PK.into()),
             reasoning: Some("ok".into()),
             effective_tier: None,
+            ..Default::default()
         };
         let rec = record_decision("case-7", &req).unwrap();
         let (action, plan) = derive_kernel_decision(&rec);
@@ -1275,11 +1618,328 @@ mod tests {
             broker_pubkey: None,
             reasoning: None,
             effective_tier: None,
+            ..Default::default()
         };
         let rec = record_decision("case-8", &req).unwrap();
         let (action, plan) = derive_kernel_decision(&rec);
         assert_eq!(action, "reviewed");
         assert!(plan.is_none());
+    }
+}
+
+/// Signed decision ingest (golden thread, 2026-12-20): admission and commit.
+#[cfg(test)]
+mod signed_decision_tests {
+    use super::*;
+    use crate::services::signed_decision::test_support::{decision, request};
+    use actix_web::http::StatusCode;
+    use nostr_sdk::prelude::Keys;
+
+    const CASE: &str = "vc-elev-golden";
+
+    fn roster_of(keys: &[&Keys]) -> ApproverRoster {
+        let raw: Vec<String> = keys.iter().map(|k| k.public_key().to_hex()).collect();
+        ApproverRoster::parse(&raw.join(",")).unwrap()
+    }
+
+    fn stored_case(request_event_id: Option<&str>) -> StoredProposal {
+        let mut json = serde_json::json!({ "risk_tier": "low" });
+        if let Some(id) = request_event_id {
+            json["request_event_id"] = serde_json::json!(id);
+        }
+        StoredProposal {
+            case_id: CASE.into(),
+            category: Some("knowledge_enrichment".into()),
+            source_iri: None,
+            proposal_json: json,
+            status: "pending".into(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn signed_body(dec: &NostrEvent, req: Option<&NostrEvent>) -> BrokerDecisionRequest {
+        BrokerDecisionRequest {
+            signed_decision: Some(serde_json::to_value(dec).unwrap()),
+            signed_request: req.map(|r| serde_json::to_value(r).unwrap()),
+            ..Default::default()
+        }
+    }
+
+    fn no_journal(_: &str) -> Option<NostrEvent> {
+        None
+    }
+
+    #[test]
+    fn a_roster_humans_signed_decision_is_attributed_to_the_signer() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let stored = stored_case(Some(&req.id));
+        let admitted = admit_decision(
+            CASE,
+            signed_body(&dec, Some(&req)),
+            Some(&stored),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap();
+        let signer = human.public_key().to_hex();
+        assert_eq!(
+            admitted.body.broker_pubkey.as_deref(),
+            Some(signer.as_str())
+        );
+        assert_eq!(admitted.body.outcome, "approve");
+        assert_eq!(admitted.signed.as_ref().unwrap().event_id, dec.id);
+
+        // The request may instead come from this server's own journal.
+        let journal = |id: &str| (id == req.id).then(|| req.clone());
+        let admitted = admit_decision(
+            CASE,
+            signed_body(&dec, None),
+            Some(&stored),
+            journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap();
+        assert_eq!(
+            admitted.body.broker_pubkey.as_deref(),
+            Some(signer.as_str())
+        );
+    }
+
+    #[test]
+    fn body_and_header_identities_never_attribute() {
+        // The bridge's body pubkey: discarded, the decision is unattributed.
+        let body = BrokerDecisionRequest {
+            outcome: "approve".into(),
+            broker_pubkey: Some("a".repeat(64)),
+            ..Default::default()
+        };
+        let admitted = admit_decision(
+            CASE,
+            body,
+            Some(&stored_case(None)),
+            no_journal,
+            &ApproverRoster::parse(&"a".repeat(64)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(admitted.body.broker_pubkey, None);
+        assert!(admitted.signed.is_none());
+        let rec = record_decision(CASE, &admitted.body).unwrap();
+        assert!(rec.writeback_triggered && !rec.attributed);
+        assert!(!should_write_back(&rec));
+    }
+
+    #[test]
+    fn refusals_carry_their_status_and_code() {
+        let (agent, human, other) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let roster = roster_of(&[&human]);
+        let stored = stored_case(Some(&req.id));
+        let refuse = |body: BrokerDecisionRequest,
+                      stored: Option<&StoredProposal>,
+                      roster: &ApproverRoster| {
+            admit_decision(CASE, body, stored, no_journal, roster).unwrap_err()
+        };
+
+        // Wrong signature.
+        let mut bad = decision(&human, CASE, &req.id, "approve");
+        bad.content = bad.content.replace("approve", "reject");
+        let r = refuse(signed_body(&bad, Some(&req)), Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "decision_signature_invalid"
+            )
+        );
+
+        // Signer not on the roster.
+        let dec = decision(&other, CASE, &req.id, "approve");
+        let r = refuse(signed_body(&dec, Some(&req)), Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::FORBIDDEN, "decision_signer_not_approver")
+        );
+
+        // Signer equal to the proposal's signer.
+        let dec = decision(&agent, CASE, &req.id, "approve");
+        let r = refuse(
+            signed_body(&dec, Some(&req)),
+            Some(&stored),
+            &roster_of(&[&agent]),
+        );
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::FORBIDDEN, "decision_self_approval")
+        );
+
+        // Binding mismatch: the event's e tag, the stored case's request, no case.
+        let other_req = request(&agent, CASE);
+        let dec = decision(&human, CASE, &other_req.id, "approve");
+        let r = refuse(signed_body(&dec, Some(&req)), Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_binding_mismatch")
+        );
+        let dec = decision(&human, CASE, &other_req.id, "approve");
+        let r = refuse(signed_body(&dec, Some(&other_req)), Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_binding_mismatch")
+        );
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let r = refuse(signed_body(&dec, Some(&req)), None, &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_binding_mismatch")
+        );
+
+        // No request supplied and none journaled.
+        let r = refuse(signed_body(&dec, None), Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_request_missing")
+        );
+
+        // A body verb that disagrees with the signed one.
+        let mut body = signed_body(&dec, Some(&req));
+        body.outcome = "reject".into();
+        let r = refuse(body, Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_outcome_mismatch")
+        );
+
+        // Not an event at all.
+        let body = BrokerDecisionRequest {
+            signed_decision: Some(serde_json::json!({"kind": 31403})),
+            ..Default::default()
+        };
+        let r = refuse(body, Some(&stored), &roster);
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::BAD_REQUEST, "decision_malformed")
+        );
+    }
+
+    async fn repos(
+        dir: &std::path::Path,
+    ) -> (OxigraphOntologyRepository, SqliteEnrichmentRepository) {
+        let onto = OxigraphOntologyRepository::open(&dir.join("oxi"))
+            .await
+            .expect("open oxigraph");
+        let enrich = SqliteEnrichmentRepository::open(&dir.join("enrich.sqlite3"))
+            .await
+            .expect("open sqlite");
+        (onto, enrich)
+    }
+
+    async fn summary_text(onto: &OxigraphOntologyRepository) -> String {
+        onto.read_derived_graph("summary")
+            .await
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn a_signed_approval_is_applied_once_and_a_replay_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let stored = stored_case(Some(&req.id));
+        enrich.create_or_update(&stored).await.unwrap();
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let admitted = admit_decision(
+            CASE,
+            signed_body(&dec, Some(&req)),
+            Some(&stored),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap();
+        let signed = admitted.signed.clone().unwrap();
+        let record =
+            record_decision_signed(CASE, &admitted.body, Some(signed.event_id.as_str())).unwrap();
+        let signer = human.public_key().to_hex();
+        assert_eq!(
+            record.owner_did.as_deref(),
+            Some(format!("did:nostr:{signer}").as_str())
+        );
+
+        let first = commit_decision(&enrich, &onto, &record, Some(&signed))
+            .await
+            .unwrap();
+        assert_eq!(
+            first,
+            CommitOutcome {
+                inserted: true,
+                writeback_committed: true
+            }
+        );
+        let rows = enrich.decisions_for(CASE).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].attributed && rows[0].writeback_committed);
+        assert_eq!(rows[0].broker_pubkey.as_deref(), Some(signer.as_str()));
+        assert_eq!(rows[0].decision_event_id.as_deref(), Some(dec.id.as_str()));
+        let after_first = summary_text(&onto).await;
+        assert!(after_first.contains("enrichmentDecision"), "{after_first}");
+
+        // The same signed event again: recognised, nothing recorded or written.
+        let again = commit_decision(&enrich, &onto, &record, Some(&signed))
+            .await
+            .unwrap();
+        assert_eq!(
+            again,
+            CommitOutcome {
+                inserted: false,
+                writeback_committed: false
+            }
+        );
+        assert_eq!(enrich.decisions_for(CASE).await.unwrap().len(), 1);
+        assert_eq!(summary_text(&onto).await, after_first);
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_approval_is_recorded_unattributed_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let stored = stored_case(None);
+        enrich.create_or_update(&stored).await.unwrap();
+        let body = BrokerDecisionRequest {
+            outcome: "approve".into(),
+            broker_pubkey: Some("a".repeat(64)),
+            reasoning: Some("looks right".into()),
+            ..Default::default()
+        };
+        let admitted = admit_decision(
+            CASE,
+            body,
+            Some(&stored),
+            no_journal,
+            &ApproverRoster::default(),
+        )
+        .unwrap();
+        let record = record_decision(CASE, &admitted.body).unwrap();
+        let before = summary_text(&onto).await;
+        let outcome = commit_decision(&enrich, &onto, &record, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            CommitOutcome {
+                inserted: true,
+                writeback_committed: false
+            }
+        );
+        let rows = enrich.decisions_for(CASE).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].attributed && !rows[0].writeback_committed);
+        assert_eq!(rows[0].broker_pubkey, None);
+        assert_eq!(rows[0].decision_event_id, None);
+        assert_eq!(summary_text(&onto).await, before);
     }
 }
 

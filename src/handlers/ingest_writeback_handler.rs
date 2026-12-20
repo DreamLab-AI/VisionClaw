@@ -35,7 +35,9 @@ use actix_web::{web, HttpRequest, HttpResponse};
 use serde::Deserialize;
 
 use crate::actors::ClientCoordinatorActor;
-use crate::handlers::enrichment_proposals_handler::{apply_decision, BrokerDecisionRequest};
+use crate::handlers::enrichment_proposals_handler::{
+    apply_decision, AdmittedDecision, BrokerDecisionRequest,
+};
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{verify_access, AccessLevel};
 use crate::AppState;
@@ -150,10 +152,13 @@ pub async fn writeback(
         broker_pubkey: attributed_to,
         reasoning: decision.reasoning,
         effective_tier: None,
+        ..Default::default()
     };
+    // The attribution is the authenticated caller's (above); there is no
+    // signed kind-31403 on this route.
     apply_decision(
         decision.case_id,
-        req,
+        AdmittedDecision::unsigned(req),
         state.get_ref(),
         client_coordinator.get_ref(),
     )
@@ -176,15 +181,24 @@ mod tests {
     fn attribution_comes_from_the_authenticated_caller() {
         assert_eq!(writeback_attribution(PK, None), Ok(Some(PK.to_string())));
         // A body that names the same identity, in either spelling, is accepted.
-        assert_eq!(writeback_attribution(PK, Some(PK)), Ok(Some(PK.to_string())));
+        assert_eq!(
+            writeback_attribution(PK, Some(PK)),
+            Ok(Some(PK.to_string()))
+        );
         let did = format!("did:nostr:{PK}");
-        assert_eq!(writeback_attribution(PK, Some(&did)), Ok(Some(PK.to_string())));
+        assert_eq!(
+            writeback_attribution(PK, Some(&did)),
+            Ok(Some(PK.to_string()))
+        );
         assert_eq!(
             writeback_attribution(&PK.to_uppercase(), Some(PK)),
             Ok(Some(PK.to_string()))
         );
         // An empty approvedBy (the git-bridge default) names nobody.
-        assert_eq!(writeback_attribution(PK, Some("")), Ok(Some(PK.to_string())));
+        assert_eq!(
+            writeback_attribution(PK, Some("")),
+            Ok(Some(PK.to_string()))
+        );
     }
 
     #[test]

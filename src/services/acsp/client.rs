@@ -156,6 +156,42 @@ impl AcspClient {
         Ok(output.id().to_hex())
     }
 
+    /// Forward an event someone else already signed (a human's kind-31403
+    /// decision) to the forum relay unchanged. VisionClaw adds no signature of
+    /// its own, so the forum records the decision under the human's key.
+    pub async fn publish_signed(
+        &self,
+        ev: &nostr_bbs_core::event::NostrEvent,
+    ) -> Result<String, String> {
+        let json = serde_json::to_string(ev).map_err(|e| format!("ACSP forward: {e}"))?;
+        let event = Event::from_json(json).map_err(|e| format!("ACSP forward: {e}"))?;
+        let output = self
+            .client
+            .send_event(&event)
+            .await
+            .map_err(|e| format!("ACSP forward failed: {e}"))?;
+        if output.success.is_empty() {
+            let reason = output
+                .failed
+                .values()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| "no relay accepted the event".into());
+            return Err(format!("forum rejected: {reason}"));
+        }
+        Ok(output.id().to_hex())
+    }
+
+    /// The signed kind-31402 this client published with id `request_id`, read
+    /// back from its request journal, or `None` when it never published one.
+    pub fn journaled_request(&self, request_id: &str) -> Option<nostr_bbs_core::event::NostrEvent> {
+        if EventId::from_hex(request_id).is_err() {
+            return None;
+        }
+        let raw = fs::read_to_string(self.request_dir.join(format!("{request_id}.json"))).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
     /// Long-lived subscription for kind-31403 ActionResponse events whose
     /// d-tag starts with `case_prefix` (each agentic actor namespaces its case
     /// ids, e.g. `vc-elev-`). Decisions are delivered through `sink`. The SDK
