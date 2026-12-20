@@ -126,6 +126,63 @@ func test_signer_decision_body_claims_no_identity_and_carries_only_the_humans_re
 	await get_tree().process_frame
 
 
+func test_reasoning_keyboard_submission_reaches_the_decision_reasoning():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-9", "reason about me")
+	hud.open_reasoning_keyboard()
+	assert_true(hud._reasoning_keyboard_box.visible, "the keyboard opens inside the panel")
+	for k: String in ["o", "k", "space", "n", "o", "w"]:
+		hud._on_reasoning_key(k)
+	assert_eq(hud._decision_reasoning, "", "nothing is set until Done")
+	hud._on_reasoning_key("enter")
+	assert_eq(hud._decision_reasoning, "ok now")
+	assert_eq(hud.signer_decision_body("approve", hud._decision_reasoning)["reasoning"], "ok now")
+	assert_false(hud._reasoning_keyboard_box.visible, "Done closes the keyboard")
+	assert_true(hud._reasoning_label.text.contains("ok now"), "the panel shows the reasoning")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_reasoning_keyboard_cancel_keeps_the_previous_reasoning():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-10", "x")
+	hud.set_decision_reasoning("kept")
+	hud.open_reasoning_keyboard()
+	hud._on_reasoning_key("backspace")
+	hud._on_reasoning_key("cancel")
+	assert_eq(hud._decision_reasoning, "kept")
+	assert_false(hud._reasoning_keyboard_box.visible)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_reasoning_label_says_when_none_is_set_and_clears_after_a_decision():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-11", "x")
+	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
+	hud.set_decision_reasoning("because")
+	assert_true(hud._reasoning_label.text.contains("because"))
+	hud._pending_case_id = "case-11"
+	hud._finish_signer_decision(true)
+	assert_eq(hud._decision_reasoning, "", "reasoning is cleared once the decision ends")
+	assert_true(hud._reasoning_label.text.contains("No reasoning set"))
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_reasoning_keyboard_does_not_open_without_a_case_and_clear_case_closes_it():
+	var hud: Node3D = await _make_hud()
+	hud.open_reasoning_keyboard()
+	assert_false(hud._reasoning_keyboard_box.visible, "no case, no keyboard")
+	hud.show_case("case-12", "x")
+	hud.open_reasoning_keyboard()
+	hud.clear_case()
+	assert_false(hud._reasoning_keyboard_box.visible)
+	assert_false(hud._reasoning_typing)
+	hud.queue_free()
+	await get_tree().process_frame
+
+
 func test_signer_states_are_shown_honestly():
 	var hud: Node3D = await _make_hud()
 	var awaiting := '{"state":"awaiting_signer","request_id":"r1"}'

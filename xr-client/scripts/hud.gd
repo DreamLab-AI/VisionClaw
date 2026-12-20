@@ -184,6 +184,16 @@ var _memory_keyboard_box: VBoxContainer = null
 var _memory_keyboard_entry: Label = null
 var _keyboard_buttons: Dictionary = {}   # key id → Button
 var _keyboard := OnscreenKeyboard.new()
+# The same keyboard model, typing the decision reasoning inside the intervention
+# panel (the Query page is hidden by the overlay shield while a case is up).
+var _reasoning_keyboard := OnscreenKeyboard.new()
+var _reasoning_keyboard_box: VBoxContainer = null
+var _reasoning_keyboard_entry: Label = null
+var _reasoning_buttons: Dictionary = {}   # key id → Button
+var _reasoning_label: Label = null
+var _reasoning_type_button: Button = null
+var _reasoning_typing: bool = false
+var _panel_anchor_top: float = 0.6   # the panel's resting top, restored when typing ends
 var _memory_typing: bool = false
 # Where a typed query searches: "" = all of memory, else one namespace.
 # memory_search.gd supplies the list (set_memory_scopes); the Scope key cycles.
@@ -432,6 +442,7 @@ func _build_ui() -> void:
 	$HudViewport/HudControl/AcspIndicator.z_index = 2
 	approve_button.add_theme_stylebox_override("normal", XRTheme.box(Color("163b36"), Color("6ce0bb")))
 	deny_button.add_theme_stylebox_override("normal", XRTheme.box(Color("402635"), Color("ef99a9")))
+	_build_reasoning_ui()
 
 	_root = VBoxContainer.new()
 	_root.name = "Root"
@@ -2631,6 +2642,7 @@ func show_case(case_id: String, summary: String) -> void:
 
 func clear_case() -> void:
 	_current_case_id = ""
+	_close_reasoning_keyboard()
 	if intervention_panel != null:
 		intervention_panel.visible = false
 	_refresh_overlay_shield()
@@ -2669,6 +2681,129 @@ func deny_selected_case() -> void:
 ## verbatim; the headset never writes one of its own.
 func set_decision_reasoning(text: String) -> void:
 	_decision_reasoning = text
+	_refresh_reasoning_label()
+
+
+# The reasoning line and "Add reasoning" button sit above Approve / Deny, and the
+# on-screen keyboard (the Memory Search model, onscreen_keyboard.gd) takes the
+# panel's place while the human types. Built in code beside the scene's nodes;
+# every key fires on press (Invariant 4). Whether a case needs a written
+# rationale is the server's rule (rationale_required): nothing here decides it.
+func _build_reasoning_ui() -> void:
+	var ivbox: VBoxContainer = approve_button.get_parent().get_parent() as VBoxContainer
+	var buttons_row: Node = approve_button.get_parent()
+	_panel_anchor_top = intervention_panel.anchor_top
+	_reasoning_label = _mk_label("", "The reasoning sent with your decision")
+	_reasoning_label.name = "ReasoningLabel"
+	_reasoning_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	ivbox.add_child(_reasoning_label)
+	ivbox.move_child(_reasoning_label, buttons_row.get_index())
+	_reasoning_type_button = _press_fire(Button.new()) as Button
+	_reasoning_type_button.name = "ReasoningTypeButton"
+	_reasoning_type_button.text = "Add reasoning…"
+	_reasoning_type_button.custom_minimum_size = Vector2(0, BTN_H)
+	_reasoning_type_button.set_meta(HINT_META, "Open the keyboard and type your own reasoning for this decision")
+	_reasoning_type_button.pressed.connect(open_reasoning_keyboard)
+	ivbox.add_child(_reasoning_type_button)
+	ivbox.move_child(_reasoning_type_button, buttons_row.get_index())
+	_reasoning_keyboard_box = VBoxContainer.new()
+	_reasoning_keyboard_box.name = "ReasoningKeyboard"
+	_reasoning_keyboard_box.add_theme_constant_override("separation", 6)
+	_reasoning_keyboard_box.visible = false
+	_reasoning_keyboard_entry = _mk_label("", "The reasoning you are typing")
+	_reasoning_keyboard_entry.name = "ReasoningKeyboardEntry"
+	_reasoning_keyboard_entry.custom_minimum_size = Vector2(0, BTN_H)
+	_reasoning_keyboard_entry.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_reasoning_keyboard_entry.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_reasoning_keyboard_entry.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_reasoning_keyboard_entry.clip_text = true
+	_reasoning_keyboard_box.add_child(_reasoning_keyboard_entry)
+	var keys := _grid(10)
+	keys.name = "ReasoningKeyboardKeys"
+	keys.add_theme_constant_override("h_separation", 6)
+	keys.add_theme_constant_override("v_separation", 6)
+	for c: String in OnscreenKeyboard.character_keys():
+		keys.add_child(_reasoning_key(c, c.to_upper() if c.length() == 1 else c, "Type “%s”" % c, 1.0))
+	_reasoning_keyboard_box.add_child(keys)
+	var bottom := HBoxContainer.new()
+	bottom.name = "ReasoningKeyboardControls"
+	bottom.add_theme_constant_override("separation", 6)
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.CANCEL, "Cancel", "Close the keyboard and keep the reasoning as it was", 1.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.SPACE, "Space", "Type a space", 2.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.BACKSPACE, "Delete", "Delete the last character", 1.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.ENTER, "Done →", "Keep what you typed as your reasoning", 1.6))
+	_reasoning_keyboard_box.add_child(bottom)
+	ivbox.add_child(_reasoning_keyboard_box)
+	_refresh_reasoning_label()
+	_refresh_reasoning_entry()
+
+
+func _reasoning_key(key: String, label: String, hint: String, stretch: float) -> Button:
+	var b := _press_fire(Button.new()) as Button
+	b.name = "ReasoningKey_%s" % key
+	b.text = label
+	b.custom_minimum_size = Vector2(0, BTN_H)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_stretch_ratio = stretch
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_meta(HINT_META, hint)
+	b.pressed.connect(_on_reasoning_key.bind(key))
+	_reasoning_buttons[key] = b
+	return b
+
+
+## Open the keyboard in the intervention panel, starting from the reasoning
+## already set. The panel grows to the top of the HUD while the keys are up.
+func open_reasoning_keyboard() -> void:
+	if _reasoning_keyboard_box == null or _current_case_id.is_empty():
+		return
+	_reasoning_keyboard.text = _decision_reasoning.substr(0, OnscreenKeyboard.MAX_CHARS)
+	_set_reasoning_typing(true)
+	_refresh_reasoning_entry()
+
+
+func _close_reasoning_keyboard() -> void:
+	if _reasoning_keyboard_box == null:
+		return
+	_set_reasoning_typing(false)
+
+
+func _set_reasoning_typing(typing: bool) -> void:
+	_reasoning_typing = typing
+	_reasoning_keyboard_box.visible = typing
+	for n: Control in [case_summary, attribution_notice, approve_button.get_parent(), _reasoning_label, _reasoning_type_button]:
+		n.visible = not typing
+	intervention_panel.anchor_top = 0.04 if typing else _panel_anchor_top
+
+
+## One key press. Enter keeps the text as the decision reasoning (the same
+## path as set_decision_reasoning) and closes the keyboard; Cancel closes it
+## and leaves the reasoning as it was.
+func _on_reasoning_key(key: String) -> void:
+	var r: Dictionary = _reasoning_keyboard.press(key)
+	match str(r["event"]):
+		"submit":
+			set_decision_reasoning(str(r["text"]))
+			_close_reasoning_keyboard()
+		"cancel":
+			_close_reasoning_keyboard()
+		_:
+			_refresh_reasoning_entry()
+
+
+func _refresh_reasoning_entry() -> void:
+	if _reasoning_keyboard_entry == null:
+		return
+	var t: String = _reasoning_keyboard.text
+	_reasoning_keyboard_entry.text = ("%s|" % t) if not t.is_empty() else "| type your reasoning…"
+	_reasoning_keyboard_entry.add_theme_color_override("font_color", XRTheme.TEXT if not t.is_empty() else IDLE)
+
+
+func _refresh_reasoning_label() -> void:
+	if _reasoning_label == null:
+		return
+	_reasoning_label.text = ("Your reasoning: %s" % _decision_reasoning) if not _decision_reasoning.is_empty() \
+		else "No reasoning set. Some cases need your own written rationale."
 
 
 ## The decision intent the headset sends: the action and the human's own
@@ -2773,6 +2908,7 @@ func _finish_signer_decision(applied: bool) -> void:
 	_pending_case_id = ""
 	_signer_request_id = ""
 	_decision_reasoning = ""
+	_refresh_reasoning_label()
 	emit_signal("case_decided", decided_case, _last_outcome, applied)
 	if applied and _current_case_id == decided_case:
 		clear_case()
