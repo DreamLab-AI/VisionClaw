@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -225,3 +225,11 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Amendment — 2026-12-20, role-change audit (`83b7997a3`)
 
 Census work item 6 is built. Every grant or revoke writes one `role_audit` row (actor, target, old role, new role, time) in the same transaction as the role update, so concurrent changes to one target chain (the second record's old role equals the first's new role). A change that leaves the explicit role unchanged, including a retried DELETE, writes no record; `NULL` means "no explicit assignment", so a revoke records `new_role = NULL`. The table is created idempotently in `RoleStore::new`, the store's own inline-DDL scheme (it has no file under `migrations/`); `audit_for(target)` reads a target's history. Tests (`src/services/role_store.rs`): one record per change, an idempotent retried revoke, two concurrent changes to one target. Checked by `cargo test --lib role_store` (32 passed) and `cargo test --lib rbac` (17 passed). Still not covered: a race between two *processes* (the concurrency test is two tasks on one store, which share one serialised connection), and there is no HTTP surface for reading the audit.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -244,3 +244,11 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
 Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). Both are fail-closed: a bad setting refuses start-up rather than widening who may approve. The decision holds, and is extended by ADR-2233.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
+
+The decision holds.

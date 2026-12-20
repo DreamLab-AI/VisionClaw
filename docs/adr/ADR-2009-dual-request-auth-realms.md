@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 78e19c8da26692a84c485be57eab301d321cbc07
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -180,3 +180,12 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397` 
 ## Re-verification — 2026-11-21 (`78e19c8da`)
 
 `git diff b188b0397..78e19c8da -- src/utils/auth.rs src/services/nostr_service.rs src/middleware/rbac_gate.rs client/src/services/api/authInterceptor.ts` touches one function: `update_user_api_keys` (`nostr_service.rs:607`) now patches the stored provider keys (absent leaves a key unchanged, empty string clears) instead of replacing the record (W3-02). No realm, freshness, session-key or RBAC line changed. Every `nostr_service.rs` anchor cited after `:607` in the amendments above has moved down by 14 lines (`validate_session` `:647`, `refresh_session` `:663`, `get_session` `:748`, `session_is_fresh` `:771`, `verify_nip98_identity` `:811`). Decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+- `src/services/nostr_service.rs` (`b4b9f7dbe`) gains two `#[cfg(test)]` hooks (`age_session_for_test`, `token_expiry_for_test`); no production code changes.
+
+The decision holds.

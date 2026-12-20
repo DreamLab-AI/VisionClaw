@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -175,3 +175,11 @@ Operator decision (2026-11-06): accepted as is for dev. Release builds compile t
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/utils/auth.rs`; the proxy change is `0df0fce98`, 2026-11-19). **The 2026-11-06 accepted residual risk is now partly closed, and the `dev_bypass_permitted` description above is incomplete.** `dev_bypass_permitted(req)` (`auth.rs:164`) no longer wraps the peer check alone: after `dev_bypass_permitted_for_addr(req.peer_addr())` (`:139`) it requires every address in `X-Real-IP` and `X-Forwarded-For` to parse and be loopback, checking every hop (a client can prepend `127.0.0.1`) and refusing an unparsable entry. A same-host reverse proxy (the dev nginx on :3001 to 127.0.0.1:4000) therefore no longer carries a remote or container-network client through the bypass when it forwards the client address. Every acceptance site now uses the request-level gate: `verify_access` (`auth.rs:307`), the settings extractor (`src/settings/auth_extractor.rs:39`, `:201`) and the `/wss` handshake (`http_handler.rs:423`, was peer-only). **What stays open:** `Forwarded` (RFC 7239) is not read, and a proxy that forwards neither `X-Real-IP` nor `X-Forwarded-For` is still indistinguishable from a local client, so the note's rule that the dev host must not sit behind a same-host proxy that strips these headers stands. `nginx` header forwarding was not observed on a running proxy. The triple gate itself (build feature, `DEV_AUTH_LOOPBACK=1`, loopback) is unchanged. Governing doc updated in the same change: `docs/IDENTITY-authority-chain.md` ("Dev-auth triple gate"). Decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.

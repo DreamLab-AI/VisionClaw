@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -123,3 +123,15 @@ At `aafb185d2` on `fix/golden-thread-2026-12-20`, `cargo test --lib`:
 - **Whole library.** 2005 passed. The 34 failures are the same as before these commits: 33 need a CUDA device, and one GPU source scan also fails on `main`.
 - **Client.** vitest 69/69 in the governance suites; `tsc --noEmit` clean.
 - **Not run.** The GUT tests and `hud.gd` (no Godot binary); a live relay, a real signer, the headset, and a server start.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/services/kpi_compute.rs` and `src/adapters/sqlite_enrichment_repository.rs` (`88f218fce`): the KPI reads carry the approver label, and every decision-derived KPI counts human, custodial, no-human-signer, unlabelled and gate decisions apart. HITL Precision and Trust Variance now count human-labelled decisions only; unlabelled rows, which they used to count as human, are reported apart.
+- `src/services/headset_signer.rs` and `src/handlers/headset_signer_handler.rs` (`91313d934`): pairing by `nostrconnect://` (the control centre shows a code the signer scans) alongside `bunker://`, through the same `nostr` library and the same check that the signer reports the signed-in human's own key; new routes `POST /api/broker/headset-signer/nostrconnect` and `GET …/nostrconnect/{pairing_id}`.
+- `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
+
+**Amendment of fact.** The body says only `bunker://` pairing is offered; from `91313d934` `nostrconnect://` pairing is offered too, with the same checks (the signer must report the signed-in human's key; nothing is stored otherwise). The decision itself (custodial labels, agent-only sign-off kept visible, headset decisions signed by the human's own signer through NIP-46) is unchanged.
+
+The decision holds.

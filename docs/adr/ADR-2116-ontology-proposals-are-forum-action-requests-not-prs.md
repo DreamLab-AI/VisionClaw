@@ -3,7 +3,7 @@ id: ADR-2116
 title: Ontology proposals are forum ActionRequests, not pull requests — /api/ontology-agent/propose is retired
 date: 2026-09-22
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
@@ -116,3 +116,9 @@ Re-verified at `7da4c1798` (`git diff 7bd25427e..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/main.rs`: `validate` and `gate` load the roster once with `Roster::load` and stop if it exists and will not parse. The propose path is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Status note — 2026-12-20 (estate audit, header facts only)
+
+Implementation changed from `complete` to `partial`; `decision_status`, `activation_status` and the body above are unchanged. What still holds: `/api/ontology-agent/propose` answers 410 Gone (`src/handlers/ontology_agent_handler.rs`), and `vault propose` posts a forum kind-31402. What does not: the apply half of the decision, a human's signed kind-31403 carrying `Promote{iri}` or `Demote{iri}` applied through a guarded `vault edit`. The record names agentbox `handleGovernanceDecision` as that path, and agentbox is retired. In this repository `Transition::Approve` and `Transition::Demote` (`crates/vault-core/src/promotion.rs`) are constructed nowhere outside that file and its tests, and `PromotionState` is used by no other code, so nothing here applies a promotion (register `VC-DECIDER-PUBKEY-ELEVATION-ONLY`).
+
+The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did not complete it. A relay kind-31403 that reaches decision elevation, where an approval opens an ontology pull request, now passes the decide route's `verify_signed_decision` (roster signer, no self-approval, binding, rationale) in `src/services/acsp/client.rs` (commit `c2ef50d90`). That makes the pull request follow from a verified decision. It does not apply `Promote`/`Demote` to a page. No test was re-run for this note beyond those named in that commit.

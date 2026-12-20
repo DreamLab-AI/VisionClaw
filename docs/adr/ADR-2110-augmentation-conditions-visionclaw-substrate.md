@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -385,3 +385,11 @@ The FR2.2 gate now also runs on the forum's own terms. A signed kind-31403 is re
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
 Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): the judgment surfaces gain the approver label (`human`/`custodial`) and a no-human-signer mark on every decision (`sqlite_enrichment_repository.rs`, migration 0008; `elevation_actor.rs`), two read routes in the broker scope (`broker_inbox_handler.rs`: case history and agent-only sign-offs), and in `AcspCaseQueue.tsx` a per-case History disclosure and an "Agent-only sign-offs" view. These add to the instrumented surfaces; none removes one. KPI reads do not carry the label yet (ADR-2233). The decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/services/kpi_compute.rs` and `src/adapters/sqlite_enrichment_repository.rs` (`88f218fce`): the KPI reads carry the approver label, and every decision-derived KPI counts human, custodial, no-human-signer, unlabelled and gate decisions apart. HITL Precision and Trust Variance now count human-labelled decisions only; unlabelled rows, which they used to count as human, are reported apart. The KPI definitions are otherwise unchanged; the split is additive on each tile and in each snapshot's lineage.
+
+The decision holds.

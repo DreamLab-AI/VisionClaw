@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 91313d934834cb0375492a1bb214861717c6f219
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -164,3 +164,11 @@ The only governed-path change since `4024ac777` is `493148a3c`: the `PROD_WS` ng
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/utils/auth.rs`). `RbacGate` still sends every non-public `/api` request through `verify_access`, and the level lattice (`has_permission`, `auth.rs:41`) is untouched. **The gate is no longer the only place a route is refused on who signed.** ADR-2205 adds `session_key_denied(method, routed_path)` inside `verify_access` (on both the reused-identity path and the fresh NIP-98 path): a request signed by a bound browser session key is refused `403 session_key_scope` for binding keys, API-key management and non-GET `/api/admin/rbac`, regardless of the principal's level. It is segment-aware over the router-decoded path, like the gate. Anything that reads "the gate decides every refusal" in this record should be read with that second, signer-scoped refusal in mind. Decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.
