@@ -311,6 +311,10 @@ pub fn build_voice_action_request(transcript: &str, actor_did: &str) -> Unsigned
             }),
             reasoning: Some("Spoken command bound to the selected agent (PTT).".to_string()),
             context_url: None,
+            risk_tier: None,
+            confidence: None,
+            task_properties: None,
+            probe: None,
         },
     };
     build_action_request(&spec)

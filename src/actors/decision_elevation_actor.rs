@@ -258,6 +258,10 @@ impl DecisionElevationActor {
             layout: LayoutHint::InboxTable,
             capabilities: vec![],
             refresh_secs: 60,
+            task_properties: None,
+            calibration_sample_rate: None,
+            max_pending_hours: None,
+            probe_agent: None,
         }
     }
 
@@ -1028,6 +1032,10 @@ fn case_spec_for(
             }),
             reasoning: Some(reasoning),
             context_url: None,
+            risk_tier: None,
+            confidence: None,
+            task_properties: None,
+            probe: None,
         },
     }
 }

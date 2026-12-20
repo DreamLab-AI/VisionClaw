@@ -1,7 +1,10 @@
 //! Agent Control Surface Protocol (ACSP) wire types and event builders.
 //!
-//! Serde-exact mirror of the consumer structs in
-//! `nostr-rust-forum/crates/nostr-bbs-core/src/governance.rs`: content keys are
+//! The content types are the forum crate's own (`nostr-bbs-core`
+//! `governance`: the panel vocabulary, `PanelDefinition`, `ActionRequest`,
+//! `ActionResponse`), and free-form content is written with the crate's
+//! `canonical_json_string`, so VisionClaw emits the governance contract v1
+//! byte for byte (pinned by the `governance_contract_golden` tests). Content keys are
 //! **snake_case**, enum values are **kebab-case** (panel vocabulary) or
 //! **snake_case** (priority labels), and every event is NIP-33
 //! parameterised-replaceable addressed by a non-empty `["d", id]` first tag.
@@ -28,82 +31,15 @@ pub const KIND_PANEL_UPDATE: u16 = gov::KIND_PANEL_UPDATE as u16;
 pub const KIND_PANEL_RETIRED: u16 = gov::KIND_PANEL_RETIRED as u16;
 
 // ── Panel vocabulary (kebab-case on the wire) ───────────────────────────────
+//
+// The forum crate's own types: the contract has one definition, and the
+// panel definition's optional policy fields (task properties, calibration,
+// ageing, probe agent) serialise exactly as the forum's producer writes them.
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum PanelSchema {
-    ActionInbox,
-    Dashboard,
-    ConfigForm,
-    StatusBoard,
-    ChatBridge,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum PanelCapability {
-    BulkAction,
-    Filter,
-    Search,
-    Sort,
-    Export,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum FieldType {
-    String,
-    Int,
-    Float,
-    Bool,
-    Json,
-    Enum,
-    Timestamp,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FieldDef {
-    pub name: String,
-    pub field_type: FieldType,
-    pub label: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum ActionStyle {
-    Primary,
-    Secondary,
-    Destructive,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ActionDef {
-    pub id: String,
-    pub label: String,
-    pub style: ActionStyle,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum LayoutHint {
-    InboxTable,
-    Kanban,
-    CardGrid,
-    SplitDetail,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct PanelDefinition {
-    pub title: String,
-    pub description: String,
-    pub version: String,
-    pub schema: PanelSchema,
-    pub fields: Vec<FieldDef>,
-    pub actions: Vec<ActionDef>,
-    pub layout: LayoutHint,
-    pub capabilities: Vec<PanelCapability>,
-    pub refresh_secs: u32,
-}
+pub use gov::{
+    ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelCapability, PanelDefinition,
+    PanelSchema,
+};
 
 // ── Action request / response content ───────────────────────────────────────
 
@@ -129,22 +65,35 @@ impl ActionPriority {
     }
 }
 
-/// Kind-31402 content. `reasoning`/`context_url` serialise as explicit `null`
-/// when absent (the reference builder does the same).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ActionRequest {
-    pub fields: serde_json::Value,
-    pub reasoning: Option<String>,
-    pub context_url: Option<String>,
-}
+/// Kind-31402 content: the forum crate's `ActionRequest`, whose free-form
+/// `fields` serialise in the contract's canonical key order
+/// (`serialize_canonical`), so the content and the event id do not depend on
+/// this workspace's `serde_json` features.
+pub use gov::ActionRequest;
 
-/// Kind-31403 content — published only by human admins via the forum UI;
-/// agents parse it when subscribing for answers. `action` is `approve`,
-/// `reject`, or another `DecisionOutcome` discriminant (`amend`, `delegate`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ActionResponse {
-    pub action: String,
-    pub reasoning: String,
+/// Kind-31403 content (`{action, reasoning}`): the forum crate's
+/// `ActionResponse`. Published by humans via the forum UI; agents parse it when
+/// subscribing for answers. `action` is `approve`, `reject`, or another
+/// `DecisionOutcome` discriminant (`amend`, `delegate`).
+pub use gov::ActionResponse;
+
+/// A kind-31402 request body as VisionClaw raises it: no declared risk tier,
+/// confidence, task properties or probe (the forum computes the effective
+/// tier from the panel's declared task properties).
+pub fn action_request(
+    fields: serde_json::Value,
+    reasoning: Option<String>,
+    context_url: Option<String>,
+) -> ActionRequest {
+    ActionRequest {
+        fields,
+        reasoning,
+        context_url,
+        risk_tier: None,
+        confidence: None,
+        task_properties: None,
+        probe: None,
+    }
 }
 
 // ── Broker-case projection tags (31402) ─────────────────────────────────────
@@ -238,22 +187,6 @@ impl From<ActionPriority> for gov::ActionPriority {
     }
 }
 
-impl From<ActionRequest> for gov::ActionRequest {
-    /// The forum's content type. VisionClaw declares no risk tier, confidence,
-    /// task properties or probe on its requests, so those stay `None`.
-    fn from(r: ActionRequest) -> Self {
-        Self {
-            fields: r.fields,
-            reasoning: r.reasoning,
-            context_url: r.context_url,
-            risk_tier: None,
-            confidence: None,
-            task_properties: None,
-            probe: None,
-        }
-    }
-}
-
 // ── Unsigned event builders ─────────────────────────────────────────────────
 
 /// An unsigned ACSP event: kind + tags + content, ready for the client to
@@ -279,7 +212,7 @@ pub fn build_panel_state(panel_id: &str, state: &serde_json::Value) -> UnsignedA
     UnsignedAcspEvent {
         kind: KIND_PANEL_STATE,
         tags: vec![vec!["d".into(), panel_id.into()]],
-        content: state.to_string(),
+        content: gov::canonical_json_string(state),
     }
 }
 
@@ -288,7 +221,7 @@ pub fn build_panel_update(panel_id: &str, diff: &serde_json::Value) -> UnsignedA
     UnsignedAcspEvent {
         kind: KIND_PANEL_UPDATE,
         tags: vec![vec!["d".into(), panel_id.into()]],
-        content: diff.to_string(),
+        content: gov::canonical_json_string(diff),
     }
 }
 
@@ -316,7 +249,7 @@ pub fn build_case_status_update(
     UnsignedAcspEvent {
         kind: KIND_PANEL_UPDATE,
         tags: vec![vec!["d".into(), panel_id.into()]],
-        content: content.to_string(),
+        content: gov::canonical_json_string(&content),
     }
 }
 
@@ -325,7 +258,8 @@ pub fn build_panel_retired(panel_id: &str) -> UnsignedAcspEvent {
     UnsignedAcspEvent {
         kind: KIND_PANEL_RETIRED,
         tags: vec![vec!["d".into(), panel_id.into()]],
-        content: "{}".into(),
+        // The contract's 31405 carries no content (golden `31405-panel-retired`).
+        content: String::new(),
     }
 }
 
@@ -377,8 +311,7 @@ pub fn build_action_request(spec: &CaseSpec) -> UnsignedAcspEvent {
             vec!["subject-id".into(), spec.subject_id.clone()],
             vec!["title".into(), spec.title.clone()],
         ],
-        content: serde_json::to_string(&gov::ActionRequest::from(spec.request.clone()))
-            .expect("ActionRequest serialises"),
+        content: serde_json::to_string(&spec.request).expect("ActionRequest serialises"),
     }
 }
 
@@ -434,6 +367,10 @@ mod tests {
             layout: LayoutHint::CardGrid,
             capabilities: vec![PanelCapability::Filter],
             refresh_secs: 30,
+            task_properties: None,
+            calibration_sample_rate: None,
+            max_pending_hours: None,
+            probe_agent: None,
         };
         let json = serde_json::to_value(&def).unwrap();
         assert_eq!(json["schema"], "status-board");
@@ -462,6 +399,10 @@ mod tests {
                 fields: serde_json::json!({"entity": "urn:agentbox:bead:abc"}),
                 reasoning: Some("needs human sign-off".into()),
                 context_url: None,
+                risk_tier: None,
+                confidence: None,
+                task_properties: None,
+                probe: None,
             },
         };
         let ev = build_action_request(&spec);
@@ -537,6 +478,10 @@ mod tests {
                     layout: LayoutHint::InboxTable,
                     capabilities: vec![],
                     refresh_secs: 30,
+                    task_properties: None,
+                    calibration_sample_rate: None,
+                    max_pending_hours: None,
+                    probe_agent: None,
                 },
             ),
             build_panel_state("p1", &serde_json::json!({"x": 1})),
@@ -672,6 +617,10 @@ mod broker_kernel_reconciliation {
                 fields: serde_json::json!({}),
                 reasoning: None,
                 context_url: None,
+                risk_tier: None,
+                confidence: None,
+                task_properties: None,
+                probe: None,
             },
         };
         let ev = build_action_request(&spec);
@@ -767,6 +716,10 @@ mod forum_contract {
             layout: LayoutHint::InboxTable,
             capabilities: vec![PanelCapability::Filter, PanelCapability::Sort],
             refresh_secs: 30,
+            task_properties: None,
+            calibration_sample_rate: None,
+            max_pending_hours: None,
+            probe_agent: None,
         }
     }
 
@@ -782,6 +735,10 @@ mod forum_contract {
                 fields: serde_json::json!({"name": "Finality", "domain": "bc"}),
                 reasoning: Some("Referenced by three classes".into()),
                 context_url: Some("https://example.org/ctx".into()),
+                risk_tier: None,
+                confidence: None,
+                task_properties: None,
+                probe: None,
             },
         }
     }
@@ -1184,6 +1141,155 @@ mod forum_contract {
         assert_eq!(
             check_rationale(RiskTier::High, &parsed.action, Some(&parsed.reasoning)),
             Err(RationaleError::Missing)
+        );
+    }
+}
+
+/// Byte-for-byte conformance with the forum's governance contract v1 golden
+/// files (`nostr-rust-forum` `contracts/governance/v1/`, generated by
+/// `nostr-bbs-core` 1.0.0-beta.23 at forum `9b551c1d`, vendored verbatim under
+/// `tests/fixtures/governance-contract-v1/`). For every kind VisionClaw builds,
+/// the builder fed the golden example's inputs must emit exactly the golden
+/// content, and free-form content must follow the contract's key order
+/// whatever the input order and whatever `serde_json` features the build
+/// unifies (this workspace enables `preserve_order` through `vault-core`).
+///
+/// 31403 is not covered byte for byte: VisionClaw's projection builder emits
+/// only `{action, reasoning}`, while the golden decision also carries the
+/// optional `case_id` and `iri`; decisions a human signs are forwarded
+/// unchanged (`AcspClient::publish_signed`).
+#[cfg(test)]
+mod governance_contract_golden {
+    use super::*;
+    use nostr_bbs_core::governance::extract_d_tag;
+    use nostr_bbs_core::NostrEvent;
+
+    macro_rules! golden {
+        ($file:literal) => {
+            serde_json::from_str::<NostrEvent>(include_str!(concat!(
+                "../../../tests/fixtures/governance-contract-v1/",
+                $file
+            )))
+            .expect("golden event parses")
+        };
+    }
+
+    fn d(ev: &NostrEvent) -> &str {
+        extract_d_tag(&ev.tags).expect("golden d tag")
+    }
+
+    fn spec_for(case_id: &str, request: ActionRequest) -> CaseSpec {
+        CaseSpec {
+            case_id: case_id.into(),
+            title: "Promote Golden example".into(),
+            priority: ActionPriority::High,
+            category: CaseCategory::KnowledgeEnrichment,
+            subject_kind: SubjectKind::Opaque,
+            subject_id: "urn:ngm:class:golden-example".into(),
+            request,
+        }
+    }
+
+    #[test]
+    fn panel_definition_31400_reproduces_the_golden_content() {
+        let g = golden!("31400-panel-definition.json");
+        let def: PanelDefinition = serde_json::from_str(&g.content).unwrap();
+        assert_eq!(build_panel_definition(d(&g), &def).content, g.content);
+    }
+
+    #[test]
+    fn panel_state_31401_and_update_31404_reproduce_the_golden_content() {
+        let g = golden!("31401-panel-state.json");
+        let state: serde_json::Value = serde_json::from_str(&g.content).unwrap();
+        assert_eq!(build_panel_state(d(&g), &state).content, g.content);
+        let g = golden!("31404-panel-update.json");
+        let diff: serde_json::Value = serde_json::from_str(&g.content).unwrap();
+        assert_eq!(build_panel_update(d(&g), &diff).content, g.content);
+    }
+
+    #[test]
+    fn action_request_31402_reproduces_the_golden_content() {
+        let g = golden!("31402-action-request.json");
+        let request: ActionRequest = serde_json::from_str(&g.content).unwrap();
+        assert_eq!(
+            build_action_request(&spec_for(d(&g), request)).content,
+            g.content
+        );
+    }
+
+    #[test]
+    fn panel_retired_31405_reproduces_the_golden_content() {
+        let g = golden!("31405-panel-retired.json");
+        assert_eq!(build_panel_retired(d(&g)).content, g.content);
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Vector {
+        name: String,
+        input: String,
+        canonical: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct KeyOrderEvent {
+        event: NostrEvent,
+        fields_input: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct KeyOrder {
+        vectors: Vec<Vector>,
+        event: KeyOrderEvent,
+    }
+
+    fn key_order() -> KeyOrder {
+        serde_json::from_str(include_str!(
+            "../../../tests/fixtures/governance-contract-v1/content-key-order-vectors.json"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn free_form_content_follows_the_contract_key_order() {
+        for v in key_order().vectors {
+            let input: serde_json::Value = serde_json::from_str(&v.input).unwrap();
+            assert_eq!(
+                build_panel_state("p", &input).content,
+                v.canonical,
+                "31401 vector {}",
+                v.name
+            );
+            assert_eq!(
+                build_panel_update("p", &input).content,
+                v.canonical,
+                "31404 vector {}",
+                v.name
+            );
+        }
+    }
+
+    #[test]
+    fn unsorted_request_fields_give_the_pinned_31402_content() {
+        let ko = key_order().event;
+        let mut request: ActionRequest = serde_json::from_str(&ko.event.content).unwrap();
+        request.fields = serde_json::from_str(&ko.fields_input).unwrap();
+        assert_eq!(
+            build_action_request(&spec_for(d(&ko.event), request)).content,
+            ko.event.content
+        );
+    }
+
+    #[test]
+    fn case_status_update_content_is_canonical() {
+        let ev = build_case_status_update("vc-elevation", "vc-elev-x", "concept_elevated", "u");
+        let value: serde_json::Value = serde_json::from_str(&ev.content).unwrap();
+        assert_eq!(
+            ev.content,
+            nostr_bbs_core::governance::canonical_json_string(&value)
+        );
+        assert_eq!(
+            ev.content,
+            r#"{"case_id":"vc-elev-x","pr_url":"u","status":"concept_elevated"}"#
         );
     }
 }
