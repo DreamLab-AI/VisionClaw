@@ -1,6 +1,6 @@
 ---
 title: MCP Tools Reference
-description: The 7 native VisionClaw ontology MCP tools (discover, read, query, traverse, propose, validate, status), their input/output contracts, and a cross-reference to the 10 agentbox ontology-bridge tools.
+description: The 7 native VisionClaw ontology tools (discover, read, query, traverse, validate, check, status), their input/output contracts, and a cross-reference to the 10 agentbox ontology-bridge tools.
 ---
 
 # MCP Tools Reference
@@ -18,7 +18,8 @@ surfaces, and they must not be confused:
 2. **agentbox ontology-bridge tools (10)** — a separate Node.js MCP server that
    lives in the [agentbox](../../agentbox/docs/developer/ecosystem.md) subsystem
    and *proxies* to VisionClaw's REST API. They are cross-referenced here, not
-   redocumented — agentbox owns them.
+   redocumented. **Agentbox was retired on 19 December 2026**; the section is
+   kept as history.
 3. **MCP TCP `:9500`** — the live outbound poll VisionClaw makes to agentbox's
    MCP TCP server for agent-state snapshots (ADR-2084). See the final section.
 
@@ -37,18 +38,14 @@ The native tools are governed by
 | `ontology_traverse` | `POST /ontology-agent/traverse` | read | anonymous |
 | `ontology_validate` | `POST /ontology-agent/validate` | read | anonymous |
 | `ontology_status` | `GET /ontology-agent/status` | read | anonymous |
-| `ontology_propose` | `POST /ontology-agent/propose` | **write** | **authenticated + rate-limited** |
+| `ontology_check` | `POST /ontology-agent/check` | read | anonymous |
+| ~~`ontology_propose`~~ | `POST /ontology-agent/propose` | retired | `410 Gone` |
 
-### Read/write authorisation split
+### Read-only surface
 
-Per the WS-1 hardening (ADR-120), every read-side tool is anonymous, and
-`ontology_propose` is the **only** gated route. It is wrapped with
-`RequireAuth::authenticated()` (innermost, runs first) and
-`RateLimit::per_minute(20)` (outermost, keyed on `user:{pubkey}` rather than
-source IP). The caller's self-asserted `agent_id` / `user_id` in the request
-body are discarded and **overridden** with the verified `did:nostr` pubkey from
-the NIP-98 / session authentication, so a caller cannot impersonate another
-agent's identity.
+`POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
+
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 ### Request and response field casing
 
@@ -65,17 +62,13 @@ flowchart LR
     ROUTER["MCP tool router"]
     REST["REST handler<br/>/ontology-agent/*"]
     QSVC["OntologyQueryService<br/>(read tools)"]
-    MSVC["OntologyMutationService<br/>(propose)"]
     OXI["Oxigraph + SQLite<br/>(ADR-2004)"]
     WHELK["Whelk-rs<br/>OWL 2 EL reasoner"]
     AGENT -->|"tool call"| ROUTER
     ROUTER -->|"HTTP :4000"| REST
-    REST -->|"discover / read / query / traverse / validate"| QSVC
-    REST -->|"propose (authed, 20/min)"| MSVC
+    REST -->|"discover / read / query / traverse / validate / check"| QSVC
     QSVC --> OXI
     QSVC --> WHELK
-    MSVC --> OXI
-    MSVC --> WHELK
 ```
 
 ---
@@ -182,7 +175,7 @@ errors, and corrective hints.
 
 When the query executes and returns rows, the row payload follows the
 `QueryResult` shape: `{ "columns": [...], "rows": [ { col: value, ... } ], "row_count": n }`.
-Mutating Cypher is rejected at validation — writes go through `ontology_propose`.
+Mutating Cypher is rejected at validation — changes go through `vault propose` (below).
 
 ---
 
@@ -224,55 +217,11 @@ de-duplicates visited IRIs.
 
 ---
 
-## ontology_propose
+## ontology_propose (retired)
 
-Propose a new note or an amendment to an existing one. This is the **only
-mutating tool** and the only one that requires authentication. The proposal is
-checked for Whelk consistency, scored, rendered to a markdown preview, and
-staged (optionally raising a pull request).
+`POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
 
-**Endpoint**: `POST /ontology-agent/propose` — **authenticated**, rate-limited
-to **20 requests/minute per pubkey**.
-
-**Input** — `{ "proposal": ProposeInput, "agentContext": AgentContext }`.
-
-`proposal` is a tagged union on `action`:
-
-`action: "create"` — a `NoteProposal`:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `preferred_term` | string | Display label |
-| `definition` | string | Definition text |
-| `owl_class` | string | Target OWL class |
-| `physicality` / `role` / `domain` | string | Classification facets |
-| `is_subclass_of` | string[] | Parent class IRIs |
-| `relationships` | map<string, string[]> | Typed relationships |
-| `alt_terms` | string[] | Synonyms |
-| `owner_user_id` | string? | Per-user ownership |
-
-`action: "amend"` — `{ "target_iri": string, "amendment": NoteAmendment }`, where
-`NoteAmendment` carries `add_relationships`, `remove_relationships`,
-`update_definition?`, `update_quality_score?`, `add_alt_terms[]`, and
-`custom_fields`.
-
-`agentContext` is an `AgentContext` (`agent_id`, `agent_type`,
-`task_description`, `session_id?`, `confidence`, `user_id`). **Note**: `agent_id`
-and `user_id` are overwritten server-side with the authenticated pubkey and are
-not trusted from the body.
-
-**Output** — `{ "success": true, "proposal": ProposalResult }`:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `proposal_id` | string | Staged proposal identifier |
-| `action` | string | `create` or `amend` |
-| `target_iri` | string | Affected class IRI |
-| `consistency` | object | `{ consistent, new_subsumptions, explanation? }` from the Whelk check |
-| `quality_score` | float | Computed quality score |
-| `markdown_preview` | string | Rendered markdown |
-| `pr_url` | string? | Pull request URL, when one was opened |
-| `status` | enum | `Staged` \| `PRCreated` \| `Merged` \| `Rejected` |
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 ---
 
@@ -319,13 +268,12 @@ Service health and capability listing. No input.
     "ontology_read",
     "ontology_query",
     "ontology_traverse",
-    "ontology_propose",
     "ontology_validate"
   ]
 }
 ```
 
-The `capabilities` list enumerates the six callable ontology tools; `status`
+The `capabilities` list names the callable tools (this example is shortened); `status`
 itself is the introspection endpoint and is not listed.
 
 ---

@@ -17,7 +17,7 @@ difficulty-level: intermediate
 
  > [Guides](../README.md) > Troubleshooting
 
-Comprehensive troubleshooting guide for VisionClaw, covering installation, deployment, runtime issues, and system recovery. This guide consolidates solutions for both the main VisionClaw system and the multi-agent Docker environment.
+Comprehensive troubleshooting guide for VisionClaw, covering installation, deployment, runtime issues, and system recovery. Start and rebuild the stack with `./scripts/launch.sh`; the Compose file is `docker-compose.unified.yml`.
 
 ## Quick Reference - Common Issues
 
@@ -27,9 +27,6 @@ Comprehensive troubleshooting guide for VisionClaw, covering installation, deplo
 | GPU not detected | NVIDIA toolkit missing | Install nvidia-container-toolkit |
 | Connection refused | Service not started | `docker-compose restart <service>` |
 | Out of memory | Resource limits too low | Increase Docker memory limits |
-| VNC won't connect | Port 5901 blocked | Check firewall: `sudo ufw allow 5901` |
-| MCP tool timeout | GUI container not ready | Wait 60s, check: `docker ps` |
-| Agent spawn failure | Resource exhaustion | Check: `docker stats` |
 | WebXR not working | HTTPS required | Enable SSL in configuration |
 | Kokoro/Whisper unavailable | Network configuration | Run: `./scripts/fix-kokoro-network.sh` |
 
@@ -141,11 +138,6 @@ docker ps
 # Fix ownership of mounted directories
 sudo chown -R $USER:$USER ./workspace ./data ./logs
 
-# For multi-agent container (uses dev user)
-sudo chown -R 1000:1000 ./multi-agent-docker/workspace
-
-# Fix inside running container
-docker exec -u root multi-agent-container chown -R dev:dev /workspace
 ```
 
 **Diagnostic**:
@@ -154,8 +146,6 @@ docker exec -u root multi-agent-container chown -R dev:dev /workspace
 ls -la ./workspace
 stat ./workspace
 
-# Check container user
-docker exec multi-agent-container id
 ```
 
 **Prevention**: Use consistent UID/GID mapping in docker-compose.yml
@@ -214,7 +204,6 @@ pip3 list
 ```bash
 # Check container logs
 docker logs visionclaw-container
-docker logs multi-agent-container
 
 # Check exit code
 docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
@@ -433,8 +422,6 @@ docker exec visionclaw-container ps aux --sort=-%cpu
 docker exec visionclaw-container perf record -F 99 -p <PID>
 docker exec visionclaw-container perf report
 
-# Check Node.js event loop
-docker exec multi-agent-container node --prof app.js
 ```
 
 **Prevention**: Implement proper async patterns and avoid blocking operations
@@ -443,115 +430,7 @@ docker exec multi-agent-container node --prof app.js
 
 ## Agent System Issues
 
-### Agents Not Spawning
-
-**Problem**: Failed to spawn agent or create new agent instance
-
-**Solution**:
-```bash
-# Check agent container status
-docker ps | grep multi-agent
-
-# Check agent orchestrator logs
-docker logs multi-agent-container | grep -i "agent\|spawn\|error"
-
-# Verify MCP server is running
-docker exec multi-agent-container netstat -tlnp | grep 9500
-
-# Check resource limits
-docker exec multi-agent-container free -h
-docker stats multi-agent-container
-
-# Restart agent services
-docker exec multi-agent-container supervisorctl restart all
-```
-
-**Diagnostic Commands**:
-```bash
-# Check agent status via API
-curl http://localhost:3000/api/agents/status
-
-# List active agents
-docker exec multi-agent-container ps aux | grep claude
-
-# Check MCP connection
-./scripts/verify-mcp-connection.sh
-```
-
-**Common Causes**:
-- Resource limits reached (CPU/memory)
-- MCP server not responding
-- Invalid agent configuration
-- Port conflicts
-
-**Prevention**:
-- Set appropriate resource limits
-- Implement agent lifecycle monitoring
-- Use health checks for agent services
-
----
-
-**Problem**: Agent communication failures
-
-**Solution**:
-```bash
-# Check WebSocket bridge status
-docker logs multi-agent-container | grep -i "websocket\|bridge"
-
-# Test MCP TCP connection
-docker exec multi-agent-container nc -zv localhost 9500
-
-# Check MCP health endpoint
-curl http://localhost:9503/health
-
-# Restart MCP services
-docker exec multi-agent-container supervisorctl restart mcp-tcp-server
-docker exec multi-agent-container supervisorctl restart mcp-bridge
-```
-
-**Diagnostic**:
-```bash
-# Monitor MCP messages
-docker exec agentbox tail -f /home/devuser/workspace/logs/mcp-server.log
-
-# Test agent-to-agent communication
-# From inside container:
-docker exec agentbox nc -zv localhost 9500
-```
-
-**Prevention**: Use TCP transport for reliability over Unix sockets
-
----
-
-### Task Processing Issues
-
-**Problem**: Tasks stuck in queue or not processing
-
-**Solution**:
-```bash
-# Check task queue status
-docker exec multi-agent-container redis-cli LLEN task:queue
-
-# View pending tasks
-docker exec multi-agent-container redis-cli LRANGE task:queue 0 -1
-
-# Clear stuck tasks (use with caution)
-docker exec multi-agent-container redis-cli DEL task:queue
-
-# Restart task processors
-docker exec multi-agent-container supervisorctl restart task-processor
-```
-
-**Diagnostic**:
-```bash
-# Monitor task queue
-watch -n 1 'docker exec multi-agent-container redis-cli LLEN task:queue'
-
-# Check for task failures
-docker logs multi-agent-container | grep -i "task.*fail\|task.*error"
-```
-
-**Prevention**: Implement task timeout and retry mechanisms
+Agents run outside this repository, so their containers and queues are not managed here. `GET /api/bots/status` says whether VisionClaw can reach an agent host and `GET /api/bots/agents` lists the agents it knows about. Check that `MCP_HOST` or `MANAGEMENT_API_HOST` names a reachable host, then use that host's own diagnostics.
 
 ---
 
@@ -576,8 +455,6 @@ docker exec postgres psql -U visionclaw -c "REINDEX DATABASE visionclaw;"
 # Clear Redis cache
 docker exec redis redis-cli FLUSHDB
 
-# Check network latency
-docker exec visionclaw-container ping -c 10 multi-agent-container
 ```
 
 **Diagnostic Commands**:
@@ -614,8 +491,6 @@ while true; do
   sleep 60
 done
 
-# Take heap snapshot (Node.js)
-docker exec multi-agent-container node --inspect=0.0.0.0:9229 /app/index.js
 
 # Profile Rust memory (in development)
 RUSTFLAGS='-C instrument-memory=yes' cargo build
@@ -626,9 +501,6 @@ docker-compose restart visionclaw
 
 **Diagnostic Tools**:
 ```bash
-# Node.js memory profiling
-docker exec multi-agent-container npm install -g node-clinic
-docker exec multi-agent-container clinic doctor -- node app.js
 
 # Check for memory leaks in Rust
 cargo install valgrind
@@ -691,30 +563,12 @@ docker ps --format "table {{.Names}}\t{{.Ports}}"
 docker network ls
 docker network inspect docker-ragflow
 
-# Test connectivity between containers
-docker exec multi-agent-container ping -c 3 visionclaw-container
-docker exec visionclaw-container curl http://multi-agent-container:3000
 
 # Recreate network
 docker-compose down
 docker network rm docker-ragflow
 docker network create docker-ragflow
 docker-compose up -d
-
-# Check service names resolve
-docker exec multi-agent-container getent hosts gui-tools-service
-```
-
-**Diagnostic**:
-```bash
-# View network configuration
-docker inspect multi-agent-container | grep -A 20 Networks
-
-# Test DNS resolution
-docker exec multi-agent-container nslookup gui-tools-service
-
-# Check network interfaces
-docker exec multi-agent-container ip addr show
 ```
 
 **Prevention**:
@@ -723,47 +577,6 @@ docker exec multi-agent-container ip addr show
 - Use network aliases in docker-compose.yml
 
 ---
-
-### Multi-Agent Docker Networking
-
-**Problem**: MCP bridge tools return "Connection refused"
-
-**Solution**:
-```bash
-# Verify both containers are running
-./multi-agent-docker/multi-agent.sh status
-
-# Check network connectivity from inside container
-docker exec -it multi-agent-container bash
-ping gui-tools-service
-
-# Inspect docker-ragflow network
-docker network inspect docker-ragflow
-
-# Check if both containers are attached
-docker inspect multi-agent-container | grep -A 5 "docker-ragflow"
-docker inspect gui-tools-container | grep -A 5 "docker-ragflow"
-
-# Verify MCP ports are listening
-docker exec gui-tools-container netstat -tlnp | grep -E "9876|9877|9878|9879"
-```
-
-**Diagnostic**:
-```bash
-# Test MCP connection directly
-docker exec multi-agent-container nc -zv gui-tools-service 9876
-
-# Check GUI container logs
-docker logs gui-tools-container | grep -E "blender|qgis|pbr|mcp"
-
-# Monitor network traffic
-docker exec gui-tools-container tcpdump -i any port 9876
-```
-
-**Prevention**:
-- Wait for GUI container health check to pass before using MCP tools
-- Use health checks in docker-compose.yml
-- Implement retry logic in MCP clients
 
 ### WebSocket / Connection Failure Decision Tree
 
@@ -777,16 +590,6 @@ flowchart TD
     F --> Y2[Yes] --> H{Firewall blocking?\nufw status}
     H --> Y3[Yes] --> I[sudo ufw allow\n3001/tcp 4000/tcp]
     H --> N3[No] --> J[Check nginx config\nnginx -t inside container]
-    B --> K[Agent API :3000] --> L{MCP server listening?\nnetstat grep 9500}
-    L --> N4[No] --> M[supervisorctl restart\nmcp-tcp-server]
-    L --> Y4[Yes] --> O{Bridge responding?\nnc -zv localhost 9500}
-    O --> N5[No] --> P[supervisorctl restart\nmcp-bridge]
-    O --> Y5[Yes] --> Q[Check WebSocket upgrade\nheaders in nginx]
-    B --> R[GUI MCP :9876-9879] --> S{gui-tools-container\nhealthy?}
-    S --> N6[No] --> T[Wait 60-90s for\nstartup — see GUI section]
-    S --> Y6[Yes] --> U{Both containers on\ndocker-ragflow network?}
-    U --> N7[No] --> V[docker network connect\ndocker-ragflow]
-    U --> Y7[Yes] --> W[docker exec multi-agent-container\nnc -zv gui-tools-service 9876]
     B --> X[External browser\nto server] --> AA{HTTPS enabled?\ncurl -I https://host}
     AA --> N8[No] --> AB[Enable SSL — WebXR\nrequires HTTPS]
     AA --> Y8[Yes] --> AC[Check host firewall\nand port forwarding]
@@ -803,14 +606,12 @@ flowchart TD
 # Check firewall
 sudo ufw status
 sudo ufw allow 3001/tcp
-sudo ufw allow 5901/tcp  # VNC
 
 # Check Docker port mapping
 docker ps --format "table {{.Names}}\t{{.Ports}}"
 
 # Test locally first
 curl http://localhost:3001/
-curl http://localhost:5901
 
 # Check if service is listening on correct interface
 docker exec visionclaw-container netstat -tlnp | grep 3001
@@ -1019,51 +820,6 @@ docker-compose build visionclaw 2>&1 | grep -i "ptx\|cuda\|nvcc"
 > and troubleshooting see [XR Setup (Quest 3)](../xr-quest3-setup.md) and
 > [XR Architecture](../../explanation/xr-architecture.md).
 
-### VNC Issues (GUI tools container)
-
-
-**Problem**: VNC not accessible on port 5901
-
-**Solution**:
-```bash
-# Verify GUI container is running
-docker ps | grep gui-tools-container
-
-# Check port mapping
-docker port gui-tools-container 5901
-
-# Verify VNC server is running
-docker logs gui-tools-container | grep -i vnc
-
-# Check firewall
-sudo ufw allow 5901/tcp
-
-# Test VNC connection
-vncviewer localhost:5901
-
-# Restart GUI container if needed
-docker-compose restart gui-tools-service
-```
-
-**Diagnostic**:
-```bash
-# Check VNC process inside container
-docker exec gui-tools-container ps aux | grep x11vnc
-
-# View VNC logs
-docker logs gui-tools-container | grep -i "x11vnc\|vnc"
-
-# Test port locally
-nc -zv localhost 5901
-```
-
-**Prevention**:
-- Use health checks for VNC service
-- Document VNC password in secure location
-- Test VNC connection during deployment
-
----
-
 ## External Services
 
 ### RAGFlow Integration
@@ -1192,162 +948,7 @@ curl -X POST -d '{"text":"test"}' http://localhost:8880/synthesize \
 
 ---
 
-### MCP GUI Tools Timeout
-
-**Problem**: GUI-dependent MCP tools show timeout warnings
-
-**Context**: This is **expected behaviour** during container initialization.
-
-**Explanation**:
-MCP servers for Blender, QGIS, KiCad, and ImageMagick require the `gui-tools-container` to be fully running. During startup (first 30-60 seconds), timeout warnings are normal.
-
-**Solution**:
-```bash
-# Wait for GUI container initialization (30-60 seconds)
-docker logs -f gui-tools-container
-
-# Verify GUI container status
-docker ps | grep gui-tools-container
-
-# Check health status
-docker inspect gui-tools-container | grep -A 10 Health
-
-# Verify all MCP ports are listening
-docker exec gui-tools-container netstat -tlnp | grep -E "9876|9877|9878|9879"
-
-# Wait for health check to pass
-while ! docker inspect gui-tools-container | grep -q '"Status": "healthy"'; do
-  echo "Waiting for GUI services to start..."
-  sleep 5
-done
-echo "GUI services ready!"
-```
-
-**Expected startup sequence**:
-1. Container starts (0-10s)
-2. Xvfb starts (10-20s)
-3. XFCE desktop starts (20-30s)
-4. GUI applications load (30-60s)
-5. MCP servers bind to ports (40-70s)
-6. Health check passes (60-90s)
-
-### MCP GUI Startup Sequence
-
-```mermaid
-sequenceDiagram
-    participant Op as Operator
-    participant DC as docker-compose
-    participant GT as gui-tools-container
-    participant MA as multi-agent-container
-    participant MCP as MCP Tool (e.g. Blender)
-
-    Op->>DC: docker-compose up -d
-    DC->>GT: Start container
-    DC->>MA: Start container
-
-    GT->>GT: Xvfb starts (10-20s)
-    GT->>GT: XFCE desktop starts (20-30s)
-    GT->>GT: GUI apps load (30-60s)
-    GT->>GT: MCP servers bind :9876-9879 (40-70s)
-    GT->>DC: Health check passes (60-90s)
-
-    MA->>GT: ping gui-tools-service (DNS check)
-    Note over MA,GT: Fails until GT is healthy — timeout expected
-
-    Op->>MA: Use MCP tool before GT ready
-    MA->>GT: nc -zv gui-tools-service 9876
-    GT-->>MA: Connection refused (still starting)
-    MA-->>Op: Timeout warning (EXPECTED — wait)
-
-    loop Every 5s until healthy
-        Op->>DC: docker inspect gui-tools-container grep healthy
-        DC-->>Op: starting | unhealthy | healthy
-    end
-
-    DC-->>Op: Status: healthy
-    Op->>MA: Retry MCP tool call
-    MA->>GT: TCP connect :9876
-    GT-->>MA: Connection accepted
-    MA->>MCP: Send MCP request
-    MCP-->>MA: Response
-    MA-->>Op: Tool result
-
-    Note over Op,GT: If still failing after 2min:\ndocker-compose restart gui-tools-service\nthen check: docker logs gui-tools-container | grep -i error
-```
-
-**When to worry**:
-If timeout warnings persist for more than 2 minutes after both containers show "Up" status:
-
-```bash
-# Check for errors in GUI container
-docker logs gui-tools-container | grep -i error
-
-# Restart GUI container
-docker-compose restart gui-tools-service
-
-# Check VNC to see desktop
-vncviewer localhost:5901
-```
-
-**Prevention**:
-- Use health checks with appropriate `start-period`
-- Implement retry logic in MCP clients
-- Document expected startup time
-
----
-
 ## Diagnostic Tools
-
-### Service Dependency Chain
-
-```mermaid
-graph LR
-    subgraph Host["Host Machine"]
-        DK[Docker Daemon]
-        GPU[NVIDIA Driver]
-    end
-
-    subgraph Network["docker-ragflow network"]
-        subgraph Core["Core Services"]
-            WX[visionclaw container\nRust backend :4000\nnginx :3001 · Vite dev :5173]
-            PG[postgres\n:5432]
-            RD[redis\ntask queue]
-            RF[ragflow-server\n:9380]
-        end
-
-        subgraph Agents["Multi-Agent Stack"]
-            MA[multi-agent-container\nAgent UI :3000\nMCP TCP :9500\nMCP Bridge :9503]
-        end
-
-        subgraph GUI["GUI Tools Stack"]
-            GT[gui-tools-container\nVNC :5901\nBlender MCP :9876\nQGIS MCP :9877\nKiCad MCP :9878\nImageMagick MCP :9879]
-        end
-
-        subgraph External["External Services"]
-            WH[whisper-service\nSTT :8000]
-            KK[kokoro TTS\n:8880]
-            RV[ruvector-postgres\n:5432]
-        end
-    end
-
-    DK -->|provides runtime| WX
-    DK -->|provides runtime| MA
-    DK -->|provides runtime| GT
-    GPU -->|passthrough --gpus all| WX
-    GPU -->|passthrough| WH
-
-    WX -->|reads graph data| PG
-    WX -->|task queue| RD
-    WX -->|knowledge retrieval| RF
-    WX -->|speech input| WH
-    WX -->|speech output| KK
-
-    MA -->|MCP tools| GT
-    MA -->|agent memory| RV
-    MA -->|coordinates| WX
-
-    RF -->|on same network| Network
-```
 
 ### System Health Check
 
@@ -1369,14 +970,12 @@ echo
 
 # Container status
 echo "2. Container Status:"
-docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | \
-  grep -E "visionclaw|multi-agent|gui-tools"
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 echo
 
 # Resource usage
 echo "3. Resource Usage:"
-docker stats --no-stream --format "table {{.Container}}\t{{.CPUPerc}}\t{{.MemUsage}}" | \
-  grep -E "visionclaw|multi-agent|gui-tools"
+docker stats --no-stream --format "table {{.Container}}\t{{.CPUPerc}}\t{{.MemUsage}}"
 echo
 
 # Network connectivity
@@ -1384,11 +983,6 @@ echo "4. Network Test:"
 docker exec visionclaw-container curl -sf http://localhost:4000/ > /dev/null && \
   echo "✓ Main API: OK" || echo "✗ Main API: FAIL"
 
-docker exec multi-agent-container curl -sf http://localhost:3000/ > /dev/null && \
-  echo "✓ Agent UI: OK" || echo "✗ Agent UI: FAIL"
-
-docker exec multi-agent-container nc -zv gui-tools-service 9876 2>&1 | \
-  grep -q succeeded && echo "✓ Blender MCP: OK" || echo "✗ Blender MCP: FAIL"
 echo
 
 # GPU status (if available)
@@ -1418,29 +1012,6 @@ echo "=== Health Check Complete ==="
 ```bash
 chmod +x health-check.sh
 ./health-check.sh
-```
-
----
-
-### Multi-Agent Environment Check
-
-**Using built-in helper**:
-```bash
-# Navigate to multi-agent directory
-cd multi-agent-docker
-
-# Check status
-./multi-agent.sh status
-
-# View logs
-./multi-agent.sh logs -f
-
-# Access shell for debugging
-./multi-agent.sh shell
-
-# Inside shell, check MCP tools
-mcp-helper.sh list-tools
-mcp-helper.sh test-connection
 ```
 
 ---
@@ -1507,9 +1078,6 @@ watch -n 1 nvidia-smi
 cargo install flamegraph
 cargo flamegraph --bin visionclaw
 
-# Node.js profiling
-docker exec multi-agent-container node --prof /app/index.js
-docker exec multi-agent-container node --prof-process isolate-*.log
 ```
 
 **Network profiling**:

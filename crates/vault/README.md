@@ -1,17 +1,21 @@
 # `vault` — the single door onto the sovereign corpus
 
 The CLI validates, proposes against and builds the Obsidian ontology corpus.
-Agents reach the corpus through this CLI and nothing else; humans use Obsidian.
+Agents reach the corpus through this CLI and `ontomark`; humans use Obsidian.
 
 See [ADR-2113](../../docs/adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md)
 for the decision and [PRD-sovereign-corpus](../../../VisionFlow/docs/PRD-sovereign-corpus.md)
 for why.
 
-**Moved to `ontomark`.** The graph and mutation verbs — `find`, `retrieve`,
-`tree`, `edit`, `create` and `apply` — were ported to the `ontomark` CLI
-(ADR-OM-005; ontomark `docs/DEPRECATION.md` §2.1, rows VC-29/VC-30) and removed
-from this binary. `vault --help` says so in one line; invoking one of them is an
-unknown subcommand (exit 2).
+**Moved to `ontomark`.** `find`, `retrieve`, `tree`, `edit`, `create` and the
+ungoverned `apply <proposal.json>` were ported to the `ontomark` CLI (ADR-OM-005;
+ontomark `docs/DEPRECATION.md` §2.1, rows VC-29/VC-30) and removed from this
+binary. `vault apply <case>` here is a different command: it applies only a case
+decided on the forum.
+
+**Do not run `vault apply` on a real vault yet** ([ADR-2234](../../docs/adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md)).
+It waits for an independent review of the latest pass, the forum operator's prefix
+and agent registration, and a live run.
 
 ## Layout
 

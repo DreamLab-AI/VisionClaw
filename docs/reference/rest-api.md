@@ -717,7 +717,9 @@ Full list registered by `settings_routes.rs:1404-1430` (`configure_routes`). GET
 
 ## Ontology Endpoints
 
-Configured in `ontology_handler.rs`. Note: `/api/ontology-agent/*` **read** endpoints (`discover`, `read`, `query`, `traverse`, `validate`, `status`) are anonymous; only `POST /api/ontology-agent/propose` is authenticated (`power_user`) and rate-limited — the governed write anchor. (Historically the whole scope was left unwrapped; the WS-1 fix re-gated `/propose` specifically, per ADR-028-ext.)
+Configured in `ontology_handler.rs`. `POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
+
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 ### GET /api/ontology/classes
 
@@ -1774,7 +1776,9 @@ the Agent Control Surface Protocol (ACSP, kinds 31400--31405) to the forum's
 | POST | `/api/broker/cases/:id/decide` | `power_user` (agentbox `X-Agent-Key`) | Control-centre operator decide path (REC-2 / D3, PRD-023 WP-4) — funnels through the same decision core as the row below |
 | POST | `/api/enrichment-proposals/:id/decide` | `X-Agent-Key` | Record a broker decision (WS-9 decide; the durable + KG-writeback path) |
 
-All three routes are registered in `src/handlers/broker_inbox_handler.rs:162-176` (`configure_routes`, `web::scope("/broker")`), mounted at `src/main.rs:1023`. There is no `GET /api/broker/cases` (list-all), `POST /api/broker/cases` (create), or `GET /api/broker/cases/:id/history` — none of those are registered.
+`/api/broker` also serves `GET /cases/lifecycle`, `POST /cases/{id}/retry`, `GET /cases/{id}/history`, `GET /decisions/agent-only`, `GET /decisions/superseded` and the headset signer routes (`src/handlers/broker_inbox_handler.rs`, `configure_routes`). A decide request without a valid `signed_decision` is recorded unattributed and writes nothing back. There is no `GET /api/broker/cases` (list all) and no `POST /api/broker/cases` (create).
+
+The `broker:*` and `enrichment_decision` frames below reach only sessions this scope would admit (ADR-2136).
 
 ### Nostr / WebSocket event integration
 

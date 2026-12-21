@@ -1,8 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.8
+version: 0.1.9
 status: draft-for-ratification
+changelog:
+  - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
 verified_commit: 
 sources:
   - src/middleware/rbac_gate.rs
@@ -41,7 +43,7 @@ shipped posture — that gap is called out in Known divergences.
 | `PUBKEY_VISIBILITY_FILTER` | ADR-060 drop-set: strip private nodes not owned by the session pubkey from the wire frame | **ON** (secure-by-default; only explicit `0`/`false`/`off`/`no` disables) | `crates/visionclaw-domain/src/utils/visibility_filter.rs:31-55` (env constant `:31`, `parse_visibility_flag` `:34`, memoised `filter_enabled` `:46`; moved out of `position_updates.rs` by the visibility-filter extraction) |
 | `RBAC_GATE_MODE` | `report` downgrades `/api` denials to logs instead of 401/403 | **enforce** (`report` refuses to activate in release without dated `RBAC_REPORT_MODE_ACK`) | `src/middleware/rbac_gate.rs:83-125` |
 | `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:117-163` |
-| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **ON for the dev compose service** (ADR-2108: `${VISIONCLAW_DEV_MODE:-1}` in the `dev` profile only; opt out with `VISIONCLAW_DEV_MODE=0`); codepath `#[cfg]`-stripped in release + **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:118-137` |
+| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:118-137` |
 | `ALLOW_INSECURE_DEFAULTS` / `--allow-skip-auth` | Dev auth relaxations | Same release refusal as above | `src/main.rs:118-137` |
 | `APP_ENV` | Production signal; drives strict env validation & CORS lockdown | unset ⇒ non-production (permissive) | `src/main.rs:85`, `src/main.rs:1005` |
 | `RBAC_OWNER_PUBKEY` | Bootstrap the Owner role at startup | unset ⇒ no owner bootstrapped | `src/main.rs:787`, `src/services/role_store.rs` (`bootstrap_owner_from_env`) |
@@ -170,7 +172,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   compose posture.
 - **`single-tenant`** — one operator, private graph. Reads require auth; an Owner
   is bootstrapped; ownerless boot tolerated for the legacy `POWER_USER_PUBKEYS`
-  path. The unassigned-⇒-Editor default is acceptable because the operator
+  path. Setting `RBAC_DEFAULT_ROLE=editor` is acceptable here because the operator
   controls who can authenticate.
 - **`multi-user-locked`** — hardened multi-tenant. Owner mandatory
   (`RBAC_ALLOW_OWNERLESS=0` ⇒ hard-fail without an Owner), no anonymous reads,
@@ -208,28 +210,21 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   asserts the running env matches a named profile (ADR-2038, `proposed`).
   The code default and the compose default are two distinct facts and are cited
   separately here per ADR-2087.
-- **Unassigned authenticated pubkey ⇒ Editor** (`rbac.rs:68`,
-  `role_store.rs:194-203`). Write-capable by default, which contradicts
-  least-privilege — but this is now a *configuration* choice, not a missing
-  capability. Resolved — ADR-2087 (2026-09-05): the selector exists as
-  `RBAC_DEFAULT_ROLE` (`role_store.rs:41` `RBAC_DEFAULT_ROLE_ENV`, parsed by
-  `parse_default_role` at `:195`, failing closed to `viewer` on an unrecognised
-  value at `:204`). The `multi-user-locked` profile sets it to `viewer`; the
-  shipped compose sets `editor` (`docker-compose.unified.yml:119`) for
-  pre-RBAC compatibility. The earlier claim that no flag existed and a code
-  change was required is retired.
-- **`?token=` accepted on `/wss`** (`http_handler.rs:139-152`, the query-parameter
-  lookup at `:148`) — contradicts legacy
-  ADR-011 (header-only). Session token in the query string is a log-hygiene /
-  referrer-leak risk (medium). Header path exists; query path should be removed or
-  gated.
+- **Unassigned authenticated pubkey is a Viewer by code default**
+  (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
+  compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
+  value fails closed to `viewer`.
+- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
+  socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
+  (ADR-2058); a release build ignores it. **One path still reads it in a release
+  build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off
+  by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default it refuses every token.
 - **`SETTINGS_AUTH_BYPASS=false` and `APP_ENV=development` sit in `.env`**
   (`.env:36,39`). Harmless in a dev build; in a release image the mere presence of
   `SETTINGS_AUTH_BYPASS` hard-fails boot — the `.env` must be scrubbed for release.
 - **SOPS never executed** (legacy ADR-109, Accepted 2026-05-09): `.env` is
   plaintext today, no SOPS artifacts in-tree. Secrets management is an open item.
-- **agentbox AoE :9095 token auth** — staged for the next image rebuild (was
-  `--auth none` on loopback with tokenless direct routes). Not yet in the running image.
+- **Agentbox** was retired on 19 December 2026; its open items are closed with it.
 - **Key custody / rotation frozen** (legacy ADR-081) and **delegated admin frozen**
   (legacy ADR-094), both 2026-07-03. NIP-26 delegation not wired — the Nostr bridge
   re-signs under the bridge key (fail-closed NIP-26 deferred to unbuilt Phase 5).
@@ -283,7 +278,8 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
    admits every caller as a power user (ADR-2133 amendment, operator decision).
    That bypass is compiled out of release builds, which refuse to boot with the
    variable set, so production keeps the signed rule. With dev mode on, the
-   dev host's published ports expose non-excluded memory to its network.
+   dev host's published ports expose non-excluded memory to whatever they are
+   bound to: `127.0.0.1` unless `VISIONCLAW_BIND` says otherwise.
    Clients see fixed error strings only, and the vectors blob is
    `Cache-Control: no-store` (ADR-2133).
 

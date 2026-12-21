@@ -51,8 +51,8 @@ mindmap
             ontology_read
             ontology_query
             ontology_traverse
-            ontology_propose
             ontology_validate
+            ontology_check
             ontology_status
         Web/QA
             Playwright
@@ -336,15 +336,11 @@ These tools are wired into the VisionClaw Rust backend and available to all agen
 
 ```mermaid
 flowchart LR
-    A[Agent] -->|MCP call| B[VisionClaw API :9090]
+    A[Agent] -->|MCP call| B[VisionClaw API :4000]
     B --> C{Tool Router}
     C -->|read-only| D[OntologyQueryService]
-    C -->|mutating| E[OntologyMutationService]
     D --> F[(Oxigraph\nembedded)]
     D --> G[Whelk EL++]
-    E --> F
-    E --> G
-    E --> H[GitHub PR]
 ```
 
 | # | Tool | REST Endpoint | Mutates | Purpose |
@@ -353,7 +349,7 @@ flowchart LR
 | 2 | `ontology_read` | `POST /api/ontology-agent/read` | No | Fetch enriched note by IRI |
 | 3 | `ontology_query` | `POST /api/ontology-agent/query` | No | Execute a validated graph query against the embedded Oxigraph store (accepts a Cypher-style `cypher` field for backwards compatibility, ADR-2004) |
 | 4 | `ontology_traverse` | `POST /api/ontology-agent/traverse` | No | BFS walk from a starting class |
-| 5 | `ontology_propose` | `POST /api/ontology-agent/propose` | Yes | Create or amend an ontology note |
+| 5 | `ontology_check` | `POST /api/ontology-agent/check` | No | Check a claim against the reasoned ontology |
 | 6 | `ontology_validate` | `POST /api/ontology-agent/validate` | No | Check axiom consistency via Whelk |
 | 7 | `ontology_status` | `GET /api/ontology-agent/status` | No | Health check and statistics |
 
@@ -375,10 +371,11 @@ flowchart LR
 - Input: `{ start_iri: string, depth?: int, relationship_types?: string[] }`
 - Output: `TraversalResult` — `{ nodes[], edges[] }`
 
-**`ontology_propose`**
-- Input (create): `{ action: "create", preferred_term, definition, owl_class, physicality, role, domain, is_subclass_of[], relationships{}, alt_terms[], owner_user_id, agent_context{} }`
-- Input (amend): `{ action: "amend", target_iri, amendment{ add_relationships{}, update_definition }, agent_context{} }`
-- Output: `ProposalResult` — `{ proposal_id, consistency, quality_score, markdown_preview, pr_url, status }`
+**`ontology_propose`** — retired
+
+`POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
+
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 **`ontology_validate`**
 - Input: `{ axioms: [{ axiom_type, subject, object }] }`
@@ -549,7 +546,7 @@ docker exec agentic-workstation \
 1. perplexity_research({topic: "quantum entanglement 2025"})
 2. ontology_discover({query: "quantum entanglement"})   # check existing
 3. ontology_validate({axioms: [new axioms]})             # pre-flight
-4. ontology_propose({action: "create", ...})             # commit
+4. vault propose <iri> --level content                   # a person decides it on the forum
 ```
 
 ### Pattern 2: Build & Test

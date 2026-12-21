@@ -8,6 +8,8 @@ updated-date: 2026-05-08
 
 # Ecosystem Convergence
 
+> Agentbox was retired on 19 December 2026. **Stratum is the current agent runtime.** Where this page names Agentbox, read it as the former runtime. `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
+
 ## What convergence creates
 
 No single component in VisionClaw is novel. Solid pods exist. Git provenance exists. Nostr messaging exists. RDF ontology tooling exists. AI agent containers exist. Human-in-the-loop review exists. Knowledge graph visualisation exists.

@@ -28,8 +28,7 @@ steal — a user's identity *is* their private key.
 
 **Data sovereignty.** User-generated overlays, agent memories and personal
 preferences live in the user's Solid pod, not in the shared graph store. The
-server cannot read pod data without an active, user-granted delegation.
-Revoking the delegation removes the server's access immediately.
+pod's own access rules (WAC) decide who may read it, and the owner sets them.
 
 **Semantic governance.** The OWL ontology layer expresses coarse-grained access
 patterns at query time. Node types (knowledge, ontology, agent) carry class
@@ -58,10 +57,10 @@ flowchart TB
     TLS --> Auth
     Auth -->|"validated pubkey"| Handlers
     Handlers --> Store
-    Pod -.->|"NIP-26 delegation"| Handlers
+    Pod -.->|"WAC grant"| Handlers
 ```
 
-The dashed edge is an optional, user-initiated delegation. The server never
+The dashed edge is access the pod owner grants. The server never
 holds the user's private key.
 
 ---
@@ -74,7 +73,7 @@ Keys use secp256k1 — the curve Bitcoin uses. The private key is a 32-byte
 scalar; the public key is its compressed point. All Nostr signatures are
 **BIP-340 Schnorr** signatures over that curve. The same signature primitive
 underlies every authentication path in VisionClaw: NIP-98 HTTP auth, the XR
-presence handshake, and NIP-26 delegations. VisionClaw never generates a key on
+and presence handshake. VisionClaw never generates a key on
 the user's behalf.
 
 ### NIP-07 browser signing
@@ -188,8 +187,8 @@ that boundary before the domain model is touched.
 ### Optional auth and visibility tiers
 
 A binary authenticated/unauthenticated split cannot serve both a public
-showcase graph and per-user private nodes. ADR-028-ext introduces an
-`AccessLevel::Optional` variant gated by `NIP98_OPTIONAL_AUTH`:
+showcase graph and per-user private nodes. Read routes therefore take an
+optional identity, and `RBAC_PUBLIC_READS` sets whether anonymous reads pass:
 
 | Caller | `/api/graph/data` sees |
 |--------|------------------------|
@@ -204,24 +203,16 @@ leaked in full.
 
 ### Roles
 
-**NIP-98 auth roles** (graph / settings / ontology handlers):
+Roles are **Owner > Admin > Editor > Viewer** (`src/models/rbac.rs`), held in a SQLite role store (`src/services/role_store.rs`) and bound to the verified pubkey.
 
-| Role | Assigned by | Capabilities |
-|------|-------------|--------------|
-| `ReadOnly` | Default / unauthenticated | Read public graph, view ontology hierarchy, health endpoints |
-| `WriteGraph` | Authenticated pubkey | + create/update/delete graph nodes and edges |
-| `WriteSettings` | Authenticated pubkey | + own settings, provision own pod |
-| `Admin` | `pubkey` in `POWER_USER_PUBKEYS` | + physics params, force resync, admin diagnostics, ontology management |
+| Role | Capabilities |
+|------|--------------|
+| Viewer | Read |
+| Editor | + create, update and delete graph content |
+| Admin | + settings, administration and power-user routes |
+| Owner | + ownership of the role store |
 
-Admin status is membership in a comma-separated env list resolved at startup —
-no role is stored in a database, so there is no privilege escalation via data
-mutation.
-
-**Enterprise RBAC roles** (broker/governance handlers) layer a level hierarchy:
-`Admin (4) > Broker (3) > Auditor (2) > Contributor (1)`. A request passes if
-the caller's level is ≥ the required level. The `nip98-auth` Cargo feature
-resolves the role from a verified NIP-98 pubkey; without it, the middleware
-reads `X-Enterprise-Role` (dev / trusted-reverse-proxy mode).
+An unassigned pubkey is Admin if it is listed in `POWER_USER_PUBKEYS`, otherwise the value of `RBAC_DEFAULT_ROLE` (Viewer when unset). Whether anonymous reads pass is set by `RBAC_PUBLIC_READS`. A failed role lookup gives Viewer.
 
 ### Auth-service consolidation (ADR-088)
 
@@ -243,7 +234,7 @@ returns `AuthIdentity::Anonymous` for localhost origins under
 | `GET/PUT /api/settings/*` | Yes (own settings only) |
 | `POST/DELETE /api/graph/*` | Yes, power user |
 | `POST /api/bots/*` | Yes |
-| Solid pod (`/solid/pods/{npub}/*`) | Yes, delegated NIP-26 token |
+| Solid pod (`/solid/pods/{npub}/*`) | Yes, NIP-98 as the pod's own user, subject to WAC |
 | WebSocket upgrade (`/wss`, `/ws/presence`) | Token / challenge at upgrade |
 
 Node IDs encode type in their upper flag bits; handlers check the flag before
@@ -263,7 +254,6 @@ cross-user settings leakage.
 | Physics / UI preferences | Settings, keyed by pubkey | Per-user preference |
 | Agent episodic / semantic memory | User's Solid pod | User owns agent memory |
 | Session summaries, WebID profile | User's Solid pod | Personal / self-sovereign |
-| Delegation tokens | User's Solid pod (`/delegations/`) | User grants and revokes |
 
 ### Web Access Control
 
@@ -274,21 +264,12 @@ Access Control) semantics. The default grant is:
 - **VisionClaw server WebID**: read, write, scoped to `agent-memory/`.
 - **Public**: no access.
 
-The Solid pod server (`solid-pod-rs`, port 8484) validates the delegation chain
-on every request before honouring the WAC rule.
+The pod is embedded (`solid-pod-rs`, served at `/api/solid`) and applies the WAC
+rule on every request.
 
-### NIP-26 delegation and revocation
+### NIP-26 delegation
 
-1. User authenticates to VisionClaw via NIP-07.
-2. VisionClaw mints an ephemeral, session-scoped agent keypair.
-3. User signs a NIP-26 delegation: "delegate `{agent_pubkey}` until `{expiry}`".
-4. The delegation is stored in the user's pod under `/delegations/`.
-5. Agents sign NIP-98 requests to the pod server with the delegated key.
-6. The pod server validates the delegation chain and grants access as the user.
-
-On revocation or expiry the pod server rejects subsequent delegated requests;
-agents lose access on the next call (403). No pod payload is cached server-side,
-so the agent degrades gracefully to shared graph data only.
+NIP-26 delegation is **not implemented**: no request can be attributed to a user through an agent. See [identity and authority](../IDENTITY-authority-chain.md).
 
 ### GDPR posture
 
@@ -522,7 +503,6 @@ These events are written to structured JSON logs (stdout) at `INFO`+:
 | Directive received / rejected | `pubkey`, `command_type`, `entity_id` / `reason` |
 | WebSocket opened / closed | `ip`, `pubkey`, `duration_s`, `reason` |
 | Presence room join / leave | `pubkey`, `room_id`, `ts` |
-| Pod delegation validated / denied | `pubkey`, `delegated_key`, `resource` |
 | Settings mutation | `pubkey`, `setting_key` (value **not** logged) |
 | Rate limit exceeded | `ip`, `endpoint` |
 
@@ -554,7 +534,7 @@ These are recorded trade-offs, not oversights.
 
 - [XR Architecture](xr-architecture.md) — presence channel and avatar pipeline
 - [Solid Sidecar Architecture](solid-sidecar-architecture.md) — pod server, WAC, NIP-98 handler
-- [User-Agent Pod Design](user-agent-pod-design.md) — NIP-26 delegation and per-user provisioning
+- [User-Agent Pod Design](user-agent-pod-design.md) — per-user provisioning (its delegation design is not implemented)
 - [Backend Architecture](backend-architecture.md) — hexser directive/query handlers
 - [DDD Bounded Contexts](ddd-bounded-contexts.md) — context boundaries and ownership
 - [Technology Choices](technology-choices.md) — Oxigraph, Nostr, Solid rationale

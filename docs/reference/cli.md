@@ -17,9 +17,7 @@ rebuild. Reach for raw `cargo` and `docker compose` for development, debugging,
 and CI.
 
 The backend package is `visionclaw-server` (a `cdylib` + `rlib`). It sits at the
-root of an eight-crate Cargo workspace (ADR-090): `visionclaw-contracts`,
-`-domain`, `-protocol`, `-adapters`, `-gpu`, `-ontology`, `-actors`, and
-`-xr-presence`. Touching one domain type recompiles only that crate plus the
+root of a Cargo workspace of 19 members: the root package and 18 crates. Touching one domain type recompiles only that crate plus the
 linker, not the whole server.
 
 ---
@@ -53,7 +51,7 @@ environment.
 | `gpu` | yes | CUDA GPU physics kernels (82 `__global__` kernels, 9 `.cu` files) |
 | `ontology` | yes | OWL 2 EL reasoning, SHACL-lite + JSON-LD validation, PROV-O |
 | `persistence-oxigraph` | yes | Oxigraph SPARQL store + SQLite (ADR-2004). Always-on; flag gates compile guards |
-| `solid-pod-embed` | yes | Embedded Solid pod (port 8484) |
+| `solid-pod-embed` | yes | Embedded Solid pod (served at `/api/solid`) |
 | `redis` | no | Optional Redis distributed caching |
 | `physics-v2` | no | Phase 5 GPU buffer/`LayoutEngine` rewrite (ADR-01); legacy path is production |
 | `dev-auth` | no | Compile-time auth-bypass surface — see warning below |
@@ -264,11 +262,9 @@ After `up`, the launcher prints the live endpoints:
 |---------|---------|-------|
 | Web UI (nginx) | `http://localhost:3001` | Frontend; reverse-proxies the API |
 | Backend API | `http://localhost:4000` | Actix server (proxied to `:3001` in dev) |
-| WebSocket | `ws://localhost:4000/ws` | Binary position stream (V2=36B, V3=52B, V4 delta) |
+| WebSocket | `ws://localhost:4000/wss` | Full-snapshot position stream: V3 records (52 bytes) in V5 envelopes |
 | Vite dev server | `http://localhost:5173` | Hot-module reload (HMR on `:24678`) |
-| Management API | `http://localhost:9090` | Health, metrics, control |
-| Solid pod | `http://localhost:8484` | Embedded pod (`solid-pod-embed`) |
-| Legacy MCP (TCP) | `tcp://localhost:9500` | Ontology MCP transport |
+| Solid pod | `http://localhost:3001/solid/` | Embedded pod (`solid-pod-embed`); no separate port |
 
 In `prod` with `VISIONCLAW_INGRESS=tunnel` the public URL is served through
 the `cloudflared` tunnel at `https://www.visionclaw.info`. With

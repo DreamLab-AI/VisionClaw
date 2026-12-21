@@ -235,56 +235,9 @@ Key parameters:
 
 ---
 
-## 7. Enable Agents
+## 7. Agents
 
-VisionClaw's multi-agent system overlays agent nodes on top of your knowledge graph.
-
-### Verify the MCP bridge
-
-```bash
-docker compose logs multi-agent-container | grep MCP
-# Expected: "MCP Bridge listening on port 3002"
-```
-
-### Launch an agent task
-
-1. In the left sidebar, find the **"VisionClaw (MCP)"** section. Confirm the green **Connected** status.
-2. Click **"Initialize multi-agent"**.
-3. Fill in a task description. Beginner-friendly example:
-
-```
-Analyse the loaded knowledge graph and identify the three most central concepts.
-Produce a short summary of each with suggested related topics.
-```
-
-4. Choose topology **Mesh** and strategy **Consensus** for your first run.
-5. Set agent count to 3–5 (1 Coordinator, 1 Researcher, 1 Coder is a good starting set).
-6. Click **"Launch Multi-Agent System"**.
-
-### Read the results
-
-Agent nodes (green capsules) appear in the viewport alongside your knowledge nodes.
-
-| Node colour | Status |
-|-------------|--------|
-| Green | Active / processing |
-| Yellow | Waiting for input |
-| Blue | Idle / ready |
-| Red | Error or blocked |
-| Grey | Completed |
-
-When agents finish:
-
-1. A success notification appears top-right.
-2. The **Results** panel opens automatically with output files, a summary, and quality metrics.
-3. Click **"Download Results"** to save all output.
-
-**Monitor in real time:**
-
-- Click any agent node to view its execution log and message history.
-- Press `Ctrl+K` and type `agent status` for a global overview.
-
-> **Deep path** — Agent nodes are written to the embedded Oxigraph store alongside knowledge nodes. The binary WebSocket protocol uses 34-byte frames: 4-byte node ID (with flag bits), 3 × 4-byte float position, 4-byte velocity magnitude, 4-byte metadata. Agent status colours map to flag bits in the upper nibble of the node ID. The MCP bridge at port 3002 translates between the Claude agent protocol and VisionClaw's internal message bus.
+Agents run outside this repository. VisionClaw accepts their activity on `/wss/agent-events` and, if `MCP_HOST` or `MANAGEMENT_API_HOST` is set, polls them; they then appear as nodes beside your knowledge nodes. See [Agent Orchestration](../how-to/agent-orchestration.md).
 
 ---
 
@@ -294,7 +247,7 @@ When agents finish:
 |-------|---------------------|
 | [Deployment Guide](../how-to/deployment.md) | Run VisionClaw in production with TLS and persistent volumes |
 | [Development Guide](../how-to/development.md) | Contribute to the codebase; frontend, Rust backend, CUDA kernel |
-| [Agent Orchestration](../how-to/agent-orchestration.md) | Advanced agent topologies, Byzantine fault tolerance, hive-mind consensus |
+| [Agent Orchestration](../how-to/agent-orchestration.md) | How external agents connect, and the ontology tools they use |
 | [Graph Schema](../reference/graph-schema.md) | Full node and relationship schema (Oxigraph/RDF logical model, ADR-2004) |
 
 ---

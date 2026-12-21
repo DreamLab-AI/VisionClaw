@@ -1,6 +1,6 @@
 ---
 title: Configuration Reference
-description: Exhaustive reference for VisionClaw environment variables, ports, and Docker Compose options, organised by domain.
+description: Reference for VisionClaw environment variables, ports, and Docker Compose options, organised by domain.
 ---
 
 # Configuration Reference
@@ -29,7 +29,7 @@ Highest to lowest:
 3. Settings file — `${SETTINGS_FILE_PATH}` (default `data/settings.yaml`).
 4. Hardcoded defaults.
 
-Copy `.env.example` to `.env` before first run. The Compose file loads `.env`
+Copy `env.example` to `.env` before first run. The Compose file loads `.env`
 via `env_file:` and layers profile-specific overrides on top.
 
 ---
@@ -44,9 +44,6 @@ WebSocket stream share one Actix server on `:4000`; nginx serves the client on
 |------|---------|----------|---------|
 | `4000` | Backend API + WebSocket (Actix) | `API_PORT` / `SYSTEM_NETWORK_PORT` | dev |
 | `3001` | Frontend (nginx entry, proxies API) | `DEV_NGINX_PORT` / `PROD_API_PORT` | dev + prod |
-| `8484` | Solid pod (embedded `solid-pod-rs`) | — | both |
-| `9500` | Legacy MCP TCP transport | `MCP_TCP_PORT` | both |
-| `9090` | Management API | `MANAGEMENT_API_PORT` | both |
 | `5173` | Vite dev server (internal) | `VITE_DEV_SERVER_PORT` | dev |
 | `24678` | Vite HMR (internal) | `VITE_HMR_PORT` | dev |
 
@@ -57,8 +54,8 @@ WebSocket stream share one Actix server on `:4000`; nginx serves the client on
 | `BIND_ADDRESS` | string | `0.0.0.0` | Interface the server binds to. |
 | `DEV_NGINX_PORT` | integer | `3001` | Host port mapped to nginx in the `dev` profile. |
 | `PROD_API_PORT` | integer | `3001` | Host port mapped to the production container. |
-| `MCP_TCP_PORT` | integer | `9500` | Legacy MCP protocol TCP port. |
-| `MANAGEMENT_API_PORT` | integer | `9090` | Management/metrics API port. |
+| `MCP_TCP_PORT` | integer | `9500` | Outbound: MCP TCP port on an external agent host. This stack does not listen on it. |
+| `MANAGEMENT_API_PORT` | integer | `9090` | Outbound: Management API port on an external agent host. This stack does not listen on it. |
 | `MANAGEMENT_API_HOST` | string | `agentic-workstation` | Management API host. |
 
 The dev health check probes `http://localhost:4000/api/health`; production probes
@@ -101,12 +98,11 @@ fails fast rather than fall back to an insecure default.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `JWT_SECRET` | string | *required* | JWT signing secret (use `openssl rand -hex 32`). |
-| `AUTH_TOKEN_EXPIRY` | integer | `86400` | Token lifetime in seconds. |
+| `JWT_SECRET` | string | optional | No longer used to sign sessions. If set, an insecure default is refused at boot. |
+| `AUTH_TOKEN_EXPIRY` | integer | `3600` | Token lifetime in seconds. |
 | `SETTINGS_AUTH_BYPASS` | boolean | `false` | Dev-only: skip Nostr auth on settings writes. Hard-blocked when `APP_ENV=production`. |
 | `ALLOW_INSECURE_DEFAULTS` | boolean | `false` | Dev-only: permit placeholder secrets. Blocked in production — the server aborts if any secret keeps its default. |
 | `CORS_ALLOWED_ORIGINS` | string (CSV) | dev origins | Allowed CORS origins. Production must include the public domain so nginx can forward the real `Origin`. |
-| `ALLOWED_WS_ORIGINS` | string (CSV) | `CORS_ALLOWED_ORIGINS` | Origins accepted on the WebSocket upgrade. |
 | `MANAGEMENT_API_KEY` | string | *required in prod* | Bearer key for the management API. |
 | `POWER_USER_PUBKEYS` | string (CSV) | `""` | Nostr pubkeys granted elevated control-surface rights. |
 | `MOCK_AGENTS` | boolean | `false` | Dev-only: serve synthetic agents. Never enable in production. |
@@ -116,12 +112,12 @@ fails fast rather than fall back to an insecure default.
 ## GitHub sync
 
 The sync pipeline pulls the authored Obsidian vault from GitHub into the embedded
-triple store. Only files tagged `public:: true` become page nodes; every file
-with an `### OntologyBlock` contributes ontology data regardless of visibility.
+triple store. Ingest reads the local vault by default
+(`CORPUS_SOURCE=local`; `github` is optional). Inclusion is frontmatter
+`public: true` or `owl-class`.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `ENABLE_GITHUB_SYNC` | boolean | `true` | Master switch for the GitHub sync service. |
 | `GITHUB_TOKEN` | string | *required for sync* | Personal access token used for the GitHub API. |
 | `GITHUB_OWNER` | string | *required* | Repository owner. `GITHUB_REPO_OWNER` is accepted as an alias. |
 | `GITHUB_REPO` | string | *required* | Repository name. `GITHUB_REPO_NAME` is accepted as an alias. |
@@ -143,7 +139,6 @@ device availability. The Compose dev/prod profiles request an NVIDIA device via
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `ENABLE_GPU` | boolean | `false` | Enable GPU-accelerated force computation. |
 | `CUDA_ARCH` | integer | `75` | Target SM architecture: `75` (RTX 20xx/T4), `86` (RTX 30xx), `89` (RTX 40xx). Set as both a build arg and a runtime env. |
 | `NVIDIA_VISIBLE_DEVICES` | string | `0` | GPU device IDs exposed to the container. |
 | `CUDA_VISIBLE_DEVICES` | string | inherits | CUDA-level device selection. |
@@ -165,7 +160,7 @@ figure is published until a receipted run exists (see
 Ontology reasoning is embedded, not a service, so it has no network variables.
 The pipeline runs Whelk-rs (OWL 2 EL classification), SHACL-lite shape
 validation, JSON-LD validation, and PROV-O provenance capture in-process
-(PRD-022). It is driven by ingested `### OntologyBlock` content and the runtime
+(PRD-022). It is driven by ingested page frontmatter and the runtime
 settings file rather than environment variables. The augmentation retrieval spine
 (ADR-112) reads the same embedded store. See the
 [Ontology pipeline](../explanation/ontology-pipeline.md) explanation.
@@ -208,11 +203,11 @@ inline.
 
 Solid pod storage is provided by the embedded `solid-pod-rs` crate
 (ADR-032, ADR-053, ADR-096) — the former JSS sidecar is removed. The pod is
-served on `:8484`; the backend reaches it over an internal proxy URL.
+served at `/api/solid` (`http://localhost:3001/solid/` through nginx); it has no
+port of its own.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `ENABLE_SOLID` | boolean | `false` | Enable Solid/LDP integration. |
 | `SOLID_DATA_ROOT` | string | `/data/solid` | Root path for pod storage. |
 | `SOLID_INTERNAL_URL` | string | `http://127.0.0.1:4001/api/solid` | Internal proxy endpoint for the embedded pod. |
 | `SOLID_ALLOW_ANONYMOUS` | boolean | `false` | Permit anonymous reads of public resources. |
@@ -228,7 +223,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `PRIMARY_PROVIDER` | string | `anthropic` | Default LLM provider selector. |
+| `PRIMARY_PROVIDER` | string | `gemini` | Default LLM provider selector. |
 | `OPENAI_API_KEY` | string | `""` | OpenAI API key. |
 | `PERPLEXITY_API_KEY` | string | `""` | **Not the Perplexity endpoint config.** Read only by the boot readiness report (`app_state.rs:1516`) to decide whether `PerplexityService` was *expected* to be present. See the correction note below. |
 | `PERPLEXITY_ENABLED_PUBKEYS` | string (csv) | `""` | Per-pubkey feature gate for Perplexity access (`feature_access.rs:20`). Gates *who* may call it, not *where* it calls. |
@@ -274,11 +269,6 @@ diagram note VC-28.3 (`docs/diagrams/visionclaw/28-external-services.md` in the 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `REDIS_URL` | string | `redis://redis:6379` | Redis connection URL (caching/coordination). |
-| `POSTGRES_HOST` | string | `postgres` | PostgreSQL host (RuVector memory backend). |
-| `POSTGRES_PORT` | integer | `5432` | PostgreSQL port. |
-| `POSTGRES_DB` | string | `visionclaw` | Database name. |
-| `POSTGRES_USER` | string | `visionclaw` | Database user. |
-| `POSTGRES_PASSWORD` | string | *required* | Database password. |
 
 The primary graph store is an **embedded Oxigraph RDF triple store backed by
 SQLite** (ADR-101); it runs in-process with no container, network endpoint, or
@@ -293,11 +283,7 @@ See [Graph schema](graph-schema.md).
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `MEMORY_LIMIT` | string | `16g` | Container memory limit (Compose `deploy.resources`). |
-| `CPU_LIMIT` | float | `8.0` | Maximum CPU cores. |
-| `CPU_RESERVATION` | float | `4.0` | Reserved CPU cores. |
 | `MAX_CONCURRENT_TASKS` | integer | `20` | Simultaneous tasks across all agents (`TaskOrchestratorActor`). |
-| `SHARED_MEMORY_SIZE` | string | `2g` | `shm_size` for GPU shared memory. |
 
 Production limits in `docker-compose.unified.yml` cap the container at 8 GB memory
 and 4 CPUs with a 2 GB / 1 CPU reservation.
@@ -327,7 +313,6 @@ The pay402 ledger meters per-call costs in sats (loopback ledger by default).
 | `LOG_DIR` | string | `/app/logs` | Log file directory. |
 | `TELEMETRY_ENABLED` | bool | `true` when unset | Central agent telemetry switch, applied at startup. Set `false` to skip the global logger and its hourly `agent_telemetry_*.jsonl` files. The example environment disables it. |
 | `TELEMETRY_LOG_DIR` | string | `${LOG_DIR}` | Structured telemetry directory. |
-| `AUDIT_LOG_PATH` | string | `/app/logs/audit.log` | Persistent audit log (auth events, admin actions). |
 
 The Compose `json-file` driver caps logs at 10 MB × 3 files per service. See
 [Telemetry and logging](../how-to/operations/telemetry-logging.md).
@@ -356,10 +341,10 @@ docker compose -f docker-compose.unified.yml --profile prod up -d
 | Aspect | dev (`visionclaw`) | prod (`visionclaw-production`) |
 |--------|--------------------|-------------------------------|
 | Dockerfile | `Dockerfile.unified` (`target: development`) | `Dockerfile.production` |
-| Published ports | `3001:3001`, `4000:4000` | `3001:3001` |
+| Published ports | `3001:3001`, `4000:4000`, on `127.0.0.1` unless `VISIONCLAW_BIND` is set | `3001:3001` |
 | Source mounts | host `src/`, `crates/`, `client/` read-only | none |
 | Docker socket | mounted read-only (host root risk) | not mounted |
-| Health check | `:4000/api/health` | `:3001/health` |
+| Health check | `:4000/api/health` | `:3001/readyz` |
 | Resource caps | shared GPU reservation | 8 GB / 4 CPU limit |
 
 The dev profile mounts host source for hot reload. In Docker-in-Docker setups
@@ -405,9 +390,9 @@ Named volumes persist data and build caches:
 
 | Scale | Settings |
 |-------|----------|
-| Small (< 10K nodes) | `MEMORY_LIMIT=8g CPU_LIMIT=4.0 ENABLE_GPU=false` |
-| Medium (10K–100K) | `MEMORY_LIMIT=16g CPU_LIMIT=8.0 ENABLE_GPU=true GPU_MEMORY_LIMIT=8g` |
-| Large (100K+) | `MEMORY_LIMIT=32g CPU_LIMIT=16.0 ENABLE_GPU=true CUDA_ARCH=89` |
+| Small (< 10K nodes) | 8 GB memory, 4 CPUs, no GPU |
+| Medium (10K–100K) | 16 GB memory, 8 CPUs, a GPU with 8 GB |
+| Large (100K+) | 32 GB memory, 16 CPUs, a GPU (`CUDA_ARCH=89` for RTX 40xx) |
 
 ---
 
@@ -426,7 +411,7 @@ It leaves item switches and confidence thresholds in place.
 With `STRATUM_DECISIONS=external` (the migration default), the shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
 common System One block (`x-system-one-environment`, the same settings every estate
 repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, endpoint
-`http://agentbox:8094/v1/systemone` (the agentbox proxy on `visionclaw_network`, never a
+`http://agentbox:8094/v1/systemone` (the proxy of the retired Agentbox, so set your own endpoint; it was on `visionclaw_network`, never a
 published port), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. The proxy
 holds the vendor key and forwards to the backend agentbox selects, so
 `./agentbox.sh systemone backend <name>` moves every item at once. The four items that
@@ -488,7 +473,7 @@ Memory, proposal, ingest and patch content is private, so `MEMORY_RERANK`, `PROP
 |---|---|---|
 | `VISIONCLAW_JEV_MIN_CONFIDENCE` | `0.5` | Acceptance threshold for suggestions a user reviews (command bar, palette). |
 | `VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE` | unset | Threshold for decisions that change an outcome without a review (`EDGE_MEANING`, `NLQ_PLAN`, `VOICE_INTENT`). **Unset means accept nothing automatically**, so turning those three on does nothing until a threshold is fitted on labelled data. |
-| `VISIONCLAW_JEV_TIMEOUT_MS` | `3000` | Hard deadline, clamped to 100-4000; zero retries. |
+| `VISIONCLAW_JEV_TIMEOUT_MS` | `3000` in the library; Compose sets `4000` | Hard deadline, clamped to 100-4000; zero retries. |
 
 The five server and pipeline items only rank, annotate or draft for a human, so none acts without review; they use their own annotate-level thresholds, overridable: `VISIONCLAW_JEV_RERANK_MIN_CONFIDENCE`, `VISIONCLAW_JEV_TRIAGE_MIN_CONFIDENCE`, `VISIONCLAW_JEV_TRIAGE_UNSUPPORTED_AT`, `VISIONCLAW_JEV_PATCH_MIN_CONFIDENCE`, `VISIONCLAW_JEV_PATCH_CONTRADICTION_AT`, `VISIONCLAW_JEV_INGEST_MIN_CONFIDENCE`, `VISIONCLAW_JEV_HEALTH_MIN_CONFIDENCE`. Fit them on labelled data before relying on them.
 

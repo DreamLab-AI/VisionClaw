@@ -19,8 +19,8 @@ Each page is self-contained and back-links to its governing ADR(s) in [../adr/](
 |-----------|--------|
 | [REST API](rest-api.md) | Every HTTP endpoint on the API server (`:4000`) — graph data, settings, Nostr NIP-98 auth, ontology, pathfinding, and Solid pod operations, with request/response schemas. |
 | [WebSocket Protocol](websocket-protocol.md) | WebSocket endpoints, handshake, authentication, heartbeat, subprotocols, and reconnection lifecycle. |
-| [Binary Protocol](binary-protocol.md) | The canonical wire format — `MessageType` frame table, V2 (36-byte) and V3 (52-byte, `BINARY_NODE_SIZE_V3`) node records, the V4 delta default, and the `AGENT_ACTION` header. |
-| [MCP Tools](mcp-tools.md) | The 7 native ontology MCP tools (`discover`, `read`, `query`, `traverse`, `propose`, `validate`, `status`), their input/output contracts, and the cross-reference to the agentbox ontology-bridge tools. |
+| [Binary Protocol](binary-protocol.md) | The canonical wire format — `MessageType` frame table, V2 (36-byte) and V3 (52-byte, `BINARY_NODE_SIZE_V3`) node records, V5 envelopes (there is no delta encoding), and the `AGENT_ACTION` header. |
+| [MCP Tools](mcp-tools.md) | The 7 native ontology MCP tools (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`), their input/output contracts, and the cross-reference to the agentbox ontology-bridge tools. |
 
 ## Schema and data
 
@@ -40,7 +40,7 @@ Each page is self-contained and back-links to its governing ADR(s) in [../adr/](
 
 | Reference | Covers |
 |-----------|--------|
-| [Configuration](configuration.md) | Exhaustive reference for environment variables, ports (API `:4000`, frontend `:3001`, Solid pod `:8484`, legacy MCP TCP `:9500`), and Docker Compose options, organised by domain. |
+| [Configuration](configuration.md) | Reference for environment variables, ports (API `:4000`, frontend `:3001`), and Docker Compose options, organised by domain. |
 | [CLI](cli.md) | Cargo, launcher, and Docker Compose commands for building, testing, and running VisionClaw. |
 
 ## Agents and diagnostics
