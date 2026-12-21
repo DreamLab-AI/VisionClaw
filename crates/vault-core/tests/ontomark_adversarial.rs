@@ -9,10 +9,9 @@
 //! and compares the answer with the contract. The pages are read with
 //! vault-core's own `frontmatter` and `Vocabulary` readers.
 //!
-//! Each page is asked under the bundle's own vocabulary (3), under
-//! vocabulary 2 and with no vocabulary, because ontomark fails closed on
-//! every version. VisionClaw's set of public pages must equal the contract's
-//! exactly under all three: there are no named differences.
+//! Each page is asked under the bundle's own vocabulary (3) and with no
+//! vocabulary, because ontomark fails closed on both. VisionClaw's set of
+//! public pages must equal the contract's exactly under each: there are no named differences.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -181,10 +180,10 @@ fn visionclaw_publishes_exactly_what_the_bundle_expects() {
     let cases = cases();
     assert_eq!(cases.len(), 9, "5 knowledge pages and 4 working pages");
 
-    // The bundle's own vocabulary, then vocabulary 2, then none: ontomark
-    // fails closed on every version and holds a folder back whatever the
-    // version, so the same expectation applies to all three.
-    for version in [Some(vocab.version), Some(2), None] {
+    // The bundle's own vocabulary, then none: ontomark fails closed on both
+    // and holds a folder back whatever the vocabulary, so the same expectation
+    // applies to each.
+    for vocabulary in [Some(&vocab), None] {
         let expected: BTreeSet<&str> = cases
             .iter()
             .filter(|c| expected_public(c, &inclusion))
@@ -192,10 +191,10 @@ fn visionclaw_publishes_exactly_what_the_bundle_expects() {
             .collect();
         let ours: BTreeSet<&str> = cases
             .iter()
-            .filter(|c| is_public(&c.fm.map, Rules::for_path(&c.rel, version)))
+            .filter(|c| is_public(&c.fm.map, Rules::for_path(&c.rel, vocabulary)))
             .map(|c| c.id.as_str())
             .collect();
-        assert_eq!(ours, expected, "vocabulary {version:?}");
+        assert_eq!(ours, expected, "vocabulary: {}", vocabulary.is_some());
     }
 }
 
@@ -217,6 +216,7 @@ fn a_promotion_does_not_change_what_is_published() {
     ));
     let inclusion = read_json("expected/inclusion.json");
     let vault = fixture().join("vault");
+    let vocab = Vocabulary::load(vault.join("ontology/vocabulary.yaml")).unwrap();
     for case in cases() {
         let text = std::fs::read_to_string(vault.join(&case.rel)).unwrap();
         assert!(text.ends_with('\n'), "{}: the diff below needs a final newline", case.id);
@@ -257,12 +257,13 @@ fn a_promotion_does_not_change_what_is_published() {
             .map(|y| Frontmatter::parse(y).unwrap())
             .unwrap_or_default();
         assert_eq!(fm.text("status").as_deref(), Some("stable"), "{}", case.id);
-        for version in [Some(3), Some(2), None] {
+        for vocabulary in [Some(&vocab), None] {
             assert_eq!(
-                is_public(&fm.map, Rules::for_path(&case.rel, version)),
+                is_public(&fm.map, Rules::for_path(&case.rel, vocabulary)),
                 expected_public(&case, &inclusion),
-                "{} under vocabulary {version:?}: a promotion changed what is published",
-                case.id
+                "{} (vocabulary: {}): a promotion changed what is published",
+                case.id,
+                vocabulary.is_some()
             );
         }
     }

@@ -7254,7 +7254,6 @@ dependencies = [
 name = "vault-core"
 version = "0.1.0"
 dependencies = [
- "bech32",
  "hex",
  "indexmap 2.10.0",
  "ontomark-parse",

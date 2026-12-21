@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const VOCABULARY: &str = r#"version: 1
+const VOCABULARY: &str = r#"version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }

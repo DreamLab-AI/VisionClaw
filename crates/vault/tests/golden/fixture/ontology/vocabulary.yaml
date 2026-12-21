@@ -4,7 +4,7 @@
 # 50-page fixture. WS-B owns the real `visionGraph/ontology/vocabulary.yaml`;
 # this file is the frozen input the parity test builds against, so the test
 # does not move when the real vocabulary does.
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 context: "https://narrativegoldmine.com/context/v1.jsonld"
 
@@ -12,7 +12,7 @@ types:
   Class:      { owl: "owl:Class", required: [resource, status] }
   Individual: { owl: "owl:NamedIndividual", required: [resource, status] }
 
-working_types: [Note, Episode, Transcript, Draft Concept, Journal, Canvas]
+working_types: { Note: {}, Episode: {}, Transcript: {}, Draft Concept: {}, Journal: {}, Canvas: {} }
 
 relations:
   is-a:            { owl: "rdfs:subClassOf", characteristics: [transitive] }

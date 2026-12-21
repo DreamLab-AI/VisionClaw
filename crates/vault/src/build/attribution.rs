@@ -1,5 +1,5 @@
 //! The attribution roster: `ontology/attribution.yaml` maps each generating actor
-//! (`human:<npub>`, `agent:<label>/<version>`, `process:<name>/<version>`) to the
+//! (`did:nostr:<hex>`, `agent:<label>/<version>`, `process:<name>/<version>`) to the
 //! `did:nostr` it publishes under, so every class can carry `prov:wasAttributedTo`.
 //! Public keys only; absent roster means no per-class attribution is emitted.
 
@@ -15,8 +15,6 @@ pub struct Generator {
     pub did: String,
     /// Short label, e.g. `enrichment-swarm`.
     pub label: String,
-    /// bech32 `npub` of the same key, the spelling `human:` actors use.
-    pub npub: Option<String>,
 }
 
 /// The loaded roster, keyed by every actor spelling that resolves to a generator.
@@ -40,22 +38,18 @@ impl Roster {
     #[must_use]
     pub fn from_yaml_str(text: &str) -> Self {
         let mut gens: Vec<Generator> = Vec::new();
-        let mut cur: Option<(String, String, Option<String>, Option<String>)> = None; // did,label,npub,process
-        let flush = |cur: &mut Option<(String, String, Option<String>, Option<String>)>,
+        let mut cur: Option<(String, String, Option<String>)> = None; // did,label,process
+        let flush = |cur: &mut Option<(String, String, Option<String>)>,
                      gens: &mut Vec<Generator>,
                      keys: &mut Vec<(String, usize)>| {
-            if let Some((did, label, npub, process)) = cur.take() {
+            if let Some((did, label, process)) = cur.take() {
                 let idx = gens.len();
                 keys.push((did.clone(), idx));
                 gens.push(Generator {
                     did,
                     label: label.clone(),
-                    npub: npub.clone(),
                 });
                 keys.push((format!("agent:{label}/0"), idx));
-                if let Some(n) = npub {
-                    keys.push((format!("human:{n}"), idx));
-                }
                 if let Some(p) = process {
                     keys.push((p, idx));
                 }
@@ -63,7 +57,7 @@ impl Roster {
             }
         };
         let mut keys: Vec<(String, usize)> = Vec::new();
-        // The vocabulary 3 `principals:` registry is read by
+        // The `principals:` registry is read by
         // `vault_core::roster::Roster`; its `also:` block lists carry
         // `- did:nostr:…` lines that this scanner would take for generators.
         let mut in_principals = false;
@@ -86,7 +80,7 @@ impl Roster {
             }
             if let Some(rest) = t.strip_prefix("- did:") {
                 flush(&mut cur, &mut gens, &mut keys);
-                cur = Some((rest.trim().to_owned(), String::new(), None, None));
+                cur = Some((rest.trim().to_owned(), String::new(), None));
                 continue;
             }
             let Some((k, v)) = t.split_once(':') else {
@@ -96,8 +90,7 @@ impl Roster {
             if let Some(c) = cur.as_mut() {
                 match k.trim() {
                     "label" => c.1 = v,
-                    "npub" => c.2 = Some(v),
-                    "process" => c.3 = Some(v),
+                    "process" => c.2 = Some(v),
                     _ => {}
                 }
             }
@@ -111,12 +104,10 @@ impl Roster {
     }
 
     /// The generator an actor resolves to. `agent:<label>/<any-version>` matches on label;
-    /// `human:<npub>` on the npub; `process:<name>/<version>` on an explicit `process:` line.
+    /// `did:nostr:<hex>` on exactly that key; `process:<name>/<version>` on an explicit `process:` line.
     #[must_use]
     pub fn resolve(&self, actor: &Actor) -> Option<&Generator> {
         match actor {
-            Actor::Human(npub) => self.by_actor.get(&format!("human:{npub}")),
-            // A principal key: the generator filed under exactly that DID.
             Actor::Did(_) => self.by_actor.get(&actor.as_string()),
             Actor::Agent { producer, .. } => self
                 .by_actor
@@ -139,15 +130,11 @@ impl Roster {
 mod tests {
     use super::*;
 
-    const ROSTER: &str = "generators:\n  - did: did:nostr:aa\n    label: jjohare\n    npub: npub1x\n    kind: human\n  - did: did:nostr:bb\n    label: enrichment-swarm\n    kind: process\n  - did: did:nostr:cc\n    label: space-corpus-research\n    process: process:space-corpus-research/0.1.0\n";
+    const ROSTER: &str = "generators:\n  - did: did:nostr:aa\n    label: jjohare\n    kind: human\n  - did: did:nostr:bb\n    label: enrichment-swarm\n    kind: process\n  - did: did:nostr:cc\n    label: space-corpus-research\n    process: process:space-corpus-research/0.1.0\n";
 
     #[test]
     fn resolves_each_actor_spelling() {
         let r = Roster::from_yaml_str(ROSTER);
-        assert_eq!(
-            r.resolve(&"human:npub1x".parse().unwrap()).unwrap().did,
-            "did:nostr:aa"
-        );
         assert_eq!(
             r.resolve(&"agent:enrichment-swarm/1".parse().unwrap())
                 .unwrap()

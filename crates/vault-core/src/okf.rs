@@ -11,14 +11,14 @@
 //! | `sources` | a list of [`Source`]s — where the content came from |
 //!
 //! An [`Actor`] is always prefix-qualified, so a human signature can never be
-//! confused with a process stamp: `human:<npub>`, `did:nostr:<64 hex>`,
+//! confused with a process stamp: `did:nostr:<64 hex>`,
 //! `process:<name>/<version>`, `agent:<producer>/<version>`.
 //!
-//! Vocabulary 3 (ADR-VG-011) names the principal who is answerable in `by` as a
-//! `did:nostr:` key and the instrument that did the work in `via`
-//! (`agent:`/`process:`); vocabulary 2 wrote `human:<npub>`. Both read here.
-//! [`crate::roster::Roster`] resolves either spelling to one principal and
-//! decides which principals are human.
+//! `by` names the principal who is answerable as a `did:nostr:` key and `via`
+//! the instrument that did the work (`agent:`/`process:`) (ADR-VG-011).
+//! [`crate::roster::Roster`] resolves the key to a principal and decides which
+//! principals are human. The `human:` spelling of vocabulary 2 is refused, with
+//! a message that names the form to use ([`Actor`]'s `FromStr`).
 //!
 //! Nothing is dropped without a word: a stamp or source that cannot be read
 //! stays out of the typed fields but is listed in [`OkfBlock::problems`].
@@ -76,15 +76,12 @@ impl FromStr for Status {
     }
 }
 
-/// Who did something: a human, a deterministic process, or an agent.
+/// Who did something: a principal, a deterministic process, or an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum Actor {
-    /// A person, identified by their Nostr `npub` (vocabulary 2), or by a name
-    /// the roster knows (`human:jjohare`).
-    Human(String),
     /// A principal key: the 64 lowercase hex characters of `did:nostr:<hex>`
-    /// (vocabulary 3, ADR-VG-011). Whether it is a person is the roster's
+    /// (ADR-VG-011). Whether it is a person is the roster's
     /// answer ([`crate::roster::Roster::is_human`]), not the spelling's.
     Did(String),
     /// A deterministic program: name and version.
@@ -108,40 +105,18 @@ impl Actor {
     #[must_use]
     pub fn as_string(&self) -> String {
         match self {
-            Self::Human(npub) => format!("human:{npub}"),
             Self::Did(hex) => format!("{}{hex}", crate::principal::DID_NOSTR),
             Self::Process { name, version } => format!("process:{name}/{version}"),
             Self::Agent { producer, version } => format!("agent:{producer}/{version}"),
         }
     }
 
-    /// `true` when the spelling itself says this actor is a person — the only
-    /// kind whose attestation satisfies the human gate (decision Q6). A
-    /// `did:nostr:` actor is **not** human by spelling; ask
-    /// [`crate::roster::Roster::is_human`], which follows the roster's `kind`.
-    #[must_use]
-    pub fn is_human(&self) -> bool {
-        matches!(self, Self::Human(_))
-    }
-
-    /// The principal key this actor spells, as `did:nostr:<hex>`: itself for a
-    /// [`Actor::Did`], the decoded key for a `human:<npub>`. `None` for an
-    /// instrument, and for a `human:` name that is not an npub.
-    ///
-    /// ```
-    /// use vault_core::Actor;
-    /// let npub: Actor = "human:npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj".parse().unwrap();
-    /// let did: Actor = "did:nostr:d598abc6edefc37e10523aec4c00f8d9674a93791aa34a1db03bfa9b60b9f246".parse().unwrap();
-    /// assert_eq!(npub.principal_did(), did.principal_did());
-    /// assert_eq!("human:jjohare".parse::<Actor>().unwrap().principal_did(), None);
-    /// ```
+    /// The principal key this actor spells, as `did:nostr:<hex>`; `None` for an
+    /// instrument.
     #[must_use]
     pub fn principal_did(&self) -> Option<String> {
         match self {
             Self::Did(hex) => Some(format!("{}{hex}", crate::principal::DID_NOSTR)),
-            Self::Human(npub) => crate::principal::npub_to_hex(npub)
-                .ok()
-                .map(|hex| format!("{}{hex}", crate::principal::DID_NOSTR)),
             Self::Process { .. } | Self::Agent { .. } => None,
         }
     }
@@ -172,11 +147,11 @@ impl FromStr for Actor {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim();
-        if let Some(npub) = s.strip_prefix("human:") {
-            if npub.is_empty() {
-                return Err("human actor has no npub".into());
-            }
-            return Ok(Self::Human(npub.to_owned()));
+        if s.starts_with("human:") {
+            return Err(format!(
+                "{s:?} is the retired vocabulary 2 spelling and names nobody; \
+                 write the principal's key as did:nostr:<64 hex>"
+            ));
         }
         if let Some(rest) = s.strip_prefix("did:") {
             let Some(body) = rest.strip_prefix("nostr:") else {
@@ -204,7 +179,7 @@ impl FromStr for Actor {
             return Ok(Self::Agent { producer, version });
         }
         Err(format!(
-            "actor {s:?} must start with human:, did:nostr:, process: or agent:"
+            "actor {s:?} must start with did:nostr:, process: or agent:"
         ))
     }
 }
@@ -499,19 +474,11 @@ impl OkfBlock {
         }
     }
 
-    /// `true` when at least one `verified` entry was signed by a human — the
-    /// predicate the promotion state machine calls `human-reviewed`.
+    /// `true` when at least one `verified` entry, with a real time, was signed
+    /// by a principal the roster says is human (ruling B8) — the predicate the
+    /// promotion state machine calls `human-reviewed`.
     #[must_use]
-    pub fn is_human_verified(&self) -> bool {
-        self.verified.iter().any(|s| s.by.is_human())
-    }
-
-    /// [`OkfBlock::is_human_verified`], also counting a `did:nostr:` entry the
-    /// roster resolves to a principal of kind human (ruling B8: human
-    /// certification follows the roster kind, so a human's `verified` survives
-    /// the move from `human:<npub>` to `did:nostr:`).
-    #[must_use]
-    pub fn is_human_verified_with(&self, roster: &crate::roster::Roster) -> bool {
+    pub fn is_human_verified(&self, roster: &crate::roster::Roster) -> bool {
         self.verified
             .iter()
             .any(|s| stamp_time_is_valid(&s.at) && roster.is_human(&s.by))
@@ -533,7 +500,7 @@ mod tests {
     #[test]
     fn actor_round_trips_every_prefix() {
         for s in [
-            "human:npub1abc",
+            "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
             "process:vault/1.0",
             "agent:visionclaw/2.3",
         ] {
@@ -546,17 +513,6 @@ mod tests {
     fn a_bare_actor_is_rejected() {
         assert!("vault/1.0".parse::<Actor>().is_err());
         assert!("process:novversion".parse::<Actor>().is_err());
-        assert!("human:".parse::<Actor>().is_err());
-    }
-
-    #[test]
-    fn only_human_actors_satisfy_the_gate() {
-        assert!(Actor::Human("npub1".into()).is_human());
-        assert!(!Actor::Process {
-            name: "vault".into(),
-            version: "1.0".into()
-        }
-        .is_human());
     }
 
     #[test]
@@ -568,7 +524,7 @@ mod tests {
             "stale_after: 2026-10-06\n",
             "generated: { by: process:vault/1.0, at: 2026-09-22T00:00:00Z }\n",
             "verified:\n",
-            "  - { by: human:npub1abc, at: 2026-09-22T00:00:00Z }\n",
+            "  - { by: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a, at: 2026-09-22T00:00:00Z }\n",
             "sources:\n",
             "  - { id: origin, resource: \"[[working/Notes]]\" }\n",
         ))
@@ -576,7 +532,7 @@ mod tests {
         let okf = OkfBlock::from_frontmatter(&fm);
         assert_eq!(okf.status, Some(Status::Stable));
         assert_eq!(okf.type_name.as_deref(), Some("Class"));
-        assert!(okf.is_human_verified());
+        assert_eq!(okf.verified.len(), 1);
         assert_eq!(okf.sources[0].link().unwrap().target, "working/Notes");
         assert_eq!(okf.generated.unwrap().by.as_string(), "process:vault/1.0");
     }
@@ -591,7 +547,7 @@ mod tests {
 
     #[test]
     fn stamp_yaml_round_trips() {
-        let s = Stamp::new(Actor::Human("npub1".into()), "2026-09-22T00:00:00Z");
+        let s = Stamp::new(Actor::Did(B41.into()), "2026-09-22T00:00:00Z");
         assert_eq!(Stamp::from_yaml(&s.to_yaml()).unwrap(), s);
     }
 
@@ -616,7 +572,10 @@ mod tests {
     #[test]
     fn a_did_actor_is_human_only_through_the_roster() {
         let did: Actor = format!("did:nostr:{B41}").parse().unwrap();
-        assert!(!did.is_human(), "the spelling alone does not say");
+        assert!(
+            !crate::roster::Roster::default().is_human(&did),
+            "the spelling alone does not say"
+        );
         let roster = crate::roster::Roster::from_yaml_str(&format!(
             "principals:\n  - did: did:nostr:{B41}\n    label: jjohare\n    kind: human\n"
         ));
@@ -641,7 +600,7 @@ mod tests {
     #[test]
     fn an_unreadable_stamp_is_surfaced_not_dropped() {
         let fm = Frontmatter::parse(&format!(
-            "generated: {{ by: 'did:nostr:not-hex', at: 2026-11-01T00:00:00Z }}\nverified:\n  - {{ by: did:nostr:{B41}, at: 2026-11-02T00:00:00Z }}\n  - {{ by: 'who:knows', at: 2026-11-02T00:00:00Z }}\n  - {{ by: human:npub1x }}\nsources:\n  - {{ resource: '[[X]]' }}\n"
+            "generated: {{ by: 'did:nostr:not-hex', at: 2026-11-01T00:00:00Z }}\nverified:\n  - {{ by: did:nostr:{B41}, at: 2026-11-02T00:00:00Z }}\n  - {{ by: 'who:knows', at: 2026-11-02T00:00:00Z }}\n  - {{ by: did:nostr:{B41} }}\nsources:\n  - {{ resource: '[[X]]' }}\n"
         ))
         .unwrap();
         let okf = OkfBlock::from_frontmatter(&fm);
@@ -689,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn human_certification_survives_the_move_to_did_nostr() {
+    fn human_certification_follows_the_roster() {
         let fm = Frontmatter::parse(&format!(
             "verified:\n  - {{ by: did:nostr:{B41}, at: 2026-11-02T00:00:00Z }}\n"
         ))
@@ -699,14 +658,14 @@ mod tests {
             "principals:\n  - did: did:nostr:{B41}\n    label: jjohare\n    kind: human\n"
         ));
         assert!(
-            !okf.is_human_verified(),
+            !okf.is_human_verified(&crate::roster::Roster::default()),
             "no roster: a did is not known to be human"
         );
-        assert!(okf.is_human_verified_with(&roster));
+        assert!(okf.is_human_verified(&roster));
         let org = crate::roster::Roster::from_yaml_str(&format!(
             "principals:\n  - did: did:nostr:{B41}\n    label: acme\n    kind: organisation\n"
         ));
-        assert!(!okf.is_human_verified_with(&org));
+        assert!(!okf.is_human_verified(&org));
     }
     #[test]
     fn a_page_verified_only_by_a_swarm_key_is_not_certified() {
@@ -723,9 +682,9 @@ mod tests {
                 .unwrap(),
             )
         };
-        assert!(!okf_by(SWARM).is_human_verified_with(&roster), "swarm");
-        assert!(okf_by(B41).is_human_verified_with(&roster), "canonical key");
-        assert!(okf_by(ALSO).is_human_verified_with(&roster), "also key");
+        assert!(!okf_by(SWARM).is_human_verified(&roster), "swarm");
+        assert!(okf_by(B41).is_human_verified(&roster), "canonical key");
+        assert!(okf_by(ALSO).is_human_verified(&roster), "also key");
     }
 
     #[test]
@@ -742,12 +701,12 @@ mod tests {
             )
         };
         assert!(
-            page("2026-10-05T18:59:14.000Z").is_human_verified_with(&roster),
+            page("2026-10-05T18:59:14.000Z").is_human_verified(&roster),
             "millis, as the corpus writes"
         );
-        assert!(page("2026-11-02T00:00:00Z").is_human_verified_with(&roster));
+        assert!(page("2026-11-02T00:00:00Z").is_human_verified(&roster));
         for bad in ["", "yesterday", "2026-11-02", "tomorrow-ish"] {
-            assert!(!page(bad).is_human_verified_with(&roster), "{bad:?}");
+            assert!(!page(bad).is_human_verified(&roster), "{bad:?}");
         }
     }
 }

@@ -29,7 +29,7 @@ fn write_fixture_vault(root: &std::path::Path) {
 
     write(
         "ontology/vocabulary.yaml",
-        r#"version: 1
+        r#"version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf", characteristics: [transitive] }

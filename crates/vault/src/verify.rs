@@ -93,7 +93,7 @@ fn in_scope(page: &Page, roster: &Roster) -> bool {
         .verified
         .iter()
         .any(|s| s.extensions.contains_key("decision"))
-        || PromotionState::of_with(&page.okf(), roster) == PromotionState::HumanReviewed
+        || PromotionState::of(&page.okf(), roster) == PromotionState::HumanReviewed
 }
 
 /// The verdict on one page, offline unless `events` is given.

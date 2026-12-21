@@ -46,18 +46,20 @@ fn main() {
     }
     files.sort();
     // The vault's own vocabulary decides which key publishes a working page.
-    let vocab_version = std::fs::read_to_string(root.join("ontology/vocabulary.yaml"))
+    let vocab = std::fs::read_to_string(root.join("ontology/vocabulary.yaml"))
         .ok()
-        .and_then(|t| vault_core::vocabulary::Vocabulary::from_yaml_str(&t).ok())
-        .map(|v| v.version);
-    eprintln!("vocabulary version: {vocab_version:?}");
+        .and_then(|t| vault_core::vocabulary::Vocabulary::from_yaml_str(&t).ok());
+    eprintln!(
+        "vocabulary version: {:?}",
+        vocab.as_ref().map(|v| v.version)
+    );
     let now = 1_794_961_600; // 2026-11-18T00:26:40Z, fixed so runs compare
     for p in files {
         let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&p).unwrap_or_default();
         let split = frontmatter::split(&text);
         let fm = split.yaml.and_then(|y| Frontmatter::parse(y).ok());
-        let rules = Rules::for_path(&rel, vocab_version);
+        let rules = Rules::for_path(&rel, vocab.as_ref());
         let line = match fm {
             None => serde_json::json!({"path": rel, "frontmatter": false}),
             Some(fm) => {
@@ -79,8 +81,7 @@ fn main() {
                     "principal": okf.generated.as_ref().and_then(|g| roster.principal_of(&g.by)),
                     "verified_raw": raw_verified,
                     "verified_parsed": okf.verified.len(),
-                    "human_verified": okf.is_human_verified(),
-                    "human_verified_roster": okf.is_human_verified_with(&roster),
+                    "human_verified_roster": okf.is_human_verified(&roster),
                     "problems": okf.problems.len(),
                     "type": okf.type_name,
                     "status": okf.status_raw,

@@ -565,7 +565,7 @@ impl VaultApplier<'_> {
             info!("[vault apply] case {case_id}: page {page} was written by an earlier run, citing decision {}", citation.decision_event_id);
             let text = current.as_deref().unwrap_or_default();
             let state = vault_core::page::Page::parse("", "", "", text)
-                .map(|p| vault_core::promotion::PromotionState::of_with(&p.okf(), &self.corpus_roster))
+                .map(|p| vault_core::promotion::PromotionState::of(&p.okf(), &self.corpus_roster))
                 .map_err(|e| e.to_string())?;
             (digest, state)
         } else {
@@ -981,7 +981,7 @@ impl VaultApplier<'_> {
         }
         self.repo.resolve_pull_request(case_id, true).await.map_err(|e| e.to_string())?;
         let state = vault_core::page::Page::parse("", "", "", &text)
-            .map(|p| vault_core::promotion::PromotionState::of_with(&p.okf(), &self.corpus_roster).to_string())
+            .map(|p| vault_core::promotion::PromotionState::of(&p.okf(), &self.corpus_roster).to_string())
             .unwrap_or_default();
         Ok(VaultApplyOutcome::Applied {
             case_id: case_id.to_string(),

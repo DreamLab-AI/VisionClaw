@@ -5,11 +5,13 @@ fn main() {
     let root = std::path::Path::new(&a[1]);
     let mut out = std::io::BufWriter::new(std::fs::File::create(&a[2]).unwrap());
     // The vault's own vocabulary decides which key publishes a working page.
-    let version = std::fs::read_to_string(root.join("ontology/vocabulary.yaml"))
+    let vocab = std::fs::read_to_string(root.join("ontology/vocabulary.yaml"))
         .ok()
-        .and_then(|t| vault_core::vocabulary::Vocabulary::from_yaml_str(&t).ok())
-        .map(|v| v.version);
-    eprintln!("vocabulary version: {version:?}");
+        .and_then(|t| vault_core::vocabulary::Vocabulary::from_yaml_str(&t).ok());
+    eprintln!(
+        "vocabulary version: {:?}",
+        vocab.as_ref().map(|v| v.version)
+    );
     let mut files = Vec::new();
     for vault in ["knowledge", "working"] {
         let mut stack = vec![root.join(vault)];
@@ -38,7 +40,7 @@ fn main() {
     for p in files {
         let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&p).unwrap_or_default();
-        let rules = visionclaw_domain::vault::Rules::for_path(&rel, version);
+        let rules = visionclaw_domain::vault::Rules::for_path(&rel, vocab.as_ref());
         let m = visionclaw_domain::vault::parse(&text, rules);
         let line = serde_json::json!({
             "path": rel,

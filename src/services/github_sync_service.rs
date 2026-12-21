@@ -391,7 +391,7 @@ impl GitHubSyncService {
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
-        // (publication then reads as vocabulary 2); a vocabulary that exists
+        // (and `public: true` alone publishes); a vocabulary that exists
         // but will not load stops the sync.
         let vocabulary = match self.source.vocabulary().await {
             Ok(Some(vocab)) => {
@@ -2504,12 +2504,11 @@ struct SyncScope<'a> {
 
 impl SyncScope<'_> {
     /// The publication rules for the page at `repo_path`: `visibility` for a
-    /// `working/` page when the corpus vocabulary is version 3 or later,
-    /// `public: true` alone otherwise (ontomark's `is_public_in`). A source that
-    /// supplies no vocabulary reads as version 2; one whose vocabulary will not
-    /// load never reaches here, the sync stops first.
+    /// `working/` page, `public: true` for every other page and for a source
+    /// that supplies no vocabulary (ontomark's `is_public_in`). A vocabulary
+    /// that will not load, or is too old, stops the sync before this.
     fn rules_for(&self, repo_path: &str) -> visionclaw_domain::vault::Rules {
-        visionclaw_domain::vault::Rules::for_path(repo_path, self.vocabulary.map(|v| v.version))
+        visionclaw_domain::vault::Rules::for_path(repo_path, self.vocabulary)
     }
 
     /// A page outside `knowledge/` whose node id a knowledge page also owns

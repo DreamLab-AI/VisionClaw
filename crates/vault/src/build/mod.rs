@@ -294,7 +294,7 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     let pages_dir = options.vault_root.clone();
     let rules = vault_core::visibility::Rules::for_page(
         vault_core::page::vault_kind_of(&pages_dir),
-        Some(vocab.version),
+        Some(vocab),
     );
     let census = projection::inspect_inputs(&pages_dir, rules)?;
 
@@ -319,7 +319,7 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     };
     let mut publish_vaults: Vec<&Vault> = vec![&vault];
     publish_vaults.extend(working.as_ref());
-    let staging = publish::stage(&publish_vaults, Some(vocab.version))?;
+    let staging = publish::stage(&publish_vaults, Some(vocab))?;
 
     // A roster that exists but will not parse stops the build: an empty one
     // would silently uncertify every page.
@@ -675,7 +675,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource] }
@@ -795,7 +795,7 @@ scalars:
         let gen: Value = read_artifact(&dir.path().join("www"), ".generation.json").unwrap();
         assert!(gen["id"].as_str().unwrap().starts_with("visionGraph@"));
         assert_eq!(gen["class_count"], 2);
-        assert_eq!(gen["vocabulary_version"], 1);
+        assert_eq!(gen["vocabulary_version"], 3);
         assert_eq!(gen["content_digest"], report.generation.content_digest);
         let names: Vec<&str> = gen["artifacts"]
             .as_array()
@@ -1060,7 +1060,7 @@ scalars:
     ) -> (tempfile::TempDir, anyhow::Result<Report>) {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource] }
@@ -1150,7 +1150,7 @@ scalars:
     fn a_defined_class_is_classified_into_by_the_build() {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource] }

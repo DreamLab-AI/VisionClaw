@@ -20,7 +20,7 @@
 //!   proposal must hash to its own `digest`, and that digest must be the case's.
 //! * [`apply_promotion`] applies the diff with the strict [`crate::patch`]
 //!   applier, then drives the promotion state machine through
-//!   [`crate::promotion::apply_with`] (never around it), so only a decider the
+//!   [`crate::promotion::apply`] (never around it), so only a decider the
 //!   roster calls human can make a page `stable`.
 //! * [`cites_decision`] is the idempotence test: a page whose `verified` already
 //!   carries the decision is not changed again.
@@ -429,7 +429,7 @@ fn parse_page(page_id: &str, text: &str) -> crate::error::Result<Page> {
 /// exist). In order: a page that already cites the decision is
 /// [`Applied::AlreadyApplied`] and nothing else is checked; the diff is applied
 /// strictly; the result is parsed; and the promotion state machine is driven
-/// through [`promotion::apply_with`] under `roster`. A page still in `Draft`
+/// through [`promotion::apply`] under `roster`. A page still in `Draft`
 /// first receives the proposer's `Propose` stamp. A content or schema decision
 /// by a human `Approve`s the page (`status: stable`); a custodial one adds a
 /// stamp marked `signer: no human signer` and leaves the status alone. A
@@ -520,7 +520,7 @@ pub fn apply_promotion(
     };
     let before_state = before_page
         .as_ref()
-        .map(|p| PromotionState::of_with(&p.okf(), roster));
+        .map(|p| PromotionState::of(&p.okf(), roster));
     let stamps_before = before_page.as_ref().map(verified_entries).unwrap_or_default();
     let stamps_after = verified_entries(&page);
     if !citation.human {
@@ -540,7 +540,7 @@ pub fn apply_promotion(
     }
     // A human's decision may remove or alter an existing stamp: the human was
     // shown the diff that does it. Nothing else may (above).
-    let mut state = before_state.unwrap_or_else(|| PromotionState::of_with(&page.okf(), roster));
+    let mut state = before_state.unwrap_or_else(|| PromotionState::of(&page.okf(), roster));
 
     let refuse = |e: PromotionError| match e {
         PromotionError::NotHuman { .. } => ApplyRefusal::NotHuman {
@@ -562,7 +562,7 @@ pub fn apply_promotion(
             .proposer
             .parse()
             .map_err(|e: String| malformed(format!("the proposer is unreadable: {e}")))?;
-        let outcome = promotion::apply_with(
+        let outcome = promotion::apply(
             state,
             &Transition::Propose {
                 by,
@@ -596,13 +596,9 @@ pub fn apply_promotion(
                 } else {
                     state
                 };
-                let outcome = promotion::apply_with(
-                    from,
-                    &Transition::Approve { by: decider, at },
-                    &[],
-                    roster,
-                )
-                .map_err(refuse)?;
+                let outcome =
+                    promotion::apply(from, &Transition::Approve { by: decider, at }, &[], roster)
+                        .map_err(refuse)?;
                 set_status(&mut page, outcome.status);
                 decision_stamp = outcome.stamp;
             } else {
@@ -618,7 +614,7 @@ pub fn apply_promotion(
             if !citation.human {
                 return Err(ApplyRefusal::CustodialDemotion { case });
             }
-            promotion::apply_with(
+            promotion::apply(
                 state,
                 &Transition::Demote {
                     by: decider.clone(),
@@ -669,7 +665,7 @@ pub fn apply_promotion(
     }
     let digest = page_digest(Some(&rendered));
     let text = rendered.replacen(PAGE_DIGEST_PLACEHOLDER, &digest, 1);
-    let state = PromotionState::of_with(&page.okf(), roster);
+    let state = PromotionState::of(&page.okf(), roster);
     Ok(Applied {
         text,
         state,

@@ -776,11 +776,12 @@ impl FileService {
     ///
     /// This is the flat legacy fallback (one markdown directory, no `working/`
     /// or `knowledge/` split and no vocabulary), so it reads `public: true`,
-    /// the reading of every knowledge page and of vocabulary 2: a page that
+    /// the reading of every knowledge page and of a source with no
+    /// vocabulary: a page that
     /// says only `visibility: public` is not admitted here, and a `visibility`
     /// that is not `public` vetoes `public: true`. The listing is one flat
     /// directory, so no page here sits in a held-back folder. The corpus sync,
-    /// which has the vault layout and the vocabulary, applies the vocabulary 3
+    /// which has the vault layout and the vocabulary, applies the working-page
     /// rule (ADR-2221).
     fn page_is_kg_included(content: &str) -> bool {
         vault::parse(content, vault::Rules::PublicFlag).is_kg_included()

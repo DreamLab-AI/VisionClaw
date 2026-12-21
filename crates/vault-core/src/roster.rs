@@ -1,22 +1,20 @@
 //! The principal roster: who a stamp's `by` names (ADR-VG-011 §2-§3, ruling B8).
 //!
-//! `ontology/attribution.yaml` lists the keys the estate answers for. Two
-//! shapes live in it, and this reader takes both:
+//! `ontology/attribution.yaml` lists the keys the estate answers for, in two
+//! sections:
 //!
 //! * `principals:` — the registry. Each entry has a canonical `did`, a `label`,
 //!   a `kind` (`human` or `organisation`) and the older keys it answers to
-//!   under `also`. Vocabulary 3 stamps carry the canonical DID.
-//! * `generators:` — the vocabulary 2 list of generating actors, each with a
-//!   `did`, an optional `npub`, a `kind` (`human` or `process`) and an optional
-//!   `principal` naming the registry entry it is filed under.
+//!   under `also`. Stamps carry the canonical DID.
+//! * `generators:` — the generating actors, each with a `did`, a `kind`
+//!   (`human` or `process`) and an optional `principal` naming the registry
+//!   entry it is filed under.
 //!
-//! The roster decides two things. **Who a stamp is**: `human:<npub>` and
-//! `did:nostr:<hex>` spell the same key, and an `also` key resolves to its
-//! principal's canonical DID, so a page reads as the same principal before and
-//! after migration. **Whether a stamp is human**: a `human:` actor always is; a
-//! `did:nostr:` actor is human only when the roster resolves it to a principal
-//! of kind human. An organisation, an unknown key and an agent are not, so
-//! `verified` (which certifies human review) stays human-only (B8).
+//! The roster decides two things. **Who a stamp is**: an `also` key resolves to
+//! its principal's canonical DID. **Whether a stamp is human**: a `did:nostr:`
+//! actor is human only when the roster resolves it to a principal of kind human.
+//! An organisation, an unknown key and an agent are not, so `verified` (which
+//! certifies human review) stays human-only (B8).
 //!
 //! The reading mirrors ontomark's (`Roster::resolve_principal`,
 //! `Roster::is_human_actor`); `tests/ontomark_v3_parity.rs` pins the two together.
@@ -27,7 +25,7 @@
 //! let roster = Roster::from_yaml_str(
 //!     "principals:\n  - did: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a\n    label: jjohare\n    kind: human\n    also: [did:nostr:d598abc6edefc37e10523aec4c00f8d9674a93791aa34a1db03bfa9b60b9f246]\n",
 //! );
-//! let old: vault_core::Actor = "human:npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj".parse().unwrap();
+//! let old: vault_core::Actor = "did:nostr:d598abc6edefc37e10523aec4c00f8d9674a93791aa34a1db03bfa9b60b9f246".parse().unwrap();
 //! let new: vault_core::Actor = "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a".parse().unwrap();
 //! assert_eq!(roster.principal_of(&old), roster.principal_of(&new));
 //! assert_eq!(roster.resolve(&new).unwrap().kind, PrincipalKind::Human);
@@ -128,9 +126,6 @@ struct RawGenerator {
 pub struct Roster {
     principals: Vec<Principal>,
     generators: HashMap<String, GeneratorFacts>,
-    /// Under vocabulary 3 the `human:` spelling names nobody (ruling 2): it no
-    /// longer certifies. Off by default, which is the vocabulary 2 rule.
-    human_prefix_refused: bool,
 }
 
 impl Roster {
@@ -192,18 +187,7 @@ impl Roster {
                     )
                 })
                 .collect(),
-            human_prefix_refused: false,
         })
-    }
-
-    /// The roster as read under a vocabulary of `version`. From version 3 a
-    /// `human:<anything>` actor is not human (ruling 2: it is an error there,
-    /// and m0002 rewrites it to a `did:nostr:`); before that, or with no
-    /// vocabulary, the vocabulary 2 prefix rule stands.
-    #[must_use]
-    pub fn under_vocabulary(mut self, version: Option<u32>) -> Self {
-        self.human_prefix_refused = version.is_some_and(|v| v >= 3);
-        self
     }
 
     /// The registry principals, in file order.
@@ -261,43 +245,16 @@ impl Roster {
         }
     }
 
-    /// Resolve an actor: a `did:nostr:` key directly, a `human:<npub>` through
-    /// the key it decodes to, and a `human:<name>` through the label of the
-    /// human generator or principal of that name. Agents and processes name
-    /// instruments, not principals, and resolve to `None`.
+    /// Resolve an actor's key. Agents and processes name instruments, not
+    /// principals, and resolve to `None`.
     #[must_use]
     pub fn resolve(&self, actor: &Actor) -> Option<Resolved> {
-        match actor {
-            Actor::Did(_) | Actor::Human(_) => {
-                if let Some(did) = actor.principal_did() {
-                    return self.resolve_did(&did);
-                }
-                let Actor::Human(name) = actor else {
-                    return None;
-                };
-                // `human:jjohare`: a name, not a key.
-                self.principals
-                    .iter()
-                    .find(|p| &p.label == name && p.kind == PrincipalKind::Human)
-                    .map(|p| (p.did.clone(), p.kind, p.label.clone()))
-                    .or_else(|| {
-                        self.generators
-                            .iter()
-                            .filter(|(_, g)| &g.label == name && g.kind == PrincipalKind::Human)
-                            .min_by_key(|(did, _)| (*did).clone())
-                            .map(|(did, g)| (did.clone(), g.kind, g.label.clone()))
-                    })
-                    .and_then(|(did, _, _)| self.resolve_did(&did))
-            }
-            Actor::Process { .. } | Actor::Agent { .. } => None,
-        }
+        self.resolve_did(&actor.principal_did()?)
     }
 
     /// The canonical principal DID of an actor, if it names one. Where the
     /// roster knows the key, the registry's canonical DID; where it does not,
-    /// the key the actor itself spells (a decodable `human:<npub>` or a
-    /// `did:nostr:`). `None` for an instrument or an undecodable `human:` name
-    /// the roster does not know.
+    /// the key the actor itself spells. `None` for an instrument.
     #[must_use]
     pub fn principal_of(&self, actor: &Actor) -> Option<String> {
         self.resolve(actor)
@@ -305,18 +262,12 @@ impl Roster {
             .or_else(|| actor.principal_did())
     }
 
-    /// Whether `actor` is a person. A `human:` actor always is (the
-    /// vocabulary 2 rule, which needs no roster). A `did:nostr:` actor is only
-    /// when the roster resolves it to a principal of kind human.
+    /// Whether `actor` is a person: its key resolves to a principal of kind
+    /// human.
     #[must_use]
     pub fn is_human(&self, actor: &Actor) -> bool {
-        match actor {
-            Actor::Human(_) => !self.human_prefix_refused,
-            Actor::Did(_) => self
-                .resolve(actor)
-                .is_some_and(|r| r.kind == PrincipalKind::Human),
-            Actor::Process { .. } | Actor::Agent { .. } => false,
-        }
+        self.resolve(actor)
+            .is_some_and(|r| r.kind == PrincipalKind::Human)
     }
 
     /// `did:nostr:` plus `hex`, the form the roster is keyed by.
@@ -365,17 +316,6 @@ mod tests {
     }
 
     #[test]
-    fn the_human_prefix_certifies_under_vocabulary_2_and_not_under_3() {
-        let h = actor("human:npub1kst9anything");
-        let r = registry();
-        assert!(r.clone().under_vocabulary(Some(2)).is_human(&h));
-        assert!(r.clone().under_vocabulary(None).is_human(&h));
-        assert!(!r.clone().under_vocabulary(Some(3)).is_human(&h));
-        // did:nostr keys are unaffected.
-        assert!(r.under_vocabulary(Some(3)).is_human(&actor(B41)));
-    }
-
-    #[test]
     fn also_keys_resolve_to_the_canonical_principal() {
         let r = registry();
         let via_also = r.resolve(&actor(D59)).unwrap();
@@ -386,10 +326,8 @@ mod tests {
     }
 
     #[test]
-    fn the_old_and_new_spellings_are_one_principal() {
+    fn an_also_key_and_the_canonical_key_are_one_principal() {
         let r = registry();
-        let npub_old = "human:npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj";
-        assert_eq!(r.principal_of(&actor(npub_old)).as_deref(), Some(B41));
         assert_eq!(r.principal_of(&actor(D59)).as_deref(), Some(B41));
         assert_eq!(r.principal_of(&actor(B41)).as_deref(), Some(B41));
     }
@@ -397,8 +335,6 @@ mod tests {
     #[test]
     fn a_roster_less_reader_still_agrees_on_the_key() {
         let r = Roster::default();
-        let npub = actor("human:npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj");
-        assert_eq!(r.principal_of(&npub).as_deref(), Some(D59));
         assert_eq!(r.principal_of(&actor(D59)).as_deref(), Some(D59));
     }
 
@@ -419,10 +355,6 @@ mod tests {
         assert!(
             !Roster::default().is_human(&actor(B41)),
             "no roster, no human did"
-        );
-        assert!(
-            r.is_human(&actor("human:npub1kst9anything")),
-            "the prefix is enough"
         );
         assert!(!r.is_human(&actor("agent:swarm/1")));
     }
@@ -446,26 +378,12 @@ mod tests {
     }
 
     #[test]
-    fn a_vocabulary_2_roster_resolves_generators_by_their_stated_kind() {
+    fn a_generator_filed_under_nobody_keeps_its_stated_kind() {
         let r = Roster::from_yaml_str(&format!(
             "generators:\n  - did: {D59}\n    label: jjohare\n    npub: npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj\n    kind: human\n  - did: {SWARM}\n    label: swarm\n    kind: process\n"
         ));
         assert!(r.is_human(&actor(D59)));
         assert!(!r.is_human(&actor(SWARM)));
-        let by_npub =
-            actor("human:npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj");
-        assert_eq!(r.principal_of(&by_npub).as_deref(), Some(D59));
-    }
-
-    #[test]
-    fn a_human_name_resolves_through_the_label() {
-        let r = registry();
-        assert_eq!(
-            r.principal_of(&actor("human:jjohare")).as_deref(),
-            Some(B41)
-        );
-        assert_eq!(r.principal_of(&actor("human:nobody")), None);
-        assert!(r.is_human(&actor("human:jjohare")));
     }
 
     #[test]

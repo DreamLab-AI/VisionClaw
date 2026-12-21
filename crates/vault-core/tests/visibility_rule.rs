@@ -11,7 +11,7 @@
 //! The matrix crosses every spelling of `public` and `visibility` (absent,
 //! each boolean, a YAML null, a string, each `visibility` value, an unknown
 //! one) with a knowledge page, a working page and pages in held-back folders,
-//! under no vocabulary, vocabulary 2 and vocabulary 3. For each cell it asks
+//! with no vocabulary and under vocabulary 3. For each cell it asks
 //! [`vault_core::visibility::is_public`] with the rules
 //! [`Rules::for_path`] picks, which is how the corpus sync, the ontology
 //! loader and the census reach the rule, and [`Page::is_public`] with the
@@ -21,6 +21,7 @@
 use serde_yaml::{Mapping, Value};
 use vault_core::page::parse_page;
 use vault_core::visibility::{is_public, Rules};
+use vault_core::Vocabulary;
 
 /// Folders ontomark holds back at any depth: `UNPUBLISHED_DIRS` (`_misc`)
 /// and `HELD_BACK_DIRS` (`misc`).
@@ -35,8 +36,8 @@ fn ontomark_held_back(path: &str) -> bool {
 }
 
 /// ontomark's answer for a page at `path` (repo-relative) with header `map`,
-/// under vocabulary `version` (`None`: no vocabulary).
-fn ontomark(map: &Mapping, path: &str, version: Option<u32>) -> bool {
+/// in a vault with a vocabulary (3 or later) or without one.
+fn ontomark(map: &Mapping, path: &str, has_vocabulary: bool) -> bool {
     if ontomark_held_back(path) {
         return false;
     }
@@ -58,7 +59,7 @@ fn ontomark(map: &Mapping, path: &str, version: Option<u32>) -> bool {
     if get("visibility").is_some() && visibility.is_none() {
         return false;
     }
-    let needs_visibility = version.is_some_and(|v| v >= 3) && path.starts_with("working/");
+    let needs_visibility = has_vocabulary && path.starts_with("working/");
     if needs_visibility {
         visibility.as_deref() == Some("public")
     } else {
@@ -87,18 +88,22 @@ const PATHS: &[&str] = &[
     "knowledge/misc/A.md",
     "knowledge/_misc/A.md",
 ];
-const VERSIONS: &[Option<u32>] = &[None, Some(2), Some(3)];
+
+fn vocab() -> Vocabulary {
+    Vocabulary::from_yaml_str("version: 3\n").unwrap()
+}
 
 /// One cell of the matrix.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Cell {
     path: &'static str,
-    version: Option<u32>,
+    has_vocabulary: bool,
     header: String,
 }
 
 /// `(cell, VisionClaw by rules, VisionClaw by page, ontomark)` for every cell.
 fn matrix() -> Vec<(Cell, bool, bool, bool)> {
+    let vocab = vocab();
     let mut out = Vec::new();
     for public in PUBLIC {
         for visibility in VISIBILITY {
@@ -115,8 +120,8 @@ fn matrix() -> Vec<(Cell, bool, bool, bool)> {
                 serde_yaml::from_str(&header).unwrap()
             };
             for path in PATHS {
-                for version in VERSIONS {
-                    let by_rules = is_public(&map, Rules::for_path(path, *version));
+                for vocabulary in [None, Some(&vocab)] {
+                    let by_rules = is_public(&map, Rules::for_path(path, vocabulary));
                     // The vault build and the page API: a page parsed under its
                     // vault root, asked with the rules its vault passes.
                     let (root, kind) = if path.starts_with("working/") {
@@ -126,12 +131,12 @@ fn matrix() -> Vec<(Cell, bool, bool, bool)> {
                     };
                     let page =
                         parse_page(root, path, &format!("---\n{header}---\n\nBody.\n")).unwrap();
-                    let by_page = page.is_public(Rules::for_page(kind, *version));
-                    let theirs = ontomark(&map, path, *version);
+                    let by_page = page.is_public(Rules::for_page(kind, vocabulary));
+                    let theirs = ontomark(&map, path, vocabulary.is_some());
                     out.push((
                         Cell {
                             path,
-                            version: *version,
+                            has_vocabulary: vocabulary.is_some(),
                             header: header.trim_end().replace('\n', ", "),
                         },
                         by_rules,
@@ -161,15 +166,16 @@ fn visionclaw_publishes_exactly_what_ontomark_publishes_in_every_cell() {
         "(cell, by rules, by page, ontomark): {differ:#?}"
     );
     // The matrix is not vacuous: public pages exist under both rules.
-    // `public: true` alone or with `visibility: public` in the 11 cells read
-    // by `public` (5 unheld paths, less the working ones at version 3):
-    // 2 x 11 = 22; `visibility: public` alone or with `public: true` in the
-    // 4 unheld working paths at version 3: 2 x 4 = 8.
-    assert_eq!(public_cells, 30);
+    // `public: true` alone or with `visibility: public` in the 6 cells read
+    // by `public` (5 unheld paths with no vocabulary, and the knowledge one
+    // with a vocabulary): 2 x 6 = 12; `visibility: public` alone or with `public: true` in the
+    // 4 unheld working paths with a vocabulary: 2 x 4 = 8.
+    assert_eq!(public_cells, 20);
 }
 
 #[test]
 fn a_held_back_folder_is_held_at_any_depth_and_only_as_a_folder() {
+    let vocab = vocab();
     let map: Mapping = serde_yaml::from_str("public: true\nvisibility: public").unwrap();
     for path in [
         "working/misc/Held Scratch.md",
@@ -179,10 +185,10 @@ fn a_held_back_folder_is_held_at_any_depth_and_only_as_a_folder() {
         "working/_misc/x.md",
         "knowledge/misc/x.md",
     ] {
-        for version in VERSIONS {
-            let rules = Rules::for_path(path, *version);
+        for vocabulary in [None, Some(&vocab)] {
+            let rules = Rules::for_path(path, vocabulary);
             assert_eq!(rules, Rules::HeldBack, "{path}");
-            assert!(!is_public(&map, rules), "{path} {version:?}");
+            assert!(!is_public(&map, rules), "{path} {}", vocabulary.is_some());
         }
     }
     for path in [
@@ -191,6 +197,9 @@ fn a_held_back_folder_is_held_at_any_depth_and_only_as_a_folder() {
         "working/_miscx/x.md",
         "knowledge/x.md",
     ] {
-        assert!(is_public(&map, Rules::for_path(path, Some(3))), "{path}");
+        assert!(
+            is_public(&map, Rules::for_path(path, Some(&vocab))),
+            "{path}"
+        );
     }
 }

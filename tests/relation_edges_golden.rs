@@ -56,7 +56,7 @@ fn write_vault(root: &std::path::Path) {
         std::fs::write(path, body).unwrap();
     };
 
-    let mut vocab = String::from("version: 1\nnamespace: \"urn:ngm:class:\"\nrelations:\n");
+    let mut vocab = String::from("version: 3\nnamespace: \"urn:ngm:class:\"\nrelations:\n");
     for (key, owl) in RELATIONS {
         vocab.push_str(&format!("  {key}: {{ owl: \"{owl}\" }}\n"));
     }

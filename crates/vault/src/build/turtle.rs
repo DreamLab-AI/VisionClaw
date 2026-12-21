@@ -1056,7 +1056,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf" }
@@ -1072,7 +1072,7 @@ relations:
     fn vocab_without_restrictions() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf" }
@@ -1286,7 +1286,7 @@ relations:
     fn vocab_with_disjointness() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:          { owl: "rdfs:subClassOf" }
@@ -1358,7 +1358,7 @@ relations:
     fn vocab_with_definitions() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:       { owl: "rdfs:subClassOf" }
@@ -1677,7 +1677,7 @@ relations:
     fn a_declared_domain_and_range_emit_scoped_signatures() {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf" }
@@ -1717,7 +1717,7 @@ relations:
     fn a_signature_on_any_emitted_relation_is_emitted() {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:    { owl: "rdfs:subClassOf" }
