@@ -71,6 +71,10 @@ pub struct AcspClient {
     keys: Keys,
     client: Client,
     request_dir: PathBuf,
+    /// The forum's API origin ([`super::forum_confirmation::FORUM_API_URL_ENV`]),
+    /// asked before every application (point-of-use confirmation).
+    forum_api: Option<String>,
+    http: reqwest::Client,
 }
 
 impl AcspClient {
@@ -103,11 +107,41 @@ impl AcspClient {
         directory
             .create(&request_dir)
             .map_err(|e| format!("ACSP request journal: {e}"))?;
+        let forum_api = std::env::var(super::forum_confirmation::FORUM_API_URL_ENV)
+            .ok()
+            .map(|u| u.trim().to_string())
+            .filter(|u| !u.is_empty());
+        match &forum_api {
+            Some(api) => info!("[ACSP] the forum's decisions API at {api} confirms every case before it is applied"),
+            None => warn!(
+                "[ACSP] {} is not set: no approved case can be confirmed with the forum, so none is applied \
+                 (each waits, retried with a back-off, and is shown on GET /api/broker/cases/lifecycle); decisions \
+                 are still recorded",
+                super::forum_confirmation::FORUM_API_URL_ENV
+            ),
+        }
+        let http = reqwest::Client::builder()
+            .timeout(super::forum_confirmation::FORUM_REQUEST_TIMEOUT)
+            .build()
+            .map_err(|e| format!("ACSP forum HTTP client: {e}"))?;
         Ok(Self {
             keys,
             client,
             request_dir,
+            forum_api,
+            http,
         })
+    }
+
+    /// The forum as this server asks it before applying a case: the
+    /// decisions API (NIP-98 under the panel key) and the relay.
+    pub(crate) fn forum(&self) -> super::forum_confirmation::LiveForum {
+        super::forum_confirmation::LiveForum {
+            api: self.forum_api.clone(),
+            http: self.http.clone(),
+            secret: self.keys.secret_key().to_secret_bytes(),
+            relay: self.client.clone(),
+        }
     }
 
     /// x-only pubkey (hex) — must be registered in the relay's agent_registry.
@@ -313,50 +347,44 @@ impl AcspClient {
 
     /// The relay intake for kind-31403 ActionResponse events whose d-tag
     /// starts with `case_prefix` (each agentic actor namespaces its case ids,
-    /// e.g. `vc-elev-`), in two parts, in this order (independent review 10,
-    /// R10-1):
+    /// e.g. `vc-elev-`). Since the point-of-use confirmation (after
+    /// independent review 12) it is a NOTIFICATION: it records the decisions
+    /// and supersessions it sees, so the local view is fresh and the common
+    /// path is fast, and wakes the owning actor; nothing about whether a case
+    /// may be applied depends on it seeing every event, because the forum is
+    /// asked about each case immediately before it is applied
+    /// ([`super::forum_confirmation`]). In order:
     ///
-    /// 1. **Catch-up.** The live subscription is requested first, so a
-    ///    decision published from here on is held in the notification
-    ///    channel; then every decision and supersession signed since the
-    ///    stored cursor (less [`CURSOR_OVERLAP_SECS`]; with no cursor yet,
-    ///    since this process started) is read back from the relay page by
-    ///    page ([`read_back`], R10-2) and run through the intake in signed
-    ///    order. How it ended is sent on `caught_up`: the owning actor opens
-    ///    its drive gate only on `Ok`, so nothing is claimed or applied
-    ///    before every decision signed while the server was down is
-    ///    recorded. On `Err` (the relay could not be read to the cursor, or
-    ///    there is no case store) the live subscription is dropped and this
-    ///    returns; the actor's next reconciliation attempt starts a new one.
-    /// 2. **Live.** The held notifications, then every later one, run through
-    ///    the same intake ([`pump_decisions`]), until the receiver side of
-    ///    `sink` drops. A decision that arrived during the catch-up is
-    ///    processed after the catch-up's events, in the order it arrived;
-    ///    one the catch-up already processed is a replay (de-duplicated by
-    ///    event id).
+    /// 1. the live subscription is requested (from the stored cursor less
+    ///    [`CURSOR_OVERLAP_SECS`], or from this process's start), so events
+    ///    published from here on are held in the notification channel; a
+    ///    failed request is tried again with a back-off;
+    /// 2. a paged read from the same point refreshes the local view
+    ///    ([`refresh`]); a failure is logged and the intake carries on live;
+    /// 3. the held notifications, then every later one, run through the same
+    ///    intake ([`pump_decisions`]); after a lag, and whenever the relay
+    ///    connection comes back after a loss, the window from the cursor is
+    ///    read again the same way, failing soft.
     ///
-    /// Decisions are delivered through `sink`. The SDK pool owns
-    /// reconnection. Without a case store nothing can be bound to a request,
-    /// so the catch-up fails at once.
+    /// It runs until the receiver side of `sink` drops. The SDK pool owns
+    /// reconnection. Without a case store nothing can be recorded, so it
+    /// returns at once, logged.
     pub async fn run_decision_subscription(
         &self,
         case_prefix: String,
         sink: tokio::sync::mpsc::UnboundedSender<CaseDecision>,
         cursor: Option<Arc<SqliteEnrichmentRepository>>,
-        caught_up: tokio::sync::oneshot::Sender<Result<CatchUp, String>>,
     ) {
         let now = Timestamp::now().as_u64();
         let Some(repo) = cursor.clone() else {
-            let _ = caught_up.send(Err(format!(
-                "no case store for '{case_prefix}': no decision could be recorded, so none was caught up"
-            )));
+            warn!("[ACSP] decision intake '{case_prefix}': no case store, so no decision can be recorded; not started");
             return;
         };
         let stored = match repo.decision_cursor(&case_prefix).await {
             Ok(c) => c,
             Err(e) => {
-                let _ = caught_up.send(Err(format!("decision cursor unreadable for '{case_prefix}': {e}")));
-                return;
+                warn!("[ACSP] decision intake '{case_prefix}': cursor unreadable ({e}); reading from this process's start");
+                None
             }
         };
         let started = u64::try_from(
@@ -365,24 +393,35 @@ impl AcspClient {
         .unwrap_or(now);
         let since = subscription_since(stored.as_ref(), started.min(now));
         info!(
-            "[ACSP] decision intake '{case_prefix}': catching up from {since} (cursor {:?}), then live",
+            "[ACSP] decision intake '{case_prefix}': live from {since} (cursor {:?}), with a refresh of the local view",
             stored
                 .as_ref()
                 .map(|c| (c.created_at_s, c.event_id.as_str()))
         );
         // Held from before the live REQ, so nothing published during the
-        // catch-up is missed.
+        // refresh is missed by this intake (and nothing depends on it).
         let notifications = self.client.notifications();
         let filter = Filter::new()
             .kind(Kind::Custom(KIND_ACTION_RESPONSE))
             .since(Timestamp::from(since));
-        let live = match self.client.subscribe(filter, None).await {
-            Ok(output) => output.val,
-            Err(e) => {
-                let _ = caught_up.send(Err(format!("decision subscribe failed: {e}")));
-                return;
+        let mut wait = SUBSCRIBE_RETRY_FIRST;
+        loop {
+            match self.client.subscribe(filter.clone(), None).await {
+                Ok(_) => break,
+                Err(e) => {
+                    warn!(
+                        "[ACSP] decision intake '{case_prefix}': subscribe failed ({e}); trying again in {} s \
+                         (applications do not wait for it: each case is confirmed with the forum)",
+                        wait.as_secs()
+                    );
+                    if sink.is_closed() {
+                        return;
+                    }
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(SUBSCRIBE_RETRY_MAX);
+                }
             }
-        };
+        }
 
         let intake = DecisionIntake {
             request_dir: self.request_dir.clone(),
@@ -391,27 +430,28 @@ impl AcspClient {
             cursor,
             authority: live_authority(),
             clock: system_clock(),
+            retained: std::sync::Mutex::new(Vec::new()),
         };
         let client = self.client.clone();
         let pages = |req: PageRequest| {
             let client = client.clone();
             async move { fetch_page(&client, req, LAG_REFETCH_TIMEOUT).await }
         };
-        match catch_up(&intake, &sink, since, stored.as_ref(), pages).await {
-            Ok(report) => {
-                info!(
-                    "[ACSP] decision intake '{}': caught up ({} event(s) in {} page(s) read since {since}); live from now",
-                    intake.case_prefix, report.events, report.pages
-                );
-                let _ = caught_up.send(Ok(report));
-            }
-            Err(e) => {
-                warn!("[ACSP] decision intake '{}': catch-up FAILED: {e}", intake.case_prefix);
-                self.client.unsubscribe(&live).await;
-                let _ = caught_up.send(Err(e));
-                return;
-            }
+        match refresh(&intake, &sink, since, pages).await {
+            Ok(r) => info!(
+                "[ACSP] decision intake '{}': local view refreshed ({} event(s) in {} page(s) since {since}{}); live from now",
+                intake.case_prefix,
+                r.events,
+                r.pages,
+                if r.store_failures > 0 { format!(", {} kept to retry after a store failure", r.store_failures) } else { String::new() }
+            ),
+            Err(e) => warn!(
+                "[ACSP] decision intake '{}': refresh of the local view FAILED: {e}; carrying on live (no application \
+                 depends on it: each case is confirmed with the forum before it is applied)",
+                intake.case_prefix
+            ),
         }
+        let reconnected = watch_reconnects(&self.client).await;
         let client = self.client.clone();
         let refetch = move |since: u64| {
             let client = client.clone();
@@ -420,20 +460,66 @@ impl AcspClient {
                     let client = client.clone();
                     async move { fetch_page(&client, req, LAG_REFETCH_TIMEOUT).await }
                 };
-                match read_back(since, pages).await {
-                    Ok(back) => back.events,
-                    Err(e) => {
-                        warn!("[ACSP] re-reading decisions since {since} after a lag failed: {e}");
-                        Vec::new()
-                    }
-                }
+                read_back(since, pages).await.map(|back| back.events)
             }
         };
-        pump_decisions(&intake, notifications, &sink, since, refetch).await;
+        pump_decisions(&intake, notifications, reconnected, &sink, since, refetch).await;
     }
 }
 
-/// How long one page of a catch-up or lag re-read may take before it counts
+/// The first wait before a failed live subscribe is tried again.
+pub const SUBSCRIBE_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(5);
+/// The longest wait between subscribe attempts.
+pub const SUBSCRIBE_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A receiver that yields once each time a relay of `client`'s pool comes
+/// back to `Connected` after it was not (the pool re-sends the live REQ by
+/// itself, unpaged; the intake then refreshes the window from the cursor,
+/// paged). `None` when the pool has no relay to watch.
+async fn watch_reconnects(client: &Client) -> Option<tokio::sync::mpsc::UnboundedReceiver<()>> {
+    let relays = client.relays().await;
+    if relays.is_empty() {
+        return None;
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    for (url, relay) in relays {
+        let tx = tx.clone();
+        let mut notes = relay.notifications();
+        tokio::spawn(async move {
+            let mut lost = false;
+            loop {
+                match notes.recv().await {
+                    Ok(RelayNotification::RelayStatus { status }) => {
+                        if status == RelayStatus::Connected {
+                            if lost {
+                                info!("[ACSP] relay {url} connected again; refreshing decisions from the cursor");
+                                if tx.send(()).is_err() {
+                                    return;
+                                }
+                            }
+                            lost = false;
+                        } else if matches!(
+                            status,
+                            RelayStatus::Disconnected | RelayStatus::Terminated | RelayStatus::Sleeping
+                        ) {
+                            lost = true;
+                        }
+                    }
+                    Ok(RelayNotification::Shutdown) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    // Status changes skipped in a lag: assume one was lost.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => lost = true,
+                    Ok(_) => {}
+                }
+                if tx.is_closed() {
+                    return;
+                }
+            }
+        });
+    }
+    Some(rx)
+}
+
+/// How long one page of a refresh or re-read may take before it counts
 /// as failed.
 pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -451,8 +537,9 @@ pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// stream buffer per relay.
 pub const CATCH_UP_PAGE_LIMIT: usize = 500;
 
-/// The most pages one read-back takes (100 000 events) before it gives up as
-/// failed rather than run without end.
+/// The most pages one read-back takes (100 000 events) before it gives up.
+/// Since the point-of-use confirmation a read-back only refreshes the local
+/// view, so giving up is logged and nothing else.
 pub const CATCH_UP_MAX_PAGES: usize = 200;
 
 /// One page of a read-back: kind-31403 events with `since <= created_at <=
@@ -475,13 +562,16 @@ pub(crate) struct ReadBack {
     pub pages: usize,
 }
 
-/// What a completed catch-up did.
+/// What a completed refresh did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CatchUp {
+pub struct Refreshed {
     /// Events read back (every kind-31403 in the window, any case).
     pub events: usize,
     /// Pages read.
     pub pages: usize,
+    /// Events whose recording failed in the store: kept by the intake and
+    /// tried again before its next event (independent review 12, R12-3).
+    pub store_failures: usize,
 }
 
 /// Read back every kind-31403 event signed at or after `since`, page by
@@ -499,7 +589,8 @@ pub struct CatchUp {
 /// the relay closed the read, the pool shut down), a full page of events
 /// shares one second (no `until` can page past them, and a full page cannot
 /// be told from more), or more than
-/// [`CATCH_UP_MAX_PAGES`] pages were needed.
+/// [`CATCH_UP_MAX_PAGES`] pages were needed. Since the point-of-use
+/// confirmation none of these stops anything: the caller logs it.
 pub(crate) async fn read_back<F, Fut>(since: u64, mut fetch: F) -> Result<ReadBack, String>
 where
     F: FnMut(PageRequest) -> Fut,
@@ -552,69 +643,48 @@ where
     ))
 }
 
-/// Catch the intake up: read back every event since `since` ([`read_back`])
-/// and run each through `intake` in signed order, to completion, before the
-/// caller lets anything be applied (independent review 10, R10-1).
-///
-/// With a stored `cursor` the read must REACH it: the cursor's own event,
-/// processed before, is inside the window, so a read that never returns it
-/// means the relay may no longer hold the history back to the cursor. The
-/// relay is then asked for any one event at or before the cursor's second:
-/// one there means history is held and only that event is gone (deleted), so
-/// the catch-up stands; none means history was dropped, and the catch-up
-/// fails, because decisions signed in the gap may be missing (R10-2).
-pub(crate) async fn catch_up<F, Fut>(
+/// Refresh the local view: read back every event since `since`
+/// ([`read_back`]) and run each through `intake` in signed order. Best
+/// effort since the point-of-use confirmation (after independent review 12):
+/// nothing waits for it and nothing about whether a case may be applied
+/// depends on it. A read that fails delivers nothing (`Err`, logged by the
+/// caller). An event whose recording fails in the store is kept by the
+/// intake and tried again before its next event, and while one is kept the
+/// cursor does not move (R12-3); the rest of the window is still recorded.
+/// Before the redesign this was the boot catch-up, which had also to REACH
+/// the stored cursor and held every application until it completed (review
+/// 10, R10-1/R10-2); review 12 (R12-1) found that those rules could lock
+/// elevation for ever.
+pub(crate) async fn refresh<F, Fut>(
     intake: &DecisionIntake,
     sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
     since: u64,
-    cursor: Option<&DecisionCursor>,
-    mut fetch: F,
-) -> Result<CatchUp, String>
+    fetch: F,
+) -> Result<Refreshed, String>
 where
     F: FnMut(PageRequest) -> Fut,
     Fut: std::future::Future<Output = Result<Vec<Event>, String>>,
 {
-    let back = read_back(since, &mut fetch).await?;
-    if let Some(c) = cursor {
-        let reached = back.events.iter().any(|e| e.id.to_hex().eq_ignore_ascii_case(&c.event_id));
-        if !reached {
-            let at = c.created_at_s;
-            let older = fetch(PageRequest { since: 0, until: Some(at), limit: 1 })
-                .await
-                .map_err(|e| format!("the cursor's event {} was not read back, and the relay could not be asked about older history: {e}", c.event_id))?;
-            if !older.iter().any(|e| e.created_at.as_u64() <= at) {
-                return Err(format!(
-                    "the relay no longer holds the history back to the cursor (event {} at {}): decisions signed in the gap may be missing",
-                    c.event_id, c.created_at_s
-                ));
-            }
-            warn!(
-                "[ACSP] the cursor's event {} is no longer on the relay, but older history is: treated as deleted; caught up",
-                c.event_id
-            );
-        }
-    }
+    let back = read_back(since, fetch).await?;
+    let before = intake.retained_count();
     for event in &back.events {
         if !intake.deliver(event, sink).await {
-            return Err("the decision sink closed during the catch-up".into());
+            return Err("the decision sink closed during the refresh".into());
         }
     }
-    Ok(CatchUp { events: back.events.len(), pages: back.pages })
+    Ok(Refreshed {
+        events: back.events.len(),
+        pages: back.pages,
+        store_failures: intake.retained_count().saturating_sub(before),
+    })
 }
 
-/// One page from the relay through `client`, read to its end of stored
-/// events (EOSE). `Err` when the relay does not answer within `timeout`,
-/// closes the read, or the pool's notifications were skipped while reading,
-/// so a failed page is never taken for an empty one (nostr-sdk's own
-/// `fetch_events` returns what it has on a timeout).
-async fn fetch_page(client: &Client, req: PageRequest, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
-    let mut filter = Filter::new()
-        .kind(Kind::Custom(KIND_ACTION_RESPONSE))
-        .since(Timestamp::from(req.since))
-        .limit(req.limit);
-    if let Some(u) = req.until {
-        filter = filter.until(Timestamp::from(u));
-    }
+/// The events one filter matches on `client`'s relays, read to the end of
+/// stored events (EOSE). `Err` when the relay does not answer within
+/// `timeout`, closes the read, or the pool's notifications were skipped
+/// while reading, so a failed read is never taken for an empty one
+/// (nostr-sdk's own `fetch_events` returns what it has on a timeout).
+pub(crate) async fn fetch_filter(client: &Client, filter: Filter, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
     let id = SubscriptionId::generate();
     let mut notifications = client.notifications();
     let opts = SubscribeAutoCloseOptions::default()
@@ -659,6 +729,44 @@ async fn fetch_page(client: &Client, req: PageRequest, timeout: std::time::Durat
             }
         }
     }
+}
+
+/// One page of a read-back from the relay through `client` ([`fetch_filter`]).
+async fn fetch_page(client: &Client, req: PageRequest, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
+    let mut filter = Filter::new()
+        .kind(Kind::Custom(KIND_ACTION_RESPONSE))
+        .since(Timestamp::from(req.since))
+        .limit(req.limit);
+    if let Some(u) = req.until {
+        filter = filter.until(Timestamp::from(u));
+    }
+    fetch_filter(client, filter, timeout).await
+}
+
+/// Every kind-31403 the relay still stores for `case_id`: a `REQ` filtered by
+/// `#d` (the forum serves an exact tag through its tag path, which orders
+/// ties by id), as forum events. A full page cannot be told from more, so it
+/// is `Err`. Used by the point-of-use confirmation beside the decisions API.
+pub(crate) async fn case_events(
+    client: &Client,
+    case_id: &str,
+    timeout: std::time::Duration,
+) -> Result<Vec<nostr_bbs_core::event::NostrEvent>, String> {
+    let filter = Filter::new()
+        .kind(Kind::Custom(KIND_ACTION_RESPONSE))
+        .identifier(case_id)
+        .limit(CATCH_UP_PAGE_LIMIT);
+    let events = fetch_filter(client, filter, timeout).await?;
+    if events.len() >= CATCH_UP_PAGE_LIMIT {
+        return Err(format!("the relay holds {CATCH_UP_PAGE_LIMIT} or more decisions on case {case_id}; not read to the end"));
+    }
+    events
+        .iter()
+        .map(|e| {
+            serde_json::from_str::<nostr_bbs_core::event::NostrEvent>(&e.as_json())
+                .map_err(|err| format!("relay event {} is not a forum event: {err}", e.id))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -923,43 +1031,59 @@ pub fn publish_refusal_class(reason: &str) -> &'static str {
 /// Feed relay notifications through `intake` into `sink` until the pool shuts
 /// down or the sink closes.
 ///
-/// When the notification channel lags (a burst larger than its buffer), the
-/// skipped notifications are gone from the channel. Since 2026-12-21 they are
-/// not lost: the window from the cursor of what was processed before the lag
-/// (less [`CURSOR_OVERLAP_SECS`]), or from `since` when nothing was processed,
-/// is re-read from the relay with `refetch` and run through the same intake.
-/// The cursor only ever names a decision that was processed, so after a
-/// restart the subscription resumes before anything skipped; de-duplication by
-/// event id and the dispatch journal make every re-read harmless.
+/// When the notification channel lags (a burst larger than its buffer), or
+/// `reconnected` says a relay connection came back after a loss (the pool
+/// re-sends the live REQ by itself, unpaged, so the relay answers only its
+/// newest events: independent review 12, R12-4), the window from the cursor
+/// of what was processed (less [`CURSOR_OVERLAP_SECS`]), or from `since` when
+/// nothing was processed, is read again from the relay with `refetch`
+/// (paged) and run through the same intake. A re-read that fails is logged
+/// (R12-6) and the pump carries on: since the point-of-use confirmation no
+/// application depends on it. De-duplication by event id and the dispatch
+/// journal make every re-read harmless.
 pub(crate) async fn pump_decisions<F, Fut>(
     intake: &DecisionIntake,
     mut notifications: tokio::sync::broadcast::Receiver<RelayPoolNotification>,
+    mut reconnected: Option<tokio::sync::mpsc::UnboundedReceiver<()>>,
     sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
     since: u64,
     refetch: F,
 ) where
     F: Fn(u64) -> Fut,
-    Fut: std::future::Future<Output = Vec<Event>>,
+    Fut: std::future::Future<Output = Result<Vec<Event>, String>>,
 {
     loop {
-        match notifications.recv().await {
-            Ok(RelayPoolNotification::Event { event, .. }) => {
-                if !intake.deliver(&event, sink).await {
+        let reread = tokio::select! {
+            n = notifications.recv() => match n {
+                Ok(RelayPoolNotification::Event { event, .. }) => {
+                    if !intake.deliver(&event, sink).await {
+                        return;
+                    }
+                    None
+                }
+                Ok(RelayPoolNotification::Shutdown) => {
+                    warn!("[ACSP] relay pool shut down; decision subscription ending");
                     return;
                 }
-            }
-            Ok(RelayPoolNotification::Shutdown) => {
-                warn!("[ACSP] relay pool shut down; decision subscription ending");
-                return;
-            }
-            Ok(_) => {}
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                let from = intake.recovery_since(since).await;
-                warn!(
-                    "[ACSP] decision stream lagged, skipped {n} notifications; re-reading \
-                     decisions since {from}"
-                );
-                let mut events = refetch(from).await;
+                Ok(_) => None,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    Some(format!("the decision stream lagged and skipped {n} notifications"))
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            },
+            r = async { match reconnected.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => match r {
+                Some(()) => Some("the relay connection came back".to_string()),
+                None => {
+                    reconnected = None;
+                    None
+                }
+            },
+        };
+        let Some(why) = reread else { continue };
+        let from = intake.recovery_since(since).await;
+        warn!("[ACSP] {why}; re-reading decisions since {from} to refresh the local view");
+        match refetch(from).await {
+            Ok(mut events) => {
                 events.sort_by_key(|e| (e.created_at, e.id));
                 for event in &events {
                     if !intake.deliver(event, sink).await {
@@ -967,7 +1091,10 @@ pub(crate) async fn pump_decisions<F, Fut>(
                     }
                 }
             }
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            Err(e) => warn!(
+                "[ACSP] re-reading decisions since {from} FAILED: {e}; the local view may lag the forum until the next \
+                 re-read (no application depends on it: each case is confirmed with the forum)"
+            ),
         }
     }
 }
@@ -1037,6 +1164,10 @@ pub(crate) struct DecisionIntake {
     authority: AuthoritySource,
     /// This server's clock in epoch seconds (the future-skew bound).
     clock: Clock,
+    /// Events whose recording failed in the store (independent review 12,
+    /// R12-3): tried again before each next event; while any is kept the
+    /// cursor does not move, so a restart reads it again.
+    retained: std::sync::Mutex<Vec<Event>>,
 }
 
 /// A clock in epoch seconds, injectable for tests.
@@ -1049,18 +1180,54 @@ fn system_clock() -> Clock {
 impl DecisionIntake {
     /// Run `event` through [`Self::accept`] and send an accepted decision to
     /// `sink`. False when the sink has closed (the subscription ends).
+    ///
+    /// Events kept after a store failure are tried again first. A store
+    /// failure is never swallowed (independent review 12, R12-3: before,
+    /// the event was logged as "read again after a restart" and a later
+    /// event moved the cursor past it): it is logged as an error, the event
+    /// is kept and tried again before the next event, and the cursor holds
+    /// still while any is kept.
     async fn deliver(
         &self,
         event: &Event,
         sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
     ) -> bool {
-        if let Some(decision) = self.accept(event).await {
-            if sink.send(decision).is_err() {
-                info!("[ACSP] decision sink closed; subscription ending");
+        let kept: Vec<Event> = std::mem::take(&mut *self.retained.lock().unwrap_or_else(|p| p.into_inner()));
+        for old in kept {
+            if !self.deliver_one(&old, sink).await {
                 return false;
             }
         }
+        self.deliver_one(event, sink).await
+    }
+
+    async fn deliver_one(&self, event: &Event, sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>) -> bool {
+        match self.accept(event).await {
+            Ok(Some(decision)) => {
+                if sink.send(decision).is_err() {
+                    info!("[ACSP] decision sink closed; subscription ending");
+                    return false;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log::error!(
+                    "[ACSP] decision event {} NOT recorded (store): {e}; kept and tried again before the next event, \
+                     and the cursor holds still until it is recorded",
+                    event.id
+                );
+                let mut kept = self.retained.lock().unwrap_or_else(|p| p.into_inner());
+                if !kept.iter().any(|k| k.id == event.id) {
+                    kept.push(event.clone());
+                }
+            }
+        }
         true
+    }
+
+    /// How many events are kept after a store failure.
+    fn retained_count(&self) -> usize {
+        self.retained.lock().map(|k| k.len()).unwrap_or_default()
     }
 
     /// Where to re-read from after a lag: the processed cursor less the
@@ -1092,15 +1259,18 @@ impl DecisionIntake {
     /// records, verified, roster, custodial guard, future-skew. A superseding
     /// decision is verified and recorded against its case
     /// ([`Self::record_supersession`]) and never dispatched. Refused events do
-    /// not move the cursor.
-    async fn accept(&self, event: &Event) -> Option<CaseDecision> {
+    /// not move the cursor. `Err` when the store failed (R12-3), never for a
+    /// refusal.
+    async fn accept(&self, event: &Event) -> Result<Option<CaseDecision>, String> {
         use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
         if event.kind != Kind::Custom(KIND_ACTION_RESPONSE) {
-            return None;
+            return Ok(None);
         }
-        let case_id = event.tags.identifier()?.to_string();
+        let Some(case_id) = event.tags.identifier().map(str::to_string) else {
+            return Ok(None);
+        };
         if !case_id.starts_with(&self.case_prefix) {
-            return None;
+            return Ok(None);
         }
         let Some(repo) = &self.cursor else {
             warn!(
@@ -1108,31 +1278,25 @@ impl DecisionIntake {
                  bound to the request the case was opened with",
                 event.id
             );
-            return None;
+            return Ok(None);
         };
         let forum: nostr_bbs_core::event::NostrEvent = match serde_json::from_str(&event.as_json())
         {
             Ok(e) => e,
             Err(e) => {
                 warn!("[ACSP] refusing decision {}: not a forum event: {e}", event.id);
-                return None;
+                return Ok(None);
             }
         };
-        let stored = match repo.get(&case_id).await {
-            Ok(s) => s,
-            Err(e) => {
-                warn!(
-                    "[ACSP] decision {} on case {case_id} not processed: case store: {e}",
-                    event.id
-                );
-                return None;
-            }
-        };
+        let stored = repo
+            .get(&case_id)
+            .await
+            .map_err(|e| format!("case {case_id} unreadable: {e}"))?;
         let authority = self.authority_now();
         if crate::services::signed_decision::supersedes_target(&forum.tags).is_some() {
             self.record_supersession(repo, &case_id, &forum, stored.as_ref(), &authority)
-                .await;
-            return None;
+                .await?;
+            return Ok(None);
         }
 
         let panel = self.panel_pubkey.to_hex();
@@ -1153,7 +1317,7 @@ impl DecisionIntake {
                     "[ACSP] refusing decision {} on case {case_id}: {} {}",
                     event.id, refusal.code, refusal.error
                 );
-                return None;
+                return Ok(None);
             }
         };
         // Recorded here, by the intake that holds the sealed decision, in one
@@ -1173,12 +1337,12 @@ impl DecisionIntake {
                 // A supersession that arrived before this decision is applied
                 // now, before any claim (finding 2).
                 settle_parked_supersessions(repo, &authority).await;
-                Some(CaseDecision(verified))
+                Ok(Some(CaseDecision(verified)))
             }
             Ok((_, false)) => {
                 debug!("[ACSP] decision {} already recorded; skipped", verified.event_id);
                 self.advance(verified.created_at, &verified.event_id).await;
-                None
+                Ok(None)
             }
             Err(e @ (EnrichmentStoreError::CaseNotOpen { .. }
             | EnrichmentStoreError::StaleDecision(_))) => {
@@ -1187,16 +1351,9 @@ impl DecisionIntake {
                     verified.event_id
                 );
                 self.advance(verified.created_at, &verified.event_id).await;
-                None
+                Ok(None)
             }
-            Err(e) => {
-                warn!(
-                    "[ACSP] decision {} on case {case_id} not recorded (store): {e}; it is read \
-                     again after a restart",
-                    verified.event_id
-                );
-                None
-            }
+            Err(e) => Err(format!("decision {} on case {case_id} not recorded: {e}", verified.event_id)),
         }
     }
 
@@ -1204,7 +1361,8 @@ impl DecisionIntake {
     /// its case. A supersession whose target decision is not recorded here
     /// yet is parked durably and settled when the target is recorded, before
     /// any claim (independent review 3, finding 2); one that is refused is
-    /// kept with its reason. Either way the cursor may pass it.
+    /// kept with its reason. Either way the cursor may pass it. `Err` when
+    /// the store failed (R12-3).
     async fn record_supersession(
         &self,
         repo: &SqliteEnrichmentRepository,
@@ -1212,51 +1370,20 @@ impl DecisionIntake {
         event: &nostr_bbs_core::event::NostrEvent,
         stored: Option<&crate::adapters::sqlite_enrichment_repository::EnrichmentProposal>,
         authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
-    ) {
-        let parked = parked_from(case_id, event);
-        match admit_and_record_supersession(repo, case_id, event, stored, authority).await {
-            Ok(()) => {
-                self.advance(event.created_at, &event.id).await;
-                // A supersession of this one that arrived first was parked
-                // waiting for it: settle it now, as after a recorded
-                // decision, so an application in progress meets it at its
-                // next step rather than at the next drive (independent
-                // review 10, R10-1). The catch-up runs in signed order and a
-                // supersession is never dated before the link it names, so
-                // there the link comes first; live, the relay may deliver
-                // the two in either order.
-                settle_parked_supersessions(repo, authority).await;
-            }
-            Err(SupersessionFate::AwaitingTarget(why)) => match repo.park_supersession(&parked).await {
-                Ok(_) => {
-                    info!(
-                        "[ACSP] supersession {} on case {case_id} parked until the decision it \
-                         names is recorded: {why}",
-                        event.id
-                    );
-                    self.advance(event.created_at, &event.id).await;
-                }
-                Err(e) => warn!("[ACSP] supersession {} not parked: {e}", event.id),
-            },
-            Err(SupersessionFate::Refused(why)) => match repo.refuse_supersession(&parked, &why).await {
-                Ok(()) => {
-                    warn!("[ACSP] refusing supersession {} on case {case_id}: {why}", event.id);
-                    self.advance(event.created_at, &event.id).await;
-                }
-                Err(e) => warn!("[ACSP] supersession refusal {} not kept: {e}", event.id),
-            },
-            Err(SupersessionFate::Store(e)) => warn!(
-                "[ACSP] supersession {} on case {case_id} not processed (store): {e}; it is read \
-                 again after a restart",
-                event.id
-            ),
-        }
+    ) -> Result<(), String> {
+        record_relayed_supersession(repo, case_id, event, stored, authority).await?;
+        self.advance(event.created_at, &event.id).await;
+        Ok(())
     }
 
     /// Move the cursor to the processed event, clamped to this server's
     /// clock: an event dated ahead (within the admitted skew) never carries
-    /// the cursor past now (independent review 3, finding 9).
+    /// the cursor past now (independent review 3, finding 9). It does not
+    /// move while an event is kept after a store failure (R12-3).
     async fn advance(&self, created_at: u64, event_id: &str) {
+        if self.retained_count() > 0 {
+            return;
+        }
         let at = created_at.min((self.clock)());
         if let Some(repo) = &self.cursor {
             if let Err(e) = repo
@@ -1326,6 +1453,62 @@ fn parked_from(case_id: &str, event: &nostr_bbs_core::event::NostrEvent) -> Park
             .as_millis() as i64,
         state: crate::adapters::sqlite_enrichment_repository::lifecycle::AWAITING_TARGET.into(),
         reason: None,
+    }
+}
+
+/// What recording a relayed supersession came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RelayedSupersession {
+    /// Recorded (or already recorded).
+    Recorded,
+    /// Parked until the decision it names is recorded.
+    Parked,
+    /// Verified and refused; kept with the reason.
+    Refused(String),
+}
+
+/// Record a superseding 31403 the forum served (through the relay, or in the
+/// chain the point-of-use confirmation read): admitted and recorded, or
+/// parked until the decision it names is recorded here (independent review
+/// 3, finding 2), or refused and kept with its reason. A recorded one settles
+/// any supersession of it that was parked first (independent review 10).
+/// `Err` only when the store failed (independent review 12, R12-3: before,
+/// such a failure was logged and the event dropped).
+pub(crate) async fn record_relayed_supersession(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    event: &nostr_bbs_core::event::NostrEvent,
+    stored: Option<&crate::adapters::sqlite_enrichment_repository::EnrichmentProposal>,
+    authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
+) -> Result<RelayedSupersession, String> {
+    let parked = parked_from(case_id, event);
+    match admit_and_record_supersession(repo, case_id, event, stored, authority).await {
+        Ok(()) => {
+            // A supersession of this one that arrived first was parked
+            // waiting for it: settle it now, so an application in progress
+            // meets it at its next step rather than at the next drive
+            // (independent review 10, R10-1).
+            settle_parked_supersessions(repo, authority).await;
+            Ok(RelayedSupersession::Recorded)
+        }
+        Err(SupersessionFate::AwaitingTarget(why)) => {
+            repo.park_supersession(&parked)
+                .await
+                .map_err(|e| format!("supersession {} not parked: {e}", event.id))?;
+            info!(
+                "[ACSP] supersession {} on case {case_id} parked until the decision it names is recorded: {why}",
+                event.id
+            );
+            Ok(RelayedSupersession::Parked)
+        }
+        Err(SupersessionFate::Refused(why)) => {
+            repo.refuse_supersession(&parked, &why)
+                .await
+                .map_err(|e| format!("supersession refusal {} not kept: {e}", event.id))?;
+            warn!("[ACSP] refusing supersession {} on case {case_id}: {why}", event.id);
+            Ok(RelayedSupersession::Refused(why))
+        }
+        Err(SupersessionFate::Store(e)) => Err(format!("supersession {} on case {case_id} not processed: {e}", event.id)),
     }
 }
 
@@ -1569,13 +1752,14 @@ pub(crate) mod test_support {
             cursor: repo,
             authority: Arc::new(move || (roster.clone(), policy)),
             clock: Arc::new(move || now_s),
+            retained: std::sync::Mutex::new(Vec::new()),
         }
     }
 
     impl DecisionIntake {
-        /// [`DecisionIntake::accept`], for tests.
+        /// [`DecisionIntake::accept`], for tests (a store failure panics).
         pub(crate) async fn accept_for_test(&self, event: &Event) -> Option<CaseDecision> {
-            self.accept(event).await
+            self.accept(event).await.expect("the store failed")
         }
     }
 
@@ -1587,11 +1771,146 @@ pub(crate) mod test_support {
         )
         .unwrap();
     }
+
+    /// A relay with the forum relay's read semantics (nostr-rust-forum
+    /// `fix/estate-audit-2026-12-20` 55d197c9, `relay_do/storage.rs`
+    /// `query_events_checked` and `relay_do/filter.rs` `build_filter_query`):
+    /// `since`/`until` inclusive, newest first by `created_at` with NO id
+    /// tie-break (ties come back in storage order), at most `limit` (500 when
+    /// absent, clamped to 1000); with a `#d` filter only that case's events,
+    /// ties broken by id (the tag path, `filter.rs` 207-236). [`Self::store`]
+    /// keeps one 31403 per signer and case, as the forum does (a signer's
+    /// newer decision on a case replaces their older one).
+    #[derive(Clone, Default)]
+    pub(crate) struct ForumRelay {
+        pub(crate) events: Vec<Event>,
+    }
+
+    impl ForumRelay {
+        pub(crate) fn read(&self, since: u64, until: Option<u64>, limit: Option<usize>) -> Vec<Event> {
+            self.read_d(since, until, limit, None)
+        }
+
+        pub(crate) fn read_d(&self, since: u64, until: Option<u64>, limit: Option<usize>, d: Option<&[String]>) -> Vec<Event> {
+            let mut hit: Vec<Event> = self
+                .events
+                .iter()
+                .filter(|e| e.kind == Kind::Custom(KIND_ACTION_RESPONSE))
+                .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
+                .filter(|e| d.is_none_or(|d| e.tags.identifier().is_some_and(|id| d.iter().any(|x| x == id))))
+                .cloned()
+                .collect();
+            if d.is_some() {
+                hit.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
+            } else {
+                // Stable sort: ties keep storage order, as SQLite without an
+                // id in the ORDER BY may.
+                hit.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            }
+            hit.truncate(limit.unwrap_or(500).min(1000));
+            hit
+        }
+
+        pub(crate) fn page(&self, req: PageRequest) -> Result<Vec<Event>, String> {
+            Ok(self.read(req.since, req.until, Some(req.limit)))
+        }
+
+        /// Store `e` as the forum relay does: an addressable 31403 replaces
+        /// the same signer's older one on the same case.
+        pub(crate) fn store(&mut self, e: Event) {
+            let d = e.tags.identifier().map(str::to_string);
+            self.events.retain(|old| {
+                !(old.kind == e.kind && old.pubkey == e.pubkey && old.tags.identifier().map(str::to_string) == d)
+            });
+            self.events.push(e);
+        }
+    }
+
+    /// A NIP-01 relay over a real websocket with the forum relay's read
+    /// semantics ([`ForumRelay`]): REQ is answered with the stored page and
+    /// EOSE. `drop_after` closes a connection after that many REQs (a relay
+    /// that goes away mid-read). Returns its URL and every filter asked.
+    pub(crate) async fn ws_relay(
+        relay: ForumRelay,
+        drop_after: Option<usize>,
+    ) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
+        let (url, reqs, _) = ws_relay_shared(Arc::new(std::sync::Mutex::new(relay)), drop_after).await;
+        (url, reqs)
+    }
+
+    /// [`ws_relay`] over a relay the test may change while it runs, and a
+    /// switch that, when set, closes every connection and refuses new ones
+    /// (a relay that is down).
+    pub(crate) async fn ws_relay_shared(
+        relay: Arc<std::sync::Mutex<ForumRelay>>,
+        drop_after: Option<usize>,
+    ) -> (
+        String,
+        Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as Ws;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let reqs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = reqs.clone();
+        let off = down.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                if off.load(std::sync::atomic::Ordering::SeqCst) {
+                    drop(stream);
+                    continue;
+                }
+                let relay = relay.clone();
+                let seen = seen.clone();
+                let off = off.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
+                    let mut served = 0usize;
+                    while let Some(Ok(msg)) = ws.next().await {
+                        if off.load(std::sync::atomic::Ordering::SeqCst) {
+                            let _ = ws.close(None).await;
+                            return;
+                        }
+                        let Ws::Text(text) = msg else { continue };
+                        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                        if v[0] != "REQ" {
+                            continue;
+                        }
+                        if drop_after.is_some_and(|d| served >= d) {
+                            let _ = ws.close(None).await;
+                            return;
+                        }
+                        served += 1;
+                        let sub = v[1].as_str().unwrap_or_default().to_string();
+                        let filter = v[2].clone();
+                        seen.lock().unwrap().push(filter.clone());
+                        let since = filter["since"].as_u64().unwrap_or(0);
+                        let until = filter["until"].as_u64();
+                        let limit = filter["limit"].as_u64().map(|l| l as usize);
+                        let d: Option<Vec<String>> = filter["#d"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+                        let page = relay.lock().unwrap().read_d(since, until, limit, d.as_deref());
+                        for e in page {
+                            if ws.send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json()))).await.is_err() {
+                                return;
+                            }
+                        }
+                        let _ = ws.send(Ws::Text(format!(r#"["EOSE","{sub}"]"#))).await;
+                    }
+                });
+            }
+        });
+        (url, reqs, down)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{intake as make_intake, journal_request};
+    use super::test_support::{intake as make_intake, journal_request, ws_relay, ForumRelay};
     use super::*;
     use crate::adapters::sqlite_enrichment_repository::{EnrichmentProposal, StoredDecision};
     use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
@@ -1774,12 +2093,12 @@ mod tests {
         let intake = f.intake();
         let stale = decide(&approver(), &r1, "approve", 2_100);
         assert!(
-            intake.accept(&stale).await.is_none(),
+            intake.accept_for_test(&stale).await.is_none(),
             "a decision citing R1 was admitted for a case bound to R2"
         );
         assert!(f.repo.decision_cursor("vc-elev-").await.unwrap().is_none());
         let current = decide(&approver(), &r2, "approve", 2_200);
-        let got = intake.accept(&current).await.expect("the bound decision");
+        let got = intake.accept_for_test(&current).await.expect("the bound decision");
         assert_eq!(got.verified().request_event_id, r2.id.to_hex());
         // Without a case store nothing can be bound, so nothing is admitted.
         let storeless = make_intake(
@@ -1793,7 +2112,7 @@ mod tests {
         );
         let r3 = f.open("vc-elev-y", 3_000).await;
         assert!(storeless
-            .accept(&decide(&approver(), &r3, "approve", 3_100))
+            .accept_for_test(&decide(&approver(), &r3, "approve", 3_100))
             .await
             .is_none());
         // An unknown case, and a request this server never journaled, are refused.
@@ -1802,7 +2121,7 @@ mod tests {
             .sign_with_keys(&f.panel)
             .unwrap();
         assert!(intake
-            .accept(&decide(&approver(), &foreign, "approve", 3_200))
+            .accept_for_test(&decide(&approver(), &foreign, "approve", 3_200))
             .await
             .is_none());
     }
@@ -1818,17 +2137,17 @@ mod tests {
         let intake = f.intake();
         let rs = f.open("vc-elev-s", 1_000).await;
         assert!(intake
-            .accept(&decide(&Keys::generate(), &rs, "approve", 1_000))
+            .accept_for_test(&decide(&Keys::generate(), &rs, "approve", 1_000))
             .await
             .is_none());
         let rp = f.open("vc-elev-p", 1_000).await;
         assert!(intake
-            .accept(&decide(&f.panel, &rp, "approve", 1_000))
+            .accept_for_test(&decide(&f.panel, &rp, "approve", 1_000))
             .await
             .is_none());
         let rh = f.open("vc-elev-h", 1_000).await;
         let got = intake
-            .accept(&decide(&approver(), &rh, "approve", 1_000))
+            .accept_for_test(&decide(&approver(), &rh, "approve", 1_000))
             .await
             .expect("a roster human's decision");
         assert_eq!(got.verified().signer, approver().public_key().to_hex());
@@ -1868,7 +2187,7 @@ mod tests {
         let own = decide(&f.panel, &rp, "approve", 1_000);
         assert_eq!(reason("vc-elev-p", &own, with_panel.clone()), "decision_self_approval");
         let panel_on_roster = f.intake_with(with_panel);
-        assert!(panel_on_roster.accept(&own).await.is_none());
+        assert!(panel_on_roster.accept_for_test(&own).await.is_none());
     }
 
     /// Independent review 2 (2026-12-21), finding 10: the forum relay accepts
@@ -1883,12 +2202,12 @@ mod tests {
         let intake = f.intake();
         let early = f.open("vc-elev-e", NOW - 50).await;
         intake
-            .accept(&decide(&approver(), &early, "approve", NOW - 10))
+            .accept_for_test(&decide(&approver(), &early, "approve", NOW - 10))
             .await
             .expect("a decision dated now");
         let ahead = f.open("vc-elev-f", NOW - 40).await;
         assert!(intake
-            .accept(&decide(&approver(), &ahead, "approve", NOW + 86_400))
+            .accept_for_test(&decide(&approver(), &ahead, "approve", NOW + 86_400))
             .await
             .is_none());
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
@@ -1896,12 +2215,12 @@ mod tests {
         // At the bound it is still admitted (a skewed clock is tolerated).
         let edge = f.open("vc-elev-g", NOW - 30).await;
         assert!(intake
-            .accept(&decide(&approver(), &edge, "approve", NOW + FUTURE_SKEW_SECS))
+            .accept_for_test(&decide(&approver(), &edge, "approve", NOW + FUTURE_SKEW_SECS))
             .await
             .is_some());
         let beyond = f.open("vc-elev-h", NOW - 20).await;
         assert!(intake
-            .accept(&decide(&approver(), &beyond, "approve", NOW + FUTURE_SKEW_SECS + 1))
+            .accept_for_test(&decide(&approver(), &beyond, "approve", NOW + FUTURE_SKEW_SECS + 1))
             .await
             .is_none());
         // Refused, not lost: once the clock catches up, a re-read admits it.
@@ -1915,7 +2234,7 @@ mod tests {
             NOW + 86_400,
         );
         assert!(later
-            .accept(&decide(&approver(), &ahead, "approve", NOW + 86_400))
+            .accept_for_test(&decide(&approver(), &ahead, "approve", NOW + 86_400))
             .await
             .is_some());
     }
@@ -1934,12 +2253,12 @@ mod tests {
         // Approved, nothing applied yet: the original signer withdraws it.
         let r = f.open("vc-elev-s1", 1_000).await;
         let approval = intake
-            .accept(&decide(&approver(), &r, "approve", 1_010))
+            .accept_for_test(&decide(&approver(), &r, "approve", 1_010))
             .await
             .unwrap();
         record(&f.repo, &approval).await;
         let sup = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "reject", 1_020);
-        assert!(intake.accept(&sup).await.is_none(), "a supersession is never dispatched");
+        assert!(intake.accept_for_test(&sup).await.is_none(), "a supersession is never dispatched");
         let rows = f.repo.supersessions(Some("vc-elev-s1")).await.unwrap();
         assert_eq!(rows.len(), 1, "the supersession was not recorded");
         let s = &rows[0];
@@ -1954,7 +2273,7 @@ mod tests {
             "the superseded approval could still be applied"
         );
         // A re-delivery changes nothing; the cursor names the supersession.
-        assert!(intake.accept(&sup).await.is_none());
+        assert!(intake.accept_for_test(&sup).await.is_none());
         assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 1);
         assert_eq!(
             f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id,
@@ -1965,7 +2284,7 @@ mod tests {
         // the case is marked for review.
         let r2 = f.open("vc-elev-s2", 2_000).await;
         let applied = intake
-            .accept(&decide(&approver(), &r2, "approve", 2_010))
+            .accept_for_test(&decide(&approver(), &r2, "approve", 2_010))
             .await
             .unwrap();
         record(&f.repo, &applied).await;
@@ -1978,7 +2297,7 @@ mod tests {
         ))
         .unwrap();
         let sup2 = supersede(&other_admin, "vc-elev-s2", applied.correlation_id(), "reject", 2_020);
-        assert!(f.intake_with(roster_with_other).accept(&sup2).await.is_none());
+        assert!(f.intake_with(roster_with_other).accept_for_test(&sup2).await.is_none());
         let s2 = &f.repo.supersessions(Some("vc-elev-s2")).await.unwrap()[0];
         assert_eq!(s2.effect, SupersessionEffect::PendingReview);
         assert!(s2.pending_review());
@@ -1989,20 +2308,20 @@ mod tests {
         // the case; a superseder of a decision already superseded.
         let r3 = f.open("vc-elev-s3", 3_000).await;
         let d3 = intake
-            .accept(&decide(&approver(), &r3, "approve", 3_010))
+            .accept_for_test(&decide(&approver(), &r3, "approve", 3_010))
             .await
             .unwrap();
         record(&f.repo, &d3).await;
         let off = supersede(&Keys::generate(), "vc-elev-s3", d3.correlation_id(), "reject", 3_020);
-        assert!(intake.accept(&off).await.is_none());
+        assert!(intake.accept_for_test(&off).await.is_none());
         let elsewhere = supersede(&approver(), "vc-elev-s3", approval.correlation_id(), "reject", 3_030);
-        assert!(intake.accept(&elsewhere).await.is_none());
+        assert!(intake.accept_for_test(&elsewhere).await.is_none());
         // A second supersession of the same decision (a sibling of `sup`) is
         // refused and kept with its reason: one successor per decision, the
         // first received (independent review 6, F3; before, it was recorded
         // and the earliest-signed sibling was followed).
         let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
-        assert!(intake.accept(&twice).await.is_none());
+        assert!(intake.accept_for_test(&twice).await.is_none());
         assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 2);
         // The refused ones are kept with their reasons, not only logged; the
         // one naming a decision of another case waits for a target that is
@@ -2026,7 +2345,7 @@ mod tests {
         // Before the downtime: one decision processed, which sets the cursor.
         let r1 = f.open("vc-elev-1", 1_000).await;
         let earlier = decide(&approver(), &r1, "approve", 1_000);
-        assert!(f.intake().accept(&earlier).await.is_some());
+        assert!(f.intake().accept_for_test(&earlier).await.is_some());
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         assert_eq!(cursor.created_at_s, 1_000);
         assert_eq!(cursor.event_id, earlier.id.to_hex());
@@ -2040,7 +2359,7 @@ mod tests {
         let r2 = f.open("vc-elev-2", 3_000).await;
         let during = decide(&approver(), &r2, "approve", 3_000);
         let restarted = f.intake();
-        let got = restarted.accept(&during).await.expect("processed");
+        let got = restarted.accept_for_test(&during).await.expect("processed");
         assert_eq!(got.correlation_id(), during.id.to_hex());
         assert_eq!(
             f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
@@ -2049,7 +2368,7 @@ mod tests {
 
         // The relay re-sends the old one (inside the overlap): not re-applied,
         // and the cursor does not move back.
-        assert!(restarted.accept(&earlier).await.is_none());
+        assert!(restarted.accept_for_test(&earlier).await.is_none());
         assert_eq!(
             f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
             3_000
@@ -2073,7 +2392,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(restarted.accept(&via_route).await.is_none());
+        assert!(restarted.accept_for_test(&via_route).await.is_none());
     }
 
     /// Finding 6 (first review): a lagged notification stream. The channel
@@ -2086,7 +2405,7 @@ mod tests {
         let intake = f.intake();
         let r0 = f.open("vc-elev-l0", 9_000).await;
         assert!(intake
-            .accept(&decide(&approver(), &r0, "approve", 9_000))
+            .accept_for_test(&decide(&approver(), &r0, "approve", 9_000))
             .await
             .is_some());
 
@@ -2116,10 +2435,10 @@ mod tests {
                 .filter(|e| e.created_at.as_u64() >= since)
                 .cloned()
                 .collect();
-            async move { found }
+            async move { Ok(found) }
         };
         let (sink, mut out) = tokio::sync::mpsc::unbounded_channel();
-        pump_decisions(&intake, rx, &sink, 8_000, refetch).await;
+        pump_decisions(&intake, rx, None, &sink, 8_000, refetch).await;
         drop(sink);
         let mut got = Vec::new();
         while let Some(d) = out.recv().await {
@@ -2149,7 +2468,7 @@ mod tests {
         });
         let r1 = f.open("vc-elev-r1", 1_000).await;
         assert!(intake
-            .accept(&decide(&newcomer, &r1, "approve", 1_000))
+            .accept_for_test(&decide(&newcomer, &r1, "approve", 1_000))
             .await
             .is_none());
         *live.lock().unwrap() = ApproverRoster::parse(&format!(
@@ -2160,18 +2479,18 @@ mod tests {
         .unwrap();
         let r2 = f.open("vc-elev-r2", 1_001).await;
         assert!(intake
-            .accept(&decide(&newcomer, &r2, "approve", 1_001))
+            .accept_for_test(&decide(&newcomer, &r2, "approve", 1_001))
             .await
             .is_some());
         *live.lock().unwrap() = test_roster();
         let r3 = f.open("vc-elev-r3", 1_002).await;
         assert!(intake
-            .accept(&decide(&newcomer, &r3, "approve", 1_002))
+            .accept_for_test(&decide(&newcomer, &r3, "approve", 1_002))
             .await
             .is_none());
         let r4 = f.open("vc-elev-r4", 1_003).await;
         assert!(intake
-            .accept(&decide(&approver(), &r4, "approve", 1_003))
+            .accept_for_test(&decide(&approver(), &r4, "approve", 1_003))
             .await
             .is_some());
     }
@@ -2191,7 +2510,7 @@ mod tests {
         .unwrap();
         let r = f.open("vc-elev-c", 1_000).await;
         let decision = decide(&backup, &r, "approve", 1_000);
-        assert!(f.intake_with(roster.clone()).accept(&decision).await.is_none());
+        assert!(f.intake_with(roster.clone()).accept_for_test(&decision).await.is_none());
         let allowed = make_intake(
             &f.journal,
             &f.panel,
@@ -2205,7 +2524,7 @@ mod tests {
             },
             NOW,
         );
-        let got = allowed.accept(&decision).await.expect("allowed in development");
+        let got = allowed.accept_for_test(&decision).await.expect("allowed in development");
         assert_eq!(got.verified().approver_label.as_str(), "custodial");
         assert!(got.verified().no_human_signer);
         assert_eq!(got.verified().request_signer, f.panel.public_key().to_hex());
@@ -2222,7 +2541,7 @@ mod tests {
         let closed = f.open("vc-elev-closed", 1_000).await;
         let d = f
             .intake()
-            .accept(&decide(&approver(), &closed, "reject", 1_010))
+            .accept_for_test(&decide(&approver(), &closed, "reject", 1_010))
             .await
             .unwrap();
         record(&f.repo, &d).await;
@@ -2243,7 +2562,7 @@ mod tests {
         assert!(file(&open, "").exists());
         // A decision on the closed case is refused as closed, not as missing.
         let again = decide(&approver(), &closed, "approve", 1_020);
-        assert!(f.intake().accept(&again).await.is_none());
+        assert!(f.intake().accept_for_test(&again).await.is_none());
     }
 
     #[test]
@@ -2262,14 +2581,14 @@ mod tests {
         let intake = f.intake();
         let r = f.sign_request("other-1", 1_000);
         assert!(intake
-            .accept(&decide(&approver(), &r, "approve", 1_000))
+            .accept_for_test(&decide(&approver(), &r, "approve", 1_000))
             .await
             .is_none());
         let wrong_kind = EventBuilder::new(Kind::Custom(31401), "{}")
             .tags([Tag::identifier("vc-elev-1")])
             .sign_with_keys(&approver())
             .unwrap();
-        assert!(intake.accept(&wrong_kind).await.is_none());
+        assert!(intake.accept_for_test(&wrong_kind).await.is_none());
     }
 
     // -----------------------------------------------------------------
@@ -2339,7 +2658,7 @@ mod tests {
         let f = Fixture::new().await;
         let r = f.open_with_draft("vc-elev-boot", 1_000, "# boot draft").await;
         let intake = f.intake();
-        let got = intake.accept(&decide(&approver(), &r, "approve", 1_010)).await;
+        let got = intake.accept_for_test(&decide(&approver(), &r, "approve", 1_010)).await;
         assert!(got.is_some(), "the decision was not admitted");
         assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "approved");
         match f.claim(&intake, "vc-elev-boot").await {
@@ -2384,7 +2703,7 @@ mod tests {
             .unwrap();
         assert!(bell.has_changed().unwrap(), "no wake-up for the owning actor");
         // The relay delivers the same event: a replay, nothing dispatched.
-        assert!(intake.accept(&decision).await.is_none());
+        assert!(intake.accept_for_test(&decision).await.is_none());
         assert!(matches!(
             f.claim(&intake, "vc-elev-route").await,
             crate::actors::case_application::Claimed::Ready { .. }
@@ -2404,12 +2723,12 @@ mod tests {
         let intake = f.intake();
         let d = decide(&approver(), &r, "approve", 1_010);
         let s = supersede(&approver(), "vc-elev-early", &d.id.to_hex(), "reject", 1_020);
-        assert!(intake.accept(&s).await.is_none());
+        assert!(intake.accept_for_test(&s).await.is_none());
         let inbox = f.repo.supersession_inbox(None).await.unwrap();
         assert_eq!(inbox.len(), 1);
         assert_eq!(inbox[0].state, "awaiting-target");
         assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, s.id.to_hex());
-        assert!(intake.accept(&d).await.is_some());
+        assert!(intake.accept_for_test(&d).await.is_some());
         assert_eq!(f.repo.get("vc-elev-early").await.unwrap().unwrap().status, "superseded");
         assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
         assert!(matches!(
@@ -2423,7 +2742,7 @@ mod tests {
         let r2 = f.open_with_draft("vc-elev-early2", 2_000, "# early 2").await;
         let d2 = decide(&approver(), &r2, "approve", 2_010);
         let s2 = supersede(&approver(), "vc-elev-early2", &d2.id.to_hex(), "reject", 2_020);
-        assert!(intake.accept(&s2).await.is_none());
+        assert!(intake.accept_for_test(&s2).await.is_none());
         let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&d2.as_json()).unwrap();
         let stored = f.repo.get("vc-elev-early2").await.unwrap();
         let v = crate::handlers::enrichment_proposals_handler::admit_signed_decision(
@@ -2445,7 +2764,7 @@ mod tests {
         let r = f.open("vc-elev-fast", NOW - 100).await;
         let intake = f.intake();
         // Signed by a roster key whose clock runs 500 s fast: admitted.
-        assert!(intake.accept(&decide(&approver(), &r, "approve", NOW + 500)).await.is_some());
+        assert!(intake.accept_for_test(&decide(&approver(), &r, "approve", NOW + 500)).await.is_some());
         let c = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         assert_eq!(c.created_at_s, NOW, "the cursor ran ahead of the clock");
         // After a restart, a decision signed up to the skew before now is re-read.
@@ -2632,7 +2951,7 @@ mod tests {
         let intake = f.intake_with(two_key_roster());
         let r = f.open_with_draft("vc-elev-h1", 1_000, "# h1 draft").await;
         let d = decide(&approver(), &r, "approve", 1_010);
-        assert!(intake.accept(&d).await.is_some());
+        assert!(intake.accept_for_test(&d).await.is_some());
         // 1. claimed; 2. the application fails.
         let claim = |repo: Arc<SqliteEnrichmentRepository>| {
             let journal = f.journal.clone();
@@ -2646,7 +2965,7 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-h1").await, "failed");
         // 3. the forum relays a superseding reject from a higher role.
         let s = supersede(&higher_role(), "vc-elev-h1", &d.id.to_hex(), "reject", 1_020);
-        assert!(intake.accept(&s).await.is_none());
+        assert!(intake.accept_for_test(&s).await.is_none());
         assert_eq!(f.repo.supersessions(Some("vc-elev-h1")).await.unwrap().len(), 1, "the supersession was not recorded");
         // 5. an admin presses Retry: refused, and nothing is claimed.
         let (code, body) = retry_application_body(&f.repo, "vc-elev-h1", "admin").await;
@@ -2692,7 +3011,7 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-h1b").await, "approved");
         // The forum relays a superseding reject before any claim.
         let s = supersede(&higher_role(), "vc-elev-h1b", &d.id.to_hex(), "reject", 1_020);
-        assert!(intake.accept(&s).await.is_none());
+        assert!(intake.accept_for_test(&s).await.is_none());
         assert!(
             matches!(f.claim(&intake, "vc-elev-h1b").await, crate::actors::case_application::Claimed::NotClaimable),
             "an overturned approval was claimed for application"
@@ -2714,7 +3033,7 @@ mod tests {
         let intake = f.intake();
         let r = f.open_with_draft("vc-elev-m1", 1_000, "# m1 draft").await;
         // Delivered at boot (catch-up), recorded and claimed by the first drive.
-        assert!(intake.accept(&decide(&approver(), &r, "approve", 1_010)).await.is_some());
+        assert!(intake.accept_for_test(&decide(&approver(), &r, "approve", 1_010)).await.is_some());
         assert!(matches!(f.claim(&intake, "vc-elev-m1").await, Claimed::Ready { .. }));
         // Boot reconciliation runs next.
         assert_eq!(fail_interrupted(&f.repo, "vc-elev-").await.unwrap(), 0, "a live application was failed as interrupted");
@@ -2726,38 +3045,6 @@ mod tests {
     // Independent review 10: R10-1 (catch-up before the gate) and R10-2
     // (paging to the cursor)
     // -----------------------------------------------------------------
-
-    /// A relay with the forum relay's read semantics (nostr-rust-forum
-    /// `fix/estate-audit-2026-12-20` 55d197c9, `relay_do/storage.rs`
-    /// `query_events_checked` and `relay_do/filter.rs` `build_filter_query`):
-    /// `since`/`until` inclusive, newest first by `created_at` with NO id
-    /// tie-break (ties come back in storage order), at most `limit` (500 when
-    /// absent, clamped to 1000).
-    #[derive(Clone, Default)]
-    struct ForumRelay {
-        events: Vec<Event>,
-    }
-
-    impl ForumRelay {
-        fn read(&self, since: u64, until: Option<u64>, limit: Option<usize>) -> Vec<Event> {
-            let mut hit: Vec<Event> = self
-                .events
-                .iter()
-                .filter(|e| e.kind == Kind::Custom(KIND_ACTION_RESPONSE))
-                .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
-                .cloned()
-                .collect();
-            // Stable sort: ties keep storage order, as SQLite without an id
-            // in the ORDER BY may.
-            hit.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-            hit.truncate(limit.unwrap_or(500).min(1000));
-            hit
-        }
-
-        fn page(&self, req: PageRequest) -> Result<Vec<Event>, String> {
-            Ok(self.read(req.since, req.until, Some(req.limit)))
-        }
-    }
 
     /// Kind-31403 traffic of other panels (kanban cards), dated `at(i)`.
     fn filler(n: usize, at: impl Fn(usize) -> u64) -> Vec<Event> {
@@ -2778,7 +3065,7 @@ mod tests {
     async fn approved_case(f: &Fixture, intake: &DecisionIntake, case_id: &str, at: u64) -> Event {
         let r = f.open_with_draft(case_id, at, "# draft").await;
         let approval = decide(&approver(), &r, "approve", at + 10);
-        assert!(intake.accept(&approval).await.is_some());
+        assert!(intake.accept_for_test(&approval).await.is_some());
         approval
     }
 
@@ -2807,13 +3094,13 @@ mod tests {
 
         let asked = std::sync::Mutex::new(Vec::new());
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
-        let done = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+        let done = refresh(&intake, &sink, since, |req| {
             asked.lock().unwrap().push(req);
             let r = relay.page(req);
             async move { r }
         })
         .await
-        .expect("caught up");
+        .expect("refreshed");
         assert_eq!(done.events, 1_202);
         assert!(asked.lock().unwrap().len() >= 4, "{:?}", asked.lock().unwrap());
         assert!(asked.lock().unwrap().iter().all(|r| r.limit == CATCH_UP_PAGE_LIMIT && r.since == since));
@@ -2827,13 +3114,13 @@ mod tests {
     /// fails too: it cannot be told from more). Fewer than a page at one
     /// second is read completely, in signed order.
     #[tokio::test]
-    async fn r10_2_more_events_in_one_second_than_a_page_fails_the_catch_up() {
+    async fn r10_2_more_events_in_one_second_than_a_page_fails_the_read() {
         let f = Fixture::new().await;
         let intake = f.intake();
         let mut relay = ForumRelay::default();
         relay.events.extend(filler(CATCH_UP_PAGE_LIMIT + 1, |_| 2_000));
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
-        let err = catch_up(&intake, &sink, 1_000, None, |req| {
+        let err = refresh(&intake, &sink, 1_000, |req| {
             let r = relay.page(req);
             async move { r }
         })
@@ -2857,11 +3144,12 @@ mod tests {
         assert_eq!(back.events, sorted, "not in signed order");
     }
 
-    /// R10-1/R10-2: a page that fails (timeout, the relay closed the read)
-    /// fails the whole catch-up and nothing is delivered, so the gate stays
-    /// shut; the next attempt reads the same window again and completes.
+    /// R10-2, now a refresh of the local view: a page that fails (timeout,
+    /// the relay closed the read) fails the whole read and nothing is
+    /// delivered; the next read of the same window completes. Since the
+    /// point-of-use confirmation nothing waits for it (no gate).
     #[tokio::test]
-    async fn r10_2_a_page_that_fails_fails_the_catch_up() {
+    async fn r10_2_a_page_that_fails_fails_the_refresh_and_delivers_nothing() {
         let f = Fixture::new().await;
         let intake = f.intake();
         let approval = approved_case(&f, &intake, "vc-elev-p3", 1_000).await;
@@ -2873,7 +3161,7 @@ mod tests {
         let since = subscription_since(Some(&cursor), 5_000);
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
         let mut n = 0;
-        let err = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+        let err = refresh(&intake, &sink, since, |req| {
             n += 1;
             let r = if n == 2 { Err("the relay sent no end of stored events within 20 s".to_string()) } else { relay.page(req) };
             async move { r }
@@ -2881,10 +3169,8 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.contains("page 2"), "{err}");
-        assert_eq!(status_of(&f, "vc-elev-p3").await, "approved", "a partial catch-up delivered events");
-        let mut gate = crate::actors::case_application::DriveGate::default();
-        assert!(gate.reconciled(false).is_some() && !gate.may_drive());
-        catch_up(&intake, &sink, since, Some(&cursor), |req| {
+        assert_eq!(status_of(&f, "vc-elev-p3").await, "approved", "a partial read delivered events");
+        refresh(&intake, &sink, since, |req| {
             let r = relay.page(req);
             async move { r }
         })
@@ -2893,12 +3179,14 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-p3").await, "superseded");
     }
 
-    /// R10-2: a catch-up must reach the cursor. When the relay no longer
-    /// holds the cursor's event and nothing at or before its second (it
-    /// dropped history), the catch-up fails; when older history is there
-    /// (the one event was deleted), it stands.
+    /// Review 12, R12-1: the refresh no longer has to REACH the stored
+    /// cursor. The relay holding nothing at or before the cursor (its event
+    /// replaced by the signer's newer 31403, a reset, a purge, NIP-40 expiry)
+    /// made the boot catch-up fail on every attempt for ever, and held every
+    /// application; now the refresh records what the relay holds and the
+    /// point-of-use confirmation decides each case.
     #[tokio::test]
-    async fn r10_2_a_cursor_the_relay_no_longer_reaches_fails_the_catch_up() {
+    async fn r12_1_a_cursor_the_relay_no_longer_reaches_does_not_fail_the_refresh() {
         let f = Fixture::new().await;
         let intake = f.intake();
         approved_case(&f, &intake, "vc-elev-p4", 1_000).await;
@@ -2907,68 +3195,22 @@ mod tests {
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
         let mut relay = ForumRelay::default();
         relay.events.extend(filler(20, |i| 1_500 + i as u64));
-        let err = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+        let done = refresh(&intake, &sink, since, |req| {
             let r = relay.page(req);
             async move { r }
         })
         .await
-        .unwrap_err();
-        assert!(err.contains("no longer holds the history"), "{err}");
-        relay.events.extend(filler(1, |_| 100));
-        catch_up(&intake, &sink, since, Some(&cursor), |req| {
-            let r = relay.page(req);
-            async move { r }
-        })
-        .await
-        .expect("history is held; only the cursor's event is gone");
+        .expect("a cursor the relay no longer reaches is not a failure any more");
+        assert_eq!(done.events, 20);
     }
 
-    /// R10-1: missed decisions are recorded by the catch-up before anything
-    /// is claimed: an approved case whose approval was overturned while the
-    /// server was down is superseded when the gate opens, and the first
-    /// drive's claim is refused. The gate opens on the intake's answer
-    /// alone; a failed or missing answer keeps it shut.
+    /// R10-1, now a refresh: a live event that arrives while the refresh
+    /// runs is held and processed after every refreshed event, so the order
+    /// of one case's events is kept: the refresh records a re-approval (a
+    /// link) and the live rejection of that link, published during the
+    /// refresh, is recorded as its successor, not parked ahead of it.
     #[tokio::test]
-    async fn r10_1_the_catch_up_records_a_missed_rejection_before_anything_is_claimed() {
-        use crate::actors::case_application::{await_catch_up, Claimed, DriveGate};
-        let f = Fixture::new().await;
-        let intake = f.intake();
-        let approval = approved_case(&f, &intake, "vc-elev-c1", 1_000).await;
-        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
-        let mut relay = ForumRelay::default();
-        relay.events.push(approval.clone());
-        relay.events.push(supersede(&approver(), "vc-elev-c1", &approval.id.to_hex(), "reject", 1_020));
-        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
-        let since = subscription_since(Some(&cursor), 5_000);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let report = catch_up(&intake, &sink, since, Some(&cursor), |req| {
-            let r = relay.page(req);
-            async move { r }
-        })
-        .await;
-        tx.send(report).unwrap();
-        let mut gate = DriveGate::default();
-        assert!(!gate.may_drive());
-        assert_eq!(gate.reconciled(await_catch_up("[test]", rx).await), None);
-        assert!(gate.may_drive());
-        assert!(matches!(f.claim(&intake, "vc-elev-c1").await, Claimed::NotClaimable));
-        assert_eq!(status_of(&f, "vc-elev-c1").await, "superseded");
-        let (tx, rx) = tokio::sync::oneshot::channel::<Result<CatchUp, String>>();
-        tx.send(Err("relay unreachable".into())).unwrap();
-        let mut shut = DriveGate::default();
-        assert!(shut.reconciled(await_catch_up("[test]", rx).await).is_some() && !shut.may_drive());
-        let (tx, rx) = tokio::sync::oneshot::channel::<Result<CatchUp, String>>();
-        drop(tx);
-        assert!(!await_catch_up("[test]", rx).await);
-    }
-
-    /// R10-1: a live event that arrives while the catch-up runs is held
-    /// and processed after every catch-up event, so the order of one case's
-    /// events is kept: the catch-up records a re-approval (a link) and the
-    /// live rejection of that link, published during the catch-up, is
-    /// recorded as its successor, not parked ahead of it.
-    #[tokio::test]
-    async fn r10_1_a_live_event_during_the_catch_up_is_processed_after_it() {
+    async fn r10_1_a_live_event_during_the_refresh_is_processed_after_it() {
         let f = Fixture::new().await;
         let intake = f.intake();
         let approval = approved_case(&f, &intake, "vc-elev-c2", 1_000).await;
@@ -2983,7 +3225,7 @@ mod tests {
         let since = subscription_since(Some(&cursor), 5_000);
         let url = RelayUrl::parse("wss://relay.example").unwrap();
         let mut pages = 0;
-        catch_up(&intake, &sink, since, Some(&cursor), |req| {
+        refresh(&intake, &sink, since, |req| {
             pages += 1;
             if pages == 1 {
                 tx.send(RelayPoolNotification::Event {
@@ -3000,7 +3242,7 @@ mod tests {
         .unwrap();
         assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
         drop(tx);
-        pump_decisions(&intake, rx, &sink, since, |_| async { Vec::new() }).await;
+        pump_decisions(&intake, rx, None, &sink, since, |_| async { Ok(Vec::new()) }).await;
         let chain = f.repo.supersessions(Some("vc-elev-c2")).await.unwrap();
         assert_eq!(chain.len(), 2, "{chain:?}");
         assert!(chain.iter().any(|s| s.superseding_event_id == live.id.to_hex() && s.superseded_event_id == link.id.to_hex()));
@@ -3019,13 +3261,13 @@ mod tests {
         let intake = f.intake();
         let r = f.open_with_draft("vc-elev-c3", 1_000, "# c3").await;
         let approval = decide(&approver(), &r, "approve", 1_010);
-        assert!(intake.accept(&approval).await.is_some());
+        assert!(intake.accept_for_test(&approval).await.is_some());
         assert!(f.repo.claim_application("vc-elev-c3").await.unwrap());
         let link = supersede(&approver(), "vc-elev-c3", &approval.id.to_hex(), "approve", 1_020);
         let early = supersede(&approver(), "vc-elev-c3", &link.id.to_hex(), "reject", 1_030);
-        assert!(intake.accept(&early).await.is_none());
+        assert!(intake.accept_for_test(&early).await.is_none());
         assert_eq!(f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().len(), 1);
-        assert!(intake.accept(&link).await.is_none());
+        assert!(intake.accept_for_test(&link).await.is_none());
         assert!(
             f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().is_empty(),
             "the parked supersession still waits after its link was recorded"
@@ -3034,52 +3276,133 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-c3").await, "superseded");
     }
 
-    /// A NIP-01 relay over a real websocket with the forum relay's read
-    /// semantics ([`ForumRelay`]): REQ is answered with the stored page and
-    /// EOSE. `drop_after` closes a connection after that many REQs (a relay
-    /// that goes away mid-catch-up). Returns its URL and every filter asked.
-    async fn ws_relay(relay: ForumRelay, drop_after: Option<usize>) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
-        use futures::{SinkExt, StreamExt};
-        use tokio_tungstenite::tungstenite::Message as Ws;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("ws://{}", listener.local_addr().unwrap());
-        let reqs = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let seen = reqs.clone();
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let relay = relay.clone();
-                let seen = seen.clone();
-                tokio::spawn(async move {
-                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
-                    let mut served = 0usize;
-                    while let Some(Ok(msg)) = ws.next().await {
-                        let Ws::Text(text) = msg else { continue };
-                        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-                        if v[0] != "REQ" {
-                            continue;
-                        }
-                        if drop_after.is_some_and(|d| served >= d) {
-                            let _ = ws.close(None).await;
-                            return;
-                        }
-                        served += 1;
-                        let sub = v[1].as_str().unwrap_or_default().to_string();
-                        let filter = v[2].clone();
-                        seen.lock().unwrap().push(filter.clone());
-                        let since = filter["since"].as_u64().unwrap_or(0);
-                        let until = filter["until"].as_u64();
-                        let limit = filter["limit"].as_u64().map(|l| l as usize);
-                        for e in relay.read(since, until, limit) {
-                            if ws.send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json()))).await.is_err() {
-                                return;
-                            }
-                        }
-                        let _ = ws.send(Ws::Text(format!(r#"["EOSE","{sub}"]"#))).await;
-                    }
-                });
+    // -----------------------------------------------------------------
+    // Independent review 12 (2026-12-21): R12-3, R12-7 and the reconnect
+    // -----------------------------------------------------------------
+
+    /// R12-3: a store failure while recording a relayed event is not
+    /// swallowed and the cursor does not pass the event. Before, `accept`
+    /// logged "read again after a restart" and returned nothing, and the next
+    /// event moved the cursor past the unrecorded one. Now the event is kept
+    /// and recorded before the next one, and the cursor holds still until
+    /// it is.
+    #[tokio::test]
+    async fn r12_3_a_store_failure_is_kept_and_the_cursor_does_not_pass_the_event() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r1 = f.open("vc-elev-sf1", 1_000).await;
+        let r2 = f.open("vc-elev-sf2", 1_000).await;
+        let d1 = decide(&approver(), &r1, "approve", 1_010);
+        let d2 = decide(&approver(), &r2, "approve", 1_020);
+        let (sink, mut out) = tokio::sync::mpsc::unbounded_channel();
+        let raw = rusqlite::Connection::open(f._dir.path().join("enrich.sqlite3")).unwrap();
+        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away").unwrap();
+        assert!(intake.accept(&d1).await.is_err(), "a store failure was swallowed");
+        assert!(intake.deliver(&d1, &sink).await);
+        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals").unwrap();
+        assert_eq!(intake.retained_count(), 1);
+        assert!(f.repo.decision_cursor("vc-elev-").await.unwrap().is_none(), "the cursor moved past an unrecorded event");
+        assert_eq!(status_of(&f, "vc-elev-sf1").await, "pending");
+        // The next event: the kept one is recorded first.
+        assert!(intake.deliver(&d2, &sink).await);
+        assert_eq!(intake.retained_count(), 0);
+        assert_eq!(status_of(&f, "vc-elev-sf1").await, "approved");
+        assert_eq!(status_of(&f, "vc-elev-sf2").await, "approved");
+        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s, 1_020);
+        drop(sink);
+        let mut got = Vec::new();
+        while let Some(d) = out.recv().await {
+            got.push(d.case_id().to_string());
+        }
+        assert_eq!(got, vec!["vc-elev-sf1".to_string(), "vc-elev-sf2".to_string()]);
+    }
+
+    /// R12-7 (store side, the reviewer's replay S5): A approves; VisionClaw
+    /// records R2 (approve) as A's successor; the relay delivers X (approve,
+    /// a higher role) naming A, refused here as a second successor; then R1
+    /// (reject) naming X, which waits for ever because X is never recorded.
+    /// On the forum X may be the first successor and R1 in force. Before,
+    /// R1 neither blocked nor moved anything and the claim was granted; now
+    /// the case is stopped (`superseded`, saying why) in both orders of
+    /// arrival. Uses only API that existed at 122a64c33.
+    #[tokio::test]
+    async fn r12_7_a_rejection_of_a_refused_sibling_blocks_the_application() {
+        for x_first in [true, false] {
+            let f = Fixture::new().await;
+            let intake = f.intake_with(two_key_roster());
+            let case = if x_first { "vc-elev-r127a" } else { "vc-elev-r127b" };
+            let r = f.open_with_draft(case, 1_000, "# r127").await;
+            let a = decide(&approver(), &r, "approve", 1_010);
+            assert!(intake.accept_for_test(&a).await.is_some());
+            let r2 = supersede(&approver(), case, &a.id.to_hex(), "approve", 1_020);
+            assert!(intake.accept_for_test(&r2).await.is_none());
+            let x = supersede(&higher_role(), case, &a.id.to_hex(), "approve", 1_030);
+            let r1 = supersede(&approver(), case, &x.id.to_hex(), "reject", 1_040);
+            if x_first {
+                assert!(intake.accept_for_test(&x).await.is_none());
+                assert!(intake.accept_for_test(&r1).await.is_none());
+            } else {
+                assert!(intake.accept_for_test(&r1).await.is_none());
+                assert!(intake.accept_for_test(&x).await.is_none());
             }
-        });
-        (url, reqs)
+            let inbox = f.repo.supersession_inbox(None).await.unwrap();
+            assert!(inbox.iter().any(|p| p.superseding_event_id == x.id.to_hex() && p.state == "refused"), "{inbox:?}");
+            assert!(inbox.iter().any(|p| p.superseding_event_id == r1.id.to_hex()), "{inbox:?}");
+            assert!(
+                matches!(f.claim(&intake, case).await, crate::actors::case_application::Claimed::NotClaimable),
+                "claimed past a rejection of a refused sibling ({})",
+                if x_first { "sibling first" } else { "rejection first" }
+            );
+            assert_eq!(status_of(&f, case).await, "superseded");
+        }
+    }
+
+    /// The pump refreshes the local view from the cursor when the relay
+    /// connection comes back (review 12, R12-4: the pool re-sends the live
+    /// REQ unpaged, so the relay answers only its newest events); a re-read
+    /// that fails is logged and the pump carries on.
+    #[tokio::test]
+    async fn a_reconnect_refreshes_from_the_cursor_and_a_failed_refresh_is_soft() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r0 = f.open("vc-elev-rc0", 9_000).await;
+        assert!(intake.accept_for_test(&decide(&approver(), &r0, "approve", 9_000)).await.is_some());
+        let r1 = f.open("vc-elev-rc1", 9_500).await;
+        let missed = decide(&approver(), &r1, "approve", 9_500);
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let (rtx, rrx) = tokio::sync::mpsc::unbounded_channel();
+        let asked = std::sync::Mutex::new(Vec::new());
+        let held = vec![missed.clone()];
+        let refetch = |since: u64| {
+            let n = {
+                let mut a = asked.lock().unwrap();
+                a.push(since);
+                a.len()
+            };
+            let found = held.clone();
+            async move {
+                if n == 1 {
+                    Err("the relay sent no end of stored events within 20 s".to_string())
+                } else {
+                    Ok(found)
+                }
+            }
+        };
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let drive = async {
+            rtx.send(()).unwrap();
+            while asked.lock().unwrap().len() < 1 {
+                tokio::task::yield_now().await;
+            }
+            rtx.send(()).unwrap();
+            while asked.lock().unwrap().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+            tx.send(RelayPoolNotification::Shutdown).unwrap();
+        };
+        tokio::join!(pump_decisions(&intake, rx, Some(rrx), &sink, 8_000, refetch), drive);
+        assert_eq!(*asked.lock().unwrap(), vec![9_000 - CURSOR_OVERLAP_SECS; 2]);
+        assert_eq!(status_of(&f, "vc-elev-rc1").await, "approved", "the reconnect did not refresh the local view");
     }
 
     /// R10-2 through the real nostr-sdk client and a websocket relay with

@@ -87,6 +87,26 @@
 //! * Item 5: a row with an unreadable body (`MalformedRow`); every boot must
 //!   still succeed.
 //!
+//! Point-of-use confirmation (after independent review 12) added a FORUM VIEW
+//! beside the local store: the forum's own chain of each case, which may
+//! differ from the local one. Every decision and supersession the sequence
+//! publishes reaches the forum by its rules (one first-order decision per
+//! case, one successor per decision); `ForumOnlySupersede` is one the
+//! subscription never delivered (missed at boot, after a reconnect, past a
+//! page limit, in a lag, lost to a store error); `ApproveNotForwarded` is a
+//! decide-route approval the forum refused to store (review 10's
+//! divergence). `OpenPr` runs the actor's sequence: the forum's chain is
+//! judged by the production rule ([`crate::services::acsp::forum_confirmation::judge`]
+//! over [`super::lifecycle::outcome_in_force_of_chain`]), its links are
+//! recorded here as the actor records them, then the store's own check; a
+//! case the forum did not confirm is held (`failed`, `forum_unconfirmed:`)
+//! and `AutoRelease` is the drive's automatic retry of it. Invariant, judged
+//! by the model's own walk of the forum view (not by the store or the
+//! statement): nothing reaches `elevating` unless the forum's first-order
+//! decision is the approval recorded here and every outcome on the forum's
+//! chain is approval-class; and an automatic retry is accepted only as I1
+//! allows.
+//!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
 
@@ -192,12 +212,26 @@ enum Ev {
     /// One cycle's expiry in the running process, the clock past the TTL of
     /// every case open now.
     CycleExpire,
+    /// Review 12 redesign: a higher role supersedes the outcome in force ON
+    /// THE FORUM (`true` = approve); the subscription never delivers it.
+    ForumOnlySupersede(usize, bool),
+    /// Review 12 redesign (review 10's divergence): a signed approval
+    /// recorded here through the decide route whose forward the forum
+    /// refused; the forum never holds it.
+    ApproveNotForwarded(usize),
+    /// Review 12 redesign: the drive's automatic retry of every case the
+    /// forum did not confirm, its back-off run out.
+    AutoRelease,
+    /// Review 12 redesign: as `OpenPr`, but recording the forum's links here
+    /// fails (a store error), so only the forum's verdict stands between the
+    /// case and its pull request.
+    OpenPrUnrecorded(usize),
 }
 
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..38) {
+    match rng.gen_range(0..44) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -246,7 +280,11 @@ fn random_event(rng: &mut StdRng) -> Ev {
         34 => Ev::Settle,
         35 => Ev::LegacyApprovedWithPr(s),
         36 => Ev::LegacyElevatingNoPr(s),
-        _ => Ev::MalformedRow,
+        37 => Ev::MalformedRow,
+        38 | 39 => Ev::ForumOnlySupersede(s, b),
+        40 => Ev::ApproveNotForwarded(s),
+        41 | 42 => Ev::OpenPrUnrecorded(s),
+        _ => Ev::AutoRelease,
     }
 }
 
@@ -296,6 +334,10 @@ struct Model {
     gate_open: bool,
     /// The store's file, for making it unreadable during a boot (F6).
     db: std::path::PathBuf,
+    /// Review 12 redesign: the forum's own chain of each case, as the forum
+    /// stored it: (event id, the link it supersedes or `None` for the
+    /// first-order decision, action), in the order stored.
+    forum: HashMap<String, Vec<(String, Option<String>, String)>>,
 }
 
 impl Model {
@@ -303,6 +345,44 @@ impl Model {
         self.counter += 1;
         format!("{:064x}", self.counter)
     }
+
+    /// The forum takes a published 31403 by its own rules: a first-order
+    /// decision only on an undecided case, a supersession only of a link it
+    /// holds that has no successor yet.
+    fn forum_take(&mut self, case_id: &str, id: &str, target: Option<&str>, action: &str) {
+        let chain = self.forum.entry(case_id.to_string()).or_default();
+        let takes = match target {
+            None => !chain.iter().any(|(_, t, _)| t.is_none()),
+            Some(t) => {
+                chain.iter().any(|(held, _, _)| held == t) && !chain.iter().any(|(_, parent, _)| parent.as_deref() == Some(t))
+            }
+        };
+        if takes {
+            chain.push((id.to_string(), target.map(str::to_string), action.to_string()));
+        }
+    }
+
+    /// The forum's chain of `case_id`, first-order decision first, walked
+    /// from it successor by successor.
+    fn forum_chain(&self, case_id: &str) -> Vec<(String, Option<String>, String)> {
+        let Some(all) = self.forum.get(case_id) else { return Vec::new() };
+        let Some(root) = all.iter().find(|(_, t, _)| t.is_none()) else { return Vec::new() };
+        let mut chain = vec![root.clone()];
+        while let Some(next) = all.iter().find(|(_, t, _)| t.as_deref() == Some(chain.last().unwrap().0.as_str())) {
+            chain.push(next.clone());
+        }
+        chain
+    }
+}
+
+/// The model's own judgement of the forum view, independent of the store and
+/// of THE statement: the forum's first-order decision is `local_root`, and
+/// every outcome on the forum's chain, read whole, is approval-class.
+fn forum_oracle(m: &Model, case_id: &str, local_root: Option<&str>) -> bool {
+    use super::status_for_outcome;
+    let chain = m.forum_chain(case_id);
+    let Some((root, _, _)) = chain.first() else { return false };
+    local_root == Some(root.as_str()) && chain.iter().all(|(_, _, a)| status_for_outcome(a) == "approved")
 }
 
 fn now_s() -> i64 {
@@ -434,6 +514,84 @@ async fn settle(repo: &SqliteEnrichmentRepository, m: &mut Model) {
     }
 }
 
+/// The actor's sequence immediately before the pull request (review 12
+/// redesign, `case_application::confirm_at_point_of_use`), over the model's
+/// forum view: the forum's chain judged by the production rule; its links
+/// that the store lacks recorded as the actor records them; the store's own
+/// check; a case the forum did not confirm held. True when the pull request
+/// may be requested; then the forum oracle must agree (`Err` otherwise).
+/// `record` false: recording the forum's links here fails.
+async fn point_of_use(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str, record: bool) -> Result<bool, String> {
+    use crate::services::acsp::forum_confirmation::{judge, VerifiedChain};
+    use super::lifecycle::{outcome_in_force_of_chain, ChainLink};
+    if status(repo, case_id).await != "applying" {
+        return Ok(repo.confirm_in_force(case_id).await.unwrap());
+    }
+    let local_root = repo.signed_approval_event(case_id).await.unwrap().map(|(id, _)| id);
+    let chain = m.forum_chain(case_id);
+    let links: Vec<ChainLink> = chain
+        .iter()
+        .map(|(id, target, action)| ChainLink { event_id: id.clone(), target: target.clone(), action: action.clone(), signed_at_s: 0 })
+        .collect();
+    let verdict = match (outcome_in_force_of_chain(case_id, &links).unwrap(), &local_root) {
+        (Some(in_force), Some(root)) => judge(&VerifiedChain { links, supersessions: Vec::new(), in_force }, root, None),
+        (None, _) => Err("the forum holds no decision on this case".to_string()),
+        (_, None) => Err("no signed, attributed approval is recorded here".to_string()),
+    };
+    // The forum's links the store lacks are recorded as the actor records
+    // them (the subscription's own path).
+    let known: HashSet<String> = repo
+        .supersessions(Some(case_id))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.superseding_event_id)
+        .chain(repo.supersession_inbox(None).await.unwrap().into_iter().map(|p| p.superseding_event_id))
+        .collect();
+    for (id, target, action) in chain.iter().skip(1) {
+        if !record || known.contains(id) {
+            continue;
+        }
+        let s = StoredSupersession {
+            superseding_event_id: id.clone(),
+            case_id: case_id.into(),
+            superseded_event_id: target.clone().unwrap_or_default(),
+            superseded_outcome: String::new(),
+            superseded_signer: None,
+            signer: m.higher.public_key().to_hex(),
+            approver_label: Some("human".into()),
+            action: action.clone(),
+            reasoning: Some("forum".into()),
+            signed_at_s: now_s(),
+            recorded_at_ms: now_ms(),
+            authority: "forum-higher-role".into(),
+            effect: SupersessionEffect::Recorded,
+            case_status: String::new(),
+        };
+        record_delivered(repo, m, s).await;
+    }
+    if !repo.confirm_in_force(case_id).await.unwrap() {
+        return Ok(false);
+    }
+    match verdict {
+        Ok(()) => {
+            if !forum_oracle(m, case_id, local_root.as_deref()) {
+                return Err(format!(
+                    "review 12: a pull request requested for {case_id} although the forum's chain {:?} does not put \
+                     the approval {local_root:?} in force",
+                    m.forum_chain(case_id)
+                ));
+            }
+            Ok(true)
+        }
+        Err(why) => {
+            let reason = format!("{} {why}; tried again automatically", crate::actors::case_application::FORUM_UNCONFIRMED);
+            repo.mark_application_failed(case_id, &reason).await.unwrap();
+            Ok(false)
+        }
+    }
+}
+
 async fn status(repo: &SqliteEnrichmentRepository, case_id: &str) -> String {
     repo.get(case_id).await.unwrap().unwrap().status
 }
@@ -477,6 +635,7 @@ async fn supersede_at(
         effect: SupersessionEffect::Recorded,
         case_status: String::new(),
     };
+    m.forum_take(case_id, &s.superseding_event_id, Some(&s.superseded_event_id), &s.action);
     record_delivered(repo, m, s).await
 }
 
@@ -537,11 +696,12 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         attributed: true,
                         broker_pubkey: Some(m.original.public_key().to_hex()),
                         activity_urn: format!("urn:visionclaw:execution:legacy-{id}"),
-                        decision_event_id: Some(id),
+                        decision_event_id: Some(id.clone()),
                         decision_created_at_s: Some(now_s()),
                         ..Default::default()
                     })
                     .await;
+                m.forum_take(&c.case_id, &id, None, "approve");
             }
         }
         Ev::Approve(s) | Ev::Reject(s) => {
@@ -554,6 +714,40 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         ..Default::default()
                     })
                     .await;
+                m.forum_take(&c.case_id, &v.event_id, None, verb);
+            }
+        }
+        Ev::ApproveNotForwarded(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                let v = verified(&m.agent, &m.original, ApproverLabel::Human, &c.case_id, "approve");
+                let _ = repo
+                    .record_signed_decision(&v, DecisionProvenance {
+                        activity_urn: format!("urn:visionclaw:execution:{}", c.case_id),
+                        ..Default::default()
+                    })
+                    .await;
+            }
+        }
+        Ev::ForumOnlySupersede(s, approve) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if let Some((tip, _, _)) = m.forum_chain(&c.case_id).last().cloned() {
+                    let id = m.next_id();
+                    m.forum_take(&c.case_id, &id, Some(&tip), if approve { "approve" } else { "reject" });
+                }
+            }
+        }
+        Ev::AutoRelease => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
+            // The back-off has run out for every held case (30 min at most).
+            for p in PREFIXES {
+                for id in crate::actors::case_application::release_unconfirmed_at(repo, p, now_ms() + 31 * 60_000).await {
+                    if !independent_permits(repo, &id).await {
+                        let f = repo.outcome_in_force(&id).await.unwrap();
+                        return Err(format!("I1: automatic retry of {id} accepted with {f:?} in force"));
+                    }
+                }
             }
         }
         Ev::SupersedeOriginal(s, approve) | Ev::SupersedeHigher(s, approve) => {
@@ -603,12 +797,12 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
         }
-        Ev::OpenPr(s) => {
+        Ev::OpenPr(s) | Ev::OpenPrUnrecorded(s) => {
             if !m.gate_open {
                 return invariants(repo, m).await;
             }
             if let Some(c) = latest(repo, subject(s)).await {
-                if repo.confirm_in_force(&c.case_id).await.unwrap() {
+                if point_of_use(repo, m, &c.case_id, matches!(ev, Ev::OpenPr(_))).await? {
                     if !independent_permits(repo, &c.case_id).await {
                         let f = repo.outcome_in_force(&c.case_id).await.unwrap();
                         return Err(format!("I2: a pull request requested for {} with {f:?} in force", c.case_id));
@@ -630,7 +824,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 return invariants(repo, m).await;
             }
             if let Some(c) = latest(repo, subject(s)).await {
-                if repo.confirm_in_force(&c.case_id).await.unwrap() {
+                if point_of_use(repo, m, &c.case_id, true).await? {
                     // What the actor records when the GitHub call gives up.
                     let reason = "pull request creation failed: Failed to get ref: GitHub did not answer \
                                   within 30 s (timed out); the outcome upstream may be unknown";
@@ -901,6 +1095,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         effect: SupersessionEffect::Recorded,
                         case_status: String::new(),
                     };
+                    m.forum_take(&c.case_id, &crafted.superseding_event_id, Some(&crafted.superseded_event_id), &crafted.action);
                     record_delivered(repo, m, crafted).await;
                 }
             }
@@ -921,6 +1116,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         state: super::lifecycle::AWAITING_TARGET.into(),
                         reason: None,
                     };
+                    m.forum_take(&c.case_id, &id, Some(&f.decision_event_id), action);
                     if repo.park_supersession(&parked).await.unwrap() {
                         m.delivered.push((id, f.decision_event_id));
                     }
@@ -960,12 +1156,13 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                     attributed: true,
                     broker_pubkey: Some(m.original.public_key().to_hex()),
                     activity_urn: format!("urn:visionclaw:execution:legacy-{id}"),
-                    decision_event_id: Some(id),
+                    decision_event_id: Some(id.clone()),
                     decision_created_at_s: Some(now_s()),
                     ..Default::default()
                 })
                 .await
                 .unwrap();
+                m.forum_take(&case_id, &id, None, "approve");
                 if with_pr {
                     // That pull request is on the case's own branch (I3).
                     m.branches.insert(PrOwner::Case(case_id.clone()).branch(), case_id.clone());
@@ -1298,6 +1495,7 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         processed: HashSet::new(),
         legacy_pr: HashSet::new(),
         legacy_elevating: HashSet::new(),
+        forum: HashMap::new(),
     };
     for (i, ev) in events.iter().enumerate() {
         m.step = i;
@@ -1435,6 +1633,26 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),
             Ev::Claim(1), Ev::OpenPr(1),
+        ],
+        // Review 12 redesign: a rejection the subscription never delivered,
+        // then the claim and the pull request; the forum's view decides.
+        vec![Ev::Open(0), Ev::Approve(0), Ev::ForumOnlySupersede(0, false), Ev::Claim(0), Ev::OpenPr(0), Ev::AutoRelease],
+        // The same when the forum's rejection cannot be recorded here: only
+        // the forum's verdict holds the case.
+        vec![
+            Ev::Open(0), Ev::Approve(0), Ev::ForumOnlySupersede(0, false), Ev::Claim(0), Ev::OpenPrUnrecorded(0),
+            Ev::AutoRelease, Ev::Claim(0), Ev::OpenPrUnrecorded(0),
+        ],
+        // A decide-route approval the forum never stored: held, retried,
+        // held again, never applied.
+        vec![
+            Ev::Open(1), Ev::ApproveNotForwarded(1), Ev::Claim(1), Ev::OpenPr(1), Ev::AutoRelease, Ev::Claim(1),
+            Ev::OpenPr(1), Ev::Retry(1),
+        ],
+        // The forum re-approves after a rejection only it holds: never applied.
+        vec![
+            Ev::Open(2), Ev::Approve(2), Ev::ForumOnlySupersede(2, false), Ev::ForumOnlySupersede(2, true),
+            Ev::Claim(2), Ev::OpenPr(2), Ev::AutoRelease, Ev::Claim(2), Ev::OpenPr(2),
         ],
     ]
 }

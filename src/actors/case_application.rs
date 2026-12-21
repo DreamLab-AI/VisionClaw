@@ -22,8 +22,9 @@
 //!
 //! Any failure after the claim moves the case to `failed` with the reason,
 //! from which a deliberate retry or a re-proposal follows. Immediately before
-//! the pull request is requested the actor asks the store once more
-//! ([`SqliteEnrichmentRepository::confirm_in_force`], I2).
+//! the pull request is requested the actor asks the FORUM about the case and
+//! the store once more ([`confirm_at_point_of_use`]; I2, and since the
+//! redesign after independent review 12 the confirmation with the forum).
 
 use log::{info, warn};
 
@@ -35,6 +36,7 @@ use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
 };
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
+use crate::services::acsp::forum_confirmation;
 use crate::services::signed_decision::{check_applied_draft, VerifiedDecision};
 
 /// What claiming one approved case came to.
@@ -264,41 +266,16 @@ pub(crate) async fn reconcile_at_boot_as(
     Ok(BootReport { legacy, interrupted, unbound })
 }
 
-/// Boot, after the store part: wait for the relay intake's catch-up of every
-/// decision and supersession signed since the cursor (independent review 10,
-/// R10-1). True only when it completed; a failure, or an intake that ended
-/// without answering, is logged with `who` and is false, so the caller's
-/// gate stays shut and its back-off runs the boot attempt again.
-pub(crate) async fn await_catch_up(
-    who: &str,
-    answer: tokio::sync::oneshot::Receiver<Result<crate::services::acsp::client::CatchUp, String>>,
-) -> bool {
-    match answer.await {
-        Ok(Ok(c)) => {
-            info!("{who} missed decisions caught up: {} event(s) read in {} page(s); the gate opens", c.events, c.pages);
-            true
-        }
-        Ok(Err(e)) => {
-            warn!(
-                "{who} catch-up of missed decisions FAILED: {e}; no approved case is applied until a catch-up \
-                 completes, because a decision signed while the server was down may overturn it"
-            );
-            false
-        }
-        Err(_) => {
-            warn!("{who} the relay intake ended before its catch-up answered; no approved case is applied");
-            false
-        }
-    }
-}
-
 /// Whether an actor may drive (claim and apply) and run its cycle yet: only
-/// once its boot reconciliation has SUCCEEDED (independent review 4, M1,
-/// safeguard one; the claim check in [`fail_interrupted`] is safeguard two;
-/// review 6, F6: a reconciliation that could not read the store no longer
-/// opens it) AND the relay intake's catch-up of the decisions signed while
-/// the server was down has completed (independent review 10, R10-1: both
-/// are one boot attempt, reported here as one outcome).
+/// once the STORE part of its boot reconciliation has SUCCEEDED (independent
+/// review 4, M1, safeguard one; the claim check in [`fail_interrupted`] is
+/// safeguard two; review 6, F6: a reconciliation that could not read the
+/// store no longer opens it). Since the point-of-use confirmation (after
+/// independent review 12) the gate no longer waits for the relay intake's
+/// catch-up (review 10, R10-1): each case is confirmed with the forum
+/// immediately before it is applied, so a relay that cannot be read at boot
+/// no longer holds every application back, and there is no catch-up
+/// condition that can keep the gate shut for ever (R12-1).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DriveGate {
     reconciled: bool,
@@ -317,18 +294,16 @@ impl DriveGate {
         self.reconciled
     }
 
-    /// A boot attempt (reconciliation, then the catch-up) ended. On success
-    /// the gate opens (`None`). On failure it stays shut and the answer is
-    /// how long to wait before trying again: 2 s, doubling, at most 5 min.
-    /// Meanwhile the actor claims nothing, applies nothing and runs no cycle
-    /// (so no new case from the cycle, no re-check, no expiry beyond each
-    /// attempt's own). The relay intake is NOT running: it is started by
-    /// each attempt and stops when that attempt's catch-up fails, and the
-    /// next attempt reads from the cursor again (before review 10 this said
-    /// it kept recording; that stopped being true with review 8's N3).
-    /// Decisions and supersessions through the decide routes and the headset
-    /// are still recorded in the store; the merge poll keeps resolving pull
-    /// requests already open; a spoken command can still open a case.
+    /// A boot reconciliation (its store part) ended. On success the gate
+    /// opens (`None`). On failure it stays shut and the answer is how long
+    /// to wait before trying again: 2 s, doubling, at most 5 min. Meanwhile
+    /// the actor claims nothing, applies nothing and runs no cycle (so no
+    /// new case from the cycle, no re-check, no expiry beyond each attempt's
+    /// own). Decisions and supersessions through the decide routes and the
+    /// headset are still recorded in the store; the merge poll keeps
+    /// resolving pull requests already open; a spoken command can still open
+    /// a case. The relay intake is started once the gate opens, and runs
+    /// independently of it.
     pub(crate) fn reconciled(&mut self, ok: bool) -> Option<std::time::Duration> {
         if ok {
             self.reconciled = true;
@@ -549,4 +524,377 @@ pub(crate) async fn expire_stale_pending(
         }
     }
     Ok(expired)
+}
+
+// ---------------------------------------------------------------------------
+// Confirmation with the forum at the point of use (after independent review
+// 12, 2026-12-21)
+// ---------------------------------------------------------------------------
+
+/// The reason prefix of an application the forum did not confirm. The case
+/// is `failed` with it (no new state), and the owning actor retries it by
+/// itself with a back-off ([`release_unconfirmed`]).
+pub(crate) const FORUM_UNCONFIRMED: &str = "forum_unconfirmed:";
+
+/// Who an automatic retry of an unconfirmed case is recorded as (the retry
+/// transition's reason is `retry requested by` this).
+pub(crate) const FORUM_RETRY_BY: &str = "system:forum-confirmation";
+
+/// The first wait before a case the forum did not confirm is tried again.
+pub(crate) const FORUM_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(60);
+/// The longest wait between automatic tries.
+pub(crate) const FORUM_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// How long a case may stay unconfirmable before automatic tries stop and it
+/// is shown as stuck, for a person (a deliberate retry starts again).
+pub(crate) const FORUM_RETRY_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+/// The wait after the `attempts`-th unconfirmed try in a row: 1 min,
+/// doubling, at most 30 min.
+pub(crate) fn forum_retry_backoff(attempts: u32) -> std::time::Duration {
+    FORUM_RETRY_FIRST
+        .saturating_mul(1u32 << attempts.saturating_sub(1).min(16))
+        .min(FORUM_RETRY_MAX)
+}
+
+/// The unbroken run of unconfirmed tries at the end of a case's transition
+/// log: how many, and when the first of them failed. A claim, or an
+/// automatic retry, between them does not break the run; anything else (a
+/// decision, a deliberate retry by a person, any other failure) does.
+fn unconfirmed_streak(log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition]) -> (u32, Option<i64>) {
+    use crate::adapters::sqlite_enrichment_repository::lifecycle::Cause;
+    let automatic = format!("retry requested by {FORUM_RETRY_BY}");
+    let mut n = 0;
+    let mut first = None;
+    for t in log.iter().rev() {
+        if t.cause == Cause::ApplicationFailed.as_str()
+            && t.reason.as_deref().is_some_and(|r| r.starts_with(FORUM_UNCONFIRMED))
+        {
+            n += 1;
+            first = Some(t.at_ms);
+        } else if t.cause == Cause::Claim.as_str()
+            || (t.cause == Cause::Retry.as_str() && t.reason.as_deref() == Some(automatic.as_str()))
+        {
+            continue;
+        } else {
+            break;
+        }
+    }
+    (n, first)
+}
+
+/// Where a case the forum did not confirm stands.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct UnconfirmedPlan {
+    /// Unconfirmed tries in a row.
+    pub attempts: u32,
+    /// When the first of them failed.
+    pub first_at_ms: i64,
+    /// When the last of them failed.
+    pub last_at_ms: i64,
+    /// When the owning actor tries again by itself; `None` once it has
+    /// stopped trying ([`FORUM_RETRY_GIVE_UP`]): the case is stuck and waits
+    /// for a person.
+    pub next_at_ms: Option<i64>,
+}
+
+/// The plan of a `failed` case whose last failure is an unconfirmed try,
+/// from its transition log; `None` for any other case.
+pub(crate) fn unconfirmed_plan(log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition]) -> Option<UnconfirmedPlan> {
+    let last = log.last()?;
+    if last.to_status != CaseState::Failed.as_str()
+        || !last.reason.as_deref().is_some_and(|r| r.starts_with(FORUM_UNCONFIRMED))
+    {
+        return None;
+    }
+    let (attempts, first) = unconfirmed_streak(log);
+    let first_at_ms = first.unwrap_or(last.at_ms);
+    let stuck = last.at_ms.saturating_sub(first_at_ms) >= FORUM_RETRY_GIVE_UP.as_millis() as i64;
+    Some(UnconfirmedPlan {
+        attempts,
+        first_at_ms,
+        last_at_ms: last.at_ms,
+        next_at_ms: (!stuck).then(|| last.at_ms + forum_retry_backoff(attempts).as_millis() as i64),
+    })
+}
+
+/// What the confirmation immediately before the pull request came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PointOfUse {
+    /// The forum confirmed the approval and the store says it is still in
+    /// force: request the pull request now.
+    Proceed,
+    /// The store stopped the application (`superseded`, or no longer
+    /// `applying`): nothing more to do.
+    Stopped,
+    /// The forum did not confirm it: the case is `failed` with
+    /// [`FORUM_UNCONFIRMED`] and the reason, and is tried again with a
+    /// back-off.
+    Held(String),
+    /// The store could not be read or written: `failed` with that reason.
+    Failed,
+}
+
+/// THE decision "may this claimed case be applied now", made immediately
+/// before its pull request is requested (where `confirm_in_force` alone ran
+/// before independent review 12's redesign). Both elevation actors call it
+/// from their `apply_case`, after the claim, the re-admission, the draft
+/// check, their gate and the token check:
+///
+/// 1. the forum is asked for this one case's chain
+///    ([`forum_confirmation::ask_forum`]): every page of the decisions API,
+///    the relay's `#d` answer best effort; every link verified and admitted
+///    (the first-order decision through
+///    [`crate::handlers::enrichment_proposals_handler::admit_signed_decision`]
+///    against `case` and `journal`, as the claim re-admitted it); the
+///    outcome in force computed here by the one statement;
+/// 2. the verified supersessions are recorded here through the same path as
+///    the relay intake's, so the local view catches up with whatever the
+///    subscription missed;
+/// 3. the store's own check ([`SqliteEnrichmentRepository::confirm_in_force`])
+///    runs, and may stop the application (`superseded`);
+/// 4. only when the forum confirmed (its first-order decision is the
+///    approval recorded here, and its outcome in force is an approval with
+///    every link approval-class, agreeing with the forum's own statement)
+///    AND the store confirmed is the answer [`PointOfUse::Proceed`].
+///
+/// A failed, incomplete or unverifiable read is never "no rejections": the
+/// case is held (`failed` with [`FORUM_UNCONFIRMED`]), and only this case:
+/// nothing else waits for it.
+pub(crate) async fn confirm_at_point_of_use(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    case: &EnrichmentProposal,
+    forum: &impl forum_confirmation::ForumReader,
+    authority: &DecisionAuthority,
+    journal: impl Fn(&str) -> Option<nostr_bbs_core::event::NostrEvent>,
+) -> PointOfUse {
+    let local_root = match repo.signed_approval_event(case_id).await {
+        Ok(r) => r.map(|(id, _)| id),
+        Err(e) => {
+            fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            return PointOfUse::Failed;
+        }
+    };
+    let answer = match &local_root {
+        Some(root) => {
+            let forward = repo
+                .forum_forwards_for(case_id)
+                .await
+                .ok()
+                .and_then(|f| f.into_iter().find(|(id, _)| id.eq_ignore_ascii_case(root)).map(|(_, f)| f));
+            let admit_root = |ev: &nostr_bbs_core::event::NostrEvent| {
+                admit_signed_decision(case_id, ev, None, Some(case), &journal, authority)
+                    .map(|v| forum_confirmation::AdmittedRoot {
+                        action: v.action,
+                        signer: v.signer,
+                        created_at: v.created_at,
+                        request_signer: v.request_signer,
+                    })
+                    .map_err(|r| format!("the forum's decision {} is not admissible here: {} {}", ev.id, r.code, r.error))
+            };
+            forum_confirmation::ask_forum(forum, case_id, case, &admit_root, authority, root, forward.as_deref()).await
+        }
+        None => forum_confirmation::ForumAnswer {
+            verdict: Err("no signed, attributed approval is recorded here to confirm".into()),
+            chain: None,
+        },
+    };
+    if let Some(chain) = &answer.chain {
+        record_forum_links(repo, case_id, case, chain, authority).await;
+    }
+    match repo.confirm_in_force(case_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            warn!("[Application] case {case_id}: the approval left force before the pull request was requested; stopped");
+            return PointOfUse::Stopped;
+        }
+        Err(e) => {
+            fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            return PointOfUse::Failed;
+        }
+    }
+    match answer.verdict {
+        Ok(()) => {
+            info!("[Application] case {case_id}: the forum confirms the approval in force; requesting the pull request");
+            PointOfUse::Proceed
+        }
+        Err(why) => {
+            hold(repo, case_id, &why).await;
+            PointOfUse::Held(why)
+        }
+    }
+}
+
+/// Record the verified supersessions of the forum's chain here, through the
+/// relay intake's own path ([`crate::services::acsp::client::record_relayed_supersession`]);
+/// already-recorded ones are replays. Failures are logged: the decision to
+/// apply does not rest on them.
+async fn record_forum_links(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    case: &EnrichmentProposal,
+    chain: &forum_confirmation::VerifiedChain,
+    authority: &DecisionAuthority,
+) {
+    for ev in &chain.supersessions {
+        if let Err(e) =
+            crate::services::acsp::client::record_relayed_supersession(repo, case_id, ev, Some(case), authority).await
+        {
+            warn!("[Application] case {case_id}: the forum's supersession {} was not recorded here: {e}", ev.id);
+        }
+    }
+}
+
+/// `applying → failed` with [`FORUM_UNCONFIRMED`], the reason and what
+/// happens next (when it is tried again, or that it is stuck).
+async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, why: &str) {
+    let log = repo.transitions_for(case_id).await.unwrap_or_default();
+    let now = wall_ms();
+    let (before, first) = unconfirmed_streak(&log);
+    let attempts = before + 1;
+    let first = first.unwrap_or(now);
+    let plan = if now.saturating_sub(first) >= FORUM_RETRY_GIVE_UP.as_millis() as i64 {
+        format!(
+            "STUCK: unconfirmable for {} h ({attempts} tries); no further automatic try: check the forum (and {}), \
+             then retry (POST /api/broker/cases/{case_id}/retry) or re-propose",
+            (now - first) / 3_600_000,
+            forum_confirmation::FORUM_API_URL_ENV
+        )
+    } else {
+        format!(
+            "tried again automatically in {} s (try {attempts})",
+            forum_retry_backoff(attempts).as_secs()
+        )
+    };
+    let reason = format!(
+        "{FORUM_UNCONFIRMED} the forum did not confirm this case's approval, so no pull request was requested: {why}; {plan}"
+    );
+    warn!("[Application] case {case_id} HELD: {reason}");
+    match repo.mark_application_failed(case_id, &reason).await {
+        Ok(true) => {}
+        Ok(false) => warn!("[Application] case {case_id} was not applying; the hold was not recorded"),
+        Err(e) => warn!("[Application] hold of {case_id} not recorded: {e}"),
+    }
+}
+
+/// Each drive, before claiming: every `failed` case under `prefix` that the
+/// forum did not confirm, whose back-off has run out and that has not been
+/// tried for [`FORUM_RETRY_GIVE_UP`], goes back to `approved` through the
+/// retry transition (as [`FORUM_RETRY_BY`]), when the store would accept a
+/// retry ([`SqliteEnrichmentRepository::retry_refusal`]: an approval still
+/// in force, its signed event kept, not re-proposed). Returns the ids moved.
+pub(crate) async fn release_unconfirmed(repo: &SqliteEnrichmentRepository, prefix: &str) -> Vec<String> {
+    release_unconfirmed_at(repo, prefix, wall_ms()).await
+}
+
+/// [`release_unconfirmed`] at `now_ms` (tests drive the clock).
+pub(crate) async fn release_unconfirmed_at(repo: &SqliteEnrichmentRepository, prefix: &str, now_ms: i64) -> Vec<String> {
+    let mut released = Vec::new();
+    for case in cases_in(repo, prefix, CaseState::Failed).await {
+        let id = case.case_id;
+        let Ok(log) = repo.transitions_for(&id).await else { continue };
+        let Some(plan) = unconfirmed_plan(&log) else { continue };
+        let Some(next) = plan.next_at_ms else { continue };
+        if now_ms < next {
+            continue;
+        }
+        match repo.retry_refusal(&id).await {
+            Ok(None) => {}
+            Ok(Some((code, why))) => {
+                info!("[Application] case {id} is not tried again: {code}: {why}");
+                continue;
+            }
+            Err(e) => {
+                warn!("[Application] case {id}: retry check failed: {e}");
+                continue;
+            }
+        }
+        match repo.retry_application(&id, FORUM_RETRY_BY).await {
+            Ok(true) => {
+                info!("[Application] case {id}: asking the forum again (try {})", plan.attempts + 1);
+                released.push(id);
+            }
+            Ok(false) => {}
+            Err(e) => warn!("[Application] case {id}: automatic retry not recorded: {e}"),
+        }
+    }
+    released
+}
+
+/// The merge poll, for a case whose pull request is still open: ask the
+/// forum, and when its VERIFIED outcome in force is no longer an approval,
+/// record its links here, which marks the supersession `pending-review`
+/// (the existing mark for "superseded after VisionClaw acted": nothing is
+/// undone). Returns what a person must hear, when there is something; a
+/// forum that cannot be read or verified changes nothing here.
+pub(crate) async fn recheck_open_pull_request(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    forum: &impl forum_confirmation::ForumReader,
+    authority: &DecisionAuthority,
+) -> Option<String> {
+    let case = repo.get(case_id).await.ok().flatten()?;
+    let in_force = repo.outcome_in_force(case_id).await.ok().flatten()?;
+    let root = repo
+        .decisions_for(case_id)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|d| d.decision_event_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(&in_force.decision_event_id)))?;
+    // The first-order decision was admitted when it was recorded; the
+    // forum's must be that same signed event (its request is no longer
+    // journaled once the case is elevating).
+    let admit_root = |ev: &nostr_bbs_core::event::NostrEvent| {
+        if !ev.id.eq_ignore_ascii_case(&in_force.decision_event_id) {
+            return Err(format!(
+                "the forum's decision on this case is {}, not {} recorded here",
+                ev.id, in_force.decision_event_id
+            ));
+        }
+        Ok(forum_confirmation::AdmittedRoot {
+            action: root.outcome.clone(),
+            signer: root.broker_pubkey.clone().unwrap_or_default(),
+            created_at: root.decision_created_at_s.unwrap_or_default().max(0) as u64,
+            request_signer: root.request_signer.clone().unwrap_or_default(),
+        })
+    };
+    let view = match forum_confirmation::read_forum_view(forum, case_id).await {
+        Ok(v) => v,
+        Err(e) => {
+            log::debug!("[Application] case {case_id}: open pull request not re-checked with the forum: {e}");
+            return None;
+        }
+    };
+    let chain = match forum_confirmation::verify_forum_view(case_id, &view, &admit_root, authority, &case) {
+        Ok(c) => c,
+        Err(e) => {
+            log::debug!("[Application] case {case_id}: the forum's chain did not verify for the merge poll: {e}");
+            return None;
+        }
+    };
+    if chain.in_force.permits_application() {
+        return None;
+    }
+    record_forum_links(repo, case_id, &case, &chain, authority).await;
+    let marked = repo
+        .supersessions(Some(case_id))
+        .await
+        .ok()
+        .is_some_and(|s| s.iter().any(|s| s.pending_review()));
+    Some(format!(
+        "case {case_id}: its pull request is still open, but on the forum the outcome in force is now '{}' ({}, after \
+         {} supersession(s)){}; nothing is undone: close or review the pull request \
+         (GET /api/broker/decisions/superseded)",
+        chain.in_force.outcome,
+        chain.in_force.event_id,
+        chain.in_force.depth,
+        if marked { ", marked pending-review" } else { ", and it could not be recorded here as pending-review" }
+    ))
 }

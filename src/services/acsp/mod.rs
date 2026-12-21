@@ -12,6 +12,7 @@
 //!   loader every panel signer reads it through
 
 pub mod client;
+pub mod forum_confirmation;
 pub mod events;
 pub mod key_file;
 

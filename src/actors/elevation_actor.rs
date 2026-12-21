@@ -31,7 +31,7 @@ use serde_json::json;
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
-use crate::actors::case_application::{self, Claimed};
+use crate::actors::case_application::{self, Claimed, PointOfUse};
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{self as case_lifecycle, generation_of};
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal as StoredProposal, EnrichmentStoreError,
@@ -1097,21 +1097,20 @@ fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
 
 /// The relay intake for this panel's decisions: the subscription records
 /// each decision in the store (its cursor lives there too) and forwards it
-/// to the actor as a wake-up. Started by boot reconciliation once the store
-/// part has succeeded; the answer on the returned receiver says whether the
-/// catch-up of decisions signed while the server was down completed
-/// (independent review 10, R10-1). On failure the intake has stopped and the
-/// next reconciliation attempt starts it again.
+/// to the actor as a wake-up. Started once, when boot reconciliation's store
+/// part has succeeded and the gate has opened. Since the point-of-use
+/// confirmation (after independent review 12) it is a notification: nothing
+/// waits for it, and each case is confirmed with the forum before it is
+/// applied.
 fn spawn_decision_subscription(
     client: Arc<AcspClient>,
     cursor_repo: Arc<SqliteEnrichmentRepository>,
     addr: Addr<ElevationActor>,
-) -> tokio::sync::oneshot::Receiver<Result<crate::services::acsp::client::CatchUp, String>> {
+) {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
-    let (caught_up, answer) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         client
-            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo), caught_up)
+            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo))
             .await;
     });
     tokio::spawn(async move {
@@ -1119,7 +1118,6 @@ fn spawn_decision_subscription(
             addr.do_send(Decision(d));
         }
     });
-    answer
 }
 
 impl Actor for ElevationActor {
@@ -1129,11 +1127,10 @@ impl Actor for ElevationActor {
         info!("[Elevation] actor starting (panel '{PANEL_ID}', case prefix '{CASE_PREFIX}')");
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
-        // The relay intake starts inside boot reconciliation, after its
-        // store part has succeeded (independent review 8, N3), and the gate
-        // opens only once the intake's catch-up of every decision signed
-        // while the server was down has completed (independent review 10,
-        // R10-1): the `Reconcile` handler.
+        // The relay intake starts when boot reconciliation's store part has
+        // succeeded (independent review 8, N3) and the gate has opened: the
+        // `Reconcile` handler. Nothing waits for it: each case is confirmed
+        // with the forum before it is applied (after independent review 12).
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1471,12 +1468,13 @@ impl Handler<Reconcile> for ElevationActor {
     /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
     /// pending), move legacy rows, fail applications a previous process left
     /// `applying`, list pending cases that record no request, prune the
-    /// request journal. Then start the relay intake and wait for its
-    /// catch-up of every decision and supersession signed since the cursor
-    /// (independent review 10, R10-1). Only when both succeeded does the gate
-    /// open and the first drive and cycle run. When either fails the gate
-    /// stays shut and the whole attempt runs again after the back-off
-    /// (independent review 6, F6), until it succeeds.
+    /// request journal. When that succeeded the gate
+    /// opens, the relay intake starts and the first drive and cycle run;
+    /// when it failed the gate stays shut and the attempt runs again after
+    /// the back-off (independent review 6, F6), until it succeeds. Since the
+    /// point-of-use confirmation (after independent review 12) the gate no
+    /// longer waits for the intake's catch-up (review 10, R10-1): a relay
+    /// that cannot be read at boot holds nothing back.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
         if self.gate.may_drive() {
             return;
@@ -1518,36 +1516,36 @@ impl Handler<Reconcile> for ElevationActor {
                     }
                 };
                 let Some(acsp) = acsp else {
-                    warn!("[Elevation] boot: no relay client, so missed decisions cannot be caught up");
+                    warn!("[Elevation] boot: no relay client (the panel key could not be loaded), so no case can be confirmed or recorded");
                     return false;
                 };
                 acsp.prune_request_journal(&repo).await;
                 info!(
-                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound; catching up missed decisions",
+                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
                     open,
                     expired,
                     boot.legacy.len(),
                     boot.interrupted,
                     boot.unbound.len()
                 );
-                // The intake starts now, and nothing is applied until its
-                // catch-up has completed (review 10, R10-1).
-                let answer = spawn_decision_subscription(acsp, repo.clone(), addr);
-                case_application::await_catch_up("[Elevation]", answer).await
+                true
             })
-            .map(|ok, act, ctx| match act.gate.reconciled(ok) {
-                // Only now may a drive claim anything (review 4, M1), only
-                // after a reconciliation that succeeded (review 6, F6), and
-                // only once every decision signed while the server was down
-                // is recorded (review 10, R10-1).
+            .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
+                // Only now may a drive claim anything (review 4, M1), and
+                // only after a reconciliation that succeeded (review 6, F6).
+                // The relay intake starts now and nothing waits for it: each
+                // case is confirmed with the forum before it is applied.
                 None => {
+                    if let Some(acsp) = act.acsp.clone() {
+                        spawn_decision_subscription(acsp, act.enrichment_repo.clone(), addr.clone());
+                    }
                     ctx.address().do_send(Drive);
                     ctx.address().do_send(RunCycle);
                 }
                 Some(wait) => {
                     warn!(
-                        "[Elevation] boot reconciliation or the catch-up of missed decisions incomplete; nothing is \
-                         claimed or applied, and no cycle runs, until both succeed; trying again in {} s",
+                        "[Elevation] boot reconciliation incomplete; nothing is claimed or applied, and no cycle \
+                         runs, until it succeeds; trying again in {} s",
                         wait.as_secs()
                     );
                     ctx.run_later(wait, |_act, ctx| ctx.address().do_send(Reconcile));
@@ -1618,6 +1616,9 @@ impl Handler<Drive> for ElevationActor {
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 acsp.settle_parked_supersessions(&repo).await;
+                // Cases the forum did not confirm, whose back-off has run
+                // out, are asked about again (point-of-use confirmation).
+                case_application::release_unconfirmed(&repo, CASE_PREFIX).await;
                 let mut outcomes = Vec::new();
                 for case in case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await {
                     outcomes.push(apply_case(&repo, &acsp, base_src.clone(), &case.case_id).await);
@@ -1728,19 +1729,23 @@ async fn apply_case(
         .await;
         return ApplyOutcome::Failed { gate: false };
     }
-    // I2: the store says once more, immediately before the pull request is
-    // requested, that the case is still being applied and its approval is
-    // still in force; a supersession that landed meanwhile stops it here.
-    match repo.confirm_in_force(case_id).await {
-        Ok(true) => {}
-        Ok(false) => {
-            warn!("[Elevation] case {case_id}: the approval left force before the pull request was requested; stopped");
-            return ApplyOutcome::Skipped;
-        }
-        Err(e) => {
-            case_application::fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
-            return ApplyOutcome::Failed { gate: false };
-        }
+    // I2, and the confirmation with the forum (after independent review 12):
+    // immediately before the pull request is requested, the forum is asked
+    // about this case and the store once more; a supersession anywhere stops
+    // it here, and a forum that cannot confirm it holds only this case.
+    match case_application::confirm_at_point_of_use(
+        repo,
+        case_id,
+        &case,
+        &acsp.forum(),
+        &authority,
+        |id| acsp.own_journaled_request(id),
+    )
+    .await
+    {
+        PointOfUse::Proceed => {}
+        PointOfUse::Stopped | PointOfUse::Held(_) => return ApplyOutcome::Skipped,
+        PointOfUse::Failed => return ApplyOutcome::Failed { gate: false },
     }
     let pr = GitHubPRService::new();
     let agent_ctx = AgentContext {
@@ -1828,6 +1833,19 @@ impl Handler<PollPrs> for ElevationActor {
                         Ok(state) => {
                             let Some((event_status, _)) = terminal_for_pr_state(state) else {
                                 still_open += 1;
+                                // Still open: when the forum's verified outcome
+                                // is no longer an approval, it is marked for a
+                                // person (pending-review), never left silent.
+                                if let Some(warning) = case_application::recheck_open_pull_request(
+                                    &repo,
+                                    &case_id,
+                                    &acsp.forum(),
+                                    &acsp.decision_authority(),
+                                )
+                                .await
+                                {
+                                    warn!("[Elevation] {warning}");
+                                }
                                 continue;
                             };
                             if let Err(e) = acsp

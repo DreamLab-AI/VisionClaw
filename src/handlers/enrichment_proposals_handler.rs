@@ -1971,7 +1971,10 @@ pub(crate) async fn case_history_body(
 /// supersessions parked or refused, and signed decisions the forum did not
 /// take. Also (independent review 8) pending cases whose request the relay
 /// has not confirmed, with the marker's reason, since and checks, and rows
-/// whose body cannot be read (every other read skips them).
+/// whose body cannot be read (every other read skips them). A failed case
+/// the forum did not confirm at the point of use carries `forum_unconfirmed`:
+/// its tries, when it is tried again, or `stuck` (after independent review
+/// 12).
 pub(crate) async fn lifecycle_status_body(
     repo: &SqliteEnrichmentRepository,
 ) -> Result<serde_json::Value, String> {
@@ -2009,10 +2012,23 @@ pub(crate) async fn lifecycle_status_body(
             match S::parse(&p.status) {
                 Some(S::Failed) => {
                     let refusal = repo.retry_refusal(&p.case_id).await.map_err(|e| e.to_string())?;
+                    // A case the forum did not confirm at the point of use:
+                    // when it is tried again by itself, or that it is stuck
+                    // and waits for a person (after independent review 12).
+                    let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions).map(|plan| {
+                        serde_json::json!({
+                            "attempts": plan.attempts,
+                            "first_at_ms": plan.first_at_ms,
+                            "last_at_ms": plan.last_at_ms,
+                            "next_at_ms": plan.next_at_ms,
+                            "stuck": plan.next_at_ms.is_none(),
+                        })
+                    });
                     failed.push(serde_json::json!({
                         "case_id": p.case_id, "reason": reason,
                         "retryable": refusal.is_none(),
                         "retry_refusal": refusal.map(|(code, reason)| serde_json::json!({ "code": code, "reason": reason })),
+                        "forum_unconfirmed": unconfirmed,
                     }))
                 }
                 Some(S::PublishFailed) => publish_failed.push(serde_json::json!({
