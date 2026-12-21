@@ -129,3 +129,13 @@ Owner rulings of 2026-12-20, verbatim: "my key approves with stratum agent backu
 - The approver roster is labelled: `<key>` is a human approver, `<key>:custodial` a key an agent holds on the owner's behalf. A custodial decision is verified like any other and is recorded and shown as custodial in the row, API, audit record, case history and write-back provenance.
 - The rule that a decision's signer may not sign the proposal it answers stands. A custodial approver may not approve a proposal signed by a custodial key or this service's agent key unless agent-only sign-off is allowed: allowed by default in development, refused in production, overridable, and listed for review at `GET /api/broker/decisions/agent-only`. In development an agent's proposal can therefore be approved by an agent's key with no human involved.
 - The headset no longer only records unattributed recommendations: once its device key is paired to a human's remote signer from the control centre, a headset decision is signed by that human's own signer (NIP-46, the server as client) and goes through the same signed-decision ingest. An unpaired headset is refused.
+
+## Note — 2026-12-21: the three write surfaces with no signed decision are recorded, not gated
+
+Three surfaces still change shared facts without the human-signed kind-31403 this record requires, and whether to gate them is the owner's decision, not yet made. Nothing about who may use them has changed. What they allow today is pinned by `tests/unsigned_write_paths_auth.rs`, run under the real `/api` gate:
+
+- `POST /api/ingest/writeback`: Admin or Owner (`DECIDE_LEVEL`, checked in the handler after the JSON body is read, and now before the application state is looked up); attributed to the caller.
+- `POST /api/decisions/record`: **any Editor or above**, no role beyond the `/api` gate's mutation level (`WriteGraph`; the scope's own `RequireAuth::authenticated()` adds nothing). Every other governed write needs Admin.
+- Every mutating `/api/ontology/*` route, and `POST /api/ontology/derived` and `/derived/regenerate`: power user (Admin or Owner).
+
+From now on every successful write through them leaves one row in the role store's `unsigned_write_audit` table, beside the role-change audit (ADR-2010): the caller, the surface, the method and path, the SHA-256 and size of the body, the status, and `signed_decision` empty (`src/middleware/unsigned_write_audit.rs`). `POST /api/ontology/query` and `/sparql` are reads and are not recorded. Whatever the owner rules, there is a record of what was written meanwhile. The decision is unchanged.

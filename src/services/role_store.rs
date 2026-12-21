@@ -71,6 +71,66 @@ const AUDIT_TABLE_DDL: &str = r#"CREATE TABLE IF NOT EXISTS role_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_role_audit_target ON role_audit (target, id);"#;
 
+/// DDL for the append-only record of writes to shared facts made with no
+/// signed decision. Created idempotently by [`RoleStore::new`] beside
+/// `role_audit`, in the same database and by the same inline scheme.
+///
+/// Three write surfaces change shared facts without a human-signed kind-31403:
+/// `POST /api/ingest/writeback`, `POST /api/decisions/record` and the mutating
+/// `/api/ontology/*` routes with `/api/ontology/derived`. Whether they should be
+/// gated is the owner's decision; until it is made, every successful write
+/// through them leaves one row here (see
+/// [`crate::middleware::unsigned_write_audit`]). `signed_decision` is the
+/// event id of a verified decision the write cited; it is `NULL` for every row
+/// today, because none of these routes takes one.
+const UNSIGNED_WRITE_AUDIT_DDL: &str = r#"CREATE TABLE IF NOT EXISTS unsigned_write_audit (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor           TEXT NOT NULL,
+    surface         TEXT NOT NULL,
+    method          TEXT NOT NULL,
+    path            TEXT NOT NULL,
+    status          INTEGER NOT NULL,
+    body_sha256     TEXT NOT NULL,
+    body_bytes      INTEGER NOT NULL,
+    signed_decision TEXT,
+    at              INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+);"#;
+
+/// One successful write to a shared fact made with no signed decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsignedWrite {
+    /// Pubkey of the authenticated caller, or `unauthenticated` when no
+    /// identity reached the request (never the case on these surfaces today).
+    pub actor: String,
+    /// Which write surface: `ingest-writeback`, `decisions-record`,
+    /// `ontology` or `ontology-derived`.
+    pub surface: String,
+    /// HTTP method.
+    pub method: String,
+    /// Path and query string as requested (it names the class, axiom or case).
+    pub path: String,
+    /// HTTP status of the successful response.
+    pub status: u16,
+    /// Lowercase hex SHA-256 of the request body the handler read.
+    pub body_sha256: String,
+    /// Bytes of request body the handler read.
+    pub body_bytes: u64,
+    /// The verified signed decision the write cited; `None` on every route
+    /// recorded today.
+    pub signed_decision: Option<String>,
+}
+
+/// A stored [`UnsignedWrite`] with its id and time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsignedWriteRecord {
+    /// Monotonic record id.
+    pub id: i64,
+    /// The write.
+    pub write: UnsignedWrite,
+    /// Unix seconds.
+    pub at: i64,
+}
+
 /// One recorded role change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleAuditRecord {
@@ -273,6 +333,7 @@ impl RoleStore {
         let (migrated, kept, total) = conn
             .call(|c| -> rusqlite::Result<_> {
                 c.execute_batch(AUDIT_TABLE_DDL)?;
+                c.execute_batch(UNSIGNED_WRITE_AUDIT_DDL)?;
                 let existing_sql: Option<String> = c
                     .query_row(
                         "SELECT sql FROM sqlite_master WHERE type='table' AND name='user_roles'",
@@ -663,6 +724,65 @@ impl RoleStore {
                 at,
             })
             .collect())
+    }
+
+    /// Append one [`UnsignedWrite`] to the audit table.
+    pub async fn record_unsigned_write(&self, write: UnsignedWrite) -> Result<(), RoleStoreError> {
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.execute(
+                    "INSERT INTO unsigned_write_audit
+                     (actor, surface, method, path, status, body_sha256, body_bytes, signed_decision)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    rusqlite::params![
+                        write.actor,
+                        write.surface,
+                        write.method,
+                        write.path,
+                        write.status,
+                        write.body_sha256,
+                        write.body_bytes as i64,
+                        write.signed_decision,
+                    ],
+                )?;
+                Ok(())
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Every recorded [`UnsignedWrite`], oldest first.
+    pub async fn unsigned_writes(&self) -> Result<Vec<UnsignedWriteRecord>, RoleStoreError> {
+        let rows = self
+            .conn
+            .call(|c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare(
+                    "SELECT id, actor, surface, method, path, status, body_sha256, body_bytes,
+                            signed_decision, at
+                     FROM unsigned_write_audit ORDER BY id",
+                )?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok(UnsignedWriteRecord {
+                            id: r.get(0)?,
+                            write: UnsignedWrite {
+                                actor: r.get(1)?,
+                                surface: r.get(2)?,
+                                method: r.get(3)?,
+                                path: r.get(4)?,
+                                status: r.get(5)?,
+                                body_sha256: r.get(6)?,
+                                body_bytes: r.get::<_, i64>(7)? as u64,
+                                signed_decision: r.get(8)?,
+                            },
+                            at: r.get(9)?,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows)
+            })
+            .await?;
+        Ok(rows)
     }
 
     /// Whether any pubkey currently holds `Owner`. Used by the startup lockout

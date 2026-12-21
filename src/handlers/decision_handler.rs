@@ -324,6 +324,11 @@ pub fn configure_decision_routes(cfg: &mut web::ServiceConfig) {
             .route("/{urn}/trace", web::get().to(trace_decision))
             .service(
                 web::scope("/record")
+                    // Records every successful write: it cites no signed
+                    // decision (owner's decision pending; see the module).
+                    .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                        crate::middleware::unsigned_write_audit::Surface::DecisionsRecord,
+                    ))
                     .wrap(RequireAuth::authenticated())
                     .route("", web::post().to(record_decision)),
             ),

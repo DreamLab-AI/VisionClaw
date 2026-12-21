@@ -1740,6 +1740,12 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 
     cfg.service(
         web::scope("/ontology")
+            // Records every successful write (none cites a signed decision;
+            // the owner's decision is pending). Inside the auth layer below, so
+            // the caller's identity is known when it records.
+            .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                crate::middleware::unsigned_write_audit::Surface::Ontology,
+            ))
             // WS-0: every state-changing op (POST/PUT/DELETE) gated at power_user;
             // safe GET reads remain public (mutations_only bypasses GET).
             .wrap(RequireAuth::power_user().mutations_only())

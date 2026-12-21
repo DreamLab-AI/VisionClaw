@@ -31,13 +31,14 @@
 //! `approvedBy`, so any signed-in key could write an attributed fact under
 //! someone else's name.
 
-use actix_web::{web, HttpRequest, HttpResponse};
+use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
 use serde::Deserialize;
 
 use crate::actors::ClientCoordinatorActor;
 use crate::handlers::enrichment_proposals_handler::{
     apply_decision, AdmittedDecision, BrokerDecisionRequest,
 };
+use crate::middleware::auth::AuthenticatedUser;
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{verify_access, AccessLevel};
 use crate::AppState;
@@ -115,14 +116,29 @@ pub async fn writeback(
     req: HttpRequest,
     nostr: web::Data<NostrService>,
     body: web::Json<WritebackRequest>,
-    state: web::Data<AppState>,
-    client_coordinator: web::Data<actix::Addr<ClientCoordinatorActor>>,
 ) -> HttpResponse {
     // Authenticated, and entitled to decide. `verify_access` reuses the
     // identity RbacGate already verified (NIP-98 tokens are single-use).
+    // Checked before the application state is looked up, so the refusal does
+    // not depend on anything else being in place.
     let caller = match verify_access(&req, &nostr, DECIDE_LEVEL).await {
         Ok(pubkey) => pubkey,
         Err(resp) => return resp,
+    };
+    // The unsigned-write audit records this identity.
+    req.extensions_mut().insert(AuthenticatedUser {
+        pubkey: caller.clone(),
+    });
+    let (Some(state), Some(client_coordinator)) = (
+        req.app_data::<web::Data<AppState>>().cloned(),
+        req.app_data::<web::Data<actix::Addr<ClientCoordinatorActor>>>()
+            .cloned(),
+    ) else {
+        log::error!("[ingest-writeback] application state is not configured");
+        return HttpResponse::InternalServerError().json(serde_json::json!({
+            "success": false,
+            "error": "application state is not configured",
+        }));
     };
     let wb = body.into_inner();
     let decision = wb.decision;
@@ -166,7 +182,15 @@ pub async fn writeback(
 }
 
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg.route("/ingest/writeback", web::post().to(writeback));
+    cfg.service(
+        web::resource("/ingest/writeback")
+            // Records every successful write-back: it cites no signed decision
+            // (the owner's decision is pending; see `unsigned_write_audit`).
+            .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                crate::middleware::unsigned_write_audit::Surface::IngestWriteback,
+            ))
+            .route(web::post().to(writeback)),
+    );
 }
 
 #[cfg(test)]
