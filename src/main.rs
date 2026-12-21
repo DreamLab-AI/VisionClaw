@@ -241,6 +241,16 @@ async fn main() -> std::io::Result<()> {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, e));
     }
 
+    // Owner rulings 2026-12-20: the labelled approver roster and the
+    // agent-only sign-off policy. An unknown roster label, a malformed entry or
+    // agent-only sign-off turned on in production without its acknowledgement
+    // refuses start-up (exit 2); in development an enabled agent-only sign-off
+    // is stated in one log line. It reads only the environment, so it runs
+    // here, before any store, actor or GPU device is touched: a refused start
+    // does nothing else, and `tests/startup_refusals.rs` can run the binary
+    // up to this point on a machine without a GPU.
+    visionclaw_server::services::signed_decision::startup_check_or_exit();
+
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
 
@@ -960,13 +970,6 @@ async fn main() -> std::io::Result<()> {
         boot_profile.summary(),
         boot_profile.observed_flags
     );
-
-    // Owner rulings 2026-12-20: the labelled approver roster and the
-    // agent-only sign-off policy. An unknown roster label, a malformed entry or
-    // agent-only sign-off turned on in production without its acknowledgement
-    // refuses start-up (exit 2); in development an enabled agent-only sign-off
-    // is stated in one log line.
-    visionclaw_server::services::signed_decision::startup_check_or_exit();
 
     info!("main: All services and actors initialized. Configuring HTTP server.");
     // RES-a: capture the harness handle before `app_state_data` moves into the
