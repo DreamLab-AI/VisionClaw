@@ -21,9 +21,9 @@
 //! 5. the signer of the 31403 is on the configured approver roster
 //!    ([`DECISION_APPROVERS_ENV`]); the roster is empty by default, so nobody
 //!    can approve by signature until an operator names the approvers;
-//! 6. a custodial (agent-held) roster key does not approve a proposal signed
-//!    by a custodial roster key or this service's own agent key unless
-//!    agent-only sign-off is allowed ([`custodial_guard`], [`AgentOnlyPolicy`]).
+//! 6. a custodial (agent-held) roster key does not approve a proposal unless
+//!    a human roster key signed that proposal, or agent-only sign-off is
+//!    allowed ([`custodial_guard`], [`AgentOnlyPolicy`]).
 //!
 //! Every roster entry carries a label, `human` or `custodial`, which travels
 //! with the decision into the store, the API, the audit broadcast and the
@@ -457,9 +457,9 @@ pub enum DecisionRefusal {
     /// (`nostr_bbs_core::governance::check_rationale`) and the decision lacks
     /// one long enough.
     RationaleRequired(String),
-    /// A custodial approver answered a proposal signed by a custodial roster
-    /// key or this service's agent key, and agent-only sign-off is not
-    /// allowed: the case stays open for a human.
+    /// A custodial approver answered a proposal not signed by a human roster
+    /// key, and agent-only sign-off is not allowed: the case stays open for a
+    /// human.
     AgentOnlySignoff,
 }
 
@@ -491,10 +491,9 @@ impl DecisionRefusal {
                 "the decision's signer is not on the approver roster ({DECISION_APPROVERS_ENV})"
             ),
             Self::AgentOnlySignoff => format!(
-                "a custodial (agent-held) approver may not approve a proposal signed by a \
-                 custodial roster key or this service's agent key: no human would have \
-                 signed. The case stays open for a human ({ALLOW_AGENT_ONLY_SIGNOFF_ENV} \
-                 allows it)"
+                "a custodial (agent-held) approver may not approve a proposal that no \
+                 human roster key signed: no human would have signed. The case stays \
+                 open for a human ({ALLOW_AGENT_ONLY_SIGNOFF_ENV} allows it)"
             ),
         }
     }
@@ -713,13 +712,19 @@ pub fn decision_template(
 }
 
 /// The custodial guard (owner rulings, 2026-12-20). A decision whose signer is
-/// a custodial (agent-held) roster entry may not answer a proposal whose signer
-/// is ALSO a custodial roster key or one of `agent_keys` (this service's own
-/// agent key): that is an agent approving an agent's proposal with no human
-/// anywhere. It is refused unless `policy` allows agent-only sign-off; when it
-/// is allowed the decision is admitted and marked `no_human_signer`, so it is
-/// recorded, shown and listed as such. A human approver, or a custodial one
-/// answering a human-originated or third-party proposal, is unaffected.
+/// a custodial (agent-held) roster entry may not answer a proposal unless that
+/// proposal was signed by a key the roster lists as a HUMAN's own: any other
+/// proposer (a custodial roster key, one of `agent_keys` such as this
+/// service's own agent key, or any key the roster does not list) is treated as
+/// an agent, so the approval would have no human signer anywhere. It is
+/// refused unless `policy` allows agent-only sign-off; when it is allowed the
+/// decision is admitted and marked `no_human_signer`, so it is recorded, shown
+/// and listed as such. A human approver, or a custodial one answering a
+/// human's own proposal, is unaffected.
+///
+/// Until the independent review of 2026-12-21 only a custodial roster key or
+/// an agent key counted as an agent here, so a custodial key holder could sign
+/// a proposal with a fresh key and approve it as if a human had proposed it.
 pub fn custodial_guard(
     mut verified: VerifiedDecision,
     roster: &ApproverRoster,
@@ -730,8 +735,9 @@ pub fn custodial_guard(
         return Ok(verified);
     }
     let proposer = verified.request_signer.to_ascii_lowercase();
-    let agent_proposal = roster.is_custodial(&proposer) || agent_keys.contains(&proposer);
-    if !agent_proposal {
+    let human_proposal =
+        !agent_keys.contains(&proposer) && roster.label_of(&proposer) == Some(ApproverLabel::Human);
+    if human_proposal {
         return Ok(verified);
     }
     if !policy.allowed {
@@ -960,20 +966,55 @@ mod tests {
     }
 
     #[test]
-    fn a_custodial_entry_approves_a_human_or_third_party_proposal_and_says_custodial() {
-        let (human, third_party, backup) = (Keys::generate(), Keys::generate(), Keys::generate());
+    fn a_custodial_entry_approves_a_human_roster_keys_proposal_and_says_custodial() {
+        let (human, backup) = (Keys::generate(), Keys::generate());
         let roster = labelled(&[&human], &[&backup]);
         let agents = BTreeSet::from([Keys::generate().public_key().to_hex()]);
-        for proposer in [&human, &third_party] {
-            let req = request(proposer, CASE);
-            let dec = decision(&backup, CASE, &req.id, "approve");
-            let v = guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()).unwrap();
-            assert_eq!(v.approver_label, ApproverLabel::Custodial);
-            assert!(
-                !v.no_human_signer,
-                "a human or third party signed the proposal"
-            );
-        }
+        let req = request(&human, CASE);
+        let dec = decision(&backup, CASE, &req.id, "approve");
+        let v = guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()).unwrap();
+        assert_eq!(v.approver_label, ApproverLabel::Custodial);
+        assert!(!v.no_human_signer, "a human roster key signed the proposal");
+    }
+
+    /// Independent review, finding 1: a proposer the roster does not list as
+    /// a human is an agent, whoever it is. A custodial key approving a
+    /// proposal signed by a fresh key (one it may have made itself), by a
+    /// third party, or by a key listed only as custodial has no human signer.
+    #[test]
+    fn a_custodial_entry_on_a_proposal_no_human_roster_key_signed_is_agent_only() {
+        let (human, backup, fresh) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = labelled(&[&human], &[&backup]);
+        let agents = BTreeSet::new();
+        let req = request(&fresh, CASE);
+        let dec = decision(&backup, CASE, &req.id, "approve");
+        assert_eq!(
+            guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()),
+            Err(DecisionRefusal::AgentOnlySignoff)
+        );
+        let v = guarded(&dec, &req, &roster, &agents, &allowed()).unwrap();
+        assert!(v.no_human_signer, "no human signed anywhere");
+        // A human roster key that is also this service's agent key is an agent.
+        let agents = BTreeSet::from([human.public_key().to_hex()]);
+        let req = request(&human, CASE);
+        let dec = decision(&backup, CASE, &req.id, "approve");
+        assert_eq!(
+            guarded(&dec, &req, &roster, &agents, &AgentOnlyPolicy::refused()),
+            Err(DecisionRefusal::AgentOnlySignoff)
+        );
+        // The human approving the fresh key's proposal is unaffected.
+        let req = request(&fresh, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let v = guarded(
+            &dec,
+            &req,
+            &roster,
+            &BTreeSet::new(),
+            &AgentOnlyPolicy::refused(),
+        )
+        .unwrap();
+        assert_eq!(v.approver_label, ApproverLabel::Human);
+        assert!(!v.no_human_signer);
     }
 
     #[test]
