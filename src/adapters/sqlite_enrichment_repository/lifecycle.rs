@@ -2971,7 +2971,7 @@ mod tests {
         // Seen from `me`, all three are interrupted: the old claim, the
         // legacy row, and the claim this test's own process took, which
         // carries another process id and predates `me`'s start.
-        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await;
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await.unwrap();
         assert_eq!(n, 3);
         for id in ["vc-elev-m1-old", "vc-elev-m1-legacy", "vc-elev-m1-mine"] {
             assert_eq!(repo.get(id).await.unwrap().unwrap().status, "failed", "{id}");
@@ -2980,7 +2980,7 @@ mod tests {
         repo.create_or_update(&case("vc-elev-m1-live", CaseState::Approved)).await.unwrap();
         seed_signed_approval(&repo, "vc-elev-m1-live", &"9".repeat(64)).await;
         assert!(repo.claim_application_as("vc-elev-m1-live", &me).await.unwrap());
-        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await, 0);
+        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await.unwrap(), 0);
         assert_eq!(repo.get("vc-elev-m1-live").await.unwrap().unwrap().status, "applying");
         let claim = repo.latest_transition_into("vc-elev-m1-live", CaseState::Applying).await.unwrap().unwrap();
         assert_eq!(claim.detail, Some(me.claim_detail()));
@@ -3002,9 +3002,9 @@ mod tests {
         // The bell rings at boot: the drive asks the gate first.
         let early = if gate.may_drive() { repo.claim_application("vc-elev-gate").await.unwrap() } else { false };
         assert!(!early, "a drive claimed before reconciliation");
-        let report = reconcile_at_boot(&repo, "vc-elev-gate").await;
+        let report = reconcile_at_boot(&repo, "vc-elev-gate").await.unwrap();
         assert_eq!(report.interrupted, 0);
-        gate.open();
+        assert_eq!(gate.reconciled(true), None);
         assert!(gate.may_drive());
         assert!(repo.claim_application("vc-elev-gate").await.unwrap());
     }
@@ -3076,7 +3076,7 @@ mod tests {
     /// Boot, as both actors run it for their prefix (the store part).
     async fn boot(repo: &SqliteEnrichmentRepository) {
         for p in ELEVATION_CASE_PREFIXES {
-            crate::actors::case_application::reconcile_at_boot(repo, p).await;
+            crate::actors::case_application::reconcile_at_boot(repo, p).await.unwrap();
         }
     }
 
@@ -3237,14 +3237,14 @@ mod tests {
         assert!(repo.claim_application_as("vc-elev-f5", &before).await.unwrap());
         // The next process starts under a clock 60 s behind the claim.
         let behind = ProcessMarker::fresh(now_ms() - 60_000);
-        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5", &behind).await;
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5", &behind).await.unwrap();
         assert_eq!(n, 1, "the interrupted claim was taken for a live one");
         assert_eq!(repo.get("vc-elev-f5").await.unwrap().unwrap().status, "failed");
         // A claim this process took is still never failed.
         repo.create_or_update(&case("vc-elev-f5-mine", CaseState::Approved)).await.unwrap();
         seed_approval(&repo, "vc-elev-f5-mine", &"6".repeat(64), true).await;
         assert!(repo.claim_application_as("vc-elev-f5-mine", &behind).await.unwrap());
-        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind).await, 0);
+        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind).await.unwrap(), 0);
         assert_eq!(repo.get("vc-elev-f5-mine").await.unwrap().unwrap().status, "applying");
     }
 
@@ -3293,7 +3293,7 @@ mod tests {
                 .unwrap();
             }
         }
-        let _ = crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-f8-").await;
+        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-f8-").await.unwrap();
         let all = repo.list(None, 10, 0).await.unwrap();
         for id in ["vc-elev-f8-none", "vc-elev-f8-unsigned"] {
             let last = repo.transitions_for(id).await.unwrap().pop().unwrap();
@@ -3303,5 +3303,42 @@ mod tests {
             assert!(repo.supersessions(Some(id)).await.unwrap().is_empty());
             assert_eq!(next_generation(id, &all), Ok(2), "{id}");
         }
+    }
+
+    /// F6: boot reconciliation that cannot read the store says so, and the
+    /// drive gate stays shut, retrying with a back-off, until a
+    /// reconciliation succeeds; the retry then does the work the failed one
+    /// could not (here: an interrupted application is failed). Before, the
+    /// failure was logged, the gate opened, and neither the legacy moves nor
+    /// interrupted applications were handled for the life of the process.
+    #[tokio::test]
+    async fn r6_f6_the_drive_gate_opens_only_after_a_boot_reconciliation_succeeds() {
+        use crate::actors::case_application::{reconcile_at_boot_as, DriveGate, RECONCILE_BACKOFF_MAX};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-f6", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-f6", &"6".repeat(64), true).await;
+        let before = ProcessMarker::fresh(now_ms());
+        assert!(repo.claim_application_as("vc-elev-f6", &before).await.unwrap());
+        let me = ProcessMarker::fresh(now_ms());
+        let raw = rusqlite::Connection::open(dir.path().join("enrichment.sqlite3")).unwrap();
+        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away").unwrap();
+        let mut gate = DriveGate::default();
+        let first = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await;
+        assert!(first.is_err(), "a reconciliation that could not read the store reported success");
+        assert_eq!(gate.reconciled(first.is_ok()), Some(std::time::Duration::from_secs(2)));
+        assert!(!gate.may_drive());
+        let second = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await;
+        assert_eq!(gate.reconciled(second.is_ok()), Some(std::time::Duration::from_secs(4)));
+        assert!(!gate.may_drive());
+        for _ in 0..20 {
+            assert!(gate.reconciled(false).unwrap() <= RECONCILE_BACKOFF_MAX);
+        }
+        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals").unwrap();
+        let third = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await.unwrap();
+        assert_eq!(third.interrupted, 1);
+        assert_eq!(gate.reconciled(true), None);
+        assert!(gate.may_drive());
+        assert_eq!(repo.get("vc-elev-f6").await.unwrap().unwrap().status, "failed");
     }
 }

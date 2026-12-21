@@ -44,6 +44,12 @@
 //! * F8: a row an earlier version left `applying` with no signed approval
 //!   (`LegacyApplyingUnsigned`). Invariant: no transition is logged under the
 //!   supersession cause on a case with no recorded supersession.
+//! * F6: a restart whose boot reconciliation cannot read the store
+//!   (`RestartBootFails`), then the actor's retry (`ReconcileRetry`); the
+//!   claim, application and cycle events stand for the gated actor and do
+//!   nothing while its gate is shut. Invariants: a boot that could not read
+//!   the store reports failure (so the gate stays shut); the retried boot
+//!   leaves no case `applying` under another process's claim.
 //! * F11: the GitHub call of an application times out (`OpenPrTimesOut`),
 //!   recorded as the actor records it. Invariant: the case is not left
 //!   `applying`, and a `failed` case carries the timeout as its reason. The
@@ -107,6 +113,12 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
+    /// Independent review 6, F6: a restart whose boot reconciliation cannot
+    /// read the store (the case table is unreadable while it runs).
+    RestartBootFails,
+    /// Independent review 6, F6: the actor tries boot reconciliation again
+    /// after its back-off.
+    ReconcileRetry,
     /// Independent review 6, F11: the application asks the store, then the
     /// GitHub call times out.
     OpenPrTimesOut(usize),
@@ -131,7 +143,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..29) {
+    match rng.gen_range(0..31) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -168,7 +180,9 @@ fn random_event(rng: &mut StdRng) -> Ev {
         25 => Ev::CycleExpire,
         26 => Ev::ApproveLegacy(s),
         27 => Ev::LegacyApplyingUnsigned(s),
-        _ => Ev::OpenPrTimesOut(s),
+        28 => Ev::OpenPrTimesOut(s),
+        29 => Ev::RestartBootFails,
+        _ => Ev::ReconcileRetry,
     }
 }
 
@@ -195,6 +209,11 @@ struct Model {
     unconfirmed: HashMap<String, u32>,
     /// F1: cases closed because the relay could not be reached.
     closed_unreachable: Vec<String>,
+    /// F6: the drive gate of this process's actors; claims, applications
+    /// and the cycle run only while it is open.
+    gate_open: bool,
+    /// The store's file, for making it unreadable during a boot (F6).
+    db: std::path::PathBuf,
 }
 
 impl Model {
@@ -409,6 +428,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
         Ev::Claim(s) => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
             if let Some(c) = latest(repo, subject(s)).await {
                 if repo.claim_application_as(&c.case_id, &m.marker).await.unwrap() {
                     let f = repo.outcome_in_force(&c.case_id).await.unwrap();
@@ -420,6 +442,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
         Ev::OpenPr(s) => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
             if let Some(c) = latest(repo, subject(s)).await {
                 if repo.confirm_in_force(&c.case_id).await.unwrap() {
                     let f = repo.outcome_in_force(&c.case_id).await.unwrap();
@@ -439,6 +464,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
         Ev::OpenPrTimesOut(s) => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
             if let Some(c) = latest(repo, subject(s)).await {
                 if repo.confirm_in_force(&c.case_id).await.unwrap() {
                     // What the actor records when the GitHub call gives up.
@@ -492,14 +520,51 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             let started = if ev == Ev::Restart { now_ms() + 1 } else { now_ms() - 60_000 };
             m.marker = ProcessMarker::fresh(started);
             for p in PREFIXES {
-                crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker).await;
+                crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker)
+                    .await
+                    .map_err(|e| format!("boot failed: {e}"))?;
             }
+            m.gate_open = true;
             // F5: after boot no case is `applying` under another process's
             // claim, whatever this process's clock reads.
             for p in PREFIXES {
                 for c in repo.cases_with_prefix(p).await.unwrap() {
                     if c.status == "applying" && m.claimed_by.get(&c.case_id) != Some(&m.marker.id) {
                         return Err(format!("F5: {} is still applying under another process's claim after boot", c.case_id));
+                    }
+                }
+            }
+        }
+        Ev::RestartBootFails => {
+            m.marker = ProcessMarker::fresh(now_ms() + 1);
+            m.gate_open = false;
+            let raw = rusqlite::Connection::open(&m.db).unwrap();
+            raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away").unwrap();
+            let mut reported = Vec::new();
+            for p in PREFIXES {
+                reported.push(crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker).await.is_ok());
+            }
+            raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals").unwrap();
+            // F6: a boot that could not read the store says so, and the gate
+            // stays shut (the actor opens it only on success).
+            if reported.iter().any(|ok| *ok) {
+                return Err("F6: a boot reconciliation that could not read the store reported success".into());
+            }
+        }
+        Ev::ReconcileRetry => {
+            if !m.gate_open {
+                for p in PREFIXES {
+                    crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker)
+                        .await
+                        .map_err(|e| format!("F6: the retried boot failed: {e}"))?;
+                }
+                m.gate_open = true;
+                // The retry did what the failed boot could not.
+                for p in PREFIXES {
+                    for c in repo.cases_with_prefix(p).await.unwrap() {
+                        if c.status == "applying" && m.claimed_by.get(&c.case_id) != Some(&m.marker.id) {
+                            return Err(format!("F6: {} is still applying under another process's claim after the retried boot", c.case_id));
+                        }
                     }
                 }
             }
@@ -514,7 +579,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
             for p in PREFIXES {
-                crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker).await;
+                crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker)
+                    .await
+                    .map_err(|e| format!("boot failed: {e}"))?;
             }
             for case in mine {
                 let now = status(repo, &case).await;
@@ -532,6 +599,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
         Ev::Recheck(answer) => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
             use crate::services::acsp::client::RequestCheck;
             for p in PREFIXES {
                 let report = crate::actors::case_application::recheck_unconfirmed(repo, p, |_id| async move {
@@ -571,6 +641,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
         Ev::CycleExpire => {
+            if !m.gate_open {
+                return invariants(repo, m).await;
+            }
             let later = now_s() + 15 * 24 * 60 * 60;
             for p in PREFIXES {
                 crate::actors::case_application::expire_stale_pending(repo, p, later, 14 * 24 * 60 * 60, |c| c.created_at)
@@ -826,6 +899,8 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         .unwrap();
     let mut m = Model {
         marker: ProcessMarker::fresh(now_ms()),
+        gate_open: true,
+        db: dir.path().join("enrichment.sqlite3"),
         claimed_by: HashMap::new(),
         branches: HashMap::new(),
         counter: 0,
@@ -931,6 +1006,12 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![Ev::LegacyApplyingUnsigned(1), Ev::FailApplication(1), Ev::Repropose(1)],
         // Review 6, F11: a GitHub call times out; retry; the pull request opens.
         vec![Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::OpenPrTimesOut(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2)],
+        // Review 6, F6: a claim, a restart whose boot cannot read the store
+        // (nothing is claimed meanwhile), then the retried boot.
+        vec![
+            Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartBootFails, Ev::Claim(0), Ev::OpenPr(0),
+            Ev::ReconcileRetry, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0),
+        ],
         // L2: an off-chain sibling never overrides the chain.
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),

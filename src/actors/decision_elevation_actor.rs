@@ -147,7 +147,8 @@ pub struct DecisionElevationActor {
     /// opened at boot or when it could not be opened: no case is then opened
     /// or applied.
     store: Option<Arc<DecisionElevationStore>>,
-    /// Reconciliation runs exactly once per process.
+    /// A reconciliation is running or has succeeded (it runs again only
+    /// after one that failed, independent review 6, F6).
     reconciled: bool,
     reconcile_attempts: u8,
     /// No drive until boot reconciliation has finished (independent review
@@ -630,7 +631,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
                     Ok(c) => c,
                     Err(e) => {
                         error!("[DecisionElevation] reconciliation read FAILED: {e}");
-                        return;
+                        return false;
                     }
                 };
                 // The same expiry rule every cycle runs (review 6, F1).
@@ -641,7 +642,13 @@ impl Handler<Reconcile> for DecisionElevationActor {
                         0
                     }
                 };
-                let boot = case_application::reconcile_at_boot(repo, CASE_PREFIX).await;
+                let boot = match case_application::reconcile_at_boot(repo, CASE_PREFIX).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        error!("[DecisionElevation] reconciliation FAILED: {e}");
+                        return false;
+                    }
+                };
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(repo).await;
                 }
@@ -653,11 +660,24 @@ impl Handler<Reconcile> for DecisionElevationActor {
                     boot.interrupted,
                     boot.unbound.len()
                 );
+                true
             })
-            .map(|_, act, ctx| {
-                // Only now may a drive claim anything (review 4, M1).
-                act.gate.open();
-                ctx.address().do_send(Drive);
+            .map(|ok, act, ctx| match act.gate.reconciled(ok) {
+                // Only now may a drive claim anything (review 4, M1), and
+                // only after a reconciliation that succeeded (review 6, F6).
+                None => {
+                    ctx.address().do_send(Drive);
+                    ctx.address().do_send(Maintain);
+                }
+                Some(wait) => {
+                    warn!(
+                        "[DecisionElevation] reconciliation incomplete; nothing is claimed or applied, and \
+                         no cycle runs, until it succeeds; trying again in {} s",
+                        wait.as_secs()
+                    );
+                    act.reconciled = false;
+                    ctx.run_later(wait, |_act, ctx| ctx.address().do_send(Reconcile));
+                }
             }),
         );
     }

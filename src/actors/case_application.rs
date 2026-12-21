@@ -158,8 +158,10 @@ pub(crate) async fn cases_in(
 /// where a person checks the corpus repository and retries or re-proposes.
 /// A case this process claimed, or any claim taken after it started, is a
 /// live application and is left alone (independent review 4, M1, I5).
-/// Returns how many moved.
-pub(crate) async fn fail_interrupted(repo: &SqliteEnrichmentRepository, prefix: &str) -> usize {
+/// Returns how many moved; `Err` when the store could not be read or
+/// written, so the caller knows the step did not complete (independent
+/// review 6, F6).
+pub(crate) async fn fail_interrupted(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<usize, String> {
     fail_interrupted_as(repo, prefix, ProcessMarker::current()).await
 }
 
@@ -169,9 +171,16 @@ pub(crate) async fn fail_interrupted_as(
     repo: &SqliteEnrichmentRepository,
     prefix: &str,
     marker: &ProcessMarker,
-) -> usize {
+) -> Result<usize, String> {
     let mut n = 0;
-    for case in cases_in(repo, prefix, CaseState::Applying).await {
+    let applying: Vec<EnrichmentProposal> = repo
+        .cases_with_prefix(prefix)
+        .await
+        .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?
+        .into_iter()
+        .filter(|p| CaseState::parse(&p.status) == Some(CaseState::Applying))
+        .collect();
+    for case in applying {
         match repo
             .fail_if_interrupted(
                 &case.case_id,
@@ -186,10 +195,10 @@ pub(crate) async fn fail_interrupted_as(
                 n += 1;
             }
             Ok(false) => info!("[Application] case {} is being applied by a live process; left alone", case.case_id),
-            Err(e) => warn!("[Application] interruption of {} not recorded: {e}", case.case_id),
+            Err(e) => return Err(format!("interruption of {} not recorded: {e}", case.case_id)),
         }
     }
-    n
+    Ok(n)
 }
 
 /// What boot reconciliation did for one prefix.
@@ -207,8 +216,12 @@ pub(crate) struct BootReport {
 /// The store part of boot reconciliation for `prefix`, shared by both actors
 /// and run before they first drive: legacy rows first (so none is ever
 /// claimed), then interrupted applications, then the unbound list. Expiry
-/// stays with each actor (it publishes receipts).
-pub(crate) async fn reconcile_at_boot(repo: &SqliteEnrichmentRepository, prefix: &str) -> BootReport {
+/// stays with each actor (it publishes receipts). `Err` when the store could
+/// not be read or written: the actor then keeps its drive gate shut and
+/// tries again (independent review 6, F6: before, a failed read was logged
+/// and the gate opened anyway, so neither step ran for the life of the
+/// process).
+pub(crate) async fn reconcile_at_boot(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<BootReport, String> {
     reconcile_at_boot_as(repo, prefix, ProcessMarker::current()).await
 }
 
@@ -217,14 +230,11 @@ pub(crate) async fn reconcile_at_boot_as(
     repo: &SqliteEnrichmentRepository,
     prefix: &str,
     marker: &ProcessMarker,
-) -> BootReport {
-    let legacy = match repo.reconcile_legacy_cases(prefix).await {
-        Ok(moved) => moved,
-        Err(e) => {
-            warn!("[Application] legacy reconciliation of {prefix} failed: {e}");
-            Vec::new()
-        }
-    };
+) -> Result<BootReport, String> {
+    let legacy = repo
+        .reconcile_legacy_cases(prefix)
+        .await
+        .map_err(|e| format!("legacy reconciliation of {prefix} failed: {e}"))?;
     for t in &legacy {
         warn!(
             "[Application] legacy case {} moved {} -> {} at boot: {}{}",
@@ -235,29 +245,51 @@ pub(crate) async fn reconcile_at_boot_as(
             t.detail.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()
         );
     }
-    let interrupted = fail_interrupted_as(repo, prefix, marker).await;
+    let interrupted = fail_interrupted_as(repo, prefix, marker).await?;
     let unbound = log_unbound(repo, prefix).await;
-    BootReport { legacy, interrupted, unbound }
+    Ok(BootReport { legacy, interrupted, unbound })
 }
 
-/// Whether an actor may drive (claim and apply) yet: only once its boot
-/// reconciliation has finished (independent review 4, M1, safeguard one;
-/// the claim-time check in [`fail_interrupted`] is safeguard two, and either
-/// alone keeps reconciliation off a live application).
+/// Whether an actor may drive (claim and apply) and run its cycle yet: only
+/// once its boot reconciliation has SUCCEEDED (independent review 4, M1,
+/// safeguard one; the claim check in [`fail_interrupted`] is safeguard two;
+/// review 6, F6: a reconciliation that could not read the store no longer
+/// opens it).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DriveGate {
     reconciled: bool,
+    /// Failed reconciliations in a row, for the back-off.
+    failures: u32,
 }
 
+/// The first wait before boot reconciliation is tried again.
+pub(crate) const RECONCILE_BACKOFF_FIRST: std::time::Duration = std::time::Duration::from_secs(2);
+/// The longest wait between tries.
+pub(crate) const RECONCILE_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(300);
+
 impl DriveGate {
-    /// True once [`Self::open`] has been called.
+    /// True once a boot reconciliation has succeeded.
     pub(crate) fn may_drive(self) -> bool {
         self.reconciled
     }
 
-    /// Boot reconciliation has finished.
-    pub(crate) fn open(&mut self) {
-        self.reconciled = true;
+    /// Boot reconciliation ended. On success the gate opens (`None`). On
+    /// failure it stays shut and the answer is how long to wait before
+    /// trying again: 2 s, doubling, at most 5 min. Meanwhile the actor
+    /// claims nothing, applies nothing and runs no cycle; the relay intake
+    /// keeps recording decisions and supersessions, and the merge poll keeps
+    /// resolving pull requests already open.
+    pub(crate) fn reconciled(&mut self, ok: bool) -> Option<std::time::Duration> {
+        if ok {
+            self.reconciled = true;
+            self.failures = 0;
+            return None;
+        }
+        let wait = RECONCILE_BACKOFF_FIRST
+            .saturating_mul(1u32 << self.failures.min(16))
+            .min(RECONCILE_BACKOFF_MAX);
+        self.failures = self.failures.saturating_add(1);
+        Some(wait)
     }
 }
 

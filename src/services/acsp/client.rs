@@ -2380,7 +2380,7 @@ mod tests {
         assert!(intake.accept(&decide(&approver(), &r, "approve", 1_010)).await.is_some());
         assert!(matches!(f.claim(&intake, "vc-elev-m1").await, Claimed::Ready { .. }));
         // Boot reconciliation runs next.
-        assert_eq!(fail_interrupted(&f.repo, "vc-elev-").await, 0, "a live application was failed as interrupted");
+        assert_eq!(fail_interrupted(&f.repo, "vc-elev-").await.unwrap(), 0, "a live application was failed as interrupted");
         assert_eq!(status_of(&f, "vc-elev-m1").await, "applying");
         assert!(f.repo.mark_elevating("vc-elev-m1", "https://github.com/o/r/pull/7").await.unwrap(), "the opened pull request was not recorded");
     }

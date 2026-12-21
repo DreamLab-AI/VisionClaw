@@ -1287,6 +1287,10 @@ impl Handler<RunCycle> for ElevationActor {
     type Result = ();
 
     fn handle(&mut self, _msg: RunCycle, ctx: &mut Self::Context) {
+        // No cycle before boot reconciliation has succeeded (review 6, F6).
+        if !self.gate.may_drive() {
+            return;
+        }
         let Some(acsp) = self.acsp.clone() else {
             return;
         };
@@ -1442,8 +1446,13 @@ impl Handler<Reconcile> for ElevationActor {
     /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
     /// pending), fail applications a previous process left `applying`, list
     /// pending cases that record no request, prune the request journal, then
-    /// drive the approved cases and refill the window.
+    /// drive the approved cases and refill the window. When the store cannot
+    /// be read the drive gate stays shut and this runs again after a
+    /// back-off, until it succeeds (independent review 6, F6).
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
+        if self.gate.may_drive() {
+            return;
+        }
         let repo = self.enrichment_repo.clone();
         let acsp = self.acsp.clone();
         let now_s = std::time::SystemTime::now()
@@ -1457,7 +1466,7 @@ impl Handler<Reconcile> for ElevationActor {
                     Ok(rows) => rows,
                     Err(e) => {
                         warn!("[Elevation] boot reconciliation read failed: {e}");
-                        return;
+                        return false;
                     }
                 };
                 let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
@@ -1472,7 +1481,13 @@ impl Handler<Reconcile> for ElevationActor {
                     },
                     None => 0,
                 };
-                let boot = case_application::reconcile_at_boot(&repo, CASE_PREFIX).await;
+                let boot = match case_application::reconcile_at_boot(&repo, CASE_PREFIX).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        warn!("[Elevation] boot reconciliation failed: {e}");
+                        return false;
+                    }
+                };
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(&repo).await;
                 }
@@ -1484,12 +1499,23 @@ impl Handler<Reconcile> for ElevationActor {
                     boot.interrupted,
                     boot.unbound.len()
                 );
+                true
             })
-            .map(|_, act, ctx| {
-                // Only now may a drive claim anything (review 4, M1).
-                act.gate.open();
-                ctx.address().do_send(Drive);
-                ctx.address().do_send(RunCycle);
+            .map(|ok, act, ctx| match act.gate.reconciled(ok) {
+                // Only now may a drive claim anything (review 4, M1), and
+                // only after a reconciliation that succeeded (review 6, F6).
+                None => {
+                    ctx.address().do_send(Drive);
+                    ctx.address().do_send(RunCycle);
+                }
+                Some(wait) => {
+                    warn!(
+                        "[Elevation] boot reconciliation incomplete; nothing is claimed or applied, and no \
+                         cycle runs, until it succeeds; trying again in {} s",
+                        wait.as_secs()
+                    );
+                    ctx.run_later(wait, |_act, ctx| ctx.address().do_send(Reconcile));
+                }
             }),
         );
     }
