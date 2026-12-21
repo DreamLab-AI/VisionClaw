@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.35
+version: 0.1.36
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.36 (2026-12-21): Invariant 4 holds for every ray-driven button (ADR-2033): the radial menu and the five buttons HUD.tscn declares fire on press; the hand that clicks the menu stays claimed until its trigger is released. Headless GUT evidence only, no headset."
   - "0.1.35 (2026-11-06): headset receipt for the overview-first client (ADR-2188): live on the HP at 88-90 fps with all three volumes (knowledge 84, ontology 9,604, Codescape 4,817 nodes), OpenXR focused, zero script/shader/heartbeat/reconnect errors over 15 minutes, on main 809a859aa. ADR-2188 activation is now active."
   - "0.1.34 (2026-11-06): live HP launch: graph and presence stay on the backend :4000 directly; Codescape is reached through `XR_CODESCAPE_WS=ws://10.10.10.2:3001` (nginx routes `/codescape/` only on :3001; the client appends `/codescape`, graph_scene.gd `_cs_base`). `~/restart-xr.sh` now defaults to that, to the per-commit snapshot `~/mce-xr/vc-<sha>/xr-client` and to Godot 4.8-beta2. nginx :3001 now upgrades `/ws/presence` too (verified 101), so the earlier 'does not proxy presence' note is retired. Legacy HP trees (`~/mce-xr/live`, `godot48`, older `vc-*`) were removed; the cited test reports are in `~/mce-xr/evidence-archive-2026-11-06.tar.gz`."
   - "0.1.33 (2026-11-06): ADR-2189 XR side built (headless GUT evidence only, no headset). The HUD tab bar is the seven sections of `data/ia.json` (the desktop's generated file, merged from feat/gv-menus dadcc5aa2) plus Fit, Legend and Explore; a rail picks a section's pages (two levels). The Graph tab is split across Layers, Encode and Look; the splat controls move to Layers; a System › Headset page adds dwell, haptics and Low-cost visuals; Encode › Labels adds the label budget and label text size; Fit restores the arrangement after a two-hand turn or scale; Edges ± now sets the share of each volume's edges; view preferences (including Reduce motion, Low-cost visuals and colour mode) persist in `xr_prefs.cfg`. The HUD type filter stays population scoping (removes), per ADR-2189 §5. Supersedes the 'XR side not built' note of feat/gv-menus' 0.1.32. HUD structure section amended; Invariants and verified_commit untouched."
@@ -289,11 +290,16 @@ Two overflow lessons are baked in as INVARIANTS:
   Search →, about 430 px (only glyphs in the HUD font, `test_hud_batching`); `onscreen_keyboard.gd` holds the buffer (120 characters)
   and Search emits `memory_typed:<scope>|<text>`. A Scope key picks where it searches: all of memory or one of the snapshot's eight most-sampled namespaces, `project-state` first when present, because a global top-50 lands in the thinly sampled reference corpus (live 2026-10-08: 0 of 50 in the sample). See *Memory search from the headset*
   below.
-- **ACTION_MODE_BUTTON_PRESS everywhere.** Every action button, tab button and
-  type-toggle fires on *press*, not release (`hud.gd:252`, `637`, `647`):
+- **ACTION_MODE_BUTTON_PRESS everywhere.** Every action button, tab button,
+  type-toggle and radial-menu item fires on *press*, not release. Buttons built in
+  a script go through `XRTheme.press_fire`; a button declared in a scene carries
+  `action_mode = 0` (`xr-client/rust/tests/ray_button_press_mode.rs` checks both):
   pulling the Vive trigger jolts the ray 20–30px, so a release-mode button often
   sees the release land outside itself and silently cancels the click (observed
-  live 2026-08-31, commit ae9c6ac60).
+  live 2026-08-31, commit ae9c6ac60). A radial-menu press closes the menu with the
+  trigger still down, so `graph_scene.gd` keeps that hand (`_radial_click_ctrl`)
+  away from the HUD and the nodes until the trigger falls below `GRAB_RELEASE`, and
+  a trigger already held when the menu opens selects nothing.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
 GraphScene owns every effect (`hud.gd:76-88`). Overlay panels (intervention,
 document card) raise an overlay shield that hides the tab root so a stray ray
@@ -1255,7 +1261,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 2. Glow/bloom stay OFF; NVIDIA 580 open pinned; native X11.
 3. Edge and beam MultiMesh stride = 16 floats/instance (matches
    `EDGE_STRIDE_TYPED`); never divide packed buffers by 12.
-4. HUD buttons use `ACTION_MODE_BUTTON_PRESS`.
+4. Every ray-driven button (HUD and radial menu) uses `ACTION_MODE_BUTTON_PRESS`.
 5. Layout-tab page content must fit the 532px host (overflow guard is the tripwire).
 6. `XR_NOSTR_SECRET` required for drag/pin/presence; NIP-98 header URL must be the
    exact request URL incl. query.

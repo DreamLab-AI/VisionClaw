@@ -518,14 +518,14 @@ func _build_header() -> void:
 # each construction site: the closeout found eleven Button/CheckButton sites in
 # this file and only three assignments, leaving Query Execute/Clear, swarm
 # teleport, Join Room, Mute, Reconnect and both scroll arrows on release mode.
-# This helper is the single place the mode is set; route every new control
-# through it rather than assigning action_mode again.
+# XRTheme.press_fire is the single place the mode is set; route every new control
+# through it rather than assigning action_mode again. The buttons HUD.tscn
+# declares carry `action_mode = 0` in the scene.
 #
 # Returns the button so it can wrap a constructor inline:
 #     var b := _press_fire(Button.new())
 func _press_fire(b: BaseButton) -> BaseButton:
-	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-	return b
+	return XRTheme.press_fire(b)
 
 
 func _build_tab_bar() -> void:
