@@ -52,7 +52,7 @@ fn normalise(text: &str) -> (String, Vec<usize>) {
     let mut lines = Vec::with_capacity(text.len());
     let mut line = 1usize;
     let mut last = 0usize;
-    let mut push = |s: &str, out: &mut String, lines: &mut Vec<usize>, line: &mut usize| {
+    let push = |s: &str, out: &mut String, lines: &mut Vec<usize>, line: &mut usize| {
         let mut space = out.ends_with(' ');
         for c in s.chars() {
             if c.is_whitespace() {
