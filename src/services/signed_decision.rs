@@ -725,6 +725,7 @@ pub fn verify_signed_decision(
             "the decision names no action".into(),
         ));
     }
+    check_contract_action(&action)?;
 
     // The forum's own rationale rule at the request's effective tier: the
     // relay refuses such a decision, so it must not be applied here either.
@@ -967,6 +968,7 @@ pub fn verify_signed_supersession(
             "the supersession names no action".into(),
         ));
     }
+    check_contract_action(&action)?;
     let tier = tier.map(|t| RiskTier::parse(&t.trim().to_ascii_lowercase())).unwrap_or_default();
     check_rationale(tier, &action, content.reasoning.as_deref()).map_err(|e| {
         DecisionRefusal::RationaleRequired(format!(
@@ -1008,6 +1010,25 @@ pub const DECISION_ACTIONS: [&str; 7] = [
     "precedent",
 ];
 
+/// Refuse an action outside the contract's vocabulary ([`DECISION_ACTIONS`],
+/// the forum's `DecisionOutcome::action_str` in `nostr-bbs-core`
+/// `governance.rs`), at decision and at supersession intake (independent
+/// review 8, N4: an action is signed text, and before only its emptiness was
+/// checked, so a roster signer's `approve\u{1f}approve` could pass as three
+/// approvals in the chain rule's path). The refusal is malformed, naming the
+/// action.
+pub fn check_contract_action(action: &str) -> Result<(), DecisionRefusal> {
+    if DECISION_ACTIONS.contains(&action) {
+        Ok(())
+    } else {
+        Err(DecisionRefusal::Malformed(format!(
+            "'{}' is not a decision the contract allows ({})",
+            action.escape_default(),
+            DECISION_ACTIONS.join(", ")
+        )))
+    }
+}
+
 /// The tags and content of an unsigned kind-31403, built exactly as the
 /// control centre builds it (`client/src/features/control-center/governance/signedDecision.ts`
 /// `buildDecisionTemplate`): tags `["d", case]`, `["e", request id]`; content
@@ -1034,11 +1055,7 @@ pub fn decision_template(
                 .into(),
         ));
     }
-    if !DECISION_ACTIONS.contains(&action) {
-        return Err(DecisionRefusal::Malformed(format!(
-            "'{action}' is not a decision the contract allows"
-        )));
-    }
+    check_contract_action(action)?;
     let mut content = serde_json::json!({
         "action": action,
         "case_id": case_id,
@@ -1559,6 +1576,56 @@ mod tests {
         assert!(decision_template("c", "nope", "approve", "", None).is_err());
         assert!(decision_template("c", &"a".repeat(64), "rubber-stamp", "", None).is_err());
         assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
+    }
+
+    /// Review 8, N4: an action outside the contract's vocabulary
+    /// ([`DECISION_ACTIONS`], the forum's `DecisionOutcome::action_str`) is
+    /// refused at decision intake and at supersession intake, as malformed,
+    /// with the action named; every action in the vocabulary is admitted.
+    #[test]
+    fn r8_n4_actions_outside_the_contract_vocabulary_are_refused_at_both_intakes() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let roster = roster_of(&[&human]);
+        let req = request(&agent, CASE);
+        let target = SupersededDecision {
+            case_id: CASE.into(),
+            event_id: "a".repeat(64),
+            signer: Some(human.public_key().to_hex()),
+            created_at: Some(1_000),
+            request_signer: Some(agent.public_key().to_hex()),
+        };
+        let agents: BTreeSet<String> = [agent.public_key().to_hex()].into_iter().collect();
+        let sup = |action: &str| {
+            sign(
+                &human,
+                31403,
+                vec![
+                    vec!["d".into(), CASE.into()],
+                    vec!["e".into(), target.event_id.clone(), "".into(), "supersedes".into()],
+                ],
+                &serde_json::json!({ "action": action, "reasoning": "second look" }).to_string(),
+            )
+        };
+        let supersede = |action: &str| {
+            let ev = sup(action);
+            let now = ev.created_at;
+            verify_signed_supersession(
+                CASE, &ev, &target, &roster, &agents, &AgentOnlyPolicy::refused(),
+                DecisionChannel::ForumRelay, None, now,
+            )
+        };
+        for bad in ["approve\u{1f}approve", "accept", "approved", "Approve", "rubber-stamp"] {
+            let e = verify_signed_decision(CASE, &decision(&human, CASE, &req.id, bad), &req, &roster)
+                .expect_err(bad);
+            assert_eq!(e.code(), "decision_malformed", "{bad}");
+            assert!(e.message().contains("not a decision the contract allows"), "{bad}: {}", e.message());
+            let e = supersede(bad).expect_err(bad);
+            assert_eq!(e.code(), "decision_malformed", "{bad}");
+        }
+        for ok in DECISION_ACTIONS {
+            assert!(verify_signed_decision(CASE, &decision(&human, CASE, &req.id, ok), &req, &roster).is_ok(), "{ok}");
+            assert!(supersede(ok).is_ok(), "{ok}");
+        }
     }
 
     /// Finding 3: supersession authority as the forum contract states it.

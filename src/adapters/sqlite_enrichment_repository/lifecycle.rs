@@ -633,6 +633,9 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// outcome on the walk, root first, separated by U+001F, so the caller can
 /// tell whether the chain ever passed through a refusal (independent review
 /// 6, F2) with the one classification of outcomes ([`status_for_outcome`]).
+/// An action is signed text and may itself contain U+001F, so `path` is
+/// trusted only when it splits into exactly `depth + 1` outcomes (review 8,
+/// N4).
 pub const OUTCOME_IN_FORCE_SQL: &str = "
 WITH RECURSIVE
   root AS (
@@ -677,7 +680,9 @@ pub struct OutcomeInForce {
     pub depth: i64,
     /// Every outcome on the walk, the decision and each link, is
     /// approval-class: the chain never passed through a refusal or any
-    /// other non-approval (independent review 6, F2).
+    /// other non-approval (independent review 6, F2). False when the stored
+    /// path does not split into exactly one outcome per link (an action
+    /// containing the separator, independent review 8, N4).
     pub chain_all_approval: bool,
 }
 
@@ -710,16 +715,18 @@ pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite:
     use rusqlite::OptionalExtension;
     c.query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
         let path: String = r.get(6)?;
+        let depth: i64 = r.get(5)?;
+        let outcomes: Vec<&str> = path.split('\u{1f}').collect();
         Ok(OutcomeInForce {
             decision_event_id: r.get(0)?,
             decision_outcome: r.get(1)?,
             decision_attributed: r.get::<_, i64>(2)? != 0,
             event_id: r.get(3)?,
             outcome: r.get(4)?,
-            depth: r.get(5)?,
-            chain_all_approval: path
-                .split('\u{1f}')
-                .all(|o| status_for_outcome(o) == "approved"),
+            depth,
+            // One outcome per link, or the path is not trusted (N4).
+            chain_all_approval: i64::try_from(outcomes.len()).ok() == Some(depth + 1)
+                && outcomes.iter().all(|o| status_for_outcome(o) == "approved"),
         })
     })
     .optional()
@@ -3340,5 +3347,26 @@ mod tests {
         assert_eq!(gate.reconciled(true), None);
         assert!(gate.may_drive());
         assert_eq!(repo.get("vc-elev-f6").await.unwrap().unwrap().status, "failed");
+    }
+
+    /// Review 8, N4: a link whose signed action contains U+001F cannot make
+    /// a chain read as all approvals: the path splits into more parts than
+    /// the chain has links, and that is never approval-class.
+    #[tokio::test]
+    async fn r8_n4_a_separator_inside_an_action_does_not_defeat_the_chain_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-n4", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-n4", &"1".repeat(64), true).await;
+        assert!(repo.claim_application("vc-elev-n4").await.unwrap());
+        repo.record_supersession(&sup("vc-elev-n4", &"1".repeat(64), &"2".repeat(64), "approve\u{1f}approve", 2))
+            .await
+            .unwrap();
+        repo.record_supersession(&sup("vc-elev-n4", &"2".repeat(64), &"3".repeat(64), "approve", 3))
+            .await
+            .unwrap();
+        let f = repo.outcome_in_force("vc-elev-n4").await.unwrap().unwrap();
+        assert!(!f.chain_all_approval, "{f:?}");
+        assert!(!repo.confirm_in_force("vc-elev-n4").await.unwrap(), "applied past a crafted middle link");
     }
 }
