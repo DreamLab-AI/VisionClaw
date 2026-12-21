@@ -384,6 +384,8 @@ fn summary_triples_for(record: &RecordedDecision) -> Vec<(String, String, String
     )
 }
 
+/// Predicate recording a decision's outcome on its write-back subject.
+pub const P_ENRICHMENT_DECISION: &str = "https://narrativegoldmine.com/ns/v1#enrichmentDecision";
 /// Predicate naming the roster label of the key that approved a write-back.
 pub const P_APPROVER_LABEL: &str = "https://narrativegoldmine.com/ns/v1#approverLabel";
 /// Predicate marking a write-back that no human signed (agent-only sign-off).
@@ -406,7 +408,6 @@ pub(crate) fn summary_triples(
     approver_label: Option<&str>,
     no_human_signer: bool,
 ) -> Vec<(String, String, String)> {
-    const P_ENRICHMENT_DECISION: &str = "https://narrativegoldmine.com/ns/v1#enrichmentDecision";
     let subject = proposal_urn
         .map(str::to_string)
         .unwrap_or_else(|| format!("urn:ngm:enrichment-proposal:{case_id}"));

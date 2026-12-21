@@ -32,6 +32,18 @@ const FORBIDDEN_GRAPHS: [&str; 2] = [
     "urn:ngm:graph:ontology:inferred",
 ];
 
+/// Predicates only the decide path writes into `:summary`: the decision
+/// provenance of a write-back (its outcome, its approver's label, its
+/// no-human-signer mark) and the regeneration marker. A caller of this route
+/// may not write them, so no decision, approver or label can be asserted here
+/// without a decision behind it (independent review, 2026-12-21, item 7).
+pub(crate) const RESERVED_PREDICATES: [&str; 4] = [
+    crate::handlers::enrichment_proposals_handler::P_ENRICHMENT_DECISION,
+    crate::handlers::enrichment_proposals_handler::P_APPROVER_LABEL,
+    crate::handlers::enrichment_proposals_handler::P_NO_HUMAN_SIGNER,
+    "https://narrativegoldmine.com/ns/v1#regeneratedAt",
+];
+
 /// The only writable derived graphs.
 const ALLOWED_GRAPHS: [&str; 2] = [
     "urn:ngm:graph:ontology:summary",
@@ -51,6 +63,51 @@ pub struct DerivedWriteRequest {
     pub quads: Vec<DerivedQuad>,
 }
 
+/// The layer-1 checks on a derived write, before any store interaction: at
+/// least one quad, every quad in `:summary` or `:observed` (never the fenced
+/// `:assert`/`:inferred`), and no quad using a [`RESERVED_PREDICATES`]
+/// predicate. `Err` is the 400 to return.
+pub(crate) fn validate_derived_quads(quads: &[DerivedQuad]) -> Result<(), HttpResponse> {
+    if quads.is_empty() {
+        return Err(HttpResponse::BadRequest().json(json!({
+            "error": "empty quads",
+            "detail": "derived write requires at least one quad",
+        })));
+    }
+
+    // Layer-1 fence: reject before any store interaction.
+    for q in quads {
+        if FORBIDDEN_GRAPHS.contains(&q.graph.as_str()) {
+            warn!(
+                "[ontology-derived] rejected fenced graph write: {}",
+                q.graph
+            );
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "fenced graph",
+                "graph": q.graph,
+                "detail": "derived writes may not target :assert or :inferred",
+            })));
+        }
+        if RESERVED_PREDICATES.contains(&q.p.trim().trim_start_matches('<').trim_end_matches('>')) {
+            warn!("[ontology-derived] rejected reserved predicate write: {}", q.p);
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "reserved predicate",
+                "predicate": q.p,
+                "detail": "decision provenance is written only by a decision; this route may not assert it",
+            })));
+        }
+        if !ALLOWED_GRAPHS.contains(&q.graph.as_str()) {
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "unsupported graph",
+                "graph": q.graph,
+                "detail": "derived writes only to :summary/:observed",
+            })));
+        }
+    }
+
+    Ok(())
+}
+
 /// `POST /api/ontology/derived` — fenced quad write to `:summary`/`:observed`.
 async fn write_derived(
     _auth: AuthenticatedUser,
@@ -59,33 +116,8 @@ async fn write_derived(
 ) -> HttpResponse {
     let body = body.into_inner();
 
-    if body.quads.is_empty() {
-        return HttpResponse::BadRequest().json(json!({
-            "error": "empty quads",
-            "detail": "derived write requires at least one quad",
-        }));
-    }
-
-    // Layer-1 fence: reject before any store interaction.
-    for q in &body.quads {
-        if FORBIDDEN_GRAPHS.contains(&q.graph.as_str()) {
-            warn!(
-                "[ontology-derived] rejected fenced graph write: {}",
-                q.graph
-            );
-            return HttpResponse::BadRequest().json(json!({
-                "error": "fenced graph",
-                "graph": q.graph,
-                "detail": "derived writes may not target :assert or :inferred",
-            }));
-        }
-        if !ALLOWED_GRAPHS.contains(&q.graph.as_str()) {
-            return HttpResponse::BadRequest().json(json!({
-                "error": "unsupported graph",
-                "graph": q.graph,
-                "detail": "derived writes only to :summary/:observed",
-            }));
-        }
+    if let Err(resp) = validate_derived_quads(&body.quads) {
+        return resp;
     }
 
     let quads: Vec<(String, String, String, String)> = body
@@ -394,6 +426,59 @@ mod tests {
             .await
             .unwrap()
             .to_string()
+    }
+
+    /// Item 7 of the independent review (2026-12-21): `/api/ontology/derived`
+    /// writes caller-supplied quads into `:summary`, the graph where the decide
+    /// path records a write-back's provenance (`enrichmentDecision`,
+    /// `approverLabel`, `noHumanSigner`). A caller could forge a "human"
+    /// approval there with no decision at all.
+    #[tokio::test]
+    async fn attack_a_derived_write_forges_a_human_approval_in_summary() {
+        use crate::handlers::enrichment_proposals_handler::{P_APPROVER_LABEL, P_NO_HUMAN_SIGNER};
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, _enrich) = repos(dir.path()).await;
+        let forged = [
+            ("https://narrativegoldmine.com/ns/v1#enrichmentDecision", "approve"),
+            (P_APPROVER_LABEL, "human"),
+            (P_NO_HUMAN_SIGNER, "false"),
+        ];
+        for (p, o) in forged {
+            let quads = vec![DerivedQuad {
+                graph: "urn:ngm:graph:ontology:summary".into(),
+                s: "urn:ngm:enrichment-proposal:forged".into(),
+                p: p.into(),
+                o: o.into(),
+            }];
+            if validate_derived_quads(&quads).is_ok() {
+                onto.append_derived_quads(
+                    quads.into_iter().map(|q| (q.graph, q.s, q.p, q.o)).collect(),
+                )
+                .await
+                .unwrap();
+            }
+        }
+        let summary = summary_text(&onto).await;
+        assert!(
+            !summary.contains("forged"),
+            "a decision's provenance was forged through the derived write: {summary}"
+        );
+        // The predicate in angle brackets is the same predicate.
+        let bracketed = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:summary".into(),
+            s: "urn:ngm:x".into(),
+            p: format!("<{P_APPROVER_LABEL}>"),
+            o: "human".into(),
+        }];
+        assert!(validate_derived_quads(&bracketed).is_err());
+        // An ordinary derived quad is still written.
+        let ok = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:summary".into(),
+            s: "urn:ngm:concept:x".into(),
+            p: "http://www.w3.org/2000/01/rdf-schema#comment".into(),
+            o: "a derived note".into(),
+        }];
+        assert!(validate_derived_quads(&ok).is_ok());
     }
 
     #[tokio::test]
