@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: adc4ba2963d9340682c39e1931d5f90eee6b010b
 verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -299,3 +299,7 @@ A fourth independent reviewer read the third round's redesign at `723b5d747` (es
 
 **What remains.** Reversing an applied change, a supersession that brings an approval back into force, and a pull request opened inside I2's window stay for a person (pending review). Two VisionClaw processes on one data directory are still not supported (a later process fails an earlier one's claims taken before it started). Not run: a live relay, forum, signer, GitHub, server start, or the actors' message ordering.
 
+
+## Re-verification — 2026-12-21 (`adc4ba296`)
+
+`adc4ba296` removes a needless `mut` from the single-writer scan (`writer_scan.rs`); behaviour is unchanged. The note above holds.
