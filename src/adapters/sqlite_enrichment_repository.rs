@@ -33,6 +33,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub mod lifecycle;
+#[cfg(test)]
+mod writer_scan;
 pub use lifecycle::{
     approvals, is_elevation_case_id, CaseState, CaseTransition, DecisionProvenance,
     ParkedSupersession, UnsignedDecision,

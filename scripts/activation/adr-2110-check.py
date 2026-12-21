@@ -14,9 +14,11 @@ fixtures and delete them afterwards:
 
   * trace   — three `kpi_agent_events` rows under a probe-only did:nostr, read
               back through GET /api/trace?agent=…; deleted before the KPI probe.
-  * broker  — one `high`-tier pending case in `enrichment_proposals`, used ONLY
-              to collect refusals. A decision that is accepted instead is itself
-              the failure; any decision row it left is reported and removed.
+  * broker  — none: it uses a pending `high`/`critical`-tier case the inbox
+              already serves, through the HTTP routes only, to collect
+              refusals of unsigned recommendations (independent review 4, L3:
+              it no longer writes the case tables, whose only writer is the
+              case state machine). A decision accepted instead is the failure.
 
 Output: one JSON object on stdout. Diagnostics go to stderr.
 """
@@ -42,7 +44,6 @@ RUN_ID = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_he
 # 64-hex pubkey that cannot collide with a real identity in practice.
 PROBE_PUBKEY = "ad2110" + secrets.token_hex(29)
 PROBE_DID = f"did:nostr:{PROBE_PUBKEY}"
-PROBE_CASE = f"adr2110-acceptance-{RUN_ID}"
 
 
 def data_dir():
@@ -233,97 +234,91 @@ def probe_hitl():
 # ---------------------------------------------------------------------------
 
 def probe_broker():
-    db = os.path.join(data_dir(), "enrichment.sqlite3")
-    ev = {"db": db, "probe_case": PROBE_CASE}
+    """Read-only against the store: every request goes through the HTTP routes.
+
+    Until independent review 4 (L3) this probe inserted a pending case into
+    the live `enrichment.sqlite3` and deleted it (and any decision rows)
+    afterwards, bypassing the case state machine, the only writer of those
+    tables. It now uses a pending `high`/`critical`-tier case the inbox
+    already serves. The attempts are UNSIGNED recommendations without a
+    rationale: the gate must refuse each with 422 before anything is
+    persisted, and even a broken gate could only record an unattributed
+    recommendation, which moves no case. The case's history is read back
+    through GET /api/broker/cases/{id}/history before and after to show
+    nothing was recorded. With no such case the probe is not exercised (FAIL).
+    """
+    ev = {}
     notes = []
-    if not os.path.isfile(db):
-        return result("broker_rationale_gate", False, ev, ["enrichment.sqlite3 not found"])
-    con = sqlite3.connect(db, timeout=10)
-    proposal = {
-        "title": "ADR-2110 acceptance probe — refusal-only, removed after the run",
-        "target_path": "pages/adr2110-acceptance-probe.md",
-        "content": "probe",
-        "enrichment_type": "acceptance_probe",
-        "reasoning_summary": "Seeded by scripts/activation/adr-2110-check.sh to collect 422 refusals.",
-        "proposed_by": PROBE_DID,
-        "risk_tier": "high",
-    }
-    ok = True
-    try:
-        con.execute(
-            "INSERT INTO enrichment_proposals (case_id, category, source_iri, proposal_json, status) "
-            "VALUES (?, 'knowledge_enrichment', NULL, ?, 'pending')",
-            (PROBE_CASE, json.dumps(proposal)))
-        con.commit()
+    s, inbox = http("GET", f"{NGINX}/api/broker/inbox")
+    ev["inbox_status"] = s
+    if s != 200 or not isinstance(inbox, dict):
+        return result("broker_rationale_gate", False, ev,
+                      [f"GET /api/broker/inbox answered {s}; a 401/403 means the dev bypass is off — "
+                       "sign NIP-98 as a power user"])
+    ev["inbox_total"] = inbox.get("total")
+    case = next((c for c in inbox.get("cases", [])
+                 if (c.get("metadata") or {}).get("risk_tier") in ("high", "critical")), None)
+    if case is None:
+        return result("broker_rationale_gate", False, ev,
+                      ["not exercised: the inbox serves no pending high/critical-tier case. The probe no "
+                       "longer seeds one into the live store (independent review 4, L3); open one through "
+                       "the governed intake and run again"])
+    case_id = case.get("id")
+    ev["probe_case"] = case_id
+    md = case.get("metadata", {})
+    ev["inbox_case_metadata"] = {"risk_tier": md.get("risk_tier"), "confidence": md.get("confidence")}
+    tier = md.get("risk_tier")
 
-        # Inbox: the probe case is listed with its declared tier and an ABSENT confidence.
-        s, inbox = http("GET", f"{NGINX}/api/broker/inbox")
-        ev["inbox_status"] = s
-        case = None
-        if s == 200 and isinstance(inbox, dict):
-            ev["inbox_total"] = inbox.get("total")
-            case = next((c for c in inbox.get("cases", []) if c.get("id") == PROBE_CASE), None)
-        if case is None:
-            ok = False
-            notes.append(f"probe case not served by GET /api/broker/inbox (status {s}); "
-                         "a 401/403 means the dev bypass is off — sign NIP-98 as a power user")
-        else:
-            md = case.get("metadata", {})
-            ev["inbox_case_metadata"] = {"risk_tier": md.get("risk_tier"),
-                                         "confidence": md.get("confidence")}
-            if md.get("risk_tier") != "high" or md.get("confidence") is not None:
-                ok = False
-                notes.append("inbox metadata: expected risk_tier=high and confidence=null")
+    def history():
+        hs, hb = http("GET", f"{NGINX}/api/broker/cases/{case_id}/history")
+        if hs != 200 or not isinstance(hb, dict):
+            return hs, None, None
+        return hs, len(hb.get("decisions", [])), hb.get("status")
 
-        # Operator route: three refusals, each with the structured body.
-        attempts = [("absent", None, 0), ("short", "too short", 9),
-                    ("whitespace-padded", "        x          ", 1)]
-        refusals = []
-        for label, reasoning, expect_chars in attempts:
-            body = {"outcome": "approve"}
-            if reasoning is not None:
-                body["reasoning"] = reasoning
-            s, rb = http("POST", f"{NGINX}/api/broker/cases/{PROBE_CASE}/decide", body)
-            rec = {"route": "operator", "rationale": label, "status": s,
-                   "body": rb if isinstance(rb, dict) else str(rb)[:200]}
-            good = (s == 422 and isinstance(rb, dict) and rb.get("code") == "rationale_required"
-                    and rb.get("tier") == "high" and rb.get("min_chars") == MIN_RATIONALE_CHARS
-                    and rb.get("received_chars") == expect_chars and "reasoning" not in rb)
-            rec["verdict"] = "PASS" if good else "FAIL"
-            ok = ok and good
-            refusals.append(rec)
+    hs, n_before, st_before = history()
+    ev["history_before"] = {"status": hs, "decisions": n_before, "case_status": st_before}
+    ok = hs == 200
 
-        # Service route (agentbox bridge): same core, X-Agent-Key credential.
-        key = os.environ.get("VISIONCLAW_AGENT_KEY", "")
-        if key:
-            s, rb = http("POST", f"{NGINX}/api/enrichment-proposals/{PROBE_CASE}/decide",
-                         {"outcome": "reject", "reasoning": "nope"}, {"X-Agent-Key": key})
-            good = s == 422 and isinstance(rb, dict) and rb.get("code") == "rationale_required"
-            refusals.append({"route": "service", "rationale": "short", "status": s,
-                             "body": rb if isinstance(rb, dict) else str(rb)[:200],
-                             "verdict": "PASS" if good else "FAIL"})
-            ok = ok and good
-        else:
-            notes.append("service route not exercised: VISIONCLAW_AGENT_KEY unset in the container")
-        ev["refusals"] = refusals
+    # Operator route: three refusals, each with the structured body.
+    attempts = [("absent", None, 0), ("short", "too short", 9),
+                ("whitespace-padded", "        x          ", 1)]
+    refusals = []
+    for label, reasoning, expect_chars in attempts:
+        body = {"outcome": "approve"}
+        if reasoning is not None:
+            body["reasoning"] = reasoning
+        s, rb = http("POST", f"{NGINX}/api/broker/cases/{case_id}/decide", body)
+        rec = {"route": "operator", "rationale": label, "status": s,
+               "body": rb if isinstance(rb, dict) else str(rb)[:200]}
+        good = (s == 422 and isinstance(rb, dict) and rb.get("code") == "rationale_required"
+                and rb.get("tier") == tier and rb.get("min_chars") == MIN_RATIONALE_CHARS
+                and rb.get("received_chars") == expect_chars and "reasoning" not in rb)
+        rec["verdict"] = "PASS" if good else "FAIL"
+        ok = ok and good
+        refusals.append(rec)
 
-        # Refused means refused: nothing minted, nothing persisted.
-        n_dec = con.execute("SELECT COUNT(*) FROM enrichment_decisions WHERE case_id = ?",
-                            (PROBE_CASE,)).fetchone()[0]
-        st = con.execute("SELECT status FROM enrichment_proposals WHERE case_id = ?",
-                         (PROBE_CASE,)).fetchone()
-        ev["decision_rows_after"] = n_dec
-        ev["status_after"] = st[0] if st else None
-        if n_dec or (st and st[0] != "pending"):
-            ok = False
-            notes.append("a refused decision left state behind — the gate did not hold")
-        return result("broker_rationale_gate", ok, ev, notes)
-    finally:
-        d = con.execute("DELETE FROM enrichment_decisions WHERE case_id = ?", (PROBE_CASE,)).rowcount
-        p = con.execute("DELETE FROM enrichment_proposals WHERE case_id = ?", (PROBE_CASE,)).rowcount
-        con.commit()
-        con.close()
-        ev["cleanup"] = {"decision_rows_removed": d, "proposal_rows_removed": p}
+    # Service route (agentbox bridge): same core, X-Agent-Key credential.
+    key = os.environ.get("VISIONCLAW_AGENT_KEY", "")
+    if key:
+        s, rb = http("POST", f"{NGINX}/api/enrichment-proposals/{case_id}/decide",
+                     {"outcome": "reject", "reasoning": "nope"}, {"X-Agent-Key": key})
+        good = s == 422 and isinstance(rb, dict) and rb.get("code") == "rationale_required"
+        refusals.append({"route": "service", "rationale": "short", "status": s,
+                         "body": rb if isinstance(rb, dict) else str(rb)[:200],
+                         "verdict": "PASS" if good else "FAIL"})
+        ok = ok and good
+    else:
+        notes.append("service route not exercised: VISIONCLAW_AGENT_KEY unset in the container")
+    ev["refusals"] = refusals
+
+    # Refused means refused: nothing recorded, the case unmoved.
+    hs, n_after, st_after = history()
+    ev["history_after"] = {"status": hs, "decisions": n_after, "case_status": st_after}
+    if hs != 200 or n_after != n_before or st_after != st_before:
+        ok = False
+        notes.append("a refused decision left state behind (read through the history route) — "
+                     "the gate did not hold; the record stays for review, nothing is deleted")
+    return result("broker_rationale_gate", ok, ev, notes)
 
 
 # ---------------------------------------------------------------------------

@@ -4,9 +4,10 @@
 //! `enrichment.sqlite3` is in this module, and every change of a case's
 //! `status` is one conditional `UPDATE … WHERE status = <from>` inside one
 //! `BEGIN IMMEDIATE` transaction, logged in `enrichment_case_transitions` in
-//! the same transaction. A source-scanning test
-//! (`no_sql_outside_the_lifecycle_module_writes_the_case_tables`) fails if any
-//! other file writes those tables.
+//! the same transaction. A source-scanning test (`writer_scan`:
+//! `no_source_outside_the_lifecycle_module_writes_the_case_tables`, whole
+//! statements across `src/`, `tests/`, `scripts/`, `crates/` and
+//! `migrations/`) fails if any other file writes those tables.
 //!
 //! Until the third independent review (2026-12-21) the lifecycle of an
 //! elevation case was spread over the two elevation actors, the relay intake,
@@ -1827,37 +1828,6 @@ mod tests {
         }
         assert_eq!(a.supersessions(None).await.unwrap().len(), 40);
         assert_eq!(b.count(Some("superseded")).await.unwrap(), 40);
-    }
-
-    /// The single writer: no SQL outside this module inserts into, updates or
-    /// deletes from the case, decision, supersession or transition tables.
-    #[test]
-    fn no_sql_outside_the_lifecycle_module_writes_the_case_tables() {
-        let pattern = regex::Regex::new(
-            r"(?i)\b(insert\s+(or\s+\w+\s+)?into|update|delete\s+from|replace\s+into)\s+(enrichment_proposals|enrichment_decisions|enrichment_supersessions|enrichment_supersession_inbox|enrichment_case_transitions)\b",
-        )
-        .unwrap();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let me = root.join("src/adapters/sqlite_enrichment_repository/lifecycle.rs");
-        let mut offenders = Vec::new();
-        let mut stack = vec![root.join("src"), root.join("tests")];
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-            for e in entries.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs") && p != me {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    for (i, line) in text.lines().enumerate() {
-                        if pattern.is_match(line) {
-                            offenders.push(format!("{}:{}: {}", p.display(), i + 1, line.trim()));
-                        }
-                    }
-                }
-            }
-        }
-        assert!(offenders.is_empty(), "writes outside the state machine:\n{}", offenders.join("\n"));
     }
 
     // -- data already on disk (independent review 3) ------------------------
