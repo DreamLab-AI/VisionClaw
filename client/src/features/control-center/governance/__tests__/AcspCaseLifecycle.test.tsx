@@ -96,7 +96,7 @@ describe('case history state machine', () => {
 
   it('retries a failed case and refreshes the history', async () => {
     let status = 'failed';
-    route(() => ({ decisions: [decision], status, status_reason: 'pull request rejected' }));
+    route(() => ({ decisions: [decision], status, status_reason: 'pull request rejected', retry: { retryable: status === 'failed', code: null, reason: null } }));
     postSpy.mockImplementation(async () => {
       status = 'approved';
       return { data: { success: true, case_id: 'c1', status: 'approved' } };
@@ -110,7 +110,7 @@ describe('case history state machine', () => {
   });
 
   it('shows the server error text on a 409', async () => {
-    route({ decisions: [decision], status: 'failed', status_reason: 'x' });
+    route({ decisions: [decision], status: 'failed', status_reason: 'x', retry: { retryable: true, code: null, reason: null } });
     postSpy.mockRejectedValue({
       isApiError: true, status: 409, message: 'Conflict',
       data: { success: false, code: 'case_reproposed', error: 'case c1 was re-proposed; retry the new case' },
@@ -118,7 +118,57 @@ describe('case history state machine', () => {
     await openHistory();
     fireEvent.click(await screen.findByTestId('acsp-retry'));
     expect(await screen.findByTestId('acsp-retry-error')).toHaveTextContent('case c1 was re-proposed; retry the new case');
+    expect(screen.getByTestId('acsp-retry-error')).toHaveTextContent('(case_reproposed)');
     expect(screen.getByTestId('acsp-case-status')).toHaveTextContent('failed');
+  });
+
+  it('offers the retry button for a failed, retryable case', async () => {
+    route({ decisions: [decision], status: 'failed', retry: { retryable: true, code: null, reason: null } });
+    await openHistory();
+    expect(await screen.findByTestId('acsp-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('acsp-retry-refused')).toBeNull();
+  });
+
+  it('withholds the button and says why when the forum superseded the approval', async () => {
+    route({
+      decisions: [decision],
+      status: 'failed',
+      retry: { retryable: false, code: 'approval_superseded', reason: 'event ev2 rejects ev1' },
+    });
+    await openHistory();
+    const refused = await screen.findByTestId('acsp-retry-refused');
+    expect(refused).toHaveTextContent('The forum superseded this approval; it cannot be retried. Re-propose the subject if it should still be applied.');
+    expect(refused).toHaveTextContent('event ev2 rejects ev1');
+    expect(screen.queryByTestId('acsp-retry')).toBeNull();
+  });
+
+  it('withholds the button when an older server sends no retry field', async () => {
+    route({ decisions: [decision], status: 'failed' });
+    await openHistory();
+    expect(await screen.findByTestId('acsp-retry-refused')).toBeInTheDocument();
+    expect(screen.queryByTestId('acsp-retry')).toBeNull();
+  });
+
+  it('shows the outcome in force only when the chain changed it', async () => {
+    const inForce = { decision_event_id: 'ev1', decision_outcome: 'approve', decision_attributed: true, event_id: 'abcdef0123456789', outcome: 'reject', depth: 1 };
+    route({ decisions: [decision], status: 'failed', outcome_in_force: inForce });
+    await openHistory();
+    expect(await screen.findByTestId('acsp-outcome-in-force')).toHaveTextContent('In force: reject (superseded 1×), event abcdef012345');
+    cleanup();
+    route({ decisions: [decision], status: 'approved', outcome_in_force: { ...inForce, depth: 0 } });
+    await openHistory();
+    await screen.findByTestId('acsp-case-status');
+    expect(screen.queryByTestId('acsp-outcome-in-force')).toBeNull();
+  });
+
+  it('labels the legacy reconciliation cause', async () => {
+    route({
+      decisions: [decision],
+      status: 'failed',
+      transitions: [{ case_id: 'c1', from_status: 'applying', to_status: 'superseded', cause: 'legacy_reconciliation', at_ms: 1797800000000 }],
+    });
+    await openHistory();
+    expect(await screen.findByTestId('acsp-transition')).toHaveTextContent('applying → superseded (legacy reconciliation)');
   });
 });
 
@@ -170,5 +220,70 @@ describe('Case lifecycle panel', () => {
     fireEvent.click(await screen.findByTestId('acsp-indicator'));
     fireEvent.click(screen.getByTestId('acsp-view-lifecycle'));
     expect(await screen.findByTestId('acsp-lifecycle-error')).toBeInTheDocument();
+  });
+
+  async function openLifecycle(lifecycle: unknown) {
+    route({}, lifecycle);
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+    fireEvent.click(screen.getByTestId('acsp-view-lifecycle'));
+    await screen.findByTestId('acsp-lifecycle');
+  }
+
+  it('shows per failed row whether it is retryable or why not, without a retry button', async () => {
+    await openLifecycle({
+      failed: [
+        { case_id: 'f1', reason: 'pr failed', retryable: true, retry_refusal: null },
+        { case_id: 'f2', reason: 'pr failed', retryable: false, retry_refusal: { code: 'approval_superseded', reason: 'overturned by ev9' } },
+      ],
+    });
+    const section = screen.getByTestId('acsp-lifecycle-failed');
+    expect(within(section).getByTestId('acsp-lifecycle-retryable')).toHaveTextContent('retryable');
+    const refusal = within(section).getByTestId('acsp-lifecycle-not-retryable');
+    expect(refusal).toHaveTextContent('The forum superseded this approval; it cannot be retried.');
+    expect(refusal).toHaveTextContent('overturned by ev9');
+    expect(screen.queryByTestId('acsp-retry')).toBeNull();
+  });
+
+  it('shows a case held by another request distinctly and classes the other failures', async () => {
+    await openLifecycle({
+      publish_failed: [
+        { case_id: 'p1', reason: 'x', reason_class: 'held_by_another_request' },
+        { case_id: 'p2', reason: 'x', reason_class: 'transient' },
+        { case_id: 'p3', reason: 'x', reason_class: 'transport' },
+        { case_id: 'p4', reason: 'x', reason_class: 'refused' },
+        { case_id: 'p5', reason: 'x' },
+      ],
+    });
+    expect(screen.getByTestId('acsp-lifecycle-held')).toHaveTextContent("Held by another request: another author opened this case id on the forum first");
+    expect(screen.getByTestId('acsp-lifecycle-held')).toHaveTextContent('Accepted risk pending the owner');
+    const section = screen.getByTestId('acsp-lifecycle-publish-failed');
+    expect(section).toHaveTextContent('the forum refused it temporarily and retries ran out');
+    expect(section).toHaveTextContent('the relay could not be reached');
+    expect(section).toHaveTextContent('the forum refused it');
+    expect(screen.getAllByTestId('acsp-lifecycle-held')).toHaveLength(1);
+  });
+
+  it('renders the legacy, elevating-without-pull-request and applying sections with counts', async () => {
+    await openLifecycle({
+      legacy_reconciled: [
+        { case_id: 'l1', from: 'approved', to: 'elevating', reason: 'older version', detail: 'https://example.org/pull/4', at_ms: 1797800000000 },
+        { case_id: 'l2', from: 'failed', to: 'superseded', reason: 'overturned', detail: null, at_ms: null },
+      ],
+      elevating_without_pull_request: [{ case_id: 'e1' }],
+      applying: [{ case_id: 'ap1', claimed_by: 'claimed by process 0123456789abcdef', at_ms: 1797800000000 }, { case_id: 'ap2', claimed_by: null, at_ms: null }],
+    });
+    const count = (id: string) => screen.getByTestId(`acsp-lifecycle-${id}-count`).textContent;
+    expect(count('legacy')).toBe('(2)');
+    expect(count('elevating-no-pr')).toBe('(1)');
+    expect(count('applying')).toBe('(2)');
+    expect(screen.getByTestId('acsp-lifecycle-legacy')).toHaveTextContent('Moved at boot from an older version');
+    expect(screen.getByTestId('acsp-lifecycle-legacy')).toHaveTextContent('approved → elevating (legacy reconciliation): older version');
+    expect(within(screen.getByTestId('acsp-lifecycle-legacy')).getByRole('link', { name: 'pull request' })).toHaveAttribute('href', 'https://example.org/pull/4');
+    expect(screen.getByTestId('acsp-lifecycle-elevating-no-pr')).toHaveTextContent('Elevating with no pull request recorded');
+    expect(screen.getByTestId('acsp-lifecycle-applying')).toHaveTextContent('Being applied');
+    expect(screen.getByTestId('acsp-lifecycle-claimed-by')).toHaveTextContent('claimed by process 0123456789abcdef');
+    // Only the elevating-without-pull-request case needs attention.
+    expect(screen.getByTestId('acsp-lifecycle-total')).toHaveTextContent('1 item(s) need attention');
   });
 });

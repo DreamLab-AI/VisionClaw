@@ -464,6 +464,24 @@ export interface CaseTransition {
   atMs: number | null;
 }
 
+/** Why a retry is or is not on offer, from the history's top-level `retry`. */
+export interface CaseRetry {
+  retryable: boolean;
+  /** `approval_superseded`, `no_signed_approval`, `case_not_failed`, `case_reproposed`, or another the server adds. */
+  code: string | null;
+  reason: string | null;
+}
+
+/** The outcome in force after following the supersession chain (depth 0 is the decision itself). */
+export interface OutcomeInForce {
+  decisionEventId: string;
+  decisionOutcome: string;
+  decisionAttributed: boolean;
+  eventId: string;
+  outcome: string;
+  depth: number;
+}
+
 /** A case's decisions together with its state-machine position. */
 export interface CaseHistoryView {
   decisions: CaseDecision[];
@@ -476,6 +494,9 @@ export interface CaseHistoryView {
   forumForward: Record<string, ForumForward>;
   supersessionInbox: SupersessionInboxEntry[];
   transitions: CaseTransition[];
+  /** Absent from an older server: reads as not retryable, with no code or reason. */
+  retry: CaseRetry;
+  outcomeInForce: OutcomeInForce | null;
 }
 
 /** Statuses the server defines, for display. Legacy `published` is mapped to `elevated`. */
@@ -541,6 +562,59 @@ function rows<T>(v: unknown, parse: (x: unknown) => T | null): T[] {
   return out;
 }
 
+/** Parse the `retry` object; anything absent or malformed reads as not retryable. */
+export function parseCaseRetry(raw: unknown): CaseRetry {
+  const r = obj(raw);
+  return { retryable: r?.retryable === true, code: str(r?.code), reason: str(r?.reason) };
+}
+
+/** Parse `outcome_in_force`; `null` unless every field is well formed. */
+export function parseOutcomeInForce(raw: unknown): OutcomeInForce | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const decisionEventId = str(r.decision_event_id);
+  const decisionOutcome = str(r.decision_outcome);
+  const eventId = str(r.event_id);
+  const outcome = str(r.outcome);
+  const depth = ms(r.depth);
+  if (!decisionEventId || !decisionOutcome || !eventId || !outcome || depth === null || depth < 0) return null;
+  return {
+    decisionEventId,
+    decisionOutcome,
+    decisionAttributed: r.decision_attributed === true,
+    eventId,
+    outcome,
+    depth,
+  };
+}
+
+/** The "In force" line, shown only when the supersession chain changed the outcome (depth above 0). */
+export function outcomeInForceText(o: OutcomeInForce | null): string | null {
+  if (!o || o.depth <= 0) return null;
+  return `In force: ${o.outcome} (superseded ${o.depth}×), event ${o.eventId.slice(0, 12)}`;
+}
+
+/** The sentence for a refused retry, by the server's code. */
+export function retryRefusalSentence(code: string | null): string {
+  switch (code) {
+    case 'approval_superseded':
+      return 'The forum superseded this approval; it cannot be retried. Re-propose the subject if it should still be applied.';
+    case 'no_signed_approval':
+      return 'This case has no signed approval to apply, so it cannot be retried.';
+    case 'case_not_failed':
+      return 'This case is not in the failed state, so there is nothing to retry.';
+    case 'case_reproposed':
+      return 'This case was re-proposed under a newer case; retry the new case instead.';
+    default:
+      return 'The server did not offer a retry for this case.';
+  }
+}
+
+/** A cause as shown to a person; the boot-time reconciliation gets its own words. */
+export function causeText(cause: string): string {
+  return cause === 'legacy_reconciliation' ? 'legacy reconciliation' : cause;
+}
+
 /**
  * Parse the whole history response. Every field added by the case state
  * machine is optional, so a response from an older server yields the decisions
@@ -564,6 +638,8 @@ export function parseCaseHistoryView(raw: unknown): CaseHistoryView {
     forumForward,
     supersessionInbox: rows(r?.supersession_inbox, (x) => toInboxEntry(x)),
     transitions: rows(r?.transitions, toTransition),
+    retry: parseCaseRetry(r?.retry),
+    outcomeInForce: parseOutcomeInForce(r?.outcome_in_force),
   };
 }
 
@@ -576,6 +652,8 @@ export const EMPTY_CASE_HISTORY: CaseHistoryView = {
   forumForward: {},
   supersessionInbox: [],
   transitions: [],
+  retry: { retryable: false, code: null, reason: null },
+  outcomeInForce: null,
 };
 
 /** Shown on a pending case that records no request. */
@@ -626,6 +704,38 @@ export interface LifecycleCaseReason {
   reason: string | null;
 }
 
+/** A failed case, with whether a retry would be accepted. */
+export interface LifecycleFailedCase extends LifecycleCaseReason {
+  retryable: boolean;
+  retryRefusal: { code: string; reason: string } | null;
+}
+
+/** Why a forum publication failed. `held_by_another_request` needs a human's decision. */
+export type PublishFailureClass = 'held_by_another_request' | 'refused' | 'transient' | 'transport' | 'unknown';
+
+/** A refused publication, with the server's classification of the failure. */
+export interface LifecyclePublishFailed extends LifecycleCaseReason {
+  reasonClass: PublishFailureClass;
+}
+
+/** A row an older version left with no way out, moved at boot. */
+export interface LifecycleLegacyReconciled {
+  caseId: string;
+  from: string | null;
+  to: string | null;
+  reason: string | null;
+  /** A pull-request URL when `to` is `elevating`. */
+  detail: string | null;
+  atMs: number | null;
+}
+
+/** A case being applied right now. */
+export interface LifecycleApplying {
+  caseId: string;
+  claimedBy: string | null;
+  atMs: number | null;
+}
+
 /** A decision the forum did not take, in the lifecycle report. */
 export interface LifecycleForumForward {
   caseId: string;
@@ -636,20 +746,62 @@ export interface LifecycleForumForward {
 /** The `GET /api/broker/cases/lifecycle` report. */
 export interface CaseLifecycle {
   transitions: { from: string | null; to: string; cause: string }[];
-  failed: LifecycleCaseReason[];
-  publishFailed: LifecycleCaseReason[];
+  failed: LifecycleFailedCase[];
+  publishFailed: LifecyclePublishFailed[];
   awaitingApplication: LifecycleCaseReason[];
   approvedWithoutSignedDecision: LifecycleCaseReason[];
   pendingWithoutRequest: { caseId: string; createdAt: string | null }[];
   supersessionsAwaitingTarget: SupersessionInboxEntry[];
   supersessionsRefused: SupersessionInboxEntry[];
   forumForwardNotPublished: LifecycleForumForward[];
+  legacyReconciled: LifecycleLegacyReconciled[];
+  elevatingWithoutPullRequest: { caseId: string }[];
+  applying: LifecycleApplying[];
 }
 
 function caseReason(raw: unknown): LifecycleCaseReason | null {
   const r = obj(raw);
   const caseId = str(r?.case_id);
   return r && caseId ? { caseId, reason: str(r.reason) } : null;
+}
+
+function failedCase(raw: unknown): LifecycleFailedCase | null {
+  const base = caseReason(raw);
+  if (!base) return null;
+  const r = obj(raw);
+  const refusal = obj(r?.retry_refusal);
+  const code = str(refusal?.code);
+  const reason = str(refusal?.reason);
+  return {
+    ...base,
+    retryable: r?.retryable === true,
+    retryRefusal: refusal && code ? { code, reason: reason ?? '' } : null,
+  };
+}
+
+function publishFailureClass(v: unknown): PublishFailureClass {
+  return v === 'held_by_another_request' || v === 'refused' || v === 'transient' || v === 'transport' ? v : 'unknown';
+}
+
+function publishFailed(raw: unknown): LifecyclePublishFailed | null {
+  const base = caseReason(raw);
+  return base ? { ...base, reasonClass: publishFailureClass(obj(raw)?.reason_class) } : null;
+}
+
+/** The sentence for a publication failure class, or `null` for `unknown`. */
+export function publishFailureText(c: PublishFailureClass): string | null {
+  switch (c) {
+    case 'held_by_another_request':
+      return "Held by another request: another author opened this case id on the forum first (the forum's case-holding rule). The subject cannot be proposed under this id; see the forum's case-audit list. Accepted risk pending the owner's decision on per-agent case-id namespaces.";
+    case 'transient':
+      return 'the forum refused it temporarily and retries ran out';
+    case 'transport':
+      return 'the relay could not be reached';
+    case 'refused':
+      return 'the forum refused it';
+    default:
+      return null;
+  }
 }
 
 /** Parse the lifecycle report; absent or malformed lists read as empty. */
@@ -669,8 +821,8 @@ export function parseCaseLifecycle(raw: unknown): CaseLifecycle {
       const cause = str(o?.cause);
       return o && to && cause ? { from: normaliseCaseStatus(o.from), to, cause } : null;
     }),
-    failed: rows(r?.failed, caseReason),
-    publishFailed: rows(r?.publish_failed, caseReason),
+    failed: rows(r?.failed, failedCase),
+    publishFailed: rows(r?.publish_failed, publishFailed),
     awaitingApplication: rows(r?.awaiting_application, caseReason),
     approvedWithoutSignedDecision: rows(r?.approved_without_signed_decision, caseReason),
     pendingWithoutRequest: rows(r?.pending_without_request, createdAt),
@@ -684,13 +836,39 @@ export function parseCaseLifecycle(raw: unknown): CaseLifecycle {
         ? { caseId, decisionEventId: str(o.decision_event_id), forumForward: ff }
         : null;
     }),
+    legacyReconciled: rows(r?.legacy_reconciled, (x) => {
+      const o = obj(x);
+      const caseId = str(o?.case_id);
+      return o && caseId
+        ? {
+            caseId,
+            from: normaliseCaseStatus(o.from),
+            to: normaliseCaseStatus(o.to),
+            reason: str(o.reason),
+            detail: str(o.detail),
+            atMs: ms(o.at_ms),
+          }
+        : null;
+    }),
+    elevatingWithoutPullRequest: rows(r?.elevating_without_pull_request, (x) => {
+      const caseId = str(obj(x)?.case_id);
+      return caseId ? { caseId } : null;
+    }),
+    applying: rows(r?.applying, (x) => {
+      const o = obj(x);
+      const caseId = str(o?.case_id);
+      return o && caseId ? { caseId, claimedBy: str(o.claimed_by), atMs: ms(o.at_ms) } : null;
+    }),
   };
 }
 
 /** The lifecycle report an unloaded or failed fetch shows. */
 export const EMPTY_CASE_LIFECYCLE: CaseLifecycle = parseCaseLifecycle(null);
 
-/** Total number of cases needing attention in a lifecycle report. */
+/**
+ * Total number of cases needing attention in a lifecycle report. `applying`
+ * and `legacyReconciled` are informational and not counted.
+ */
 export function lifecycleAttentionCount(l: CaseLifecycle): number {
   return (
     l.failed.length +
@@ -700,7 +878,8 @@ export function lifecycleAttentionCount(l: CaseLifecycle): number {
     l.pendingWithoutRequest.length +
     l.supersessionsAwaitingTarget.length +
     l.supersessionsRefused.length +
-    l.forumForwardNotPublished.length
+    l.forumForwardNotPublished.length +
+    l.elevatingWithoutPullRequest.length
   );
 }
 
@@ -709,4 +888,6 @@ export interface RetryResult {
   ok: boolean;
   /** The server's error text on refusal (409), or a fallback. */
   error?: string;
+  /** The server's refusal code (409), when it sent one. */
+  code?: string;
 }

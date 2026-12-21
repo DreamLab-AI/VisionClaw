@@ -243,6 +243,9 @@ import {
   lifecycleAttentionCount,
   transitionLink,
   transitionText,
+  causeText,
+  outcomeInForceText,
+  retryRefusalSentence,
 } from '../decisionHistory';
 
 describe('case state machine parsing', () => {
@@ -317,7 +320,7 @@ describe('case state machine parsing', () => {
       ],
     });
     expect(l.transitions).toEqual([{ from: null, to: 'elevated', cause: 'x' }]);
-    expect(l.failed).toEqual([{ caseId: 'f1', reason: 'pr failed' }]);
+    expect(l.failed).toEqual([{ caseId: 'f1', reason: 'pr failed', retryable: false, retryRefusal: null }]);
     expect(l.pendingWithoutRequest[0].createdAt).toBe('2026-12-01');
     expect(l.pendingWithoutRequest[1].createdAt).toBe('1970-01-01T00:00:00.000Z');
     expect(l.supersessionsAwaitingTarget[0].state).toBe('awaiting-target');
@@ -325,5 +328,55 @@ describe('case state machine parsing', () => {
     expect(l.forumForwardNotPublished).toHaveLength(1);
     expect(lifecycleAttentionCount(l)).toBe(9);
     expect(lifecycleAttentionCount(parseCaseLifecycle('junk'))).toBe(0);
+  });
+
+  it('reads absent retry and outcome_in_force as not retryable and none', () => {
+    const v = parseCaseHistoryView({ decisions: [], status: 'failed' });
+    expect(v.retry).toEqual({ retryable: false, code: null, reason: null });
+    expect(v.outcomeInForce).toBeNull();
+    expect(parseCaseHistoryView({ retry: 'junk', outcome_in_force: 3 }).retry.retryable).toBe(false);
+  });
+
+  it('parses retry and the outcome in force', () => {
+    const v = parseCaseHistoryView({
+      retry: { retryable: false, code: 'approval_superseded', reason: 'overturned' },
+      outcome_in_force: { decision_event_id: 'd', decision_outcome: 'approve', decision_attributed: true, event_id: 'abcdefghijklmnop', outcome: 'reject', depth: 2 },
+    });
+    expect(v.retry).toEqual({ retryable: false, code: 'approval_superseded', reason: 'overturned' });
+    expect(v.outcomeInForce).toMatchObject({ outcome: 'reject', depth: 2, decisionAttributed: true });
+    expect(outcomeInForceText(v.outcomeInForce)).toBe('In force: reject (superseded 2×), event abcdefghijkl');
+    expect(outcomeInForceText({ ...v.outcomeInForce!, depth: 0 })).toBeNull();
+    expect(parseCaseHistoryView({ outcome_in_force: { outcome: 'reject', depth: 1 } }).outcomeInForce).toBeNull();
+    expect(retryRefusalSentence('case_reproposed')).toContain('re-proposed');
+  });
+
+  it('labels the legacy reconciliation cause', () => {
+    expect(causeText('legacy_reconciliation')).toBe('legacy reconciliation');
+    expect(causeText('pr-opened')).toBe('pr-opened');
+  });
+
+  it('parses the new lifecycle fields and tolerates their absence', () => {
+    const l = parseCaseLifecycle({
+      failed: [{ case_id: 'f1', retryable: false, retry_refusal: { code: 'no_signed_approval', reason: 'none' } }],
+      publish_failed: [
+        { case_id: 'p1', reason_class: 'held_by_another_request' },
+        { case_id: 'p2', reason_class: 'surprising' },
+        { case_id: 'p3' },
+      ],
+      legacy_reconciled: [{ case_id: 'l1', from: 'approved', to: 'elevating', reason: 'r', detail: 'https://x.org/1', at_ms: 5 }, { from: 'a' }],
+      elevating_without_pull_request: [{ case_id: 'e1' }, {}],
+      applying: [{ case_id: 'a1', claimed_by: 'k', at_ms: 9 }, { case_id: 'a2' }],
+    });
+    expect(l.failed[0]).toMatchObject({ retryable: false, retryRefusal: { code: 'no_signed_approval', reason: 'none' } });
+    expect(l.publishFailed.map((p) => p.reasonClass)).toEqual(['held_by_another_request', 'unknown', 'unknown']);
+    expect(l.legacyReconciled).toEqual([{ caseId: 'l1', from: 'approved', to: 'elevating', reason: 'r', detail: 'https://x.org/1', atMs: 5 }]);
+    expect(l.elevatingWithoutPullRequest).toEqual([{ caseId: 'e1' }]);
+    expect(l.applying).toEqual([{ caseId: 'a1', claimedBy: 'k', atMs: 9 }, { caseId: 'a2', claimedBy: null, atMs: null }]);
+    // failed + 3 publish_failed + elevating-no-pr count; legacy and applying do not.
+    expect(lifecycleAttentionCount(l)).toBe(1 + 3 + 1);
+    const old = parseCaseLifecycle({ failed: [{ case_id: 'f' }] });
+    expect(old.legacyReconciled).toEqual([]);
+    expect(old.applying).toEqual([]);
+    expect(old.elevatingWithoutPullRequest).toEqual([]);
   });
 });

@@ -40,13 +40,22 @@ export async function retryCase(caseId: string): Promise<RetryResult> {
     const resp = await unifiedApiClient.post(`/broker/cases/${encodeURIComponent(caseId)}/retry`);
     return resp.data?.success === true
       ? { ok: true }
-      : { ok: false, error: resp.data?.error ?? 'The retry was not accepted.' };
+      : {
+          ok: false,
+          error: resp.data?.error ?? 'The retry was not accepted.',
+          ...(typeof resp.data?.code === 'string' && resp.data.code ? { code: resp.data.code as string } : {}),
+        };
   } catch (error) {
     logger.debug('retry failed:', error);
     const apiError = error as Partial<ApiError> | null;
     if (apiError?.isApiError) {
       const text = apiError.data?.error;
-      return { ok: false, error: typeof text === 'string' && text ? text : (apiError.message ?? 'The retry was refused.') };
+      const code = apiError.data?.code;
+      return {
+        ok: false,
+        error: typeof text === 'string' && text ? text : (apiError.message ?? 'The retry was refused.'),
+        ...(typeof code === 'string' && code ? { code } : {}),
+      };
     }
     return { ok: false, error: 'The retry could not be sent.' };
   }

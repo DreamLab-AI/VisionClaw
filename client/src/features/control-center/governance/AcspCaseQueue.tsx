@@ -53,6 +53,10 @@ import {
   tripleText,
   caseStatusIsFailure,
   caseStatusText,
+  causeText,
+  outcomeInForceText,
+  publishFailureText,
+  retryRefusalSentence,
   forumForwardText,
   forumNotTakenText,
   lifecycleAttentionCount,
@@ -130,11 +134,15 @@ const CaseStateBlock: React.FC<{ caseId: string; view: CaseHistoryView; onChange
     try {
       const result = await retryCase(caseId);
       if (result.ok) onChanged();
-      else setRetryError(result.error ?? 'The retry was refused.');
+      else {
+        const text = result.error ?? 'The retry was refused.';
+        setRetryError(result.code ? `${text} (${result.code})` : text);
+      }
     } finally {
       setRetrying(false);
     }
   };
+  const inForce = outcomeInForceText(view.outcomeInForce);
   return (
     <div className="mb-1 space-y-1" data-testid="acsp-case-state">
       {view.status && (
@@ -158,7 +166,18 @@ const CaseStateBlock: React.FC<{ caseId: string; view: CaseHistoryView; onChange
           {requestUnboundText}
         </p>
       )}
-      {view.status === 'failed' && (
+      {inForce && (
+        <p data-testid="acsp-outcome-in-force" className="text-[10px] text-amber-400 font-medium break-words">
+          {inForce}
+        </p>
+      )}
+      {view.status === 'failed' && !view.retry.retryable && (
+        <div data-testid="acsp-retry-refused" data-code={view.retry.code ?? undefined} role="status" className="text-[10px] text-amber-400 break-words">
+          <p className="font-medium">{retryRefusalSentence(view.retry.code)}</p>
+          {view.retry.reason && <p className="text-muted-foreground">{view.retry.reason}</p>}
+        </div>
+      )}
+      {view.status === 'failed' && view.retry.retryable && (
         <div>
           <button
             type="button"
@@ -187,7 +206,7 @@ const CaseStateBlock: React.FC<{ caseId: string; view: CaseHistoryView; onChange
             const link = transitionLink(t);
             return (
               <li key={`${t.atMs ?? 'x'}-${i}`} data-testid="acsp-transition">
-                <span>{formatDecidedAt(t.atMs)}</span> {transitionText(t)} ({t.cause})
+                <span>{formatDecidedAt(t.atMs)}</span> {transitionText(t)} ({causeText(t.cause)})
                 {t.reason && <> — {t.reason}</>}
                 {link ? (
                   <> <a href={link} target="_blank" rel="noopener noreferrer" className="underline">pull request</a></>
@@ -343,17 +362,79 @@ const LifecycleView: React.FC = () => {
       <p data-testid="acsp-lifecycle-total" className="text-[10px] text-muted-foreground">
         {lifecycleAttentionCount(l) === 0 ? 'No case needs attention.' : `${lifecycleAttentionCount(l)} item(s) need attention.`}
       </p>
-      <LifecycleSection id="failed" title="Failed" hint="Open the case history to retry the application." count={l.failed.length}>
+      <LifecycleSection id="failed" title="Failed" hint="Open the case history to retry the application where it is retryable." count={l.failed.length}>
         {l.failed.map((c) => (
           <li key={c.caseId} data-testid="acsp-lifecycle-row" className="break-words">
             <span className="font-mono">{c.caseId}</span>
             {c.reason && <span className="text-red-400"> — {c.reason}</span>}
+            {c.retryable ? (
+              <div data-testid="acsp-lifecycle-retryable" className="text-emerald-400">retryable</div>
+            ) : (
+              <div data-testid="acsp-lifecycle-not-retryable" data-code={c.retryRefusal?.code ?? undefined} className="text-amber-400">
+                {retryRefusalSentence(c.retryRefusal?.code ?? null)}
+                {c.retryRefusal?.reason && <span className="text-muted-foreground"> {c.retryRefusal.reason}</span>}
+              </div>
+            )}
             <CaseHistory caseId={c.caseId} />
           </li>
         ))}
       </LifecycleSection>
       <LifecycleSection id="publish-failed" title="Refused publications" count={l.publishFailed.length}>
-        {l.publishFailed.map((c) => caseLine(c, c.caseId))}
+        {l.publishFailed.map((c) => {
+          const text = publishFailureText(c.reasonClass);
+          const held = c.reasonClass === 'held_by_another_request';
+          return (
+            <li key={c.caseId} data-testid="acsp-lifecycle-row" data-class={c.reasonClass} className="break-words">
+              <span className="font-mono">{c.caseId}</span>
+              {c.reason && <span className="text-muted-foreground"> — {c.reason}</span>}
+              {text && (held ? (
+                <div data-testid="acsp-lifecycle-held" role="alert" className="mt-0.5 rounded bg-red-500/15 p-1 text-amber-400 font-medium">
+                  {text}
+                </div>
+              ) : (
+                <div data-testid="acsp-lifecycle-publish-class" className="text-muted-foreground">{text}</div>
+              ))}
+            </li>
+          );
+        })}
+      </LifecycleSection>
+      <LifecycleSection
+        id="elevating-no-pr"
+        title="Elevating with no pull request recorded"
+        hint="These cases claim to be elevating but name no pull request."
+        count={l.elevatingWithoutPullRequest.length}
+      >
+        {l.elevatingWithoutPullRequest.map((c) => caseLine({ caseId: c.caseId, reason: null }, c.caseId))}
+      </LifecycleSection>
+      <LifecycleSection id="applying" title="Being applied" count={l.applying.length}>
+        {l.applying.map((c) => (
+          <li key={c.caseId} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{c.caseId}</span>
+            {c.claimedBy && <span data-testid="acsp-lifecycle-claimed-by" className="text-muted-foreground"> — {c.claimedBy}</span>}
+            {c.atMs !== null && <span className="text-muted-foreground"> · {formatDecidedAt(c.atMs)}</span>}
+          </li>
+        ))}
+      </LifecycleSection>
+      <LifecycleSection
+        id="legacy"
+        title="Moved at boot from an older version"
+        hint="These rows had no way out; they were moved when the server started."
+        count={l.legacyReconciled.length}
+      >
+        {l.legacyReconciled.map((c, i) => (
+          <li key={`${c.caseId}-${i}`} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{c.caseId}</span>
+            <span className="text-muted-foreground"> — {c.from ?? 'new'} → {c.to ?? 'unknown'} ({causeText('legacy_reconciliation')})</span>
+            {c.reason && <span className="text-muted-foreground">: {c.reason}</span>}
+            {c.detail && (
+              /^https?:\/\//i.test(c.detail) && c.to === 'elevating' ? (
+                <> <a href={c.detail} target="_blank" rel="noopener noreferrer" className="underline">pull request</a></>
+              ) : (
+                <span className="text-muted-foreground"> · {c.detail}</span>
+              )
+            )}
+          </li>
+        ))}
       </LifecycleSection>
       <LifecycleSection id="awaiting-application" title="Awaiting application" count={l.awaitingApplication.length}>
         {l.awaitingApplication.map((c) => caseLine(c, c.caseId))}
