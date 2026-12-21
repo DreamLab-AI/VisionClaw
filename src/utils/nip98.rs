@@ -425,8 +425,27 @@ pub fn validate_nip98_token_bound(
     request_body: Option<&str>,
     binding: BodyBinding,
 ) -> Result<Nip98ValidationResult, Nip98ValidationError> {
-    validate_nip98_token_inner(token, expected_url, expected_method, request_body, binding)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock is before UNIX epoch")
+        .as_secs() as i64;
+    validate_nip98_token_at(
+        token,
+        expected_url,
+        expected_method,
+        request_body,
+        binding,
+        now,
+        // Keyed on a monotonic `Instant`, not the wall-clock `now` of the
+        // freshness window, so a backward clock step cannot extend an entry's
+        // life. The check-and-insert is atomic under the cache lock.
+        |id, pubkey| claim_signed_id(id, pubkey, Instant::now()),
+    )
 }
+
+/// The binding [`validate_nip98_token`] applies for callers that do not declare
+/// one.
+const SHARED_BINDING: BodyBinding = BodyBinding::RequiredWhenTagged;
 
 pub fn validate_nip98_token(
     token: &str,
@@ -434,21 +453,27 @@ pub fn validate_nip98_token(
     expected_method: &str,
     request_body: Option<&str>,
 ) -> Result<Nip98ValidationResult, Nip98ValidationError> {
-    validate_nip98_token_inner(
+    validate_nip98_token_bound(
         token,
         expected_url,
         expected_method,
         request_body,
-        BodyBinding::RequiredWhenTagged,
+        SHARED_BINDING,
     )
 }
 
-fn validate_nip98_token_inner(
+/// The verifier every entry point ends in. `now` is the server clock in Unix
+/// seconds. `claim` records the event id as used, given the id and the signing
+/// pubkey, and refuses one already used; it is called last, so a refused token
+/// is never recorded.
+fn validate_nip98_token_at(
     token: &str,
     expected_url: &str,
     expected_method: &str,
     request_body: Option<&str>,
     binding: BodyBinding,
+    now: i64,
+    claim: impl FnOnce(&str, &str) -> Result<(), Nip98ValidationError>,
 ) -> Result<Nip98ValidationResult, Nip98ValidationError> {
     // Decode base64
     let decoded = BASE64
@@ -470,10 +495,6 @@ fn validate_nip98_token_inner(
     // `created_at` must fall within ±TOKEN_MAX_AGE_SECONDS of the server clock:
     // too far in the past is a stale/replayed token, too far in the future is a
     // forged or clock-skewed token. Matching the forum verifier's abs_diff gate.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock is before UNIX epoch")
-        .as_secs() as i64;
     let age = now - nip98_event.created_at;
 
     if age > TOKEN_MAX_AGE_SECONDS {
@@ -571,11 +592,8 @@ fn validate_nip98_token_inner(
 
     // Single-use enforcement (layer 2 of replay resistance). Only claim the id
     // once every other check has passed, so a malformed/forged token can never
-    // burn a legitimate id. The claim keys on a monotonic `Instant` (not the
-    // wall-clock `now` used for the freshness window) so a backward clock step
-    // cannot extend entry lifetimes. This check-and-insert is atomic under the
-    // cache lock, closing the replay gap the ±60s window leaves open.
-    claim_signed_id(&nip98_event.id, &nip98_event.pubkey, Instant::now())?;
+    // burn a legitimate id.
+    claim(&nip98_event.id, &nip98_event.pubkey)?;
 
     debug!(
         "Validated NIP-98 token for {} {} (pubkey: {}...)",
@@ -729,6 +747,9 @@ fn urls_match(expected: &str, actual: &str) -> bool {
 
     false
 }
+
+#[cfg(test)]
+mod conformance;
 
 #[cfg(test)]
 mod tests {

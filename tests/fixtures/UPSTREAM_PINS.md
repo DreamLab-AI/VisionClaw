@@ -133,6 +133,15 @@ Per ADR-082 D2. Each fixture file in this directory derives vectors from an upst
 - Vectors: 13 whole-trail cases + git-mark's live and swapped verifications; 3 captured testnet4 transactions
 - Notes: ADR-2111 S4. The host walker (`web_contract::verify_trail`) must give blocktrails/verify's verdicts; see `blocktrails/README.md` for checksums and the two documented differences.
 
+### nip98/v1 (DreamLab-AI/nostr-rust-forum)
+- Repository: https://github.com/DreamLab-AI/nostr-rust-forum
+- Pinned commit: `8ee00aafe3db312d6928922b6ac618a5fc275e61` (2026-12-20, branch `fix/estate-audit-2026-12-20`; not on the forum's default branch when vendored)
+- Path: `contracts/nip98/v1/` (`vectors.json`, `README.md`, `MANIFEST.sha256`, copied verbatim)
+- Last refresh: 2026-12-21
+- Refresh policy: on a new corpus version, or when the forum changes version 1
+- Vectors: 17 signed requests with the outcome a conforming verifier must give
+- Notes: run by `src/utils/nip98/conformance.rs`, which pins the manifest's own SHA-256. Never edit the copy; change the forum's source and vendor it again.
+
 ## Refresh workflow
 
 1. Open "fixture refresh" PR in VisionClaw monorepo updating UPSTREAM_PINS.md
@@ -161,3 +170,4 @@ Per ADR-082 D2. Each fixture file in this directory derives vectors from an upst
 | 2026-05-07 | is-envelope-v1.json | initial DreamLab-internal (ADR-075 D1+D3) | mega-sprint Phase 1 | IS-Envelope per-kind shapes; 11 vectors |
 | 2026-05-07 | mesh-federation.json | initial DreamLab-internal (ADR-073 D2/D6/D9 + ADR-074 D9) | mega-sprint Phase 1 | Mesh federation behaviour; 9 vectors |
 | 2026-10-03 | blocktrails/*.json | vendor (solid-pod-rs@d64131b: verify@043e7af, git-mark@b852d7d) | ADR-2111 S4 | per-link trail verification; 13 cases + live trail |
+| 2026-12-21 | nip98/v1/* | vendor (nostr-rust-forum@8ee00aaf) | ADR-2002 | shared NIP-98 conformance corpus; 17 vectors |
