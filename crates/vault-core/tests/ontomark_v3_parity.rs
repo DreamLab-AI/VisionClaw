@@ -115,6 +115,42 @@ fn is_exception(page: &str, field: &str) -> bool {
     EXCEPTIONS.iter().any(|(p, f, _)| *p == page && *f == field)
 }
 
+/// The ontomark release that produced `golden.json`, its commit, and the
+/// SHA-256 of the file as vendored. The same three facts are the `golden.json`
+/// line of the fixture's upstream record (`README.md`). Regenerating the
+/// answers, from any ontomark, fails [`golden_answers_name_the_release_that_produced_them`]
+/// until these constants and that line name the new release, so a
+/// regeneration is always a visible diff. Do not regenerate from an unreleased
+/// ontomark.
+const GOLDEN_ONTOMARK_RELEASE: &str = "v0.10.0";
+const GOLDEN_ONTOMARK_COMMIT: &str = "fa173a183e65a29944becb6eb4d55b52b9ba6b06";
+const GOLDEN_SHA256: &str = "d315cc618c4a414e4ed7bc6496bb1f3fd10a5ef5ffd08e4e5635664df0e71e95";
+
+#[test]
+fn golden_answers_name_the_release_that_produced_them() {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(fixture().join("golden.json")).unwrap();
+    assert_eq!(
+        hex::encode(Sha256::digest(&bytes)),
+        GOLDEN_SHA256,
+        "golden.json changed: name the ontomark release that produced it here and in README.md"
+    );
+    assert_eq!(
+        golden()["ontomark"].as_str(),
+        Some(GOLDEN_ONTOMARK_COMMIT),
+        "golden.json's own `ontomark` field names another commit"
+    );
+    let record = std::fs::read_to_string(fixture().join("README.md")).unwrap();
+    let line = format!(
+        "`golden.json`: produced by ontomark `{GOLDEN_ONTOMARK_RELEASE}` \
+         (commit `{GOLDEN_ONTOMARK_COMMIT}`), SHA-256 `{GOLDEN_SHA256}`."
+    );
+    assert!(
+        record.lines().any(|l| l.trim() == line),
+        "the fixture's upstream record (README.md) lacks the line:\n{line}"
+    );
+}
+
 #[test]
 fn the_upstream_fixture_is_vendored_unchanged() {
     use sha2::{Digest, Sha256};
