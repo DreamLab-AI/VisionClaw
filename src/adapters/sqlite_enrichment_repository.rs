@@ -126,6 +126,35 @@ CREATE TABLE IF NOT EXISTS acsp_decision_cursor (
 ) WITHOUT ROWID;
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0007_acsp_decision_cursor');
+
+-- 0009 (independent review 2, 2026-12-21, finding 3): verified superseding
+-- kind-31403 decisions the forum relayed against a case already decided here
+-- (`migrations/sqlite/0009_decision_supersessions.sql`). VisionClaw never
+-- reverses an applied change on its own; it records who overturned what, and
+-- either stops an application that has not happened yet or marks the case for
+-- a human's review.
+CREATE TABLE IF NOT EXISTS enrichment_supersessions (
+    superseding_event_id TEXT    PRIMARY KEY,
+    case_id              TEXT    NOT NULL,
+    superseded_event_id  TEXT    NOT NULL,
+    superseded_outcome   TEXT    NOT NULL,
+    superseded_signer    TEXT,
+    signer               TEXT    NOT NULL,
+    approver_label       TEXT,
+    action               TEXT    NOT NULL,
+    reasoning            TEXT,
+    signed_at_s          INTEGER NOT NULL,
+    recorded_at_ms       INTEGER NOT NULL,
+    authority            TEXT    NOT NULL,
+    effect               TEXT    NOT NULL,
+    case_status          TEXT    NOT NULL,
+    FOREIGN KEY(case_id) REFERENCES enrichment_proposals(case_id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS enrichment_supersession_case_idx
+    ON enrichment_supersessions(case_id, recorded_at_ms);
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0009_decision_supersessions');
 "#;
 
 /// The newest kind-31403 decision event a subscription has processed.
@@ -156,6 +185,16 @@ pub enum EnrichmentStoreError {
     /// A signed decision older than one already recorded on the case.
     #[error("stale decision: {0}")]
     StaleDecision(String),
+    /// A case was opened under an id that already has a row. A case row is
+    /// written once: a closed case is never reopened in place (independent
+    /// review 2, 2026-12-21, finding 1); a new proposal for the same subject
+    /// gets a new case id.
+    #[error("case {case_id} already exists ('{status}'); a case is never reopened in place")]
+    CaseExists { case_id: String, status: String },
+    /// A supersession names a decision that is not recorded on the case, or
+    /// one that has already been superseded.
+    #[error("supersession refused: {0}")]
+    SupersessionTarget(String),
 }
 
 pub type Result<T> = std::result::Result<T, EnrichmentStoreError>;
@@ -481,6 +520,95 @@ pub struct DecidedCaseRow {
     pub no_human_signer: bool,
 }
 
+/// What VisionClaw did about a verified supersession (independent review 2,
+/// 2026-12-21, finding 3). It never reverses an applied change by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SupersessionEffect {
+    /// The superseded approval had not been applied (case `approved`, nothing
+    /// written back, no pull request opened): the case moved to `superseded`,
+    /// so the application never happens.
+    ApplicationStopped,
+    /// VisionClaw had already applied the superseded decision (written back,
+    /// claimed or opened a pull request), or the forum now approves what was
+    /// refused here. Nothing is undone or reopened; a human must review.
+    PendingReview,
+    /// The outcome class is unchanged (an approval superseded by an approval,
+    /// a refusal by a refusal); nothing to stop or review.
+    Recorded,
+}
+
+impl SupersessionEffect {
+    /// The stored and wire form.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ApplicationStopped => "application-stopped",
+            Self::PendingReview => "pending-review",
+            Self::Recorded => "recorded",
+        }
+    }
+
+    fn from_stored(s: &str) -> Self {
+        match s {
+            "application-stopped" => Self::ApplicationStopped,
+            "recorded" => Self::Recorded,
+            _ => Self::PendingReview,
+        }
+    }
+}
+
+/// One verified supersession as recorded. Built by the relay intake from a
+/// sealed `VerifiedSupersession`; the store re-checks the target in the same
+/// transaction as the write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredSupersession {
+    pub superseding_event_id: String,
+    pub case_id: String,
+    pub superseded_event_id: String,
+    /// Filled by the store from the superseded decision row.
+    pub superseded_outcome: String,
+    /// Filled by the store from the superseded decision row.
+    pub superseded_signer: Option<String>,
+    pub signer: String,
+    pub approver_label: Option<String>,
+    pub action: String,
+    pub reasoning: Option<String>,
+    pub signed_at_s: i64,
+    pub recorded_at_ms: i64,
+    /// `original-signer` or `forum-higher-role`.
+    pub authority: String,
+    /// Filled by the store.
+    pub effect: SupersessionEffect,
+    /// The case status after the supersession was recorded.
+    pub case_status: String,
+}
+
+impl StoredSupersession {
+    /// True while a human must look at it: the forum overturned something
+    /// VisionClaw had already applied, or approved what it had refused.
+    pub fn pending_review(&self) -> bool {
+        self.effect == SupersessionEffect::PendingReview
+    }
+}
+
+/// What [`SqliteEnrichmentRepository::record_supersession`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SupersessionOutcome {
+    /// Newly recorded, with what was done about it.
+    Recorded(StoredSupersession),
+    /// The same superseding event was already recorded: nothing changed.
+    Replay,
+}
+
+/// One stored case's request binding: which signed kind-31402 opened it and
+/// its status. Read by the request-journal pruning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestBinding {
+    pub case_id: String,
+    pub status: String,
+    pub request_event_id: Option<String>,
+}
+
 // ---------------------------------------------------------------------------
 // Repository
 // ---------------------------------------------------------------------------
@@ -718,6 +846,340 @@ impl SqliteEnrichmentRepository {
                  WHERE case_id = ?1 AND status = 'approved'",
                     [case_id],
                 )? == 1)
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Open a case: insert its row, never replace one. A row under `p.case_id`
+    /// already existing (in any status) is refused with
+    /// [`EnrichmentStoreError::CaseExists`] and left untouched.
+    ///
+    /// Until the independent review of 2026-12-21 (second, finding 1) the
+    /// actors opened cases through [`Self::create_or_update`], an upsert, so a
+    /// case id proposed again after a restart overwrote its closed row with
+    /// `pending`, a new request id and a new draft: a closed case was reopened
+    /// in place, bypassing the pending-only rule.
+    pub async fn open_case(&self, p: &EnrichmentProposal) -> Result<()> {
+        let case_id = p.case_id.clone();
+        let category = p.category.clone();
+        let source_iri = p.source_iri.clone();
+        let proposal_json = serde_json::to_string(&p.proposal_json).map_err(map_json_err)?;
+        let status = p.status.clone();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                let existing: Option<String> = tx
+                    .query_row(
+                        "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
+                        [&case_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(status) = existing {
+                    return Ok(Err(EnrichmentStoreError::CaseExists { case_id, status }));
+                }
+                tx.execute(
+                    "INSERT INTO enrichment_proposals
+                         (case_id, category, source_iri, proposal_json, status, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, unixepoch(), unixepoch())",
+                    rusqlite::params![&case_id, &category, &source_iri, &proposal_json, &status],
+                )?;
+                tx.commit()?;
+                Ok(Ok(()))
+            })
+            .await
+            .map_err(map_db_err)?
+    }
+
+    /// Record the id of the signed kind-31402 that opened a pending case, once.
+    /// For a case written before its request was published (the decision
+    /// elevation actor persists first). True when stamped; false when the case
+    /// is not pending or already records a request (the binding never moves).
+    pub async fn stamp_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let request_event_id = request_event_id.to_ascii_lowercase();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                let row: Option<(String, String)> = tx
+                    .query_row(
+                        "SELECT status, proposal_json FROM enrichment_proposals WHERE case_id = ?1",
+                        [&case_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let Some((status, body)) = row else {
+                    return Ok(Ok(false));
+                };
+                let Ok(mut body) = serde_json::from_str::<serde_json::Value>(&body) else {
+                    return Ok(Err(EnrichmentStoreError::Serialization(format!(
+                        "case {case_id} has an unreadable body"
+                    ))));
+                };
+                if status != "pending" || body.get("request_event_id").is_some() {
+                    return Ok(Ok(false));
+                }
+                body["request_event_id"] = serde_json::json!(request_event_id);
+                tx.execute(
+                    "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
+                     WHERE case_id = ?1",
+                    rusqlite::params![&case_id, body.to_string()],
+                )?;
+                tx.commit()?;
+                Ok(Ok(true))
+            })
+            .await
+            .map_err(map_db_err)?
+    }
+
+    /// Every stored case whose id starts with `prefix`, in any status, with
+    /// no limit. Boot reconciliation seeds the "already proposed" set from
+    /// it, so a closed case's subject is not proposed again on restart.
+    pub async fn cases_with_prefix(&self, prefix: &str) -> Result<Vec<EnrichmentProposal>> {
+        let prefix = prefix.to_string();
+        let rows: Vec<RawProposalRow> = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(
+                    "SELECT case_id, category, source_iri, proposal_json, status, created_at, updated_at
+                     FROM enrichment_proposals
+                     WHERE substr(case_id, 1, length(?1)) = ?1
+                     ORDER BY case_id",
+                )?;
+                let rows = stmt.query_map([&prefix], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                })?;
+                rows.collect()
+            })
+            .await
+            .map_err(map_db_err)?;
+        rows.into_iter()
+            .map(
+                |(case_id, category, source_iri, proposal_json, status, created_at, updated_at)| {
+                    Ok(EnrichmentProposal {
+                        case_id,
+                        category,
+                        source_iri,
+                        proposal_json: serde_json::from_str(&proposal_json).map_err(map_json_err)?,
+                        status,
+                        created_at,
+                        updated_at,
+                    })
+                },
+            )
+            .collect()
+    }
+
+    /// Every stored case's request binding (all categories, all statuses).
+    pub async fn request_bindings(&self) -> Result<Vec<RequestBinding>> {
+        let rows: Vec<(String, String, String)> = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(
+                    "SELECT case_id, status, proposal_json FROM enrichment_proposals",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                rows.collect()
+            })
+            .await
+            .map_err(map_db_err)?;
+        Ok(rows
+            .into_iter()
+            .map(|(case_id, status, body)| RequestBinding {
+                request_event_id: serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("request_event_id")
+                            .and_then(|x| x.as_str())
+                            .map(str::to_ascii_lowercase)
+                    }),
+                case_id,
+                status,
+            })
+            .collect())
+    }
+
+    /// Time out an unanswered case: `pending` → `expired`, and nothing else.
+    /// True when it expired the case. False when the case had already moved
+    /// (a decision recorded between the boot read and this write keeps its
+    /// status; independent review 2, 2026-12-21, finding 8).
+    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                Ok(c.execute(
+                    "UPDATE enrichment_proposals SET status = 'expired', updated_at = unixepoch()
+                     WHERE case_id = ?1 AND status = 'pending'",
+                    [case_id],
+                )? == 1)
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Record a verified supersession and act on it, in ONE transaction:
+    ///
+    /// 1. the same superseding event already recorded: [`SupersessionOutcome::Replay`];
+    /// 2. the superseded event must be a signed decision recorded on this case
+    ///    and not already superseded, else [`EnrichmentStoreError::SupersessionTarget`];
+    /// 3. an approval superseded by a non-approval on a case still `approved`
+    ///    with nothing written back moves the case to `superseded`
+    ///    ([`SupersessionEffect::ApplicationStopped`]): the claim that precedes
+    ///    every application (`approved` → `applying`) can then never succeed;
+    /// 4. any other change of outcome class is [`SupersessionEffect::PendingReview`];
+    ///    the same class is [`SupersessionEffect::Recorded`].
+    ///
+    /// The `superseded_*`, `effect` and `case_status` fields of `s` are
+    /// filled here from the store, whatever the caller passed.
+    pub async fn record_supersession(&self, s: &StoredSupersession) -> Result<SupersessionOutcome> {
+        let mut s = s.clone();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                let replay: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM enrichment_supersessions WHERE superseding_event_id = ?1)",
+                    [&s.superseding_event_id],
+                    |r| r.get(0),
+                )?;
+                if replay {
+                    tx.commit()?;
+                    return Ok(Ok(SupersessionOutcome::Replay));
+                }
+                let target: Option<(String, String, Option<String>, bool)> = tx
+                    .query_row(
+                        "SELECT case_id, outcome, broker_pubkey, writeback_committed
+                         FROM enrichment_decisions WHERE decision_event_id = ?1",
+                        [&s.superseded_event_id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)),
+                    )
+                    .optional()?;
+                let Some((target_case, outcome, signer, written)) = target else {
+                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
+                        "decision {} is not recorded here",
+                        s.superseded_event_id
+                    ))));
+                };
+                if target_case != s.case_id {
+                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
+                        "decision {} belongs to case {target_case}, not {}",
+                        s.superseded_event_id, s.case_id
+                    ))));
+                }
+                let already: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM enrichment_supersessions WHERE superseded_event_id = ?1)",
+                    [&s.superseded_event_id],
+                    |r| r.get(0),
+                )?;
+                if already {
+                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
+                        "decision {} has already been superseded",
+                        s.superseded_event_id
+                    ))));
+                }
+                let status: String = tx.query_row(
+                    "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
+                    [&s.case_id],
+                    |r| r.get(0),
+                )?;
+                let was_approval = status_for_outcome(&outcome) == "approved";
+                let is_approval = status_for_outcome(&s.action) == "approved";
+                let effect = if was_approval == is_approval {
+                    SupersessionEffect::Recorded
+                } else if was_approval
+                    && !written
+                    && tx.execute(
+                        "UPDATE enrichment_proposals SET status = 'superseded', updated_at = unixepoch()
+                         WHERE case_id = ?1 AND status = 'approved'",
+                        [&s.case_id],
+                    )? == 1
+                {
+                    SupersessionEffect::ApplicationStopped
+                } else {
+                    SupersessionEffect::PendingReview
+                };
+                s.superseded_outcome = outcome;
+                s.superseded_signer = signer;
+                s.effect = effect;
+                s.case_status = if effect == SupersessionEffect::ApplicationStopped {
+                    "superseded".into()
+                } else {
+                    status
+                };
+                tx.execute(
+                    "INSERT INTO enrichment_supersessions
+                         (superseding_event_id, case_id, superseded_event_id, superseded_outcome,
+                          superseded_signer, signer, approver_label, action, reasoning,
+                          signed_at_s, recorded_at_ms, authority, effect, case_status)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    rusqlite::params![
+                        &s.superseding_event_id,
+                        &s.case_id,
+                        &s.superseded_event_id,
+                        &s.superseded_outcome,
+                        &s.superseded_signer,
+                        &s.signer,
+                        &s.approver_label,
+                        &s.action,
+                        &s.reasoning,
+                        s.signed_at_s,
+                        s.recorded_at_ms,
+                        &s.authority,
+                        s.effect.as_str(),
+                        &s.case_status,
+                    ],
+                )?;
+                tx.commit()?;
+                Ok(Ok(SupersessionOutcome::Recorded(s)))
+            })
+            .await
+            .map_err(map_db_err)?
+    }
+
+    /// Recorded supersessions, newest first; `case_id` narrows to one case.
+    /// `case_status` is the case's CURRENT status, not the one at recording.
+    pub async fn supersessions(&self, case_id: Option<&str>) -> Result<Vec<StoredSupersession>> {
+        let case_id = case_id.map(str::to_string);
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(
+                    "SELECT s.superseding_event_id, s.case_id, s.superseded_event_id,
+                            s.superseded_outcome, s.superseded_signer, s.signer,
+                            s.approver_label, s.action, s.reasoning, s.signed_at_s,
+                            s.recorded_at_ms, s.authority, s.effect,
+                            COALESCE(p.status, s.case_status)
+                     FROM enrichment_supersessions s
+                     LEFT JOIN enrichment_proposals p ON p.case_id = s.case_id
+                     WHERE (?1 IS NULL OR s.case_id = ?1)
+                     ORDER BY s.recorded_at_ms DESC, s.superseding_event_id",
+                )?;
+                let rows = stmt.query_map([&case_id], |r| {
+                    Ok(StoredSupersession {
+                        superseding_event_id: r.get(0)?,
+                        case_id: r.get(1)?,
+                        superseded_event_id: r.get(2)?,
+                        superseded_outcome: r.get(3)?,
+                        superseded_signer: r.get(4)?,
+                        signer: r.get(5)?,
+                        approver_label: r.get(6)?,
+                        action: r.get(7)?,
+                        reasoning: r.get(8)?,
+                        signed_at_s: r.get(9)?,
+                        recorded_at_ms: r.get(10)?,
+                        authority: r.get(11)?,
+                        effect: SupersessionEffect::from_stored(&r.get::<_, String>(12)?),
+                        case_status: r.get(13)?,
+                    })
+                })?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)
@@ -1380,6 +1842,142 @@ mod tests {
             decision_created_at_s: Some(1_700_000_000),
             ..decision(case_id, false)
         }
+    }
+
+    /// Independent review 2 (2026-12-21), finding 8: boot reads a pending
+    /// case past the TTL, a decision is recorded, then the expiry write runs.
+    /// The expiry used to overwrite the recorded decision's status; it now
+    /// moves only a case that is still pending.
+    #[tokio::test]
+    async fn boot_expiry_never_overwrites_a_decision_recorded_after_the_read() {
+        let repo = temp_repo().await;
+        repo.create_or_update(&proposal("vc-elev-race")).await.unwrap();
+        repo.record_decision(&signed_decision("vc-elev-race", &"e".repeat(64)))
+            .await
+            .unwrap();
+        assert!(!repo.expire_if_pending("vc-elev-race").await.unwrap());
+        assert_eq!(repo.get("vc-elev-race").await.unwrap().unwrap().status, "approved");
+        repo.create_or_update(&proposal("vc-elev-idle")).await.unwrap();
+        assert!(repo.expire_if_pending("vc-elev-idle").await.unwrap());
+        assert_eq!(repo.get("vc-elev-idle").await.unwrap().unwrap().status, "expired");
+        assert!(!repo.expire_if_pending("vc-elev-idle").await.unwrap());
+        assert!(!repo.expire_if_pending("vc-elev-missing").await.unwrap());
+    }
+
+    /// Finding 1: opening a case never replaces a row, in any status; the
+    /// prefix scan and the request bindings see every row.
+    #[tokio::test]
+    async fn opening_a_case_is_insert_only_and_every_row_is_scanned() {
+        let repo = temp_repo().await;
+        let mut p = proposal("vc-elev-a");
+        p.proposal_json = serde_json::json!({"request_event_id": "A".repeat(64), "content": "one"});
+        repo.open_case(&p).await.unwrap();
+        repo.set_status("vc-elev-a", "rejected").await.unwrap();
+        let mut again = proposal("vc-elev-a");
+        again.proposal_json = serde_json::json!({"request_event_id": "b".repeat(64), "content": "two"});
+        match repo.open_case(&again).await {
+            Err(EnrichmentStoreError::CaseExists { status, .. }) => assert_eq!(status, "rejected"),
+            other => panic!("reopened: {other:?}"),
+        }
+        let kept = repo.get("vc-elev-a").await.unwrap().unwrap();
+        assert_eq!(kept.status, "rejected");
+        assert_eq!(kept.proposal_json["content"], "one");
+        repo.open_case(&proposal("vc-elev-b")).await.unwrap();
+        repo.open_case(&proposal("other-c")).await.unwrap();
+        let ids: Vec<String> = repo
+            .cases_with_prefix("vc-elev-")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|p| p.case_id)
+            .collect();
+        assert_eq!(ids, vec!["vc-elev-a", "vc-elev-b"]);
+        let bindings = repo.request_bindings().await.unwrap();
+        let a = bindings.iter().find(|b| b.case_id == "vc-elev-a").unwrap();
+        assert_eq!(a.request_event_id.as_deref(), Some("a".repeat(64).as_str()));
+        assert_eq!(a.status, "rejected");
+        assert!(bindings.iter().find(|b| b.case_id == "vc-elev-b").unwrap().request_event_id.is_none());
+        // A request is stamped once, on a pending case only.
+        assert!(repo.stamp_request("vc-elev-b", &"C".repeat(64)).await.unwrap());
+        assert!(!repo.stamp_request("vc-elev-b", &"d".repeat(64)).await.unwrap());
+        assert!(!repo.stamp_request("vc-elev-a", &"d".repeat(64)).await.unwrap());
+        assert_eq!(
+            repo.get("vc-elev-b").await.unwrap().unwrap().proposal_json["request_event_id"],
+            "c".repeat(64)
+        );
+    }
+
+    /// Finding 3: what a supersession does, by outcome class and by whether
+    /// the superseded decision was applied.
+    #[tokio::test]
+    async fn a_supersession_stops_only_an_unapplied_approval_and_never_reopens() {
+        let repo = temp_repo().await;
+        let sup = |case: &str, target: &str, id: char, action: &str| StoredSupersession {
+            superseding_event_id: id.to_string().repeat(64),
+            case_id: case.into(),
+            superseded_event_id: target.into(),
+            superseded_outcome: String::new(),
+            superseded_signer: None,
+            signer: "f".repeat(64),
+            approver_label: Some("human".into()),
+            action: action.into(),
+            reasoning: None,
+            signed_at_s: 1,
+            recorded_at_ms: 2,
+            authority: "original-signer".into(),
+            effect: SupersessionEffect::Recorded,
+            case_status: String::new(),
+        };
+        let effect = |o: SupersessionOutcome| match o {
+            SupersessionOutcome::Recorded(s) => (s.effect, s.case_status),
+            SupersessionOutcome::Replay => panic!("replay"),
+        };
+        // Approved, nothing written: stopped, and the claim then fails.
+        repo.create_or_update(&proposal("c1")).await.unwrap();
+        repo.record_decision(&signed_decision("c1", &"1".repeat(64))).await.unwrap();
+        let o = repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap();
+        assert_eq!(effect(o), (SupersessionEffect::ApplicationStopped, "superseded".into()));
+        assert!(!repo.claim_application("c1").await.unwrap());
+        // Replayed: nothing changes.
+        assert_eq!(
+            repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap(),
+            SupersessionOutcome::Replay
+        );
+        // Superseding an already superseded decision is refused.
+        assert!(matches!(
+            repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await,
+            Err(EnrichmentStoreError::SupersessionTarget(_))
+        ));
+        // Approved and written back: pending review, the status untouched.
+        repo.create_or_update(&proposal("c2")).await.unwrap();
+        let mut written = signed_decision("c2", &"2".repeat(64));
+        written.activity_urn = "urn:visionclaw:execution:sha256-12-c2c2c2c2c2c2".into();
+        repo.record_decision(&written).await.unwrap();
+        repo.mark_writeback_committed("c2", &written.activity_urn, 5).await.unwrap();
+        let o = repo.record_supersession(&sup("c2", &"2".repeat(64), 'c', "reject")).await.unwrap();
+        assert_eq!(effect(o), (SupersessionEffect::PendingReview, "approved".into()));
+        // A rejection superseded by an approval: the case is not reopened.
+        repo.create_or_update(&proposal("c3")).await.unwrap();
+        let mut rejected = signed_decision("c3", &"3".repeat(64));
+        rejected.outcome = "reject".into();
+        rejected.activity_urn = "urn:visionclaw:execution:sha256-12-c3c3c3c3c3c3".into();
+        repo.record_decision(&rejected).await.unwrap();
+        let o = repo.record_supersession(&sup("c3", &"3".repeat(64), 'd', "approve")).await.unwrap();
+        assert_eq!(effect(o), (SupersessionEffect::PendingReview, "rejected".into()));
+        // Same class: recorded.
+        repo.create_or_update(&proposal("c4")).await.unwrap();
+        let mut a4 = signed_decision("c4", &"4".repeat(64));
+        a4.activity_urn = "urn:visionclaw:execution:sha256-12-c4c4c4c4c4c4".into();
+        repo.record_decision(&a4).await.unwrap();
+        let o = repo.record_supersession(&sup("c4", &"4".repeat(64), 'e', "approve")).await.unwrap();
+        assert_eq!(effect(o), (SupersessionEffect::Recorded, "approved".into()));
+        // A target on another case, or unknown, is refused.
+        assert!(repo.record_supersession(&sup("c4", &"3".repeat(64), '5', "reject")).await.is_err());
+        assert!(repo.record_supersession(&sup("c4", &"9".repeat(64), '6', "reject")).await.is_err());
+        let all = repo.supersessions(None).await.unwrap();
+        assert_eq!(all.len(), 4);
+        assert_eq!(all.iter().filter(|s| s.pending_review()).count(), 2);
+        assert_eq!(repo.supersessions(Some("c1")).await.unwrap()[0].case_status, "superseded");
     }
 
     #[tokio::test]

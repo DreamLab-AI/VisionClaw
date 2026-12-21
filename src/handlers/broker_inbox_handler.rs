@@ -290,6 +290,12 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route(
                 "/decisions/agent-only",
                 web::get().to(crate::handlers::enrichment_proposals_handler::agent_only_signoffs),
+            )
+            // Independent review 2 (2026-12-21), finding 3: decisions the
+            // forum superseded after VisionClaw decided them.
+            .route(
+                "/decisions/superseded",
+                web::get().to(crate::handlers::enrichment_proposals_handler::superseded_decisions),
             ),
     );
 }

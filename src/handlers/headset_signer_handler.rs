@@ -791,6 +791,7 @@ mod tests {
             roster: ApproverRoster::parse(&raw.join(",")).unwrap(),
             agent_keys: BTreeSet::from([agent.public_key().to_hex()]),
             policy: AgentOnlyPolicy::refused(),
+            now_s: crate::handlers::enrichment_proposals_handler::now_s(),
         }
     }
 

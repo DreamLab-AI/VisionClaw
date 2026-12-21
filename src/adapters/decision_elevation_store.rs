@@ -87,12 +87,15 @@ pub mod status {
     pub const PUBLISH_FAILED: &str = "publish_failed";
     /// Open past the TTL and timed out at boot reconciliation, with a receipt.
     pub const EXPIRED: &str = "expired";
+    /// An approval the forum superseded before it was applied: nothing is
+    /// applied (independent review 2, 2026-12-21, finding 3).
+    pub const SUPERSEDED: &str = "superseded";
 
     /// Statuses that need no further work: the case is closed for good.
     pub fn is_terminal(s: &str) -> bool {
         matches!(
             s,
-            PUBLISHED | ABANDONED | REJECTED | REVIEWED | PUBLISH_FAILED | EXPIRED
+            PUBLISHED | ABANDONED | REJECTED | REVIEWED | PUBLISH_FAILED | EXPIRED | SUPERSEDED
         )
     }
 }
@@ -113,6 +116,9 @@ pub struct DecisionCase {
     pub pr_url: Option<String>,
     /// Unix seconds at which the case was opened. Drives the TTL timeout.
     pub opened_at_s: i64,
+    /// The signed kind-31402 that opened the case, recorded once after it was
+    /// published ([`DecisionElevationStore::stamp_request`]).
+    pub request_event_id: Option<String>,
 }
 
 /// The `proposal_json` body — everything not already carried by a column.
@@ -126,6 +132,8 @@ struct CaseBody {
     pr_url: Option<String>,
     #[serde(default)]
     opened_at_s: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_event_id: Option<String>,
 }
 
 impl DecisionCase {
@@ -147,6 +155,7 @@ impl DecisionCase {
             status: status::PENDING.into(),
             pr_url: None,
             opened_at_s,
+            request_event_id: None,
         }
     }
 
@@ -158,6 +167,7 @@ impl DecisionCase {
             summary: self.summary.clone(),
             pr_url: self.pr_url.clone(),
             opened_at_s: self.opened_at_s,
+            request_event_id: self.request_event_id.clone(),
         };
         Ok(EnrichmentProposal {
             case_id: self.case_id.clone(),
@@ -184,6 +194,7 @@ impl DecisionCase {
             summary: body.summary,
             status: p.status.clone(),
             pr_url: body.pr_url,
+            request_event_id: body.request_event_id,
             // Fall back to the row's own creation stamp for a body written
             // before `opened_at_s` existed, so the TTL still has an anchor.
             opened_at_s: if body.opened_at_s > 0 {
@@ -232,13 +243,36 @@ impl DecisionElevationStore {
     /// kind-31402 publish so the durable record can never be the thing that is
     /// missing; a publish that then fails is closed out with
     /// [`Self::mark_terminal`] and `publish_failed`.
+    ///
+    /// Insert-only: a case id that already has a row, in any status, is
+    /// refused (`CaseExists`) and the row is left as it is. Until the
+    /// independent review of 2026-12-21 (second, finding 1) this was an
+    /// upsert, so proposing the same decision again reopened a closed case.
     pub async fn open_case(&self, case: &DecisionCase) -> Result<()> {
-        let row = case.to_row().map_err(|e| {
+        self.repo.open_case(&Self::row(case)?).await
+    }
+
+    fn row(case: &DecisionCase) -> Result<EnrichmentProposal> {
+        case.to_row().map_err(|e| {
             crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError::Serialization(
                 e.to_string(),
             )
-        })?;
-        self.repo.create_or_update(&row).await
+        })
+    }
+
+    /// Record the id of the signed request that opened a pending case, once.
+    pub async fn stamp_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+        self.repo.stamp_request(case_id, request_event_id).await
+    }
+
+    /// Time out a case only if it is still pending (finding 8).
+    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
+        self.repo.expire_if_pending(case_id).await
+    }
+
+    /// The underlying enrichment repository.
+    pub fn repository(&self) -> &SqliteEnrichmentRepository {
+        &self.repo
     }
 
     /// Record a broker decision atomically (INSERT decision + UPDATE case
@@ -262,7 +296,8 @@ impl DecisionElevationStore {
         };
         case.pr_url = Some(pr_url.to_string());
         case.status = status::ELEVATING.to_string();
-        self.open_case(&case).await
+        // An update of the existing row (request id and draft preserved).
+        self.repo.create_or_update(&Self::row(&case)?).await
     }
 
     /// Force a terminal status (`published` / `abandoned` / `publish_failed` /
@@ -347,7 +382,11 @@ mod tests {
         assert!(!store.claim_application("claim").await.unwrap());
         assert!(!store.claim_application("missing").await.unwrap());
         c.status = status::APPROVED.into();
-        store.open_case(&c).await.unwrap();
+        store
+            .repository()
+            .set_status("claim", status::APPROVED)
+            .await
+            .unwrap();
         assert!(store.claim_application("claim").await.unwrap());
         assert!(!store.claim_application("claim").await.unwrap());
         drop(store);
@@ -357,6 +396,39 @@ mod tests {
             reopened.get("claim").await.unwrap().unwrap().status,
             "applying"
         );
+    }
+
+    /// Independent review 2 (2026-12-21), finding 1: opening a case is
+    /// insert-only. Proposing the same decision again never reopens its
+    /// closed case in place, and a stamped request never moves.
+    #[tokio::test]
+    async fn a_closed_case_is_never_reopened_and_its_request_never_moves() {
+        use crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError;
+        let (store, _d) = store().await;
+        let c = case("vc-decelev-once", 1);
+        store.open_case(&c).await.unwrap();
+        let r1 = "1".repeat(64);
+        assert!(store.stamp_request("vc-decelev-once", &r1).await.unwrap());
+        assert!(!store.stamp_request("vc-decelev-once", &"2".repeat(64)).await.unwrap());
+        store
+            .mark_terminal("vc-decelev-once", status::REJECTED)
+            .await
+            .unwrap();
+        let mut again = case("vc-decelev-once", 2);
+        again.draft = "# a different draft".into();
+        match store.open_case(&again).await {
+            Err(EnrichmentStoreError::CaseExists { status, .. }) => assert_eq!(status, "rejected"),
+            other => panic!("a closed case was reopened: {other:?}"),
+        }
+        let kept = store.get("vc-decelev-once").await.unwrap().unwrap();
+        assert_eq!(kept.status, "rejected");
+        assert_eq!(kept.draft, c.draft);
+        assert_eq!(kept.request_event_id.as_deref(), Some(r1.as_str()));
+        // A stamp on a closed case is refused too.
+        let c2 = case("vc-decelev-late", 1);
+        store.open_case(&c2).await.unwrap();
+        store.mark_terminal("vc-decelev-late", status::EXPIRED).await.unwrap();
+        assert!(!store.stamp_request("vc-decelev-late", &r1).await.unwrap());
     }
 
     #[tokio::test]

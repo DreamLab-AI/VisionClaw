@@ -468,6 +468,11 @@ pub struct VerifiedDecision {
     pub no_human_signer: bool,
     /// The signed 31403 exactly as received, for forwarding to the forum.
     pub event: NostrEvent,
+    /// The signed 31402 the decision answers, exactly as verified. What an
+    /// approval applies is read from, or checked against, this request's
+    /// content (independent review 2, 2026-12-21, finding 1): never the
+    /// case's current draft on trust.
+    pub request: NostrEvent,
     /// Only [`verify_signed_decision`] can build a `VerifiedDecision`: this
     /// private field makes a struct literal elsewhere impossible, so holding
     /// one is proof that the checks above ran. The decide core attributes a
@@ -515,6 +520,34 @@ pub enum DecisionRefusal {
     AgentOnlySignoff,
     /// The decision is dated before the request it answers.
     Stale(String),
+    /// The decision is dated more than [`FUTURE_SKEW_SECS`] after now.
+    FutureDated(String),
+    /// A superseding decision whose authority cannot be established here.
+    SupersessionUnauthorised(String),
+}
+
+/// How far ahead of this server's clock a signed decision may be dated, in
+/// seconds: the forum kit's own bound for events whose date decides an order
+/// (`nostr_bbs_core::FUTURE_SKEW_SECS`, used by its kanban approval gate so
+/// a future-dated version cannot win the fold).
+///
+/// The forum relay accepts any event within `MAX_CREATED_AT_DRIFT_SECS`
+/// (seven days) either side of its clock, so a decision dated up to a week
+/// ahead reaches this server. Its date would become the subscription cursor
+/// and, after a restart or a lag, every real decision signed before that date
+/// would be skipped (independent review 2, 2026-12-21, finding 10).
+pub const FUTURE_SKEW_SECS: u64 = nostr_bbs_core::FUTURE_SKEW_SECS;
+
+/// Refuse a signed event dated more than [`FUTURE_SKEW_SECS`] after `now_s`.
+pub fn check_not_future_dated(created_at: u64, now_s: u64) -> Result<(), DecisionRefusal> {
+    if created_at > now_s.saturating_add(FUTURE_SKEW_SECS) {
+        return Err(DecisionRefusal::FutureDated(format!(
+            "the decision is dated {created_at}, more than {FUTURE_SKEW_SECS} s after this \
+             server's clock ({now_s}); it is refused so its date cannot move the decision \
+             cursor past real decisions"
+        )));
+    }
+    Ok(())
 }
 
 impl DecisionRefusal {
@@ -529,6 +562,8 @@ impl DecisionRefusal {
             Self::RationaleRequired(_) => "rationale_required",
             Self::AgentOnlySignoff => "decision_agent_only_signoff",
             Self::Stale(_) => "decision_stale",
+            Self::FutureDated(_) => "decision_future_dated",
+            Self::SupersessionUnauthorised(_) => "decision_supersession_unauthorised",
         }
     }
 
@@ -539,7 +574,9 @@ impl DecisionRefusal {
             | Self::BadSignature(m)
             | Self::BindingMismatch(m)
             | Self::RationaleRequired(m)
-            | Self::Stale(m) => m.clone(),
+            | Self::Stale(m)
+            | Self::FutureDated(m)
+            | Self::SupersessionUnauthorised(m) => m.clone(),
             Self::SelfApproval => {
                 "the decision is signed by the key that signed the proposal it answers".into()
             }
@@ -708,6 +745,245 @@ pub fn verify_signed_decision(
             .unwrap_or(ApproverLabel::Human),
         no_human_signer: false,
         event: decision.clone(),
+        request: request.clone(),
+        sealed: Sealed,
+    })
+}
+
+/// The request field that commits a kind-31402 to the exact text an approval
+/// will apply: the lowercase hex SHA-256 of the draft.
+pub const DRAFT_DIGEST_FIELD: &str = "draft_sha256";
+
+/// Lowercase hex SHA-256 of `draft` (RustCrypto `sha2`).
+pub fn draft_digest(draft: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(draft.as_bytes()))
+}
+
+/// What an approval may apply (independent review 2, 2026-12-21, finding 1):
+/// the case's `draft`, only when the verified decision cites the request the
+/// case was opened with (`case_request_id`) and, when that signed request
+/// commits to a draft digest ([`DRAFT_DIGEST_FIELD`] in its `fields`), the
+/// draft has that digest. Until then an approval committed the case's CURRENT
+/// draft, whatever request the decision cited. `Err` says why nothing may be
+/// applied; the caller refuses the application.
+pub fn check_applied_draft(
+    verified: &VerifiedDecision,
+    case_request_id: Option<&str>,
+    draft: &str,
+) -> Result<(), String> {
+    let Some(case_request_id) = case_request_id else {
+        return Err(format!(
+            "case {} records no request, so no approval can be bound to its draft",
+            verified.case_id
+        ));
+    };
+    if !verified.request_event_id.eq_ignore_ascii_case(case_request_id) {
+        return Err(format!(
+            "the approval answers request {}, but case {} holds the draft of request {}",
+            verified.request_event_id, verified.case_id, case_request_id
+        ));
+    }
+    let committed = serde_json::from_str::<serde_json::Value>(&verified.request.content)
+        .ok()
+        .and_then(|v| {
+            v.get("fields")
+                .and_then(|f| f.get(DRAFT_DIGEST_FIELD))
+                .and_then(|d| d.as_str())
+                .map(str::to_ascii_lowercase)
+        });
+    match committed {
+        Some(digest) if digest != draft_digest(draft) => Err(format!(
+            "the draft held for case {} is not the draft request {} committed to",
+            verified.case_id, verified.request_event_id
+        )),
+        _ => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Supersession (independent review 2, 2026-12-21, finding 3)
+// ---------------------------------------------------------------------------
+
+/// How the authority of a superseding decision was established, per the
+/// forum contract (`nostr_bbs_core::governance::broker::supersede_authority`,
+/// DDD §7a.1): the original signer may supersede their own decision; anyone
+/// else needs a governance role strictly above the original signer's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SupersessionAuthority {
+    /// The superseder signed the decision it supersedes. Checked here.
+    OriginalSigner,
+    /// A different roster key, admitted by the forum relay, whose ingest gate
+    /// (`supersession_authorised`) refuses any superseder without a strictly
+    /// higher role before storing the event. Governance roles live in the
+    /// forum's tables, which VisionClaw cannot read, so this is accepted only
+    /// for an event that arrived from the forum relay.
+    ForumHigherRole,
+}
+
+impl SupersessionAuthority {
+    /// The stored and wire form.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OriginalSigner => "original-signer",
+            Self::ForumHigherRole => "forum-higher-role",
+        }
+    }
+}
+
+/// Where a signed event came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionChannel {
+    /// Delivered by the forum relay subscription: the relay's own ingest
+    /// gates (binding, rationale, supersession authority) ran before storage.
+    ForumRelay,
+    /// Submitted to this server directly (decide routes, headset).
+    Direct,
+}
+
+/// The recorded decision a supersession names, as the store holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupersededDecision {
+    pub case_id: String,
+    pub event_id: String,
+    /// The key that signed it (`broker_pubkey`).
+    pub signer: Option<String>,
+    pub created_at: Option<u64>,
+    /// The key that signed the request it answered.
+    pub request_signer: Option<String>,
+}
+
+/// A superseding kind-31403 that verified: well-formed, signature valid,
+/// naming the case, superseding a decision recorded on that case, dated after
+/// it and not in the future, signed by a roster approver whose authority was
+/// established ([`SupersessionAuthority`]) and who passes the custodial guard.
+/// Sealed like [`VerifiedDecision`].
+#[derive(Debug, Clone)]
+pub struct VerifiedSupersession {
+    pub case_id: String,
+    pub action: String,
+    pub reasoning: String,
+    pub signer: String,
+    pub event_id: String,
+    pub created_at: u64,
+    pub superseded_event_id: String,
+    pub authority: SupersessionAuthority,
+    pub approver_label: ApproverLabel,
+    sealed: Sealed,
+}
+
+/// The `supersedes` target of a 31403, or `None` for a first-order decision.
+pub fn supersedes_target(tags: &[Vec<String>]) -> Option<&str> {
+    nostr_bbs_core::governance::extract_supersedes_target(tags)
+}
+
+/// Verify a superseding kind-31403 for `case_id` against the recorded decision
+/// it names. The rationale rule is the forum's at `tier` (the case's declared
+/// tier, or the default).
+#[allow(clippy::too_many_arguments)]
+pub fn verify_signed_supersession(
+    case_id: &str,
+    event: &NostrEvent,
+    superseded: &SupersededDecision,
+    roster: &ApproverRoster,
+    agent_keys: &BTreeSet<String>,
+    policy: &AgentOnlyPolicy,
+    channel: DecisionChannel,
+    tier: Option<&str>,
+    now_s: u64,
+) -> Result<VerifiedSupersession, DecisionRefusal> {
+    if event.kind != KIND_ACTION_RESPONSE {
+        return Err(DecisionRefusal::Malformed(format!(
+            "the supersession is kind {}, not {KIND_ACTION_RESPONSE}",
+            event.kind
+        )));
+    }
+    validate_governance_event(event)
+        .map_err(|e| DecisionRefusal::Malformed(format!("supersession: {e}")))?;
+    verify_event_strict(event)
+        .map_err(|e| DecisionRefusal::BadSignature(format!("supersession: {e}")))?;
+    let d = extract_d_tag(&event.tags).unwrap_or_default();
+    if d != case_id || superseded.case_id != case_id {
+        return Err(DecisionRefusal::BindingMismatch(format!(
+            "the supersession (d={d}) and the decision it supersedes (case {}) must both name \
+             case {case_id}",
+            superseded.case_id
+        )));
+    }
+    match supersedes_target(&event.tags) {
+        Some(t) if t.eq_ignore_ascii_case(&superseded.event_id) => {}
+        _ => {
+            return Err(DecisionRefusal::BindingMismatch(format!(
+                "the supersession must name decision {} in its `supersedes` e tag",
+                superseded.event_id
+            )))
+        }
+    }
+    check_not_future_dated(event.created_at, now_s)?;
+    if let Some(at) = superseded.created_at {
+        if event.created_at < at {
+            return Err(DecisionRefusal::Stale(format!(
+                "the supersession is dated {}, before the decision it supersedes ({at})",
+                event.created_at
+            )));
+        }
+    }
+    if !roster.contains(&event.pubkey) {
+        return Err(DecisionRefusal::NotOnRoster);
+    }
+    let signer = event.pubkey.to_ascii_lowercase();
+    let original = superseded.signer.as_deref().map(str::to_ascii_lowercase);
+    let authority = if original.as_deref() == Some(signer.as_str()) {
+        SupersessionAuthority::OriginalSigner
+    } else if channel == DecisionChannel::ForumRelay {
+        SupersessionAuthority::ForumHigherRole
+    } else {
+        return Err(DecisionRefusal::SupersessionUnauthorised(
+            "only the original signer may supersede a decision through this server; a \
+             superseder holding a higher governance role must publish to the forum, whose \
+             relay checks the role, and VisionClaw records it when the forum relays it"
+                .into(),
+        ));
+    };
+    let approver_label = roster.label_of(&signer).unwrap_or(ApproverLabel::Human);
+    if approver_label == ApproverLabel::Custodial {
+        let proposer = superseded
+            .request_signer
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let human_proposal = !agent_keys.contains(&proposer)
+            && roster.label_of(&proposer) == Some(ApproverLabel::Human);
+        if !human_proposal && !policy.allowed {
+            return Err(DecisionRefusal::AgentOnlySignoff);
+        }
+    }
+    let content: DecisionContent = serde_json::from_str(&event.content).map_err(|e| {
+        DecisionRefusal::Malformed(format!("supersession content is not an ActionResponse: {e}"))
+    })?;
+    let action = content.action.trim().to_string();
+    if action.is_empty() {
+        return Err(DecisionRefusal::Malformed(
+            "the supersession names no action".into(),
+        ));
+    }
+    let tier = tier.map(|t| RiskTier::parse(&t.trim().to_ascii_lowercase())).unwrap_or_default();
+    check_rationale(tier, &action, content.reasoning.as_deref()).map_err(|e| {
+        DecisionRefusal::RationaleRequired(format!(
+            "a {}-tier case needs the superseding human's own rationale: {e}",
+            tier.as_str()
+        ))
+    })?;
+    Ok(VerifiedSupersession {
+        case_id: case_id.to_string(),
+        action,
+        reasoning: content.reasoning.unwrap_or_default(),
+        signer,
+        event_id: event.id.to_ascii_lowercase(),
+        created_at: event.created_at,
+        superseded_event_id: superseded.event_id.to_ascii_lowercase(),
+        authority,
+        approver_label,
         sealed: Sealed,
     })
 }
@@ -850,6 +1126,37 @@ pub(crate) mod test_support {
                 r#"{{"fields":{{"serial":{serial},"term":"Golden example"}},"reasoning":"three notes agree","context_url":null}}"#
             ),
         )
+    }
+
+    /// A real [`super::VerifiedDecision`] on `case_id`: `agent` signs the
+    /// request, `decider` (on the roster with `label`) the decision; the
+    /// custodial guard runs with agent-only sign-off allowed.
+    pub fn verified(
+        agent: &Keys,
+        decider: &Keys,
+        label: super::ApproverLabel,
+        case_id: &str,
+        action: &str,
+    ) -> super::VerifiedDecision {
+        let req = request(agent, case_id);
+        let dec = decision(decider, case_id, &req.id, action);
+        let entry = match label {
+            super::ApproverLabel::Human => decider.public_key().to_hex(),
+            super::ApproverLabel::Custodial => format!("{}:custodial", decider.public_key().to_hex()),
+        };
+        let roster = super::ApproverRoster::parse(&entry).unwrap();
+        let v = super::verify_signed_decision(case_id, &dec, &req, &roster).unwrap();
+        super::custodial_guard(
+            v,
+            &roster,
+            &[agent.public_key().to_hex()].into_iter().collect(),
+            &super::AgentOnlyPolicy {
+                allowed: true,
+                production: false,
+                overridden: false,
+            },
+        )
+        .unwrap()
     }
 
     /// A signed 31403 answering `request`.
@@ -1252,6 +1559,72 @@ mod tests {
         assert!(decision_template("c", "nope", "approve", "", None).is_err());
         assert!(decision_template("c", &"a".repeat(64), "rubber-stamp", "", None).is_err());
         assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
+    }
+
+    /// Finding 3: supersession authority as the forum contract states it.
+    #[test]
+    fn supersession_authority_follows_the_forum_contract() {
+        let (agent, original, admin, backup) =
+            (Keys::generate(), Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = ApproverRoster::parse(&format!(
+            "{},{},{}:custodial",
+            original.public_key().to_hex(),
+            admin.public_key().to_hex(),
+            backup.public_key().to_hex()
+        ))
+        .unwrap();
+        let target = SupersededDecision {
+            case_id: CASE.into(),
+            event_id: "a".repeat(64),
+            signer: Some(original.public_key().to_hex()),
+            created_at: Some(1_000),
+            request_signer: Some(agent.public_key().to_hex()),
+        };
+        let agents: BTreeSet<String> = [agent.public_key().to_hex()].into_iter().collect();
+        let refused = AgentOnlyPolicy::refused();
+        let sup = |k: &Keys, target_id: &str| {
+            sign(
+                k,
+                31403,
+                vec![
+                    vec!["d".into(), CASE.into()],
+                    vec!["e".into(), target_id.into(), "".into(), "supersedes".into()],
+                ],
+                r#"{"action":"reject","reasoning":"withdrawn"}"#,
+            )
+        };
+        let now = sup(&original, &target.event_id).created_at;
+        let check = |ev: &NostrEvent, channel| {
+            verify_signed_supersession(CASE, ev, &target, &roster, &agents, &refused, channel, None, now)
+        };
+        // The original signer, on any channel.
+        for channel in [DecisionChannel::Direct, DecisionChannel::ForumRelay] {
+            let v = check(&sup(&original, &target.event_id), channel).unwrap();
+            assert_eq!(v.authority, SupersessionAuthority::OriginalSigner);
+        }
+        // Another roster key: only as relayed by the forum, which checked the role.
+        let other = sup(&admin, &target.event_id);
+        assert_eq!(
+            check(&other, DecisionChannel::Direct).unwrap_err().code(),
+            "decision_supersession_unauthorised"
+        );
+        assert_eq!(
+            check(&other, DecisionChannel::ForumRelay).unwrap().authority,
+            SupersessionAuthority::ForumHigherRole
+        );
+        // Off the roster, a custodial key on an agent's case (agent-only),
+        // another target, a future date: refused.
+        assert_eq!(check(&sup(&Keys::generate(), &target.event_id), DecisionChannel::ForumRelay).unwrap_err(), DecisionRefusal::NotOnRoster);
+        assert_eq!(check(&sup(&backup, &target.event_id), DecisionChannel::ForumRelay).unwrap_err(), DecisionRefusal::AgentOnlySignoff);
+        assert_eq!(
+            check(&sup(&original, &"b".repeat(64)), DecisionChannel::ForumRelay).unwrap_err().code(),
+            "decision_binding_mismatch"
+        );
+        let late = verify_signed_supersession(
+            CASE, &sup(&original, &target.event_id), &target, &roster, &agents, &refused,
+            DecisionChannel::ForumRelay, None, now - FUTURE_SKEW_SECS - 1,
+        );
+        assert_eq!(late.unwrap_err().code(), "decision_future_dated");
     }
 
     #[test]

@@ -18,62 +18,52 @@ use nostr_sdk::prelude::*;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{fs, io::Write, path::PathBuf, sync::Arc};
 
-use super::events::{ActionResponse, UnsignedAcspEvent, KIND_ACTION_RESPONSE};
-use crate::adapters::sqlite_enrichment_repository::{DecisionCursor, SqliteEnrichmentRepository};
+use super::events::{UnsignedAcspEvent, KIND_ACTION_RESPONSE};
+use crate::adapters::sqlite_enrichment_repository::{
+    DecisionCursor, SqliteEnrichmentRepository, StoredSupersession, SupersessionEffect,
+    SupersessionOutcome,
+};
+use crate::services::signed_decision::{DecisionChannel, VerifiedDecision};
 
-/// A human decision delivered for a previously opened broker case.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CaseDecision {
-    /// The case id (the 31402 d-tag this response answers).
-    pub case_id: String,
-    /// `approve` / `reject` / `amend` / `delegate`.
-    pub action: String,
-    pub reasoning: String,
-    /// Pubkey of the responding admin (relay enforces admin-only 31403).
-    pub responder_pubkey: String,
-    /// ADR-2006 — the id of the **signed** 31403 event this decision came from.
-    ///
-    /// Without it a decision could only be correlated by re-deriving an
-    /// identifier from `(case_id, action, responder_pubkey)`, which is not
-    /// unique: a replayed or re-sent response, or an admin who answers the same
-    /// case twice the same way, collides with the first. The signed event id is
-    /// the one identifier the relay guarantees is unique per decision, so it is
-    /// what the provenance record correlates on and what duplicate suppression
-    /// keys off.
-    pub event_id: String,
-    /// The 31403 event's `created_at`, in seconds since the Unix epoch.
-    ///
-    /// Retained separately from the local receipt time so subscription lag —
-    /// the gap between when the human decided and when this process saw it —
-    /// is measurable after the fact rather than only loggable at the moment.
-    pub created_at: u64,
-    /// The responder's label on the approver roster, `human` or `custodial`
-    /// (an agent-held backup key); `None` when the roster does not list it
-    /// (the forum relay's admin rule admitted it).
-    pub approver_label: Option<String>,
-    /// True when no human signed anywhere: a custodial responder answered a
-    /// request this service's agent key signed, admitted because agent-only
-    /// sign-off is allowed.
-    pub no_human_signer: bool,
-    /// The key that signed the request (kind 31402) the decision answers.
-    pub request_signer: Option<String>,
-}
+/// A signed decision the relay delivered for a case this server opened, as
+/// admitted by the one shared admission
+/// ([`crate::handlers::enrichment_proposals_handler::admit_signed_decision`]).
+///
+/// It wraps the sealed [`VerifiedDecision`] and nothing else: no public
+/// fields, no `Default`, no constructor outside this module. Who decided, with
+/// which roster label, answering which request, is read from the verified
+/// event, so a `CaseDecision` cannot carry an attribution claim of its own.
+/// Until the independent review of 2026-12-21 (second, informational item) it
+/// was a struct of public fields with `Default`, and the elevation actors
+/// attributed a decision from its `responder_pubkey` string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseDecision(VerifiedDecision);
 
 impl CaseDecision {
+    /// The verified decision.
+    pub fn verified(&self) -> &VerifiedDecision {
+        &self.0
+    }
+
+    /// The case id (the 31402/31403 `d` tag).
+    pub fn case_id(&self) -> &str {
+        &self.0.case_id
+    }
+
+    /// The decision verb from the signed content.
+    pub fn action(&self) -> &str {
+        &self.0.action
+    }
+
     /// A stable, per-decision correlation key: the signed event id.
-    ///
-    /// This is what makes duplicate detection exact. Two deliveries of the same
-    /// signed decision share it; two genuinely distinct decisions never do,
-    /// even when case, action and responder all match.
     pub fn correlation_id(&self) -> &str {
-        &self.event_id
+        &self.0.event_id
     }
 
     /// Seconds between the decision being signed and `observed_at` (also
-    /// epoch seconds). Saturates at zero for an event dated in the future,
-    /// which a relay with a skewed clock can produce.
+    /// epoch seconds). Saturates at zero for an event dated in the future.
     pub fn lag_seconds(&self, observed_at: u64) -> u64 {
-        observed_at.saturating_sub(self.created_at)
+        observed_at.saturating_sub(self.0.created_at)
     }
 }
 
@@ -196,11 +186,21 @@ impl AcspClient {
     /// The signed kind-31402 this client published with id `request_id`, read
     /// back from its request journal, or `None` when it never published one.
     pub fn journaled_request(&self, request_id: &str) -> Option<nostr_bbs_core::event::NostrEvent> {
-        if EventId::from_hex(request_id).is_err() {
-            return None;
+        read_journal(&self.request_dir, request_id)
+    }
+
+    /// Prune the request journal against `repo` ([`prune_request_journal`]).
+    pub async fn prune_request_journal(&self, repo: &SqliteEnrichmentRepository) {
+        let now = std::time::SystemTime::now();
+        match repo.request_bindings().await {
+            Ok(bindings) => {
+                let removed = prune_request_journal(&self.request_dir, &bindings, now);
+                if removed > 0 {
+                    info!("[ACSP] request journal: pruned {removed} request(s) of closed cases");
+                }
+            }
+            Err(e) => warn!("[ACSP] request journal not pruned: case store unreadable: {e}"),
         }
-        let raw = fs::read_to_string(self.request_dir.join(format!("{request_id}.json"))).ok()?;
-        serde_json::from_str(&raw).ok()
     }
 
     /// Long-lived subscription for kind-31403 ActionResponse events whose
@@ -254,6 +254,7 @@ impl AcspClient {
             case_prefix,
             cursor,
             authority: live_authority(),
+            clock: system_clock(),
         };
         let client = self.client.clone();
         let refetch = move |since: u64| {
@@ -383,31 +384,15 @@ pub(crate) struct DecisionIntake {
     /// subscription, so a key removed from the roster could still approve
     /// through the relay until the next restart.
     authority: AuthoritySource,
+    /// This server's clock in epoch seconds (the future-skew bound).
+    clock: Clock,
 }
 
-/// Run a relay decision and the request it answers through the same check the
-/// decide route uses ([`crate::services::signed_decision::verify_signed_decision`]):
-/// strict signatures, both events naming the case, exactly one request
-/// reference, no self-approval, a signer on the approver roster, and the
-/// forum's rationale rule at the request's tier. Until 2026-12-20 the relay
-/// path checked only the signatures and the binding, so any key answering one
-/// of this service's requests could open an ontology pull request; the roster
-/// applied only on the decide route (register VC-DECIDER-PUBKEY-ELEVATION-ONLY).
-fn verify_relay_decision(
-    case_id: &str,
-    decision: &Event,
-    request: &Event,
-    roster: &crate::services::signed_decision::ApproverRoster,
-) -> Result<crate::services::signed_decision::VerifiedDecision, String> {
-    use crate::services::signed_decision::{parse_event, verify_signed_decision};
-    let as_forum = |e: &Event, what: &str| {
-        serde_json::from_str::<serde_json::Value>(&e.as_json())
-            .map_err(|err| format!("{what}: {err}"))
-            .and_then(|v| parse_event(&v, what).map_err(|r| r.to_string()))
-    };
-    let decision = as_forum(decision, "decision")?;
-    let request = as_forum(request, "request")?;
-    verify_signed_decision(case_id, &decision, &request, roster).map_err(|r| r.to_string())
+/// A clock in epoch seconds, injectable for tests.
+type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+fn system_clock() -> Clock {
+    Arc::new(crate::handlers::enrichment_proposals_handler::now_s)
 }
 
 impl DecisionIntake {
@@ -437,63 +422,106 @@ impl DecisionIntake {
         subscription_since_from(stored.as_ref(), subscription_since)
     }
 
-    async fn accept(&self, event: &Event) -> Option<CaseDecision> {
+    /// The authority a decision is admitted under: the roster and policy read
+    /// now, this service's panel key as its agent key, and the clock.
+    fn authority_now(&self) -> crate::handlers::enrichment_proposals_handler::DecisionAuthority {
         let (roster, policy) = (self.authority)();
-        let decision = decision_from_event(event, &self.case_prefix)?;
-        let request_id = request_reference(event)?;
-        let request = fs::read_to_string(self.request_dir.join(format!("{request_id}.json")))
-            .ok()
-            .and_then(|raw| Event::from_json(raw).ok())?;
-        if request.pubkey != self.panel_pubkey || !response_matches_request(event, &request) {
-            warn!("[ACSP] refusing unbound decision {}", event.id);
+        crate::handlers::enrichment_proposals_handler::DecisionAuthority {
+            roster,
+            agent_keys: [self.panel_pubkey.to_hex()].into_iter().collect(),
+            policy,
+            now_s: (self.clock)(),
+        }
+    }
+
+    /// Admit one relay event. A first-order decision goes through the one
+    /// shared admission
+    /// ([`crate::handlers::enrichment_proposals_handler::admit_signed_decision`]),
+    /// exactly as on the decide routes: bound to the request the STORED case
+    /// records, verified, roster, custodial guard, future-skew. A superseding
+    /// decision is verified and recorded against its case
+    /// ([`Self::record_supersession`]) and never dispatched. Refused events do
+    /// not move the cursor.
+    async fn accept(&self, event: &Event) -> Option<CaseDecision> {
+        use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
+        if event.kind != Kind::Custom(KIND_ACTION_RESPONSE) {
             return None;
         }
-        // The decide route's check, so the decider's key is verified against
-        // the roster before the decision can reach elevation (and with an
-        // approval, an ontology pull request). Refused, the case stays open.
-        if let Err(why) = verify_relay_decision(&decision.case_id, event, &request, &roster) {
-            warn!(
-                "[ACSP] refusing decision {} on case {}: {why}; the case stays open",
-                event.id, decision.case_id
-            );
+        let case_id = event.tags.identifier()?.to_string();
+        if !case_id.starts_with(&self.case_prefix) {
             return None;
         }
-        // Owner rulings 2026-12-20: label the responder from the roster, and
-        // refuse a custodial (agent-held) key answering this agent-signed
-        // request unless agent-only sign-off is allowed.
-        let Some(decision) = label_relay_decision(
-            decision,
-            &request.pubkey.to_hex(),
-            &roster,
-            &policy,
-        ) else {
+        let Some(repo) = &self.cursor else {
             warn!(
-                "[ACSP] refusing decision {} on case {}: a custodial key may not approve \
-                 this service's own proposal while agent-only sign-off is off; the case \
-                 stays open for a human",
-                event.id,
-                event.tags.identifier().unwrap_or_default()
+                "[ACSP] refusing decision {} on case {case_id}: no case store, so it cannot be \
+                 bound to the request the case was opened with",
+                event.id
             );
             return None;
         };
-        // Already recorded (a re-read inside the overlap, or a decision that
-        // also arrived through the decide route): never re-applied.
-        if let Some(repo) = &self.cursor {
-            if repo
-                .decision_event_recorded(&decision.event_id)
-                .await
-                .unwrap_or(false)
-            {
-                debug!(
-                    "[ACSP] decision {} already recorded; skipped",
-                    decision.event_id
-                );
-                self.advance(&decision).await;
+        let forum: nostr_bbs_core::event::NostrEvent = match serde_json::from_str(&event.as_json())
+        {
+            Ok(e) => e,
+            Err(e) => {
+                warn!("[ACSP] refusing decision {}: not a forum event: {e}", event.id);
                 return None;
             }
+        };
+        let stored = match repo.get(&case_id).await {
+            Ok(s) => s,
+            Err(e) => {
+                warn!(
+                    "[ACSP] decision {} on case {case_id} not processed: case store: {e}",
+                    event.id
+                );
+                return None;
+            }
+        };
+        let authority = self.authority_now();
+        if crate::services::signed_decision::supersedes_target(&forum.tags).is_some() {
+            self.record_supersession(repo, &case_id, &forum, stored.as_ref(), &authority)
+                .await;
+            return None;
+        }
+
+        let panel = self.panel_pubkey.to_hex();
+        let journal = |id: &str| {
+            read_journal(&self.request_dir, id).filter(|r| r.pubkey.eq_ignore_ascii_case(&panel))
+        };
+        let verified = match admit_signed_decision(
+            &case_id,
+            &forum,
+            None,
+            stored.as_ref(),
+            journal,
+            &authority,
+        ) {
+            Ok(v) => v,
+            Err(refusal) => {
+                warn!(
+                    "[ACSP] refusing decision {} on case {case_id}: {} {}",
+                    event.id, refusal.code, refusal.error
+                );
+                return None;
+            }
+        };
+        // Already recorded (a re-read inside the overlap, or a decision that
+        // also arrived through the decide route): never re-applied.
+        if repo
+            .decision_event_recorded(&verified.event_id)
+            .await
+            .unwrap_or(false)
+        {
+            debug!(
+                "[ACSP] decision {} already recorded; skipped",
+                verified.event_id
+            );
+            self.advance(verified.created_at, &verified.event_id).await;
+            return None;
         }
         // Claim once before dispatch. A crash after this point requires
         // reconciliation; an uncertain mutation must never be replayed.
+        let request_id = verified.request_event_id.to_ascii_lowercase();
         if persist_once(
             &self
                 .request_dir
@@ -503,17 +531,110 @@ impl DecisionIntake {
         .is_err()
         {
             warn!("[ACSP] decision already dispatched or journal unavailable: {request_id}");
-            self.advance(&decision).await;
+            self.advance(verified.created_at, &verified.event_id).await;
             return None;
         }
-        self.advance(&decision).await;
-        Some(decision)
+        self.advance(verified.created_at, &verified.event_id).await;
+        Some(CaseDecision(verified))
     }
 
-    async fn advance(&self, decision: &CaseDecision) {
+    /// Verify a superseding decision the forum relayed and record it against
+    /// its case (independent review 2, 2026-12-21, finding 3). Until then it
+    /// was skipped silently. What is done about it is the store's
+    /// [`SupersessionEffect`]: an approval not yet applied is stopped; one
+    /// already applied is NOT reversed (undoing an applied change is the
+    /// owner's design question) and the case is marked for a human's review.
+    async fn record_supersession(
+        &self,
+        repo: &SqliteEnrichmentRepository,
+        case_id: &str,
+        event: &nostr_bbs_core::event::NostrEvent,
+        stored: Option<&crate::adapters::sqlite_enrichment_repository::EnrichmentProposal>,
+        authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
+    ) {
+        use crate::handlers::enrichment_proposals_handler::admit_supersession;
+        let decisions = match repo.decisions_for(case_id).await {
+            Ok(d) => d,
+            Err(e) => {
+                warn!(
+                    "[ACSP] supersession {} on case {case_id} not processed: {e}",
+                    event.id
+                );
+                return;
+            }
+        };
+        let verified = match admit_supersession(
+            case_id,
+            event,
+            stored,
+            &decisions,
+            authority,
+            DecisionChannel::ForumRelay,
+        ) {
+            Ok(v) => v,
+            Err(refusal) => {
+                warn!(
+                    "[ACSP] refusing supersession {} on case {case_id}: {} {}",
+                    event.id, refusal.code, refusal.error
+                );
+                return;
+            }
+        };
+        let record = StoredSupersession {
+            superseding_event_id: verified.event_id.clone(),
+            case_id: case_id.to_string(),
+            superseded_event_id: verified.superseded_event_id.clone(),
+            superseded_outcome: String::new(),
+            superseded_signer: None,
+            signer: verified.signer.clone(),
+            approver_label: Some(verified.approver_label.as_str().to_string()),
+            action: verified.action.clone(),
+            reasoning: Some(verified.reasoning.clone()).filter(|r| !r.trim().is_empty()),
+            signed_at_s: verified.created_at.min(i64::MAX as u64) as i64,
+            recorded_at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64,
+            authority: verified.authority.as_str().to_string(),
+            effect: SupersessionEffect::Recorded,
+            case_status: String::new(),
+        };
+        match repo.record_supersession(&record).await {
+            Ok(SupersessionOutcome::Recorded(s)) => {
+                match s.effect {
+                    SupersessionEffect::ApplicationStopped => warn!(
+                        "[ACSP] case {case_id}: decision {} ({}) superseded by {} ('{}', {}); it \
+                         had not been applied, so its application is stopped",
+                        s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
+                    ),
+                    SupersessionEffect::PendingReview => warn!(
+                        "[ACSP] case {case_id} SUPERSEDED, PENDING REVIEW: decision {} ({}) was \
+                         superseded by {} ('{}', {}) after VisionClaw acted on it; nothing has \
+                         been undone (GET /api/broker/decisions/superseded)",
+                        s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
+                    ),
+                    SupersessionEffect::Recorded => info!(
+                        "[ACSP] case {case_id}: decision {} superseded by {} ('{}'); outcome \
+                         class unchanged",
+                        s.superseded_event_id, s.signer, s.action
+                    ),
+                }
+                self.advance(verified.created_at, &verified.event_id).await;
+            }
+            Ok(SupersessionOutcome::Replay) => {
+                self.advance(verified.created_at, &verified.event_id).await;
+            }
+            Err(e) => warn!(
+                "[ACSP] supersession {} on case {case_id} not recorded: {e}",
+                verified.event_id
+            ),
+        }
+    }
+
+    async fn advance(&self, created_at: u64, event_id: &str) {
         if let Some(repo) = &self.cursor {
             if let Err(e) = repo
-                .advance_decision_cursor(&self.case_prefix, decision.created_at, &decision.event_id)
+                .advance_decision_cursor(&self.case_prefix, created_at, event_id)
                 .await
             {
                 warn!(
@@ -523,6 +644,73 @@ impl DecisionIntake {
             }
         }
     }
+}
+
+/// The signed kind-31402 journaled under `request_id` in `dir`, or `None`.
+fn read_journal(
+    dir: &std::path::Path,
+    request_id: &str,
+) -> Option<nostr_bbs_core::event::NostrEvent> {
+    if EventId::from_hex(request_id).is_err() {
+        return None;
+    }
+    let raw = fs::read_to_string(dir.join(format!("{}.json", request_id.to_ascii_lowercase())))
+        .ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// How long a journaled request that no stored case references is kept: the
+/// open-case TTL after which an unanswered case is closed.
+pub const ORPHAN_REQUEST_TTL: std::time::Duration =
+    std::time::Duration::from_secs(14 * 24 * 60 * 60);
+
+/// Prune the request journal by the rule that closes cases (independent
+/// review 2, 2026-12-21, finding 1): a request (`<id>.json`) and its dispatch
+/// claim (`<id>.dispatched.json`) are removed once the case the request opened
+/// is no longer `pending` (decided, applied, superseded, expired: no decision
+/// can be admitted on it any more), or, when no stored case references the
+/// request (its case row was never written), once it is older than the
+/// open-case TTL. A request of a pending case is kept. Until then the journal
+/// was never pruned. Returns how many requests were removed.
+pub fn prune_request_journal(
+    dir: &std::path::Path,
+    bindings: &[crate::adapters::sqlite_enrichment_repository::RequestBinding],
+    now: std::time::SystemTime,
+) -> usize {
+    let status_of: std::collections::HashMap<&str, &str> = bindings
+        .iter()
+        .filter_map(|b| Some((b.request_event_id.as_deref()?, b.status.as_str())))
+        .collect();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(id) = name.strip_suffix(".json") else {
+            continue;
+        };
+        if id.ends_with(".dispatched") || EventId::from_hex(id).is_err() {
+            continue;
+        }
+        let closed = match status_of.get(id) {
+            Some(status) => *status != "pending",
+            None => entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age > ORPHAN_REQUEST_TTL),
+        };
+        if closed {
+            let _ = fs::remove_file(dir.join(format!("{id}.dispatched.json")));
+            if fs::remove_file(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// Write an immutable, durable journal record. Interrupted partial writes are
@@ -542,154 +730,198 @@ fn persist_once(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     .sync_all()
 }
 
-fn request_reference(event: &Event) -> Option<String> {
-    let mut ids = std::collections::BTreeSet::new();
-    for tag in event.tags.iter() {
-        let parts = tag.as_slice();
-        if parts.first().map(String::as_str) == Some("e")
-            && (parts.len() < 4 || parts[3].is_empty() || parts[3] == "request")
-        {
-            let id = parts.get(1)?;
-            EventId::from_hex(id).ok()?;
-            ids.insert(id.clone());
+#[cfg(test)]
+pub(crate) mod test_support {
+    //! A relay intake over a real store and journal, for tests elsewhere in
+    //! the crate (the elevation actor's restart scenario).
+    use super::*;
+    use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
+
+    /// An intake for `case_prefix` reading `journal`, bound to `repo`, with a
+    /// fixed roster and agent-only policy and a fixed clock.
+    pub(crate) fn intake(
+        journal: &std::path::Path,
+        panel: &Keys,
+        case_prefix: &str,
+        repo: Option<Arc<SqliteEnrichmentRepository>>,
+        roster: ApproverRoster,
+        policy: AgentOnlyPolicy,
+        now_s: u64,
+    ) -> DecisionIntake {
+        DecisionIntake {
+            request_dir: journal.to_path_buf(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: case_prefix.into(),
+            cursor: repo,
+            authority: Arc::new(move || (roster.clone(), policy)),
+            clock: Arc::new(move || now_s),
         }
     }
-    if ids.len() == 1 {
-        ids.into_iter().next()
-    } else {
-        None
-    }
-}
 
-fn response_matches_request(response: &Event, request: &Event) -> bool {
-    response.verify().is_ok()
-        && request.verify().is_ok()
-        && request.kind == Kind::Custom(super::events::KIND_ACTION_REQUEST)
-        && response.kind == Kind::Custom(KIND_ACTION_RESPONSE)
-        && request_reference(response).as_deref() == Some(request.id.to_hex().as_str())
-        && response.tags.identifier().is_some()
-        && response.tags.identifier() == request.tags.identifier()
-}
-
-/// Convert a kind-31403 event into a [`CaseDecision`] when its d-tag falls in
-/// our case namespace.
-pub fn decision_from_event(event: &Event, case_prefix: &str) -> Option<CaseDecision> {
-    if event.kind != Kind::Custom(KIND_ACTION_RESPONSE) || event.verify().is_err() {
-        return None;
-    }
-    let case_id = event
-        .tags
-        .iter()
-        .find(|t| t.kind() == TagKind::SingleLetter(SingleLetterTag::lowercase(Alphabet::D)))
-        .and_then(|t| t.content())?
-        .to_string();
-    if !case_id.starts_with(case_prefix) {
-        return None;
-    }
-    let content: ActionResponse = serde_json::from_str(&event.content).ok()?;
-    Some(CaseDecision {
-        case_id,
-        action: content.action,
-        reasoning: content.reasoning,
-        responder_pubkey: event.pubkey.to_hex(),
-        // ADR-2006: preserve the signed event's identity and timestamp so the
-        // decision can be correlated back to the request that produced it.
-        event_id: event.id.to_hex(),
-        created_at: event.created_at.as_u64(),
-        approver_label: None,
-        no_human_signer: false,
-        request_signer: None,
-    })
-}
-
-/// Label a relay decision from the roster and apply the custodial guard: the
-/// request was signed by this service's panel key (an agent key), so a
-/// custodial responder is an agent approving an agent's proposal. `None` when
-/// that is refused by policy; the case then stays open for a human.
-pub fn label_relay_decision(
-    mut decision: CaseDecision,
-    request_signer: &str,
-    roster: &crate::services::signed_decision::ApproverRoster,
-    policy: &crate::services::signed_decision::AgentOnlyPolicy,
-) -> Option<CaseDecision> {
-    use crate::services::signed_decision::ApproverLabel;
-    let label = roster.label_of(&decision.responder_pubkey);
-    decision.approver_label = label.map(|l| l.as_str().to_string());
-    decision.request_signer = Some(request_signer.to_ascii_lowercase());
-    if label == Some(ApproverLabel::Custodial) {
-        if !policy.allowed {
-            return None;
+    impl DecisionIntake {
+        /// [`DecisionIntake::accept`], for tests.
+        pub(crate) async fn accept_for_test(&self, event: &Event) -> Option<CaseDecision> {
+            self.accept(event).await
         }
-        decision.no_human_signer = true;
     }
-    Some(decision)
+
+    /// Journal `request` as [`AcspClient::publish`] does.
+    pub(crate) fn journal_request(journal: &std::path::Path, request: &Event) {
+        persist_once(
+            &journal.join(format!("{}.json", request.id)),
+            request.as_json().as_bytes(),
+        )
+        .unwrap();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::{intake as make_intake, journal_request};
     use super::*;
+    use crate::adapters::sqlite_enrichment_repository::{EnrichmentProposal, StoredDecision};
+    use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
 
-    fn signed_response(case_id: &str, action: &str) -> Event {
-        let keys = Keys::generate();
+    /// The fixed clock of these tests (epoch seconds).
+    const NOW: u64 = 2_000_000;
+
+    /// The one human approver the intake tests' roster lists.
+    fn approver() -> Keys {
+        Keys::parse("7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeef").unwrap()
+    }
+
+    fn test_roster() -> ApproverRoster {
+        ApproverRoster::parse(&approver().public_key().to_hex()).unwrap()
+    }
+
+    /// A journal, a store and this server's panel key.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        journal: PathBuf,
+        repo: Arc<SqliteEnrichmentRepository>,
+        panel: Keys,
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let journal = dir.path().join("acsp-requests");
+            fs::create_dir_all(&journal).unwrap();
+            let repo = Arc::new(
+                SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
+                    .await
+                    .unwrap(),
+            );
+            Self {
+                _dir: dir,
+                journal,
+                repo,
+                panel: Keys::generate(),
+            }
+        }
+
+        fn intake_with(&self, roster: ApproverRoster) -> DecisionIntake {
+            make_intake(
+                &self.journal,
+                &self.panel,
+                "vc-elev-",
+                Some(self.repo.clone()),
+                roster,
+                AgentOnlyPolicy::refused(),
+                NOW,
+            )
+        }
+
+        fn intake(&self) -> DecisionIntake {
+            self.intake_with(test_roster())
+        }
+
+        /// A request this server signed at `at` for `case_id`, journaled.
+        fn sign_request(&self, case_id: &str, at: u64) -> Event {
+            let request = EventBuilder::new(
+                Kind::Custom(31402),
+                format!(
+                    r#"{{"fields":{{"term":"Golden example","case":"{case_id}","at":{at}}},"reasoning":"three notes agree","context_url":null}}"#
+                ),
+            )
+            .tags([Tag::identifier(case_id)])
+            .custom_created_at(Timestamp::from(at))
+            .sign_with_keys(&self.panel)
+            .unwrap();
+            journal_request(&self.journal, &request);
+            request
+        }
+
+        /// Open `case_id` as the intake does: sign and journal the request,
+        /// then store the pending case bound to it.
+        async fn open(&self, case_id: &str, at: u64) -> Event {
+            let request = self.sign_request(case_id, at);
+            self.repo
+                .open_case(&EnrichmentProposal {
+                    case_id: case_id.into(),
+                    category: Some("knowledge_enrichment".into()),
+                    source_iri: None,
+                    proposal_json: serde_json::json!({ "request_event_id": request.id.to_hex() }),
+                    status: "pending".into(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .unwrap();
+            request
+        }
+    }
+
+    /// `decider`'s decision on `request` (`d` = its case), dated `at`.
+    fn decide(decider: &Keys, request: &Event, action: &str, at: u64) -> Event {
         EventBuilder::new(
             Kind::Custom(KIND_ACTION_RESPONSE),
-            serde_json::json!({"action": action, "reasoning": "Checked the axioms against the corpus; the draft holds."})
+            serde_json::json!({"action": action, "reasoning": "Checked against the cited source."})
                 .to_string(),
         )
-        .tags([Tag::identifier(case_id)])
-        .sign_with_keys(&keys)
+        .tags([
+            Tag::identifier(request.tags.identifier().unwrap()),
+            Tag::event(request.id),
+        ])
+        .custom_created_at(Timestamp::from(at))
+        .sign_with_keys(decider)
         .unwrap()
     }
 
-    #[test]
-    fn exact_signed_request_binding_rejects_mismatch_ambiguity_and_tampering() {
-        let keys = Keys::generate();
-        let request = EventBuilder::new(
-            Kind::Custom(31402),
-            r#"{"fields":{"operation":{"draft":"exact bytes"}}}"#,
+    /// `signer`'s superseding decision on `case_id`, naming `superseded`.
+    fn supersede(signer: &Keys, case_id: &str, superseded: &str, action: &str, at: u64) -> Event {
+        EventBuilder::new(
+            Kind::Custom(KIND_ACTION_RESPONSE),
+            serde_json::json!({"action": action, "reasoning": "Withdrawn after a second review."})
+                .to_string(),
         )
-        .tags([Tag::identifier("vc-elev-42")])
-        .sign_with_keys(&keys)
+        .tags([
+            Tag::identifier(case_id),
+            Tag::parse(["e", superseded, "", "supersedes"]).unwrap(),
+        ])
+        .custom_created_at(Timestamp::from(at))
+        .sign_with_keys(signer)
+        .unwrap()
+    }
+
+    /// Record `d` as the elevation actor does on a decision delivery.
+    async fn record(repo: &SqliteEnrichmentRepository, d: &CaseDecision) {
+        let v = d.verified();
+        repo.record_decision(&StoredDecision {
+            case_id: v.case_id.clone(),
+            outcome: v.action.clone(),
+            attributed: true,
+            broker_pubkey: Some(v.signer.clone()),
+            writeback_triggered: v.action == "approve",
+            activity_urn: format!("urn:visionclaw:execution:sha256-12-{}", &v.event_id[..12]),
+            decision_event_id: Some(v.event_id.clone()),
+            decision_created_at_s: Some(v.created_at as i64),
+            approver_label: Some(v.approver_label.as_str().into()),
+            request_signer: Some(v.request_signer.clone()),
+            ..Default::default()
+        })
+        .await
         .unwrap();
-        let response = |id: EventId, case: &str, extra: bool| {
-            let mut tags = vec![Tag::identifier(case), Tag::event(id)];
-            if extra {
-                tags.push(Tag::event(EventId::all_zeros()));
-            }
-            EventBuilder::new(
-                Kind::Custom(31403),
-                r#"{"action":"approve","reasoning":"ok"}"#,
-            )
-            .tags(tags)
-            .sign_with_keys(&keys)
-            .unwrap()
-        };
-        assert!(response_matches_request(
-            &response(request.id, "vc-elev-42", false),
-            &request
-        ));
-        assert!(!response_matches_request(
-            &response(EventId::all_zeros(), "vc-elev-42", false),
-            &request
-        ));
-        assert!(!response_matches_request(
-            &response(request.id, "vc-elev-other", false),
-            &request
-        ));
-        assert!(!response_matches_request(
-            &response(request.id, "vc-elev-42", true),
-            &request
-        ));
-        assert!(!response_matches_request(
-            &signed_response("vc-elev-42", "approve"),
-            &request
-        ));
-        let mut tampered = request.clone();
-        tampered.content = "changed operation".into();
-        assert!(!response_matches_request(
-            &response(request.id, "vc-elev-42", false),
-            &tampered
-        ));
     }
 
     #[test]
@@ -702,181 +934,285 @@ mod tests {
         assert!(persist_once(&dir.path().join("missing/request.json"), b"x").is_err());
     }
 
-    /// A request this server signed (journaled as `publish` does) and a
-    /// human's decision on it dated `created_at`.
-    fn journaled_pair(
-        dir: &std::path::Path,
-        panel: &Keys,
-        case_id: &str,
-        created_at: u64,
-    ) -> Event {
-        journaled_pair_by(dir, panel, &approver(), case_id, created_at)
+    /// Independent review 2 (2026-12-21), finding 1: the relay path applies
+    /// the same stored-request binding as the decide route. A case whose row
+    /// records request R2 (an older store, where a re-proposal overwrote the
+    /// row) is decided only by a decision citing R2; one citing R1, which is
+    /// still in the journal and names the same case id, is refused.
+    #[tokio::test]
+    async fn the_relay_intake_binds_a_decision_to_the_stored_request_like_the_decide_route() {
+        let f = Fixture::new().await;
+        let r1 = f.open("vc-elev-x", 1_000).await;
+        // The row as the old upsert left it: pending, bound to R2.
+        let r2 = f.sign_request("vc-elev-x", 2_000);
+        f.repo
+            .create_or_update(&EnrichmentProposal {
+                case_id: "vc-elev-x".into(),
+                category: None,
+                source_iri: None,
+                proposal_json: serde_json::json!({ "request_event_id": r2.id.to_hex() }),
+                status: "pending".into(),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .await
+            .unwrap();
+        let intake = f.intake();
+        let stale = decide(&approver(), &r1, "approve", 2_100);
+        assert!(
+            intake.accept(&stale).await.is_none(),
+            "a decision citing R1 was admitted for a case bound to R2"
+        );
+        assert!(f.repo.decision_cursor("vc-elev-").await.unwrap().is_none());
+        let current = decide(&approver(), &r2, "approve", 2_200);
+        let got = intake.accept(&current).await.expect("the bound decision");
+        assert_eq!(got.verified().request_event_id, r2.id.to_hex());
+        // Without a case store nothing can be bound, so nothing is admitted.
+        let storeless = make_intake(
+            &f.journal,
+            &f.panel,
+            "vc-elev-",
+            None,
+            test_roster(),
+            AgentOnlyPolicy::refused(),
+            NOW,
+        );
+        let r3 = f.open("vc-elev-y", 3_000).await;
+        assert!(storeless
+            .accept(&decide(&approver(), &r3, "approve", 3_100))
+            .await
+            .is_none());
+        // An unknown case, and a request this server never journaled, are refused.
+        let foreign = EventBuilder::new(Kind::Custom(31402), "{}")
+            .tags([Tag::identifier("vc-elev-z")])
+            .sign_with_keys(&f.panel)
+            .unwrap();
+        assert!(intake
+            .accept(&decide(&approver(), &foreign, "approve", 3_200))
+            .await
+            .is_none());
     }
 
-    /// The one human approver the intake tests' roster lists.
-    fn approver() -> Keys {
-        Keys::parse("7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeef").unwrap()
-    }
-
-    /// An authority source that always returns `roster` with agent-only
-    /// sign-off refused.
-    fn fixed_authority(roster: crate::services::signed_decision::ApproverRoster) -> AuthoritySource {
-        Arc::new(move || {
-            (
-                roster.clone(),
-                crate::services::signed_decision::AgentOnlyPolicy {
-                    allowed: false,
-                    production: false,
-                    overridden: false,
-                },
-            )
-        })
-    }
-
-    fn test_roster() -> crate::services::signed_decision::ApproverRoster {
-        crate::services::signed_decision::ApproverRoster::parse(&approver().public_key().to_hex())
-            .unwrap()
-    }
-
-    fn journaled_pair_by(
-        dir: &std::path::Path,
-        panel: &Keys,
-        decider: &Keys,
-        case_id: &str,
-        created_at: u64,
-    ) -> Event {
-        let request = EventBuilder::new(
-            Kind::Custom(31402),
-            format!(
-                r#"{{"fields":{{"term":"Golden example","case":"{case_id}"}},"reasoning":"three notes agree","context_url":null}}"#
-            ),
-        )
-        .tags([Tag::identifier(case_id)])
-        // The request is published no later than the decision answering it
-        // (a decision dated before its request is refused as stale).
-        .custom_created_at(Timestamp::from(created_at))
-        .sign_with_keys(panel)
-        .unwrap();
-        persist_once(
-            &dir.join(format!("{}.json", request.id)),
-            request.as_json().as_bytes(),
-        )
-        .unwrap();
-        EventBuilder::new(
-            Kind::Custom(KIND_ACTION_RESPONSE),
-            r#"{"action":"approve","reasoning":"Checked against the cited source."}"#,
-        )
-        .tags([Tag::identifier(case_id), Tag::event(request.id)])
-        .custom_created_at(Timestamp::from(created_at))
-        .sign_with_keys(decider)
-        .unwrap()
-    }
-
-    /// VC-DECIDER-PUBKEY-ELEVATION-ONLY: a relay decision bound to one of
-    /// this service's requests but signed by a key off the approver roster is
-    /// not dispatched (it would have opened an ontology pull request); the
-    /// same decision by a roster key is. Self-approval by the panel key is
-    /// refused too.
+    /// VC-DECIDER-PUBKEY-ELEVATION-ONLY: a relay decision on one of this
+    /// service's cases signed by a key off the roster is not dispatched; nor
+    /// is the panel key approving its own request, even with that key on the
+    /// roster. A roster human's decision is, labelled human.
     #[tokio::test]
     async fn a_relay_decision_needs_a_roster_signer_like_the_decide_route() {
-        let dir = tempfile::tempdir().unwrap();
-        let journal = dir.path().join("acsp-requests");
-        fs::create_dir_all(&journal).unwrap();
-        let panel = Keys::generate();
-        let intake = DecisionIntake {
-            request_dir: journal.clone(),
-            panel_pubkey: panel.public_key(),
-            case_prefix: "vc-elev-".into(),
-            cursor: None,
-            authority: fixed_authority(test_roster()),
-        };
-        let stranger = journaled_pair_by(&journal, &panel, &Keys::generate(), "vc-elev-s", 1_000);
-        assert!(intake.accept(&stranger).await.is_none(), "an off-roster key decided");
-        let own = journaled_pair_by(&journal, &panel, &panel, "vc-elev-p", 1_000);
-        assert!(intake.accept(&own).await.is_none(), "the proposer approved itself");
-        let human = journaled_pair_by(&journal, &panel, &approver(), "vc-elev-h", 1_000);
-        let got = intake.accept(&human).await.expect("a roster human's decision");
-        assert_eq!(got.responder_pubkey, approver().public_key().to_hex());
-        assert_eq!(got.approver_label.as_deref(), Some("human"));
+        use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let rs = f.open("vc-elev-s", 1_000).await;
+        assert!(intake
+            .accept(&decide(&Keys::generate(), &rs, "approve", 1_000))
+            .await
+            .is_none());
+        let rp = f.open("vc-elev-p", 1_000).await;
+        assert!(intake
+            .accept(&decide(&f.panel, &rp, "approve", 1_000))
+            .await
+            .is_none());
+        let rh = f.open("vc-elev-h", 1_000).await;
+        let got = intake
+            .accept(&decide(&approver(), &rh, "approve", 1_000))
+            .await
+            .expect("a roster human's decision");
+        assert_eq!(got.verified().signer, approver().public_key().to_hex());
+        assert_eq!(got.verified().approver_label.as_str(), "human");
 
-        // Each refusal is for the reason the test names, not another one.
-        let request_of = |decision: &Event| -> Event {
-            let id = request_reference(decision).unwrap();
-            Event::from_json(fs::read_to_string(journal.join(format!("{id}.json"))).unwrap())
-                .unwrap()
-        };
-        let why = verify_relay_decision("vc-elev-s", &stranger, &request_of(&stranger), &test_roster())
-            .unwrap_err();
-        assert!(why.starts_with("decision_signer_not_approver"), "{why}");
-        // Self-approval is refused even when the panel key IS on the roster
-        // (before 2026-12-21 the case above passed only because the panel key
-        // was off the roster, so it did not test self-approval at all).
-        let with_panel = crate::services::signed_decision::ApproverRoster::parse(&format!(
+        // Each refusal is for the reason the test names, through the one
+        // shared admission.
+        let with_panel = ApproverRoster::parse(&format!(
             "{},{}",
             approver().public_key().to_hex(),
-            panel.public_key().to_hex()
+            f.panel.public_key().to_hex()
         ))
         .unwrap();
-        let why = verify_relay_decision("vc-elev-p", &own, &request_of(&own), &with_panel).unwrap_err();
-        assert!(why.starts_with("decision_self_approval"), "{why}");
-        let panel_on_roster = DecisionIntake {
-            request_dir: journal.clone(),
-            panel_pubkey: panel.public_key(),
-            case_prefix: "vc-elev-".into(),
-            cursor: None,
-            authority: fixed_authority(with_panel),
+        let reason = |case: &str, decision: &Event, roster: ApproverRoster| {
+            let stored = futures::executor::block_on(f.repo.get(case)).unwrap();
+            let forum: nostr_bbs_core::event::NostrEvent =
+                serde_json::from_str(&decision.as_json()).unwrap();
+            let authority = crate::handlers::enrichment_proposals_handler::DecisionAuthority {
+                roster,
+                agent_keys: [f.panel.public_key().to_hex()].into_iter().collect(),
+                policy: AgentOnlyPolicy::refused(),
+                now_s: NOW,
+            };
+            admit_signed_decision(
+                case,
+                &forum,
+                None,
+                stored.as_ref(),
+                |id| read_journal(&f.journal, id),
+                &authority,
+            )
+            .unwrap_err()
+            .code
         };
-        let own_again = journaled_pair_by(&journal, &panel, &panel, "vc-elev-p2", 1_000);
-        assert!(
-            panel_on_roster.accept(&own_again).await.is_none(),
-            "the proposer approved itself with its key on the roster"
+        let stranger = decide(&Keys::generate(), &rs, "approve", 1_000);
+        assert_eq!(reason("vc-elev-s", &stranger, test_roster()), "decision_signer_not_approver");
+        let own = decide(&f.panel, &rp, "approve", 1_000);
+        assert_eq!(reason("vc-elev-p", &own, with_panel.clone()), "decision_self_approval");
+        let panel_on_roster = f.intake_with(with_panel);
+        assert!(panel_on_roster.accept(&own).await.is_none());
+    }
+
+    /// Independent review 2 (2026-12-21), finding 10: the forum relay accepts
+    /// events dated up to seven days ahead, so a roster key's decision dated a
+    /// day ahead reached this server, became the cursor, and after a restart
+    /// or a lag every real decision signed before that date was skipped. It is
+    /// now refused beyond the kit's future-skew bound and the cursor stays.
+    #[tokio::test]
+    async fn a_future_dated_decision_is_refused_and_does_not_move_the_cursor() {
+        use crate::services::signed_decision::FUTURE_SKEW_SECS;
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let early = f.open("vc-elev-e", NOW - 50).await;
+        intake
+            .accept(&decide(&approver(), &early, "approve", NOW - 10))
+            .await
+            .expect("a decision dated now");
+        let ahead = f.open("vc-elev-f", NOW - 40).await;
+        assert!(intake
+            .accept(&decide(&approver(), &ahead, "approve", NOW + 86_400))
+            .await
+            .is_none());
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        assert_eq!(cursor.created_at_s, NOW - 10, "the cursor moved to the future");
+        // At the bound it is still admitted (a skewed clock is tolerated).
+        let edge = f.open("vc-elev-g", NOW - 30).await;
+        assert!(intake
+            .accept(&decide(&approver(), &edge, "approve", NOW + FUTURE_SKEW_SECS))
+            .await
+            .is_some());
+        let beyond = f.open("vc-elev-h", NOW - 20).await;
+        assert!(intake
+            .accept(&decide(&approver(), &beyond, "approve", NOW + FUTURE_SKEW_SECS + 1))
+            .await
+            .is_none());
+        // Refused, not lost: once the clock catches up, a re-read admits it.
+        let later = make_intake(
+            &f.journal,
+            &f.panel,
+            "vc-elev-",
+            Some(f.repo.clone()),
+            test_roster(),
+            AgentOnlyPolicy::refused(),
+            NOW + 86_400,
         );
+        assert!(later
+            .accept(&decide(&approver(), &ahead, "approve", NOW + 86_400))
+            .await
+            .is_some());
+    }
+
+    /// Independent review 2 (2026-12-21), finding 3: a superseding decision
+    /// used to be skipped silently on the relay path. It is now verified and
+    /// recorded against its case; an approval not yet applied is stopped (the
+    /// claim that precedes any application fails); one already applied is
+    /// left as it is and marked for review. Never dispatched to the actor.
+    #[tokio::test]
+    async fn a_relayed_supersession_is_recorded_and_stops_an_unapplied_approval() {
+        use crate::adapters::sqlite_enrichment_repository::SupersessionEffect;
+        let f = Fixture::new().await;
+        let intake = f.intake();
+
+        // Approved, nothing applied yet: the original signer withdraws it.
+        let r = f.open("vc-elev-s1", 1_000).await;
+        let approval = intake
+            .accept(&decide(&approver(), &r, "approve", 1_010))
+            .await
+            .unwrap();
+        record(&f.repo, &approval).await;
+        let sup = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "reject", 1_020);
+        assert!(intake.accept(&sup).await.is_none(), "a supersession is never dispatched");
+        let rows = f.repo.supersessions(Some("vc-elev-s1")).await.unwrap();
+        assert_eq!(rows.len(), 1, "the supersession was not recorded");
+        let s = &rows[0];
+        assert_eq!(s.effect, SupersessionEffect::ApplicationStopped);
+        assert_eq!(s.authority, "original-signer");
+        assert_eq!(s.signer, approver().public_key().to_hex());
+        assert_eq!(s.superseded_event_id, approval.correlation_id());
+        assert_eq!(s.superseded_outcome, "approve");
+        assert_eq!(s.case_status, "superseded");
+        assert!(
+            !f.repo.claim_application("vc-elev-s1").await.unwrap(),
+            "the superseded approval could still be applied"
+        );
+        // A re-delivery changes nothing; the cursor names the supersession.
+        assert!(intake.accept(&sup).await.is_none());
+        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 1);
+        assert_eq!(
+            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id,
+            sup.id.to_hex()
+        );
+
+        // Already applied (claimed for a pull request): nothing is undone,
+        // the case is marked for review.
+        let r2 = f.open("vc-elev-s2", 2_000).await;
+        let applied = intake
+            .accept(&decide(&approver(), &r2, "approve", 2_010))
+            .await
+            .unwrap();
+        record(&f.repo, &applied).await;
+        assert!(f.repo.claim_application("vc-elev-s2").await.unwrap());
+        let other_admin = Keys::generate();
+        let roster_with_other = ApproverRoster::parse(&format!(
+            "{},{}",
+            approver().public_key().to_hex(),
+            other_admin.public_key().to_hex()
+        ))
+        .unwrap();
+        let sup2 = supersede(&other_admin, "vc-elev-s2", applied.correlation_id(), "reject", 2_020);
+        assert!(f.intake_with(roster_with_other).accept(&sup2).await.is_none());
+        let s2 = &f.repo.supersessions(Some("vc-elev-s2")).await.unwrap()[0];
+        assert_eq!(s2.effect, SupersessionEffect::PendingReview);
+        assert!(s2.pending_review());
+        assert_eq!(s2.authority, "forum-higher-role");
+        assert_eq!(s2.case_status, "applying", "an applied case is not reopened or reversed");
+
+        // Refused: a superseder off the roster; a decision not recorded on
+        // the case; a superseder of a decision already superseded.
+        let r3 = f.open("vc-elev-s3", 3_000).await;
+        let d3 = intake
+            .accept(&decide(&approver(), &r3, "approve", 3_010))
+            .await
+            .unwrap();
+        record(&f.repo, &d3).await;
+        let off = supersede(&Keys::generate(), "vc-elev-s3", d3.correlation_id(), "reject", 3_020);
+        assert!(intake.accept(&off).await.is_none());
+        let elsewhere = supersede(&approver(), "vc-elev-s3", approval.correlation_id(), "reject", 3_030);
+        assert!(intake.accept(&elsewhere).await.is_none());
+        let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
+        assert!(intake.accept(&twice).await.is_none());
+        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 2);
+        assert!(f.repo.claim_application("vc-elev-s3").await.unwrap());
     }
 
     #[tokio::test]
     async fn a_decision_signed_while_down_is_processed_and_an_old_one_is_not_reapplied() {
-        let dir = tempfile::tempdir().unwrap();
-        let journal = dir.path().join("acsp-requests");
-        fs::create_dir_all(&journal).unwrap();
-        let repo = Arc::new(
-            SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
-                .await
-                .unwrap(),
-        );
-        let panel = Keys::generate();
-        let intake = || DecisionIntake {
-            request_dir: journal.clone(),
-            panel_pubkey: panel.public_key(),
-            case_prefix: "vc-elev-".into(),
-            cursor: Some(repo.clone()),
-            authority: fixed_authority(test_roster()),
-        };
-
+        let f = Fixture::new().await;
         // Before the downtime: one decision processed, which sets the cursor.
-        let earlier = journaled_pair(&journal, &panel, "vc-elev-1", 1_000);
-        assert!(intake().accept(&earlier).await.is_some());
-        let cursor = repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let r1 = f.open("vc-elev-1", 1_000).await;
+        let earlier = decide(&approver(), &r1, "approve", 1_000);
+        assert!(f.intake().accept(&earlier).await.is_some());
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         assert_eq!(cursor.created_at_s, 1_000);
         assert_eq!(cursor.event_id, earlier.id.to_hex());
 
         // Restart at 5_000. The subscription asks for events from the cursor
         // (less the overlap), not from start-up.
-        let startup = 5_000;
-        let since = subscription_since(Some(&cursor), startup);
+        let since = subscription_since(Some(&cursor), 5_000);
         assert_eq!(since, 1_000 - CURSOR_OVERLAP_SECS);
 
         // Signed during the downtime: dated before start-up, after the cursor.
-        let during = journaled_pair(&journal, &panel, "vc-elev-2", 3_000);
-        assert!(during.created_at.as_u64() >= since);
-        let restarted = intake();
+        let r2 = f.open("vc-elev-2", 3_000).await;
+        let during = decide(&approver(), &r2, "approve", 3_000);
+        let restarted = f.intake();
         let got = restarted.accept(&during).await.expect("processed");
-        assert_eq!(got.event_id, during.id.to_hex());
+        assert_eq!(got.correlation_id(), during.id.to_hex());
         assert_eq!(
-            repo.decision_cursor("vc-elev-")
-                .await
-                .unwrap()
-                .unwrap()
-                .created_at_s,
+            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
             3_000
         );
 
@@ -884,83 +1220,50 @@ mod tests {
         // and the cursor does not move back.
         assert!(restarted.accept(&earlier).await.is_none());
         assert_eq!(
-            repo.decision_cursor("vc-elev-")
-                .await
-                .unwrap()
-                .unwrap()
-                .created_at_s,
+            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
             3_000
         );
 
         // A decision already recorded by id (it came in through the decide
         // route) is not dispatched again either.
-        let via_route = journaled_pair(&journal, &panel, "vc-elev-3", 3_100);
-        repo.create_or_update(
-            &crate::adapters::sqlite_enrichment_repository::EnrichmentProposal {
-                case_id: "vc-elev-3".into(),
-                category: None,
-                source_iri: None,
-                proposal_json: serde_json::json!({}),
-                status: "pending".into(),
-                created_at: 0,
-                updated_at: 0,
-            },
-        )
-        .await
-        .unwrap();
-        repo.record_decision(
-            &crate::adapters::sqlite_enrichment_repository::StoredDecision {
+        let r3 = f.open("vc-elev-3", 3_100).await;
+        let via_route = decide(&approver(), &r3, "approve", 3_100);
+        f.repo
+            .record_decision(&StoredDecision {
                 case_id: "vc-elev-3".into(),
                 outcome: "approve".into(),
                 attributed: true,
                 broker_pubkey: Some(via_route.pubkey.to_hex()),
-                reasoning: None,
                 writeback_triggered: true,
-                writeback_committed: false,
                 activity_urn: "urn:visionclaw:execution:sha256-12-000000000000".into(),
-                proposal_urn: None,
-                owner_did: None,
-                decided_at_ms: 0,
                 decision_event_id: Some(via_route.id.to_hex()),
                 decision_created_at_s: Some(3_100),
                 ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
         assert!(restarted.accept(&via_route).await.is_none());
     }
 
-    /// Finding 6: a lagged notification stream. The channel holds two
-    /// notifications; five decisions arrive before the intake reads, so three
-    /// are skipped by the channel. They used to be logged and lost (the cursor
-    /// then moved past them); now the window from the processed cursor is
-    /// re-read and every decision is delivered exactly once.
+    /// Finding 6 (first review): a lagged notification stream. The channel
+    /// holds two notifications; five decisions arrive before the intake reads,
+    /// so three are skipped by the channel; the window from the processed
+    /// cursor is re-read and every decision is delivered exactly once.
     #[tokio::test]
     async fn a_lagged_stream_re_reads_the_skipped_decisions() {
-        let dir = tempfile::tempdir().unwrap();
-        let journal = dir.path().join("acsp-requests");
-        fs::create_dir_all(&journal).unwrap();
-        let repo = Arc::new(
-            SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
-                .await
-                .unwrap(),
-        );
-        let panel = Keys::generate();
-        let intake = DecisionIntake {
-            request_dir: journal.clone(),
-            panel_pubkey: panel.public_key(),
-            case_prefix: "vc-elev-".into(),
-            cursor: Some(repo.clone()),
-            authority: fixed_authority(test_roster()),
-        };
-        // One decision processed before the burst sets the cursor.
-        let before = journaled_pair(&journal, &panel, "vc-elev-l0", 9_000);
-        assert!(intake.accept(&before).await.is_some());
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r0 = f.open("vc-elev-l0", 9_000).await;
+        assert!(intake
+            .accept(&decide(&approver(), &r0, "approve", 9_000))
+            .await
+            .is_some());
 
-        let burst: Vec<Event> = (1..=5)
-            .map(|i| journaled_pair(&journal, &panel, &format!("vc-elev-l{i}"), 10_000 + i))
-            .collect();
+        let mut burst = Vec::new();
+        for i in 1..=5u64 {
+            let r = f.open(&format!("vc-elev-l{i}"), 10_000 + i).await;
+            burst.push(decide(&approver(), &r, "approve", 10_000 + i));
+        }
         let (tx, rx) = tokio::sync::broadcast::channel(2);
         let relay = RelayUrl::parse("wss://relay.example").unwrap();
         for ev in &burst {
@@ -989,7 +1292,7 @@ mod tests {
         drop(sink);
         let mut got = Vec::new();
         while let Some(d) = out.recv().await {
-            got.push(d.case_id);
+            got.push(d.case_id().to_string());
         }
         got.sort();
         assert_eq!(
@@ -997,55 +1300,118 @@ mod tests {
             (1..=5).map(|i| format!("vc-elev-l{i}")).collect::<Vec<_>>(),
             "skipped decisions were lost or delivered twice"
         );
-        // The re-read started from the processed cursor, less the overlap.
         assert_eq!(*asked.lock().unwrap(), vec![9_000 - CURSOR_OVERLAP_SECS]);
-        // The cursor names the newest processed decision.
-        let cursor = repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         assert_eq!(cursor.created_at_s, 10_005);
     }
 
-    /// Finding 6: the roster is read for each decision. A key added to the
-    /// roster mid-subscription may approve from the next decision on; a key
-    /// removed may not.
+    /// Finding 6 (first review): the roster is read for each decision.
     #[tokio::test]
     async fn a_roster_change_mid_subscription_applies_to_the_next_decision() {
-        use crate::services::signed_decision::ApproverRoster;
-        let dir = tempfile::tempdir().unwrap();
-        let journal = dir.path().join("acsp-requests");
-        fs::create_dir_all(&journal).unwrap();
-        let panel = Keys::generate();
+        let f = Fixture::new().await;
         let newcomer = Keys::generate();
         let live = Arc::new(std::sync::Mutex::new(test_roster()));
         let source = live.clone();
-        let intake = DecisionIntake {
-            request_dir: journal.clone(),
-            panel_pubkey: panel.public_key(),
-            case_prefix: "vc-elev-".into(),
-            cursor: None,
-            authority: Arc::new(move || {
-                (
-                    source.lock().unwrap().clone(),
-                    crate::services::signed_decision::AgentOnlyPolicy::refused(),
-                )
-            }),
-        };
-        let first = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r1", 1_000);
-        assert!(intake.accept(&first).await.is_none(), "off the roster, refused");
-
+        let mut intake = f.intake();
+        intake.authority = Arc::new(move || {
+            (source.lock().unwrap().clone(), AgentOnlyPolicy::refused())
+        });
+        let r1 = f.open("vc-elev-r1", 1_000).await;
+        assert!(intake
+            .accept(&decide(&newcomer, &r1, "approve", 1_000))
+            .await
+            .is_none());
         *live.lock().unwrap() = ApproverRoster::parse(&format!(
             "{},{}",
             approver().public_key().to_hex(),
             newcomer.public_key().to_hex()
         ))
         .unwrap();
-        let second = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r2", 1_001);
-        assert!(intake.accept(&second).await.is_some(), "added, now accepted");
-
+        let r2 = f.open("vc-elev-r2", 1_001).await;
+        assert!(intake
+            .accept(&decide(&newcomer, &r2, "approve", 1_001))
+            .await
+            .is_some());
         *live.lock().unwrap() = test_roster();
-        let third = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r3", 1_002);
-        assert!(intake.accept(&third).await.is_none(), "removed, refused again");
-        let human = journaled_pair_by(&journal, &panel, &approver(), "vc-elev-r4", 1_003);
-        assert!(intake.accept(&human).await.is_some());
+        let r3 = f.open("vc-elev-r3", 1_002).await;
+        assert!(intake
+            .accept(&decide(&newcomer, &r3, "approve", 1_002))
+            .await
+            .is_none());
+        let r4 = f.open("vc-elev-r4", 1_003).await;
+        assert!(intake
+            .accept(&decide(&approver(), &r4, "approve", 1_003))
+            .await
+            .is_some());
+    }
+
+    /// Owner rulings 2026-12-20 on the relay path: a custodial key answering
+    /// this service's (agent-signed) proposal is agent-only sign-off: refused
+    /// by policy, admitted and marked when allowed.
+    #[tokio::test]
+    async fn a_relay_custodial_approval_follows_the_agent_only_policy() {
+        let f = Fixture::new().await;
+        let backup = Keys::generate();
+        let roster = ApproverRoster::parse(&format!(
+            "{},{}:custodial",
+            approver().public_key().to_hex(),
+            backup.public_key().to_hex()
+        ))
+        .unwrap();
+        let r = f.open("vc-elev-c", 1_000).await;
+        let decision = decide(&backup, &r, "approve", 1_000);
+        assert!(f.intake_with(roster.clone()).accept(&decision).await.is_none());
+        let allowed = make_intake(
+            &f.journal,
+            &f.panel,
+            "vc-elev-",
+            Some(f.repo.clone()),
+            roster,
+            AgentOnlyPolicy {
+                allowed: true,
+                production: false,
+                overridden: false,
+            },
+            NOW,
+        );
+        let got = allowed.accept(&decision).await.expect("allowed in development");
+        assert_eq!(got.verified().approver_label.as_str(), "custodial");
+        assert!(got.verified().no_human_signer);
+        assert_eq!(got.verified().request_signer, f.panel.public_key().to_hex());
+    }
+
+    /// Finding 1: the request journal is pruned by the rule that closes
+    /// cases. A request of a pending case is kept; one of a closed case goes
+    /// with its dispatch claim; one no case references is kept until the
+    /// open-case TTL has passed.
+    #[tokio::test]
+    async fn the_request_journal_is_pruned_when_its_case_closes() {
+        let f = Fixture::new().await;
+        let open = f.open("vc-elev-open", 1_000).await;
+        let closed = f.open("vc-elev-closed", 1_000).await;
+        let d = f
+            .intake()
+            .accept(&decide(&approver(), &closed, "reject", 1_010))
+            .await
+            .unwrap();
+        record(&f.repo, &d).await;
+        let orphan = f.sign_request("vc-elev-orphan", 1_000);
+        let file = |e: &Event, suffix: &str| f.journal.join(format!("{}{suffix}.json", e.id));
+        assert!(file(&closed, ".dispatched").exists());
+
+        let bindings = f.repo.request_bindings().await.unwrap();
+        let now = std::time::SystemTime::now();
+        assert_eq!(prune_request_journal(&f.journal, &bindings, now), 1);
+        assert!(file(&open, "").exists(), "a pending case's request was pruned");
+        assert!(!file(&closed, "").exists() && !file(&closed, ".dispatched").exists());
+        assert!(file(&orphan, "").exists(), "an orphan was pruned before the TTL");
+        let later = now + ORPHAN_REQUEST_TTL + std::time::Duration::from_secs(1);
+        assert_eq!(prune_request_journal(&f.journal, &bindings, later), 1);
+        assert!(!file(&orphan, "").exists());
+        assert!(file(&open, "").exists());
+        // A decision on the closed case is refused as closed, not as missing.
+        let again = decide(&approver(), &closed, "approve", 1_020);
+        assert!(f.intake().accept(&again).await.is_none());
     }
 
     #[test]
@@ -1058,66 +1424,19 @@ mod tests {
         assert_eq!(subscription_since(Some(&young), 42), 0);
     }
 
-    #[test]
-    fn parses_matching_decision() {
-        let ev = signed_response("vc-elev-42", "approve");
-        let d = decision_from_event(&ev, "vc-elev-").unwrap();
-        assert_eq!(d.case_id, "vc-elev-42");
-        assert_eq!(d.action, "approve");
-        assert_eq!(d.responder_pubkey, ev.pubkey.to_hex());
-    }
-
-    #[test]
-    fn ignores_foreign_namespace_and_other_kinds() {
-        assert!(decision_from_event(&signed_response("other-1", "approve"), "vc-elev-").is_none());
-        let keys = Keys::generate();
+    #[tokio::test]
+    async fn ignores_foreign_namespace_and_other_kinds() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r = f.sign_request("other-1", 1_000);
+        assert!(intake
+            .accept(&decide(&approver(), &r, "approve", 1_000))
+            .await
+            .is_none());
         let wrong_kind = EventBuilder::new(Kind::Custom(31401), "{}")
             .tags([Tag::identifier("vc-elev-1")])
-            .sign_with_keys(&keys)
+            .sign_with_keys(&approver())
             .unwrap();
-        assert!(decision_from_event(&wrong_kind, "vc-elev-").is_none());
-    }
-}
-
-#[cfg(test)]
-mod relay_label_tests {
-    use super::*;
-    use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
-
-    fn relay_decision(responder: &str) -> CaseDecision {
-        CaseDecision {
-            case_id: "vc-elev-r".into(),
-            action: "approve".into(),
-            reasoning: "fits".into(),
-            responder_pubkey: responder.into(),
-            event_id: "e".repeat(64),
-            created_at: 1_700_000_000,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn a_relay_decision_carries_its_roster_label_and_the_custodial_guard_applies() {
-        let (human, backup, panel) = ("1".repeat(64), "2".repeat(64), "3".repeat(64));
-        let roster = ApproverRoster::parse(&format!("{human},{backup}:custodial")).unwrap();
-        let dev = AgentOnlyPolicy::resolve(false, None, None).unwrap();
-        let prod = AgentOnlyPolicy::resolve(true, None, None).unwrap();
-
-        let d = label_relay_decision(relay_decision(&human), &panel, &roster, &prod).unwrap();
-        assert_eq!(d.approver_label.as_deref(), Some("human"));
-        assert!(!d.no_human_signer);
-        assert_eq!(d.request_signer.as_deref(), Some(panel.as_str()));
-
-        // The panel key signed the request: a custodial responder is agent-only.
-        assert!(label_relay_decision(relay_decision(&backup), &panel, &roster, &prod).is_none());
-        let d = label_relay_decision(relay_decision(&backup), &panel, &roster, &dev).unwrap();
-        assert_eq!(d.approver_label.as_deref(), Some("custodial"));
-        assert!(d.no_human_signer);
-
-        // A responder the roster does not list (the relay's admin rule
-        // admitted it) carries no label.
-        let other = "4".repeat(64);
-        let d = label_relay_decision(relay_decision(&other), &panel, &roster, &prod).unwrap();
-        assert_eq!(d.approver_label, None);
+        assert!(intake.accept(&wrong_kind).await.is_none());
     }
 }

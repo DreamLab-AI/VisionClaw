@@ -728,10 +728,13 @@ impl From<DecisionRefusal> for AdmissionRefusal {
             DecisionRefusal::BadSignature(_) | DecisionRefusal::RationaleRequired(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
-            DecisionRefusal::BindingMismatch(_) | DecisionRefusal::Stale(_) => StatusCode::CONFLICT,
+            DecisionRefusal::BindingMismatch(_)
+            | DecisionRefusal::Stale(_)
+            | DecisionRefusal::FutureDated(_) => StatusCode::CONFLICT,
             DecisionRefusal::SelfApproval
             | DecisionRefusal::NotOnRoster
-            | DecisionRefusal::AgentOnlySignoff => StatusCode::FORBIDDEN,
+            | DecisionRefusal::AgentOnlySignoff
+            | DecisionRefusal::SupersessionUnauthorised(_) => StatusCode::FORBIDDEN,
         };
         Self::new(status, r.code(), r.message())
     }
@@ -745,6 +748,16 @@ pub(crate) struct DecisionAuthority {
     pub(crate) roster: ApproverRoster,
     pub(crate) agent_keys: BTreeSet<String>,
     pub(crate) policy: AgentOnlyPolicy,
+    /// This server's clock (epoch seconds) for the future-skew bound.
+    pub(crate) now_s: u64,
+}
+
+/// The current time in epoch seconds.
+pub(crate) fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 impl DecisionAuthority {
@@ -760,6 +773,7 @@ impl DecisionAuthority {
                 .into_iter()
                 .collect(),
             policy: AgentOnlyPolicy::from_env(),
+            now_s: now_s(),
         }
     }
 }
@@ -771,6 +785,7 @@ impl From<&ApproverRoster> for DecisionAuthority {
             roster: roster.clone(),
             agent_keys: BTreeSet::new(),
             policy: AgentOnlyPolicy::refused(),
+            now_s: now_s(),
         }
     }
 }
@@ -792,17 +807,17 @@ pub(crate) fn stored_request_id(stored: &StoredProposal) -> Option<String> {
 ///
 /// * Any body `broker_pubkey` is discarded: it never attributes.
 /// * Without `signed_decision` the decision is admitted unattributed.
-/// * With one, the case must be stored and must record the id of the request
-///   it was opened with ([`stored_request_id`]); a case without one cannot be
-///   decided by signature (`decision_request_unbound`) until re-proposed. The
-///   31402 is that stored request: from `signed_request` only when its id
-///   equals the stored id, else from `journal` by the stored id. The signed
-///   31403 must verify against it under `roster`. A body `outcome` or
+/// * With one, it goes through [`admit_signed_decision`], the one admission
+///   every path shares (decide routes, headset, relay): the case must be
+///   stored and record the request it was opened with, the 31402 is that
+///   stored request, the 31403 must verify against it, must not be dated in
+///   the future, and passes the custodial guard. A body `outcome` or
 ///   `reasoning` that disagrees with the signed content is refused. The
 ///   admitted decision is attributed to the signer.
-/// * A custodial approver answering a proposal that no human roster key
-///   signed is refused unless agent-only sign-off is allowed
-///   ([`signed_decision::custodial_guard`]); the case stays open.
+/// * A superseding decision (`supersedes` e tag) is refused here
+///   (`decision_supersession_via_forum`): it must be published to the forum,
+///   whose relay checks the superseder's governance role, and is recorded
+///   when the forum relays it ([`admit_supersession`]).
 pub(crate) fn admit_decision(
     case_id: &str,
     mut body: BrokerDecisionRequest,
@@ -812,7 +827,6 @@ pub(crate) fn admit_decision(
 ) -> Result<AdmittedDecision, AdmissionRefusal> {
     use actix_web::http::StatusCode;
     let authority: DecisionAuthority = authority.into();
-    let roster = &authority.roster;
     if body.broker_pubkey.take().is_some() {
         warn!(
             "[enrichment-decide] case={case_id}: ignoring body broker_pubkey; only a signed \
@@ -825,65 +839,20 @@ pub(crate) fn admit_decision(
     };
 
     let decision = signed_decision::parse_event(&raw_decision, "signed_decision")?;
-
-    // The case must be stored, and must record the request it was opened
-    // with: a proposal that arrived through the trusted intake (this server's
-    // own signed 31402, stamped on the case when it was published). A request
-    // supplied in the body may only match what is stored, never establish it,
-    // so a proposal signed by anyone else cannot open the way to a decision.
-    let Some(stored) = stored else {
+    if signed_decision::supersedes_target(&decision.tags).is_some() {
         return Err(AdmissionRefusal::new(
             StatusCode::CONFLICT,
-            "decision_binding_mismatch",
-            format!("no stored case {case_id} for the decision to bind to"),
+            "decision_supersession_via_forum",
+            "a superseding decision is not taken on this route: publish it to the forum, whose \
+             relay checks the superseder's authority; VisionClaw records it when the forum \
+             relays it"
+                .into(),
         ));
-    };
-    let Some(opened_with) = stored_request_id(stored) else {
-        return Err(AdmissionRefusal::new(
-            StatusCode::CONFLICT,
-            "decision_request_unbound",
-            format!(
-                "case {case_id} records no request from this server's intake, so no signed \
-                 decision can be bound to it; the case must be re-proposed"
-            ),
-        ));
-    };
-    let request = match signed_request {
-        Some(raw) => {
-            let supplied = signed_decision::parse_event(&raw, "signed_request")?;
-            if !supplied.id.eq_ignore_ascii_case(&opened_with) {
-                return Err(AdmissionRefusal::new(
-                    StatusCode::CONFLICT,
-                    "decision_binding_mismatch",
-                    format!(
-                        "case {case_id} was opened by request {opened_with}, not {}",
-                        supplied.id
-                    ),
-                ));
-            }
-            supplied
-        }
-        None => journal(&opened_with).ok_or_else(|| {
-            AdmissionRefusal::new(
-                StatusCode::CONFLICT,
-                "decision_request_missing",
-                format!(
-                    "the request (kind 31402) {opened_with} that opened case {case_id} was \
-                     neither supplied as signed_request nor found in this server's journal"
-                ),
-            )
-        })?,
-    };
-    let verified = signed_decision::verify_signed_decision(case_id, &decision, &request, roster)?;
-    // Whether the case is still open is checked where the decision is
-    // recorded, in the same transaction (`decision_case_closed`), after a
-    // replay of an already-recorded event has been recognised as one.
-    let verified = signed_decision::custodial_guard(
-        verified,
-        roster,
-        &authority.agent_keys,
-        &authority.policy,
-    )?;
+    }
+    let supplied = signed_request
+        .map(|raw| signed_decision::parse_event(&raw, "signed_request"))
+        .transpose()?;
+    let verified = admit_signed_decision(case_id, &decision, supplied, stored, journal, &authority)?;
 
     let claimed = body.outcome.trim();
     if !claimed.is_empty() && !claimed.eq_ignore_ascii_case(&verified.action) {
@@ -919,6 +888,174 @@ pub(crate) fn admit_decision(
         attribution: Attribution::Signed(verified),
         may_open_case: false,
     })
+}
+
+/// THE admission of a signed first-order kind-31403, shared by every path a
+/// decision can arrive on: the decide routes and the headset ([`admit_decision`])
+/// and the forum relay subscription (`acsp::client`'s intake). Nothing else
+/// produces a [`VerifiedDecision`] that reaches the store.
+///
+/// * The case must be stored and record the id of the request it was opened
+///   with ([`stored_request_id`]); otherwise `decision_binding_mismatch` (no
+///   case) or `decision_request_unbound` (an older row).
+/// * The 31402 is that stored request: `supplied` only when its id equals the
+///   stored id, else read from `journal` by the stored id. A decision citing
+///   any other request, even one this server once signed for the same case
+///   id, is refused (`decision_binding_mismatch`). Until the independent
+///   review of 2026-12-21 (second, finding 1) the relay path skipped this and
+///   took any request still in the journal whose `d` matched.
+/// * The 31403 must verify against it under the roster, must not be dated
+///   more than [`signed_decision::FUTURE_SKEW_SECS`] ahead (finding 10), and
+///   passes the custodial guard.
+pub(crate) fn admit_signed_decision(
+    case_id: &str,
+    decision: &NostrEvent,
+    supplied: Option<NostrEvent>,
+    stored: Option<&StoredProposal>,
+    journal: impl Fn(&str) -> Option<NostrEvent>,
+    authority: &DecisionAuthority,
+) -> Result<VerifiedDecision, AdmissionRefusal> {
+    use actix_web::http::StatusCode;
+    let roster = &authority.roster;
+    // The case must be stored, and must record the request it was opened
+    // with: a proposal that arrived through the trusted intake (this server's
+    // own signed 31402, stamped on the case when it was published). A request
+    // supplied in the body may only match what is stored, never establish it,
+    // so a proposal signed by anyone else cannot open the way to a decision.
+    let Some(stored) = stored else {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_binding_mismatch",
+            format!("no stored case {case_id} for the decision to bind to"),
+        ));
+    };
+    let Some(opened_with) = stored_request_id(stored) else {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_request_unbound",
+            format!(
+                "case {case_id} records no request from this server's intake, so no signed \
+                 decision can be bound to it; the case must be re-proposed"
+            ),
+        ));
+    };
+    let request = match supplied {
+        Some(supplied) => {
+            if !supplied.id.eq_ignore_ascii_case(&opened_with) {
+                return Err(AdmissionRefusal::new(
+                    StatusCode::CONFLICT,
+                    "decision_binding_mismatch",
+                    format!(
+                        "case {case_id} was opened by request {opened_with}, not {}",
+                        supplied.id
+                    ),
+                ));
+            }
+            supplied
+        }
+        None => match journal(&opened_with) {
+            Some(r) => r,
+            // The journal entry of a closed case is pruned: say why the
+            // decision is refused rather than that a request is missing.
+            None if stored.status != "pending" => {
+                return Err(AdmissionRefusal::new(
+                    StatusCode::CONFLICT,
+                    "decision_case_closed",
+                    format!(
+                        "case {case_id} is '{}', not pending: a decision moves only an open case",
+                        stored.status
+                    ),
+                ))
+            }
+            None => {
+                return Err(AdmissionRefusal::new(
+                    StatusCode::CONFLICT,
+                    "decision_request_missing",
+                    format!(
+                        "the request (kind 31402) {opened_with} that opened case {case_id} was \
+                         neither supplied as signed_request nor found in this server's journal"
+                    ),
+                ))
+            }
+        },
+    };
+    if let Some(cited) = signed_decision::request_reference(&decision.tags) {
+        if !cited.eq_ignore_ascii_case(&opened_with) {
+            return Err(AdmissionRefusal::new(
+                StatusCode::CONFLICT,
+                "decision_binding_mismatch",
+                format!(
+                    "the decision answers request {cited}, but case {case_id} is bound to \
+                     request {opened_with}"
+                ),
+            ));
+        }
+    }
+    signed_decision::check_not_future_dated(decision.created_at, authority.now_s)?;
+    let verified = signed_decision::verify_signed_decision(case_id, decision, &request, roster)?;
+    // Whether the case is still open is checked where the decision is
+    // recorded, in the same transaction (`decision_case_closed`), after a
+    // replay of an already-recorded event has been recognised as one.
+    Ok(signed_decision::custodial_guard(
+        verified,
+        roster,
+        &authority.agent_keys,
+        &authority.policy,
+    )?)
+}
+
+/// Admit a superseding kind-31403 for `case_id` that arrived on `channel`.
+/// `decisions` are the decisions recorded on the case. The superseded
+/// decision must be one of them and carry a signed event id; authority,
+/// roster, custodial guard, rationale and future-skew are checked by
+/// [`signed_decision::verify_signed_supersession`].
+pub(crate) fn admit_supersession(
+    case_id: &str,
+    event: &NostrEvent,
+    stored: Option<&StoredProposal>,
+    decisions: &[crate::adapters::sqlite_enrichment_repository::StoredDecision],
+    authority: &DecisionAuthority,
+    channel: signed_decision::DecisionChannel,
+) -> Result<signed_decision::VerifiedSupersession, AdmissionRefusal> {
+    use actix_web::http::StatusCode;
+    let Some(stored) = stored else {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_binding_mismatch",
+            format!("no stored case {case_id} for the supersession to bind to"),
+        ));
+    };
+    let target = signed_decision::supersedes_target(&event.tags).unwrap_or_default();
+    let Some(superseded) = decisions.iter().find(|d| {
+        d.decision_event_id
+            .as_deref()
+            .is_some_and(|id| id.eq_ignore_ascii_case(target))
+    }) else {
+        return Err(AdmissionRefusal::new(
+            StatusCode::CONFLICT,
+            "decision_supersession_target",
+            format!("the decision {target} it supersedes is not recorded on case {case_id}"),
+        ));
+    };
+    let target = signed_decision::SupersededDecision {
+        case_id: superseded.case_id.clone(),
+        event_id: target.to_ascii_lowercase(),
+        signer: superseded.broker_pubkey.clone(),
+        created_at: superseded.decision_created_at_s.map(|t| t.max(0) as u64),
+        request_signer: superseded.request_signer.clone(),
+    };
+    let tier = declared_tier_of(&stored.proposal_json);
+    Ok(signed_decision::verify_signed_supersession(
+        case_id,
+        event,
+        &target,
+        &authority.roster,
+        &authority.agent_keys,
+        &authority.policy,
+        channel,
+        tier.as_deref(),
+        authority.now_s,
+    )?)
 }
 
 /// Admit `body` for `case_id` against the live store, request journal and the
@@ -1662,7 +1799,20 @@ pub(crate) async fn case_history_body(
         .await
         .map_err(|e| e.to_string())?;
     let decisions: Vec<HistoryDecision> = rows.iter().map(HistoryDecision::from).collect();
-    Ok(serde_json::json!({ "case_id": case_id, "decisions": decisions }))
+    let supersessions: Vec<SupersessionRow> = repo
+        .supersessions(Some(case_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(SupersessionRow::from)
+        .collect();
+    let superseded_pending_review = supersessions.iter().any(|s| s.pending_review);
+    Ok(serde_json::json!({
+        "case_id": case_id,
+        "decisions": decisions,
+        "supersessions": supersessions,
+        "superseded_pending_review": superseded_pending_review,
+    }))
 }
 
 /// The agent-only sign-off list body, newest first.
@@ -1681,6 +1831,78 @@ pub(crate) async fn agent_only_body(
         "decisions": decisions,
         "policy": crate::services::signed_decision::agent_only_status(),
     }))
+}
+
+/// One recorded supersession on the wire.
+#[derive(Debug, Serialize)]
+struct SupersessionRow {
+    case_id: String,
+    case_status: String,
+    superseding_event_id: String,
+    superseded_event_id: String,
+    superseded_outcome: String,
+    superseded_signer: Option<String>,
+    signer: String,
+    approver_label: Option<String>,
+    action: String,
+    reasoning: Option<String>,
+    signed_at_s: i64,
+    recorded_at_ms: i64,
+    authority: String,
+    effect: &'static str,
+    pending_review: bool,
+}
+
+impl From<&crate::adapters::sqlite_enrichment_repository::StoredSupersession> for SupersessionRow {
+    fn from(s: &crate::adapters::sqlite_enrichment_repository::StoredSupersession) -> Self {
+        Self {
+            case_id: s.case_id.clone(),
+            case_status: s.case_status.clone(),
+            superseding_event_id: s.superseding_event_id.clone(),
+            superseded_event_id: s.superseded_event_id.clone(),
+            superseded_outcome: s.superseded_outcome.clone(),
+            superseded_signer: s.superseded_signer.clone(),
+            signer: s.signer.clone(),
+            approver_label: s.approver_label.clone(),
+            action: s.action.clone(),
+            reasoning: s.reasoning.clone(),
+            signed_at_s: s.signed_at_s,
+            recorded_at_ms: s.recorded_at_ms,
+            authority: s.authority.clone(),
+            effect: s.effect.as_str(),
+            pending_review: s.pending_review(),
+        }
+    }
+}
+
+/// The superseded-decisions body, newest first: every verified supersession
+/// the forum relayed against a case already decided here, with what was done.
+pub(crate) async fn superseded_body(
+    repo: &SqliteEnrichmentRepository,
+) -> Result<serde_json::Value, String> {
+    let rows = repo.supersessions(None).await.map_err(|e| e.to_string())?;
+    let supersessions: Vec<SupersessionRow> = rows.iter().map(SupersessionRow::from).collect();
+    Ok(serde_json::json!({
+        "total": supersessions.len(),
+        "pending_review": supersessions.iter().filter(|s| s.pending_review).count(),
+        "supersessions": supersessions,
+    }))
+}
+
+/// `GET /api/broker/decisions/superseded` — decisions the forum superseded
+/// after VisionClaw decided them (independent review 2, finding 3). A row
+/// with `pending_review` marks a case where VisionClaw had ALREADY applied
+/// what the forum overturned: nothing was undone, a human must review.
+/// Read-only; mounted in the power-user-gated broker scope.
+pub async fn superseded_decisions(state: web::Data<AppState>) -> HttpResponse {
+    match superseded_body(&state.sqlite_enrichment_repository).await {
+        Ok(body) => HttpResponse::Ok().json(body),
+        Err(e) => {
+            warn!("[enrichment-decide] superseded list read failed: {e}");
+            HttpResponse::InternalServerError()
+                .json(serde_json::json!({ "success": false, "error": e }))
+        }
+    }
 }
 
 /// `GET /api/broker/cases/{id}/history` — the case's decisions, newest first,
@@ -2304,6 +2526,131 @@ mod signed_decision_tests {
         None
     }
 
+
+    /// Independent review 2 (2026-12-21), finding 1: the decide routes and
+    /// the relay share one admission. A decision citing another request than
+    /// the one the case is bound to is refused on this path too, before any
+    /// signature work; a decision on a closed case whose journal entry was
+    /// pruned is refused as closed.
+    #[test]
+    fn the_decide_route_refuses_a_decision_citing_another_request_of_the_same_case() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let r1 = request(&agent, CASE);
+        let r2 = request(&agent, CASE);
+        let stored = stored_case(Some(&r2.id));
+        let journal = |id: &str| [&r1, &r2].into_iter().find(|r| r.id == id).cloned();
+        let stale = decision(&human, CASE, &r1.id, "approve");
+        let r = admit_decision(CASE, signed_body(&stale, None), Some(&stored), journal, &roster_of(&[&human]))
+            .unwrap_err();
+        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_binding_mismatch"));
+        let current = decision(&human, CASE, &r2.id, "approve");
+        assert!(admit_decision(CASE, signed_body(&current, None), Some(&stored), journal, &roster_of(&[&human])).is_ok());
+        let mut closed = stored_case(Some(&r2.id));
+        closed.status = "expired".into();
+        let r = admit_decision(CASE, signed_body(&current, None), Some(&closed), no_journal, &roster_of(&[&human]))
+            .unwrap_err();
+        assert_eq!(r.code, "decision_case_closed");
+    }
+
+    /// Finding 10 on the decide route: the same future-skew bound.
+    #[test]
+    fn the_decide_route_refuses_a_future_dated_decision() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let stored = stored_case(Some(&req.id));
+        let ahead: NostrEvent = {
+            use nostr_sdk::prelude::{EventBuilder, JsonUtil, Kind, Tag, Timestamp};
+            let ev = EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve","reasoning":"fine"}"#)
+                .tags([Tag::identifier(CASE), Tag::parse(["e", req.id.as_str()]).unwrap()])
+                .custom_created_at(Timestamp::from(now_s() + 86_400))
+                .sign_with_keys(&human)
+                .unwrap();
+            serde_json::from_str(&ev.as_json()).unwrap()
+        };
+        let r = admit_decision(CASE, signed_body(&ahead, Some(&req)), Some(&stored), no_journal, &roster_of(&[&human]))
+            .unwrap_err();
+        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_future_dated"));
+    }
+
+    /// Finding 3 on the decide route: a superseding decision is refused here
+    /// with a reason, and recorded only when the forum relays it.
+    #[test]
+    fn the_decide_route_sends_a_supersession_to_the_forum() {
+        use crate::services::signed_decision::test_support::sign;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let stored = stored_case(Some(&req.id));
+        let sup = sign(
+            &human,
+            31403,
+            vec![
+                vec!["d".into(), CASE.into()],
+                vec!["e".into(), "a".repeat(64), "".into(), "supersedes".into()],
+            ],
+            r#"{"action":"reject","reasoning":"withdrawn"}"#,
+        );
+        let r = admit_decision(CASE, signed_body(&sup, None), Some(&stored), no_journal, &roster_of(&[&human]))
+            .unwrap_err();
+        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_supersession_via_forum"));
+    }
+
+    /// Finding 3: what the API and the control centre read. The supersession
+    /// list, the case history's `superseded_pending_review`, and the
+    /// agent-only list's effective policy (item 5).
+    #[tokio::test]
+    async fn supersessions_and_the_agent_only_policy_are_visible_on_the_status_routes() {
+        use crate::adapters::sqlite_enrichment_repository::{StoredSupersession, SupersessionEffect, SupersessionOutcome};
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let auth = || authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
+        // A decide-route approval, written back.
+        decide_signed(&enrich, &onto, "vc-elev-sv", &agent, &human, auth()).await.unwrap();
+        let rows = enrich.decisions_for("vc-elev-sv").await.unwrap();
+        let superseded = rows[0].decision_event_id.clone().unwrap();
+        let out = enrich
+            .record_supersession(&StoredSupersession {
+                superseding_event_id: "b".repeat(64),
+                case_id: "vc-elev-sv".into(),
+                superseded_event_id: superseded.clone(),
+                superseded_outcome: String::new(),
+                superseded_signer: None,
+                signer: human.public_key().to_hex(),
+                approver_label: Some("human".into()),
+                action: "reject".into(),
+                reasoning: Some("overturned".into()),
+                signed_at_s: 10,
+                recorded_at_ms: 20,
+                authority: "original-signer".into(),
+                effect: SupersessionEffect::Recorded,
+                case_status: String::new(),
+            })
+            .await
+            .unwrap();
+        let SupersessionOutcome::Recorded(s) = out else { panic!("not recorded") };
+        // The write-back had landed: nothing is undone, a human must review.
+        assert_eq!(s.effect, SupersessionEffect::PendingReview);
+        let body = superseded_body(&enrich).await.unwrap();
+        assert_eq!(body["total"], 1);
+        assert_eq!(body["pending_review"], 1);
+        let row = &body["supersessions"][0];
+        assert_eq!(row["case_id"], "vc-elev-sv");
+        assert_eq!(row["effect"], "pending-review");
+        assert_eq!(row["pending_review"], true);
+        assert_eq!(row["superseded_outcome"], "approve");
+        assert_eq!(row["superseded_event_id"], serde_json::json!(superseded));
+        assert_eq!(row["authority"], "original-signer");
+        assert_eq!(row["case_status"], "approved");
+        let history = case_history_body(&enrich, "vc-elev-sv").await.unwrap();
+        assert_eq!(history["superseded_pending_review"], true);
+        assert_eq!(history["supersessions"][0]["action"], "reject");
+        // The agent-only list always carries the effective policy.
+        let list = agent_only_body(&enrich).await.unwrap();
+        for key in ["allowed", "production", "overridden", "determined_from"] {
+            assert!(list["policy"].get(key).is_some(), "policy lacks {key}: {list}");
+        }
+    }
+
     #[test]
     fn a_roster_humans_signed_decision_is_attributed_to_the_signer() {
         let (agent, human) = (Keys::generate(), Keys::generate());
@@ -2664,6 +3011,7 @@ mod signed_decision_tests {
             roster: ApproverRoster::parse(&raw.join(",")).unwrap(),
             agent_keys: agents.iter().map(|k| k.public_key().to_hex()).collect(),
             policy,
+            now_s: now_s(),
         }
     }
 

@@ -53,6 +53,9 @@ use crate::services::decision_elevation::{
     decision_slug, draft_decision_page, DecisionElevationSink, ElevatedDecision,
 };
 use crate::services::github_pr_service::{GitHubPRService, PrState};
+use crate::services::signed_decision::{
+    check_applied_draft, draft_digest, VerifiedDecision, DRAFT_DIGEST_FIELD,
+};
 use crate::types::ontology_tools::AgentContext;
 
 /// NIP-33 panel id (the `d` tag) for the decision-elevation control surface.
@@ -125,6 +128,9 @@ struct PendingCase {
     file_path: String,
     draft: String,
     summary: String,
+    /// The signed kind-31402 that opened the case, stamped once after it was
+    /// published; an approval must cite it to apply this draft.
+    request_event_id: Option<String>,
 }
 
 pub struct DecisionElevationActor {
@@ -449,6 +455,22 @@ impl DecisionElevationActor {
                     case.decision_urn,
                     OPEN_CASE_TTL.as_secs()
                 );
+                // The status first, and only if the case is still pending:
+                // a decision recorded since the boot read keeps its status
+                // and gets no expiry receipt (independent review 2, finding 8).
+                if let Some(store) = store.as_ref() {
+                    match store.expire_if_pending(&case_id).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            info!("[DecisionElevation] case {case_id} was decided before it could expire; left as it is");
+                            return;
+                        }
+                        Err(e) => {
+                            warn!("[DecisionElevation] expiry status persist failed for {case_id}: {e}");
+                            return;
+                        }
+                    }
+                }
                 if let Some(acsp) = acsp.as_ref() {
                     if let Err(e) = acsp
                         .publish(&build_case_status_update(
@@ -460,11 +482,6 @@ impl DecisionElevationActor {
                         .await
                     {
                         warn!("[DecisionElevation] expiry receipt publish failed for {case_id}: {e}");
-                    }
-                }
-                if let Some(store) = store.as_ref() {
-                    if let Err(e) = store.mark_terminal(&case_id, case_status::EXPIRED).await {
-                        warn!("[DecisionElevation] expiry status persist failed for {case_id}: {e}");
                     }
                 }
             })
@@ -619,11 +636,12 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
 
         let spec = case_spec_for(&dec, &case_id, &summary, &file_path, &draft);
 
-        let pending = PendingCase {
+        let mut pending = PendingCase {
             decision_urn: dec.decision_urn.clone(),
             file_path,
             draft,
             summary,
+            request_event_id: None,
         };
 
         // ADR-2101 durable-first: the case row exists before the forum ever
@@ -643,29 +661,43 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                if let Some(store) = store.as_ref() {
-                    if let Err(e) = store.open_case(&record).await {
-                        return Err(format!("durable case persist failed for {persist_id}: {e}; request refused"));
-                    }
-                }
-                if store.is_none() {
+                // Insert-only: a case id that already has a row (in any
+                // status) is never reopened in place (independent review 2,
+                // finding 1); the decision is not proposed again.
+                let Some(store) = store.as_ref() else {
                     return Err("durable case store unavailable; request refused".into());
+                };
+                if let Err(e) = store.open_case(&record).await {
+                    return Err(format!("case {persist_id} not opened: {e}; request refused"));
                 }
-                let published = acsp.publish(&build_action_request(&spec)).await.map(|_| ());
-                if published.is_err() {
-                    if let Some(store) = store.as_ref() {
+                match acsp.publish(&build_action_request(&spec)).await {
+                    Ok(request_id) => {
+                        // The request that opened the case, recorded once: a
+                        // signed decision must cite exactly this request.
+                        match store.stamp_request(&persist_id, &request_id).await {
+                            Ok(true) => Ok(request_id.to_ascii_lowercase()),
+                            Ok(false) => Err(format!(
+                                "case {persist_id} moved before its request {request_id} was recorded; it cannot be decided"
+                            )),
+                            Err(e) => Err(format!(
+                                "request {request_id} published but not recorded on case {persist_id}: {e}; it cannot be decided"
+                            )),
+                        }
+                    }
+                    Err(e) => {
                         if let Err(e) = store
                             .mark_terminal(&persist_id, case_status::PUBLISH_FAILED)
                             .await
                         {
                             warn!("[DecisionElevation] publish-failure receipt persist failed for {persist_id}: {e}");
                         }
+                        Err(e)
                     }
                 }
-                published
             })
             .map(move |result, act, ctx| match result {
-                Ok(()) => {
+                Ok(request_id) => {
+                    pending.request_event_id = Some(request_id);
                     info!(
                         "[DecisionElevation] opened case {case_id} for decision {}",
                         pending.decision_urn
@@ -684,25 +716,42 @@ impl Handler<Decision> for DecisionElevationActor {
     type Result = ();
 
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
-        let Some(case) = self.pending.remove(&d.case_id) else {
+        let Some(case) = self.pending.remove(d.case_id()) else {
             return; // replayed / foreign decision
         };
+        let v = d.verified();
         info!(
-            "[DecisionElevation] case {} decided '{}' by {} — {}",
-            d.case_id, d.action, d.responder_pubkey, d.reasoning
+            "[DecisionElevation] case {} decided '{}' by {} ({}) — {}",
+            v.case_id,
+            v.action,
+            v.signer,
+            v.approver_label.as_str(),
+            v.reasoning
         );
+        let approved = v.action.as_str() == "approve";
+        if approved {
+            // What an approval applies is the draft of the request it cites
+            // (independent review 2, 2026-12-21, finding 1).
+            if let Err(why) = check_applied_draft(v, case.request_event_id.as_deref(), &case.draft)
+            {
+                error!(
+                    "[DecisionElevation] approval {} of case {} refused: {why}; nothing applied",
+                    v.event_id, v.case_id
+                );
+                return;
+            }
+        }
 
         // ADR-2101/ADR-2006: the broker decision is durable, correlated on the
         // signed 31403 event id, and its transaction moves the case status in
         // the same commit — the decision row and the case can never disagree.
-        let record = decision_record(&d);
-        let approved = d.action.as_str() == "approve";
+        let record = decision_record(v);
         if !approved {
             // reject / amend / delegate — the decision stays runtime-only.
             self.rejected_count += 1;
         }
         self.spawn_decision_outcome(
-            d.case_id.clone(),
+            v.case_id.clone(),
             Some(record),
             approved.then_some(case),
             ctx,
@@ -710,46 +759,32 @@ impl Handler<Decision> for DecisionElevationActor {
     }
 }
 
-/// Build the durable [`StoredDecision`] for a decision-elevation case from the
-/// forum [`CaseDecision`] (kind-31403), mirroring
-/// [`crate::actors::elevation_actor`]'s `decision_record`. Correlation is on the
-/// SIGNED event id — `(case_id, action, responder_pubkey)` is not unique, so a
-/// replayed 31403 or an admin answering twice the same way would collide. A
-/// decision carrying no event id (locally minted) falls back to the tuple plus
-/// `local`. `writeback_committed` stays `false`: the elevation "commit" is the
-/// merged corpus PR, tracked separately by the GOV-2 poll.
-fn decision_record(d: &CaseDecision) -> StoredDecision {
-    let attributed = crate::uri::is_pubkey_hex(&d.responder_pubkey);
-    let owner_did = if attributed {
-        crate::uri::did_nostr(&d.responder_pubkey).ok()
-    } else {
-        None
-    };
-    let correlation = if d.event_id.is_empty() {
-        format!(
-            "decelev-decide:{}:{}:{}:local",
-            d.case_id, d.action, d.responder_pubkey
-        )
-    } else {
-        format!("decelev-decide:{}:{}", d.case_id, d.event_id)
-    };
+/// Build the durable [`StoredDecision`] for a decision-elevation case from a
+/// [`VerifiedDecision`], the sealed result of the one shared admission, as
+/// [`crate::actors::elevation_actor`] does. Attribution comes only from it.
+/// `writeback_committed` stays `false`: the elevation "commit" is the merged
+/// corpus PR, tracked separately by the GOV-2 poll.
+fn decision_record(d: &VerifiedDecision) -> StoredDecision {
     StoredDecision {
         case_id: d.case_id.clone(),
         outcome: d.action.clone(),
-        attributed,
-        broker_pubkey: Some(d.responder_pubkey.clone()),
+        attributed: true,
+        broker_pubkey: Some(d.signer.clone()),
         reasoning: Some(d.reasoning.clone()),
         writeback_triggered: status_for_outcome(&d.action) == "approved",
         writeback_committed: false,
-        activity_urn: crate::uri::execution(&correlation),
+        activity_urn: crate::uri::execution(&format!(
+            "decelev-decide:{}:{}",
+            d.case_id, d.event_id
+        )),
         proposal_urn: None,
-        owner_did,
+        owner_did: crate::uri::did_nostr(&d.signer).ok(),
         decided_at_ms: now_ms(),
-        decision_event_id: (!d.event_id.is_empty()).then(|| d.event_id.clone()),
-        decision_created_at_s: (d.created_at > 0).then_some(d.created_at as i64),
-        approver_label: d.approver_label.clone(),
+        decision_event_id: Some(d.event_id.clone()),
+        decision_created_at_s: Some(d.created_at.min(i64::MAX as u64) as i64),
+        approver_label: Some(d.approver_label.as_str().to_string()),
         no_human_signer: d.no_human_signer,
-        request_signer: d.request_signer.clone(),
+        request_signer: Some(d.request_signer.clone()),
     }
 }
 
@@ -760,6 +795,7 @@ fn pending_from(case: &DecisionCase) -> PendingCase {
         file_path: case.file_path.clone(),
         draft: case.draft.clone(),
         summary: case.summary.clone(),
+        request_event_id: case.request_event_id.clone(),
     }
 }
 
@@ -837,8 +873,17 @@ impl Handler<Reconcile> for DecisionElevationActor {
         }
         self.reconciled = true;
 
+        let acsp = self.acsp.clone();
         ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move { store.open_cases().await }).map(
+            actix::fut::wrap_future::<_, Self>(async move {
+                // The request journal follows the cases: requests of closed
+                // cases are no longer answerable and are removed.
+                if let Some(acsp) = acsp.as_ref() {
+                    acsp.prune_request_journal(store.repository()).await;
+                }
+                store.open_cases().await
+            })
+            .map(
                 |result, act, ctx| match result {
                     Ok(cases) => {
                         if cases.is_empty() {
@@ -1017,6 +1062,16 @@ fn case_spec_for(
             ""
         },
     );
+    // The signed request commits to the exact draft an approval applies.
+    let mut fields = json!({
+        "summary": summary,
+        "decision_urn": dec.decision_urn,
+        "causal_edges": causal,
+        "file_path": file_path,
+        "operation": { "kind": "corpus-pr", "file_path": file_path, "draft": draft },
+        "acsp_approved": dec.acsp_approved,
+    });
+    fields[DRAFT_DIGEST_FIELD] = json!(draft_digest(draft));
     CaseSpec {
         case_id: case_id.to_string(),
         title: format!("Elevate decision: {summary}"),
@@ -1027,14 +1082,7 @@ fn case_spec_for(
         subject_kind: SubjectKind::AutomationProposal,
         subject_id: dec.decision_urn.clone(),
         request: ActionRequest {
-            fields: json!({
-                "summary": summary,
-                "decision_urn": dec.decision_urn,
-                "causal_edges": causal,
-                "file_path": file_path,
-                "operation": { "kind": "corpus-pr", "file_path": file_path, "draft": draft },
-                "acsp_approved": dec.acsp_approved,
-            }),
+            fields,
             reasoning: Some(reasoning),
             context_url: None,
             risk_tier: None,
@@ -1119,6 +1167,7 @@ mod tests {
             status: status.into(),
             pr_url: pr_url.map(str::to_string),
             opened_at_s,
+            request_event_id: None,
         }
     }
 
@@ -1229,97 +1278,43 @@ mod tests {
 
     #[test]
     fn decision_record_carries_the_roster_label_and_the_no_human_mark() {
-        let d = CaseDecision {
-            case_id: "vc-decelev-l".into(),
-            action: "approve".into(),
-            responder_pubkey: "f".repeat(64),
-            event_id: "abc".into(),
-            created_at: 1_700_000_000,
-            approver_label: Some("custodial".into()),
-            no_human_signer: true,
-            request_signer: Some("e".repeat(64)),
-            ..Default::default()
-        };
-        let r = decision_record(&d);
+        use crate::services::signed_decision::{test_support::verified, ApproverLabel};
+        use nostr_sdk::prelude::Keys;
+        let (agent, backup) = (Keys::generate(), Keys::generate());
+        let v = verified(&agent, &backup, ApproverLabel::Custodial, "vc-decelev-l", "approve");
+        let r = decision_record(&v);
+        assert!(r.attributed);
         assert_eq!(r.approver_label.as_deref(), Some("custodial"));
         assert!(r.no_human_signer);
-        assert_eq!(r.request_signer.as_deref(), Some("e".repeat(64).as_str()));
+        assert_eq!(
+            r.request_signer.as_deref(),
+            Some(agent.public_key().to_hex().as_str())
+        );
+        assert_eq!(r.broker_pubkey.as_deref(), Some(backup.public_key().to_hex().as_str()));
     }
 
+    /// The record is built only from a sealed `VerifiedDecision`; it
+    /// correlates on the signed event id, so two decisions never collide and a
+    /// re-delivery of one is recognisable.
     #[test]
     fn decision_record_correlates_on_the_signed_event_id() {
-        let d = CaseDecision {
-            case_id: "vc-decelev-x".into(),
-            action: "approve".into(),
-            reasoning: "ship it".into(),
-            responder_pubkey: "f".repeat(64),
-            event_id: "abc123".into(),
-            created_at: 1_700_000_000,
-            ..Default::default()
-        };
+        use crate::services::signed_decision::{test_support::verified, ApproverLabel};
+        use nostr_sdk::prelude::Keys;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let d = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-x", "approve");
         let r = decision_record(&d);
         assert_eq!(r.case_id, "vc-decelev-x");
         assert_eq!(r.outcome, "approve");
         assert!(r.writeback_triggered, "approve triggers the corpus write");
-        assert!(
-            !r.writeback_committed,
-            "the merge is what commits, not this"
-        );
-        assert_eq!(r.decision_event_id.as_deref(), Some("abc123"));
-        assert_eq!(r.decision_created_at_s, Some(1_700_000_000));
-
-        // The activity URN content-addresses the correlation string, so assert
-        // the property that matters rather than its text: the SIGNED EVENT ID is
-        // what distinguishes two decisions. Same event id ⇒ same URN (so a
-        // re-delivery is recognisable); different event id ⇒ different URN (so an
-        // admin answering the same case twice the same way no longer collides —
-        // exactly what the tuple-derived identifier could not manage, ADR-2006).
-        assert!(
-            r.activity_urn.starts_with("urn:visionclaw:execution:"),
-            "{}",
-            r.activity_urn
-        );
-        assert_eq!(
-            r.activity_urn,
-            decision_record(&d).activity_urn,
-            "correlation must be stable for a re-delivered event"
-        );
-        let mut resent = d.clone();
-        resent.event_id = "def456".into();
-        assert_ne!(
-            r.activity_urn,
-            decision_record(&resent).activity_urn,
-            "a second signed decision on the same case must not collide"
-        );
-    }
-
-    #[test]
-    fn decision_record_falls_back_for_a_locally_minted_decision() {
-        let d = CaseDecision {
-            case_id: "vc-decelev-y".into(),
-            action: "reject".into(),
-            reasoning: "no".into(),
-            responder_pubkey: "not-hex".into(),
-            event_id: String::new(),
-            created_at: 0,
-            ..Default::default()
-        };
-        let r = decision_record(&d);
-        assert!(!r.attributed, "a non-hex responder is unattributed");
-        assert!(r.owner_did.is_none());
-        assert!(!r.writeback_triggered);
-        assert!(r.decision_event_id.is_none());
-        assert!(r.decision_created_at_s.is_none());
-        // No signed event to correlate on: the record falls back to the tuple
-        // plus `local`, which still separates distinct outcomes.
-        assert!(
-            r.activity_urn.starts_with("urn:visionclaw:execution:"),
-            "{}",
-            r.activity_urn
-        );
-        let mut amended = d.clone();
-        amended.action = "amend".into();
-        assert_ne!(r.activity_urn, decision_record(&amended).activity_urn);
+        assert!(!r.writeback_committed, "the merge is what commits, not this");
+        assert_eq!(r.decision_event_id.as_deref(), Some(d.event_id.as_str()));
+        assert_eq!(r.decision_created_at_s, Some(d.created_at as i64));
+        assert!(r.activity_urn.starts_with("urn:visionclaw:execution:"));
+        assert_eq!(r.activity_urn, decision_record(&d).activity_urn);
+        let other = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-x", "approve");
+        assert_ne!(r.activity_urn, decision_record(&other).activity_urn);
+        let reject = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-y", "reject");
+        assert!(!decision_record(&reject).writeback_triggered);
     }
 
     /// Integration-style: a real temp SQLite file carries open cases across a
