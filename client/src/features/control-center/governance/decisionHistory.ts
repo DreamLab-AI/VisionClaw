@@ -69,6 +69,52 @@ export interface AgentOnlyDecisions {
   decisions: AgentOnlyDecision[];
 }
 
+/**
+ * The server's effective agent-only sign-off policy, from the top-level
+ * `policy` field of `GET /api/broker/decisions/agent-only`.
+ */
+export interface AgentOnlyPolicy {
+  /** Agent-only sign-off (a custodial key approving an agent's proposal) is ON. */
+  allowed: boolean;
+  /** The server determined it is a production profile. */
+  production: boolean;
+  /** The value came from the VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF setting, not the profile default. */
+  overridden: boolean;
+  /** Free text naming which input decided the profile. */
+  determinedFrom: string | null;
+}
+
+/** The rows and the effective policy the agent-only view shows together. */
+export interface AgentOnlyView {
+  decisions: AgentOnlyDecision[];
+  policy: AgentOnlyPolicy | null;
+}
+
+/** One verified supersession the forum relayed against an already-decided case. */
+export type SupersessionAuthority = 'original-signer' | 'forum-higher-role';
+
+/** What VisionClaw did about the superseded decision. */
+export type SupersessionEffect = 'application-stopped' | 'pending-review' | 'recorded';
+
+export interface Supersession {
+  caseId: string;
+  caseStatus: string | null;
+  supersedingEventId: string;
+  supersededEventId: string | null;
+  supersededOutcome: string | null;
+  supersededSigner: string | null;
+  signer: string | null;
+  approverLabel: ApproverLabel | null;
+  action: string | null;
+  reasoning: string | null;
+  signedAtS: number | null;
+  recordedAtMs: number | null;
+  authority: SupersessionAuthority | null;
+  effect: SupersessionEffect;
+  /** VisionClaw had already applied the superseded decision; a human must review. */
+  pendingReview: boolean;
+}
+
 function obj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
@@ -203,6 +249,116 @@ export function parseAgentOnlyDecisions(raw: unknown): AgentOnlyDecisions {
   }
   const decisions = newestFirst(rows);
   return { total: decisions.length, decisions };
+}
+
+/**
+ * Parse the top-level `policy` of the agent-only response. Absent or malformed
+ * (not an object, or `allowed` not a boolean) yields `null`, never a guess.
+ */
+export function parseAgentOnlyPolicy(raw: unknown): AgentOnlyPolicy | null {
+  const p = obj(obj(raw)?.policy);
+  if (!p || typeof p.allowed !== 'boolean') return null;
+  return {
+    allowed: p.allowed,
+    production: p.production === true,
+    overridden: p.overridden === true,
+    determinedFrom: str(p.determined_from),
+  };
+}
+
+/** Parse the agent-only response into rows plus policy. */
+export function parseAgentOnlyView(raw: unknown): AgentOnlyView {
+  return { decisions: parseAgentOnlyDecisions(raw).decisions, policy: parseAgentOnlyPolicy(raw) };
+}
+
+/** The line shown at the top of the agent-only view, or `null` when the server sent no policy. */
+export function agentOnlyPolicyText(policy: AgentOnlyPolicy | null): { text: string; warn: boolean } | null {
+  if (!policy) return null;
+  const from = policy.determinedFrom ? `, from: ${policy.determinedFrom}` : '';
+  const how = policy.overridden ? '; set by VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF' : '';
+  if (policy.allowed) {
+    return policy.production
+      ? { text: `Agent-only sign-off is ON in a PRODUCTION profile (acknowledged${from}${how})`, warn: true }
+      : { text: `Agent-only sign-off is ON (development profile${from}${how})`, warn: true };
+  }
+  return {
+    text: `Agent-only sign-off is OFF (${policy.production ? 'production' : 'development'} profile${from}${how})`,
+    warn: false,
+  };
+}
+
+function authority(v: unknown): SupersessionAuthority | null {
+  return v === 'original-signer' || v === 'forum-higher-role' ? v : null;
+}
+
+function effect(v: unknown): SupersessionEffect | null {
+  return v === 'application-stopped' || v === 'pending-review' || v === 'recorded' ? v : null;
+}
+
+/** Parse one supersession row, or `null` when it lacks case_id, superseding_event_id or a known effect. */
+export function toSupersession(raw: unknown): Supersession | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const caseId = str(r.case_id);
+  const supersedingEventId = str(r.superseding_event_id);
+  const eff = effect(r.effect);
+  if (!caseId || !supersedingEventId || !eff) return null;
+  return {
+    caseId,
+    caseStatus: str(r.case_status),
+    supersedingEventId,
+    supersededEventId: str(r.superseded_event_id),
+    supersededOutcome: str(r.superseded_outcome),
+    supersededSigner: str(r.superseded_signer),
+    signer: str(r.signer),
+    approverLabel: label(r.approver_label),
+    action: str(r.action),
+    reasoning: str(r.reasoning),
+    signedAtS: ms(r.signed_at_s),
+    recordedAtMs: ms(r.recorded_at_ms),
+    authority: authority(r.authority),
+    effect: eff,
+    pendingReview: r.pending_review === true || eff === 'pending-review',
+  };
+}
+
+/** Parse the superseded response, newest first; malformed input yields an empty list. */
+export function parseSupersessions(raw: unknown): Supersession[] {
+  const list = obj(raw)?.supersessions;
+  if (!Array.isArray(list)) return [];
+  const rows: Supersession[] = [];
+  for (const item of list) {
+    const row = toSupersession(item);
+    if (row) rows.push(row);
+  }
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => {
+      const x = a.row.recordedAtMs;
+      const y = b.row.recordedAtMs;
+      if (x === null && y === null) return a.i - b.i;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return y - x || a.i - b.i;
+    })
+    .map((e) => e.row);
+}
+
+/** Shown on a row where VisionClaw had already applied a decision the forum overturned. */
+export const supersededPendingReviewText =
+  'Superseded — pending review: VisionClaw applied a decision the forum has overturned; nothing was undone';
+
+/** Shown on a row where the application was stopped before it happened. */
+export const supersededStoppedText = 'Superseded — application stopped: the decision had not been applied yet';
+
+/** Shown on a row with nothing to stop or review. */
+export const supersededRecordedText = 'Superseded — recorded: nothing to stop or review';
+
+/** Who had the authority to supersede, in words. */
+export function authorityText(a: SupersessionAuthority | null): string {
+  if (a === 'original-signer') return 'the original signer';
+  if (a === 'forum-higher-role') return 'a key with a strictly higher forum role';
+  return 'unknown authority';
 }
 
 // ---------------------------------------------------------------------------

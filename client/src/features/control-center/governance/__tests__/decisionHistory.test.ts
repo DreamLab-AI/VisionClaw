@@ -9,6 +9,9 @@ import {
   formatDecidedAt,
   noHumanSignerText,
   parseAgentOnlyDecisions,
+  parseAgentOnlyPolicy,
+  parseSupersessions,
+  agentOnlyPolicyText,
   parseCaseHistory,
   shortKey,
 } from '../decisionHistory';
@@ -173,5 +176,62 @@ describe('presentation helpers', () => {
   it('formats time', () => {
     expect(formatDecidedAt(0)).toBe('1970-01-01 00:00:00 UTC');
     expect(formatDecidedAt(null)).toBe('unknown time');
+  });
+});
+
+describe('parseAgentOnlyPolicy', () => {
+  const policy = { allowed: true, production: false, overridden: false, determined_from: 'NODE_ENV=development' };
+  it('parses a present policy', () => {
+    expect(parseAgentOnlyPolicy({ decisions: [], policy })).toEqual({
+      allowed: true, production: false, overridden: false, determinedFrom: 'NODE_ENV=development',
+    });
+  });
+  it('is null when absent or malformed', () => {
+    expect(parseAgentOnlyPolicy({ decisions: [] })).toBeNull();
+    expect(parseAgentOnlyPolicy(undefined)).toBeNull();
+    expect(parseAgentOnlyPolicy({ policy: 'on' })).toBeNull();
+    expect(parseAgentOnlyPolicy({ policy: [] })).toBeNull();
+    expect(parseAgentOnlyPolicy({ policy: { allowed: 'yes' } })).toBeNull();
+  });
+  it('words the three states', () => {
+    expect(agentOnlyPolicyText(null)).toBeNull();
+    expect(agentOnlyPolicyText(parseAgentOnlyPolicy({ policy }))).toEqual({
+      text: 'Agent-only sign-off is ON (development profile, from: NODE_ENV=development)', warn: true,
+    });
+    expect(agentOnlyPolicyText(parseAgentOnlyPolicy({ policy: { ...policy, production: true, overridden: true } }))?.text)
+      .toContain('ON in a PRODUCTION profile (acknowledged');
+    expect(agentOnlyPolicyText(parseAgentOnlyPolicy({ policy: { ...policy, allowed: false, production: true } }))).toEqual({
+      text: 'Agent-only sign-off is OFF (production profile, from: NODE_ENV=development)', warn: false,
+    });
+  });
+});
+
+describe('parseSupersessions', () => {
+  const sup = (over: Record<string, unknown> = {}) => ({
+    case_id: 'vc-elev-golden', case_status: 'elevated', superseding_event_id: KEY, superseded_event_id: 'cd'.repeat(32),
+    superseded_outcome: 'approve', superseded_signer: KEY, signer: KEY, approver_label: 'human', action: 'reject',
+    reasoning: 'why', signed_at_s: 1790000000, recorded_at_ms: 1790000000123, authority: 'original-signer',
+    effect: 'pending-review', pending_review: true, ...over,
+  });
+  it('parses rows newest first', () => {
+    const out = parseSupersessions({
+      total: 2,
+      supersessions: [sup({ superseding_event_id: 'a', recorded_at_ms: 1 }), sup({ superseding_event_id: 'b', recorded_at_ms: 2, authority: 'forum-higher-role', effect: 'application-stopped', pending_review: false })],
+    });
+    expect(out.map((r) => r.supersedingEventId)).toEqual(['b', 'a']);
+    expect(out[0]).toMatchObject({ authority: 'forum-higher-role', effect: 'application-stopped', pendingReview: false });
+    expect(out[1]).toMatchObject({ caseId: 'vc-elev-golden', approverLabel: 'human', pendingReview: true });
+  });
+  it('drops rows missing case_id, superseding_event_id or effect', () => {
+    expect(parseSupersessions({ supersessions: [sup({ case_id: undefined }), sup({ superseding_event_id: '' }), sup({ effect: 'bogus' }), 'x', null] })).toEqual([]);
+  });
+  it('yields an empty list for malformed input', () => {
+    expect(parseSupersessions(undefined)).toEqual([]);
+    expect(parseSupersessions({ supersessions: 'bad' })).toEqual([]);
+  });
+  it('treats an unknown label or authority as null', () => {
+    const [r] = parseSupersessions({ supersessions: [sup({ approver_label: 'robot', authority: 'x' })] });
+    expect(r.approverLabel).toBeNull();
+    expect(r.authority).toBeNull();
   });
 });

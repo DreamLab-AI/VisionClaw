@@ -416,3 +416,91 @@ describe('AcspCaseQueue decision history and agent-only sign-offs', () => {
     expect(notice).toHaveTextContent(/No human signer/);
   });
 });
+
+describe('AcspCaseQueue agent-only policy and superseded view', () => {
+  const policy = (over: Record<string, unknown> = {}) => ({
+    allowed: true, production: false, overridden: false, determined_from: 'debug/dev-auth build; NODE_ENV=development', ...over,
+  });
+  const sup = (over: Record<string, unknown> = {}) => ({
+    case_id: 'vc-elev-golden', case_status: 'elevated', superseding_event_id: 'ab'.repeat(32), superseded_event_id: 'cd'.repeat(32),
+    superseded_outcome: 'approve', superseded_signer: 'ab'.repeat(32), signer: 'ef'.repeat(32), approver_label: 'human',
+    action: 'reject', reasoning: 'overturned', signed_at_s: 1790000000, recorded_at_ms: 1790000000123,
+    authority: 'forum-higher-role', effect: 'pending-review', pending_review: true, ...over,
+  });
+  function routeBoth(agentOnly: unknown, superseded: unknown | Error) {
+    getDataSpy.mockImplementation(async (url: string) => {
+      if (url === '/broker/inbox') return { cases: [] };
+      if (url === '/broker/decisions/agent-only') return agentOnly;
+      if (url === '/broker/decisions/superseded') {
+        if (superseded instanceof Error) throw superseded;
+        return superseded;
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+  }
+  async function openView(view: 'agent-only' | 'superseded') {
+    render(<AcspCaseQueue />);
+    fireEvent.click(await screen.findByTestId('acsp-indicator'));
+    fireEvent.click(await screen.findByTestId(`acsp-view-${view}`));
+  }
+
+  it('warns when agent-only sign-off is ON in development, even with no rows', async () => {
+    routeBoth({ total: 0, decisions: [], policy: policy() }, { supersessions: [] });
+    await openView('agent-only');
+    const line = await screen.findByTestId('acsp-agent-only-policy');
+    expect(line).toHaveTextContent('Agent-only sign-off is ON (development profile, from: debug/dev-auth build; NODE_ENV=development)');
+    expect(screen.getByTestId('acsp-agent-only-empty')).toBeInTheDocument();
+  });
+
+  it('warns when ON in a production profile', async () => {
+    routeBoth({ decisions: [], policy: policy({ production: true, overridden: true, determined_from: 'NODE_ENV=production' }) }, {});
+    await openView('agent-only');
+    expect(await screen.findByTestId('acsp-agent-only-policy')).toHaveTextContent('ON in a PRODUCTION profile (acknowledged');
+  });
+
+  it('shows a neutral line when refused', async () => {
+    routeBoth({ decisions: [], policy: policy({ allowed: false, production: true, determined_from: 'NODE_ENV=production' }) }, {});
+    await openView('agent-only');
+    const line = await screen.findByTestId('acsp-agent-only-policy');
+    expect(line).toHaveTextContent('Agent-only sign-off is OFF (production profile, from: NODE_ENV=production)');
+    expect(line.className).not.toContain('red');
+  });
+
+  it('shows no policy line when the server sent none', async () => {
+    routeBoth({ decisions: [] }, {});
+    await openView('agent-only');
+    await screen.findByTestId('acsp-agent-only-empty');
+    expect(screen.queryByTestId('acsp-agent-only-policy')).toBeNull();
+  });
+
+  it('marks pending-review supersessions and words stopped ones', async () => {
+    routeBoth({ decisions: [] }, {
+      total: 2,
+      supersessions: [
+        sup({ superseding_event_id: '01'.repeat(32), recorded_at_ms: 1 , effect: 'application-stopped', pending_review: false, authority: 'original-signer' }),
+        sup({ recorded_at_ms: 2 }),
+      ],
+    });
+    await openView('superseded');
+    const rows = await screen.findAllByTestId('acsp-superseded-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Case vc-elev-golden');
+    expect(rows[0]).toHaveTextContent('Superseded — pending review: VisionClaw applied a decision the forum has overturned; nothing was undone');
+    expect(rows[0]).toHaveTextContent('a key with a strictly higher forum role');
+    expect(screen.getAllByTestId('acsp-superseded-pending-review')).toHaveLength(1);
+    expect(rows[1]).toHaveTextContent('application stopped');
+    expect(rows[1]).toHaveTextContent('the original signer');
+  });
+
+  it('says so when nothing was superseded', async () => {
+    routeBoth({ decisions: [] }, { total: 0, supersessions: [] });
+    await openView('superseded');
+    expect(await screen.findByTestId('acsp-superseded-empty')).toBeInTheDocument();
+  });
+
+  it('reports a failed superseded load', async () => {
+    routeBoth({ decisions: [] }, new Error('boom'));
+    await openView('superseded');
+    expect(await screen.findByTestId('acsp-superseded-error')).toHaveTextContent('could not be loaded');
+  });
+});

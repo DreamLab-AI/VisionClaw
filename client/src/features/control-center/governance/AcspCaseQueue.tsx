@@ -38,9 +38,14 @@ import { Scale } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
-import { useAgentOnlyDecisions, useCaseHistory } from './useDecisionHistory';
+import { useAgentOnlyDecisions, useCaseHistory, useSupersessions } from './useDecisionHistory';
 import {
+  agentOnlyPolicyText,
   approverLabelText,
+  authorityText,
+  supersededPendingReviewText,
+  supersededRecordedText,
+  supersededStoppedText,
   decideDisclosure,
   formatDecidedAt,
   noHumanSignerText,
@@ -171,12 +176,29 @@ const AgentOnlyView: React.FC = () => {
   const { data, loading, error } = useAgentOnlyDecisionsOnMount();
   if (loading) return <p className="text-xs text-muted-foreground">Loading sign-offs…</p>;
   if (error) return <p role="alert" data-testid="acsp-agent-only-error" className="text-xs text-red-400">{error}</p>;
-  if (data.length === 0) {
-    return <p data-testid="acsp-agent-only-empty" className="text-xs text-muted-foreground">No agent-only sign-offs.</p>;
+  const policy = agentOnlyPolicyText(data.policy);
+  const policyLine = policy && (
+    <p
+      data-testid="acsp-agent-only-policy"
+      role="status"
+      className={`mb-2 text-[10px] font-medium ${policy.warn ? 'text-red-400' : 'text-muted-foreground'}`}
+    >
+      {policy.text}
+    </p>
+  );
+  if (data.decisions.length === 0) {
+    return (
+      <>
+        {policyLine}
+        <p data-testid="acsp-agent-only-empty" className="text-xs text-muted-foreground">No agent-only sign-offs.</p>
+      </>
+    );
   }
   return (
+    <>
+    {policyLine}
     <ul className="space-y-2" data-testid="acsp-agent-only">
-      {data.map((d) => (
+      {data.decisions.map((d) => (
         <li key={d.activityUrn} data-testid="acsp-agent-only-row" className="rounded border-l-2 border-red-400 bg-red-500/10 p-2 text-[10px]">
           <div className="flex justify-between gap-2">
             <span className="font-medium break-all">Case {d.caseId}: {d.outcome}</span>
@@ -202,8 +224,68 @@ const AgentOnlyView: React.FC = () => {
         </li>
       ))}
     </ul>
+    </>
   );
 };
+
+/** The "Superseded" view: forum supersessions of cases VisionClaw had already decided, newest first. */
+const SupersededView: React.FC = () => {
+  const { data, loading, error } = useSupersessionsOnMount();
+  if (loading) return <p className="text-xs text-muted-foreground">Loading supersessions…</p>;
+  if (error) return <p role="alert" data-testid="acsp-superseded-error" className="text-xs text-red-400">{error}</p>;
+  if (data.length === 0) {
+    return <p data-testid="acsp-superseded-empty" className="text-xs text-muted-foreground">No superseded decisions.</p>;
+  }
+  return (
+    <ul className="space-y-2" data-testid="acsp-superseded">
+      {data.map((d) => (
+        <li
+          key={d.supersedingEventId}
+          data-testid="acsp-superseded-row"
+          className={`rounded border-l-2 p-2 text-[10px] ${d.pendingReview ? 'border-red-400 bg-red-500/10' : 'border-amber-400 bg-white/5'}`}
+        >
+          <div className="flex justify-between gap-2">
+            <span className="font-medium break-all">
+              Case {d.caseId}{d.caseStatus ? ` (${d.caseStatus})` : ''}: {d.supersededOutcome ?? 'decision'} superseded
+              {d.action ? ` by ${d.action}` : ''}
+            </span>
+            <span className="text-muted-foreground shrink-0">
+              {formatDecidedAt(d.recordedAtMs ?? (d.signedAtS === null ? null : d.signedAtS * 1000))}
+            </span>
+          </div>
+          {d.pendingReview ? (
+            <div data-testid="acsp-superseded-pending-review" className="text-red-400 font-medium">
+              {supersededPendingReviewText}
+            </div>
+          ) : (
+            <div data-testid="acsp-superseded-effect" className="text-muted-foreground">
+              {d.effect === 'application-stopped' ? supersededStoppedText : supersededRecordedText}
+            </div>
+          )}
+          <div className="text-muted-foreground">
+            <KeyText value={d.supersededSigner} label="Superseded signer" />
+            {' · '}
+            <KeyText value={d.signer} label="Superseded by" />
+            {d.approverLabel ? ` (${d.approverLabel})` : ''}
+            {' · '}
+            Authority: {authorityText(d.authority)}
+          </div>
+          {d.reasoning && <div className="text-muted-foreground break-words">Reasoning: {d.reasoning}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+/** Loads the supersessions once when the view mounts. */
+function useSupersessionsOnMount() {
+  const state = useSupersessions();
+  const { load } = state;
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { ...state, loading: state.loading || !state.loaded };
+}
 
 /** Loads the agent-only rows once when the view mounts. */
 function useAgentOnlyDecisionsOnMount() {
@@ -358,7 +440,7 @@ export const AcspCaseQueue: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [view, setView] = useState<'pending' | 'agent-only'>('pending');
+  const [view, setView] = useState<'pending' | 'agent-only' | 'superseded'>('pending');
   // What the last accepted decision says about whose key signed it.
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -410,7 +492,7 @@ export const AcspCaseQueue: React.FC = () => {
           </div>
 
           <div className="flex gap-2 mb-2" role="tablist" aria-label="Governance views">
-            {(['pending', 'agent-only'] as const).map((v) => (
+            {(['pending', 'agent-only', 'superseded'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -420,7 +502,7 @@ export const AcspCaseQueue: React.FC = () => {
                 onClick={() => setView(v)}
                 className={`text-[10px] px-2 py-0.5 rounded ${view === v ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                {v === 'pending' ? 'Pending' : 'Agent-only sign-offs'}
+                {v === 'pending' ? 'Pending' : v === 'agent-only' ? 'Agent-only sign-offs' : 'Superseded'}
               </button>
             ))}
           </div>
@@ -433,6 +515,8 @@ export const AcspCaseQueue: React.FC = () => {
 
           {view === 'agent-only' ? (
             <AgentOnlyView />
+          ) : view === 'superseded' ? (
+            <SupersededView />
           ) : loading ? (
             <p className="text-xs text-muted-foreground">Loading cases…</p>
           ) : pending.length === 0 ? (
