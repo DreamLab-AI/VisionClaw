@@ -36,7 +36,8 @@ use serde::{Deserialize, Serialize};
 use crate::actors::messages::BroadcastMessage;
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
-    EnrichmentProposal as StoredProposal, SqliteEnrichmentRepository, StoredDecision,
+    EnrichmentProposal as StoredProposal, EnrichmentStoreError, SqliteEnrichmentRepository,
+    StoredDecision,
 };
 use crate::adapters::OxigraphOntologyRepository;
 use crate::domain::broker::{
@@ -726,7 +727,7 @@ impl From<DecisionRefusal> for AdmissionRefusal {
             DecisionRefusal::BadSignature(_) | DecisionRefusal::RationaleRequired(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
-            DecisionRefusal::BindingMismatch(_) => StatusCode::CONFLICT,
+            DecisionRefusal::BindingMismatch(_) | DecisionRefusal::Stale(_) => StatusCode::CONFLICT,
             DecisionRefusal::SelfApproval
             | DecisionRefusal::NotOnRoster
             | DecisionRefusal::AgentOnlySignoff => StatusCode::FORBIDDEN,
@@ -873,6 +874,9 @@ pub(crate) fn admit_decision(
         })?,
     };
     let verified = signed_decision::verify_signed_decision(case_id, &decision, &request, roster)?;
+    // Whether the case is still open is checked where the decision is
+    // recorded, in the same transaction (`decision_case_closed`), after a
+    // replay of an already-recorded event has been recognised as one.
     let verified = signed_decision::custodial_guard(
         verified,
         roster,
@@ -1018,6 +1022,41 @@ pub(crate) struct CommitOutcome {
     pub(crate) writeback_committed: bool,
 }
 
+/// Why [`commit_decision`] persisted nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CommitError {
+    /// The store refused the decision (409): the case is no longer pending,
+    /// or a newer signed decision is already recorded on it.
+    Refused { code: &'static str, error: String },
+    /// The store failed (500).
+    Store(String),
+}
+
+impl From<EnrichmentStoreError> for CommitError {
+    fn from(e: EnrichmentStoreError) -> Self {
+        match e {
+            EnrichmentStoreError::CaseNotOpen { .. } => Self::Refused {
+                code: "decision_case_closed",
+                error: e.to_string(),
+            },
+            EnrichmentStoreError::StaleDecision(_) => Self::Refused {
+                code: "decision_stale",
+                error: e.to_string(),
+            },
+            other => Self::Store(format!("failed to persist decision: {other}")),
+        }
+    }
+}
+
+impl std::fmt::Display for CommitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { code, error } => write!(f, "{code}: {error}"),
+            Self::Store(e) => f.write_str(e),
+        }
+    }
+}
+
 /// Persist `record` (with the signed event's id when there is one), then, only
 /// for a newly inserted attributed approval, write it back into `:summary` and
 /// mark it committed.
@@ -1026,7 +1065,7 @@ pub(crate) async fn commit_decision(
     ontology: &OxigraphOntologyRepository,
     record: &RecordedDecision,
     signed: Option<&VerifiedDecision>,
-) -> Result<CommitOutcome, String> {
+) -> Result<CommitOutcome, CommitError> {
     let stored = StoredDecision {
         case_id: record.case_id.clone(),
         outcome: record.outcome.clone(),
@@ -1055,7 +1094,7 @@ pub(crate) async fn commit_decision(
     } else {
         repo.record_unapplied_decision(&stored).await
     };
-    let (_, inserted) = persisted.map_err(|e| format!("failed to persist decision: {e}"))?;
+    let (_, inserted) = persisted.map_err(CommitError::from)?;
     if !inserted {
         return Ok(CommitOutcome {
             inserted,
@@ -1344,7 +1383,15 @@ pub(crate) async fn decide_core(
     // decision is recognised by its event id and records and writes nothing.
     let outcome = match commit_decision(repo, ontology, &record, signed.as_ref()).await {
         Ok(o) => o,
-        Err(e) => {
+        Err(CommitError::Refused { code, error }) => {
+            warn!("[enrichment-decide] refused case={case_id}: {code} {error}");
+            return Err(HttpResponse::Conflict().json(serde_json::json!({
+                "success": false,
+                "code": code,
+                "error": error,
+            })));
+        }
+        Err(CommitError::Store(e)) => {
             warn!("[enrichment-decide] persist failed case={case_id}: {e}");
             return Err(HttpResponse::InternalServerError().json(serde_json::json!({
                 "success": false,
@@ -2996,6 +3043,164 @@ mod signed_decision_tests {
         .unwrap();
         assert!(record.no_human_signer);
         assert_eq!(agent_only_body(&enrich).await.unwrap()["total"], 1);
+    }
+
+    /// Admit and decide one signed decision on the stored `CASE`.
+    async fn decide_on_case(
+        enrich: &SqliteEnrichmentRepository,
+        onto: &OxigraphOntologyRepository,
+        dec: &NostrEvent,
+        req: &NostrEvent,
+        roster: &ApproverRoster,
+    ) -> Result<Decided, u16> {
+        let stored = enrich.get(CASE).await.unwrap();
+        let admitted = admit_decision(
+            CASE,
+            signed_body(dec, Some(req)),
+            stored.as_ref(),
+            no_journal,
+            roster,
+        )
+        .map_err(|r| r.status.as_u16())?;
+        decide_core(CASE, admitted, enrich, onto)
+            .await
+            .map_err(|resp| resp.status().as_u16())
+    }
+
+    /// Independent review, finding 3 (MEDIUM): a second, distinct signed
+    /// decision on a case that is no longer pending used to be recorded, move
+    /// the case back to `approved` and write back again; an `applying` case
+    /// (its application already claimed, an ontology pull request being
+    /// opened) became claimable a second time, so a second pull request was
+    /// possible.
+    #[tokio::test]
+    async fn attack_a_second_signed_decision_reopens_a_claimed_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human, other_human) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = roster_of(&[&human, &other_human]);
+        let req = request(&agent, CASE);
+        enrich
+            .create_or_update(&stored_case(Some(&req.id)))
+            .await
+            .unwrap();
+
+        let first = decision(&human, CASE, &req.id, "approve");
+        let done = decide_on_case(&enrich, &onto, &first, &req, &roster)
+            .await
+            .unwrap();
+        assert!(done.outcome.inserted && done.outcome.writeback_committed);
+        // The application is claimed once (the pull request is being opened).
+        assert!(enrich.claim_application(CASE).await.unwrap());
+        let after_first = summary_text(&onto).await;
+
+        // A second, distinct signed approval of the same request.
+        let second = decision(&other_human, CASE, &req.id, "approve");
+        let refused = decide_on_case(&enrich, &onto, &second, &req, &roster).await;
+        assert_eq!(refused.err(), Some(409), "a second decision was applied");
+        assert_eq!(enrich.decisions_for(CASE).await.unwrap().len(), 1);
+        assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "applying");
+        assert_eq!(summary_text(&onto).await, after_first, "written back twice");
+        assert!(
+            !enrich.claim_application(CASE).await.unwrap(),
+            "the application could be claimed a second time: a second pull request"
+        );
+    }
+
+    /// Neighbours of finding 3: a rejected or expired case is not reopened, a
+    /// decision dated before its request is stale, a replay stays a no-op, and
+    /// an ingest write-back cannot move a closed case either.
+    #[tokio::test]
+    async fn closed_cases_stay_closed_and_stale_decisions_are_refused() {
+        use nostr_sdk::prelude::{EventBuilder, Kind, Tag, Timestamp};
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human, other) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let roster = roster_of(&[&human, &other]);
+        let req = request(&agent, CASE);
+        enrich
+            .create_or_update(&stored_case(Some(&req.id)))
+            .await
+            .unwrap();
+
+        // Rejected, then a different human approves: refused.
+        let reject = decision(&human, CASE, &req.id, "reject");
+        let done = decide_on_case(&enrich, &onto, &reject, &req, &roster)
+            .await
+            .unwrap();
+        assert!(done.outcome.inserted);
+        let before = summary_text(&onto).await;
+        let approve = decision(&other, CASE, &req.id, "approve");
+        assert_eq!(
+            decide_on_case(&enrich, &onto, &approve, &req, &roster)
+                .await
+                .err(),
+            Some(409)
+        );
+        assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "rejected");
+        assert_eq!(summary_text(&onto).await, before);
+        // The same signed rejection again is still a replay, not a refusal.
+        let again = decide_on_case(&enrich, &onto, &reject, &req, &roster)
+            .await
+            .unwrap();
+        assert!(!again.outcome.inserted);
+
+        // An expired case: refused.
+        let mut expired = stored_case(Some(&req.id));
+        expired.status = "expired".into();
+        enrich.create_or_update(&expired).await.unwrap();
+        let late = decision(&other, CASE, &req.id, "approve");
+        assert_eq!(
+            decide_on_case(&enrich, &onto, &late, &req, &roster)
+                .await
+                .err(),
+            Some(409)
+        );
+
+        // A decision dated before the request it answers: stale.
+        enrich
+            .create_or_update(&stored_case(Some(&req.id)))
+            .await
+            .unwrap();
+        let tags = vec![
+            Tag::parse(["d", CASE]).unwrap(),
+            Tag::parse(["e", req.id.as_str()]).unwrap(),
+        ];
+        let backdated = EventBuilder::new(
+            Kind::Custom(31403),
+            r#"{"action":"approve","reasoning":"Checked the cited sources; it holds."}"#,
+        )
+        .tags(tags)
+        .custom_created_at(Timestamp::from(req.created_at - 60))
+        .sign_with_keys(&other)
+        .unwrap();
+        let backdated: NostrEvent =
+            serde_json::from_str(&nostr_sdk::prelude::JsonUtil::as_json(&backdated)).unwrap();
+        let stored = enrich.get(CASE).await.unwrap();
+        let r = admit_decision(
+            CASE,
+            signed_body(&backdated, Some(&req)),
+            stored.as_ref(),
+            no_journal,
+            &roster,
+        )
+        .unwrap_err();
+        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_stale"));
+
+        // An ingest write-back on a closed case is refused too.
+        let mut approved = stored_case(Some(&req.id));
+        approved.status = "applying".into();
+        enrich.create_or_update(&approved).await.unwrap();
+        let admin = AdmittedDecision::administrative(
+            BrokerDecisionRequest {
+                outcome: "approve".into(),
+                ..Default::default()
+            },
+            Some("a".repeat(64)),
+        );
+        let resp = decide_core(CASE, admin, &enrich, &onto).await.unwrap_err();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "applying");
     }
 
     #[tokio::test]

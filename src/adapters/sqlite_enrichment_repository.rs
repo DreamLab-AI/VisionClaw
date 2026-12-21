@@ -149,6 +149,13 @@ pub enum EnrichmentStoreError {
     NotFound(String),
     #[error("json: {0}")]
     Serialization(String),
+    /// A decision that would move a case was refused because the case is no
+    /// longer `pending`: decided, claimed for application, expired, …
+    #[error("case {case_id} is '{status}', not pending: a decision moves only an open case")]
+    CaseNotOpen { case_id: String, status: String },
+    /// A signed decision older than one already recorded on the case.
+    #[error("stale decision: {0}")]
+    StaleDecision(String),
 }
 
 pub type Result<T> = std::result::Result<T, EnrichmentStoreError>;
@@ -742,6 +749,19 @@ impl SqliteEnrichmentRepository {
         self.insert_decision(d, false).await
     }
 
+    /// Insert `d`; with `transition`, also move its case from `pending` to the
+    /// outcome's status. Inside ONE transaction, in this order:
+    ///
+    /// 1. a decision with the same signed event id already recorded is a
+    ///    replay: `(id, false)`, nothing changes;
+    /// 2. a signed decision dated before the newest signed decision already
+    ///    recorded on the case is refused ([`EnrichmentStoreError::StaleDecision`]);
+    /// 3. the row is inserted and, with `transition`, the case moves ONLY if
+    ///    it is `pending` (checked by rows affected); otherwise the insert is
+    ///    rolled back and [`EnrichmentStoreError::CaseNotOpen`] returned.
+    ///    Until the independent review of 2026-12-21 the update had no status
+    ///    check, so a second distinct signed decision reopened a decided,
+    ///    claimed (`applying`), expired or applied case and wrote back again.
     async fn insert_decision(&self, d: &StoredDecision, transition: bool) -> Result<(i64, bool)> {
         let case_id = d.case_id.clone();
         let outcome = d.outcome.clone();
@@ -783,7 +803,21 @@ impl SqliteEnrichmentRepository {
                             .optional()?;
                         if let Some(id) = existing {
                             tx.commit()?;
-                            return Ok((id, false));
+                            return Ok(Ok((id, false)));
+                        }
+                    }
+                    if let Some(at) = decision_created_at_s {
+                        let newest: Option<i64> = tx.query_row(
+                            "SELECT MAX(decision_created_at_s) FROM enrichment_decisions
+                             WHERE case_id = ?1 AND decision_event_id IS NOT NULL",
+                            [&case_id],
+                            |r| r.get(0),
+                        )?;
+                        if let Some(newest) = newest.filter(|n| at < *n) {
+                            return Ok(Err(EnrichmentStoreError::StaleDecision(format!(
+                                "the decision on case {case_id} is dated {at}, before the \
+                                 newest signed decision already recorded ({newest})"
+                            ))));
                         }
                     }
 
@@ -821,16 +855,29 @@ impl SqliteEnrichmentRepository {
                         let mut upd = tx.prepare_cached(
                             "UPDATE enrichment_proposals
                              SET status = ?2, updated_at = unixepoch()
-                             WHERE case_id = ?1",
+                             WHERE case_id = ?1 AND status = 'pending'",
                         )?;
-                        upd.execute(rusqlite::params![&case_id, &status])?;
+                        if upd.execute(rusqlite::params![&case_id, &status])? != 1 {
+                            let current: Option<String> = tx
+                                .query_row(
+                                    "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
+                                    [&case_id],
+                                    |r| r.get(0),
+                                )
+                                .optional()?;
+                            // Dropping `tx` rolls the insert back.
+                            return Ok(Err(EnrichmentStoreError::CaseNotOpen {
+                                case_id,
+                                status: current.unwrap_or_else(|| "missing".into()),
+                            }));
+                        }
                     }
                 }
                 tx.commit()?;
-                Ok((decision_id, true))
+                Ok(Ok((decision_id, true)))
             })
             .await
-            .map_err(map_db_err)
+            .map_err(map_db_err)?
     }
 
     /// The newest kind-31403 decision event `subscription` has processed, or
@@ -1559,7 +1606,9 @@ mod tests {
         d0.decided_at_ms = 500;
         d0.activity_urn = "urn:visionclaw:execution:sha256-12-cccccccccccc".into();
         repo.record_decision(&d0).await.unwrap();
-        repo.record_decision(&d1).await.unwrap();
+        // A second row on case-w1: recorded without moving the (now closed)
+        // case, as a recommendation is.
+        repo.record_unapplied_decision(&d1).await.unwrap();
         repo.record_decision(&d2).await.unwrap();
 
         let windowed = repo.decisions_since(1_000).await.unwrap();
@@ -1603,7 +1652,10 @@ mod tests {
         superseding.outcome = "reject".into();
         superseding.decided_at_ms = 2_000;
         superseding.activity_urn = "urn:visionclaw:execution:sha256-12-bbbbbbbbbbbb".into();
-        repo.record_decision(&superseding).await.unwrap();
+        // Since 2026-12-21 a second decision cannot move a closed case; rows
+        // recorded before that (or a later recommendation) still exist, and
+        // the read must still count the case once.
+        repo.record_unapplied_decision(&superseding).await.unwrap();
 
         let decided = repo.decided_cases_since(0).await.unwrap();
         assert_eq!(decided.len(), 1, "a re-decided case counts once");
@@ -1768,21 +1820,74 @@ mod tests {
     }
 
     /// Two genuinely distinct decisions on the same case, with the same action
-    /// and responder, are both recorded — they differ only by event id, which
-    /// is exactly what the old tuple-based correlation could not see.
+    /// and responder, differ only by event id, which the old tuple-based
+    /// correlation could not see: both can be rows. Only the first moves the
+    /// case; the second may not move it again (independent review, finding 3).
     #[tokio::test]
-    async fn distinct_signed_decisions_are_both_recorded() {
+    async fn distinct_signed_decisions_are_distinct_rows_and_only_the_first_moves_the_case() {
         let repo = temp_repo().await;
         repo.create_or_update(&proposal("case-two")).await.unwrap();
         repo.record_decision(&signed_decision("case-two", "a".repeat(64).as_str()))
             .await
             .unwrap();
-        repo.record_decision(&signed_decision("case-two", "b".repeat(64).as_str()))
-            .await
-            .unwrap();
+        let second = signed_decision("case-two", "b".repeat(64).as_str());
+        match repo.record_decision(&second).await {
+            Err(EnrichmentStoreError::CaseNotOpen { status, .. }) => assert_eq!(status, "approved"),
+            other => panic!("a second decision moved a closed case: {other:?}"),
+        }
+        assert_eq!(repo.decisions_for("case-two").await.unwrap().len(), 1);
+        repo.record_unapplied_decision(&second).await.unwrap();
+        assert_eq!(repo.decisions_for("case-two").await.unwrap().len(), 2);
+    }
 
-        let rows = repo.decisions_for("case-two").await.unwrap();
-        assert_eq!(rows.len(), 2);
+    /// Every closed status refuses a decision that would move the case, and
+    /// the refusal leaves no row behind.
+    #[tokio::test]
+    async fn a_decision_moves_only_a_pending_case() {
+        let repo = temp_repo().await;
+        for (i, status) in ["approved", "rejected", "reviewed", "applying", "elevating", "published", "expired", "abandoned"]
+            .into_iter()
+            .enumerate()
+        {
+            let case = format!("case-closed-{i}");
+            let mut p = proposal(&case);
+            p.status = status.into();
+            repo.create_or_update(&p).await.unwrap();
+            let d = signed_decision(&case, &format!("{i:064x}"));
+            match repo.record_decision(&d).await {
+                Err(EnrichmentStoreError::CaseNotOpen { status: s, .. }) => assert_eq!(s, status),
+                other => panic!("{status}: {other:?}"),
+            }
+            assert!(repo.decisions_for(&case).await.unwrap().is_empty(), "{status}: row left");
+            assert_eq!(repo.get(&case).await.unwrap().unwrap().status, status);
+        }
+        // A missing case is not open either.
+        assert!(matches!(
+            repo.record_decision(&signed_decision("case-none", &"9".repeat(64))).await,
+            Err(EnrichmentStoreError::CaseNotOpen { .. }) | Err(EnrichmentStoreError::Database(_))
+        ));
+    }
+
+    /// A signed decision dated before the newest signed decision recorded on
+    /// the case is stale, even as a row that would not move the case.
+    #[tokio::test]
+    async fn a_signed_decision_older_than_a_recorded_one_is_stale() {
+        let repo = temp_repo().await;
+        repo.create_or_update(&proposal("case-old")).await.unwrap();
+        let mut newer = signed_decision("case-old", &"1".repeat(64));
+        newer.decision_created_at_s = Some(2_000);
+        repo.record_unapplied_decision(&newer).await.unwrap();
+        let mut older = signed_decision("case-old", &"2".repeat(64));
+        older.decision_created_at_s = Some(1_999);
+        assert!(matches!(
+            repo.record_decision(&older).await,
+            Err(EnrichmentStoreError::StaleDecision(_))
+        ));
+        assert_eq!(repo.get("case-old").await.unwrap().unwrap().status, "pending");
+        // The same instant is not older.
+        let mut same = signed_decision("case-old", &"3".repeat(64));
+        same.decision_created_at_s = Some(2_000);
+        repo.record_decision(&same).await.unwrap();
     }
 
     /// Locally minted decisions carry no event id, so the partial unique index
@@ -1793,10 +1898,10 @@ mod tests {
         repo.create_or_update(&proposal("case-local"))
             .await
             .unwrap();
-        repo.record_decision(&decision("case-local", false))
+        repo.record_unapplied_decision(&decision("case-local", false))
             .await
             .unwrap();
-        repo.record_decision(&decision("case-local", false))
+        repo.record_unapplied_decision(&decision("case-local", false))
             .await
             .unwrap();
 

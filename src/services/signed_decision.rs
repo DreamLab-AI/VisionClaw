@@ -415,6 +415,9 @@ pub struct VerifiedDecision {
     pub request_event_id: String,
     /// Hex public key of the agent that signed the 31402.
     pub request_signer: String,
+    /// The 31402's `created_at`, seconds since the Unix epoch. The decision
+    /// is never dated before it.
+    pub request_created_at: u64,
     /// The roster label of the signer: a human's own key or a custodial
     /// (agent-held) backup.
     pub approver_label: ApproverLabel,
@@ -470,6 +473,8 @@ pub enum DecisionRefusal {
     /// key, and agent-only sign-off is not allowed: the case stays open for a
     /// human.
     AgentOnlySignoff,
+    /// The decision is dated before the request it answers.
+    Stale(String),
 }
 
 impl DecisionRefusal {
@@ -483,6 +488,7 @@ impl DecisionRefusal {
             Self::NotOnRoster => "decision_signer_not_approver",
             Self::RationaleRequired(_) => "rationale_required",
             Self::AgentOnlySignoff => "decision_agent_only_signoff",
+            Self::Stale(_) => "decision_stale",
         }
     }
 
@@ -492,7 +498,8 @@ impl DecisionRefusal {
             Self::Malformed(m)
             | Self::BadSignature(m)
             | Self::BindingMismatch(m)
-            | Self::RationaleRequired(m) => m.clone(),
+            | Self::RationaleRequired(m)
+            | Self::Stale(m) => m.clone(),
             Self::SelfApproval => {
                 "the decision is signed by the key that signed the proposal it answers".into()
             }
@@ -619,6 +626,12 @@ pub fn verify_signed_decision(
         }
     }
 
+    if decision.created_at < request.created_at {
+        return Err(DecisionRefusal::Stale(format!(
+            "the decision is dated {}, before the request it answers ({})",
+            decision.created_at, request.created_at
+        )));
+    }
     if decision.pubkey.eq_ignore_ascii_case(&request.pubkey) {
         return Err(DecisionRefusal::SelfApproval);
     }
@@ -649,6 +662,7 @@ pub fn verify_signed_decision(
         created_at: decision.created_at,
         request_event_id: request.id.clone(),
         request_signer: request.pubkey.to_ascii_lowercase(),
+        request_created_at: request.created_at,
         approver_label: roster
             .label_of(&decision.pubkey)
             .unwrap_or(ApproverLabel::Human),

@@ -635,6 +635,9 @@ mod tests {
             ),
         )
         .tags([Tag::identifier(case_id)])
+        // The request is published no later than the decision answering it
+        // (a decision dated before its request is refused as stale).
+        .custom_created_at(Timestamp::from(created_at))
         .sign_with_keys(panel)
         .unwrap();
         persist_once(
