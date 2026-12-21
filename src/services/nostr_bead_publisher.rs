@@ -15,7 +15,8 @@
 //!   todo!("Phase 2: Oxigraph provenance triples for NostrBeadPublisher")
 //!
 //! Configure via environment:
-//!   VISIONCLAW_NOSTR_PRIVKEY  — 64-char hex secret key for the bridge bot
+//!   VISIONCLAW_NOSTR_KEY_FILE — 0600 file holding the bridge bot's hex secret, or
+//!   VISIONCLAW_NOSTR_PRIVKEY  — the 64-char hex secret inline (read second)
 //!   NOSTR_RELAY_URL           — WebSocket relay URL (default: ws://localhost:7000)
 
 use std::sync::Arc;
@@ -35,11 +36,17 @@ pub struct NostrBeadPublisher {
 }
 
 impl NostrBeadPublisher {
-    /// Load from environment. Returns `None` if `VISIONCLAW_NOSTR_PRIVKEY` is absent.
+    /// Load from environment. Returns `None` when neither `VISIONCLAW_NOSTR_KEY_FILE` nor `VISIONCLAW_NOSTR_PRIVKEY` is set.
     pub fn from_env() -> Option<Self> {
-        let privkey = std::env::var("VISIONCLAW_NOSTR_PRIVKEY")
-            .ok()
-            .filter(|s| !s.is_empty())?;
+        // VISIONCLAW_NOSTR_KEY_FILE (0600) first, then VISIONCLAW_NOSTR_PRIVKEY.
+        let privkey = match crate::services::acsp::key_file::load_service_secret() {
+            Ok(Some(secret)) => secret.into_secret_hex(),
+            Ok(None) => return None,
+            Err(e) => {
+                error!("[NostrBeadPublisher] service key refused: {e}");
+                return None;
+            }
+        };
         let relay_url =
             std::env::var("NOSTR_RELAY_URL").unwrap_or_else(|_| "ws://localhost:7000".to_string());
 
@@ -52,7 +59,7 @@ impl NostrBeadPublisher {
         }
 
         let secret_key = SecretKey::from_hex(&privkey)
-            .map_err(|e| error!("[NostrBeadPublisher] Invalid VISIONCLAW_NOSTR_PRIVKEY: {e}"))
+            .map_err(|e| error!("[NostrBeadPublisher] Invalid service key: {e}"))
             .ok()?;
 
         Some(Self {

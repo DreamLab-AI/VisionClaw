@@ -9,7 +9,8 @@
 //! `source_event` tag for cross-relay audit trails.
 //!
 //! Configure via environment:
-//!   VISIONCLAW_NOSTR_PRIVKEY  — bridge bot signing key (same as publisher)
+//!   VISIONCLAW_NOSTR_KEY_FILE / VISIONCLAW_NOSTR_PRIVKEY — bridge bot signing key
+//!   (file first, as for the publisher)
 //!   NOSTR_RELAY_URL           — source relay URL (default: ws://localhost:7000)
 //!   FORUM_RELAY_URL           — wss://relay.dreamlab-ai.com (required)
 //!
@@ -34,9 +35,15 @@ pub struct NostrBridge {
 impl NostrBridge {
     /// Load from environment. Returns `None` if required vars are absent.
     pub fn from_env() -> Option<Self> {
-        let privkey = std::env::var("VISIONCLAW_NOSTR_PRIVKEY")
-            .ok()
-            .filter(|s| !s.is_empty())?;
+        // VISIONCLAW_NOSTR_KEY_FILE (0600) first, then VISIONCLAW_NOSTR_PRIVKEY.
+        let privkey = match crate::services::acsp::key_file::load_service_secret() {
+            Ok(Some(secret)) => secret.into_secret_hex(),
+            Ok(None) => return None,
+            Err(e) => {
+                error!("[NostrBridge] service key refused: {e}");
+                return None;
+            }
+        };
         let forum_relay_url = std::env::var("FORUM_RELAY_URL")
             .ok()
             .filter(|s| !s.is_empty())?;
@@ -58,7 +65,7 @@ impl NostrBridge {
         }
 
         let secret_key = SecretKey::from_hex(&privkey)
-            .map_err(|e| error!("[NostrBridge] Invalid VISIONCLAW_NOSTR_PRIVKEY: {e}"))
+            .map_err(|e| error!("[NostrBridge] Invalid service key: {e}"))
             .ok()?;
 
         Some(Self {
