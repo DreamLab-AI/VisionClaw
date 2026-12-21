@@ -135,3 +135,15 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 **Amendment of fact.** The body says only `bunker://` pairing is offered; from `91313d934` `nostrconnect://` pairing is offered too, with the same checks (the signer must report the signed-in human's key; nothing is stored otherwise). The decision itself (custodial labels, agent-only sign-off kept visible, headset decisions signed by the human's own signer through NIP-46) is unchanged.
 
 The decision holds.
+
+## Note — 2026-12-21: the pairing store stays unencrypted, because nothing here is encrypted at rest
+
+Register row `VC-HEADSET-PAIRING-STORE-PLAINTEXT` asked that each pairing's NIP-46 client key in `data/headset-signer.sqlite3` be brought under the protection the repository gives its other secrets at rest. Checked at `11043e11f`: the repository protects none of them by encryption.
+
+- The service's own governance signing key, the most valuable secret here, is a hex file at mode 0600 (`src/services/acsp/key_file.rs:10`, `:13`), or hex in the environment (`:15`).
+- The environment secrets (`JWT_SECRET`, `MANAGEMENT_API_KEY`, the API keys) are plaintext `.env` files. ADR-2104 (SOPS with age, or withdraw ADR-109) is still `proposed`; nothing it describes exists.
+- With the `redis` feature, user sessions and their API keys are written to Redis as plain JSON (`src/services/nostr_service.rs`, `persist_session`).
+- `scripts/backup-secrets.sh` bundles the env files into a plaintext zip.
+- No crate in any `Cargo.toml` provides an AEAD (`aes-gcm`, `chacha20poly1305`, `age`), and no code path reads a data-encryption key.
+
+Encrypting this one file would need a key, and the only places a key could come from today are the same 0600 file system or the same plaintext environment; a key stored beside the data it protects adds nothing. So the store is left as it is: mode 0600 and `secure_delete` on. Whoever can read it can send requests to the human's signer as that pairing; each request still reaches that signer, which applies its own permissions; a copied key stays usable until the human revokes that connection in the signer. When the owner settles ADR-2104 (a secrets store or an age identity), this store, the panel key and the Redis session record should move under it together. The decision above is unchanged.
