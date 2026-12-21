@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
 owner: jjohare
 review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
@@ -83,3 +83,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 - `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`; w34): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.

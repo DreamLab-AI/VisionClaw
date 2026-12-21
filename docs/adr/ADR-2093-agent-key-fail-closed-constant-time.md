@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -188,3 +188,7 @@ Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
 Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_handler.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the lifecycle view's failed cases gain `forum_unconfirmed`. The agent-key check this record governs is untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/handlers/enrichment_proposals_handler.rs` changes only the lifecycle view (`lifecycle_status_body_with`, a top-level `forum_confirmation` block and per-case failure classes). The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).

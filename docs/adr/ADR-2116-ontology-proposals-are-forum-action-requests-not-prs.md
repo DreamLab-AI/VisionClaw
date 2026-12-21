@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -122,3 +122,13 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 Implementation changed from `complete` to `partial`; `decision_status`, `activation_status` and the body above are unchanged. What still holds: `/api/ontology-agent/propose` answers 410 Gone (`src/handlers/ontology_agent_handler.rs`), and `vault propose` posts a forum kind-31402. What does not: the apply half of the decision, a human's signed kind-31403 carrying `Promote{iri}` or `Demote{iri}` applied through a guarded `vault edit`. The record names agentbox `handleGovernanceDecision` as that path, and agentbox is retired. In this repository `Transition::Approve` and `Transition::Demote` (`crates/vault-core/src/promotion.rs`) are constructed nowhere outside that file and its tests, and `PromotionState` is used by no other code, so nothing here applies a promotion (register `VC-DECIDER-PUBKEY-ELEVATION-ONLY`).
 
 The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did not complete it. A relay kind-31403 that reaches decision elevation, where an approval opens an ontology pull request, now passes the decide route's `verify_signed_decision` (roster signer, no self-approval, binding, rationale) in `src/services/acsp/client.rs` (commit `c2ef50d90`). That makes the pull request follow from a verified decision. It does not apply `Promote`/`Demote` to a page. No test was re-run for this note beyond those named in that commit.
+
+## Implementation note — 2026-12-21 (`710c29e15`, `1d2f92230`): the apply half is built, as `vault apply`, under a proposed record
+
+**What changed.** The apply half this record's status note of 2026-12-20 found missing now exists in source and tests, designed in ADR-2234 (`decision_status: proposed`; accepting it is the owner's act). `vault apply <case>` (crate `vault`, feature `apply`) calls the server library's `services::vault_apply::apply_vault_case`, which admits the human's kind-31403 through `admit_signed_decision`, confirms it with the forum at the point of use (`case_application::confirm_at_point_of_use`), writes the page with `vault_core::apply::apply_promotion` (which constructs `Transition::Approve`, `Propose` and `Demote` through `promotion::apply_with`), stamps it with the decision and proposal event ids, and posts the forum's `applied` receipt. It replaces this record's "guarded `vault edit`" by agentbox, which is retired; the code is followed here, not the record's agentbox wording.
+
+**What changed in `vault propose`.** Requests are filed under `vc-vault-<digest>` instead of the bare digest, and carry no NIP-40 `expiration` tag (ADR-2234, decision 2). Cases proposed under the bare digest are not applied; re-proposing files the same change under the new id.
+
+**Header.** `implementation_status` stays `partial`, which is what is true: the panel's `demote` action is not applied (a demotion is applied by approving a demotion-level proposal), grouped proposals are not applied, and the `apply` feature is built into no image. `activation_status` stays `live` for the retirement this record decided; the apply path is active nowhere. `verified_commit` moved to `1d2f92230` (`crates/vault/src/main.rs` changed in `710c29e15` and `1d2f92230`). `decision_status` is unchanged.
+
+**Checked by** `cargo test -p vault-core -p vault` and the server library's `services::vault_apply` tests (see ADR-2234, Verification). Nobody has run it against a live relay, forum or corpus.

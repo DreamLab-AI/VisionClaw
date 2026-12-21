@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -458,3 +458,7 @@ Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (a 
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
 Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the boot gate no longer waits for the relay catch-up, the drive retries cases the forum did not confirm, `apply_case` asks the forum before the pull request, and the merge poll re-checks open pull requests with the forum. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/actors/elevation_actor.rs` changes the drive (it claims nothing while the forum's configuration fault stands), records a "confirmed by API only" note when opening a pull request, and guards the merge poll against overlapping runs. The augmentation instrumentation this record decides is untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).

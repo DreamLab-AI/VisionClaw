@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9403971269134e5522dccbe500324a6c4ef509be
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -139,3 +139,7 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 ## Re-verification — 2026-12-20 (`940397126`)
 
 Governed change in `6a498d9a7..940397126` (branch `fix/golden-thread-2026-12-20`, ADR-2221 amendment of 2026-12-20): `crates/vault/src/projection.rs`'s input census counts a page in a `misc`/`_misc` folder at any depth as an excluded directory (it counted only a top-level `_misc`), and a `public`/`visibility` conflict now refuses the build under vocabulary 2 and on knowledge pages as well. Definitions, the EL profile and the reasoner are untouched; `cargo test -p vault` passes (golden parity 15/15, defined classes 4/4). **Decision unaffected.**
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `crates/vault-core/src/lib.rs` declares two new modules (`apply`, `patch`) for the governed `vault apply` (ADR-2234). The EL defined-class admission and the reasoner's saturation are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).

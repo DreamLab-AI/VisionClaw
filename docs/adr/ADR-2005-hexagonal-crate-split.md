@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
+verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -517,3 +517,7 @@ Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
 Governed change in `3fd54f7dd..9c55d0fc4` (a twelfth independent review, w30; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The boot gate no longer waits for the relay intake; each case is confirmed with the forum immediately before it is applied (`case_application::confirm_at_point_of_use`, over the new root-crate module `src/services/acsp/forum_confirmation.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/actors/case_application.rs`, both elevation actors and `src/services/acsp/*` change for review 16's conditions (failure classes, the drive's configuration gate, the merge poll's in-flight flag); a new root-library module `src/services/vault_apply.rs` holds the governed `vault apply` (ADR-2234, proposed) in the root library because the admission, the case lifecycle store and the forum confirmation it must reuse live there. No crate boundary moved and no crate was added; the `vault` crate gains an optional dependency on the root library behind its `apply` feature, so its default build is unchanged. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
