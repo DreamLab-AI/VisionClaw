@@ -75,7 +75,15 @@
 //! | `abandoned`, `superseded`, `rejected`, `reviewed` | `recorded`: nothing was or will be applied |
 //!
 //! An approval coming INTO force through a supersession is never applied by
-//! it: `pending-review` in every state. For an elevation case "applied" is
+//! it: `pending-review` in every state. Nor is it applied afterwards: a case
+//! may be applied only while EVERY link of its chain is approval-class
+//! ([`OutcomeInForce::permits_application`]), so a chain that passed through
+//! a refusal never applies from any state. From `approved` or `failed` the
+//! refusal already moved the case to `superseded`; from `applying` the
+//! application stops at its next step (`applying → superseded`) even when a
+//! re-approval has superseded the refusal by then (independent review 6, F2:
+//! before, that re-approval was applied when it landed while `applying`).
+//! The way on is a deliberate re-proposal. For an elevation case "applied" is
 //! having entered `elevating`; the `:summary` write-back of a decide-route
 //! approval (`writeback_committed`) no longer counts (review 4, H1 path 2).
 //!
@@ -85,7 +93,8 @@
 //! events against the store and asserts these after every step.
 //!
 //! * **I1.** A case is claimed for application only if the outcome in force
-//!   for it is an approval, from a signed, attributed decision: the claim
+//!   for it is an approval, from a signed, attributed decision, reached
+//!   through approval-class links only (never through a refusal): the claim
 //!   ([`SqliteEnrichmentRepository::claim_application`]), and so every retry,
 //!   which must pass through a claim, read it from [`outcome_in_force_tx`]
 //!   in the claim's own transaction; the retry transition and the retry
@@ -576,7 +585,10 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// recorded successor, the earliest signed (then the lowest event id) is
 /// followed: the forum accepts only the first successor of a decision, and a
 /// supersession dated ahead must not win by its date (review 4, L2). The
-/// last row of the walk is the outcome in force.
+/// last row of the walk is the outcome in force. `path` carries every
+/// outcome on the walk, root first, separated by U+001F, so the caller can
+/// tell whether the chain ever passed through a refusal (independent review
+/// 6, F2) with the one classification of outcomes ([`status_for_outcome`]).
 pub const OUTCOME_IN_FORCE_SQL: &str = "
 WITH RECURSIVE
   root AS (
@@ -585,10 +597,11 @@ WITH RECURSIVE
      WHERE case_id = ?1 AND decision_event_id IS NOT NULL
      ORDER BY decision_created_at_s DESC, id DESC
      LIMIT 1),
-  chain(event_id, outcome, depth) AS (
-    SELECT event_id, outcome, 0 FROM root
+  chain(event_id, outcome, depth, path) AS (
+    SELECT event_id, outcome, 0, outcome FROM root
     UNION ALL
-    SELECT s.superseding_event_id, s.action, chain.depth + 1
+    SELECT s.superseding_event_id, s.action, chain.depth + 1,
+           chain.path || char(31) || s.action
       FROM chain
       JOIN enrichment_supersessions s
         ON s.case_id = ?1 AND s.superseded_event_id = chain.event_id
@@ -599,7 +612,7 @@ WITH RECURSIVE
               ORDER BY s2.signed_at_s ASC, s2.superseding_event_id ASC
               LIMIT 1))
 SELECT root.event_id, root.outcome, root.attributed,
-       chain.event_id, chain.outcome, chain.depth
+       chain.event_id, chain.outcome, chain.depth, chain.path
   FROM root, chain
  ORDER BY chain.depth DESC
  LIMIT 1";
@@ -618,6 +631,10 @@ pub struct OutcomeInForce {
     pub outcome: String,
     /// How many supersession links were followed.
     pub depth: i64,
+    /// Every outcome on the walk, the decision and each link, is
+    /// approval-class: the chain never passed through a refusal or any
+    /// other non-approval (independent review 6, F2).
+    pub chain_all_approval: bool,
 }
 
 impl OutcomeInForce {
@@ -627,13 +644,18 @@ impl OutcomeInForce {
     }
 
     /// The case may be applied: it was decided by a signed, attributed
-    /// approval, and an approval is still in force (I1). An approval that
-    /// came back into force through a supersession of a refusal does not
-    /// qualify: a supersession never applies anything.
+    /// approval, and every link of its chain is approval-class, so an
+    /// approval has been in force throughout (I1). An approval that came
+    /// back into force through a supersession of a refusal does not
+    /// qualify, whatever state the case is in: a supersession never applies
+    /// anything (independent review 6, F2: before, only the root and the
+    /// last link were read, so a reinstatement while `applying` was applied
+    /// and the same chain from `approved` or `failed` was not).
     pub fn permits_application(&self) -> bool {
         self.decision_attributed
             && status_for_outcome(&self.decision_outcome) == "approved"
             && self.is_approval()
+            && self.chain_all_approval
     }
 }
 
@@ -643,6 +665,7 @@ impl OutcomeInForce {
 pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<OutcomeInForce>> {
     use rusqlite::OptionalExtension;
     c.query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
+        let path: String = r.get(6)?;
         Ok(OutcomeInForce {
             decision_event_id: r.get(0)?,
             decision_outcome: r.get(1)?,
@@ -650,6 +673,9 @@ pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite:
             event_id: r.get(3)?,
             outcome: r.get(4)?,
             depth: r.get(5)?,
+            chain_all_approval: path
+                .split('\u{1f}')
+                .all(|o| status_for_outcome(o) == "approved"),
         })
     })
     .optional()
@@ -1293,14 +1319,21 @@ impl SqliteEnrichmentRepository {
         match self.outcome_in_force(case_id).await? {
             Some(f) if f.permits_application() => {}
             Some(f) if f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved" => {
-                return Ok(Some((
-                    "approval_superseded",
+                let why = if f.is_approval() {
+                    format!(
+                        "the forum superseded the approval {} with a refusal, and a later supersession \
+                         ({}, after {} supersession(s)) brought an approval back into force; a reinstated \
+                         approval is never applied automatically, so it cannot be retried: re-propose the subject",
+                        f.decision_event_id, f.event_id, f.depth
+                    )
+                } else {
                     format!(
                         "the forum superseded the approval {}: the outcome in force is '{}' ({}, after {} supersession(s)); \
                          it cannot be applied, so it cannot be retried",
                         f.decision_event_id, f.outcome, f.event_id, f.depth
-                    ),
-                )))
+                    )
+                };
+                return Ok(Some(("approval_superseded", why)));
             }
             _ => {
                 return Ok(Some((
@@ -2870,5 +2903,55 @@ mod tests {
     #[tokio::test]
     async fn r4_m2_every_row_a_7a5624582_database_holds_can_leave_or_is_deliberately_terminal() {
         every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_7a5624582.sql"), true).await;
+    }
+
+    // -- independent review 6 (2026-12-21) ---------------------------------
+
+    /// F2: approve, a higher role's reject, then a re-approval superseding
+    /// that reject. The approval is back in force, but a chain that passed
+    /// through a refusal is never applied automatically, from ANY state: the
+    /// reviewer's sequence while `applying` stops at the application's next
+    /// step exactly as it does from `approved` or `failed`, and every case
+    /// ends `superseded` and may be re-proposed.
+    #[tokio::test]
+    async fn r6_f2_an_approval_reinstated_by_a_supersession_is_never_applied_from_any_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        for (i, state) in [CaseState::Applying, CaseState::Approved, CaseState::Failed].into_iter().enumerate() {
+            let id = format!("vc-elev-f2-{i}");
+            repo.create_or_update(&case(&id, CaseState::Approved)).await.unwrap();
+            let a = format!("a{i:0>63}");
+            seed_approval(&repo, &id, &a, true).await;
+            match state {
+                CaseState::Applying => assert!(repo.claim_application(&id).await.unwrap()),
+                CaseState::Failed => {
+                    assert!(repo.claim_application(&id).await.unwrap());
+                    assert!(repo.mark_application_failed(&id, "no GitHub token").await.unwrap());
+                }
+                _ => {}
+            }
+            let (s1, s2) = (format!("b{i:0>63}"), format!("c{i:0>63}"));
+            repo.record_supersession(&sup(&id, &a, &s1, "reject", 2)).await.unwrap();
+            repo.record_supersession(&sup(&id, &s1, &s2, "approve", 3)).await.unwrap();
+            let f = repo.outcome_in_force(&id).await.unwrap().unwrap();
+            assert_eq!((f.outcome.as_str(), f.depth), ("approve", 2), "{state}: the re-approval is in force");
+            assert!(!f.permits_application(), "{state}: a reinstated approval permits application");
+            // The application's next step stops it (a no-op outside `applying`).
+            assert!(!repo.confirm_in_force(&id).await.unwrap(), "{state}: the pull request would be requested");
+            assert_eq!(repo.get(&id).await.unwrap().unwrap().status, "superseded", "{state}");
+            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
+            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
+            let all = repo.list(None, 50, 0).await.unwrap();
+            assert_eq!(next_generation(&id, &all), Ok(2), "{state}: not re-proposable");
+            // Nothing that was waiting on the application is left pending review.
+            for s in repo.supersessions(Some(&id)).await.unwrap() {
+                assert_ne!(
+                    (s.effect, s.case_status.as_str()),
+                    (SupersessionEffect::PendingReview, "applying"),
+                    "{state}: {} left pending review against an application that stopped",
+                    s.superseding_event_id
+                );
+            }
+        }
     }
 }

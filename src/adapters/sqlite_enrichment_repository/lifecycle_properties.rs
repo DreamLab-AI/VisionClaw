@@ -13,6 +13,15 @@
 //! is in the table under its cause). A failing sequence is shrunk by removing
 //! events while it still fails, and the shortest is printed.
 //!
+//! Independent review 6 added:
+//!
+//! * F2: a re-approval superseding the refusal in force (`Reinstate`), in any
+//!   state, including the reviewer's sequence while `applying`. Invariant,
+//!   judged from the raw rows rather than the store's own rule: once a
+//!   case's chain has passed through a refusal it never moves into
+//!   `applying` or `elevating`, reaches `elevated` only from an `elevating`
+//!   entered before the refusal, and is never `approved` or `failed`.
+//!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
 
@@ -49,6 +58,9 @@ enum Ev {
     SupersedeHigher(usize, bool),
     /// A second successor of the decision itself (off the chain).
     SupersedeSibling(usize, bool),
+    /// A re-approval superseding the refusal in force (independent review
+    /// 6, F2): an approval brought back into force by a supersession.
+    Reinstate(usize),
     Claim(usize),
     /// The application asks the store, then requests the pull request.
     OpenPr(usize),
@@ -66,7 +78,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..20) {
+    match rng.gen_range(0..21) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -88,7 +100,8 @@ fn random_event(rng: &mut StdRng) -> Ev {
                 Ev::WriteBackCommitted(s)
             }
         }
-        _ => Ev::ResolvePr(s, b),
+        19 => Ev::ResolvePr(s, b),
+        _ => Ev::Reinstate(s),
     }
 }
 
@@ -103,6 +116,13 @@ struct Model {
     agent: Keys,
     original: Keys,
     higher: Keys,
+    /// The step being run.
+    step: usize,
+    /// case id → the step at which its chain first contained a refusal
+    /// (judged by [`chain_has_refusal`], not by the store's own rule).
+    refused_at: HashMap<String, usize>,
+    /// case id → the step at which it entered `elevating`.
+    elevating_at: HashMap<String, usize>,
 }
 
 impl Model {
@@ -194,6 +214,7 @@ async fn supersede(
 /// Apply one event. `Err` is an invariant broken at this step.
 async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Result<(), String> {
     let subject = |s: usize| BASES[s];
+    let before = statuses(repo).await;
     match ev {
         Ev::Open(s) => {
             if latest(repo, subject(s)).await.is_none() {
@@ -229,6 +250,16 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         m.higher.public_key().to_hex()
                     };
                     supersede(repo, m, &c.case_id, f.event_id, signer, approve).await;
+                }
+            }
+        }
+        Ev::Reinstate(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if let Some(f) = repo.outcome_in_force(&c.case_id).await.unwrap() {
+                    if !f.is_approval() {
+                        let signer = m.higher.public_key().to_hex();
+                        supersede(repo, m, &c.case_id, f.event_id, signer, true).await;
+                    }
                 }
             }
         }
@@ -353,7 +384,88 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
         }
     }
+    reinstatement_invariant(repo, m, &before).await?;
     invariants(repo, m).await
+}
+
+/// Whether the decision that decided `case_id` or any supersession on the
+/// walk from it is not approval-class, judged here from the raw rows and
+/// independently of [`super::lifecycle::OUTCOME_IN_FORCE_SQL`]: the root is
+/// the case's signed decision; each step follows the successor of the
+/// current link (of two, the earlier signed, then the lower id). `None`
+/// when no signed decision is recorded.
+async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> Option<bool> {
+    use super::status_for_outcome;
+    let decisions = repo.decisions_for(case_id).await.unwrap();
+    let root = decisions.iter().find(|d| d.decision_event_id.is_some())?;
+    let sups = repo.supersessions(Some(case_id)).await.unwrap();
+    let mut refused = status_for_outcome(&root.outcome) != "approved";
+    let mut current = root.decision_event_id.clone().unwrap();
+    for _ in 0..=sups.len() {
+        let Some(next) = sups
+            .iter()
+            .filter(|s| s.superseded_event_id == current)
+            .min_by(|a, b| {
+                (a.signed_at_s, &a.superseding_event_id).cmp(&(b.signed_at_s, &b.superseding_event_id))
+            })
+        else {
+            break;
+        };
+        refused |= status_for_outcome(&next.action) != "approved";
+        current = next.superseding_event_id.clone();
+    }
+    Some(refused)
+}
+
+/// F2 (independent review 6): once a case's chain has passed through a
+/// refusal it never moves into `applying` or `elevating`, and it reaches
+/// `elevated` only from an `elevating` it entered before the refusal was
+/// recorded; nor is it ever `approved` or `failed` (claimable or
+/// retryable). `before` is every case's status before this step.
+async fn reinstatement_invariant(
+    repo: &SqliteEnrichmentRepository,
+    m: &mut Model,
+    before: &HashMap<String, String>,
+) -> Result<(), String> {
+    let mut all = Vec::new();
+    for p in PREFIXES {
+        all.extend(repo.cases_with_prefix(p).await.unwrap());
+    }
+    for c in &all {
+        let moved = before.get(&c.case_id) != Some(&c.status);
+        if moved && c.status == "elevating" {
+            m.elevating_at.insert(c.case_id.clone(), m.step);
+        }
+        if let Some(&at) = m.refused_at.get(&c.case_id) {
+            if moved && matches!(c.status.as_str(), "applying" | "elevating") {
+                return Err(format!(
+                    "F2: {} moved to {} after its chain passed through a refusal (step {at})",
+                    c.case_id, c.status
+                ));
+            }
+            if moved && c.status == "elevated" && m.elevating_at.get(&c.case_id).map_or(true, |e| *e >= at) {
+                return Err(format!("F2: {} elevated from an elevating entered after the refusal", c.case_id));
+            }
+        }
+        if chain_has_refusal(repo, &c.case_id).await == Some(true) {
+            m.refused_at.entry(c.case_id.clone()).or_insert(m.step);
+            if matches!(c.status.as_str(), "approved" | "failed") {
+                return Err(format!("F2: {} is {} with a refusal on its chain", c.case_id, c.status));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every case's status now.
+async fn statuses(repo: &SqliteEnrichmentRepository) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for p in PREFIXES {
+        for c in repo.cases_with_prefix(p).await.unwrap() {
+            out.insert(c.case_id, c.status);
+        }
+    }
+    out
 }
 
 /// The invariants, over the whole store.
@@ -429,8 +541,12 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         agent: Keys::generate(),
         original: Keys::generate(),
         higher: Keys::generate(),
+        step: 0,
+        refused_at: HashMap::new(),
+        elevating_at: HashMap::new(),
     };
     for (i, ev) in events.iter().enumerate() {
+        m.step = i;
         step(&repo, &mut m, *ev).await.map_err(|e| (i, e))?;
     }
     Ok(())
@@ -476,6 +592,19 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![
             Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::Restart, Ev::Retry(0), Ev::Claim(0),
             Ev::OpenPr(0), Ev::ResolvePr(0, false), Ev::Repropose(0), Ev::Approve(0),
+        ],
+        // Review 6, F2: approve, claim, a higher role's reject, a
+        // re-approval superseding that reject while `applying`, then the
+        // application's next step: never applied.
+        vec![
+            Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::SupersedeHigher(0, false), Ev::Reinstate(0),
+            Ev::OpenPr(0), Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0),
+        ],
+        // The same from `approved` and from `failed`.
+        vec![Ev::Open(1), Ev::Approve(1), Ev::SupersedeHigher(1, false), Ev::Reinstate(1), Ev::Claim(1), Ev::OpenPr(1)],
+        vec![
+            Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::FailApplication(2), Ev::SupersedeHigher(2, false),
+            Ev::Reinstate(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2), Ev::Repropose(2),
         ],
         // L2: an off-chain sibling never overrides the chain.
         vec![
