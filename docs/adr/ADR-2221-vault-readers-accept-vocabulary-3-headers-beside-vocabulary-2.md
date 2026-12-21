@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
 owner: jjohare
 review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
@@ -87,3 +87,7 @@ The decision holds.
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`; w34): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).

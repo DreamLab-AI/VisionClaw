@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -180,3 +180,7 @@ Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `crates/vault-core/src/lib.rs` declares two new modules; `src/actors/elevation_actor.rs` changes the drive's forum gate, an API-only note and the merge poll's in-flight flag (review 16). The consistency gate still runs before every pull request (`run_consistency_gate`, unchanged) and fails closed. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/propose.rs` adds the base page's digest to a single-page proposal after the gate has run; the Whelk consistency gate and its blockers are unchanged and still refuse a proposal before it is posted. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).

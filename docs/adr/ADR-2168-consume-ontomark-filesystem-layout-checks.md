@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -131,3 +131,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `Cargo.lock` and `crates/vault/Cargo.toml` change only by the optional `visionclaw-server` dependency of the new `apply` feature (no new external crate); `crates/vault/src/main.rs` gains the `apply` subcommand. The `shared-layout` feature and its Ontomark layout checks are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `Cargo.lock` and `crates/vault/Cargo.toml` add `env_logger` (already locked) as an optional dependency of the `apply` build; `crates/vault/src/main.rs` adds `vault verify`, which resolves the repository through the same `resolve_repo`, so the ontomark layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).

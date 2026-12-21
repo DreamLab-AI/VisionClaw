@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -132,3 +132,7 @@ The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did no
 **Header.** `implementation_status` stays `partial`, which is what is true: the panel's `demote` action is not applied (a demotion is applied by approving a demotion-level proposal), grouped proposals are not applied, and the `apply` feature is built into no image. `activation_status` stays `live` for the retirement this record decided; the apply path is active nowhere. `verified_commit` moved to `1d2f92230` (`crates/vault/src/main.rs` changed in `710c29e15` and `1d2f92230`). `decision_status` is unchanged.
 
 **Checked by** `cargo test -p vault-core -p vault` and the server library's `services::vault_apply` tests (see ADR-2234, Verification). Nobody has run it against a live relay, forum or corpus.
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/propose.rs` binds each single-page proposal to the whole page it was made against (`base`, inside the digest, so the case id commits to it) and `crates/vault/src/main.rs` gains `vault verify` and `vault apply --allow-no-human-signer`; requests are filed as `vault-<digest>` (ADR-2234's note of 2026-12-21 after review 19). Proposals are still forum kind-31402 requests decided by a kind-31403. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
