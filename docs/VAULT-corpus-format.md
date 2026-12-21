@@ -262,8 +262,11 @@ Two gates, and they are now the same gate:
    `visibility: public` — one reading, V10, chosen by vault and vocabulary
    version. Fail-closed: absent, unknown, unreadable or contradictory means private.
 
-`working/` is never ingested into the governed graph and never published. It is
-read by `vault propose` to build proposals and by the curator in Obsidian.
+`working/` is never ingested into the governed graph. It is not published as a
+folder: a working page publishes only under the rule in item 2 (vocabulary 3 or
+later, `visibility: public`, no field saying otherwise, and never under
+`working/misc/`, `crates/vault-core/src/visibility.rs`). It is read by
+`vault propose` to build proposals and by the curator in Obsidian.
 
 **The publish gate decides visibility, not safety.** `public: true` answers
 "should this be published?" and never "is this safe to publish?". Those are
