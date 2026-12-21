@@ -271,8 +271,10 @@ impl VaultApplier<'_> {
             .filter(|r| r.pubkey.eq_ignore_ascii_case(&self.own_pubkey))
     }
 
-    fn page_path(&self, page: &str) -> PathBuf {
-        self.vault_dir.join(format!("{page}.md"))
+    /// The page's file, resolved strictly inside the vault
+    /// ([`resolve_page_path`]).
+    fn page_path(&self, page: &str) -> Result<PathBuf, String> {
+        resolve_page_path(self.vault_dir, page)
     }
 
     /// The module documentation's steps, for one case.
@@ -373,7 +375,13 @@ impl VaultApplier<'_> {
         };
         // 4. The change, computed against the page as it is now.
         let page = proposal.page.clone();
-        let path = self.page_path(&page);
+        let path = match self.page_path(&page) {
+            Ok(p) => p,
+            Err(why) => {
+                case_application::fail(self.repo, case_id, &why).await;
+                return Ok(refused(case_id, "BAD_PAGE", why));
+            }
+        };
         let current = match std::fs::read_to_string(&path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -582,6 +590,10 @@ impl VaultApplier<'_> {
             Ok(p) => p,
             Err(r) => return Ok(Err(refused(case_id, r.code(), r.to_string()))),
         };
+        // Before anything is read or written (independent review 19, B5).
+        if let Err(why) = self.page_path(&proposal.page) {
+            return Ok(Err(refused(case_id, "BAD_PAGE", format!("case {case_id}: {why}; nothing is read or written"))));
+        }
         if stored.is_none() {
             crate::services::acsp::client::persist_once(
                 &self.journal_dir.join(format!("{}.json", request.id.to_ascii_lowercase())),
@@ -696,7 +708,10 @@ impl VaultApplier<'_> {
     /// each, then `elevating → elevated`. The decision the receipt is about
     /// is the one the page cites.
     async fn receipts(&self, case_id: &str, proposal: &PatchProposal, note: Option<String>) -> Result<VaultApplyOutcome, String> {
-        let path = self.page_path(&proposal.page);
+        let path = match self.page_path(&proposal.page) {
+            Ok(p) => p,
+            Err(why) => return Ok(refused(case_id, "BAD_PAGE", why)),
+        };
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
         let recorded = case.proposal_json.get(WRITE_INTENT_KEY).and_then(|v| v.as_str()).map(str::to_string);
@@ -820,6 +835,59 @@ fn check_written(
     }
 }
 
+/// The file of page `page` inside `vault_dir`, resolved strictly
+/// (independent review 19, B5): the id must pass the vault's own page-path
+/// rules (`vault_core::page::page_rel_path`: relative, no `..`, no hidden or
+/// empty component, no furniture directory); no component on disk may be a
+/// symbolic link; every directory on the way must exist and be a directory;
+/// each component must be named on disk exactly as in the id (byte for byte,
+/// so a case-folding or normalising file system cannot alias another page);
+/// and the resolved directory must lie under the vault's resolved root.
+/// The page itself may be absent (a creation).
+pub(crate) fn resolve_page_path(vault_dir: &Path, page: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let rel = vault_core::page::page_rel_path(page)?;
+    let root = std::fs::canonicalize(vault_dir).map_err(|e| format!("the vault {}: {e}", vault_dir.display()))?;
+    let parts: Vec<&std::ffi::OsStr> = rel
+        .components()
+        .map(|c| match c {
+            Component::Normal(n) => Ok(n),
+            _ => Err(format!("page id {page:?} does not resolve to a plain path")),
+        })
+        .collect::<Result<_, _>>()?;
+    let mut at = root.clone();
+    for (i, name) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let named_exactly = std::fs::read_dir(&at)
+            .map_err(|e| format!("{}: {e}", at.display()))?
+            .flatten()
+            .any(|entry| entry.file_name().as_os_str() == *name);
+        at.push(name);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!("page id {page:?}: {} is a symbolic link; the vault's pages are never followed through one", at.display()))
+            }
+            Ok(m) if !last && !m.is_dir() => return Err(format!("page id {page:?}: {} is not a directory", at.display())),
+            Ok(m) if last && !m.is_file() => return Err(format!("page id {page:?}: {} is not a file", at.display())),
+            Ok(_) if !named_exactly => {
+                return Err(format!(
+                    "page id {page:?}: the file system finds {} under another spelling (case or Unicode form); the vault compares names exactly",
+                    at.display()
+                ))
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && last => {}
+            Err(e) => return Err(format!("page id {page:?}: {}: {e}", at.display())),
+        }
+    }
+    let dir = at.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
+    let resolved = std::fs::canonicalize(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !resolved.starts_with(&root) {
+        return Err(format!("page id {page:?} resolves outside the vault"));
+    }
+    Ok(at)
+}
+
 /// Write `text` over the page at `path` atomically: a temporary file beside
 /// it, synced, then renamed over it, after the page is read again and found
 /// as it was when the change was computed (`STALE` otherwise: nothing is
@@ -827,7 +895,6 @@ fn check_written(
 fn write_page(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String> {
     use std::io::Write as _;
     let dir = path.parent().ok_or_else(|| format!("the page {} has no directory", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("the page directory {}: {e}", dir.display()))?;
     let tmp = dir.join(format!(
         ".{}.vault-apply.{}",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("page"),
@@ -1340,6 +1407,38 @@ mod tests {
         assert_eq!(code(&o), "STAMP_MISMATCH", "{o:?}");
         assert_eq!(w.page(), forged);
         assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
+    /// Item 5 (independent review 19, B5): a page id that would leave the
+    /// vault, a symbolic link on the way, a directory that is not one, or a
+    /// name the file system finds under another spelling, is refused before
+    /// anything is read or written. Failed at 23a0e07b2 (`../../outside`,
+    /// absolute paths and subdirectories bound; probe 4).
+    #[test]
+    fn a_page_resolves_strictly_inside_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("knowledge");
+        std::fs::create_dir_all(vault.join("ETSI")).unwrap();
+        std::fs::write(vault.join("Golden.md"), BEFORE).unwrap();
+        std::fs::write(vault.join("ETSI/Domain.md"), BEFORE).unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, vault.join("link")).unwrap();
+        std::os::unix::fs::symlink(vault.join("Golden.md"), vault.join("Alias.md")).unwrap();
+        let root = std::fs::canonicalize(&vault).unwrap();
+        assert_eq!(resolve_page_path(&vault, "Golden").unwrap(), root.join("Golden.md"));
+        assert_eq!(resolve_page_path(&vault, "ETSI/Domain").unwrap(), root.join("ETSI/Domain.md"));
+        assert_eq!(resolve_page_path(&vault, "New Page").unwrap(), root.join("New Page.md"));
+        for bad in ["../outside/x", "/tmp/r19-absolute", "link/Page", "Alias", "Golden.md/x", "Missing/Page", "golden"] {
+            let r = resolve_page_path(&vault, bad);
+            if bad == "golden" && r.is_ok() {
+                // A case-sensitive file system: `golden` is simply absent (a
+                // creation would make a new page, which binding refuses for an
+                // amendment as NO_PAGE).
+                continue;
+            }
+            assert!(r.is_err(), "{bad:?} resolved: {r:?}");
+        }
     }
 
     /// Crash points (2) and (3): a run claimed the case and died, before or

@@ -544,6 +544,55 @@ impl Vault {
     }
 }
 
+/// `true` when `id` can be a knowledge page's filename: one path component,
+/// not hidden, no control characters.
+///
+/// A `/` in a title once created phantom directories (`/pages/A/B-Testing`);
+/// knowledge pages are flat, so a creation may not introduce one.
+#[must_use]
+pub fn is_valid_page_filename(id: &str) -> bool {
+    !id.trim().is_empty()
+        && id.trim() == id
+        && !id.starts_with('.')
+        && !id.contains(['/', '\\'])
+        && !id.chars().any(char::is_control)
+}
+
+/// The vault-relative path (`<id>.md`) of the page `id`, when `id` is one
+/// [`Vault::load`] could have given a page: the rules of the vault's own walk
+/// ([`walk_vault_root`]), applied to a name instead of a directory listing.
+/// Its components are separated by `/` only; none is empty, `.`, `..` or
+/// hidden (a dot-name, which the walk skips); the first is not one of the
+/// [`FURNITURE_DIRS`]; there is no `\\`, no control character and no
+/// leading or trailing space; and it is relative. The vault compares ids
+/// byte for byte (no Unicode normalisation, case exact), and so does this.
+///
+/// # Errors
+/// Why `id` cannot name a page inside the vault.
+pub fn page_rel_path(id: &str) -> std::result::Result<PathBuf, String> {
+    if id.is_empty() || id.trim() != id {
+        return Err(format!("page id {id:?} is empty or has surrounding space"));
+    }
+    if id.chars().any(char::is_control) || id.contains('\\') {
+        return Err(format!("page id {id:?} holds a control character or a backslash"));
+    }
+    if id.starts_with('/') || Path::new(id).is_absolute() {
+        return Err(format!("page id {id:?} is an absolute path"));
+    }
+    let parts: Vec<&str> = id.split('/').collect();
+    for part in &parts {
+        if part.is_empty() || *part == "." || *part == ".." || part.starts_with('.') {
+            return Err(format!(
+                "page id {id:?} has an empty, `.`, `..` or hidden component; it would leave the vault or name a page the vault never loads"
+            ));
+        }
+    }
+    if FURNITURE_DIRS.contains(&parts[0]) && parts.len() > 1 {
+        return Err(format!("page id {id:?} is under `{}`, which is not part of the vault's pages", parts[0]));
+    }
+    Ok(PathBuf::from(format!("{id}.md")))
+}
+
 /// Every page file under `dir`, in the corpus order the Python pipeline used.
 ///
 /// Ordering is a **component-wise** sort of the relative path, which is what
@@ -702,6 +751,42 @@ pub fn vault_kind_of(root: &Path) -> VaultKind {
         VaultKind::Working
     } else {
         VaultKind::Knowledge
+    }
+}
+
+#[cfg(test)]
+mod page_path_tests {
+    use super::*;
+
+    /// Independent review 19, B5: the ids a page can have, and the ones that
+    /// would leave the vault or name what the vault never loads.
+    #[test]
+    fn page_ids_stay_inside_the_vault() {
+        for ok in ["Golden", "ETSI/Domain", "Knowledge Graph", "x.md"] {
+            assert_eq!(page_rel_path(ok).unwrap(), PathBuf::from(format!("{ok}.md")), "{ok}");
+        }
+        for bad in [
+            "", " Golden", "../../outside", "/tmp/r19-absolute", "sub/../../x", "a//b", "./a", ".hidden",
+            "a/.git/x", "journals/2026", "a\\b", "a\u{0}b",
+        ] {
+            assert!(page_rel_path(bad).is_err(), "{bad:?} was accepted");
+        }
+    }
+
+    /// Every id the vault's own walk yields is accepted.
+    #[test]
+    fn every_loaded_page_id_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        for rel in ["A.md", "ETSI/Domain.md", "deep/er/Page.md", "templates/T.md", ".hidden/H.md"] {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "---\ntype: Class\n---\nbody\n").unwrap();
+        }
+        let vault = Vault::load(dir.path(), VaultKind::Knowledge).unwrap();
+        assert_eq!(vault.pages.len(), 3);
+        for page in &vault.pages {
+            assert_eq!(page_rel_path(&page.id).unwrap(), page.rel_path, "{}", page.id);
+        }
     }
 }
 

@@ -169,6 +169,15 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// The page id would leave the vault or name a page the vault never
+    /// loads, or the diff names another file than the page.
+    #[error("case {case}: {detail}; nothing is read or written")]
+    BadPage {
+        /// The case id.
+        case: String,
+        /// What is wrong.
+        detail: String,
+    },
     /// The request does not commit to the page it was made against (a
     /// proposal from before that binding, or a malformed `base`).
     #[error("case {case}: the request does not commit to the page it was proposed against (no valid `base`), so what the human saw cannot be told from what would be written; re-propose with `vault propose`")]
@@ -190,7 +199,7 @@ impl ApplyRefusal {
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
     /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW`,
-    /// `REVIEW_STAMP_CHANGED` or `NO_BASE`.
+    /// `REVIEW_STAMP_CHANGED`, `NO_BASE` or `BAD_PAGE`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -210,6 +219,7 @@ impl ApplyRefusal {
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
             Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
             Self::NoBase { .. } => "NO_BASE",
+            Self::BadPage { .. } => "BAD_PAGE",
         }
     }
 }
@@ -347,6 +357,35 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     }
     if !proposal.is_postable() {
         return Err(ApplyRefusal::Blocked { case });
+    }
+    // The page the request names must be a page inside the vault (the vault's
+    // own path rules; a creation is a flat name), and the diff must name that
+    // page and no other (independent review 19, B5).
+    let bad_page = |detail: String| ApplyRefusal::BadPage {
+        case: case.clone(),
+        detail,
+    };
+    crate::page::page_rel_path(&proposal.page).map_err(&bad_page)?;
+    if proposal.kind == ProposalKind::Create && !crate::page::is_valid_page_filename(&proposal.page) {
+        return Err(bad_page(format!(
+            "a creation must be one flat, visible name, not {:?}",
+            proposal.page
+        )));
+    }
+    let files = patch::parse(&proposal.diff).map_err(|e| ApplyRefusal::Malformed {
+        case: case.clone(),
+        detail: format!("the diff is unreadable: {e}"),
+    })?;
+    let expected_old = if proposal.kind == ProposalKind::Create { "/dev/null" } else { proposal.page.as_str() };
+    match files.as_slice() {
+        [one] if one.old_name == expected_old && one.new_name == proposal.page => {}
+        [one] => {
+            return Err(bad_page(format!(
+                "the diff names `{}` -> `{}`, not the page `{}` the request names",
+                one.old_name, one.new_name, proposal.page
+            )))
+        }
+        many => return Err(bad_page(format!("the diff names {} files, not the one page", many.len()))),
     }
     let base_ok = match (proposal.kind, proposal.base.as_deref()) {
         (ProposalKind::Create, Some(PAGE_ABSENT)) => true,
@@ -1294,5 +1333,34 @@ mod tests {
         let f = &decision_stamps(&forged).unwrap()[0];
         assert!(f.well_formed().is_err());
         assert!(f.matches_page(&forged).is_err());
+    }
+
+    /// Independent review 19, B5 (probe 4): page ids that leave the vault or
+    /// name what it never loads, and a diff naming another page, are refused
+    /// at binding. Failed at 23a0e07b2: `../../outside`, `/tmp/…` and
+    /// `sub/dir` bound, and the diff's file names were never compared.
+    #[test]
+    fn bad_page_ids_and_foreign_diff_headers_are_refused() {
+        for page in ["../../outside", "/tmp/r19-absolute", "sub/../../x", ".hidden", "templates/x"] {
+            let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("/{PAGE}"), &format!("/{page}"));
+            let p = PatchProposal::new(Level::Content, "urn:x", page, "h", diff, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
+                .with_base(page_digest(Some(DRAFT)));
+            let json = serde_json::to_string(&p).unwrap();
+            assert_eq!(code(bind_request(&case_id_for(&p), &json)), "BAD_PAGE", "{page:?}");
+        }
+        let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("a/{PAGE}"), "a/Other").replace(&format!("b/{PAGE}"), "b/Other");
+        let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(DRAFT)));
+        let json = serde_json::to_string(&p).unwrap();
+        assert_eq!(code(bind_request(&case_id_for(&p), &json)), "BAD_PAGE");
+        // A subdirectory page the vault loads binds; a creation must be flat.
+        let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("/{PAGE}"), "/ETSI/Domain");
+        let p = PatchProposal::new(Level::Content, "urn:x", "ETSI/Domain", "h", diff, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
+            .with_base(page_digest(Some(DRAFT)));
+        assert!(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap()).is_ok());
+        let create = format!("--- /dev/null\n+++ b/ETSI/New\n@@ -0,0 +1,1 @@\n+x\n");
+        let p = PatchProposal::new(Level::Content, "urn:x", "ETSI/New", "h", create, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
+            .with_kind(ProposalKind::Create)
+            .with_base(PAGE_ABSENT);
+        assert_eq!(code(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap())), "BAD_PAGE");
     }
 }

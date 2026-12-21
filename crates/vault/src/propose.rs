@@ -272,19 +272,7 @@ fn apply(vault: &Vault, changes: &[PageChange]) -> (Vault, Vec<Blocker>) {
     (patched, unparseable)
 }
 
-/// `true` when `id` can be a knowledge page's filename: one path component,
-/// not hidden, no control characters.
-///
-/// A `/` in a title once created phantom directories (`/pages/A/B-Testing`);
-/// knowledge pages are flat, so a creation may not introduce one.
-#[must_use]
-pub fn is_valid_page_filename(id: &str) -> bool {
-    !id.trim().is_empty()
-        && id.trim() == id
-        && !id.starts_with('.')
-        && !id.contains(['/', '\\'])
-        && !id.chars().any(char::is_control)
-}
+pub use vault_core::page::is_valid_page_filename;
 
 /// Everything that stops `page` — a page absent from `vault` — from being
 /// created, beyond what validation reports.
