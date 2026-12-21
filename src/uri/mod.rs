@@ -44,8 +44,6 @@ pub const NS: &str = "urn:visionclaw";
 pub const LEGACY_NGM_NS: &str = "urn:ngm";
 /// DID method used for sovereign identity (shared with the VisionClaw substrate).
 pub const DID_NOSTR_PREFIX: &str = "did:nostr:";
-/// Content-address prefix (`sha256-12-<12 hex>`).
-pub const CONTENT_ADDR_PREFIX: &str = "sha256-12-";
 
 /// The set of converged URN kinds. There is deliberately NO `Agent` kind:
 /// identity is `did:nostr:<pubkey>`, minted via [`did_nostr`].
@@ -138,32 +136,6 @@ pub fn is_pubkey_hex(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The number of lowercase-hex characters in a `sha256-12-` address body:
-/// the first 6 bytes of the SHA-256 digest, two nibbles each.
-pub const CONTENT_ADDR_HEX_LEN: usize = 12;
-
-/// Is `s` a well-formed content address — the `sha256-12-` prefix followed by
-/// **exactly** [`CONTENT_ADDR_HEX_LEN`] lowercase hex characters and nothing
-/// else?
-///
-/// ADR-2023: emitting a correct hash and validating an incoming address are
-/// separate guarantees. [`content_address`] always produced a conforming
-/// string, but the constructor and parser only checked the prefix, so
-/// `sha256-12-`, `sha256-12-ZZZZ`, `sha256-12-` + 40 hex chars and an
-/// upper-case digest all round-tripped as valid KG addresses. This is the
-/// grammar both ends now enforce.
-pub fn is_content_address(s: &str) -> bool {
-    match s.strip_prefix(CONTENT_ADDR_PREFIX) {
-        Some(body) => {
-            body.len() == CONTENT_ADDR_HEX_LEN
-                && body
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        }
-        None => false,
-    }
-}
-
 /// Validate a content address, returning it unchanged or a precise error.
 fn require_content_address(s: &str) -> Result<(), UriError> {
     if is_content_address(s) {
@@ -173,7 +145,9 @@ fn require_content_address(s: &str) -> Result<(), UriError> {
     }
 }
 
-pub use visionclaw_domain::uri::content_address;
+pub use visionclaw_domain::uri::{
+    content_address, is_content_address, CONTENT_ADDR_HEX_LEN, CONTENT_ADDR_PREFIX,
+};
 
 /// Lowercase, collapse non-`[a-z0-9._-]` runs to `-`, trim leading/trailing `-`.
 /// Matches the agentbox `slugify()`.
