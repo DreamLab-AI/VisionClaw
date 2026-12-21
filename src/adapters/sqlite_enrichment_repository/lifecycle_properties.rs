@@ -37,6 +37,10 @@
 //! * F5: a restart under a clock 60 s behind every claim
 //!   (`RestartClockBack`). Invariant: after any boot, no case is `applying`
 //!   under a claim another process took.
+//! * F7: a signed approval recorded without its signed event, as an earlier
+//!   version did (`ApproveLegacy`). Invariant: a retry is accepted only for
+//!   an approval whose signed event was kept; a refusal for that reason says
+//!   to re-propose.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -95,6 +99,9 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
+    /// Independent review 6, F7: a signed, attributed approval recorded the
+    /// way an earlier version did, without its signed event.
+    ApproveLegacy(usize),
     /// Independent review 6, F1: a case opened while the relay could not
     /// confirm it holds the request (first proposal, or a re-proposal).
     OpenUnconfirmed(usize),
@@ -110,7 +117,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..26) {
+    match rng.gen_range(0..27) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -144,7 +151,8 @@ fn random_event(rng: &mut StdRng) -> Ev {
         22 => Ev::OpenUnconfirmed(s),
         // Unreachable twice as often, so the bound is reached.
         23 | 24 => Ev::Recheck(if b { 3 } else { rng.gen_range(0..3) }),
-        _ => Ev::CycleExpire,
+        25 => Ev::CycleExpire,
+        _ => Ev::ApproveLegacy(s),
     }
 }
 
@@ -304,6 +312,23 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 open(repo, m, &case_id_for_generation(base, g)).await?;
             }
         }
+        Ev::ApproveLegacy(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                let id = m.next_id();
+                let _ = repo
+                    .record_decision(&StoredDecision {
+                        case_id: c.case_id.clone(),
+                        outcome: "approve".into(),
+                        attributed: true,
+                        broker_pubkey: Some(m.original.public_key().to_hex()),
+                        activity_urn: format!("urn:visionclaw:execution:legacy-{id}"),
+                        decision_event_id: Some(id),
+                        decision_created_at_s: Some(now_s()),
+                        ..Default::default()
+                    })
+                    .await;
+            }
+        }
         Ev::Approve(s) | Ev::Reject(s) => {
             if let Some(c) = latest(repo, subject(s)).await {
                 let verb = if matches!(ev, Ev::Approve(_)) { "approve" } else { "reject" };
@@ -395,6 +420,15 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                     if !f.as_ref().is_some_and(|f| f.permits_application()) {
                         return Err(format!("I1: retry of {} accepted with {f:?} in force: {body}", c.case_id));
                     }
+                    // F7: only an approval whose signed event was kept can be
+                    // admitted again, so only that one is retried.
+                    if !repo.signed_approval_event(&c.case_id).await.unwrap().is_some_and(|(_, j)| j.is_some()) {
+                        return Err(format!("F7: retry of {} accepted for an approval that cannot be re-admitted", c.case_id));
+                    }
+                } else if body["code"] == "approval_not_readmittable"
+                    && !body["error"].as_str().is_some_and(|e| e.contains("re-propose"))
+                {
+                    return Err(format!("F7: {} refused without saying to re-propose: {body}", c.case_id));
                 }
             }
         }
@@ -823,6 +857,8 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         // Review 6, F5: a claim, then a restart under a clock that stepped
         // back; the interrupted case is failed and can be retried.
         vec![Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartClockBack, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0)],
+        // Review 6, F7: a legacy approval, claimed, failed, then retried.
+        vec![Ev::Open(1), Ev::ApproveLegacy(1), Ev::Claim(1), Ev::FailApplication(1), Ev::Retry(1), Ev::Repropose(1)],
         // L2: an off-chain sibling never overrides the chain.
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),

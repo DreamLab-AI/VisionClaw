@@ -467,7 +467,7 @@ export interface CaseTransition {
 /** Why a retry is or is not on offer, from the history's top-level `retry`. */
 export interface CaseRetry {
   retryable: boolean;
-  /** `approval_superseded`, `no_signed_approval`, `case_not_failed`, `case_reproposed`, or another the server adds. */
+  /** `approval_superseded`, `no_signed_approval`, `approval_not_readmittable`, `case_not_failed`, `case_reproposed`, or another the server adds. */
   code: string | null;
   reason: string | null;
 }
@@ -605,6 +605,8 @@ export function retryRefusalSentence(code: string | null): string {
       return 'This case is not in the failed state, so there is nothing to retry.';
     case 'case_reproposed':
       return 'This case was re-proposed under a newer case; retry the new case instead.';
+    case 'approval_not_readmittable':
+      return 'This approval was recorded before signed decisions were kept, so it can never be applied again; re-propose the subject.';
     default:
       return 'The server did not offer a retry for this case.';
   }

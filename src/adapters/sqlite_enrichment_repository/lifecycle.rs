@@ -1209,7 +1209,10 @@ impl SqliteEnrichmentRepository {
         let detail = detail.map(str::to_string);
         let moved = self
             .immediate(move |tx| {
-                if cause == Cause::Retry && !permits_application(tx, &case_id)? {
+                // A retry needs an approval that can still be applied here:
+                // in force, and its signed event kept for re-admission
+                // (review 6, F7).
+                if cause == Cause::Retry && !applicable_approval_tx(tx, &case_id)? {
                     return Ok(Ok(false));
                 }
                 if !conditional_update(tx, &case_id, from, to)? {
@@ -1368,7 +1371,8 @@ impl SqliteEnrichmentRepository {
     }
 
     /// A deliberate retry: `failed → approved`, only while an approval from a
-    /// signed, attributed decision is in force (I1). The owning actor then
+    /// signed, attributed decision is in force (I1) and its signed event was
+    /// kept, so it can be admitted again (review 6, F7). The owning actor then
     /// applies it again, re-admitting that decision; the claim checks the
     /// outcome in force once more. [`Self::retry_refusal`] says why not.
     pub async fn retry_application(&self, case_id: &str, by: &str) -> Result<bool> {
@@ -1426,7 +1430,10 @@ impl SqliteEnrichmentRepository {
     /// Why a retry of `case_id` would be refused, or `None` when it may be
     /// retried: `(code, reason)` with code `case_not_failed`,
     /// `no_signed_approval`, `approval_superseded` (the outcome in force is
-    /// not an approval, review 4 H1) or `case_reproposed` (a later
+    /// not an approval, review 4 H1, or one reinstated after a refusal,
+    /// review 6 F2), `approval_not_readmittable` (the approval was recorded
+    /// before signed events were kept, so it can never be admitted again;
+    /// review 6, F7) or `case_reproposed` (a later
     /// generation exists, so retrying would apply the same subject twice).
     /// The retry route and the lifecycle views read this; the store
     /// re-checks the outcome in force in the retry's own transaction.
@@ -1466,6 +1473,16 @@ impl SqliteEnrichmentRepository {
                     format!("case {case_id} records no signed, attributed approval"),
                 )))
             }
+        }
+        if let Some((event_id, None)) = self.signed_approval_event(case_id).await? {
+            return Ok(Some((
+                "approval_not_readmittable",
+                format!(
+                    "the approval {event_id} was recorded before signed events were kept with their \
+                     decisions, so it can never be admitted again here and a retry would only fail \
+                     again; re-propose the subject"
+                ),
+            )));
         }
         let (base, mine) = generation_of(case_id);
         let prefix = ELEVATION_CASE_PREFIXES
@@ -2582,7 +2599,9 @@ mod tests {
         {
             let repo = repo_at(dir.path()).await;
             repo.create_or_update(&case("vc-elev-f", CaseState::Approved)).await.unwrap();
-            seed_signed_approval(&repo, "vc-elev-f", &"1".repeat(64)).await;
+            // Kept with its signed event, as every approval this code records
+            // is: a retry needs it (review 6, F7).
+            seed_approval(&repo, "vc-elev-f", &"1".repeat(64), true).await;
             assert!(repo.claim_application("vc-elev-f").await.unwrap());
             assert!(repo.mark_application_failed("vc-elev-f", "no GitHub token").await.unwrap());
             let t = repo.latest_transition_into("vc-elev-f", CaseState::Failed).await.unwrap().unwrap();
@@ -3162,5 +3181,28 @@ mod tests {
         assert!(repo.claim_application_as("vc-elev-f5-mine", &behind).await.unwrap());
         assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind).await, 0);
         assert_eq!(repo.get("vc-elev-f5-mine").await.unwrap().unwrap().status, "applying");
+    }
+
+    /// F7: a failed case whose approval was recorded before signed events
+    /// were kept can never be re-admitted, so the retry route reports it as
+    /// not retryable, telling the person to re-propose; the store refuses
+    /// the transition too. Before, it was offered, and each retry ran
+    /// `failed → approved → applying → failed`.
+    #[tokio::test]
+    async fn r6_f7_a_failed_case_whose_approval_cannot_be_readmitted_is_not_retryable() {
+        use crate::handlers::enrichment_proposals_handler::{case_history_body, retry_application_body};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-f7", CaseState::Failed)).await.unwrap();
+        seed_approval(&repo, "vc-elev-f7", &"7".repeat(64), false).await;
+        let (code, body) = retry_application_body(&repo, "vc-elev-f7", "admin").await;
+        assert_eq!((code.as_u16(), body["code"].as_str()), (409, Some("approval_not_readmittable")), "{body}");
+        assert!(body["error"].as_str().unwrap().contains("re-propose"), "{body}");
+        assert!(!repo.retry_application("vc-elev-f7", "admin").await.unwrap());
+        assert_eq!(repo.get("vc-elev-f7").await.unwrap().unwrap().status, "failed");
+        let history = case_history_body(&repo, "vc-elev-f7").await.unwrap();
+        assert_eq!(history["retry"]["retryable"].as_bool(), Some(false));
+        let all = repo.list(None, 10, 0).await.unwrap();
+        assert_eq!(next_generation("vc-elev-f7", &all), Ok(2));
     }
 }

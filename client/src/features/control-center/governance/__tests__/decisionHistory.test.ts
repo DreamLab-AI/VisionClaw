@@ -348,6 +348,7 @@ describe('case state machine parsing', () => {
     expect(outcomeInForceText({ ...v.outcomeInForce!, depth: 0 })).toBeNull();
     expect(parseCaseHistoryView({ outcome_in_force: { outcome: 'reject', depth: 1 } }).outcomeInForce).toBeNull();
     expect(retryRefusalSentence('case_reproposed')).toContain('re-proposed');
+    expect(retryRefusalSentence('approval_not_readmittable')).toContain('re-propose the subject');
   });
 
   it('labels the legacy reconciliation cause', () => {
