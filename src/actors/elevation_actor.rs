@@ -1077,6 +1077,28 @@ fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
     })
 }
 
+/// The relay intake for this panel's decisions: the subscription records
+/// each decision in the store (its cursor lives there too) and forwards it
+/// to the actor as a wake-up. Started once, when boot reconciliation has
+/// succeeded (independent review 8, N3).
+fn spawn_decision_subscription(
+    client: Arc<AcspClient>,
+    cursor_repo: Arc<SqliteEnrichmentRepository>,
+    addr: Addr<ElevationActor>,
+) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
+    tokio::spawn(async move {
+        client
+            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo))
+            .await;
+    });
+    tokio::spawn(async move {
+        while let Some(d) = rx.recv().await {
+            addr.do_send(Decision(d));
+        }
+    });
+}
+
 impl Actor for ElevationActor {
     type Context = Context<Self>;
 
@@ -1084,14 +1106,12 @@ impl Actor for ElevationActor {
         info!("[Elevation] actor starting (panel '{PANEL_ID}', case prefix '{CASE_PREFIX}')");
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
-        let addr = ctx.address();
-        // The decision cursor lives in the enrichment store, so a decision
-        // signed while this server was down is still delivered. The intake
-        // records each decision in the store itself; the order of the
-        // subscription and the boot reconciliation does not matter, because
-        // nothing here depends on a working set (independent review 3,
-        // finding 4).
-        let cursor_repo = self.enrichment_repo.clone();
+        // The decision subscription starts only once boot reconciliation has
+        // succeeded (the `Reconcile` handler; independent review 8, N3), so
+        // no relayed decision or supersession meets a legacy row before boot
+        // has moved it. A decision signed meanwhile is caught up: the
+        // subscription resumes from the stored cursor (less the overlap), or,
+        // with no cursor yet, from when this process started.
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1102,23 +1122,6 @@ impl Actor for ElevationActor {
                         if let Err(e) = client.publish(&def).await {
                             warn!("[Elevation] panel definition publish failed: {e}");
                         }
-                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
-                        let sub_client = client.clone();
-                        tokio::spawn(async move {
-                            sub_client
-                                .run_decision_subscription(
-                                    CASE_PREFIX.into(),
-                                    tx,
-                                    Some(cursor_repo),
-                                )
-                                .await;
-                        });
-                        let fwd_addr = addr.clone();
-                        tokio::spawn(async move {
-                            while let Some(d) = rx.recv().await {
-                                fwd_addr.do_send(Decision(d));
-                            }
-                        });
                         Some(client)
                     }
                     Err(e) => {
@@ -1503,8 +1506,12 @@ impl Handler<Reconcile> for ElevationActor {
             })
             .map(|ok, act, ctx| match act.gate.reconciled(ok) {
                 // Only now may a drive claim anything (review 4, M1), and
-                // only after a reconciliation that succeeded (review 6, F6).
+                // only after a reconciliation that succeeded (review 6, F6);
+                // and only now does the relay intake start (review 8, N3).
                 None => {
+                    if let Some(client) = act.acsp.clone() {
+                        spawn_decision_subscription(client, act.enrichment_repo.clone(), ctx.address());
+                    }
                     ctx.address().do_send(Drive);
                     ctx.address().do_send(RunCycle);
                 }

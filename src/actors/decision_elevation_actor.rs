@@ -356,6 +356,34 @@ impl DecisionElevationActor {
     }
 }
 
+/// The relay intake for this panel's decisions: the subscription records
+/// each decision in the store (the cursor lives there too) and forwards it
+/// to the actor as a wake-up. Started once, after boot reconciliation has
+/// succeeded (independent review 8, N3).
+fn spawn_decision_subscription(client: Arc<AcspClient>, addr: Addr<DecisionElevationActor>) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
+    tokio::spawn(async move {
+        // The decision cursor and the decisions the intake records live in
+        // the enrichment store. Its own connection is safe: every write is
+        // one BEGIN IMMEDIATE transaction with a busy timeout (independent
+        // review 3, S1).
+        let db_path = DecisionElevationStore::default_db_path();
+        let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
+            Ok(repo) => Some(Arc::new(repo)),
+            Err(e) => {
+                warn!("[DecisionElevation] decision cursor store unavailable at {}: {e}", db_path.display());
+                None
+            }
+        };
+        client.run_decision_subscription(CASE_PREFIX.into(), tx, cursor).await;
+    });
+    tokio::spawn(async move {
+        while let Some(d) = rx.recv().await {
+            addr.do_send(Decision(d));
+        }
+    });
+}
+
 impl Actor for DecisionElevationActor {
     type Context = Context<Self>;
 
@@ -365,8 +393,15 @@ impl Actor for DecisionElevationActor {
         );
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
-        let addr = ctx.address();
 
+        // The decision subscription starts once BOTH the client is connected
+        // and boot reconciliation has succeeded, whichever comes second
+        // (independent review 8, N3): here when the gate is already open,
+        // else in the `Reconcile` handler. The actor handles one message at
+        // a time and each of the two happens once, so it starts exactly
+        // once. A decision signed meanwhile is caught up from the stored
+        // cursor (less the overlap) or, with none, from when this process
+        // started.
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 match AcspClient::connect(&secret, &relay).await {
@@ -376,32 +411,6 @@ impl Actor for DecisionElevationActor {
                         if let Err(e) = client.publish(&def).await {
                             warn!("[DecisionElevation] panel definition publish failed: {e}");
                         }
-                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
-                        let sub_client = client.clone();
-                        tokio::spawn(async move {
-                            // The decision cursor and the decisions the intake
-                            // records live in the enrichment store. Its own
-                            // connection is safe: every write is one BEGIN
-                            // IMMEDIATE transaction with a busy timeout
-                            // (independent review 3, S1).
-                            let db_path = DecisionElevationStore::default_db_path();
-                            let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
-                                Ok(repo) => Some(Arc::new(repo)),
-                                Err(e) => {
-                                    warn!("[DecisionElevation] decision cursor store unavailable at {}: {e}", db_path.display());
-                                    None
-                                }
-                            };
-                            sub_client
-                                .run_decision_subscription(CASE_PREFIX.into(), tx, cursor)
-                                .await;
-                        });
-                        let fwd_addr = addr.clone();
-                        tokio::spawn(async move {
-                            while let Some(d) = rx.recv().await {
-                                fwd_addr.do_send(Decision(d));
-                            }
-                        });
                         Some(client)
                     }
                     Err(e) => {
@@ -412,6 +421,11 @@ impl Actor for DecisionElevationActor {
             })
             .map(|client, act, ctx| {
                 act.acsp = client;
+                if act.gate.may_drive() {
+                    if let Some(client) = act.acsp.clone() {
+                        spawn_decision_subscription(client, ctx.address());
+                    }
+                }
                 ctx.address().do_send(Drive);
             }),
         );
@@ -664,8 +678,13 @@ impl Handler<Reconcile> for DecisionElevationActor {
             })
             .map(|ok, act, ctx| match act.gate.reconciled(ok) {
                 // Only now may a drive claim anything (review 4, M1), and
-                // only after a reconciliation that succeeded (review 6, F6).
+                // only after a reconciliation that succeeded (review 6, F6);
+                // the relay intake starts now if the client is connected,
+                // else when it connects (review 8, N3).
                 None => {
+                    if let Some(client) = act.acsp.clone() {
+                        spawn_decision_subscription(client, ctx.address());
+                    }
                     ctx.address().do_send(Drive);
                     ctx.address().do_send(Maintain);
                 }

@@ -309,7 +309,11 @@ impl AcspClient {
     /// With a `cursor` store the subscription resumes from the newest decision
     /// it processed before (less [`CURSOR_OVERLAP_SECS`]), so a decision signed
     /// while this server was down is still delivered; events are de-duplicated
-    /// by id. Without one it starts at "now" and says so.
+    /// by id. A store with no cursor yet starts from when this process started
+    /// (independent review 8, N3: the actors start the subscription only
+    /// after boot reconciliation has succeeded, and a case opened in between
+    /// must not miss its decision). Without a store it starts at "now" and
+    /// says so.
     pub async fn run_decision_subscription(
         &self,
         case_prefix: String,
@@ -330,7 +334,13 @@ impl AcspClient {
                 None
             }
         };
-        let since = subscription_since(stored.as_ref(), now);
+        let since = match &cursor {
+            Some(_) => {
+                let started = u64::try_from(crate::adapters::sqlite_enrichment_repository::lifecycle::ProcessMarker::current().started_at_ms / 1000).unwrap_or(now);
+                subscription_since(stored.as_ref(), started.min(now))
+            }
+            None => now,
+        };
         info!(
             "[ACSP] decision subscription '{case_prefix}' from {since} (cursor {:?})",
             stored

@@ -1680,7 +1680,11 @@ impl SqliteEnrichmentRepository {
     ///   generation. Before, such a row (the write-back route's approvals on
     ///   `main`) blocked its subject for ever.
     /// * `elevating` with no pull request recorded anywhere: `failed`, so a
-    ///   person checks the corpus repository and retries or re-proposes.
+    ///   person checks the corpus repository and retries or re-proposes; and
+    ///   when a supersession recorded before boot took its signed approval
+    ///   out of force, on to `superseded` in the same transaction (the
+    ///   table's `failed → superseded`), so no `failed` case has a refusal
+    ///   in force (independent review 8, N3).
     /// * `applying` with no signed, attributed approval (an earlier version's
     ///   unsigned write-back approval, or none): `expired` under this cause,
     ///   the same rule as the `approved` row above (independent review 6,
@@ -1709,7 +1713,7 @@ impl SqliteEnrichmentRepository {
                             |r| Ok((r.get(0)?, r.get(1)?)),
                         )
                         .optional()?;
-                    let Some((status, body)) = row else { return Ok(Ok(None)) };
+                    let Some((status, body)) = row else { return Ok(Ok(Vec::new())) };
                     let body: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
                     let body_pr = body
                         .get("pr_url")
@@ -1752,10 +1756,10 @@ impl SqliteEnrichmentRepository {
                                 .to_string(),
                             None,
                         ),
-                        _ => return Ok(Ok(None)),
+                        _ => return Ok(Ok(Vec::new())),
                     };
                     if !conditional_update(tx, &case_id, from, to)? {
-                        return Ok(Ok(None));
+                        return Ok(Ok(Vec::new()));
                     }
                     log_transition(
                         tx,
@@ -1766,7 +1770,7 @@ impl SqliteEnrichmentRepository {
                         Some(&reason),
                         detail.as_deref(),
                     )?;
-                    Ok(Ok(Some(CaseTransition {
+                    let mut taken = vec![CaseTransition {
                         case_id: case_id.clone(),
                         from_status: Some(from.as_str().into()),
                         to_status: to.as_str().into(),
@@ -1774,7 +1778,47 @@ impl SqliteEnrichmentRepository {
                         reason: Some(reason),
                         detail,
                         at_ms: now_ms(),
-                    })))
+                    }];
+                    // A `failed` case has an approval in force to retry
+                    // (I1). A legacy `elevating` row whose signed approval a
+                    // supersession took out of force before boot goes on to
+                    // where the table sends a superseded failed case
+                    // (independent review 8, N3, the neighbour).
+                    if to == CaseState::Failed
+                        && decided_by_signed_approval_tx(tx, &case_id)?
+                        && !permits_application(tx, &case_id)?
+                    {
+                        let why = stop_reason(
+                            tx,
+                            &case_id,
+                            "a supersession recorded before boot took this legacy case's approval out of \
+                             force, so it cannot be retried; check the corpus repository for a pull request, \
+                             then re-propose"
+                                .into(),
+                        )?;
+                        if conditional_update(tx, &case_id, CaseState::Failed, CaseState::Superseded)? {
+                            let in_force = outcome_in_force_tx(tx, &case_id)?.map(|f| f.event_id);
+                            log_transition(
+                                tx,
+                                &case_id,
+                                Some(CaseState::Failed.as_str()),
+                                CaseState::Superseded.as_str(),
+                                Cause::Supersession.as_str(),
+                                Some(&why),
+                                in_force.as_deref(),
+                            )?;
+                            taken.push(CaseTransition {
+                                case_id: case_id.clone(),
+                                from_status: Some(CaseState::Failed.as_str().into()),
+                                to_status: CaseState::Superseded.as_str().into(),
+                                cause: Cause::Supersession.as_str().into(),
+                                reason: Some(why),
+                                detail: in_force,
+                                at_ms: now_ms(),
+                            });
+                        }
+                    }
+                    Ok(Ok(taken))
                 })
                 .await?;
             moved.extend(t);
@@ -2069,7 +2113,13 @@ impl SqliteEnrichmentRepository {
                                     [&s.case_id],
                                     |r| r.get::<_, bool>(0),
                                 )?;
-                            if !written_back && stopped(tx, CaseState::Approved)? {
+                            // A legacy row whose body names the pull request
+                            // an earlier version opened is in effect
+                            // `elevating` until boot moves it there: pending
+                            // review, not "nothing applied", so the pull
+                            // request stays tracked (review 8, N3).
+                            let legacy_pr = body_pr_url_tx(tx, &s.case_id)?.is_some();
+                            if !written_back && !legacy_pr && stopped(tx, CaseState::Approved)? {
                                 SupersessionEffect::ApplicationStopped
                             } else {
                                 SupersessionEffect::PendingReview
@@ -3603,5 +3653,71 @@ mod tests {
             .map(|s| s.superseding_event_id)
             .collect();
         assert_eq!(order, vec!["2".repeat(64), "3".repeat(64)], "settled by signed date, not received order");
+    }
+
+    /// Review 8, N3: a supersession of a LEGACY `approved` row that carries a
+    /// pull-request URL in its body, arriving before the boot-time legacy
+    /// move, does not close it as "nothing applied": it stays `approved`,
+    /// pending review, and boot then tracks the pull request (`elevating`).
+    #[tokio::test]
+    async fn r8_n3_a_supersession_before_boot_keeps_a_legacy_pull_request_tracked() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let mut row = case("vc-elev-n3", CaseState::Approved);
+        row.proposal_json["pr_url"] = serde_json::json!("https://github.com/o/r/pull/7");
+        repo.create_or_update(&row).await.unwrap();
+        // A pre-JSON signed approval, as an earlier version recorded it.
+        seed_approval(&repo, "vc-elev-n3", &"1".repeat(64), false).await;
+        let SupersessionOutcome::Recorded(s) = repo
+            .record_supersession(&sup("vc-elev-n3", &"1".repeat(64), &"2".repeat(64), "reject", 5))
+            .await
+            .unwrap()
+        else {
+            panic!("not recorded")
+        };
+        assert_eq!(s.effect, SupersessionEffect::PendingReview, "the pull request was declared never opened");
+        assert_eq!(repo.get("vc-elev-n3").await.unwrap().unwrap().status, "approved");
+        repo.reconcile_legacy_cases("vc-elev-n3").await.unwrap();
+        assert_eq!(repo.get("vc-elev-n3").await.unwrap().unwrap().status, "elevating");
+        assert_eq!(
+            repo.pull_request_of("vc-elev-n3").await.unwrap().as_deref(),
+            Some("https://github.com/o/r/pull/7")
+        );
+    }
+
+    /// Review 8, N3 (the neighbour): a legacy `elevating` row with no pull
+    /// request, superseded by a refusal before boot, does not end `failed`
+    /// with a refusal in force: the legacy move takes it on to `superseded`
+    /// (the table's `failed → superseded`), so I1 holds in letter too.
+    #[tokio::test]
+    async fn r8_n3_a_legacy_elevating_row_superseded_before_boot_ends_superseded() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-n3e", CaseState::Elevating)).await.unwrap();
+        seed_approval(&repo, "vc-elev-n3e", &"1".repeat(64), true).await;
+        repo.record_supersession(&sup("vc-elev-n3e", &"1".repeat(64), &"2".repeat(64), "reject", 5))
+            .await
+            .unwrap();
+        repo.reconcile_legacy_cases("vc-elev-n3e").await.unwrap();
+        assert_eq!(repo.get("vc-elev-n3e").await.unwrap().unwrap().status, "superseded");
+        let moves: Vec<(Option<String>, String, String)> = repo
+            .transitions_for("vc-elev-n3e")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.from_status, t.to_status, t.cause))
+            .collect();
+        assert_eq!(
+            moves,
+            vec![
+                (Some("elevating".into()), "failed".into(), "legacy_reconciliation".into()),
+                (Some("failed".into()), "superseded".into(), "supersession".into()),
+            ]
+        );
+        // With an approval still in force, the legacy row stays `failed`.
+        repo.create_or_update(&case("vc-elev-n3f", CaseState::Elevating)).await.unwrap();
+        seed_approval(&repo, "vc-elev-n3f", &"3".repeat(64), true).await;
+        repo.reconcile_legacy_cases("vc-elev-n3f").await.unwrap();
+        assert_eq!(repo.get("vc-elev-n3f").await.unwrap().unwrap().status, "failed");
     }
 }
