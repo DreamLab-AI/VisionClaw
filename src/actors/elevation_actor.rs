@@ -1545,8 +1545,14 @@ impl ElevationActor {
                     }
                     Ok(()) => {
                         // Gate passed: record the human approve, then open the PR.
+                        // No PR unless the approval is recorded: a case that is
+                        // no longer pending (already decided, for example
+                        // through the decide route) or a stale decision is
+                        // refused by the store, and must not open a pull
+                        // request (independent review, 2026-12-21, finding 3).
                         if let Err(e) = repo.record_decision(&approve_record).await {
-                            warn!("[Elevation] approve reconcile persist failed for {case_id}: {e}");
+                            error!("[Elevation] approve not recorded for {case_id}: {e}; PR refused");
+                            return ApproveOutcome::PrFailed;
                         }
                         let pr = GitHubPRService::new();
                         let agent_ctx = AgentContext {
