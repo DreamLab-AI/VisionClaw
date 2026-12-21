@@ -16,7 +16,7 @@ import { webSocketService } from '../../../store/websocketStore';
 import { createLogger } from '../../../utils/loggerConfig';
 import { nostrAuth } from '../../../services/nostrAuthService';
 import type { ApiError } from '../../../services/api/UnifiedApiClient';
-import type { ApproverLabel } from './decisionHistory';
+import { parseDecideAttribution, type ApproverLabel, type DecideAttribution } from './decisionHistory';
 import { signDecision } from './signedDecision';
 import {
   applyBrokerEvent,
@@ -34,6 +34,8 @@ export interface DecideResult {
   ok: boolean;
   /** The server attributed the decision to the human's key and may apply it. */
   attributed?: boolean;
+  /** How the server attributed it; `unsigned-administrative` is never a human review. */
+  attribution?: DecideAttribution;
   /** Whose key approved: the owner's own (`human`) or an agent-held backup (`custodial`). */
   approverLabel?: ApproverLabel | null;
   /** No human signed anything: an agent's key approved an agent's proposal. */
@@ -148,10 +150,15 @@ export function useBrokerCaseQueue(): BrokerCaseQueue {
           refresh();
         }
         const label = apiResponse.data?.approver_label;
+        const attributedFlag = apiResponse.data?.attributed === true;
+        const attribution = parseDecideAttribution(apiResponse.data?.attribution, attributedFlag);
         return {
           ok,
-          attributed: !!apiResponse.data?.attributed,
-          approverLabel: label === 'human' || label === 'custodial' ? label : null,
+          // Attributed means signed and nothing else.
+          attributed: attributedFlag && attribution === 'signed',
+          attribution,
+          approverLabel:
+            attribution === 'signed' && (label === 'human' || label === 'custodial') ? label : null,
           noHumanSigner: apiResponse.data?.no_human_signer === true,
         };
       } catch (error) {

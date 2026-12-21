@@ -12,11 +12,25 @@
 /** Who stands behind an approving key, as the server's roster records it. */
 export type ApproverLabel = 'human' | 'custodial';
 
+/**
+ * How the server attributes a history row. Only `signed` is a verified,
+ * human-or-custodial signature. `unsigned-administrative` is an ingest
+ * write-back with no signature (never a human review); `unverified` was
+ * recorded as attributed before signed ingest, so there is no signed event to
+ * show; `none` is an unattributed recommendation.
+ */
+export type Attribution = 'signed' | 'unsigned-administrative' | 'unverified' | 'none';
+
+/** The attribution a decide response carries (it never reports `unverified`). */
+export type DecideAttribution = 'signed' | 'unsigned-administrative' | 'none';
+
 /** One decision on a case, from `GET /api/broker/cases/{id}/history`. */
 export interface CaseDecision {
   outcome: string;
   /** `false`: an unattributed recommendation (no verified signature; not applied). */
   attributed: boolean;
+  /** How the row is attributed; `attributed` is true only for `signed`. */
+  attribution: Attribution;
   approverLabel: ApproverLabel | null;
   /** No human signed anything: an agent's key approved an agent's proposal. */
   noHumanSigner: boolean;
@@ -72,6 +86,21 @@ function label(v: unknown): ApproverLabel | null {
   return v === 'human' || v === 'custodial' ? v : null;
 }
 
+/**
+ * Parse `attribution` defensively. An unknown or missing value is derived from
+ * `attributed`: true reads as `signed`, anything else as `none`.
+ */
+export function parseAttribution(v: unknown, attributed: boolean): Attribution {
+  if (v === 'signed' || v === 'unsigned-administrative' || v === 'unverified' || v === 'none') return v;
+  return attributed ? 'signed' : 'none';
+}
+
+/** As `parseAttribution`, for a decide response (`unverified` is not a decide value). */
+export function parseDecideAttribution(v: unknown, attributed: boolean): DecideAttribution {
+  if (v === 'signed' || v === 'unsigned-administrative' || v === 'none') return v;
+  return attributed ? 'signed' : 'none';
+}
+
 /** Newest first; a row with no timestamp sorts last. Returns a new array. */
 function newestFirst<T extends { decidedAtMs: number | null }>(rows: T[]): T[] {
   return rows
@@ -94,9 +123,12 @@ export function toCaseDecision(raw: unknown): CaseDecision | null {
   const outcome = str(r.outcome);
   const activityUrn = str(r.activity_urn);
   if (!outcome || !activityUrn) return null;
+  const attribution = parseAttribution(r.attribution, r.attributed === true);
   return {
     outcome,
-    attributed: r.attributed === true,
+    // Attributed means signed and nothing else, whatever the row's flag says.
+    attributed: attribution === 'signed' && r.attributed === true,
+    attribution,
     approverLabel: label(r.approver_label),
     noHumanSigner: r.no_human_signer === true,
     decidedBy: str(r.decided_by),
@@ -177,12 +209,26 @@ export function parseAgentOnlyDecisions(raw: unknown): AgentOnlyDecisions {
 // Presentation
 // ---------------------------------------------------------------------------
 
+/** Shown for an ingest write-back: unsigned, administrative, never a human review. */
+export const unsignedAdministrativeText = 'Unsigned administrative write (not a human review)';
+
+/** Shown for a row recorded as attributed before signed ingest existed. */
+export const unverifiedText = 'Unverified: recorded as attributed before signed ingest; no signed event to show';
+
 /**
  * Who a decision is from, in words. An unattributed decision is a
  * recommendation only, whatever label it carries; a custodial key is named as
- * an agent-held backup so nobody reads it as the human's own.
+ * an agent-held backup so nobody reads it as the human's own. An unsigned
+ * administrative write or an unverified row is named as such, never as human.
  */
-export function approverLabelText(label: ApproverLabel | null, attributed: boolean): string {
+export function approverLabelText(
+  label: ApproverLabel | null,
+  attributed: boolean,
+  attribution?: Attribution,
+): string {
+  if (attribution === 'unsigned-administrative') return unsignedAdministrativeText;
+  if (attribution === 'unverified') return unverifiedText;
+  if (attribution !== undefined && attribution !== 'signed') return 'Unattributed recommendation (not applied)';
   if (!attributed) return 'Unattributed recommendation (not applied)';
   if (label === 'custodial') return 'Custodial backup (agent-held key)';
   if (label === 'human') return 'Human approver';
@@ -196,8 +242,10 @@ export const noHumanSignerText = "No human signer: an agent's key approved an ag
 export function decideDisclosure(
   approverLabel: ApproverLabel | null | undefined,
   noHumanSigner: boolean | undefined,
+  attribution?: DecideAttribution,
 ): string | undefined {
   const parts: string[] = [];
+  if (attribution === 'unsigned-administrative') parts.push('Recorded as an unsigned administrative write, not a human review.');
   if (approverLabel === 'custodial') parts.push('Decided with a custodial key (an agent holds it on the owner\'s behalf), not a human\'s own.');
   if (noHumanSigner) parts.push('No human signer.');
   return parts.length > 0 ? parts.join(' ') : undefined;

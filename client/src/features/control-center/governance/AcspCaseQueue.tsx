@@ -77,22 +77,38 @@ const KeyText: React.FC<{ value: string | null; label: string }> = ({ value, lab
 /** One decision row; custodial and no-human rows are visibly distinct. */
 const DecisionRow: React.FC<{ decision: CaseDecision }> = ({ decision }) => {
   const custodial = decision.attributed && decision.approverLabel === 'custodial';
+  const unsignedAdmin = decision.attribution === 'unsigned-administrative';
+  const unverified = decision.attribution === 'unverified';
   const tone = decision.noHumanSigner
     ? 'border-l-2 border-red-400 bg-red-500/10'
-    : custodial
-      ? 'border-l-2 border-amber-400 bg-amber-500/10'
-      : !decision.attributed
-        ? 'border-l-2 border-gray-500 bg-white/5'
-        : 'border-l-2 border-emerald-400 bg-white/5';
-  const kind = decision.noHumanSigner ? 'no-human' : custodial ? 'custodial' : decision.attributed ? 'human' : 'unattributed';
+    : unsignedAdmin
+      ? 'border-l-2 border-sky-400 bg-sky-500/10'
+      : unverified
+        ? 'border-l-2 border-orange-400 bg-orange-500/10'
+        : custodial
+          ? 'border-l-2 border-amber-400 bg-amber-500/10'
+          : !decision.attributed
+            ? 'border-l-2 border-gray-500 bg-white/5'
+            : 'border-l-2 border-emerald-400 bg-white/5';
+  const kind = decision.noHumanSigner
+    ? 'no-human'
+    : unsignedAdmin
+      ? 'unsigned-administrative'
+      : unverified
+        ? 'unverified'
+        : custodial
+          ? 'custodial'
+          : decision.attributed
+            ? 'human'
+            : 'unattributed';
   return (
     <li data-testid="acsp-history-row" data-kind={kind} className={`rounded p-1 text-[10px] ${tone}`}>
       <div className="flex justify-between gap-2">
         <span className="font-medium">{decision.outcome}</span>
         <span className="text-muted-foreground">{formatDecidedAt(decision.decidedAtMs)}</span>
       </div>
-      <div data-testid="acsp-history-label" className={custodial ? 'text-amber-400 font-medium' : 'text-muted-foreground'}>
-        {approverLabelText(decision.approverLabel, decision.attributed)}
+      <div data-testid="acsp-history-label" className={custodial ? 'text-amber-400 font-medium' : unsignedAdmin || unverified ? 'text-sky-400 font-medium' : 'text-muted-foreground'}>
+        {approverLabelText(decision.approverLabel, decision.attributed, decision.attribution)}
       </div>
       {decision.decidedBy && (
         <div className="text-muted-foreground">
@@ -359,7 +375,7 @@ export const AcspCaseQueue: React.FC = () => {
       // The human's text verbatim, or nothing at all — never a template.
       const typed = rationale.trim();
       const result: DecideResult = await decide(caseId, outcome, typed.length > 0 ? rationale : undefined);
-      setNotice(result.ok ? (decideDisclosure(result.approverLabel, result.noHumanSigner) ?? null) : null);
+      setNotice(result.ok ? (decideDisclosure(result.approverLabel, result.noHumanSigner, result.attribution) ?? null) : null);
       setErrors((prev) => {
         const next = { ...prev };
         if (result.ok) delete next[caseId];

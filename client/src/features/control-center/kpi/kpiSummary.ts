@@ -23,6 +23,11 @@ export interface RawSignerCounts {
   no_human_signer: number;
   unlabelled: number;
   system: number;
+  /**
+   * Writes through `POST /api/ingest/writeback`: an unsigned administrative
+   * write, never a human review. Older servers omit it.
+   */
+  unsigned_administrative?: number;
 }
 
 /** One tile as the server emits it (`services/kpi_compute.rs::KpiTile`). */
@@ -78,7 +83,7 @@ export interface KpiTileView {
 /**
  * Describe a signer split. Human, custodial and no-human-signer counts are
  * always shown (zero included) so the absence of human review is visible;
- * unlabelled and gate decisions only when present.
+ * unlabelled, gate and unsigned administrative decisions only when present.
  */
 export function formatSigners(s: RawSignerCounts): string {
   const parts = [
@@ -88,6 +93,9 @@ export function formatSigners(s: RawSignerCounts): string {
   ];
   if (s.unlabelled > 0) parts.push(`${s.unlabelled} unlabelled`);
   if (s.system > 0) parts.push(`${s.system} system gate`);
+  if (typeof s.unsigned_administrative === 'number' && s.unsigned_administrative > 0) {
+    parts.push(`${s.unsigned_administrative} unsigned administrative`);
+  }
   return `signed: ${parts.join(' · ')}`;
 }
 

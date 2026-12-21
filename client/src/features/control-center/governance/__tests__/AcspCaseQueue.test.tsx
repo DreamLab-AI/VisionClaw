@@ -377,6 +377,35 @@ describe('AcspCaseQueue decision history and agent-only sign-offs', () => {
     expect(await screen.findByTestId('acsp-agent-only-empty')).toBeInTheDocument();
   });
 
+  it('shows an unsigned administrative write distinctly, never as human', async () => {
+    route({ decisions: [hrow({ attribution: 'unsigned-administrative', attributed: false, approver_label: 'unsigned-administrative', decided_by: null })] }, { decisions: [] });
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-history-toggle'));
+    const row = await screen.findByTestId('acsp-history-row');
+    expect(row.getAttribute('data-kind')).toBe('unsigned-administrative');
+    expect(screen.getByTestId('acsp-history-label')).toHaveTextContent(/unsigned administrative write/i);
+    expect(row).not.toHaveTextContent('Human approver');
+  });
+
+  it('shows an unverified row as unverified, never as human-signed', async () => {
+    route({ decisions: [hrow({ attribution: 'unverified', attributed: false })] }, { decisions: [] });
+    await open();
+    fireEvent.click(await screen.findByTestId('acsp-history-toggle'));
+    const row = await screen.findByTestId('acsp-history-row');
+    expect(row.getAttribute('data-kind')).toBe('unverified');
+    expect(screen.getByTestId('acsp-history-label')).toHaveTextContent(/^Unverified/);
+    expect(row).not.toHaveTextContent('Human approver');
+  });
+
+  it('discloses an unsigned administrative decide result', async () => {
+    route({ decisions: [] }, { decisions: [] });
+    postSpy.mockResolvedValue({ data: { success: true, attributed: false, attribution: 'unsigned-administrative' } });
+    await open();
+    fireEvent.click(await screen.findByText('Approve'));
+    const notice = await screen.findByTestId('acsp-decide-notice');
+    expect(notice).toHaveTextContent(/unsigned administrative write/);
+  });
+
   it('discloses a custodial decide result', async () => {
     route({ decisions: [] }, { decisions: [] });
     postSpy.mockResolvedValue({ data: { success: true, attributed: true, approver_label: 'custodial', no_human_signer: true } });

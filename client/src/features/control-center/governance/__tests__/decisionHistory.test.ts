@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   approverLabelText,
   decideDisclosure,
+  parseAttribution,
+  parseDecideAttribution,
+  unsignedAdministrativeText,
+  unverifiedText,
   formatDecidedAt,
   noHumanSignerText,
   parseAgentOnlyDecisions,
@@ -81,6 +85,65 @@ describe('parseAgentOnlyDecisions', () => {
     expect(parseAgentOnlyDecisions(undefined)).toEqual({ total: 0, decisions: [] });
     expect(parseAgentOnlyDecisions({ decisions: [{ case_id: 'c' }, 'x'] })).toEqual({ total: 0, decisions: [] });
     expect(parseAgentOnlyDecisions({ decisions: [agent({ written_back: 'bad' })] }).decisions[0].writtenBack).toEqual([]);
+  });
+});
+
+describe('attribution', () => {
+  it('parses each known attribution and keeps attributed true only for signed', () => {
+    const cases: Array<[string, boolean]> = [
+      ['signed', true],
+      ['unsigned-administrative', false],
+      ['unverified', false],
+      ['none', false],
+    ];
+    for (const [attribution, attributed] of cases) {
+      const [d] = parseCaseHistory({ decisions: [row({ attribution, attributed })] });
+      expect(d.attribution).toBe(attribution);
+      expect(d.attributed).toBe(attributed);
+    }
+  });
+
+  it('never reads a non-signed row as attributed, even when the flag says so', () => {
+    for (const attribution of ['unsigned-administrative', 'unverified', 'none']) {
+      const [d] = parseCaseHistory({ decisions: [row({ attribution, attributed: true })] });
+      expect(d.attribution).toBe(attribution);
+      expect(d.attributed).toBe(false);
+    }
+  });
+
+  it('maps an unsigned administrative row to no roster label', () => {
+    const [d] = parseCaseHistory({
+      decisions: [row({ attribution: 'unsigned-administrative', attributed: false, approver_label: 'unsigned-administrative' })],
+    });
+    expect(d.approverLabel).toBeNull();
+  });
+
+  it('derives attribution from the flag when it is missing or unknown', () => {
+    expect(parseAttribution(undefined, true)).toBe('signed');
+    expect(parseAttribution(undefined, false)).toBe('none');
+    expect(parseAttribution('mystery', true)).toBe('signed');
+    expect(parseAttribution(7, false)).toBe('none');
+    const [d] = parseCaseHistory({ decisions: [row({ attribution: 'bogus' })] });
+    expect(d).toMatchObject({ attribution: 'signed', attributed: true });
+  });
+
+  it('parses a decide attribution, which never reports unverified', () => {
+    expect(parseDecideAttribution('signed', true)).toBe('signed');
+    expect(parseDecideAttribution('unsigned-administrative', false)).toBe('unsigned-administrative');
+    expect(parseDecideAttribution('none', false)).toBe('none');
+    expect(parseDecideAttribution('unverified', true)).toBe('signed');
+    expect(parseDecideAttribution(undefined, false)).toBe('none');
+  });
+
+  it('words unsigned administrative and unverified rows distinctly from human and custodial', () => {
+    expect(approverLabelText(null, false, 'unsigned-administrative')).toBe(unsignedAdministrativeText);
+    expect(unsignedAdministrativeText).toMatch(/unsigned administrative/i);
+    expect(approverLabelText('human', false, 'unverified')).toBe(unverifiedText);
+    expect(unverifiedText).toMatch(/^Unverified/);
+    expect(approverLabelText('human', true, 'signed')).toBe('Human approver');
+    expect(approverLabelText('human', true, 'none')).toBe('Unattributed recommendation (not applied)');
+    expect(decideDisclosure(null, false, 'unsigned-administrative')).toMatch(/unsigned administrative write/);
+    expect(decideDisclosure('human', false, 'signed')).toBeUndefined();
   });
 });
 

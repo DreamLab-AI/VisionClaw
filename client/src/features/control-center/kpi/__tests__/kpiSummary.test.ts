@@ -154,4 +154,29 @@ describe('kpiSummary (WP-8 panel logic)', () => {
     ).toBe('signed: 1 human · 0 custodial · 0 no human signer · 4 unlabelled · 2 system gate');
     expect(normaliseKpiTile(awaitingMesh).signersText).toBeUndefined();
   });
+
+  it('lists unsigned administrative writes only when there are some', () => {
+    const base = { human: 1, custodial: 0, no_human_signer: 0, unlabelled: 0, system: 0 };
+    expect(formatSigners({ ...base, unsigned_administrative: 3 })).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer · 3 unsigned administrative',
+    );
+    expect(formatSigners({ ...base, unsigned_administrative: 0 })).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer',
+    );
+    // An older server omits the field entirely.
+    expect(formatSigners(base)).toBe('signed: 1 human · 0 custodial · 0 no human signer');
+    expect(
+      formatSigners({ ...base, unlabelled: 2, system: 1, unsigned_administrative: 4 }),
+    ).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer · 2 unlabelled · 1 system gate · 4 unsigned administrative',
+    );
+  });
+
+  it('carries the unsigned administrative count into a tile\'s signers text', () => {
+    const tile = normaliseKpiTile({
+      ...awaitingMesh,
+      signers: { human: 0, custodial: 0, no_human_signer: 0, unlabelled: 0, system: 0, unsigned_administrative: 2 },
+    });
+    expect(tile.signersText).toContain('2 unsigned administrative');
+  });
 });
