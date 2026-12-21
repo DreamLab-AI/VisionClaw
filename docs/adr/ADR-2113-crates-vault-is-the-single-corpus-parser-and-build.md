@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2113 — `crates/vault` is the single corpus parser and build
 
+> **Current state, 2026-12-21.** **`crates/vault` is no longer the single corpus parser and build.** `ontomark` (its own repository) builds the published corpus; `crates/vault` remains for the governed verbs (`propose`, `apply`) and `vault-core` for ingest. Also: `build --with-rvdb` sends page text to a fixed LAN address when no endpoint is given (`crates/vault/src/build/rvdb.rs`, `DEFAULT_ENDPOINT`; `ontomark` has the same default), so name the endpoint explicitly. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 > Current amendment: [ADR-2117](ADR-2117-retire-corpus-format-migration.md)
 > removes the completed one-shot converter and core fence reader. Migration
 > commands and coverage details below are historical evidence, not current instructions.

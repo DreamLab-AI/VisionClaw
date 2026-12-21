@@ -17,6 +17,8 @@ domain: PROTOCOL-registry
 
 # ADR-2084 — Correct the stale ":9500 deprecated" and "beam+gluon" doc drift; plan the state-snapshot WS cutover
 
+> **Current state, 2026-12-21.** **Do not build or wait for the cutover in Decision 2.** It needs a new notification from Agentbox's `agent-event-publisher.js`; Agentbox was retired on 19 December 2026 and Stratum has no counterpart, so the agent-state feed has no producer. The documentation correction (Decision 1) stands. `bots_client.rs` still polls, but only when `MCP_HOST` or `CLAUDE_FLOW_HOST` is set. `complete` in the header covers Decision 1 only. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 Diagram ES-02.8 (`docs/diagrams/estate/02-agent-events-agentbox-to-visionclaw.md`) flags

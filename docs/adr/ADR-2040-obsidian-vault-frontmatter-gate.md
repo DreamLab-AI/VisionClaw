@@ -18,6 +18,8 @@ lineage: "ADR-2014 (GitHub `public:: true` gate; `owl:class::` bypass), legacy A
 
 # ADR-2040 — The authored corpus is an Obsidian vault; frontmatter gates inclusion
 
+> **Current state, 2026-12-21.** **No Agentbox consumer needs to move to a `[vault]` path authority.** Agentbox was retired on 19 December 2026. This record is superseded by ADR-2112; read that one.
+
 ## Context
 
 The authored corpus (8,638 pages) is read by GitHub sync through Logseq

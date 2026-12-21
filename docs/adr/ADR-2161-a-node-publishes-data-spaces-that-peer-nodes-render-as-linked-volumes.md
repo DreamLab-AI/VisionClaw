@@ -20,6 +20,8 @@ relates: [ADR-2157, ADR-2158, ADR-2162, ADR-2013]
 
 # ADR-2161 — A node publishes data spaces that peer nodes render as linked volumes
 
+> **Current state, 2026-12-21.** **Do not build from this proposal as written.** It puts the federation key, the signing socket and the peer list in Agentbox's mesh service; Agentbox was retired on 19 December 2026 and I found no service in Stratum or dreamlab-stratum that signs catalogues for VisionClaw. Who holds that key is a decision for the owner. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 - **No federation exists yet.** VisionClaw nodes do not federate today. The only cross-boundary path is agentbox → VisionClaw agent events (`/wss/agent-events`, `src/main.rs:1113`), and nothing reads agentbox `[mesh]` (research 06).
 - **Graph identity is node-local.** Wire node ids come from a process-global counter, are ephemeral (ADR-2024) and collide across sources. `Node` and `Edge` carry no origin, and an edge is two `u32` ids (research 07).

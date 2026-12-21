@@ -17,6 +17,8 @@ lineage: legacy ADR-063 (minted URNs may return null), ADR-105 (convergence); di
 
 # ADR-2025 — cross_from_agentbox is a closed kind-map that returns None, never a synthetic ID, for unmapped URNs
 
+> **Current state, 2026-12-21.** **The acceptance condition below (a fixture run in both repositories with the Agentbox maintainers) cannot be met.** Agentbox was retired on 19 December 2026. The closed map still holds, but it is read from `src/uri/federation-kinds.json`, and `bead` crosses as well as agent, activity and thing. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 Inbound `urn:agentbox:*` identifiers arrive at the federation boundary and must

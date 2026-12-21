@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2110 — Instrument the VisionClaw judgment surfaces against the augmentation conditions
 
+> **Current state, 2026-12-21.** **The receipt named in the 2026-10-02 activation note cannot be collected.** That case sits on the agentbox-release-ops panel, and Agentbox was retired on 19 December 2026. Moving to `live` needs a new high-tier case decided by the owner on a panel that is running. `staged` is still right. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 The broker loop is cryptographically complete and semantically hollow

@@ -18,6 +18,8 @@ lineage: applies the graph socket's authenticate-frame contract (socket_flow_han
 
 # ADR-2075 — Authenticate `/ws/speech` with a post-upgrade NIP-98 frame and drop query-token auth
 
+> **Current state, 2026-12-21.** **Do not rely on the statement below that an unauthenticated client "can do nothing else".** It is false in the code at `57e2960d6`. The socket is under review and its fix is recorded elsewhere; until then treat it as open to anyone who can reach it.
+
 ## Context
 
 `/ws/speech` gated its upgrade on a credential it never verified: it accepted any non-empty

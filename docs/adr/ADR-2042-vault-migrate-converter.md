@@ -18,6 +18,8 @@ lineage: corpus-repo `obsidian_to_visionflow.py` (Obsidian→VisionFlow JSON-LD 
 
 # ADR-2042 — `vault-migrate` is the sole converter
 
+> **Current state, 2026-12-21.** **The `vault-migrate --in-place` command below does not exist any more, and nothing may rewrite the corpus in place.** The converter was removed (ADR-2117). A change to a curated page needs a human-signed decision, applied with `vault apply` (ADR-2234, still `proposed` and not cleared for use on a real vault).
+
 ## Context
 
 The corpus is the owner's private graph (never pushed by agents). A

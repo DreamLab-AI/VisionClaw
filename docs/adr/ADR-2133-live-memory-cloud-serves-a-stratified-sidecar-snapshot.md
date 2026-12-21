@@ -17,6 +17,8 @@ domain: PROTOCOL-registry
 
 # ADR-2133 — The memory cloud serves a live stratified snapshot of the RuVector sidecar, and query results come from the sidecar's own index
 
+> **Current state, 2026-12-21.** **The read-only role has no provisioner that I could find.** The sidecar's owner is dreamlab-stratum now, not Agentbox, and `ruvector_reader` appears nowhere in that repository. Check which role the connection string uses before claiming least privilege.
+
 ## Context
 `EmbeddingCloudLayer` read a static `client/public/embedding-cloud.json` (April 2026) from
 `scripts/compute-umap-projection.mjs`: an unordered `LIMIT 50000`, a hard-coded fallback database
