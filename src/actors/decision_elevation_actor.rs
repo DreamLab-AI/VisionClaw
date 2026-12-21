@@ -8,7 +8,7 @@
 //! 31402) on the forum governance panel, and — on a human `approve` (kind 31403)
 //! — PRs the page into the corpus via [`GitHubPRService`] and tracks the PR to a
 //! terminal git state (the GOV-2 merge poll). No auto-PR: the broker human gate
-//! is mandatory — a decision page is only PR'd after an `approve` decision.
+//! is mandatory — a decision page is only PR'd after a signed `approve`.
 //!
 //! Deliberately leaner than `ElevationActor`: decisions are ABox `prov:Activity`
 //! individuals that add no TBox axioms, so there is NO EL++ consistency gate
@@ -16,19 +16,21 @@
 //! Boot is env-gated exactly like `ElevationActor` (dev/staging default ON,
 //! production opt-in; needs `FORUM_RELAY_URL` + a panel secret to publish).
 //!
-//! ## Durable case state (ADR-2101)
+//! ## Durable case state (ADR-2101, independent review 3)
 //!
-//! Open cases are NOT in-process state. Every lifecycle transition — case
-//! opened, broker decided, PR opened, terminal git state — is written through
-//! [`DecisionElevationStore`], the same `data/enrichment.sqlite3` authority the
-//! sibling `ElevationActor` uses, and the in-memory maps are a cache of it. At
-//! boot [`plan_reconciliation`] reloads every non-terminal case and either
-//! resumes it (re-arm the merge poll, re-open a PR whose approval crashed
-//! before it was created, re-arm a case still awaiting a human) or times it out
-//! past [`OPEN_CASE_TTL`] with a kind-31404 receipt. This closes the ADR-2006
-//! gap where a crash silently lost an open governance decision.
+//! The actor holds no working set of cases. Every status change goes through
+//! the one case state machine
+//! ([`crate::adapters::sqlite_enrichment_repository::lifecycle`]), shared with
+//! the class-elevation actor; the relay intake records decisions itself; and
+//! the actor applies every `approved` case of its prefix that it finds in the
+//! store ([`crate::actors::case_application`]), however the decision arrived.
+//! At boot it times out stale pending cases, fails applications a previous
+//! process left `applying`, and lists pending cases that record no request.
+//! Until the third independent review a boot "resumed" every `approved` case
+//! by opening a pull request with no signed decision and no draft check
+//! (finding 1); that path no longer exists.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,11 +38,13 @@ use actix::prelude::*;
 use log::{error, info, warn};
 use serde_json::json;
 
-use crate::adapters::decision_elevation_store::{
-    status as case_status, DecisionCase, DecisionElevationStore,
+use crate::actors::case_application::{self, Claimed};
+use crate::adapters::decision_elevation_store::{DecisionCase, DecisionElevationStore, CATEGORY};
+use crate::adapters::sqlite_enrichment_repository::lifecycle::{
+    self as case_lifecycle, case_id_for_generation,
 };
 use crate::adapters::sqlite_enrichment_repository::{
-    status_for_outcome, SqliteEnrichmentRepository, StoredDecision,
+    CaseState, SqliteEnrichmentRepository,
 };
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
@@ -53,9 +57,7 @@ use crate::services::decision_elevation::{
     decision_slug, draft_decision_page, DecisionElevationSink, ElevatedDecision,
 };
 use crate::services::github_pr_service::{GitHubPRService, PrState};
-use crate::services::signed_decision::{
-    check_applied_draft, draft_digest, VerifiedDecision, DRAFT_DIGEST_FIELD,
-};
+use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::types::ontology_tools::AgentContext;
 
 /// NIP-33 panel id (the `d` tag) for the decision-elevation control surface.
@@ -68,8 +70,7 @@ const MAX_OPEN_CASES: usize = 16;
 /// terminal git state (merged → `decision_elevated`, closed → abandoned).
 const PR_POLL_INTERVAL: Duration = Duration::from_secs(120);
 /// How long a case may sit awaiting a human decision before boot reconciliation
-/// times it out with a receipt. Cases already tracking an open PR are exempt —
-/// a long-lived PR is legitimate work the GOV-2 poll owns.
+/// times it out with a receipt.
 const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// Kind-31404 status published when reconciliation times a stale case out.
 const EXPIRED_STATUS: &str = "decision_elevation_expired";
@@ -79,14 +80,9 @@ const RECONCILE_RETRY: Duration = Duration::from_secs(2);
 /// Cap on those retries (~30s) — after it, reconciliation runs anyway and the
 /// status writes land even though the receipts cannot publish.
 const RECONCILE_MAX_ATTEMPTS: u8 = 15;
-
-/// Unix milliseconds now — the local receipt time on a durable decision row.
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
-}
+/// The safety-net cadence of the application drive (the approval bell is the
+/// fast path).
+const DRIVE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Unix seconds now. Used for case-open stamps and the TTL comparison.
 fn now_s() -> i64 {
@@ -101,54 +97,46 @@ fn now_s() -> i64 {
 #[rtype(result = "()")]
 struct ElevateDecision(ElevatedDecision);
 
+/// A decision the relay intake recorded: a wake-up.
 #[derive(Message)]
 #[rtype(result = "()")]
 struct Decision(CaseDecision);
 
-/// Poll tracked elevation PRs for a terminal git state (GOV-2).
+/// Poll the pull requests of `elevating` cases for a terminal git state (GOV-2).
 #[derive(Message)]
 #[rtype(result = "()")]
 struct PollPrs;
 
-/// Boot reconciliation: reload durable open cases and resume or time them out.
+/// Boot reconciliation.
 #[derive(Message)]
 #[rtype(result = "()")]
 struct Reconcile;
 
-/// An opened decision-elevation PR being tracked to its terminal state (GOV-2).
-#[derive(Debug, Clone)]
-struct TrackedPr {
-    pr_url: String,
-    decision_urn: String,
-}
-
-#[derive(Debug, Clone)]
-struct PendingCase {
-    decision_urn: String,
-    file_path: String,
-    draft: String,
-    summary: String,
-    /// The signed kind-31402 that opened the case, stamped once after it was
-    /// published; an approval must cite it to apply this draft.
-    request_event_id: Option<String>,
-}
+/// Apply every `approved` case of this panel found in the store.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct Drive;
 
 pub struct DecisionElevationActor {
     acsp: Option<Arc<AcspClient>>,
     panel_secret: String,
     forum_relay_url: String,
-    /// Open broker cases awaiting a human decision, keyed by case id.
-    pending: HashMap<String, PendingCase>,
-    /// GOV-2: elevation PRs opened on approve, tracked to their terminal git state.
-    elevating: HashMap<String, TrackedPr>,
-    /// Decision URNs already cased this session (idempotent trigger skip-list).
-    seen: HashSet<String>,
+    /// Base case ids whose opening is in flight in this process (independent
+    /// review 3, finding 5); the store's insert-first open refuses a
+    /// duplicate id on its own.
+    opening: HashSet<String>,
+    /// Answerable open cases at the last store read (panel state only).
+    open_cases: usize,
+    /// Cases with an open pull request at the last store read.
+    awaiting_merge: usize,
+    driving: bool,
+    drive_again: bool,
     elevated_count: u32,
     rejected_count: u32,
     last_pr_url: Option<String>,
-    /// ADR-2101 durable case-state authority. `None` only when the store could
-    /// not be opened — the actor then degrades to the old in-process behaviour
-    /// rather than dropping decisions on the floor (fail-open, ADR-050).
+    /// ADR-2101 durable case-state authority. `None` only while it is being
+    /// opened at boot or when it could not be opened: no case is then opened
+    /// or applied.
     store: Option<Arc<DecisionElevationStore>>,
     /// Reconciliation runs exactly once per process.
     reconciled: bool,
@@ -159,6 +147,34 @@ pub struct DecisionElevationActor {
 /// ([`crate::config::security_profile::determine_production`]).
 fn is_production_env() -> bool {
     crate::handlers::enrichment_proposals_handler::is_production_profile()
+}
+
+/// The draft a decision-elevation case holds (its body's `draft`).
+fn decision_draft(p: &crate::adapters::sqlite_enrichment_repository::EnrichmentProposal) -> Option<String> {
+    p.proposal_json
+        .get("draft")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+/// Pending cases a human can still answer (bound to a request).
+fn answerable_open(cases: &[DecisionCase]) -> usize {
+    cases
+        .iter()
+        .filter(|c| c.status == CaseState::Pending.as_str() && c.request_event_id.is_some())
+        .count()
+}
+
+/// The pending cases past the TTL: what boot reconciliation times out.
+/// The boundary is exclusive: a case exactly at the TTL is still answerable.
+fn stale_pending(cases: &[DecisionCase], now_s: i64, ttl_s: i64) -> Vec<DecisionCase> {
+    cases
+        .iter()
+        .filter(|c| c.status == CaseState::Pending.as_str())
+        .filter(|c| now_s.saturating_sub(c.opened_at_s) > ttl_s)
+        .cloned()
+        .collect()
 }
 
 impl DecisionElevationActor {
@@ -188,9 +204,11 @@ impl DecisionElevationActor {
             acsp: None,
             panel_secret,
             forum_relay_url,
-            pending: HashMap::new(),
-            elevating: HashMap::new(),
-            seen: HashSet::new(),
+            opening: HashSet::new(),
+            open_cases: 0,
+            awaiting_merge: 0,
+            driving: false,
+            drive_again: false,
             elevated_count: 0,
             rejected_count: 0,
             last_pr_url: None,
@@ -263,230 +281,13 @@ impl DecisionElevationActor {
 
     fn state_snapshot(&self) -> serde_json::Value {
         json!({
-            "open_cases": self.pending.len(),
+            "open_cases": self.open_cases,
             "elevated": self.elevated_count,
             "rejected": self.rejected_count,
-            "awaiting_merge": self.elevating.len(),
+            "awaiting_merge": self.awaiting_merge,
             "last_pr_url": self.last_pr_url,
             "durable": self.store.is_some(),
         })
-    }
-
-    /// Persist a broker decision (when there is one), then — for an approval —
-    /// open the corpus PR and stamp it durably BEFORE the in-memory tracking
-    /// insert. Sequencing both writes inside one future is what makes the
-    /// status transitions deterministic: `record_decision` (→ `approved`) can
-    /// never land after `mark_elevating` (→ `elevating`) and undo it.
-    ///
-    /// `elevate: None` records a decision with no corpus write (reject / amend /
-    /// delegate); `record: None` resumes a PR whose approval was already
-    /// persisted by a previous process (boot reconciliation).
-    fn spawn_decision_outcome(
-        &mut self,
-        case_id: String,
-        record: Option<StoredDecision>,
-        elevate: Option<PendingCase>,
-        ctx: &mut Context<Self>,
-    ) {
-        let store = self.store.clone();
-        ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move {
-                if let (Some(store), Some(record)) = (store.as_ref(), record.as_ref()) {
-                    match store.record_decision(record).await {
-                        Ok(id) => info!(
-                            "[DecisionElevation] decision row {id} persisted for {case_id} (outcome '{}', event {:?})",
-                            record.outcome, record.decision_event_id
-                        ),
-                        Err(e) => {
-                            error!("[DecisionElevation] decision persist FAILED for {case_id}: {e}; external write refused, reconcile the open case");
-                            return None;
-                        },
-                    }
-                }
-                if record.is_some() && store.is_none() {
-                    error!("[DecisionElevation] no durable store for {case_id}; external write refused");
-                    return None;
-                }
-                let case = elevate?;
-                let durable_store = store.as_ref()?;
-                match durable_store.claim_application(&case_id).await {
-                    Ok(true) => {},
-                    Ok(false) => {
-                        warn!("[DecisionElevation] case {case_id} is not an unclaimed approval; PR refused");
-                        return None;
-                    },
-                    Err(e) => {
-                        error!("[DecisionElevation] cannot persist application claim for {case_id}: {e}; PR refused");
-                        return None;
-                    }
-                }
-                let agent_id = format!(
-                    "decision-{}",
-                    decision_slug(&case.decision_urn, &case.summary)
-                );
-                let pr = GitHubPRService::new();
-                let agent_ctx = AgentContext {
-                    agent_id,
-                    agent_type: "decision-elevation".into(),
-                    task_description: format!(
-                        "ADR-050 broker-approved elevation of decision {}",
-                        case.decision_urn
-                    ),
-                    session_id: None,
-                    // FR2.4 (EXP-AC-002): no model produced a confidence for this
-                    // elevation. `0.5` was a fabricated self-assessment; absence
-                    // is now representable and renders as absence.
-                    confidence: None,
-                    user_id: "acsp-governance".into(),
-                };
-                let title = format!(
-                    "feat(decision): elevate decision '{}' to corpus",
-                    case.summary
-                );
-                let body = format!(
-                    "Corpus page for decision record **{}**\n\n\
-                     URN: `{}`\n\n\
-                     Approved via the forum governance panel (ADR-050 decision \
-                     elevation). The next `force_full` sync re-derives this decision \
-                     into `urn:ngm:graph:ontology:assert`; signed attribution stays in \
-                     the provenance graph.\n\n🤖 Generated by Claude Code",
-                    case.summary, case.decision_urn
-                );
-                match pr
-                    .create_ontology_pr(&case.file_path, &case.draft, &title, &body, &agent_ctx)
-                    .await
-                {
-                    Ok(url) => {
-                        // Durable BEFORE in-memory: a crash here resumes from
-                        // `elevating` with the PR url intact.
-                        if let Some(store) = store.as_ref() {
-                            if let Err(e) = store.mark_elevating(&case_id, &url).await {
-                                warn!("[DecisionElevation] PR stamp persist failed for {case_id}: {e}; the merge poll will not resume after a restart");
-                            }
-                        }
-                        Some((case_id, case.decision_urn, url))
-                    }
-                    Err(e) => {
-                        // Outcome may be unknown after an upstream timeout. Keep
-                        // `applying` for manual reconciliation, never blindly retry.
-                        error!("[DecisionElevation] PR creation failed for {case_id}: {e}");
-                        None
-                    }
-                }
-            })
-            .map(|opened, act, ctx| {
-                if let Some((case_id, decision_urn, url)) = opened {
-                    act.elevated_count += 1;
-                    act.last_pr_url = Some(url.clone());
-                    act.elevating.insert(
-                        case_id.clone(),
-                        TrackedPr {
-                            pr_url: url.clone(),
-                            decision_urn,
-                        },
-                    );
-                    info!("[DecisionElevation] PR created: {url} (tracking case {case_id} for merge → decision_elevated)");
-                }
-                act.publish_state(ctx);
-            }),
-        );
-    }
-
-    /// Apply a reconciliation plan to the live actor: re-arm the in-memory
-    /// caches from durable state, resume interrupted work, and publish a
-    /// timeout receipt for anything stale.
-    fn apply_reconciliation(&mut self, plan: Vec<ReconcileAction>, ctx: &mut Context<Self>) {
-        let (mut tracking, mut resumed_pr, mut pending, mut expired) = (0, 0, 0, 0);
-        for action in plan {
-            match action {
-                ReconcileAction::ResumeTracking(case) => {
-                    let Some(pr_url) = case.pr_url.clone() else {
-                        continue;
-                    };
-                    self.seen.insert(case.decision_urn.clone());
-                    self.elevating.insert(
-                        case.case_id.clone(),
-                        TrackedPr {
-                            pr_url,
-                            decision_urn: case.decision_urn,
-                        },
-                    );
-                    tracking += 1;
-                }
-                ReconcileAction::ResumePr(case) => {
-                    self.seen.insert(case.decision_urn.clone());
-                    warn!(
-                        "[DecisionElevation] case {} was approved but has no recorded PR — re-opening the corpus PR",
-                        case.case_id
-                    );
-                    let case_id = case.case_id.clone();
-                    self.spawn_decision_outcome(case_id, None, Some(pending_from(&case)), ctx);
-                    resumed_pr += 1;
-                }
-                ReconcileAction::ResumePending(case) => {
-                    self.seen.insert(case.decision_urn.clone());
-                    self.pending
-                        .insert(case.case_id.clone(), pending_from(&case));
-                    pending += 1;
-                }
-                ReconcileAction::Expire(case) => {
-                    self.spawn_expiry(case, ctx);
-                    expired += 1;
-                }
-            }
-        }
-        info!(
-            "[DecisionElevation] reconciliation complete: {tracking} PR(s) re-armed, {resumed_pr} approval(s) resumed, {pending} case(s) still awaiting a human, {expired} timed out"
-        );
-        self.publish_state(ctx);
-    }
-
-    /// Time a stale case out: a kind-31404 receipt on the panel (so the forum
-    /// shows why it vanished) plus the terminal durable status. The receipt is
-    /// best-effort; the status write is not conditional on it.
-    fn spawn_expiry(&mut self, case: DecisionCase, ctx: &mut Context<Self>) {
-        let store = self.store.clone();
-        let acsp = self.acsp.clone();
-        ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move {
-                let case_id = case.case_id;
-                warn!(
-                    "[DecisionElevation] case {case_id} for decision {} timed out unanswered after {}s — expiring with a receipt",
-                    case.decision_urn,
-                    OPEN_CASE_TTL.as_secs()
-                );
-                // The status first, and only if the case is still pending:
-                // a decision recorded since the boot read keeps its status
-                // and gets no expiry receipt (independent review 2, finding 8).
-                if let Some(store) = store.as_ref() {
-                    match store.expire_if_pending(&case_id).await {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            info!("[DecisionElevation] case {case_id} was decided before it could expire; left as it is");
-                            return;
-                        }
-                        Err(e) => {
-                            warn!("[DecisionElevation] expiry status persist failed for {case_id}: {e}");
-                            return;
-                        }
-                    }
-                }
-                if let Some(acsp) = acsp.as_ref() {
-                    if let Err(e) = acsp
-                        .publish(&build_case_status_update(
-                            PANEL_ID,
-                            &case_id,
-                            EXPIRED_STATUS,
-                            case.pr_url.as_deref().unwrap_or(""),
-                        ))
-                        .await
-                    {
-                        warn!("[DecisionElevation] expiry receipt publish failed for {case_id}: {e}");
-                    }
-                }
-            })
-            .map(|_, _, _| ()),
-        );
     }
 
     fn publish_state(&self, ctx: &mut Context<Self>) {
@@ -528,10 +329,11 @@ impl Actor for DecisionElevationActor {
                         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
                         let sub_client = client.clone();
                         tokio::spawn(async move {
-                            // The decision cursor lives in the enrichment store
-                            // (the same file the durable case store uses), so a
-                            // decision signed while this server was down is
-                            // still delivered.
+                            // The decision cursor and the decisions the intake
+                            // records live in the enrichment store. Its own
+                            // connection is safe: every write is one BEGIN
+                            // IMMEDIATE transaction with a busy timeout
+                            // (independent review 3, S1).
                             let db_path = DecisionElevationStore::default_db_path();
                             let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
                                 Ok(repo) => Some(Arc::new(repo)),
@@ -558,15 +360,12 @@ impl Actor for DecisionElevationActor {
                     }
                 }
             })
-            .map(|client, act, _ctx| {
+            .map(|client, act, ctx| {
                 act.acsp = client;
+                ctx.address().do_send(Drive);
             }),
         );
 
-        // ADR-2101: attach the durable case-state authority, then reconcile
-        // whatever the previous process left open. Opening its own connection to
-        // `data/enrichment.sqlite3` is safe (WAL, single-writer serialised by
-        // tokio-rusqlite) and keeps the actor bootable before `AppState`.
         if self.store.is_some() {
             ctx.address().do_send(Reconcile);
         } else {
@@ -576,7 +375,7 @@ impl Actor for DecisionElevationActor {
                     match DecisionElevationStore::open(&db_path).await {
                         Ok(store) => Some(Arc::new(store)),
                         Err(e) => {
-                            error!("[DecisionElevation] durable case store unavailable at {}: {e}; running WITHOUT restart recovery", db_path.display());
+                            error!("[DecisionElevation] durable case store unavailable at {}: {e}; no case is opened or applied", db_path.display());
                             None
                         }
                     }
@@ -584,18 +383,28 @@ impl Actor for DecisionElevationActor {
                 .map(|store, act, ctx| {
                     if store.is_some() {
                         act.store = store;
-                        info!("[DecisionElevation] durable case store attached (ADR-2101); reconciling open cases");
+                        info!("[DecisionElevation] durable case store attached (ADR-2101); reconciling");
                         ctx.address().do_send(Reconcile);
                     }
                 }),
             );
         }
 
-        // GOV-2: poll opened elevation PRs for a terminal git state.
+        let mut approvals = case_lifecycle::approvals();
+        let bell_addr = ctx.address();
+        tokio::spawn(async move {
+            while approvals.changed().await.is_ok() {
+                if bell_addr.try_send(Drive).is_err() && !bell_addr.connected() {
+                    break;
+                }
+            }
+        });
+        ctx.run_interval(DRIVE_INTERVAL, |_act, ctx| ctx.address().do_send(Drive));
+
         if GitHubPRService::has_github_token() {
             info!("[DecisionElevation] GOV-2 merge poll armed (every {}s) — merged PRs fire decision_elevated", PR_POLL_INTERVAL.as_secs());
         } else {
-            warn!("[DecisionElevation] GOV-2 DEGRADED: no GitHub token (PRIVATE_REPO_GITHUB_PAT) — elevation PRs cannot be opened and merge polling cannot resolve; decision_elevated will never fire until a token is configured");
+            warn!("[DecisionElevation] GOV-2 DEGRADED: no GitHub token (PRIVATE_REPO_GITHUB_PAT) — an approved case fails with that reason until a token is configured");
         }
         ctx.run_interval(PR_POLL_INTERVAL, |_act, ctx| {
             ctx.address().do_send(PollPrs);
@@ -606,107 +415,100 @@ impl Actor for DecisionElevationActor {
 impl Handler<ElevateDecision> for DecisionElevationActor {
     type Result = ();
 
+    /// Open a case for a significant decision. The case id is
+    /// `vc-decelev-<slug>` for its first proposal and `vc-decelev-<slug>--<n>`
+    /// for a deliberate re-proposal (the same decision recorded again through
+    /// the governed write door) after the previous case closed without being
+    /// applied, or after a pending case that records no request (data from
+    /// before requests were recorded, independent review 3). Until then a
+    /// decision id from local `main` could never be proposed again.
     fn handle(&mut self, ElevateDecision(dec): ElevateDecision, ctx: &mut Self::Context) {
-        // Idempotent + bounded: skip a decision already cased this session, and
-        // never exceed the open-case budget (fail-open — dropping is safe: the
-        // decision is durable at runtime and the read-half re-derives elevated ones).
-        if self.seen.contains(&dec.decision_urn) {
-            return;
-        }
-        if self.pending.len() >= MAX_OPEN_CASES {
-            warn!(
-                "[DecisionElevation] open-case budget ({MAX_OPEN_CASES}) reached; decision {} stays runtime-only until a case frees",
-                dec.decision_urn
-            );
-            return;
-        }
         let Some(acsp) = self.acsp.clone() else {
-            // Not yet connected (or connect failed) — fail-open, drop the trigger.
+            warn!("[DecisionElevation] not connected; decision {} stays runtime-only", dec.decision_urn);
             return;
         };
-
+        let Some(store) = self.store.clone() else {
+            warn!("[DecisionElevation] no durable store; decision {} stays runtime-only", dec.decision_urn);
+            return;
+        };
         let (file_path, draft) = draft_decision_page(&dec);
         let slug = decision_slug(&dec.decision_urn, &dec.input.summary);
-        let case_id = format!("{CASE_PREFIX}{slug}");
+        let base = format!("{CASE_PREFIX}{slug}");
+        // In-flight guard, set before any await (finding 5).
+        if !self.opening.insert(base.clone()) {
+            info!("[DecisionElevation] decision {} is already being proposed", dec.decision_urn);
+            return;
+        }
         let summary = if dec.input.summary.trim().is_empty() {
             dec.decision_urn.clone()
         } else {
             dec.input.summary.clone()
         };
-
-        let spec = case_spec_for(&dec, &case_id, &summary, &file_path, &draft);
-
-        let mut pending = PendingCase {
-            decision_urn: dec.decision_urn.clone(),
-            file_path,
-            draft,
-            summary,
-            request_event_id: None,
-        };
-
-        // ADR-2101 durable-first: the case row exists before the forum ever
-        // sees the request, so no crash window can lose an open case. A publish
-        // that then fails closes the row out — nobody can answer a case that was
-        // never published, so leaving it open would strand it for ever.
-        let record = DecisionCase::opening(
-            case_id.clone(),
-            pending.decision_urn.clone(),
-            pending.file_path.clone(),
-            pending.draft.clone(),
-            pending.summary.clone(),
-            now_s(),
-        );
-        let store = self.store.clone();
-        let persist_id = case_id.clone();
-
+        let base_for_map = base.clone();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                // Insert-only: a case id that already has a row (in any
-                // status) is never reopened in place (independent review 2,
-                // finding 1); the decision is not proposed again.
-                let Some(store) = store.as_ref() else {
-                    return Err("durable case store unavailable; request refused".into());
-                };
-                if let Err(e) = store.open_case(&record).await {
-                    return Err(format!("case {persist_id} not opened: {e}; request refused"));
+                let cases = store
+                    .repository()
+                    .cases_with_prefix(CASE_PREFIX)
+                    .await
+                    .map_err(|e| format!("case store unreadable: {e}"))?;
+                let generation = case_lifecycle::next_generation(&base, &cases)
+                    .map_err(|(id, status)| format!("decision already has case {id} ({status})"))?;
+                let typed: Vec<DecisionCase> = store.cases(CASE_PREFIX).await.map_err(|e| e.to_string())?;
+                let open = answerable_open(&typed);
+                if open >= MAX_OPEN_CASES {
+                    return Err(format!(
+                        "open-case budget ({MAX_OPEN_CASES}) reached; the decision stays runtime-only until a case frees"
+                    ));
                 }
+                let case_id = case_id_for_generation(&base, generation);
+                let spec = case_spec_for(&dec, &case_id, &summary, &file_path, &draft);
+                let record = DecisionCase::opening(
+                    case_id.clone(),
+                    dec.decision_urn.clone(),
+                    file_path.clone(),
+                    draft.clone(),
+                    summary.clone(),
+                    now_s(),
+                );
+                // Insert first: the row exists before the forum sees the
+                // request, and a second proposal of the same id is refused
+                // here, before it can publish (finding 5).
+                store
+                    .open_case(&record)
+                    .await
+                    .map_err(|e| format!("case {case_id} not opened: {e}; nothing published"))?;
                 match acsp.publish(&build_action_request(&spec)).await {
-                    Ok(request_id) => {
-                        // The request that opened the case, recorded once: a
-                        // signed decision must cite exactly this request.
-                        match store.stamp_request(&persist_id, &request_id).await {
-                            Ok(true) => Ok(request_id.to_ascii_lowercase()),
-                            Ok(false) => Err(format!(
-                                "case {persist_id} moved before its request {request_id} was recorded; it cannot be decided"
-                            )),
-                            Err(e) => Err(format!(
-                                "request {request_id} published but not recorded on case {persist_id}: {e}; it cannot be decided"
-                            )),
-                        }
-                    }
+                    Ok(request_id) => match store.stamp_request(&case_id, &request_id).await {
+                        Ok(true) => Ok((case_id, open + 1)),
+                        Ok(false) => Err(format!(
+                            "case {case_id} moved before its request {request_id} was recorded; it cannot be decided"
+                        )),
+                        Err(e) => Err(format!(
+                            "request {request_id} published but not recorded on case {case_id}: {e}; it cannot be decided"
+                        )),
+                    },
                     Err(e) => {
-                        if let Err(e) = store
-                            .mark_terminal(&persist_id, case_status::PUBLISH_FAILED)
-                            .await
-                        {
-                            warn!("[DecisionElevation] publish-failure receipt persist failed for {persist_id}: {e}");
+                        // Including a forum that answers OK false because it
+                        // did not take the case: nobody can answer it.
+                        let reason = format!("the signed request was not taken: {e}");
+                        if let Err(se) = store.mark_publish_failed(&case_id, &reason).await {
+                            warn!("[DecisionElevation] publish failure of {case_id} not recorded: {se}");
                         }
-                        Err(e)
+                        Err(format!("case {case_id} closed as publish_failed: {reason}"))
                     }
                 }
             })
-            .map(move |result, act, ctx| match result {
-                Ok(request_id) => {
-                    pending.request_event_id = Some(request_id);
-                    info!(
-                        "[DecisionElevation] opened case {case_id} for decision {}",
-                        pending.decision_urn
-                    );
-                    act.seen.insert(pending.decision_urn.clone());
-                    act.pending.insert(case_id, pending);
-                    act.publish_state(ctx);
+            .map(move |result, act, ctx| {
+                act.opening.remove(&base_for_map);
+                match result {
+                    Ok((case_id, open)) => {
+                        info!("[DecisionElevation] opened case {case_id}");
+                        act.open_cases = open;
+                        act.publish_state(ctx);
+                    }
+                    Err(e) => warn!("[DecisionElevation] no case opened: {e}"),
                 }
-                Err(e) => warn!("[DecisionElevation] case publish failed: {e}"),
             }),
         );
     }
@@ -715,10 +517,9 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
 impl Handler<Decision> for DecisionElevationActor {
     type Result = ();
 
+    /// The relay intake recorded this decision in the store before sending
+    /// it: a wake-up. An approval is applied by [`Drive`] from the store.
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
-        let Some(case) = self.pending.remove(d.case_id()) else {
-            return; // replayed / foreign decision
-        };
         let v = d.verified();
         info!(
             "[DecisionElevation] case {} decided '{}' by {} ({}) — {}",
@@ -728,132 +529,22 @@ impl Handler<Decision> for DecisionElevationActor {
             v.approver_label.as_str(),
             v.reasoning
         );
-        let approved = v.action.as_str() == "approve";
-        if approved {
-            // What an approval applies is the draft of the request it cites
-            // (independent review 2, 2026-12-21, finding 1).
-            if let Err(why) = check_applied_draft(v, case.request_event_id.as_deref(), &case.draft)
-            {
-                error!(
-                    "[DecisionElevation] approval {} of case {} refused: {why}; nothing applied",
-                    v.event_id, v.case_id
-                );
-                return;
-            }
-        }
-
-        // ADR-2101/ADR-2006: the broker decision is durable, correlated on the
-        // signed 31403 event id, and its transaction moves the case status in
-        // the same commit — the decision row and the case can never disagree.
-        let record = decision_record(v);
-        if !approved {
-            // reject / amend / delegate — the decision stays runtime-only.
+        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action) == "approved" {
+            ctx.address().do_send(Drive);
+        } else {
             self.rejected_count += 1;
+            self.publish_state(ctx);
         }
-        self.spawn_decision_outcome(
-            v.case_id.clone(),
-            Some(record),
-            approved.then_some(case),
-            ctx,
-        );
     }
-}
-
-/// Build the durable [`StoredDecision`] for a decision-elevation case from a
-/// [`VerifiedDecision`], the sealed result of the one shared admission, as
-/// [`crate::actors::elevation_actor`] does. Attribution comes only from it.
-/// `writeback_committed` stays `false`: the elevation "commit" is the merged
-/// corpus PR, tracked separately by the GOV-2 poll.
-fn decision_record(d: &VerifiedDecision) -> StoredDecision {
-    StoredDecision {
-        case_id: d.case_id.clone(),
-        outcome: d.action.clone(),
-        attributed: true,
-        broker_pubkey: Some(d.signer.clone()),
-        reasoning: Some(d.reasoning.clone()),
-        writeback_triggered: status_for_outcome(&d.action) == "approved",
-        writeback_committed: false,
-        activity_urn: crate::uri::execution(&format!(
-            "decelev-decide:{}:{}",
-            d.case_id, d.event_id
-        )),
-        proposal_urn: None,
-        owner_did: crate::uri::did_nostr(&d.signer).ok(),
-        decided_at_ms: now_ms(),
-        decision_event_id: Some(d.event_id.clone()),
-        decision_created_at_s: Some(d.created_at.min(i64::MAX as u64) as i64),
-        approver_label: Some(d.approver_label.as_str().to_string()),
-        no_human_signer: d.no_human_signer,
-        request_signer: Some(d.request_signer.clone()),
-    }
-}
-
-/// Rehydrate the in-process case shape from a durable row.
-fn pending_from(case: &DecisionCase) -> PendingCase {
-    PendingCase {
-        decision_urn: case.decision_urn.clone(),
-        file_path: case.file_path.clone(),
-        draft: case.draft.clone(),
-        summary: case.summary.clone(),
-        request_event_id: case.request_event_id.clone(),
-    }
-}
-
-/// What boot reconciliation must do with one durable open case.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ReconcileAction {
-    /// A corpus PR is open — re-arm the GOV-2 merge poll for it.
-    ResumeTracking(DecisionCase),
-    /// Approved, but no PR is recorded: the previous process died between the
-    /// decision and the PR. Re-open it (the draft is durable).
-    ResumePr(DecisionCase),
-    /// Still awaiting a human and within the TTL — re-arm the pending case so a
-    /// late kind-31403 is still matched.
-    ResumePending(DecisionCase),
-    /// Unanswered past the TTL — close it out with a receipt.
-    Expire(DecisionCase),
-}
-
-/// Pure reconciliation policy: decide what happens to each durable open case.
-///
-/// Kept free of I/O so every branch — including the TTL boundary — is unit
-/// testable without a relay, a GitHub token or an actor system. A case tracking
-/// an open PR is NEVER expired: a long-lived PR is legitimate work the merge
-/// poll owns, and expiring it would fabricate a terminal state git disagrees
-/// with. Terminal rows are filtered out before this point, and skipped
-/// defensively here too.
-fn plan_reconciliation(cases: Vec<DecisionCase>, now_s: i64, ttl_s: i64) -> Vec<ReconcileAction> {
-    cases
-        .into_iter()
-        .filter(|c| !case_status::is_terminal(&c.status))
-        .filter_map(|case| {
-            let tracking = case.status == case_status::ELEVATING && case.pr_url.is_some();
-            let stale = now_s.saturating_sub(case.opened_at_s) > ttl_s;
-            match case.status.as_str() {
-                _ if tracking => Some(ReconcileAction::ResumeTracking(case)),
-                case_status::APPLYING => {
-                    warn!("[DecisionElevation] case {} has an uncertain PR application; reconcile upstream before retry", case.case_id);
-                    None
-                }
-                _ if stale => Some(ReconcileAction::Expire(case)),
-                // `elevating` with no PR url can only be a partially written
-                // row; treat it like an approval whose PR never landed.
-                case_status::APPROVED | case_status::ELEVATING => {
-                    Some(ReconcileAction::ResumePr(case))
-                }
-                case_status::PENDING => Some(ReconcileAction::ResumePending(case)),
-                other => {
-                    warn!("[DecisionElevation] reconciliation skipping case {} in unknown status '{other}'", case.case_id);
-                    None
-                }
-            }
-        })
-        .collect()
 }
 
 impl Handler<Reconcile> for DecisionElevationActor {
     type Result = ();
 
+    /// Boot, from the store only: time out pending cases past the TTL (only
+    /// if still pending, with a receipt), fail applications a previous
+    /// process left `applying`, list pending cases that record no request,
+    /// prune the request journal; then drive.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
         if self.reconciled {
             return;
@@ -862,8 +553,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
             return;
         };
         // Timeout receipts need a live publisher; wait briefly for the ACSP
-        // connect rather than expiring cases silently. Bounded — after the cap
-        // the status writes still land, only the receipts are missed.
+        // connect. Bounded — after the cap the status writes still land.
         if self.acsp.is_none() && self.reconcile_attempts < RECONCILE_MAX_ATTEMPTS {
             self.reconcile_attempts += 1;
             ctx.run_later(RECONCILE_RETRY, |_act, ctx| {
@@ -872,37 +562,254 @@ impl Handler<Reconcile> for DecisionElevationActor {
             return;
         }
         self.reconciled = true;
-
         let acsp = self.acsp.clone();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                // The request journal follows the cases: requests of closed
-                // cases are no longer answerable and are removed.
-                if let Some(acsp) = acsp.as_ref() {
-                    acsp.prune_request_journal(store.repository()).await;
-                }
-                store.open_cases().await
-            })
-            .map(
-                |result, act, ctx| match result {
-                    Ok(cases) => {
-                        if cases.is_empty() {
-                            info!("[DecisionElevation] reconciliation: no open cases carried over");
-                            return;
-                        }
-                        info!(
-                            "[DecisionElevation] reconciliation: {} open case(s) recovered from durable state",
-                            cases.len()
-                        );
-                        let plan =
-                            plan_reconciliation(cases, now_s(), OPEN_CASE_TTL.as_secs() as i64);
-                        act.apply_reconciliation(plan, ctx);
+                let repo = store.repository();
+                let cases = match store.cases(CASE_PREFIX).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        error!("[DecisionElevation] reconciliation read FAILED: {e}");
+                        return;
                     }
-                    Err(e) => error!(
-                        "[DecisionElevation] reconciliation read FAILED: {e}; open cases from the previous process are NOT recovered"
-                    ),
-                },
-            ),
+                };
+                let stale = stale_pending(&cases, now_s(), OPEN_CASE_TTL.as_secs() as i64);
+                for case in &stale {
+                    match store.expire_if_pending(&case.case_id).await {
+                        Ok(true) => {}
+                        Ok(false) => continue,
+                        Err(e) => {
+                            warn!("[DecisionElevation] expiry status persist failed for {}: {e}", case.case_id);
+                            continue;
+                        }
+                    }
+                    if let Some(acsp) = acsp.as_ref() {
+                        if let Err(e) = acsp
+                            .publish(&build_case_status_update(PANEL_ID, &case.case_id, EXPIRED_STATUS, ""))
+                            .await
+                        {
+                            warn!("[DecisionElevation] expiry receipt publish failed for {}: {e}", case.case_id);
+                        }
+                    }
+                }
+                let interrupted = case_application::fail_interrupted(repo, CASE_PREFIX).await;
+                let unbound = case_application::log_unbound(repo, CASE_PREFIX).await;
+                if let Some(acsp) = acsp.as_ref() {
+                    acsp.prune_request_journal(repo).await;
+                }
+                info!(
+                    "[DecisionElevation] reconciliation: {} case(s) on record, {} timed out, {} interrupted application(s) failed, {} unbound",
+                    cases.len(),
+                    stale.len(),
+                    interrupted,
+                    unbound.len()
+                );
+            })
+            .map(|_, _act, ctx| ctx.address().do_send(Drive)),
+        );
+    }
+}
+
+impl Handler<Drive> for DecisionElevationActor {
+    type Result = ();
+
+    /// Apply every `approved` case of this panel in the store (independent
+    /// review 3, findings 1, 3 and 4): claim, re-admit the signed approval,
+    /// check the draft, open the pull request and record it.
+    fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
+        let (Some(acsp), Some(store)) = (self.acsp.clone(), self.store.clone()) else {
+            return;
+        };
+        if self.driving {
+            self.drive_again = true;
+            return;
+        }
+        self.driving = true;
+        ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                let repo = store.repository_arc();
+                acsp.settle_parked_supersessions(&repo).await;
+                let mut opened = Vec::new();
+                let mut failed = 0u32;
+                for case in case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await {
+                    if case.category.as_deref() != Some(CATEGORY) {
+                        continue;
+                    }
+                    match apply_case(&repo, &acsp, &case.case_id).await {
+                        Ok(Some(url)) => opened.push(url),
+                        Ok(None) => {}
+                        Err(()) => failed += 1,
+                    }
+                }
+                let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
+                    .await
+                    .len();
+                (opened, failed, awaiting)
+            })
+            .map(|(opened, failed, awaiting), act, ctx| {
+                act.driving = false;
+                act.awaiting_merge = awaiting;
+                if !opened.is_empty() || failed > 0 {
+                    act.elevated_count += opened.len() as u32;
+                    if let Some(url) = opened.last() {
+                        act.last_pr_url = Some(url.clone());
+                    }
+                    act.publish_state(ctx);
+                }
+                if std::mem::take(&mut act.drive_again) {
+                    ctx.address().do_send(Drive);
+                }
+            }),
+        );
+    }
+}
+
+/// Apply one approved decision-elevation case. `Ok(Some(url))` when the pull
+/// request opened and was recorded, `Ok(None)` when the case was not
+/// claimable now, `Err(())` when it failed (recorded with its reason).
+async fn apply_case(
+    repo: &SqliteEnrichmentRepository,
+    acsp: &AcspClient,
+    case_id: &str,
+) -> Result<Option<String>, ()> {
+    let authority = acsp.decision_authority();
+    let (case, decision) = match case_application::claim_for_application(
+        repo,
+        case_id,
+        &authority,
+        |id| acsp.own_journaled_request(id),
+        decision_draft,
+    )
+    .await
+    {
+        Claimed::Ready { case, decision } => (case, decision),
+        Claimed::NotClaimable => return Ok(None),
+        Claimed::Failed => return Err(()),
+    };
+    let body = &case.proposal_json;
+    let text = |k: &str| body.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let (decision_urn, file_path, summary) = (text("decision_urn"), text("file_path"), text("summary"));
+    let draft = decision_draft(&case).unwrap_or_default();
+    if file_path.is_empty() {
+        case_application::fail(repo, case_id, "the case body holds no corpus path").await;
+        return Err(());
+    }
+    if !GitHubPRService::has_github_token() {
+        case_application::fail(
+            repo,
+            case_id,
+            "no GitHub token (PRIVATE_REPO_GITHUB_PAT): the pull request cannot be opened; \
+             configure the token, then retry",
+        )
+        .await;
+        return Err(());
+    }
+    let agent_ctx = AgentContext {
+        agent_id: format!("decision-{}", decision_slug(&decision_urn, &summary)),
+        agent_type: "decision-elevation".into(),
+        task_description: format!("ADR-050 broker-approved elevation of decision {decision_urn}"),
+        session_id: None,
+        // FR2.4 (EXP-AC-002): no model produced a confidence for this
+        // elevation; absence renders as absence.
+        confidence: None,
+        user_id: "acsp-governance".into(),
+    };
+    let title = format!("feat(decision): elevate decision '{summary}' to corpus");
+    let pr_body = format!(
+        "Corpus page for decision record **{summary}**\n\n\
+         URN: `{decision_urn}`\n\n\
+         Approved via the forum governance panel (ADR-050 decision elevation, case \
+         `{case_id}`, signed decision `{}`). The next `force_full` sync re-derives this \
+         decision into `urn:ngm:graph:ontology:assert`; signed attribution stays in the \
+         provenance graph.\n\n🤖 Generated by Claude Code",
+        decision.event_id
+    );
+    match GitHubPRService::new()
+        .create_ontology_pr(&file_path, &draft, &title, &pr_body, &agent_ctx)
+        .await
+    {
+        Ok(url) => {
+            match repo.mark_elevating(case_id, &url).await {
+                Ok(true) => info!("[DecisionElevation] PR created: {url} (case {case_id} elevating)"),
+                Ok(false) => warn!("[DecisionElevation] PR {url} opened but case {case_id} was no longer applying"),
+                Err(e) => error!("[DecisionElevation] PR {url} opened but not recorded on {case_id}: {e}"),
+            }
+            Ok(Some(url))
+        }
+        Err(e) => {
+            case_application::fail(
+                repo,
+                case_id,
+                &format!(
+                    "pull request creation failed: {e}; the outcome upstream may be unknown, \
+                     check the corpus repository before retrying"
+                ),
+            )
+            .await;
+            Err(())
+        }
+    }
+}
+
+impl Handler<PollPrs> for DecisionElevationActor {
+    type Result = ();
+
+    /// GOV-2: poll the pull request of every `elevating` case in the store;
+    /// the URL is durable, so tracking survives a restart (finding 7).
+    fn handle(&mut self, _msg: PollPrs, ctx: &mut Self::Context) {
+        let (Some(acsp), Some(store)) = (self.acsp.clone(), self.store.clone()) else {
+            return;
+        };
+        ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                let repo = store.repository_arc();
+                let cases = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating).await;
+                if cases.is_empty() {
+                    return 0;
+                }
+                if !GitHubPRService::has_github_token() {
+                    warn!(
+                        "[DecisionElevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token",
+                        cases.len()
+                    );
+                    return cases.len();
+                }
+                let pr = GitHubPRService::new();
+                let mut still_open = 0;
+                for case in cases {
+                    let case_id = case.case_id;
+                    let Ok(Some(url)) = repo.pull_request_of(&case_id).await else {
+                        warn!("[DecisionElevation] case {case_id} is elevating with no pull request recorded");
+                        continue;
+                    };
+                    match pr.pr_state(&url).await {
+                        Ok(state) => {
+                            let Some(status) = terminal_for_pr_state(state) else {
+                                still_open += 1;
+                                continue;
+                            };
+                            if let Err(e) = acsp
+                                .publish(&build_case_status_update(PANEL_ID, &case_id, status, &url))
+                                .await
+                            {
+                                warn!("[DecisionElevation] GOV-2 31404 publish failed for {case_id}: {e}");
+                            }
+                            if let Err(e) = repo.resolve_pull_request(&case_id, state == PrState::Merged).await {
+                                warn!("[DecisionElevation] GOV-2 terminal status persist failed for {case_id}: {e}; retrying next poll");
+                                still_open += 1;
+                                continue;
+                            }
+                            info!("[DecisionElevation] case {case_id} terminal: {status} ({url})");
+                        }
+                        Err(e) => {
+                            warn!("[DecisionElevation] GOV-2 PR state poll failed for {case_id}: {e}");
+                            still_open += 1;
+                        }
+                    }
+                }
+                still_open
+            })
+            .map(|open, act, _ctx| act.awaiting_merge = open),
         );
     }
 }
@@ -913,96 +820,6 @@ fn terminal_for_pr_state(state: PrState) -> Option<&'static str> {
         PrState::Merged => Some("decision_elevated"),
         PrState::ClosedUnmerged => Some("decision_abandoned"),
         PrState::Open => None,
-    }
-}
-
-/// Map the published kind-31404 status to the durable terminal case status.
-fn terminal_case_status(status: &str) -> &'static str {
-    if status == "decision_elevated" {
-        case_status::PUBLISHED
-    } else {
-        case_status::ABANDONED
-    }
-}
-
-impl Handler<PollPrs> for DecisionElevationActor {
-    type Result = ();
-
-    fn handle(&mut self, _msg: PollPrs, ctx: &mut Self::Context) {
-        if self.elevating.is_empty() {
-            return;
-        }
-        if !GitHubPRService::has_github_token() {
-            warn!(
-                "[DecisionElevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token; decision_elevated cannot fire until PRIVATE_REPO_GITHUB_PAT is configured",
-                self.elevating.len()
-            );
-            return;
-        }
-        let Some(acsp) = self.acsp.clone() else {
-            return;
-        };
-        let tracked: Vec<(String, TrackedPr)> = self
-            .elevating
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        let pr = GitHubPRService::new();
-        let store = self.store.clone();
-
-        ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move {
-                let mut resolved: Vec<String> = Vec::new();
-                for (case_id, tracked) in tracked {
-                    match pr.pr_state(&tracked.pr_url).await {
-                        Ok(state) => {
-                            let Some(status) = terminal_for_pr_state(state) else {
-                                continue; // still open — keep tracking
-                            };
-                            if let Err(e) = acsp
-                                .publish(&build_case_status_update(
-                                    PANEL_ID,
-                                    &case_id,
-                                    status,
-                                    &tracked.pr_url,
-                                ))
-                                .await
-                            {
-                                warn!("[DecisionElevation] GOV-2 31404 publish failed for {case_id}: {e}");
-                            }
-                            // ADR-2101: the durable terminal status is written
-                            // independently of the publish above — the two facts
-                            // (forum visibility vs durable case authority) fail
-                            // separately, mirroring the ElevationActor. The case
-                            // is only dropped from the in-memory tracking map
-                            // once it is durably terminal, so a persist failure
-                            // retries on the next poll instead of vanishing.
-                            let store_status = terminal_case_status(status);
-                            if let Some(store) = store.as_ref() {
-                                if let Err(e) = store.mark_terminal(&case_id, store_status).await {
-                                    warn!("[DecisionElevation] GOV-2 terminal status persist failed for {case_id}: {e}; retrying next poll");
-                                    continue;
-                                }
-                            }
-                            info!(
-                                "[DecisionElevation] case {case_id} terminal: {status} for decision {} ({})",
-                                tracked.decision_urn, tracked.pr_url
-                            );
-                            resolved.push(case_id);
-                        }
-                        Err(e) => {
-                            warn!("[DecisionElevation] GOV-2 PR state poll failed for {case_id}: {e}");
-                        }
-                    }
-                }
-                resolved
-            })
-            .map(|resolved, act, _ctx| {
-                for case_id in resolved {
-                    act.elevating.remove(&case_id);
-                }
-            }),
-        );
     }
 }
 
@@ -1133,31 +950,16 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_pr_application_never_replays_or_expires_as_if_unapplied() {
-        let c = case("uncertain", "applying", None, NOW - TTL - 1);
-        assert!(plan_reconciliation(vec![c], NOW, TTL).is_empty());
-    }
-
-
-    #[test]
     fn terminal_pr_state_maps_merge_and_abandon() {
-        assert_eq!(
-            terminal_for_pr_state(PrState::Merged),
-            Some("decision_elevated")
-        );
-        assert_eq!(
-            terminal_for_pr_state(PrState::ClosedUnmerged),
-            Some("decision_abandoned")
-        );
+        assert_eq!(terminal_for_pr_state(PrState::Merged), Some("decision_elevated"));
+        assert_eq!(terminal_for_pr_state(PrState::ClosedUnmerged), Some("decision_abandoned"));
         assert_eq!(terminal_for_pr_state(PrState::Open), None);
     }
-
-    // -- ADR-2101 durable case state ------------------------------------
 
     const TTL: i64 = 14 * 24 * 60 * 60;
     const NOW: i64 = 1_800_000_000;
 
-    fn case(id: &str, status: &str, pr_url: Option<&str>, opened_at_s: i64) -> DecisionCase {
+    fn case(id: &str, status: &str, opened_at_s: i64, request: Option<&str>) -> DecisionCase {
         DecisionCase {
             case_id: format!("{CASE_PREFIX}{id}"),
             decision_urn: format!("urn:ngm:kg:decision:{id}"),
@@ -1165,241 +967,38 @@ mod tests {
             draft: "# decision page".into(),
             summary: "a significant decision".into(),
             status: status.into(),
-            pr_url: pr_url.map(str::to_string),
+            pr_url: None,
             opened_at_s,
-            request_event_id: None,
+            request_event_id: request.map(str::to_string),
         }
     }
 
+    /// Only pending cases past the TTL time out; the boundary is exclusive;
+    /// approved, applying and elevating cases are never expired (an approval
+    /// is applied, and a pull request is legitimate work the poll owns).
     #[test]
-    fn terminal_case_status_maps_the_31404_status() {
-        assert_eq!(
-            terminal_case_status("decision_elevated"),
-            case_status::PUBLISHED
-        );
-        assert_eq!(
-            terminal_case_status("decision_abandoned"),
-            case_status::ABANDONED
-        );
+    fn only_stale_pending_cases_time_out() {
+        let cases = vec![
+            case("stale", "pending", NOW - TTL - 1, Some("r")),
+            case("edge", "pending", NOW - TTL, Some("r")),
+            case("approved", "approved", NOW - TTL * 10, Some("r")),
+            case("elevating", "elevating", NOW - TTL * 10, Some("r")),
+            case("applying", "applying", NOW - TTL * 10, Some("r")),
+        ];
+        let stale = stale_pending(&cases, NOW, TTL);
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].case_id, format!("{CASE_PREFIX}stale"));
     }
 
+    /// The open-case budget counts only cases a human can answer: an unbound
+    /// legacy row (no request) does not hold a slot.
     #[test]
-    fn pending_from_rehydrates_the_in_process_case() {
-        let c = case("alpha", case_status::PENDING, None, NOW);
-        let p = pending_from(&c);
-        assert_eq!(p.decision_urn, c.decision_urn);
-        assert_eq!(p.file_path, c.file_path);
-        assert_eq!(p.draft, c.draft);
-        assert_eq!(p.summary, c.summary);
-    }
-
-    #[test]
-    fn reconciliation_resumes_a_tracked_pr() {
-        let c = case(
-            "tracked",
-            case_status::ELEVATING,
-            Some("https://github.com/o/r/pull/3"),
-            NOW - 10,
-        );
-        assert_eq!(
-            plan_reconciliation(vec![c.clone()], NOW, TTL),
-            vec![ReconcileAction::ResumeTracking(c)]
-        );
-    }
-
-    #[test]
-    fn a_tracked_pr_is_never_expired_however_old() {
-        // A long-lived PR is legitimate work the merge poll owns; expiring it
-        // would fabricate a terminal state git disagrees with.
-        let c = case(
-            "ancient",
-            case_status::ELEVATING,
-            Some("https://github.com/o/r/pull/4"),
-            NOW - TTL * 10,
-        );
-        assert_eq!(
-            plan_reconciliation(vec![c.clone()], NOW, TTL),
-            vec![ReconcileAction::ResumeTracking(c)]
-        );
-    }
-
-    #[test]
-    fn reconciliation_reopens_an_approval_that_never_got_a_pr() {
-        // The crash window the finding named: approved, PR creation lost.
-        let c = case("approved", case_status::APPROVED, None, NOW - 60);
-        assert_eq!(
-            plan_reconciliation(vec![c.clone()], NOW, TTL),
-            vec![ReconcileAction::ResumePr(c)]
-        );
-        // A half-written `elevating` row with no PR url is the same situation.
-        let half = case("half", case_status::ELEVATING, None, NOW - 60);
-        assert_eq!(
-            plan_reconciliation(vec![half.clone()], NOW, TTL),
-            vec![ReconcileAction::ResumePr(half)]
-        );
-    }
-
-    #[test]
-    fn reconciliation_rearms_a_case_still_awaiting_a_human() {
-        let c = case("waiting", case_status::PENDING, None, NOW - TTL + 1);
-        assert_eq!(
-            plan_reconciliation(vec![c.clone()], NOW, TTL),
-            vec![ReconcileAction::ResumePending(c)]
-        );
-    }
-
-    #[test]
-    fn reconciliation_expires_stale_unanswered_cases() {
-        let pending = case("stale", case_status::PENDING, None, NOW - TTL - 1);
-        let approved = case("stuck", case_status::APPROVED, None, NOW - TTL - 1);
-        assert_eq!(
-            plan_reconciliation(vec![pending.clone(), approved.clone()], NOW, TTL),
-            vec![
-                ReconcileAction::Expire(pending),
-                ReconcileAction::Expire(approved)
-            ]
-        );
-    }
-
-    #[test]
-    fn reconciliation_skips_terminal_and_unknown_rows() {
-        let plan = plan_reconciliation(
-            vec![
-                case("done", case_status::PUBLISHED, None, NOW),
-                case("gone", case_status::ABANDONED, None, NOW),
-                case("no", case_status::REJECTED, None, NOW),
-                case("weird", "not-a-status", None, NOW),
-            ],
-            NOW,
-            TTL,
-        );
-        assert!(plan.is_empty(), "nothing terminal or unknown is resumed");
-    }
-
-    #[test]
-    fn decision_record_carries_the_roster_label_and_the_no_human_mark() {
-        use crate::services::signed_decision::{test_support::verified, ApproverLabel};
-        use nostr_sdk::prelude::Keys;
-        let (agent, backup) = (Keys::generate(), Keys::generate());
-        let v = verified(&agent, &backup, ApproverLabel::Custodial, "vc-decelev-l", "approve");
-        let r = decision_record(&v);
-        assert!(r.attributed);
-        assert_eq!(r.approver_label.as_deref(), Some("custodial"));
-        assert!(r.no_human_signer);
-        assert_eq!(
-            r.request_signer.as_deref(),
-            Some(agent.public_key().to_hex().as_str())
-        );
-        assert_eq!(r.broker_pubkey.as_deref(), Some(backup.public_key().to_hex().as_str()));
-    }
-
-    /// The record is built only from a sealed `VerifiedDecision`; it
-    /// correlates on the signed event id, so two decisions never collide and a
-    /// re-delivery of one is recognisable.
-    #[test]
-    fn decision_record_correlates_on_the_signed_event_id() {
-        use crate::services::signed_decision::{test_support::verified, ApproverLabel};
-        use nostr_sdk::prelude::Keys;
-        let (agent, human) = (Keys::generate(), Keys::generate());
-        let d = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-x", "approve");
-        let r = decision_record(&d);
-        assert_eq!(r.case_id, "vc-decelev-x");
-        assert_eq!(r.outcome, "approve");
-        assert!(r.writeback_triggered, "approve triggers the corpus write");
-        assert!(!r.writeback_committed, "the merge is what commits, not this");
-        assert_eq!(r.decision_event_id.as_deref(), Some(d.event_id.as_str()));
-        assert_eq!(r.decision_created_at_s, Some(d.created_at as i64));
-        assert!(r.activity_urn.starts_with("urn:visionclaw:execution:"));
-        assert_eq!(r.activity_urn, decision_record(&d).activity_urn);
-        let other = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-x", "approve");
-        assert_ne!(r.activity_urn, decision_record(&other).activity_urn);
-        let reject = verified(&agent, &human, ApproverLabel::Human, "vc-decelev-y", "reject");
-        assert!(!decision_record(&reject).writeback_triggered);
-    }
-
-    /// Integration-style: a real temp SQLite file carries open cases across a
-    /// process boundary and the planner resumes exactly the right work.
-    #[tokio::test]
-    async fn open_cases_survive_a_restart_and_plan_correctly() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("enrichment.sqlite3");
-        let opened_at = now_s();
-        {
-            let store = DecisionElevationStore::open(&path).await.unwrap();
-            for (id, _s) in [("waiting", ()), ("tracked", ()), ("done", ())] {
-                store
-                    .open_case(&DecisionCase::opening(
-                        format!("{CASE_PREFIX}{id}"),
-                        format!("urn:ngm:kg:decision:{id}"),
-                        format!("decisions/{id}.md"),
-                        "# decision page",
-                        "a significant decision",
-                        opened_at,
-                    ))
-                    .await
-                    .unwrap();
-            }
-            store
-                .mark_elevating(
-                    &format!("{CASE_PREFIX}tracked"),
-                    "https://github.com/o/r/pull/11",
-                )
-                .await
-                .unwrap();
-            store
-                .mark_terminal(&format!("{CASE_PREFIX}done"), case_status::PUBLISHED)
-                .await
-                .unwrap();
-        } // every handle dropped — the process "crashes"
-
-        let store = DecisionElevationStore::open(&path).await.unwrap();
-        let mut plan = plan_reconciliation(store.open_cases().await.unwrap(), now_s(), TTL);
-        plan.sort_by_key(|a| match a {
-            ReconcileAction::ResumeTracking(c)
-            | ReconcileAction::ResumePr(c)
-            | ReconcileAction::ResumePending(c)
-            | ReconcileAction::Expire(c) => c.case_id.clone(),
-        });
-
-        assert_eq!(plan.len(), 2, "the published case is not resumed: {plan:?}");
-        match &plan[0] {
-            ReconcileAction::ResumeTracking(c) => {
-                assert_eq!(c.case_id, format!("{CASE_PREFIX}tracked"));
-                assert_eq!(c.pr_url.as_deref(), Some("https://github.com/o/r/pull/11"));
-            }
-            other => panic!("expected the tracked PR to resume, got {other:?}"),
-        }
-        match &plan[1] {
-            ReconcileAction::ResumePending(c) => {
-                assert_eq!(c.case_id, format!("{CASE_PREFIX}waiting"));
-                assert_eq!(c.draft, "# decision page", "the draft survives a restart");
-            }
-            other => panic!("expected the unanswered case to re-arm, got {other:?}"),
-        }
-    }
-
-    /// The same durable store, wound past the TTL, times the case out instead.
-    #[tokio::test]
-    async fn a_stale_stored_case_plans_an_expiry() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("enrichment.sqlite3");
-        let store = DecisionElevationStore::open(&path).await.unwrap();
-        store
-            .open_case(&DecisionCase::opening(
-                format!("{CASE_PREFIX}stale"),
-                "urn:ngm:kg:decision:stale",
-                "decisions/stale.md",
-                "# decision page",
-                "a significant decision",
-                now_s() - TTL - 1,
-            ))
-            .await
-            .unwrap();
-
-        let plan = plan_reconciliation(store.open_cases().await.unwrap(), now_s(), TTL);
-        assert!(
-            matches!(plan.as_slice(), [ReconcileAction::Expire(c)] if c.case_id == format!("{CASE_PREFIX}stale")),
-            "{plan:?}"
-        );
+    fn the_budget_counts_only_answerable_cases() {
+        let cases = vec![
+            case("a", "pending", NOW, Some("r")),
+            case("b", "pending", NOW, None),
+            case("c", "approved", NOW, Some("r")),
+        ];
+        assert_eq!(answerable_open(&cases), 1);
     }
 }

@@ -158,11 +158,11 @@ pub async fn writeback(
     );
     let admitted = match writeback_admission(&caller, wb.decision) {
         Ok(a) => a,
-        Err(reason) => {
-            log::warn!("[ingest-writeback] refused case={case_id}: {reason}");
+        Err((code, reason)) => {
+            log::warn!("[ingest-writeback] refused case={case_id}: {code} {reason}");
             return HttpResponse::Conflict().json(serde_json::json!({
                 "success": false,
-                "code": "approver_mismatch",
+                "code": code,
                 "error": reason,
             }));
         }
@@ -177,12 +177,32 @@ pub async fn writeback(
 }
 
 /// The decision this route hands the decide core for an authenticated
-/// `caller`. `Err` (409) when the body's `approvedBy` names someone else.
+/// `caller`. `Err((code, reason))` (409) when the case is an elevation case
+/// or the body's `approvedBy` names someone else.
+///
+/// An elevation case (`vc-elev-…`, `vc-decelev-…`, any generation) is
+/// refused outright: its approval opens a corpus pull request, and only a
+/// signed, attributed decision may lead there. Until the third independent
+/// review (2026-12-21, finding 1) an Admin's write here approved a
+/// `vc-decelev-` case with no signed decision and the next boot opened a pull
+/// request from it. Whether this route may write `:summary` triples at all
+/// stays the owner's open decision; it never approves an elevation case.
 pub(crate) fn writeback_admission(
     caller: &str,
     decision: WritebackDecision,
-) -> Result<AdmittedDecision, String> {
-    let caller_key = writeback_attribution(caller, decision.approved_by.as_deref())?;
+) -> Result<AdmittedDecision, (&'static str, String)> {
+    if crate::adapters::sqlite_enrichment_repository::is_elevation_case_id(&decision.case_id) {
+        return Err((
+            "elevation_case_needs_signed_decision",
+            format!(
+                "case {} is an elevation case: it is decided only by a signed kind-31403 (the \
+                 decide routes, the headset or the forum), never by a write-back",
+                decision.case_id
+            ),
+        ));
+    }
+    let caller_key = writeback_attribution(caller, decision.approved_by.as_deref())
+        .map_err(|e| ("approver_mismatch", e))?;
     let req = BrokerDecisionRequest {
         outcome: decision.decision,
         reasoning: decision.reasoning,
@@ -290,7 +310,7 @@ mod tests {
         let enrich = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
             .await
             .unwrap();
-        let case_id = "vc-elev-wb";
+        let case_id = "kanban-wb";
         enrich
             .create_or_update(&EnrichmentProposal {
                 case_id: case_id.into(),
@@ -358,6 +378,64 @@ mod tests {
             enrich.get(case_id).await.unwrap().unwrap().status,
             "approved"
         );
+    }
+
+    /// Review 3, finding 1 (HIGH), the reviewer's steps: (1) an Admin calls
+    /// `POST /api/ingest/writeback` approving a pending `vc-decelev-` case;
+    /// (2) the server restarts; (3) a corpus pull request is opened. The
+    /// route now refuses every elevation case id (both prefixes, any
+    /// generation) before anything is recorded; the store refuses an unsigned
+    /// write on one even if a caller got past the route; and the boot path
+    /// has nothing to resume: an approved case with no signed decision is
+    /// never claimed. Before, step (1) moved the case to `approved` and the
+    /// boot reconciliation's `ResumePr` opened the pull request.
+    #[tokio::test]
+    async fn r3_finding1_an_unsigned_writeback_never_leads_to_a_pull_request() {
+        use crate::adapters::sqlite_enrichment_repository::{
+            EnrichmentProposal, SqliteEnrichmentRepository,
+        };
+        use crate::adapters::OxigraphOntologyRepository;
+        use crate::handlers::enrichment_proposals_handler::{decide_core, AdmittedDecision, BrokerDecisionRequest};
+        let dir = tempfile::tempdir().unwrap();
+        let onto = OxigraphOntologyRepository::open(&dir.path().join("oxi")).await.unwrap();
+        let enrich = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        for case_id in ["vc-decelev-sig", "vc-decelev-sig--2", "vc-elev-term", "vc-elev-term--4"] {
+            enrich
+                .open_case(&EnrichmentProposal {
+                    case_id: case_id.into(),
+                    category: Some("decision-elevation".into()),
+                    source_iri: None,
+                    proposal_json: serde_json::json!({"draft": "# d", "file_path": "d.md"}),
+                    status: "pending".into(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .unwrap();
+            // (1) The route refuses it.
+            let refused = writeback_admission(
+                PK,
+                WritebackDecision {
+                    case_id: case_id.into(),
+                    decision: "approve".into(),
+                    approved_by: None,
+                    reasoning: Some("merged upstream".into()),
+                },
+            )
+            .unwrap_err();
+            assert_eq!(refused.0, "elevation_case_needs_signed_decision", "{case_id}");
+            // Even an administrative admission built by hand is refused by
+            // the decide core's store write, with nothing recorded.
+            let by_hand = AdmittedDecision::administrative(
+                BrokerDecisionRequest { outcome: "approve".into(), ..Default::default() },
+                Some(PK.into()),
+            );
+            assert!(decide_core(case_id, by_hand, &enrich, &onto).await.is_err());
+            assert_eq!(enrich.get(case_id).await.unwrap().unwrap().status, "pending");
+            assert!(enrich.decisions_for(case_id).await.unwrap().is_empty());
+            // (2)+(3) Nothing can be claimed for application at boot.
+            assert!(!enrich.claim_application(case_id).await.unwrap());
+        }
     }
 
     #[test]

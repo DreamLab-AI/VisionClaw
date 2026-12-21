@@ -37,7 +37,7 @@ use crate::actors::messages::BroadcastMessage;
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
     EnrichmentProposal as StoredProposal, EnrichmentStoreError, SqliteEnrichmentRepository,
-    StoredDecision,
+    StoredDecision, DecisionProvenance, UnsignedDecision, CaseState,
 };
 use crate::adapters::OxigraphOntologyRepository;
 use crate::domain::broker::{
@@ -1005,15 +1005,18 @@ pub(crate) fn admit_signed_decision(
 }
 
 /// Admit a superseding kind-31403 for `case_id` that arrived on `channel`.
-/// `decisions` are the decisions recorded on the case. The superseded
-/// decision must be one of them and carry a signed event id; authority,
-/// roster, custodial guard, rationale and future-skew are checked by
-/// [`signed_decision::verify_signed_supersession`].
+/// `decisions` are the decisions recorded on the case and `chain` the
+/// supersessions recorded on it. The superseded event must be a signed
+/// decision among `decisions`, or a supersession in `chain` (a supersession
+/// of a supersession, independent review 3, finding 8); authority, roster,
+/// custodial guard, rationale and future-skew are checked by
+/// [`signed_decision::verify_signed_supersession`] against it.
 pub(crate) fn admit_supersession(
     case_id: &str,
     event: &NostrEvent,
     stored: Option<&StoredProposal>,
     decisions: &[crate::adapters::sqlite_enrichment_repository::StoredDecision],
+    chain: &[crate::adapters::sqlite_enrichment_repository::StoredSupersession],
     authority: &DecisionAuthority,
     channel: signed_decision::DecisionChannel,
 ) -> Result<signed_decision::VerifiedSupersession, AdmissionRefusal> {
@@ -1026,23 +1029,46 @@ pub(crate) fn admit_supersession(
         ));
     };
     let target = signed_decision::supersedes_target(&event.tags).unwrap_or_default();
-    let Some(superseded) = decisions.iter().find(|d| {
+    let signed_decision_row = decisions.iter().find(|d| {
         d.decision_event_id
             .as_deref()
             .is_some_and(|id| id.eq_ignore_ascii_case(target))
-    }) else {
-        return Err(AdmissionRefusal::new(
-            StatusCode::CONFLICT,
-            "decision_supersession_target",
-            format!("the decision {target} it supersedes is not recorded on case {case_id}"),
-        ));
-    };
-    let target = signed_decision::SupersededDecision {
-        case_id: superseded.case_id.clone(),
-        event_id: target.to_ascii_lowercase(),
-        signer: superseded.broker_pubkey.clone(),
-        created_at: superseded.decision_created_at_s.map(|t| t.max(0) as u64),
-        request_signer: superseded.request_signer.clone(),
+    });
+    let target = match signed_decision_row {
+        Some(superseded) => signed_decision::SupersededDecision {
+            case_id: superseded.case_id.clone(),
+            event_id: target.to_ascii_lowercase(),
+            signer: superseded.broker_pubkey.clone(),
+            created_at: superseded.decision_created_at_s.map(|t| t.max(0) as u64),
+            request_signer: superseded.request_signer.clone(),
+        },
+        None => {
+            let Some(link) = chain
+                .iter()
+                .find(|s| s.superseding_event_id.eq_ignore_ascii_case(target))
+            else {
+                return Err(AdmissionRefusal::new(
+                    StatusCode::CONFLICT,
+                    "decision_supersession_target",
+                    format!(
+                        "the decision {target} it supersedes is not recorded on case {case_id}"
+                    ),
+                ));
+            };
+            // The proposal the chain started from: the request signer of the
+            // case's signed decision (the custodial guard reads it).
+            let request_signer = decisions
+                .iter()
+                .find(|d| d.decision_event_id.is_some())
+                .and_then(|d| d.request_signer.clone());
+            signed_decision::SupersededDecision {
+                case_id: link.case_id.clone(),
+                event_id: target.to_ascii_lowercase(),
+                signer: Some(link.signer.clone()),
+                created_at: Some(link.signed_at_s.max(0) as u64),
+                request_signer,
+            }
+        }
     };
     let tier = declared_tier_of(&stored.proposal_json);
     Ok(signed_decision::verify_signed_supersession(
@@ -1181,6 +1207,10 @@ impl From<EnrichmentStoreError> for CommitError {
                 code: "decision_stale",
                 error: e.to_string(),
             },
+            EnrichmentStoreError::ElevationNeedsSignedDecision(_) => Self::Refused {
+                code: "elevation_needs_signed_decision",
+                error: e.to_string(),
+            },
             other => Self::Store(format!("failed to persist decision: {other}")),
         }
     }
@@ -1225,12 +1255,32 @@ pub(crate) async fn commit_decision(
         no_human_signer: record.no_human_signer,
         request_signer: record.request_signer.clone(),
     };
-    // A signed decision, or an unsigned administrative write, closes the case.
-    // A recommendation is recorded, but the case stays open for a signed one.
-    let persisted = if record.attribution.applies() {
-        repo.record_decision_once(&stored).await
-    } else {
-        repo.record_unapplied_decision(&stored).await
+    // Through the case state machine: a signed decision is recorded from the
+    // sealed `VerifiedDecision` and closes the case; an unsigned
+    // administrative write closes it only when it is not an elevation case
+    // (independent review 3, finding 1); a recommendation is recorded and the
+    // case stays open for a signed decision.
+    let persisted = match (signed, record.attribution) {
+        (Some(v), _) => {
+            repo.record_signed_decision(
+                v,
+                DecisionProvenance {
+                    activity_urn: record.activity_urn.clone(),
+                    proposal_urn: record.proposal_urn.clone(),
+                    owner_did: record.owner_did.clone(),
+                    decided_at_ms: record.decided_at_ms as i64,
+                },
+            )
+            .await
+        }
+        (None, AttributionKind::UnsignedAdministrative) => {
+            repo.record_unsigned_decision(&stored, UnsignedDecision::Administrative)
+                .await
+        }
+        (None, _) => {
+            repo.record_unsigned_decision(&stored, UnsignedDecision::Recommendation)
+                .await
+        }
     };
     let (_, inserted) = persisted.map_err(CommitError::from)?;
     if !inserted {
@@ -1503,7 +1553,9 @@ pub(crate) async fn decide_core(
             created_at: 0,
             updated_at: 0,
         };
-        if let Err(e) = repo.create_or_update(&stub).await {
+        // Insert-only, in one statement: a case opened in between by its
+        // owning actor is never overwritten (independent review 3).
+        if let Err(e) = repo.insert_stub_if_absent(&stub).await {
             warn!("[enrichment-decide] stub create failed case={case_id}: {e}");
         }
     }
@@ -1537,6 +1589,17 @@ pub(crate) async fn decide_core(
         is_new_case,
         signed,
     })
+}
+
+/// Record what forwarding a signed decision to the forum did, against it.
+async fn record_forward(state: &AppState, event_id: &str, outcome: &str) {
+    if let Err(e) = state
+        .sqlite_enrichment_repository
+        .record_forum_forward(event_id, outcome)
+        .await
+    {
+        warn!("[enrichment-decide] forum-forward outcome not recorded for {event_id}: {e}");
+    }
 }
 
 /// The tail of the decide path after persisting: broadcasts, the forum
@@ -1599,24 +1662,40 @@ async fn finish_decision(
             );
             "not_signed"
         }
-        (Some(event), Some(client)) => match client.publish_signed(event).await {
-            Ok(id) => {
-                info!(
-                    "[enrichment-decide] forum projection published case={case_id} kind=31403 event={id}"
-                );
-                "published"
+        (Some(event), Some(client)) => {
+            // A supersession of this decision that the relay delivered first
+            // is applied now, before any claim (independent review 3,
+            // finding 2); the claim is refused until it is.
+            client
+                .settle_parked_supersessions(&state.sqlite_enrichment_repository)
+                .await;
+            match client.publish_signed(event).await {
+                Ok(id) => {
+                    info!(
+                        "[enrichment-decide] forum projection published case={case_id} kind=31403 event={id}"
+                    );
+                    record_forward(state, &event.id, "published").await;
+                    "published"
+                }
+                Err(e) => {
+                    // S2 (independent review 3): a roster key that is not a
+                    // forum admin has its decision applied here while the
+                    // forum refuses it, so no forum supersession can ever name
+                    // it. Recorded against the decision and shown in the case
+                    // history and on the lifecycle status route.
+                    warn!(
+                        "[enrichment-decide] DEGRADED: forum projection FAILED case={case_id}: {e} — decision recorded locally but NOT visible in the forum broker_decisions, so no forum supersession can name it"
+                    );
+                    record_forward(state, &event.id, &format!("refused: {e}")).await;
+                    "failed"
+                }
             }
-            Err(e) => {
-                warn!(
-                    "[enrichment-decide] DEGRADED: forum projection FAILED case={case_id}: {e} — decision recorded locally but NOT visible in the forum broker_decisions"
-                );
-                "failed"
-            }
-        },
-        (Some(_), None) => {
+        }
+        (Some(event), None) => {
             warn!(
                 "[enrichment-decide] DEGRADED: forum projection SKIPPED for case={case_id} — no AcspClient configured (set FORUM_RELAY_URL + ACSP_PANEL_NOSTR_KEY_FILE or ACSP_PANEL_NOSTR_PRIVKEY). The decision is recorded + written locally but is INVISIBLE to the forum broker_decisions."
             );
+            record_forward(state, &event.id, "skipped: no forum client configured").await;
             "skipped"
         }
     };
@@ -1807,12 +1886,213 @@ pub(crate) async fn case_history_body(
         .map(SupersessionRow::from)
         .collect();
     let superseded_pending_review = supersessions.iter().any(|s| s.pending_review);
+    // The case's own lifecycle (independent review 3): every transition with
+    // its cause and reason, the status now, and why it is there when it
+    // failed; what forwarding each signed decision to the forum did (S2); and
+    // supersessions parked or refused for it.
+    let transitions = repo
+        .transitions_for(case_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let forwards: serde_json::Map<String, serde_json::Value> = repo
+        .forum_forwards_for(case_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(id, outcome)| (id, serde_json::Value::String(outcome)))
+        .collect();
+    let inbox: Vec<_> = repo
+        .supersession_inbox(None)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|p| p.case_id == case_id)
+        .map(|p| serde_json::json!({
+            "superseding_event_id": p.superseding_event_id,
+            "superseded_event_id": p.superseded_event_id,
+            "state": p.state,
+            "reason": p.reason,
+            "signed_at_s": p.signed_at_s,
+        }))
+        .collect();
+    let stored = repo.get(case_id).await.map_err(|e| e.to_string())?;
+    let status = stored.as_ref().map(|p| p.status.clone());
+    let status_reason = transitions
+        .last()
+        .filter(|t| Some(&t.to_status) == status.as_ref())
+        .and_then(|t| t.reason.clone());
     Ok(serde_json::json!({
         "case_id": case_id,
+        "status": status,
+        "status_reason": status_reason,
+        "request_unbound": stored.as_ref().is_some_and(crate::adapters::sqlite_enrichment_repository::lifecycle::is_unbound_pending),
         "decisions": decisions,
+        "forum_forward": forwards,
         "supersessions": supersessions,
+        "supersession_inbox": inbox,
         "superseded_pending_review": superseded_pending_review,
+        "transitions": transitions,
     }))
+}
+
+/// The lifecycle status body: the state machine itself, and every elevation
+/// case that needs a person: failed applications and refused publications
+/// with their reasons, approved cases waiting to be applied, approved cases
+/// that record no signed decision (never applied), pending cases that record
+/// no request (data from before requests were recorded: re-propose them),
+/// supersessions parked or refused, and signed decisions the forum did not
+/// take.
+pub(crate) async fn lifecycle_status_body(
+    repo: &SqliteEnrichmentRepository,
+) -> Result<serde_json::Value, String> {
+    use crate::adapters::sqlite_enrichment_repository::lifecycle::{
+        is_unbound_pending, CaseState as S, ELEVATION_CASE_PREFIXES, TRANSITIONS,
+    };
+    let mut failed = Vec::new();
+    let mut publish_failed = Vec::new();
+    let mut awaiting_application = Vec::new();
+    let mut approved_without_signed_decision = Vec::new();
+    let mut unbound = Vec::new();
+    for prefix in ELEVATION_CASE_PREFIXES {
+        for p in repo.cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
+            let reason = || async {
+                repo.transitions_for(&p.case_id)
+                    .await
+                    .ok()
+                    .and_then(|t| t.last().and_then(|t| t.reason.clone()))
+            };
+            match S::parse(&p.status) {
+                Some(S::Failed) => failed.push(serde_json::json!({
+                    "case_id": p.case_id, "reason": reason().await,
+                })),
+                Some(S::PublishFailed) => publish_failed.push(serde_json::json!({
+                    "case_id": p.case_id, "reason": reason().await,
+                })),
+                Some(S::Approved) => {
+                    let signed = repo
+                        .signed_approval_event(&p.case_id)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if signed.is_some() {
+                        awaiting_application.push(serde_json::json!({ "case_id": p.case_id }));
+                    } else {
+                        approved_without_signed_decision
+                            .push(serde_json::json!({ "case_id": p.case_id }));
+                    }
+                }
+                Some(S::Pending) if is_unbound_pending(&p) => unbound.push(serde_json::json!({
+                    "case_id": p.case_id, "created_at": p.created_at,
+                })),
+                _ => {}
+            }
+        }
+    }
+    let inbox = repo.supersession_inbox(None).await.map_err(|e| e.to_string())?;
+    let forwards: Vec<_> = repo
+        .forum_forward_refusals()
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(case_id, event_id, outcome)| {
+            serde_json::json!({ "case_id": case_id, "decision_event_id": event_id, "forum_forward": outcome })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "transitions": TRANSITIONS
+            .iter()
+            .map(|(f, t, c)| serde_json::json!({ "from": f, "to": t, "cause": c }))
+            .collect::<Vec<_>>(),
+        "failed": failed,
+        "publish_failed": publish_failed,
+        "awaiting_application": awaiting_application,
+        "approved_without_signed_decision": approved_without_signed_decision,
+        "pending_without_request": unbound,
+        "supersessions_awaiting_target": inbox.iter().filter(|p| p.state == "awaiting-target").collect::<Vec<_>>(),
+        "supersessions_refused": inbox.iter().filter(|p| p.state == "refused").collect::<Vec<_>>(),
+        "forum_forward_not_published": forwards,
+    }))
+}
+
+/// `GET /api/broker/cases/lifecycle` — [`lifecycle_status_body`]. Read-only;
+/// mounted in the power-user-gated broker scope.
+pub async fn lifecycle_status(state: web::Data<AppState>) -> HttpResponse {
+    match lifecycle_status_body(&state.sqlite_enrichment_repository).await {
+        Ok(body) => HttpResponse::Ok().json(body),
+        Err(e) => {
+            warn!("[enrichment-decide] lifecycle status read failed: {e}");
+            HttpResponse::InternalServerError()
+                .json(serde_json::json!({ "success": false, "error": e }))
+        }
+    }
+}
+
+/// What a retry request did, as an HTTP response.
+pub(crate) async fn retry_application_body(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    by: &str,
+) -> (actix_web::http::StatusCode, serde_json::Value) {
+    use crate::adapters::sqlite_enrichment_repository::lifecycle::{generation_of, is_elevation_case_id};
+    use actix_web::http::StatusCode;
+    if !is_elevation_case_id(case_id) {
+        return (
+            StatusCode::CONFLICT,
+            serde_json::json!({ "success": false, "code": "not_an_elevation_case",
+                "error": "only an elevation case is applied, so only one can be retried" }),
+        );
+    }
+    // A later generation supersedes a failed case: retrying it would apply
+    // the same subject twice.
+    let base = generation_of(case_id).0;
+    let prefix = crate::adapters::sqlite_enrichment_repository::lifecycle::ELEVATION_CASE_PREFIXES
+        .iter()
+        .find(|p| case_id.starts_with(*p))
+        .copied()
+        .unwrap_or_default();
+    if let Ok(rows) = repo.cases_with_prefix(prefix).await {
+        let mine = generation_of(case_id).1;
+        if let Some(later) = rows
+            .iter()
+            .find(|p| generation_of(&p.case_id).0 == base && generation_of(&p.case_id).1 > mine)
+        {
+            return (
+                StatusCode::CONFLICT,
+                serde_json::json!({ "success": false, "code": "case_reproposed",
+                    "error": format!("case {case_id} was re-proposed as {}; retry that case instead", later.case_id) }),
+            );
+        }
+    }
+    match repo.retry_application(case_id, by).await {
+        Ok(true) => (
+            StatusCode::OK,
+            serde_json::json!({ "success": true, "case_id": case_id, "status": CaseState::Approved }),
+        ),
+        Ok(false) => (
+            StatusCode::CONFLICT,
+            serde_json::json!({ "success": false, "code": "case_not_failed",
+                "error": format!("case {case_id} is not a failed application with a signed approval") }),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "success": false, "error": e.to_string() }),
+        ),
+    }
+}
+
+/// `POST /api/broker/cases/{id}/retry` — a deliberate retry of a failed
+/// application (`failed → approved`); the owning elevation actor then applies
+/// the case again, re-admitting its signed approval. Mounted in the
+/// power-user-gated broker scope.
+pub async fn retry_application(
+    user: crate::settings::auth_extractor::AuthenticatedUser,
+    path: web::Path<String>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
+    let case_id = path.into_inner();
+    let (status, body) =
+        retry_application_body(&state.sqlite_enrichment_repository, &case_id, &user.pubkey).await;
+    info!("[enrichment-decide] retry of case={case_id} by {}: {status}", user.pubkey);
+    HttpResponse::build(status).json(body)
 }
 
 /// The agent-only sign-off list body, newest first.
@@ -2619,7 +2899,8 @@ mod signed_decision_tests {
                 approver_label: Some("human".into()),
                 action: "reject".into(),
                 reasoning: Some("overturned".into()),
-                signed_at_s: 10,
+                // Dated after the decision it supersedes, as admission requires.
+                signed_at_s: rows[0].decision_created_at_s.unwrap() + 1,
                 recorded_at_ms: 20,
                 authority: "original-signer".into(),
                 effect: SupersessionEffect::Recorded,
@@ -3044,6 +3325,62 @@ mod signed_decision_tests {
             .unwrap();
         assert!(outcome.inserted && outcome.writeback_committed);
         Ok(record)
+    }
+
+    /// Review 3, S2 and finding 7, what the API shows: a signed decision the
+    /// forum refused to take (a roster key that is not a forum admin) is
+    /// recorded against the decision and shown in the case history and on
+    /// the lifecycle status route; a failed application is listed with its
+    /// reason and can be retried through the retry route once, never on a
+    /// case that was re-proposed.
+    #[tokio::test]
+    async fn r3_refused_forwards_and_failed_applications_are_visible_and_retryable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let auth = || authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
+        decide_signed(&enrich, &onto, "vc-elev-s2", &agent, &human, auth()).await.unwrap();
+        let event_id = enrich.decisions_for("vc-elev-s2").await.unwrap()[0]
+            .decision_event_id
+            .clone()
+            .unwrap();
+        enrich
+            .record_forum_forward(&event_id, "refused: forum rejected: blocked: admin only")
+            .await
+            .unwrap();
+        let history = case_history_body(&enrich, "vc-elev-s2").await.unwrap();
+        assert_eq!(history["forum_forward"][&event_id], "refused: forum rejected: blocked: admin only");
+        assert_eq!(history["status"], "approved");
+        let status = lifecycle_status_body(&enrich).await.unwrap();
+        assert_eq!(status["forum_forward_not_published"][0]["decision_event_id"], event_id);
+        assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
+        assert_eq!(status["transitions"].as_array().unwrap().len(), 12);
+
+        // A failed application: listed with its reason, retried once.
+        assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
+        assert!(enrich.mark_application_failed("vc-elev-s2", "no GitHub token").await.unwrap());
+        let status = lifecycle_status_body(&enrich).await.unwrap();
+        assert_eq!(status["failed"][0]["reason"], "no GitHub token");
+        let history = case_history_body(&enrich, "vc-elev-s2").await.unwrap();
+        assert_eq!(history["status_reason"], "no GitHub token");
+        let (code, _) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(enrich.get("vc-elev-s2").await.unwrap().unwrap().status, "approved");
+        let (code, body) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
+        assert_eq!((code, body["code"].as_str()), (StatusCode::CONFLICT, Some("case_not_failed")));
+        // Not an elevation case; or a case re-proposed since: refused.
+        let (code, _) = retry_application_body(&enrich, "kanban-1", "operator").await;
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
+        assert!(enrich.mark_application_failed("vc-elev-s2", "again").await.unwrap());
+        let mut later = stored_case(None);
+        later.case_id = "vc-elev-s2--2".into();
+        enrich.open_case(&later).await.unwrap();
+        let (code, body) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
+        assert_eq!((code, body["code"].as_str()), (StatusCode::CONFLICT, Some("case_reproposed")));
+        // A pending case with no request is listed as one to re-propose.
+        let status = lifecycle_status_body(&enrich).await.unwrap();
+        assert_eq!(status["pending_without_request"][0]["case_id"], "vc-elev-s2--2");
     }
 
     #[tokio::test]

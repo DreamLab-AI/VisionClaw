@@ -272,6 +272,14 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
         crate::handlers::headset_signer_handler::register(web::scope("/broker"))
             .wrap(RequireAuth::power_user())
             .route("/inbox", web::get().to(inbox))
+            .route(
+                "/cases/lifecycle",
+                web::get().to(crate::handlers::enrichment_proposals_handler::lifecycle_status),
+            )
+            .route(
+                "/cases/{id}/retry",
+                web::post().to(crate::handlers::enrichment_proposals_handler::retry_application),
+            )
             .route("/cases/{id}", web::get().to(case_by_id))
             // REC-2 / D3 (PRD-023 WP-4): the control-centre operator decide
             // path. Power-user-gated by the surrounding scope; funnels through

@@ -32,6 +32,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+pub mod lifecycle;
+pub use lifecycle::{
+    approvals, is_elevation_case_id, CaseState, CaseTransition, DecisionProvenance,
+    ParkedSupersession, UnsignedDecision,
+};
+
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tokio_rusqlite::Connection;
@@ -155,6 +161,45 @@ CREATE INDEX IF NOT EXISTS enrichment_supersession_case_idx
     ON enrichment_supersessions(case_id, recorded_at_ms);
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0009_decision_supersessions');
+
+-- 0010 (independent review 3, 2026-12-21): the case state machine
+-- (`sqlite_enrichment_repository::lifecycle`). Every status change is logged
+-- here in the transaction that makes it, with its cause, the reason of a
+-- failure or refusal, and the detail (the pull-request URL of `elevating`,
+-- the decision event of a decision): durable for both elevation actors.
+CREATE TABLE IF NOT EXISTS enrichment_case_transitions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id      TEXT    NOT NULL,
+    from_status  TEXT,
+    to_status    TEXT    NOT NULL,
+    cause        TEXT    NOT NULL,
+    reason       TEXT,
+    detail       TEXT,
+    at_ms        INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS enrichment_case_transition_idx
+    ON enrichment_case_transitions(case_id, id);
+
+-- Supersessions that could not be recorded on arrival: waiting for the
+-- decision they name (`awaiting-target`), or verified and refused (`refused`,
+-- with the reason). A claim for application is refused while one naming a
+-- recorded decision of the case is still waiting.
+CREATE TABLE IF NOT EXISTS enrichment_supersession_inbox (
+    superseding_event_id TEXT    PRIMARY KEY,
+    case_id              TEXT    NOT NULL,
+    superseded_event_id  TEXT    NOT NULL,
+    event_json           TEXT    NOT NULL,
+    signed_at_s          INTEGER NOT NULL,
+    received_at_ms       INTEGER NOT NULL,
+    state                TEXT    NOT NULL,
+    reason               TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS enrichment_supersession_inbox_case_idx
+    ON enrichment_supersession_inbox(case_id, state);
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0010_case_lifecycle');
 "#;
 
 /// The newest kind-31403 decision event a subscription has processed.
@@ -195,6 +240,14 @@ pub enum EnrichmentStoreError {
     /// one that has already been superseded.
     #[error("supersession refused: {0}")]
     SupersessionTarget(String),
+    /// A status change the state machine does not allow
+    /// ([`lifecycle::TRANSITIONS`]), or not through this call.
+    #[error("transition {from} -> {to} refused: {why}")]
+    IllegalTransition { from: String, to: String, why: String },
+    /// An unsigned decision would have moved an elevation case: only a
+    /// signed, attributed decision moves one towards application.
+    #[error("case {0} is an elevation case: only a signed, attributed decision moves it")]
+    ElevationNeedsSignedDecision(String),
 }
 
 pub type Result<T> = std::result::Result<T, EnrichmentStoreError>;
@@ -266,7 +319,12 @@ fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
              ON enrichment_decisions(decided_at_ms)
              WHERE no_human_signer = 1;
          INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0008_decision_approver_label');",
-    )
+    )?;
+    // 0010 (independent review 3): the signed 31403 kept with its decision, so
+    // an application re-admits it through the one admission; and what
+    // happened when it was forwarded to the forum (S2).
+    add_column_if_missing(c, "enrichment_decisions", "decision_event_json", "TEXT")?;
+    add_column_if_missing(c, "enrichment_decisions", "forum_forward", "TEXT")
 }
 
 /// The decision columns every full read selects, in [`row_to_decision`] order.
@@ -625,6 +683,10 @@ impl SqliteEnrichmentRepository {
     pub async fn open(db_path: &Path) -> Result<Self> {
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
         conn.call(|c| -> rusqlite::Result<_> {
+            // Writers on other connections to this file (the decision
+            // subscription, the decision-elevation actor) wait for the write
+            // lock instead of failing at once (independent review 3, S1).
+            c.busy_timeout(std::time::Duration::from_secs(10))?;
             c.execute_batch(CREATE_SCHEMA)?;
             apply_additive_migrations(c)?;
             Ok(())
@@ -644,64 +706,6 @@ impl SqliteEnrichmentRepository {
     /// Convenience accessor for tests.
     pub fn connection(&self) -> &Arc<Connection> {
         &self.conn
-    }
-
-    /// Insert or replace a proposal row (idempotent upsert keyed on `case_id`).
-    /// `created_at` is preserved on replace via COALESCE against the prior row.
-    pub async fn create_or_update(&self, p: &EnrichmentProposal) -> Result<()> {
-        let case_id = p.case_id.clone();
-        let category = p.category.clone();
-        let source_iri = p.source_iri.clone();
-        let proposal_json = serde_json::to_string(&p.proposal_json).map_err(map_json_err)?;
-        let status = p.status.clone();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare_cached(
-                    "INSERT INTO enrichment_proposals
-                         (case_id, category, source_iri, proposal_json, status, created_at, updated_at)
-                     VALUES
-                         (?1, ?2, ?3, ?4, ?5, unixepoch(), unixepoch())
-                     ON CONFLICT(case_id) DO UPDATE SET
-                         category      = excluded.category,
-                         source_iri    = excluded.source_iri,
-                         proposal_json = excluded.proposal_json,
-                         status        = excluded.status,
-                         updated_at    = unixepoch()",
-                )?;
-                stmt.execute(rusqlite::params![
-                    &case_id,
-                    &category,
-                    &source_iri,
-                    &proposal_json,
-                    &status,
-                ])?;
-                Ok(())
-            })
-            .await
-            .map_err(map_db_err)
-    }
-
-    /// Force a proposal's fine-grained status to a terminal lifecycle value
-    /// (GOV-2 / ADR-130 Decision 2). Distinct from [`record_decision`], which
-    /// derives status from a *governance* outcome (approve/reject): this is the
-    /// post-decision, post-PR terminal set the elevation actor's merge poll
-    /// writes — `elevated` when the elevation PR merges, `abandoned` when it
-    /// closes unmerged. A no-op if the case id is unknown (0 rows updated).
-    pub async fn set_status(&self, case_id: &str, status: &str) -> Result<()> {
-        let case_id = case_id.to_string();
-        let status = status.to_string();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare_cached(
-                    "UPDATE enrichment_proposals
-                     SET status = ?2, updated_at = unixepoch()
-                     WHERE case_id = ?1",
-                )?;
-                stmt.execute(rusqlite::params![&case_id, &status])?;
-                Ok(())
-            })
-            .await
-            .map_err(map_db_err)
     }
 
     /// Fetch one proposal by `case_id`.
@@ -835,104 +839,6 @@ impl SqliteEnrichmentRepository {
             .map_err(map_db_err)
     }
 
-    /// Atomically claim an approved case before an external operation. False
-    /// means another consumer claimed it or the case is not approved.
-    pub async fn claim_application(&self, case_id: &str) -> Result<bool> {
-        let case_id = case_id.to_owned();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                Ok(c.execute(
-                    "UPDATE enrichment_proposals SET status = 'applying', updated_at = unixepoch()
-                 WHERE case_id = ?1 AND status = 'approved'",
-                    [case_id],
-                )? == 1)
-            })
-            .await
-            .map_err(map_db_err)
-    }
-
-    /// Open a case: insert its row, never replace one. A row under `p.case_id`
-    /// already existing (in any status) is refused with
-    /// [`EnrichmentStoreError::CaseExists`] and left untouched.
-    ///
-    /// Until the independent review of 2026-12-21 (second, finding 1) the
-    /// actors opened cases through [`Self::create_or_update`], an upsert, so a
-    /// case id proposed again after a restart overwrote its closed row with
-    /// `pending`, a new request id and a new draft: a closed case was reopened
-    /// in place, bypassing the pending-only rule.
-    pub async fn open_case(&self, p: &EnrichmentProposal) -> Result<()> {
-        let case_id = p.case_id.clone();
-        let category = p.category.clone();
-        let source_iri = p.source_iri.clone();
-        let proposal_json = serde_json::to_string(&p.proposal_json).map_err(map_json_err)?;
-        let status = p.status.clone();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let existing: Option<String> = tx
-                    .query_row(
-                        "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
-                        [&case_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                if let Some(status) = existing {
-                    return Ok(Err(EnrichmentStoreError::CaseExists { case_id, status }));
-                }
-                tx.execute(
-                    "INSERT INTO enrichment_proposals
-                         (case_id, category, source_iri, proposal_json, status, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, unixepoch(), unixepoch())",
-                    rusqlite::params![&case_id, &category, &source_iri, &proposal_json, &status],
-                )?;
-                tx.commit()?;
-                Ok(Ok(()))
-            })
-            .await
-            .map_err(map_db_err)?
-    }
-
-    /// Record the id of the signed kind-31402 that opened a pending case, once.
-    /// For a case written before its request was published (the decision
-    /// elevation actor persists first). True when stamped; false when the case
-    /// is not pending or already records a request (the binding never moves).
-    pub async fn stamp_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
-        let case_id = case_id.to_string();
-        let request_event_id = request_event_id.to_ascii_lowercase();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let row: Option<(String, String)> = tx
-                    .query_row(
-                        "SELECT status, proposal_json FROM enrichment_proposals WHERE case_id = ?1",
-                        [&case_id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                let Some((status, body)) = row else {
-                    return Ok(Ok(false));
-                };
-                let Ok(mut body) = serde_json::from_str::<serde_json::Value>(&body) else {
-                    return Ok(Err(EnrichmentStoreError::Serialization(format!(
-                        "case {case_id} has an unreadable body"
-                    ))));
-                };
-                if status != "pending" || body.get("request_event_id").is_some() {
-                    return Ok(Ok(false));
-                }
-                body["request_event_id"] = serde_json::json!(request_event_id);
-                tx.execute(
-                    "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
-                     WHERE case_id = ?1",
-                    rusqlite::params![&case_id, body.to_string()],
-                )?;
-                tx.commit()?;
-                Ok(Ok(true))
-            })
-            .await
-            .map_err(map_db_err)?
-    }
-
     /// Every stored case whose id starts with `prefix`, in any status, with
     /// no limit. Boot reconciliation seeds the "already proposed" set from
     /// it, so a closed case's subject is not proposed again on restart.
@@ -1008,142 +914,6 @@ impl SqliteEnrichmentRepository {
             .collect())
     }
 
-    /// Time out an unanswered case: `pending` → `expired`, and nothing else.
-    /// True when it expired the case. False when the case had already moved
-    /// (a decision recorded between the boot read and this write keeps its
-    /// status; independent review 2, 2026-12-21, finding 8).
-    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
-        let case_id = case_id.to_string();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                Ok(c.execute(
-                    "UPDATE enrichment_proposals SET status = 'expired', updated_at = unixepoch()
-                     WHERE case_id = ?1 AND status = 'pending'",
-                    [case_id],
-                )? == 1)
-            })
-            .await
-            .map_err(map_db_err)
-    }
-
-    /// Record a verified supersession and act on it, in ONE transaction:
-    ///
-    /// 1. the same superseding event already recorded: [`SupersessionOutcome::Replay`];
-    /// 2. the superseded event must be a signed decision recorded on this case
-    ///    and not already superseded, else [`EnrichmentStoreError::SupersessionTarget`];
-    /// 3. an approval superseded by a non-approval on a case still `approved`
-    ///    with nothing written back moves the case to `superseded`
-    ///    ([`SupersessionEffect::ApplicationStopped`]): the claim that precedes
-    ///    every application (`approved` → `applying`) can then never succeed;
-    /// 4. any other change of outcome class is [`SupersessionEffect::PendingReview`];
-    ///    the same class is [`SupersessionEffect::Recorded`].
-    ///
-    /// The `superseded_*`, `effect` and `case_status` fields of `s` are
-    /// filled here from the store, whatever the caller passed.
-    pub async fn record_supersession(&self, s: &StoredSupersession) -> Result<SupersessionOutcome> {
-        let mut s = s.clone();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let replay: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM enrichment_supersessions WHERE superseding_event_id = ?1)",
-                    [&s.superseding_event_id],
-                    |r| r.get(0),
-                )?;
-                if replay {
-                    tx.commit()?;
-                    return Ok(Ok(SupersessionOutcome::Replay));
-                }
-                let target: Option<(String, String, Option<String>, bool)> = tx
-                    .query_row(
-                        "SELECT case_id, outcome, broker_pubkey, writeback_committed
-                         FROM enrichment_decisions WHERE decision_event_id = ?1",
-                        [&s.superseded_event_id],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)),
-                    )
-                    .optional()?;
-                let Some((target_case, outcome, signer, written)) = target else {
-                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
-                        "decision {} is not recorded here",
-                        s.superseded_event_id
-                    ))));
-                };
-                if target_case != s.case_id {
-                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
-                        "decision {} belongs to case {target_case}, not {}",
-                        s.superseded_event_id, s.case_id
-                    ))));
-                }
-                let already: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM enrichment_supersessions WHERE superseded_event_id = ?1)",
-                    [&s.superseded_event_id],
-                    |r| r.get(0),
-                )?;
-                if already {
-                    return Ok(Err(EnrichmentStoreError::SupersessionTarget(format!(
-                        "decision {} has already been superseded",
-                        s.superseded_event_id
-                    ))));
-                }
-                let status: String = tx.query_row(
-                    "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
-                    [&s.case_id],
-                    |r| r.get(0),
-                )?;
-                let was_approval = status_for_outcome(&outcome) == "approved";
-                let is_approval = status_for_outcome(&s.action) == "approved";
-                let effect = if was_approval == is_approval {
-                    SupersessionEffect::Recorded
-                } else if was_approval
-                    && !written
-                    && tx.execute(
-                        "UPDATE enrichment_proposals SET status = 'superseded', updated_at = unixepoch()
-                         WHERE case_id = ?1 AND status = 'approved'",
-                        [&s.case_id],
-                    )? == 1
-                {
-                    SupersessionEffect::ApplicationStopped
-                } else {
-                    SupersessionEffect::PendingReview
-                };
-                s.superseded_outcome = outcome;
-                s.superseded_signer = signer;
-                s.effect = effect;
-                s.case_status = if effect == SupersessionEffect::ApplicationStopped {
-                    "superseded".into()
-                } else {
-                    status
-                };
-                tx.execute(
-                    "INSERT INTO enrichment_supersessions
-                         (superseding_event_id, case_id, superseded_event_id, superseded_outcome,
-                          superseded_signer, signer, approver_label, action, reasoning,
-                          signed_at_s, recorded_at_ms, authority, effect, case_status)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                    rusqlite::params![
-                        &s.superseding_event_id,
-                        &s.case_id,
-                        &s.superseded_event_id,
-                        &s.superseded_outcome,
-                        &s.superseded_signer,
-                        &s.signer,
-                        &s.approver_label,
-                        &s.action,
-                        &s.reasoning,
-                        s.signed_at_s,
-                        s.recorded_at_ms,
-                        &s.authority,
-                        s.effect.as_str(),
-                        &s.case_status,
-                    ],
-                )?;
-                tx.commit()?;
-                Ok(Ok(SupersessionOutcome::Recorded(s)))
-            })
-            .await
-            .map_err(map_db_err)?
-    }
-
     /// Recorded supersessions, newest first; `case_id` narrows to one case.
     /// `case_status` is the case's CURRENT status, not the one at recording.
     pub async fn supersessions(&self, case_id: Option<&str>) -> Result<Vec<StoredSupersession>> {
@@ -1183,163 +953,6 @@ impl SqliteEnrichmentRepository {
             })
             .await
             .map_err(map_db_err)
-    }
-
-    /// Atomically record a decision and transition the parent proposal's status.
-    /// ONE transaction — INSERT decision + UPDATE proposal — mirroring the
-    /// `upsert_file_sha1s` tx pattern (sqlite_settings_repository.rs:296-310).
-    /// Never split into two `call` closures (single-writer atomicity).
-    pub async fn record_decision(&self, d: &StoredDecision) -> Result<i64> {
-        self.record_decision_once(d).await.map(|(id, _)| id)
-    }
-
-    /// [`Self::record_decision`], also reporting whether this call inserted the
-    /// row (`true`) or found a decision with the same `decision_event_id`
-    /// already recorded (`false`, the replay case). The check and the insert
-    /// share one transaction, so of two concurrent deliveries of one signed
-    /// decision exactly one sees `true`; only that one may write back.
-    pub async fn record_decision_once(&self, d: &StoredDecision) -> Result<(i64, bool)> {
-        self.insert_decision(d, true).await
-    }
-
-    /// Record a decision that is NOT applied: the row is written, but the
-    /// proposal's status is left as it is, so the case stays open for a human
-    /// to decide with a signature. The decide routes use this for a decision
-    /// that arrived without a verified signed kind-31403 (a recommendation,
-    /// for example from the headset, which holds no signer).
-    pub async fn record_unapplied_decision(&self, d: &StoredDecision) -> Result<(i64, bool)> {
-        self.insert_decision(d, false).await
-    }
-
-    /// Insert `d`; with `transition`, also move its case from `pending` to the
-    /// outcome's status. Inside ONE transaction, in this order:
-    ///
-    /// 1. a decision with the same signed event id already recorded is a
-    ///    replay: `(id, false)`, nothing changes;
-    /// 2. a signed decision dated before the newest signed decision already
-    ///    recorded on the case is refused ([`EnrichmentStoreError::StaleDecision`]);
-    /// 3. the row is inserted and, with `transition`, the case moves ONLY if
-    ///    it is `pending` (checked by rows affected); otherwise the insert is
-    ///    rolled back and [`EnrichmentStoreError::CaseNotOpen`] returned.
-    ///    Until the independent review of 2026-12-21 the update had no status
-    ///    check, so a second distinct signed decision reopened a decided,
-    ///    claimed (`applying`), expired or applied case and wrote back again.
-    async fn insert_decision(&self, d: &StoredDecision, transition: bool) -> Result<(i64, bool)> {
-        let case_id = d.case_id.clone();
-        let outcome = d.outcome.clone();
-        let attributed = d.attributed as i64;
-        let broker_pubkey = d.broker_pubkey.clone();
-        let reasoning = d.reasoning.clone();
-        let writeback_triggered = d.writeback_triggered as i64;
-        let writeback_committed = d.writeback_committed as i64;
-        let activity_urn = d.activity_urn.clone();
-        let proposal_urn = d.proposal_urn.clone();
-        let owner_did = d.owner_did.clone();
-        let decided_at_ms = d.decided_at_ms;
-        let decision_event_id = d.decision_event_id.clone();
-        let decision_created_at_s = d.decision_created_at_s;
-        let approver_label = d.approver_label.clone();
-        let no_human_signer = d.no_human_signer as i64;
-        let request_signer = d.request_signer.clone();
-        let status = status_for_outcome(&outcome).to_string();
-
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let decision_id: i64;
-                {
-                    // ADR-2006 — a re-delivered signed decision must not be
-                    // recorded twice. The relay can replay a 31403 after a
-                    // reconnect or restart, and the subscription starts at
-                    // "now" without knowing what it already saw. Returning the
-                    // existing row makes redelivery an exact no-op rather than
-                    // a duplicate audit entry.
-                    if let Some(ref event_id) = decision_event_id {
-                        let existing: Option<i64> = tx
-                            .query_row(
-                                "SELECT id FROM enrichment_decisions
-                                 WHERE decision_event_id = ?1",
-                                [event_id],
-                                |r| r.get(0),
-                            )
-                            .optional()?;
-                        if let Some(id) = existing {
-                            tx.commit()?;
-                            return Ok(Ok((id, false)));
-                        }
-                    }
-                    if let Some(at) = decision_created_at_s {
-                        let newest: Option<i64> = tx.query_row(
-                            "SELECT MAX(decision_created_at_s) FROM enrichment_decisions
-                             WHERE case_id = ?1 AND decision_event_id IS NOT NULL",
-                            [&case_id],
-                            |r| r.get(0),
-                        )?;
-                        if let Some(newest) = newest.filter(|n| at < *n) {
-                            return Ok(Err(EnrichmentStoreError::StaleDecision(format!(
-                                "the decision on case {case_id} is dated {at}, before the \
-                                 newest signed decision already recorded ({newest})"
-                            ))));
-                        }
-                    }
-
-                    let mut ins = tx.prepare_cached(
-                        "INSERT INTO enrichment_decisions
-                             (case_id, outcome, attributed, broker_pubkey, reasoning,
-                              writeback_triggered, writeback_committed, activity_urn,
-                              proposal_urn, owner_did, decided_at_ms,
-                              decision_event_id, decision_created_at_s,
-                              approver_label, no_human_signer, request_signer)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                                 ?14, ?15, ?16)",
-                    )?;
-                    ins.execute(rusqlite::params![
-                        &case_id,
-                        &outcome,
-                        attributed,
-                        &broker_pubkey,
-                        &reasoning,
-                        writeback_triggered,
-                        writeback_committed,
-                        &activity_urn,
-                        &proposal_urn,
-                        &owner_did,
-                        decided_at_ms,
-                        &decision_event_id,
-                        decision_created_at_s,
-                        &approver_label,
-                        no_human_signer,
-                        &request_signer,
-                    ])?;
-                    decision_id = tx.last_insert_rowid();
-
-                    if transition {
-                        let mut upd = tx.prepare_cached(
-                            "UPDATE enrichment_proposals
-                             SET status = ?2, updated_at = unixepoch()
-                             WHERE case_id = ?1 AND status = 'pending'",
-                        )?;
-                        if upd.execute(rusqlite::params![&case_id, &status])? != 1 {
-                            let current: Option<String> = tx
-                                .query_row(
-                                    "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
-                                    [&case_id],
-                                    |r| r.get(0),
-                                )
-                                .optional()?;
-                            // Dropping `tx` rolls the insert back.
-                            return Ok(Err(EnrichmentStoreError::CaseNotOpen {
-                                case_id,
-                                status: current.unwrap_or_else(|| "missing".into()),
-                            }));
-                        }
-                    }
-                }
-                tx.commit()?;
-                Ok(Ok((decision_id, true)))
-            })
-            .await
-            .map_err(map_db_err)?
     }
 
     /// The newest kind-31403 decision event `subscription` has processed, or
@@ -1408,40 +1021,6 @@ impl SqliteEnrichmentRepository {
                     [&event_id],
                     |r| r.get::<_, bool>(0),
                 )
-            })
-            .await
-            .map_err(map_db_err)
-    }
-
-    /// Flip `writeback_committed = 1` on the latest decision for a case + an
-    /// activity URN, after the Oxigraph derived write returned `Ok`, and stamp
-    /// the merged-enrichment stage timestamp (`committed_at_ms`, REC-10). Scoped
-    /// by `activity_urn` so the correct decision row is marked even if a case has
-    /// multiple decisions. The timestamp is only written when it is not already
-    /// set, so a re-mark never rewrites the first-commit time (the Mesh Velocity
-    /// integration instant stays stable).
-    pub async fn mark_writeback_committed(
-        &self,
-        case_id: &str,
-        activity_urn: &str,
-        committed_at_ms: i64,
-    ) -> Result<()> {
-        let case_id_owned = case_id.to_string();
-        let activity_owned = activity_urn.to_string();
-        self.conn
-            .call(move |c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare_cached(
-                    "UPDATE enrichment_decisions
-                     SET writeback_committed = 1,
-                         writeback_committed_at_ms = COALESCE(writeback_committed_at_ms, ?3)
-                     WHERE case_id = ?1 AND activity_urn = ?2",
-                )?;
-                stmt.execute(rusqlite::params![
-                    &case_id_owned,
-                    &activity_owned,
-                    committed_at_ms
-                ])?;
-                Ok(())
             })
             .await
             .map_err(map_db_err)
@@ -1872,7 +1451,9 @@ mod tests {
         let mut p = proposal("vc-elev-a");
         p.proposal_json = serde_json::json!({"request_event_id": "A".repeat(64), "content": "one"});
         repo.open_case(&p).await.unwrap();
-        repo.set_status("vc-elev-a", "rejected").await.unwrap();
+        let mut closed = p.clone();
+        closed.status = "rejected".into();
+        repo.create_or_update(&closed).await.unwrap();
         let mut again = proposal("vc-elev-a");
         again.proposal_json = serde_json::json!({"request_event_id": "b".repeat(64), "content": "two"});
         match repo.open_case(&again).await {
@@ -1922,7 +1503,7 @@ mod tests {
             approver_label: Some("human".into()),
             action: action.into(),
             reasoning: None,
-            signed_at_s: 1,
+            signed_at_s: 1_700_000_100,
             recorded_at_ms: 2,
             authority: "original-signer".into(),
             effect: SupersessionEffect::Recorded,
@@ -1943,9 +1524,14 @@ mod tests {
             repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap(),
             SupersessionOutcome::Replay
         );
-        // Superseding an already superseded decision is refused.
+        // A second supersession of the same decision is recorded too (the
+        // forum's chain is followed, independent review 3, finding 8); the
+        // outcome in force is still not an approval, so nothing changes.
+        let o = repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await.unwrap();
+        assert_eq!(effect(o).0, SupersessionEffect::Recorded);
+        // A decision not recorded here is still refused.
         assert!(matches!(
-            repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await,
+            repo.record_supersession(&sup("c1", &"9".repeat(64), 'c', "amend")).await,
             Err(EnrichmentStoreError::SupersessionTarget(_))
         ));
         // Approved and written back: pending review, the status untouched.
@@ -1975,7 +1561,7 @@ mod tests {
         assert!(repo.record_supersession(&sup("c4", &"3".repeat(64), '5', "reject")).await.is_err());
         assert!(repo.record_supersession(&sup("c4", &"9".repeat(64), '6', "reject")).await.is_err());
         let all = repo.supersessions(None).await.unwrap();
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), 5, "c1 holds two (a chain), c2 to c4 one each");
         assert_eq!(all.iter().filter(|s| s.pending_review()).count(), 2);
         assert_eq!(repo.supersessions(Some("c1")).await.unwrap()[0].case_status, "superseded");
     }
@@ -2341,37 +1927,6 @@ mod tests {
             requested_action_of(Some(r#"{"requested_action":"amend"}"#)),
             "amend"
         );
-    }
-
-    #[tokio::test]
-    async fn set_status_marks_terminal_elevated_and_abandoned() {
-        // GOV-2: after a decision, the merge poll flips the row to its terminal
-        // lifecycle status directly (bypassing the outcome→status derivation).
-        let repo = temp_repo().await;
-        repo.create_or_update(&proposal("term-1")).await.unwrap();
-        repo.record_decision(&decision("term-1", false))
-            .await
-            .unwrap();
-        assert_eq!(
-            repo.get("term-1").await.unwrap().unwrap().status,
-            "approved"
-        );
-
-        repo.set_status("term-1", "elevated").await.unwrap();
-        assert_eq!(
-            repo.get("term-1").await.unwrap().unwrap().status,
-            "elevated"
-        );
-
-        repo.create_or_update(&proposal("term-2")).await.unwrap();
-        repo.set_status("term-2", "abandoned").await.unwrap();
-        assert_eq!(
-            repo.get("term-2").await.unwrap().unwrap().status,
-            "abandoned"
-        );
-
-        // Unknown case id ⇒ no-op, not an error.
-        repo.set_status("no-such-case", "elevated").await.unwrap();
     }
 
     #[test]

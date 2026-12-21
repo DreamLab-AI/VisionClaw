@@ -20,8 +20,8 @@ use std::{fs, io::Write, path::PathBuf, sync::Arc};
 
 use super::events::{UnsignedAcspEvent, KIND_ACTION_RESPONSE};
 use crate::adapters::sqlite_enrichment_repository::{
-    DecisionCursor, SqliteEnrichmentRepository, StoredSupersession, SupersessionEffect,
-    SupersessionOutcome,
+    CaseState, DecisionCursor, DecisionProvenance, EnrichmentStoreError, ParkedSupersession,
+    SqliteEnrichmentRepository, StoredSupersession, SupersessionEffect, SupersessionOutcome,
 };
 use crate::services::signed_decision::{DecisionChannel, VerifiedDecision};
 
@@ -203,6 +203,37 @@ impl AcspClient {
         }
     }
 
+    /// The authority a decision is admitted under now: the roster and
+    /// agent-only policy from the environment, this service's panel key as
+    /// its agent key, and the clock.
+    pub(crate) fn decision_authority(
+        &self,
+    ) -> crate::handlers::enrichment_proposals_handler::DecisionAuthority {
+        let (roster, policy) = live_authority()();
+        crate::handlers::enrichment_proposals_handler::DecisionAuthority {
+            roster,
+            agent_keys: [self.keys.public_key().to_hex()].into_iter().collect(),
+            policy,
+            now_s: crate::handlers::enrichment_proposals_handler::now_s(),
+        }
+    }
+
+    /// The signed kind-31402 `request_id` from the journal, only when this
+    /// service's panel key signed it.
+    pub(crate) fn own_journaled_request(
+        &self,
+        request_id: &str,
+    ) -> Option<nostr_bbs_core::event::NostrEvent> {
+        let panel = self.keys.public_key().to_hex();
+        read_journal(&self.request_dir, request_id).filter(|r| r.pubkey.eq_ignore_ascii_case(&panel))
+    }
+
+    /// Settle every parked supersession whose target is now recorded
+    /// ([`settle_parked_supersessions`]) under the live authority.
+    pub async fn settle_parked_supersessions(&self, repo: &SqliteEnrichmentRepository) {
+        settle_parked_supersessions(repo, &self.decision_authority()).await;
+    }
+
     /// Long-lived subscription for kind-31403 ActionResponse events whose
     /// d-tag starts with `case_prefix` (each agentic actor namespaces its case
     /// ids, e.g. `vc-elev-`). Decisions are delivered through `sink`. The SDK
@@ -355,7 +386,17 @@ fn live_authority() -> AuthoritySource {
 /// seconds. Relays order by `created_at`, clocks are skewed and an event can
 /// be stored late; the overlap re-reads a little, and de-duplication by event
 /// id makes the re-read harmless.
-pub const CURSOR_OVERLAP_SECS: u64 = 300;
+///
+/// It is at least the future-skew bound a decision is admitted under
+/// ([`crate::services::signed_decision::FUTURE_SKEW_SECS`]): an admitted
+/// decision may be dated that far ahead, and the cursor is clamped to the
+/// local clock when it advances ([`DecisionIntake::advance`]), so a decision
+/// signed before a fast-clocked one is never left behind the resumed `since`
+/// (independent review 3, finding 9: the overlap was 300 s against a 600 s
+/// bound).
+pub const CURSOR_OVERLAP_SECS: u64 = crate::services::signed_decision::FUTURE_SKEW_SECS;
+
+const _: () = assert!(CURSOR_OVERLAP_SECS >= crate::services::signed_decision::FUTURE_SKEW_SECS);
 
 /// The `since` of a decision subscription: the stored cursor less the overlap,
 /// or `now` on a first start.
@@ -505,45 +546,55 @@ impl DecisionIntake {
                 return None;
             }
         };
-        // Already recorded (a re-read inside the overlap, or a decision that
-        // also arrived through the decide route): never re-applied.
-        if repo
-            .decision_event_recorded(&verified.event_id)
-            .await
-            .unwrap_or(false)
-        {
-            debug!(
-                "[ACSP] decision {} already recorded; skipped",
-                verified.event_id
-            );
-            self.advance(verified.created_at, &verified.event_id).await;
-            return None;
+        // Recorded here, by the intake that holds the sealed decision, in one
+        // transaction with the case's move out of `pending` (independent
+        // review 3). The owning actor applies an approval from the store,
+        // whichever way it arrived, so a decision delivered before the actor
+        // has rebuilt anything is not lost (finding 4), and one that also
+        // arrived through the decide routes is a replay here (finding 3).
+        let provenance = relay_provenance(&self.case_prefix, &verified);
+        match repo.record_signed_decision(&verified, provenance).await {
+            Ok((_, true)) => {
+                info!(
+                    "[ACSP] case {case_id}: decision {} ('{}') by {} recorded",
+                    verified.event_id, verified.action, verified.signer
+                );
+                self.advance(verified.created_at, &verified.event_id).await;
+                // A supersession that arrived before this decision is applied
+                // now, before any claim (finding 2).
+                settle_parked_supersessions(repo, &authority).await;
+                Some(CaseDecision(verified))
+            }
+            Ok((_, false)) => {
+                debug!("[ACSP] decision {} already recorded; skipped", verified.event_id);
+                self.advance(verified.created_at, &verified.event_id).await;
+                None
+            }
+            Err(e @ (EnrichmentStoreError::CaseNotOpen { .. }
+            | EnrichmentStoreError::StaleDecision(_))) => {
+                warn!(
+                    "[ACSP] decision {} on case {case_id} not recorded: {e}",
+                    verified.event_id
+                );
+                self.advance(verified.created_at, &verified.event_id).await;
+                None
+            }
+            Err(e) => {
+                warn!(
+                    "[ACSP] decision {} on case {case_id} not recorded (store): {e}; it is read \
+                     again after a restart",
+                    verified.event_id
+                );
+                None
+            }
         }
-        // Claim once before dispatch. A crash after this point requires
-        // reconciliation; an uncertain mutation must never be replayed.
-        let request_id = verified.request_event_id.to_ascii_lowercase();
-        if persist_once(
-            &self
-                .request_dir
-                .join(format!("{request_id}.dispatched.json")),
-            event.as_json().as_bytes(),
-        )
-        .is_err()
-        {
-            warn!("[ACSP] decision already dispatched or journal unavailable: {request_id}");
-            self.advance(verified.created_at, &verified.event_id).await;
-            return None;
-        }
-        self.advance(verified.created_at, &verified.event_id).await;
-        Some(CaseDecision(verified))
     }
 
     /// Verify a superseding decision the forum relayed and record it against
-    /// its case (independent review 2, 2026-12-21, finding 3). Until then it
-    /// was skipped silently. What is done about it is the store's
-    /// [`SupersessionEffect`]: an approval not yet applied is stopped; one
-    /// already applied is NOT reversed (undoing an applied change is the
-    /// owner's design question) and the case is marked for a human's review.
+    /// its case. A supersession whose target decision is not recorded here
+    /// yet is parked durably and settled when the target is recorded, before
+    /// any claim (independent review 3, finding 2); one that is refused is
+    /// kept with its reason. Either way the cursor may pass it.
     async fn record_supersession(
         &self,
         repo: &SqliteEnrichmentRepository,
@@ -552,95 +603,231 @@ impl DecisionIntake {
         stored: Option<&crate::adapters::sqlite_enrichment_repository::EnrichmentProposal>,
         authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
     ) {
-        use crate::handlers::enrichment_proposals_handler::admit_supersession;
-        let decisions = match repo.decisions_for(case_id).await {
-            Ok(d) => d,
-            Err(e) => {
-                warn!(
-                    "[ACSP] supersession {} on case {case_id} not processed: {e}",
-                    event.id
-                );
-                return;
-            }
-        };
-        let verified = match admit_supersession(
-            case_id,
-            event,
-            stored,
-            &decisions,
-            authority,
-            DecisionChannel::ForumRelay,
-        ) {
-            Ok(v) => v,
-            Err(refusal) => {
-                warn!(
-                    "[ACSP] refusing supersession {} on case {case_id}: {} {}",
-                    event.id, refusal.code, refusal.error
-                );
-                return;
-            }
-        };
-        let record = StoredSupersession {
-            superseding_event_id: verified.event_id.clone(),
-            case_id: case_id.to_string(),
-            superseded_event_id: verified.superseded_event_id.clone(),
-            superseded_outcome: String::new(),
-            superseded_signer: None,
-            signer: verified.signer.clone(),
-            approver_label: Some(verified.approver_label.as_str().to_string()),
-            action: verified.action.clone(),
-            reasoning: Some(verified.reasoning.clone()).filter(|r| !r.trim().is_empty()),
-            signed_at_s: verified.created_at.min(i64::MAX as u64) as i64,
-            recorded_at_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as i64,
-            authority: verified.authority.as_str().to_string(),
-            effect: SupersessionEffect::Recorded,
-            case_status: String::new(),
-        };
-        match repo.record_supersession(&record).await {
-            Ok(SupersessionOutcome::Recorded(s)) => {
-                match s.effect {
-                    SupersessionEffect::ApplicationStopped => warn!(
-                        "[ACSP] case {case_id}: decision {} ({}) superseded by {} ('{}', {}); it \
-                         had not been applied, so its application is stopped",
-                        s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
-                    ),
-                    SupersessionEffect::PendingReview => warn!(
-                        "[ACSP] case {case_id} SUPERSEDED, PENDING REVIEW: decision {} ({}) was \
-                         superseded by {} ('{}', {}) after VisionClaw acted on it; nothing has \
-                         been undone (GET /api/broker/decisions/superseded)",
-                        s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
-                    ),
-                    SupersessionEffect::Recorded => info!(
-                        "[ACSP] case {case_id}: decision {} superseded by {} ('{}'); outcome \
-                         class unchanged",
-                        s.superseded_event_id, s.signer, s.action
-                    ),
+        let parked = parked_from(case_id, event);
+        match admit_and_record_supersession(repo, case_id, event, stored, authority).await {
+            Ok(()) => self.advance(event.created_at, &event.id).await,
+            Err(SupersessionFate::AwaitingTarget(why)) => match repo.park_supersession(&parked).await {
+                Ok(_) => {
+                    info!(
+                        "[ACSP] supersession {} on case {case_id} parked until the decision it \
+                         names is recorded: {why}",
+                        event.id
+                    );
+                    self.advance(event.created_at, &event.id).await;
                 }
-                self.advance(verified.created_at, &verified.event_id).await;
-            }
-            Ok(SupersessionOutcome::Replay) => {
-                self.advance(verified.created_at, &verified.event_id).await;
-            }
-            Err(e) => warn!(
-                "[ACSP] supersession {} on case {case_id} not recorded: {e}",
-                verified.event_id
+                Err(e) => warn!("[ACSP] supersession {} not parked: {e}", event.id),
+            },
+            Err(SupersessionFate::Refused(why)) => match repo.refuse_supersession(&parked, &why).await {
+                Ok(()) => {
+                    warn!("[ACSP] refusing supersession {} on case {case_id}: {why}", event.id);
+                    self.advance(event.created_at, &event.id).await;
+                }
+                Err(e) => warn!("[ACSP] supersession refusal {} not kept: {e}", event.id),
+            },
+            Err(SupersessionFate::Store(e)) => warn!(
+                "[ACSP] supersession {} on case {case_id} not processed (store): {e}; it is read \
+                 again after a restart",
+                event.id
             ),
         }
     }
 
+    /// Move the cursor to the processed event, clamped to this server's
+    /// clock: an event dated ahead (within the admitted skew) never carries
+    /// the cursor past now (independent review 3, finding 9).
     async fn advance(&self, created_at: u64, event_id: &str) {
+        let at = created_at.min((self.clock)());
         if let Some(repo) = &self.cursor {
             if let Err(e) = repo
-                .advance_decision_cursor(&self.case_prefix, created_at, event_id)
+                .advance_decision_cursor(&self.case_prefix, at, event_id)
                 .await
             {
                 warn!(
                     "[ACSP] decision cursor not advanced for '{}': {e}",
                     self.case_prefix
                 );
+            }
+        }
+    }
+}
+
+/// The provenance of a decision the relay delivered, by panel: the activity
+/// URN each elevation actor used to mint.
+fn relay_provenance(case_prefix: &str, v: &VerifiedDecision) -> DecisionProvenance {
+    let decided_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    let owner_did = crate::uri::did_nostr(&v.signer).ok();
+    if case_prefix == "vc-decelev-" {
+        DecisionProvenance {
+            activity_urn: crate::uri::execution(&format!("decelev-decide:{}:{}", v.case_id, v.event_id)),
+            proposal_urn: None,
+            owner_did,
+            decided_at_ms,
+        }
+    } else {
+        DecisionProvenance {
+            activity_urn: crate::uri::execution(&format!(
+                "elevation-decide:{}:{}",
+                v.case_id, v.event_id
+            )),
+            proposal_urn: crate::uri::kg(&v.signer, format!("enrichment-proposal:{}", v.case_id)).ok(),
+            owner_did,
+            decided_at_ms,
+        }
+    }
+}
+
+/// Why a supersession was not recorded.
+enum SupersessionFate {
+    /// The decision it names is not recorded here yet: park it.
+    AwaitingTarget(String),
+    /// Verified and refused: keep the reason.
+    Refused(String),
+    /// The store failed: read it again later.
+    Store(String),
+}
+
+/// The parked form of a supersession event.
+fn parked_from(case_id: &str, event: &nostr_bbs_core::event::NostrEvent) -> ParkedSupersession {
+    ParkedSupersession {
+        superseding_event_id: event.id.to_ascii_lowercase(),
+        case_id: case_id.to_string(),
+        superseded_event_id: crate::services::signed_decision::supersedes_target(&event.tags)
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+        event_json: serde_json::to_string(event).unwrap_or_default(),
+        signed_at_s: event.created_at.min(i64::MAX as u64) as i64,
+        received_at_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64,
+        state: crate::adapters::sqlite_enrichment_repository::lifecycle::AWAITING_TARGET.into(),
+        reason: None,
+    }
+}
+
+/// Admit a supersession relayed by the forum against the decisions AND the
+/// supersessions recorded on its case (a chain may supersede a
+/// supersession), and record it.
+async fn admit_and_record_supersession(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    event: &nostr_bbs_core::event::NostrEvent,
+    stored: Option<&crate::adapters::sqlite_enrichment_repository::EnrichmentProposal>,
+    authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
+) -> Result<(), SupersessionFate> {
+    use crate::handlers::enrichment_proposals_handler::admit_supersession;
+    let decisions = repo
+        .decisions_for(case_id)
+        .await
+        .map_err(|e| SupersessionFate::Store(e.to_string()))?;
+    let chain = repo
+        .supersessions(Some(case_id))
+        .await
+        .map_err(|e| SupersessionFate::Store(e.to_string()))?;
+    let verified = match admit_supersession(
+        case_id,
+        event,
+        stored,
+        &decisions,
+        &chain,
+        authority,
+        DecisionChannel::ForumRelay,
+    ) {
+        Ok(v) => v,
+        Err(r) if r.code == "decision_supersession_target" => {
+            return Err(SupersessionFate::AwaitingTarget(r.error))
+        }
+        Err(r) => return Err(SupersessionFate::Refused(format!("{}: {}", r.code, r.error))),
+    };
+    let record = StoredSupersession {
+        superseding_event_id: verified.event_id.clone(),
+        case_id: case_id.to_string(),
+        superseded_event_id: verified.superseded_event_id.clone(),
+        superseded_outcome: String::new(),
+        superseded_signer: None,
+        signer: verified.signer.clone(),
+        approver_label: Some(verified.approver_label.as_str().to_string()),
+        action: verified.action.clone(),
+        reasoning: Some(verified.reasoning.clone()).filter(|r| !r.trim().is_empty()),
+        signed_at_s: verified.created_at.min(i64::MAX as u64) as i64,
+        recorded_at_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64,
+        authority: verified.authority.as_str().to_string(),
+        effect: SupersessionEffect::Recorded,
+        case_status: String::new(),
+    };
+    match repo.record_supersession(&record).await {
+        Ok(SupersessionOutcome::Recorded(s)) => {
+            match s.effect {
+                SupersessionEffect::ApplicationStopped => warn!(
+                    "[ACSP] case {case_id}: decision {} ({}) superseded by {} ('{}', {}); it had \
+                     not been applied, so its application is stopped",
+                    s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
+                ),
+                SupersessionEffect::PendingReview => warn!(
+                    "[ACSP] case {case_id} SUPERSEDED, PENDING REVIEW: decision {} ({}) was \
+                     superseded by {} ('{}', {}) after VisionClaw acted on it; nothing has been \
+                     undone (GET /api/broker/decisions/superseded)",
+                    s.superseded_event_id, s.superseded_outcome, s.signer, s.action, s.authority
+                ),
+                SupersessionEffect::Recorded => info!(
+                    "[ACSP] case {case_id}: decision {} superseded by {} ('{}'); the outcome in \
+                     force is unchanged",
+                    s.superseded_event_id, s.signer, s.action
+                ),
+            }
+            Ok(())
+        }
+        Ok(SupersessionOutcome::Replay) => Ok(()),
+        Err(EnrichmentStoreError::SupersessionTarget(why)) => Err(SupersessionFate::AwaitingTarget(why)),
+        Err(e) => Err(SupersessionFate::Store(e.to_string())),
+    }
+}
+
+/// Settle every parked supersession whose target is now recorded: admit it
+/// against the recorded chain and record it, or keep it refused with the
+/// reason. Called after a decision is recorded (relay or decide route) and by
+/// the owning actor before any claim; the claim itself is refused while one
+/// is still waiting, so the order of these calls never matters.
+pub(crate) async fn settle_parked_supersessions(
+    repo: &SqliteEnrichmentRepository,
+    authority: &crate::handlers::enrichment_proposals_handler::DecisionAuthority,
+) {
+    let parked = match repo.settleable_supersessions().await {
+        Ok(p) => p,
+        Err(e) => {
+            warn!("[ACSP] parked supersessions unreadable: {e}");
+            return;
+        }
+    };
+    for p in parked {
+        let event: nostr_bbs_core::event::NostrEvent = match serde_json::from_str(&p.event_json) {
+            Ok(e) => e,
+            Err(e) => {
+                let _ = repo
+                    .refuse_supersession(&p, &format!("decision_malformed: stored event unreadable: {e}"))
+                    .await;
+                continue;
+            }
+        };
+        let stored = repo.get(&p.case_id).await.ok().flatten();
+        match admit_and_record_supersession(repo, &p.case_id, &event, stored.as_ref(), authority).await {
+            Ok(()) => info!(
+                "[ACSP] parked supersession {} on case {} settled",
+                p.superseding_event_id, p.case_id
+            ),
+            Err(SupersessionFate::Refused(why)) => {
+                warn!("[ACSP] parked supersession {} refused: {why}", p.superseding_event_id);
+                let _ = repo.refuse_supersession(&p, &why).await;
+            }
+            Err(SupersessionFate::AwaitingTarget(_)) => {}
+            Err(SupersessionFate::Store(e)) => {
+                warn!("[ACSP] parked supersession {} not settled: {e}", p.superseding_event_id)
             }
         }
     }
@@ -695,7 +882,10 @@ pub fn prune_request_journal(
             continue;
         }
         let closed = match status_of.get(id) {
-            Some(status) => *status != "pending",
+            // Kept while a decision may still be admitted on the case or its
+            // approval (re-)applied, which re-admits the decision against
+            // this request; removed once the case is settled.
+            Some(status) => CaseState::parse(status).is_some_and(|s| !s.keeps_request()),
             None => entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -1183,9 +1373,16 @@ mod tests {
         assert!(intake.accept(&off).await.is_none());
         let elsewhere = supersede(&approver(), "vc-elev-s3", approval.correlation_id(), "reject", 3_030);
         assert!(intake.accept(&elsewhere).await.is_none());
+        // A second supersession of the same decision follows the forum's
+        // chain and is recorded (independent review 3, finding 8).
         let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
         assert!(intake.accept(&twice).await.is_none());
-        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 2);
+        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 3);
+        // The refused ones are kept with their reasons, not only logged; the
+        // one naming a decision of another case waits for a target that is
+        // not on this case.
+        let inbox = f.repo.supersession_inbox(None).await.unwrap();
+        assert_eq!(inbox.len(), 2, "{inbox:?}");
         assert!(f.repo.claim_application("vc-elev-s3").await.unwrap());
     }
 
@@ -1397,7 +1594,8 @@ mod tests {
         record(&f.repo, &d).await;
         let orphan = f.sign_request("vc-elev-orphan", 1_000);
         let file = |e: &Event, suffix: &str| f.journal.join(format!("{}{suffix}.json", e.id));
-        assert!(file(&closed, ".dispatched").exists());
+        // A dispatch claim from an older version is pruned with its request.
+        std::fs::write(file(&closed, ".dispatched"), b"{}").unwrap();
 
         let bindings = f.repo.request_bindings().await.unwrap();
         let now = std::time::SystemTime::now();
@@ -1439,4 +1637,185 @@ mod tests {
             .unwrap();
         assert!(intake.accept(&wrong_kind).await.is_none());
     }
+
+    // -----------------------------------------------------------------
+    // Independent review 3 (2026-12-21): the intake records, the store drives
+    // -----------------------------------------------------------------
+
+    /// The draft an elevation case body holds, for the application path.
+    fn content_of(p: &EnrichmentProposal) -> Option<String> {
+        p.proposal_json.get("content").and_then(|v| v.as_str()).map(str::to_string)
+    }
+
+    impl Fixture {
+        /// Open `case_id` the way the elevation actor does now: a request
+        /// committing to `draft` signed and journaled, the case inserted
+        /// with the draft and stamped with the request.
+        async fn open_with_draft(&self, case_id: &str, at: u64, draft: &str) -> Event {
+            let content = serde_json::json!({
+                "fields": {
+                    "term": "Golden example",
+                    crate::services::signed_decision::DRAFT_DIGEST_FIELD:
+                        crate::services::signed_decision::draft_digest(draft),
+                },
+                "reasoning": "three notes agree",
+                "context_url": null,
+            });
+            let request = EventBuilder::new(Kind::Custom(31402), content.to_string())
+                .tags([Tag::identifier(case_id)])
+                .custom_created_at(Timestamp::from(at))
+                .sign_with_keys(&self.panel)
+                .unwrap();
+            journal_request(&self.journal, &request);
+            self.repo
+                .open_case(&EnrichmentProposal {
+                    case_id: case_id.into(),
+                    category: Some("knowledge_enrichment".into()),
+                    source_iri: None,
+                    proposal_json: serde_json::json!({ "content": draft, "target_path": "pages/g.md" }),
+                    status: "pending".into(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .unwrap();
+            assert!(self.repo.stamp_request(case_id, &request.id.to_hex()).await.unwrap());
+            request
+        }
+
+        async fn claim(&self, intake: &DecisionIntake, case_id: &str) -> crate::actors::case_application::Claimed {
+            crate::actors::case_application::claim_for_application(
+                &self.repo,
+                case_id,
+                &intake.authority_now(),
+                |id| read_journal(&self.journal, id),
+                content_of,
+            )
+            .await
+        }
+    }
+
+    /// Review 3, finding 4: a decision the relay delivers before any actor
+    /// has rebuilt a working set (the boot window) is recorded by the intake
+    /// itself, and the application found in the store applies it. Before,
+    /// the actor's working-set miss returned silently after the intake had
+    /// claimed it, and the case sat pending until it expired.
+    #[tokio::test]
+    async fn r3_finding4_a_decision_delivered_before_any_working_set_is_recorded_and_applied() {
+        let f = Fixture::new().await;
+        let r = f.open_with_draft("vc-elev-boot", 1_000, "# boot draft").await;
+        let intake = f.intake();
+        let got = intake.accept(&decide(&approver(), &r, "approve", 1_010)).await;
+        assert!(got.is_some(), "the decision was not admitted");
+        assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "approved");
+        match f.claim(&intake, "vc-elev-boot").await {
+            crate::actors::case_application::Claimed::Ready { decision, .. } => {
+                assert_eq!(decision.request_event_id, r.id.to_hex());
+            }
+            other => panic!("the approval is not applicable: {other:?}"),
+        }
+        assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "applying");
+    }
+
+    /// Review 3, finding 3: a signed approval through the decide routes (or
+    /// the headset) is recorded there; the same event relayed back is a
+    /// replay; and the owning actor still applies it from the store. The
+    /// approval bell rings for it. Before, the relay copy was skipped, the
+    /// actor never saw the case, and `approved` blocked re-proposal for
+    /// ever.
+    #[tokio::test]
+    async fn r3_finding3_a_decide_route_approval_is_applied_by_the_owning_actor() {
+        use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
+        let f = Fixture::new().await;
+        let r = f.open_with_draft("vc-elev-route", 1_000, "# route draft").await;
+        let intake = f.intake();
+        let mut bell = crate::adapters::sqlite_enrichment_repository::approvals();
+        bell.borrow_and_update();
+        let decision = decide(&approver(), &r, "approve", 1_010);
+        let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&decision.as_json()).unwrap();
+        let stored = f.repo.get("vc-elev-route").await.unwrap();
+        // The decide route: the one admission, then the state machine.
+        let v = admit_signed_decision(
+            "vc-elev-route",
+            &forum,
+            None,
+            stored.as_ref(),
+            |id| read_journal(&f.journal, id),
+            &intake.authority_now(),
+        )
+        .unwrap();
+        f.repo
+            .record_signed_decision(&v, DecisionProvenance { activity_urn: "urn:visionclaw:execution:r".into(), ..Default::default() })
+            .await
+            .unwrap();
+        assert!(bell.has_changed().unwrap(), "no wake-up for the owning actor");
+        // The relay delivers the same event: a replay, nothing dispatched.
+        assert!(intake.accept(&decision).await.is_none());
+        assert!(matches!(
+            f.claim(&intake, "vc-elev-route").await,
+            crate::actors::case_application::Claimed::Ready { .. }
+        ));
+    }
+
+    /// Review 3, finding 2: a superseding reject that reaches the intake
+    /// before the decision it names (relays return stored events newest
+    /// first) is parked, not dropped; the cursor may pass it; when the
+    /// decision is recorded the supersession is applied before any claim,
+    /// and the pull request never opens. Before, it was refused with a
+    /// warning and lost once the cursor moved on.
+    #[tokio::test]
+    async fn r3_finding2_a_supersession_before_its_decision_stops_the_application() {
+        let f = Fixture::new().await;
+        let r = f.open_with_draft("vc-elev-early", 1_000, "# early").await;
+        let intake = f.intake();
+        let d = decide(&approver(), &r, "approve", 1_010);
+        let s = supersede(&approver(), "vc-elev-early", &d.id.to_hex(), "reject", 1_020);
+        assert!(intake.accept(&s).await.is_none());
+        let inbox = f.repo.supersession_inbox(None).await.unwrap();
+        assert_eq!(inbox.len(), 1);
+        assert_eq!(inbox[0].state, "awaiting-target");
+        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, s.id.to_hex());
+        assert!(intake.accept(&d).await.is_some());
+        assert_eq!(f.repo.get("vc-elev-early").await.unwrap().unwrap().status, "superseded");
+        assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
+        assert!(matches!(
+            f.claim(&intake, "vc-elev-early").await,
+            crate::actors::case_application::Claimed::NotClaimable
+        ));
+
+        // The same race through the decide route: the decision is recorded
+        // directly while the supersession is parked; the claim waits for the
+        // settlement and the settlement stops it.
+        let r2 = f.open_with_draft("vc-elev-early2", 2_000, "# early 2").await;
+        let d2 = decide(&approver(), &r2, "approve", 2_010);
+        let s2 = supersede(&approver(), "vc-elev-early2", &d2.id.to_hex(), "reject", 2_020);
+        assert!(intake.accept(&s2).await.is_none());
+        let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&d2.as_json()).unwrap();
+        let stored = f.repo.get("vc-elev-early2").await.unwrap();
+        let v = crate::handlers::enrichment_proposals_handler::admit_signed_decision(
+            "vc-elev-early2", &forum, None, stored.as_ref(), |id| read_journal(&f.journal, id), &intake.authority_now(),
+        )
+        .unwrap();
+        f.repo.record_signed_decision(&v, DecisionProvenance { activity_urn: "urn:visionclaw:execution:e2".into(), ..Default::default() }).await.unwrap();
+        assert!(!f.repo.claim_application("vc-elev-early2").await.unwrap(), "claimed past the parked supersession");
+        settle_parked_supersessions(&f.repo, &intake.authority_now()).await;
+        assert_eq!(f.repo.get("vc-elev-early2").await.unwrap().unwrap().status, "superseded");
+    }
+
+    /// Review 3, finding 9: the overlap covers the future-skew bound, and an
+    /// admitted decision dated ahead never carries the cursor past now.
+    #[tokio::test]
+    async fn r3_finding9_the_cursor_never_runs_ahead_of_the_clock() {
+        assert!(CURSOR_OVERLAP_SECS >= crate::services::signed_decision::FUTURE_SKEW_SECS);
+        let f = Fixture::new().await;
+        let r = f.open("vc-elev-fast", NOW - 100).await;
+        let intake = f.intake();
+        // Signed by a roster key whose clock runs 500 s fast: admitted.
+        assert!(intake.accept(&decide(&approver(), &r, "approve", NOW + 500)).await.is_some());
+        let c = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        assert_eq!(c.created_at_s, NOW, "the cursor ran ahead of the clock");
+        // After a restart, a decision signed up to the skew before now is re-read.
+        assert!(subscription_since(Some(&c), NOW + 10) <= NOW - crate::services::signed_decision::FUTURE_SKEW_SECS);
+    }
 }
+
