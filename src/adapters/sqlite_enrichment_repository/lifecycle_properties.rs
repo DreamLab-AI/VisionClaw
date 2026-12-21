@@ -534,7 +534,9 @@ async fn point_of_use(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id:
         .map(|(id, target, action)| ChainLink { event_id: id.clone(), target: target.clone(), action: action.clone(), signed_at_s: 0 })
         .collect();
     let verdict = match (outcome_in_force_of_chain(case_id, &links).unwrap(), &local_root) {
-        (Some(in_force), Some(root)) => judge(&VerifiedChain { links, supersessions: Vec::new(), in_force }, root, None),
+        (Some(in_force), Some(root)) => {
+            judge(&VerifiedChain { links, supersessions: Vec::new(), in_force }, root, None).map_err(|f| f.why)
+        }
         (None, _) => Err("the forum holds no decision on this case".to_string()),
         (_, None) => Err("no signed, attributed approval is recorded here".to_string()),
     };
@@ -742,7 +744,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
             // The back-off has run out for every held case (30 min at most).
             for p in PREFIXES {
-                for id in crate::actors::case_application::release_unconfirmed_at(repo, p, now_ms() + 31 * 60_000).await {
+                for id in crate::actors::case_application::release_unconfirmed_at(repo, p, now_ms() + 31 * 60_000, &AnsweringForum).await {
                     if !independent_permits(repo, &id).await {
                         let f = repo.outcome_in_force(&id).await.unwrap();
                         return Err(format!("I1: automatic retry of {id} accepted with {f:?} in force"));
@@ -1687,4 +1689,23 @@ async fn random_event_sequences_keep_every_lifecycle_invariant() {
         }
     }
     eprintln!("lifecycle property: {total} sequences, {steps} events, seed {seed:#x}: all invariants held");
+}
+
+/// A forum that answers every read (no rows): the model's automatic release
+/// only needs the forum to answer when it probes a STUCK case.
+struct AnsweringForum;
+
+impl crate::services::acsp::forum_confirmation::ForumReader for AnsweringForum {
+    async fn decisions_page(
+        &self,
+        _: &str,
+        _: u32,
+        _: u32,
+    ) -> Result<Vec<crate::services::acsp::forum_confirmation::ForumDecisionRow>, crate::services::acsp::forum_confirmation::ForumFailure>
+    {
+        Ok(Vec::new())
+    }
+    async fn case_events(&self, _: &str) -> Result<Vec<nostr_bbs_core::event::NostrEvent>, String> {
+        Ok(Vec::new())
+    }
 }

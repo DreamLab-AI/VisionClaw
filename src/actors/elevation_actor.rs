@@ -266,6 +266,11 @@ pub struct ElevationActor {
     /// A drive is running; another request runs once it finishes.
     driving: bool,
     drive_again: bool,
+    /// A merge poll is running; a poll that comes due meanwhile is skipped
+    /// (independent review 16, R16-7: overlapping polls re-read the same case
+    /// in the same second, and the forum refuses the second identical NIP-98
+    /// token as a replay).
+    polling: bool,
     /// No drive until boot reconciliation has finished (independent review
     /// 4, M1).
     gate: case_application::DriveGate,
@@ -327,6 +332,7 @@ impl ElevationActor {
             awaiting_merge: 0,
             driving: false,
             drive_again: false,
+            polling: false,
             gate: case_application::DriveGate::default(),
             voice: VoiceDemandLedger::new(),
             concept_index: Arc::new(ConceptIndex::build(std::iter::empty())),
@@ -1616,11 +1622,18 @@ impl Handler<Drive> for ElevationActor {
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 acsp.settle_parked_supersessions(&repo).await;
-                // Cases the forum did not confirm, whose back-off has run
-                // out, are asked about again (point-of-use confirmation).
-                case_application::release_unconfirmed(&repo, CASE_PREFIX).await;
+                // Cases the forum did not confirm that may be tried again are
+                // released; while the forum cannot confirm anything for a
+                // configuration reason nothing is claimed (independent
+                // review 16, R16-3).
+                let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut outcomes = Vec::new();
-                for case in case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await {
+                let approved = if may_claim {
+                    case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
+                } else {
+                    Vec::new()
+                };
+                for case in approved {
                     outcomes.push(apply_case(&repo, &acsp, base_src.clone(), &case.case_id).await);
                 }
                 let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
@@ -1733,7 +1746,7 @@ async fn apply_case(
     // immediately before the pull request is requested, the forum is asked
     // about this case and the store once more; a supersession anywhere stops
     // it here, and a forum that cannot confirm it holds only this case.
-    match case_application::confirm_at_point_of_use(
+    let note = match case_application::confirm_at_point_of_use(
         repo,
         case_id,
         &case,
@@ -1743,10 +1756,10 @@ async fn apply_case(
     )
     .await
     {
-        PointOfUse::Proceed => {}
         PointOfUse::Stopped | PointOfUse::Held(_) => return ApplyOutcome::Skipped,
         PointOfUse::Failed => return ApplyOutcome::Failed { gate: false },
-    }
+        proceed => proceed.note().map(str::to_string),
+    };
     let pr = GitHubPRService::new();
     let agent_ctx = AgentContext {
         agent_id: format!("elevation-{}", slugify(&label)),
@@ -1776,7 +1789,7 @@ async fn apply_case(
         .await
     {
         Ok(url) => {
-            match repo.mark_elevating(case_id, &url).await {
+            match repo.mark_elevating_noted(case_id, &url, note.as_deref()).await {
                 Ok(true) => info!("[Elevation] PR created: {url} (case {case_id} elevating)"),
                 Ok(false) => warn!("[Elevation] PR {url} opened but case {case_id} was no longer applying"),
                 Err(e) => error!("[Elevation] PR {url} opened but not recorded on {case_id}: {e}"),
@@ -1807,6 +1820,10 @@ impl Handler<PollPrs> for ElevationActor {
         let Some(acsp) = self.acsp.clone() else {
             return;
         };
+        if self.polling {
+            return;
+        }
+        self.polling = true;
         let repo = self.enrichment_repo.clone();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1871,6 +1888,7 @@ impl Handler<PollPrs> for ElevationActor {
                 still_open
             })
             .map(|open, act, _ctx| {
+                act.polling = false;
                 act.awaiting_merge = open;
             }),
         );

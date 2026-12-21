@@ -1978,6 +1978,17 @@ pub(crate) async fn case_history_body(
 pub(crate) async fn lifecycle_status_body(
     repo: &SqliteEnrichmentRepository,
 ) -> Result<serde_json::Value, String> {
+    lifecycle_status_body_with(repo, &crate::services::acsp::forum_confirmation::process_health()).await
+}
+
+/// [`lifecycle_status_body`] with the forum confirmation's `health` (tests
+/// give each fake forum its own): its top-level `forum_confirmation` says
+/// whether applying is enabled and, when not, why (independent review 16,
+/// R16-3), and counts answers that did not verify (R16-4).
+pub(crate) async fn lifecycle_status_body_with(
+    repo: &SqliteEnrichmentRepository,
+    health: &crate::services::acsp::forum_confirmation::ForumHealth,
+) -> Result<serde_json::Value, String> {
     use crate::adapters::sqlite_enrichment_repository::lifecycle::{
         is_unbound_pending, unconfirmed_marker_of, CaseState as S, Cause, ELEVATION_CASE_PREFIXES, TRANSITIONS,
     };
@@ -2015,13 +2026,20 @@ pub(crate) async fn lifecycle_status_body(
                     // A case the forum did not confirm at the point of use:
                     // when it is tried again by itself, or that it is stuck
                     // and waits for a person (after independent review 12).
+                    // Since independent review 16 with its class: an outage,
+                    // a configuration fault (not aged), a verified
+                    // disagreement (a person must look) or an answer that
+                    // did not verify (possible tampering).
                     let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions).map(|plan| {
                         serde_json::json!({
+                            "class": plan.class,
                             "attempts": plan.attempts,
                             "first_at_ms": plan.first_at_ms,
                             "last_at_ms": plan.last_at_ms,
                             "next_at_ms": plan.next_at_ms,
-                            "stuck": plan.next_at_ms.is_none(),
+                            "stuck": plan.stuck,
+                            "needs_person": plan.needs_person,
+                            "possible_tampering": plan.possible_tampering,
                         })
                     });
                     failed.push(serde_json::json!({
@@ -2079,6 +2097,7 @@ pub(crate) async fn lifecycle_status_body(
         })
         .collect();
     Ok(serde_json::json!({
+        "forum_confirmation": health.snapshot(),
         "transitions": TRANSITIONS
             .iter()
             .map(|(f, t, c)| serde_json::json!({ "from": f, "to": t, "cause": c }))

@@ -691,6 +691,10 @@ SELECT root.event_id, root.outcome, root.attributed,
  ORDER BY chain.depth DESC
  LIMIT 1";
 
+/// How many supersession links [`OUTCOME_IN_FORCE_SQL`] follows at most (its
+/// `chain.depth < 4096`). A walk that reaches it is unknown, not an answer.
+pub const CHAIN_DEPTH_BOUND: i64 = 4096;
+
 /// A case's outcome in force ([`OUTCOME_IN_FORCE_SQL`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OutcomeInForce {
@@ -737,12 +741,18 @@ impl OutcomeInForce {
     /// anything (independent review 6, F2: before, only the root and the
     /// last link were read, so a reinstatement while `applying` was applied
     /// and the same chain from `approved` or `failed` was not).
+    ///
+    /// A walk that reached [`CHAIN_DEPTH_BOUND`] may have stopped short of the
+    /// chain's end, so its outcome is unknown and never permits (independent
+    /// review 16, R16-6: before, a chain of more than 4,096 links was judged
+    /// at link 4,096, so a rejection beyond it was ignored).
     pub fn permits_application(&self) -> bool {
         self.decision_attributed
             && status_for_outcome(&self.decision_outcome) == "approved"
             && self.is_approval()
             && self.chain_all_approval
             && self.sibling_conflict.is_none()
+            && self.depth < CHAIN_DEPTH_BOUND
     }
 
     /// Why an application stops here, when it is the forum's conflicting
@@ -1570,13 +1580,25 @@ impl SqliteEnrichmentRepository {
     /// the external call), the transition says so, and that supersession
     /// stays `pending-review`.
     pub async fn mark_elevating(&self, case_id: &str, pr_url: &str) -> Result<bool> {
+        self.mark_elevating_noted(case_id, pr_url, None).await
+    }
+
+    /// [`Self::mark_elevating`] with `note` as the transition's reason when
+    /// the approval is still in force (e.g. "confirmed by API only", after
+    /// independent review 16, R16-2).
+    pub async fn mark_elevating_noted(&self, case_id: &str, pr_url: &str, note: Option<&str>) -> Result<bool> {
         let case_id = case_id.to_string();
         let pr_url = pr_url.to_string();
+        let note = note.map(str::to_string);
         self.immediate(move |tx| {
-            let reason = (!permits_application(tx, &case_id)?).then_some(
-                "the approval was superseded while the pull request was being opened; it stays \
-                 open for a person to close or review",
-            );
+            let reason = if permits_application(tx, &case_id)? {
+                note.as_deref()
+            } else {
+                Some(
+                    "the approval was superseded while the pull request was being opened; it stays \
+                     open for a person to close or review",
+                )
+            };
             if !conditional_update(tx, &case_id, CaseState::Applying, CaseState::Elevating)? {
                 return Ok(Ok(false));
             }
@@ -2608,6 +2630,20 @@ impl SqliteEnrichmentRepository {
 
 #[cfg(test)]
 impl SqliteEnrichmentRepository {
+    /// Tests only: move every logged transition of `case_id` `by_ms` into the
+    /// past, so a test can stand a day of history in for a day of waiting.
+    pub async fn backdate_transitions(&self, case_id: &str, by_ms: i64) -> Result<()> {
+        let case_id = case_id.to_string();
+        self.immediate(move |tx| {
+            tx.execute(
+                "UPDATE enrichment_case_transitions SET at_ms = at_ms - ?2 WHERE case_id = ?1",
+                rusqlite::params![&case_id, by_ms],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
     /// Tests only: write a case row in any status, replacing one. Production
     /// opens cases with [`Self::open_case`] and moves them only through the
     /// transitions above.

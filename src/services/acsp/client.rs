@@ -107,23 +107,55 @@ impl AcspClient {
         directory
             .create(&request_dir)
             .map_err(|e| format!("ACSP request journal: {e}"))?;
-        let forum_api = std::env::var(super::forum_confirmation::FORUM_API_URL_ENV)
-            .ok()
-            .map(|u| u.trim().to_string())
-            .filter(|u| !u.is_empty());
-        match &forum_api {
-            Some(api) => info!("[ACSP] the forum's decisions API at {api} confirms every case before it is applied"),
-            None => warn!(
-                "[ACSP] {} is not set: no approved case can be confirmed with the forum, so none is applied \
-                 (each waits, retried with a back-off, and is shown on GET /api/broker/cases/lifecycle); decisions \
-                 are still recorded",
-                super::forum_confirmation::FORUM_API_URL_ENV
-            ),
+        // Validated here, at start-up, not at first use (independent review
+        // 16, R16-2): a refused or missing URL disables applying for the
+        // process, said once, and shown on the lifecycle view; decisions are
+        // still recorded.
+        let forum_api = std::env::var(super::forum_confirmation::FORUM_API_URL_ENV).ok();
+        let validated = super::forum_confirmation::forum_api_url(forum_api.as_deref());
+        static SAID: std::sync::Once = std::sync::Once::new();
+        match &validated {
+            Ok(api) => SAID.call_once(|| {
+                info!("[ACSP] the forum's decisions API at {api} confirms every case before it is applied")
+            }),
+            Err(why) => {
+                super::forum_confirmation::process_health().set_permanent_fault(why);
+                SAID.call_once(|| {
+                    log::error!(
+                        "[ACSP] APPLYING IS DISABLED: {why}. No approved case is claimed or applied until this is \
+                         corrected and the server restarted (they stay approved, not failed; GET \
+                         /api/broker/cases/lifecycle shows why); decisions are still recorded"
+                    )
+                });
+            }
         }
         let http = reqwest::Client::builder()
             .timeout(super::forum_confirmation::FORUM_REQUEST_TIMEOUT)
             .build()
             .map_err(|e| format!("ACSP forum HTTP client: {e}"))?;
+        // Once per process: which roster keys the forum does not list as able
+        // to decide (R16-1); a warning per key, best effort.
+        static ROSTER_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !ROSTER_CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let http = http.clone();
+            let api = validated.clone().ok();
+            let relay_http = super::forum_confirmation::relay_http_origin(forum_relay_url);
+            let secret = keys.secret_key().to_secret_bytes();
+            tokio::spawn(async move {
+                let (roster, _) = live_authority()();
+                for line in super::forum_confirmation::roster_coverage(
+                    &http,
+                    relay_http.as_deref(),
+                    api.as_deref(),
+                    &secret,
+                    &roster,
+                )
+                .await
+                {
+                    warn!("[ACSP] roster check against the forum: {line}");
+                }
+            });
+        }
         Ok(Self {
             keys,
             client,
@@ -134,14 +166,16 @@ impl AcspClient {
     }
 
     /// The forum as this server asks it before applying a case: the
-    /// decisions API (NIP-98 under the panel key) and the relay.
+    /// decisions API (NIP-98 under the panel key) and the relay, reporting
+    /// into the process's [`super::forum_confirmation::process_health`].
     pub(crate) fn forum(&self) -> super::forum_confirmation::LiveForum {
-        super::forum_confirmation::LiveForum {
-            api: self.forum_api.clone(),
-            http: self.http.clone(),
-            secret: self.keys.secret_key().to_secret_bytes(),
-            relay: self.client.clone(),
-        }
+        super::forum_confirmation::LiveForum::new(
+            self.forum_api.as_deref(),
+            self.http.clone(),
+            self.keys.secret_key().to_secret_bytes(),
+            self.client.clone(),
+            super::forum_confirmation::process_health(),
+        )
     }
 
     /// x-only pubkey (hex) — must be registered in the relay's agent_registry.
@@ -1641,7 +1675,7 @@ pub(crate) async fn settle_parked_supersessions(
 }
 
 /// The signed kind-31402 journaled under `request_id` in `dir`, or `None`.
-fn read_journal(
+pub(crate) fn read_journal(
     dir: &std::path::Path,
     request_id: &str,
 ) -> Option<nostr_bbs_core::event::NostrEvent> {
@@ -1712,7 +1746,7 @@ pub fn prune_request_journal(
 
 /// Write an immutable, durable journal record. Interrupted partial writes are
 /// left present and rejected on read/retry, requiring operator reconciliation.
-fn persist_once(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn persist_once(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -1792,10 +1826,28 @@ pub(crate) mod test_support {
         }
 
         pub(crate) fn read_d(&self, since: u64, until: Option<u64>, limit: Option<usize>, d: Option<&[String]>) -> Vec<Event> {
+            self.read_filtered(since, until, limit, d, None, None)
+        }
+
+        /// [`Self::read_d`] for `kinds` (31403 when absent, as before) and
+        /// `authors` (any when absent).
+        pub(crate) fn read_filtered(
+            &self,
+            since: u64,
+            until: Option<u64>,
+            limit: Option<usize>,
+            d: Option<&[String]>,
+            kinds: Option<&[u16]>,
+            authors: Option<&[String]>,
+        ) -> Vec<Event> {
             let mut hit: Vec<Event> = self
                 .events
                 .iter()
-                .filter(|e| e.kind == Kind::Custom(KIND_ACTION_RESPONSE))
+                .filter(|e| match kinds {
+                    Some(k) => k.iter().any(|k| e.kind == Kind::Custom(*k)),
+                    None => e.kind == Kind::Custom(KIND_ACTION_RESPONSE),
+                })
+                .filter(|e| authors.is_none_or(|a| a.iter().any(|a| a.eq_ignore_ascii_case(&e.pubkey.to_hex()))))
                 .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
                 .filter(|e| d.is_none_or(|d| e.tags.identifier().is_some_and(|id| d.iter().any(|x| x == id))))
                 .cloned()
@@ -1893,7 +1945,20 @@ pub(crate) mod test_support {
                         let d: Option<Vec<String>> = filter["#d"]
                             .as_array()
                             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-                        let page = relay.lock().unwrap().read_d(since, until, limit, d.as_deref());
+                        let kinds: Option<Vec<u16>> = filter["kinds"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_u64().map(|k| k as u16)).collect());
+                        let authors: Option<Vec<String>> = filter["authors"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+                        let page = relay.lock().unwrap().read_filtered(
+                            since,
+                            until,
+                            limit,
+                            d.as_deref(),
+                            kinds.as_deref(),
+                            authors.as_deref(),
+                        );
                         for e in page {
                             if ws.send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json()))).await.is_err() {
                                 return;

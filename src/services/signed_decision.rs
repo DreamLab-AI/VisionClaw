@@ -205,6 +205,12 @@ impl ApproverRoster {
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
+
+    /// Every approver (lowercase hex) with its label, in key order (the
+    /// start-up check against the forum's authority reads them).
+    pub fn entries(&self) -> impl Iterator<Item = (&str, ApproverLabel)> {
+        self.keys.iter().map(|(k, l)| (k.as_str(), *l))
+    }
 }
 
 // ---------------------------------------------------------------------------

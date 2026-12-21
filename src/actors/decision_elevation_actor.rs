@@ -140,6 +140,11 @@ pub struct DecisionElevationActor {
     awaiting_merge: usize,
     driving: bool,
     drive_again: bool,
+    /// A merge poll is running; one that comes due meanwhile is skipped
+    /// (independent review 16, R16-7: overlapping polls re-read a case in
+    /// the same second, and the forum refuses the second identical NIP-98
+    /// token as a replay).
+    polling: bool,
     elevated_count: u32,
     rejected_count: u32,
     last_pr_url: Option<String>,
@@ -270,6 +275,7 @@ impl DecisionElevationActor {
             awaiting_merge: 0,
             driving: false,
             drive_again: false,
+            polling: false,
             elevated_count: 0,
             rejected_count: 0,
             last_pr_url: None,
@@ -779,12 +785,19 @@ impl Handler<Drive> for DecisionElevationActor {
             actix::fut::wrap_future::<_, Self>(async move {
                 let repo = store.repository_arc();
                 acsp.settle_parked_supersessions(&repo).await;
-                // Cases the forum did not confirm, whose back-off has run
-                // out, are asked about again (point-of-use confirmation).
-                case_application::release_unconfirmed(&repo, CASE_PREFIX).await;
+                // Cases the forum did not confirm that may be tried again are
+                // released; while the forum cannot confirm anything for a
+                // configuration reason nothing is claimed (independent
+                // review 16, R16-3).
+                let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut opened = Vec::new();
                 let mut failed = 0u32;
-                for case in case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await {
+                let approved = if may_claim {
+                    case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
+                } else {
+                    Vec::new()
+                };
+                for case in approved {
                     if case.category.as_deref() != Some(CATEGORY) {
                         continue;
                     }
@@ -861,7 +874,7 @@ async fn apply_case(
     // immediately before the pull request is requested, the forum is asked
     // about this case and the store once more; a supersession anywhere stops
     // it here, and a forum that cannot confirm it holds only this case.
-    match case_application::confirm_at_point_of_use(
+    let note = match case_application::confirm_at_point_of_use(
         repo,
         case_id,
         &case,
@@ -871,10 +884,10 @@ async fn apply_case(
     )
     .await
     {
-        case_application::PointOfUse::Proceed => {}
         case_application::PointOfUse::Stopped | case_application::PointOfUse::Held(_) => return Ok(None),
         case_application::PointOfUse::Failed => return Err(()),
-    }
+        proceed => proceed.note().map(str::to_string),
+    };
     let agent_ctx = AgentContext {
         agent_id: format!("decision-{}", decision_slug(&decision_urn, &summary)),
         agent_type: "decision-elevation".into(),
@@ -900,7 +913,7 @@ async fn apply_case(
         .await
     {
         Ok(url) => {
-            match repo.mark_elevating(case_id, &url).await {
+            match repo.mark_elevating_noted(case_id, &url, note.as_deref()).await {
                 Ok(true) => info!("[DecisionElevation] PR created: {url} (case {case_id} elevating)"),
                 Ok(false) => warn!("[DecisionElevation] PR {url} opened but case {case_id} was no longer applying"),
                 Err(e) => error!("[DecisionElevation] PR {url} opened but not recorded on {case_id}: {e}"),
@@ -931,6 +944,10 @@ impl Handler<PollPrs> for DecisionElevationActor {
         let (Some(acsp), Some(store)) = (self.acsp.clone(), self.store.clone()) else {
             return;
         };
+        if self.polling {
+            return;
+        }
+        self.polling = true;
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 let repo = store.repository_arc();
@@ -993,7 +1010,10 @@ impl Handler<PollPrs> for DecisionElevationActor {
                 }
                 still_open
             })
-            .map(|open, act, _ctx| act.awaiting_merge = open),
+            .map(|open, act, _ctx| {
+                act.polling = false;
+                act.awaiting_merge = open;
+            }),
         );
     }
 }
