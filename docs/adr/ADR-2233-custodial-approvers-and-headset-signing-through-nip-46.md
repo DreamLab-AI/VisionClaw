@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
-verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
+verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
+verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
 repo: visionclaw
@@ -239,3 +239,40 @@ Checks at `2d60c56ee`:
 - **Rust library.** 2070 passed, 35 failed. These are the same 35 as the baseline: 33 need a CUDA device, and 2 read a PTX older than the kernel change.
 - **Control centre.** vitest `src/features/control-center` 249/249; `tsc --noEmit` clean.
 - **Not run.** A live relay or forum, a real signer, a server start, the headset, the patch applied to a running launch.
+
+## Note — 2026-12-21: a third independent review — one state machine for a case
+
+A third independent reviewer read the branch at `7a5624582` (estate-audit file `r3-review-2026-12-21.md`). The first review (`r1`) found that a write-back approval was recorded as an attributed decision and that a second signed decision could reopen a claimed case; the second (`r2`) found that the relay path skipped the request binding and a restart reopened closed cases; the third found that an unsigned write-back still led to a corpus pull request (finding 1), that supersessions arriving early were lost (2), that a signed approval through the decide routes or the headset was never applied (3), that decisions caught up at boot could be dropped (4), that two concurrent proposals bound the forum and VisionClaw to different requests (5), that a failed application stayed `applying` for ever (7), that supersession chains were refused (8), and that the cursor overlap was narrower than the future-skew bound (9). Each round fixed its findings in place, and each left a neighbour: the lifecycle of an elevation case was spread over both elevation actors, the relay intake, the decide routes, boot reconciliation and the write-back route, each with an in-memory working set, unconditional status writes and its own reading of a status. Commits `87585a5b8` (server) and `54c63b4d7` (control centre) replace those writers with one design instead of further point fixes. The decision above (D1 to D4) is unchanged.
+
+**The state machine** (`src/adapters/sqlite_enrichment_repository/lifecycle.rs`, `TRANSITIONS`). It is the only code that writes the case, decision, supersession and transition tables; a source-scanning test fails on any other writer. Every transition is one conditional `UPDATE … WHERE status = <from>` in one `BEGIN IMMEDIATE` transaction, logged with its cause, reason and detail in `enrichment_case_transitions` (migration 0010).
+
+| from | to | cause |
+|---|---|---|
+| — | `pending` | case opened (row inserted before the request is published) |
+| `pending` | `approved`, `rejected`, `reviewed` | a recorded decision; for an elevation case only a signed, attributed one built from `VerifiedDecision` |
+| `pending` | `expired` | open-case TTL |
+| `pending` | `publish_failed` | the request was not published, or the forum did not take the case (reason kept) |
+| `approved` | `superseded` | a supersession stopping an unapplied approval |
+| `approved` | `applying` | the owning actor's claim (needs a signed approval and no supersession waiting) |
+| `applying` | `elevating` | pull request opened (URL kept) |
+| `applying` | `failed` | application failed (reason kept) |
+| `elevating` | `elevated`, `abandoned` | pull request merged or closed |
+| `failed` | `approved` | a deliberate retry (`POST /api/broker/cases/{id}/retry`) |
+
+Terminal: `rejected`, `reviewed`, `expired`, `publish_failed`, `superseded`, `elevated`, `abandoned`. A re-proposal never reopens a case; it opens `<base>--<n>` (now for `vc-decelev-` too) after any terminal state but `elevated`, after `failed`, and after a pending case that records no request. Rows with `published` (the decision-elevation actor's old word for merged) read as `elevated` and are not rewritten.
+
+**How each finding is closed.**
+- *1.* The write-back route refuses `vc-elev-` and `vc-decelev-` ids (409 `elevation_case_needs_signed_decision`); the store refuses an unsigned write on one; boot no longer resumes `approved` cases by opening a pull request; every application re-admits the stored signed 31403 through `admit_signed_decision` and runs `check_applied_draft`. Whether the route may write `:summary` triples for other cases stays the owner's open decision.
+- *3, 4.* The relay intake records each decision itself; both actors apply every `approved` case of their prefix found in the store, woken by an in-process approval signal, a one-minute timer and boot. No working set is consulted, so the order of subscription and reconciliation is irrelevant.
+- *2, 8.* A supersession whose target is not recorded is parked durably and settled when the target is recorded; a claim is refused while one is waiting. Chains are accepted and ordered by signed time; refused supersessions are kept with their reasons.
+- *5.* Insert, then publish, then stamp, with an in-flight guard per label; a publish the forum refuses (`OK false`, the companion forum change) closes the case as `publish_failed`.
+- *7.* The URL is durable for both actors and re-armed by the store-driven poll; interrupted applications fail at boot with a reason; failures are listed on `GET /api/broker/cases/lifecycle` and in the case history.
+- *9.* The overlap equals `FUTURE_SKEW_SECS`, and the cursor is clamped to the local clock.
+- *S1.* Immediate transactions with a busy timeout; tested with two connections writing at once (the same test fails with deferred transactions).
+- *S2.* A signed decision the forum refused to take is recorded against it and shown in the case history and on the lifecycle route. No existing setting tells VisionClaw who the forum's admins are, so there is no start-up comparison.
+- *Data on disk.* Pending cases from `main` record no request; they are listed once at boot and on the lifecycle route, and a deliberate re-proposal opens the next generation. Tested on databases created with `main`'s and `628fd90ac`'s schemas.
+
+**Behaviour changes.** An approval through the decide routes or the headset on an elevation case is now applied. An approval whose draft check fails is recorded and then `failed`, instead of being dropped before recording. The consistency gate's refusal is recorded beside the human's approval and the case is `failed`, not `rejected`. A second supersession of one decision is recorded.
+
+**What remains.** Reversing an applied change, and closing a pending review, are the owner's design questions. A supersession that brings an approval back into force is marked for review, not applied. Whether a roster key must also be a forum admin is policy. The forum's `OK false` answer is another engineer's change. Not run: a live relay, forum, signer, GitHub, or server start.
+

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -137,5 +137,13 @@ The decision holds.
 Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`75ff68f60`): the gate's rejection is recorded through `gate_reject_record` (same fields: `system:whelk-gate`, unattributed), and an approval that passes the gate now claims the case before the pull request; the gate itself and its fail-closed behaviour are unchanged.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`54c63b4d7`)
+
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs`: the gate now runs after the application is claimed (`approved` → `applying`) and before the pull request; a blocked approval records the gate's refusal (`system:whelk-gate`, unattributed, moving nothing) and the case becomes `failed` with `WHELK_INCONSISTENT`'s reason. `run_consistency_gate`, its fail-closed behaviour with no base, and the probe tests are unchanged and pass.
 
 The decision holds.

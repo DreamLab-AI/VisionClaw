@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -478,5 +478,13 @@ The decision holds.
 Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`df0b05275`, `75ff68f60`): the actors open cases insert-only, bind approvals to the request they cite, and read the production profile from the one determination in `src/config/security_profile.rs`. They stay in the root crate; no crate boundary moves.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`54c63b4d7`)
+
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs` (new, `pub(crate)`), `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/mod.rs`: the two elevation actors share one application module and drive from the store. Both stay in the root crate's `src/actors`, which this decision leaves in the root binary; no crate boundary or layer direction changes.
 
 The decision holds.

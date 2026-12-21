@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -411,5 +411,13 @@ The decision holds.
 Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `src/handlers/broker_inbox_handler.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`75ff68f60`, `2d60c56ee`): cases gain the status `superseded`, a supersession record and `GET /api/broker/decisions/superseded`, shown as the control centre's "Superseded" view; the agent-only view shows the effective policy. The judgment surfaces this record instruments still report the same signals.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`54c63b4d7`)
+
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs` (state machine in `lifecycle.rs`), `src/handlers/broker_inbox_handler.rs`: case statuses move only through the state machine and two broker routes are added. The judgment surfaces this decision instruments (decision rows, approver labels, KPI reads, the broker queue) keep their columns and reads; the gate's refusal is still an unattributed `system:whelk-gate` row, now recorded beside the human approval. The control-centre files it governs (`AcspCaseQueue.tsx`, `brokerCaseQueue.ts`) gain a case-lifecycle tab and the case's state in its history (`54c63b4d7`); `brokerCaseQueue.ts` is unchanged.
 
 The decision holds.
