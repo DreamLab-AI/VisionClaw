@@ -34,6 +34,9 @@
 //!   while pending; a case closed at the bound is `publish_failed` saying the
 //!   relay could not be reached, and may be re-proposed (I4); after a cycle's
 //!   expiry no pending case past the TTL remains.
+//! * F5: a restart under a clock 60 s behind every claim
+//!   (`RestartClockBack`). Invariant: after any boot, no case is `applying`
+//!   under a claim another process took.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -83,6 +86,9 @@ enum Ev {
     FailApplication(usize),
     Retry(usize),
     Restart,
+    /// Independent review 6, F5: a restart under a clock 60 s behind every
+    /// claim taken so far.
+    RestartClockBack,
     LateReconcile,
     Expire(usize),
     Repropose(usize),
@@ -115,7 +121,13 @@ fn random_event(rng: &mut StdRng) -> Ev {
         11 => Ev::OpenPr(s),
         12 => Ev::FailApplication(s),
         13 => Ev::Retry(s),
-        14 => Ev::Restart,
+        14 => {
+            if b {
+                Ev::Restart
+            } else {
+                Ev::RestartClockBack
+            }
+        }
         15 => Ev::LateReconcile,
         16 => Ev::Expire(s),
         17 => Ev::Repropose(s),
@@ -386,10 +398,20 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
         }
-        Ev::Restart => {
-            m.marker = ProcessMarker::fresh(now_ms() + 1);
+        Ev::Restart | Ev::RestartClockBack => {
+            let started = if ev == Ev::Restart { now_ms() + 1 } else { now_ms() - 60_000 };
+            m.marker = ProcessMarker::fresh(started);
             for p in PREFIXES {
                 crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker).await;
+            }
+            // F5: after boot no case is `applying` under another process's
+            // claim, whatever this process's clock reads.
+            for p in PREFIXES {
+                for c in repo.cases_with_prefix(p).await.unwrap() {
+                    if c.status == "applying" && m.claimed_by.get(&c.case_id) != Some(&m.marker.id) {
+                        return Err(format!("F5: {} is still applying under another process's claim after boot", c.case_id));
+                    }
+                }
             }
         }
         Ev::LateReconcile => {
@@ -798,6 +820,9 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::OpenUnconfirmed(0), Ev::Approve(0), Ev::OpenUnconfirmed(1), Ev::Recheck(3), Ev::Recheck(1),
             Ev::OpenUnconfirmed(2), Ev::Recheck(2), Ev::Repropose(2), Ev::CycleExpire, Ev::Repropose(1),
         ],
+        // Review 6, F5: a claim, then a restart under a clock that stepped
+        // back; the interrupted case is failed and can be retried.
+        vec![Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartClockBack, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0)],
         // L2: an off-chain sibling never overrides the chain.
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),

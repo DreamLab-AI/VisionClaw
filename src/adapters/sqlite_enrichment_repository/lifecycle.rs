@@ -122,7 +122,8 @@
 //! * **I5.** Nothing that runs at boot fails or alters an application this
 //!   same process started: each claim records the process that took it
 //!   ([`ProcessMarker`]), boot reconciliation fails only an `applying` case
-//!   claimed by another process before this one started, the legacy
+//!   claimed by another process (judged by its random id, never the clock),
+//!   the legacy
 //!   reconciliation touches only rows this code never writes, and the
 //!   actors do not drive before their boot reconciliation has finished.
 //!
@@ -728,11 +729,15 @@ fn permits_application(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Res
 // This process (I5)
 // ---------------------------------------------------------------------------
 
-/// This process as a claim records it: a random id and the instant it first
-/// opened the store. Boot reconciliation fails an `applying` case only when
-/// another process claimed it before this one started (independent review 4,
-/// M1: before, it failed every `applying` case, including one this process
-/// had just claimed for a decision caught up at boot).
+/// This process as a claim records it: a random id, and (for the audit log
+/// only) the instant it first opened the store. Boot reconciliation fails an
+/// `applying` case only when another process claimed it (independent review
+/// 4, M1: before, it failed every `applying` case, including one this
+/// process had just claimed for a decision caught up at boot). Whose claim
+/// it is is judged by the random id alone, never by the clock (independent
+/// review 6, F5: a claim dated after this process's start used to count as
+/// live, so a clock that stepped backwards left an interrupted case
+/// `applying` until a restart under a sane clock).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessMarker {
     pub id: String,
@@ -757,7 +762,7 @@ impl ProcessMarker {
 
     /// What a claim by this process records as its detail.
     pub fn claim_detail(&self) -> String {
-        format!("claimed by process {}", self.id)
+        format!("claimed by process {} (started at {} ms)", self.id, self.started_at_ms)
     }
 }
 
@@ -1313,10 +1318,12 @@ impl SqliteEnrichmentRepository {
     }
 
     /// Boot (I5): fail `case_id` as interrupted iff it is `applying` under a
-    /// claim another process took before `marker`'s process started (or
-    /// under no logged claim at all: a row from before the transition log).
-    /// A claim this process took, or any claim taken after it started, is a
-    /// live application and is left alone. True when it moved.
+    /// claim another process took (or under no logged claim at all: a row
+    /// from before the transition log). A claim this process took is a live
+    /// application and is left alone. Whose claim it is is judged by the
+    /// process id alone, whatever the clocks say (review 6, F5); two
+    /// processes on one data directory are unsupported (ADR-2233). True
+    /// when it moved.
     pub async fn fail_if_interrupted(
         &self,
         case_id: &str,
@@ -1326,22 +1333,21 @@ impl SqliteEnrichmentRepository {
         let case_id = case_id.to_string();
         let reason = reason.to_string();
         let mine = marker.claim_detail();
-        let started = marker.started_at_ms;
         self.immediate(move |tx| {
             use rusqlite::OptionalExtension;
             if current_status(tx, &case_id)?.as_deref() != Some(CaseState::Applying.as_str()) {
                 return Ok(Ok(false));
             }
-            let claim: Option<(Option<String>, i64)> = tx
+            let claim: Option<Option<String>> = tx
                 .query_row(
-                    "SELECT detail, at_ms FROM enrichment_case_transitions
+                    "SELECT detail FROM enrichment_case_transitions
                      WHERE case_id = ?1 AND cause = 'claim' AND to_status = 'applying'
                      ORDER BY id DESC LIMIT 1",
                     [&case_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| r.get(0),
                 )
                 .optional()?;
-            let live = claim.is_some_and(|(detail, at)| detail.as_deref() == Some(mine.as_str()) || at >= started);
+            let live = claim.flatten().as_deref() == Some(mine.as_str());
             if live {
                 return Ok(Ok(false));
             }
@@ -2861,8 +2867,8 @@ mod tests {
     }
 
     /// M1, safeguard two: boot reconciliation fails only an `applying` case
-    /// another process claimed before this one started; a claim of this
-    /// process, or one taken after it started, is a live application.
+    /// another process claimed; a claim of this process is a live
+    /// application (since review 6, F5, judged by the process id alone).
     #[tokio::test]
     async fn r4_m1_only_a_claim_from_before_this_process_started_is_interrupted() {
         let dir = tempfile::tempdir().unwrap();
@@ -3130,5 +3136,31 @@ mod tests {
             .record_supersession(&sup("vc-elev-f3", &"2".repeat(64), &"5".repeat(64), "approve", 600))
             .await
             .is_ok());
+    }
+
+    /// F5: whether an `applying` claim is live is judged by the random
+    /// process id alone. A claim another process took is interrupted at this
+    /// process's boot even when this process's clock reads earlier than the
+    /// claim (a clock that stepped backwards); before, it was left `applying`
+    /// ("live") until a restart under a sane clock.
+    #[tokio::test]
+    async fn r6_f5_a_claim_by_another_process_is_interrupted_whatever_the_clock_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-f5", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-f5", &"5".repeat(64), true).await;
+        let before = ProcessMarker::fresh(now_ms());
+        assert!(repo.claim_application_as("vc-elev-f5", &before).await.unwrap());
+        // The next process starts under a clock 60 s behind the claim.
+        let behind = ProcessMarker::fresh(now_ms() - 60_000);
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5", &behind).await;
+        assert_eq!(n, 1, "the interrupted claim was taken for a live one");
+        assert_eq!(repo.get("vc-elev-f5").await.unwrap().unwrap().status, "failed");
+        // A claim this process took is still never failed.
+        repo.create_or_update(&case("vc-elev-f5-mine", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-f5-mine", &"6".repeat(64), true).await;
+        assert!(repo.claim_application_as("vc-elev-f5-mine", &behind).await.unwrap());
+        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind).await, 0);
+        assert_eq!(repo.get("vc-elev-f5-mine").await.unwrap().unwrap().status, "applying");
     }
 }
