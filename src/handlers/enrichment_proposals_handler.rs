@@ -3441,7 +3441,7 @@ mod signed_decision_tests {
         let status = lifecycle_status_body(&enrich).await.unwrap();
         assert_eq!(status["forum_forward_not_published"][0]["decision_event_id"], event_id);
         assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
-        assert_eq!(status["transitions"].as_array().unwrap().len(), 17);
+        assert_eq!(status["transitions"].as_array().unwrap().len(), 18, "the transition table (review 6, F8 added applying -> expired)");
 
         // A failed application: listed with its reason, retried once.
         assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
