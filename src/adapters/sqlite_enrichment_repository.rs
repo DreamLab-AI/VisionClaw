@@ -1127,10 +1127,16 @@ impl SqliteEnrichmentRepository {
             .map_err(map_db_err)
     }
 
-    /// Every decision whose `:summary` write-back was triggered, attributed and
-    /// committed, oldest first. This is the set `regenerate` must replay after
-    /// it clears the derived graph: each row carries the owner DID, activity
-    /// URN, proposal URN and outcome the decide path wrote with.
+    /// Every decision whose `:summary` write-back was triggered and committed,
+    /// and that is either attributed or an unsigned administrative write
+    /// (`approver_label = 'unsigned-administrative'`, stored unattributed but
+    /// written back and audited), oldest first. This is the set `regenerate`
+    /// must replay after it clears the derived graph: each row carries the
+    /// owner DID, activity URN, proposal URN and outcome the write used.
+    ///
+    /// Administrative write-backs were left out until the independent review
+    /// of 2026-12-21 (second, finding 9), so a regenerate silently dropped
+    /// them from `:summary` and from every count.
     pub async fn committed_writebacks(&self) -> Result<Vec<StoredDecision>> {
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
@@ -1139,7 +1145,7 @@ impl SqliteEnrichmentRepository {
                      FROM enrichment_decisions
                      WHERE writeback_committed = 1
                        AND writeback_triggered = 1
-                       AND attributed = 1
+                       AND (attributed = 1 OR approver_label = 'unsigned-administrative')
                      ORDER BY decided_at_ms ASC, id ASC"
                 ))?;
                 let rows = stmt.query_map([], row_to_decision)?;

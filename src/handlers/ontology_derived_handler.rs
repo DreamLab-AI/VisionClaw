@@ -185,6 +185,11 @@ pub(crate) struct RegenerateReport {
     /// request rather than a signature). Their attribution cannot be
     /// re-verified, so they were cleared and not replayed.
     pub unverified_not_replayed: usize,
+    /// Unsigned administrative write-backs (`/api/ingest/writeback`, labelled
+    /// `unsigned-administrative`) replayed. They were written and audited, so
+    /// regenerate keeps them; they never claim a signer, and are counted apart
+    /// from `replayed` (independent review 2, 2026-12-21, finding 9).
+    pub replayed_administrative: usize,
 }
 
 /// Clear `:summary` and `:observed`, replay every committed approved write-back
@@ -219,6 +224,12 @@ pub(crate) async fn regenerate_derived(
         .await
         .map_err(|e| format!("clear observed failed: {e}"))?;
 
+    let (administrative, writebacks): (Vec<_>, Vec<_>) =
+        writebacks.into_iter().partition(|d| {
+            !d.attributed
+                && d.approver_label.as_deref()
+                    == Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL)
+        });
     let (verified, unverified): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
         d.decision_event_id
             .as_deref()
@@ -256,6 +267,30 @@ pub(crate) async fn regenerate_derived(
         ));
     }
 
+    // Administrative write-backs are replayed exactly as they were written,
+    // with their `unsigned-administrative` label, and counted apart.
+    for d in &administrative {
+        ontology
+            .append_derived_summary(
+                d.owner_did.as_deref(),
+                &d.activity_urn,
+                crate::handlers::enrichment_proposals_handler::summary_triples(
+                    d.proposal_urn.as_deref(),
+                    &d.case_id,
+                    &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
+                ),
+            )
+            .await
+            .map_err(|e| {
+                format!(
+                    "replay of administrative write-back for case {} failed: {e}",
+                    d.case_id
+                )
+            })?;
+    }
+
     // Provenance marker so the regeneration is observable + idempotent.
     let activity = format!(
         "urn:visionclaw:execution:regenerate-derived-{}",
@@ -279,13 +314,16 @@ pub(crate) async fn regenerate_derived(
         replayed,
         replayed_by_signer: crate::services::kpi_compute::SignerCounts::tally(signer_classes),
         unverified_not_replayed: unverified.len(),
+        replayed_administrative: administrative.len(),
     })
 }
 
 /// `POST /api/ontology/derived/regenerate` — clear `:summary`/`:observed`,
-/// replay approved write-backs that cite a verified signed decision, then
-/// re-mark. The response's `unverified_not_replayed` counts older approvals
-/// that were cleared and not replayed. A
+/// replay approved write-backs that cite a verified signed decision and the
+/// unsigned administrative write-backs (counted apart in
+/// `replayed_administrative`), then re-mark. The response's
+/// `unverified_not_replayed` counts older approvals that were cleared and not
+/// replayed. A
 /// full re-derivation from a SELECT over `:assert`/`:inferred` is the WS-0
 /// LIMIT-clamp follow-on; it is deliberately NOT run unbounded here.
 async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
@@ -301,6 +339,7 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
             "replayed_writebacks": report.replayed,
             "replayed_by_signer": report.replayed_by_signer,
             "unverified_not_replayed": report.unverified_not_replayed,
+            "replayed_administrative": report.replayed_administrative,
             "activity_urn": report.activity_urn,
         })),
         Err(e) => {
@@ -583,6 +622,70 @@ mod tests {
             o: "a derived note".into(),
         }];
         assert!(validate_derived_quads(&ok).is_ok());
+    }
+
+    /// Independent review 2 (2026-12-21), finding 9: an unsigned
+    /// administrative write-back (written and audited through
+    /// `/api/ingest/writeback`) is KEPT by regenerate and counted apart from
+    /// signed ones. Before, regenerate cleared it from `:summary` and from
+    /// every count.
+    #[tokio::test]
+    async fn regenerate_keeps_administrative_writebacks_and_counts_them_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let admin = StoredDecision {
+            attributed: false,
+            decision_event_id: None,
+            decision_created_at_s: None,
+            approver_label: Some(
+                crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL.into(),
+            ),
+            ..decision("case-admin", true, false, 10)
+        };
+        enrich.create_or_update(&proposal("case-admin")).await.unwrap();
+        enrich.record_decision(&admin).await.unwrap();
+        onto.append_derived_summary(
+            admin.owner_did.as_deref(),
+            &admin.activity_urn,
+            crate::handlers::enrichment_proposals_handler::summary_triples(
+                admin.proposal_urn.as_deref(),
+                &admin.case_id,
+                &admin.outcome,
+                admin.approver_label.as_deref(),
+                false,
+            ),
+        )
+        .await
+        .unwrap();
+        enrich
+            .mark_writeback_committed("case-admin", &admin.activity_urn, 1)
+            .await
+            .unwrap();
+        decide_and_write_back(&onto, &enrich, decision("case-signed", true, false, 20)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-legacy", 30)).await;
+        // An administrative row whose write never committed is not replayed.
+        let uncommitted = StoredDecision {
+            case_id: "case-admin-x".into(),
+            activity_urn: "urn:visionclaw:execution:sha256-12-adminx".into(),
+            proposal_urn: Some(format!("urn:visionclaw:kg:{PK}:case-admin-x")),
+            ..admin.clone()
+        };
+        enrich.create_or_update(&proposal("case-admin-x")).await.unwrap();
+        enrich.record_decision(&uncommitted).await.unwrap();
+
+        let report = regenerate_derived(&onto, &enrich).await.unwrap();
+        let after = summary_text(&onto).await;
+        assert!(after.contains("case-admin"), "administrative write-back lost: {after}");
+        assert!(!after.contains("case-admin-x"), "{after}");
+        assert!(
+            after.contains("unsigned-administrative"),
+            "its label must survive: {after}"
+        );
+        assert_eq!(report.replayed, 1, "signed replays");
+        assert_eq!(report.replayed_administrative, 1, "administrative replays");
+        assert_eq!(report.unverified_not_replayed, 1);
+        let again = regenerate_derived(&onto, &enrich).await.unwrap();
+        assert_eq!((again.replayed, again.replayed_administrative), (1, 1));
     }
 
     #[tokio::test]
