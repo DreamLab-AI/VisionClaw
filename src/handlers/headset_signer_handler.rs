@@ -283,7 +283,7 @@ pub(crate) async fn pairing_gate(
             ))
         }
     }
-    if !codes.consume(device_pubkey, device_code) {
+    if !codes.consume(device_pubkey, human_hex, device_code) {
         return Err(PairRefusal::new(
             StatusCode::FORBIDDEN,
             "device_proof_required",
@@ -1104,14 +1104,14 @@ mod tests {
         .await
         .unwrap();
 
-        // Repeated wrong guesses withdraw a code.
+        // Repeated wrong guesses lock the guessing human out of a code.
         let code = codes.issue(&dev2);
         for _ in 0..DEVICE_CODE_MAX_FAILURES {
-            assert!(!codes.consume(&dev2, "WRONGWRO"));
+            assert!(!codes.consume(&dev2, &me, "WRONGWRO"));
         }
         assert!(
-            !codes.consume(&dev2, &code),
-            "a code survived repeated wrong guesses"
+            !codes.consume(&dev2, &me, &code),
+            "a code survived repeated wrong guesses by the same human"
         );
 
         // The store refuses a different human even past the gate (a race).

@@ -881,7 +881,8 @@ pub const DEVICE_CODE_TTL: Duration = Duration::from_secs(300);
 pub const DEVICE_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 /// Length of a device pairing code (about 40 bits).
 pub const DEVICE_CODE_LEN: usize = 8;
-/// Wrong guesses allowed against one code before it is withdrawn.
+/// Wrong guesses one human may make against a device's code; after that the
+/// code no longer works for THAT human (it stays live for everyone else).
 pub const DEVICE_CODE_MAX_FAILURES: u32 = 5;
 
 /// One-time pairing codes that prove the device holds its key.
@@ -903,7 +904,11 @@ pub struct DeviceChallenges {
 struct DeviceCode {
     code: String,
     issued: Instant,
-    failures: u32,
+    /// Wrong guesses per human (lowercase hex). Until the independent review
+    /// of 2026-12-21 (second, finding 7) one shared counter withdrew the
+    /// device's code after five wrong guesses by anyone, so any power user
+    /// could deny a headset its pairing by guessing against its public key.
+    failures: HashMap<String, u32>,
 }
 
 /// A code as the human typed it: spaces and hyphens dropped, upper case.
@@ -930,18 +935,22 @@ impl DeviceChallenges {
             DeviceCode {
                 code: code.clone(),
                 issued: Instant::now(),
-                failures: 0,
+                failures: HashMap::new(),
             },
         );
         code
     }
 
-    /// Use up `code` for `device_pubkey`. True only when it is the live code
-    /// issued to that device; a correct code is removed (single use), and a
-    /// code is withdrawn after [`DEVICE_CODE_MAX_FAILURES`] wrong guesses.
-    pub fn consume(&self, device_pubkey: &str, code: &str) -> bool {
+    /// Use up `code` for `device_pubkey` on behalf of `human` (the
+    /// authenticated human pairing it). True only when it is the live code
+    /// issued to that device and `human` has not used up their guesses; a
+    /// correct code is removed (single use). Wrong guesses are counted per
+    /// human: after [`DEVICE_CODE_MAX_FAILURES`] of them the code no longer
+    /// works for that human, and stays live for everyone else.
+    pub fn consume(&self, device_pubkey: &str, human: &str, code: &str) -> bool {
         use subtle::ConstantTimeEq;
         let device = device_pubkey.trim().to_ascii_lowercase();
+        let human = human.trim().to_ascii_lowercase();
         let given = normalise_device_code(code);
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let Some(entry) = map.get_mut(&device) else {
@@ -951,16 +960,17 @@ impl DeviceChallenges {
             map.remove(&device);
             return false;
         }
+        let failures = entry.failures.entry(human).or_insert(0);
+        if *failures >= DEVICE_CODE_MAX_FAILURES {
+            return false;
+        }
         let matches = given.len() == entry.code.len()
             && bool::from(given.as_bytes().ct_eq(entry.code.as_bytes()));
         if matches {
             map.remove(&device);
             return true;
         }
-        entry.failures += 1;
-        if entry.failures >= DEVICE_CODE_MAX_FAILURES {
-            map.remove(&device);
-        }
+        *failures += 1;
         false
     }
 }
@@ -1662,6 +1672,37 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
+
+    /// Independent review 2 (2026-12-21), finding 7: another power user's
+    /// wrong guesses against a headset's (public) device key used to withdraw
+    /// its live code, so pairing could be denied indefinitely. Failures now
+    /// count per human: the guesser is locked out, the owner still pairs.
+    #[test]
+    fn attack_another_users_wrong_guesses_withdraw_the_devices_pairing_code() {
+        let codes = DeviceChallenges::default();
+        let device = "d".repeat(64);
+        let (attacker, owner) = ("a".repeat(64), "b".repeat(64));
+        let real = codes.issue(&device);
+        for _ in 0..DEVICE_CODE_MAX_FAILURES {
+            assert!(!codes.consume(&device, &attacker, "WRONGWRO"));
+        }
+        // The guesser is out of guesses, even with the right code.
+        assert!(!codes.consume(&device, &attacker, &real));
+        // The owner, typing the code off the headset, still pairs.
+        assert!(
+            codes.consume(&device, &owner, &real),
+            "another user's wrong guesses withdrew the device's code"
+        );
+        // Single use: gone for everyone after it was used.
+        assert!(!codes.consume(&device, &owner, &real));
+        // A human's own wrong guesses lock only them out; case-insensitive keys.
+        let again = codes.issue(&device);
+        for _ in 0..DEVICE_CODE_MAX_FAILURES {
+            assert!(!codes.consume(&device, &owner.to_ascii_uppercase(), "WRONGWRO"));
+        }
+        assert!(!codes.consume(&device, &owner, &again));
+        assert!(codes.consume(&device, &"c".repeat(64), &again));
+    }
 
     const T: Duration = Duration::from_millis(200);
 
