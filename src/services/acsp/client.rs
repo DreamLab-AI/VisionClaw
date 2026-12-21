@@ -129,12 +129,10 @@ impl AcspClient {
                 });
             }
         }
-        let http = reqwest::Client::builder()
-            .timeout(super::forum_confirmation::FORUM_REQUEST_TIMEOUT)
-            .build()
-            .map_err(|e| format!("ACSP forum HTTP client: {e}"))?;
+        let http = super::forum_confirmation::forum_http_client().map_err(|e| format!("ACSP {e}"))?;
         // Once per process: which roster keys the forum does not list as able
-        // to decide (R16-1); a warning per key, best effort.
+        // to decide (R16-1), said once at INFO as "could not be checked":
+        // the check cannot see static admins or per-case delegations.
         static ROSTER_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !ROSTER_CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let http = http.clone();
@@ -152,7 +150,7 @@ impl AcspClient {
                 )
                 .await
                 {
-                    warn!("[ACSP] roster check against the forum: {line}");
+                    info!("[ACSP] roster check against the forum: {line}");
                 }
             });
         }

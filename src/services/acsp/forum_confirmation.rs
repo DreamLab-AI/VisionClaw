@@ -118,6 +118,34 @@ pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
     }
 }
 
+/// The HTTP client builder for the forum's API: its timeout, and no
+/// redirects (independent review 19, A, R16-2): an API needs none, and a
+/// followed `30x` from the `https` origin to `http://` would reopen the
+/// plaintext hop `forum_api_url` closes. Every client that reads the forum's
+/// API is built from this.
+pub fn forum_http_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(FORUM_REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+}
+
+/// [`forum_http_client_builder`], built.
+///
+/// # Errors
+/// When the TLS back end cannot be initialised.
+pub fn forum_http_client() -> Result<reqwest::Client, String> {
+    forum_http_client_builder().build().map_err(|e| format!("the forum's HTTP client: {e}"))
+}
+
+/// A `30x` from the forum's API: refused, not followed.
+fn redirect_refused(method: &str, url: &str, status: u16, location: Option<&str>) -> ForumFailure {
+    ForumFailure::not_configured(format!(
+        "{method} {url} answered {status}, a redirect to {}; redirects are not followed (an API needs none, and one to \
+         plain http would expose the read): set {FORUM_API_URL_ENV} to the origin that answers",
+        quoted(location.unwrap_or("(no location)"), 200)
+    ))
+}
+
 /// Why the forum did not confirm a case, by what should follow (the table in
 /// the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
@@ -130,6 +158,11 @@ pub enum FailureClass {
     Unreachable,
     /// The forum's verified record disagrees with applying the case.
     Disagreement,
+    /// The forum answers, but holds no decision on a case whose approval
+    /// VisionClaw holds (and whose forward it did not refuse): retried
+    /// slowly, as an outage, never applied, and released by itself when the
+    /// forum serves the decision (independent review 19, A-1).
+    NotHeld,
     /// What the forum served does not verify: possible tampering.
     InvalidResponse,
 }
@@ -141,13 +174,14 @@ impl FailureClass {
             Self::NotConfigured => "not-configured",
             Self::Unreachable => "unreachable",
             Self::Disagreement => "disagreement",
+            Self::NotHeld => "not-held",
             Self::InvalidResponse => "invalid-response",
         }
     }
 
     /// Read a class back from [`Self::as_str`].
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::NotConfigured, Self::Unreachable, Self::Disagreement, Self::InvalidResponse]
+        [Self::NotConfigured, Self::Unreachable, Self::Disagreement, Self::NotHeld, Self::InvalidResponse]
             .into_iter()
             .find(|c| c.as_str() == s)
     }
@@ -831,6 +865,7 @@ pub(crate) async fn ask_forum(
         }
         Err(e) if e.why.starts_with("the forum holds no decision") => {
             let refused_forward = forward.is_some_and(|f| !f.starts_with("published"));
+            let class = if refused_forward { FailureClass::Disagreement } else { FailureClass::NotHeld };
             let why = match (&local.signer, refused_forward) {
                 (Some(signer), true) => format!(
                     "{}: the forum refused to store the approval {} of roster key {signer}{} (a roster key must be a \
@@ -840,13 +875,15 @@ pub(crate) async fn ask_forum(
                     forward_note(forward)
                 ),
                 _ => format!(
-                    "{}: the approval {} recorded here is not on the forum{}",
+                    "{}: the forum does not hold this decision: the approval {} recorded here is not on the forum{}; \
+                     asked again every {} min and applied only once the forum serves it",
                     e.why,
                     local.event_id,
-                    forward_note(forward)
+                    forward_note(forward),
+                    crate::actors::case_application::FORUM_RETRY_MAX.as_secs() / 60
                 ),
             };
-            ForumAnswer { verdict: Err(ForumFailure::disagreement(why)), chain: None }
+            ForumAnswer { verdict: Err(ForumFailure::new(class, why)), chain: None }
         }
         Err(e) => ForumAnswer { verdict: Err(e), chain: None },
     }
@@ -947,6 +984,10 @@ impl LiveForum {
             .await
             .map_err(|e| ForumFailure::unreachable(format!("GET {url}: {e}")))?;
         let status = resp.status();
+        if status.is_redirection() {
+            let location = resp.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_string);
+            return Err(redirect_refused("GET", url.as_str(), status.as_u16(), location.as_deref()));
+        }
         let skew = clock_skew_s(&resp);
         let body = bounded_body(resp)
             .await
@@ -1028,8 +1069,12 @@ pub(crate) fn relay_http_origin(relay_url: &str) -> Option<String> {
     forum_api_url(Some(&origin)).ok()
 }
 
-/// Which roster keys the forum does not list as able to decide (R16-1), as
-/// warning lines; empty when every key is covered.
+/// Which roster keys the forum's public routes do not show as able to
+/// decide (R16-1), as lines logged ONCE at INFO, "could not be checked";
+/// empty when every key is covered. Never a warning: a key these routes do
+/// not list may still be a static admin, or be delegated a case, so the
+/// check cannot assess it (independent review 19, A: the warning named the
+/// owner's own key, a static admin, on every start).
 ///
 /// The forum takes a kind-31403 only from an admin, or from a `reviewer`
 /// delegated for that case (forum `nip_handlers.rs`, `response_admission`).
@@ -1077,6 +1122,7 @@ pub(crate) async fn roster_coverage(
         }
     }
     let mut unchecked = Vec::new();
+    let mut unasked = Vec::new();
     for (key, label) in &keys {
         let admin = match relay_http {
             Some(origin) => {
@@ -1096,22 +1142,28 @@ pub(crate) async fn roster_coverage(
         match admin {
             Some(true) => {}
             _ if reviewers.contains(key) => {}
-            Some(false) => out.push(format!(
-                "roster key {key} ({label}) is not a forum admin by the forum's public whitelist check{}: its \
-                 approvals are applied only if it is a static ADMIN_PUBKEYS admin on the forum (no route lists those) \
-                 or a forum admin delegates it each case as a reviewer; otherwise the forum refuses to store them and \
-                 nothing it approves is applied",
-                if roles_read { " and holds no reviewer role" } else { "" }
-            )),
-            None => unchecked.push(key.clone()),
+            // The public check reads the relay's database only: a static
+            // `ADMIN_PUBKEYS` admin reads `false` there, and per-case
+            // delegations cannot be read ahead of a case, so `false` cannot be
+            // assessed (independent review 19, A, R16-1).
+            Some(false) => unchecked.push(format!("{key} ({label})")),
+            None => unasked.push(format!("{key} ({label})")),
         }
+        let _ = roles_read;
     }
     if !unchecked.is_empty() {
         out.push(format!(
-            "the forum could not be asked whether roster key(s) {} may decide (no answer from the relay's \
-             /api/check-whitelist); a roster key that is not a forum admin or a delegated reviewer never has an \
-             approval applied",
+            "roster key(s) {} could not be checked: the forum's public whitelist check does not list them as admins, \
+             but it does not see the static ADMIN_PUBKEYS admins, and per-case reviewer delegations cannot be read \
+             ahead of a case; a roster key the forum will not accept a decision from never has an approval applied \
+             (its approval is recorded here, refused by the forum, and the case says so)",
             unchecked.join(", ")
+        ));
+    }
+    if !unasked.is_empty() {
+        out.push(format!(
+            "roster key(s) {} could not be checked: no answer from the relay's /api/check-whitelist",
+            unasked.join(", ")
         ));
     }
     out
@@ -1197,6 +1249,10 @@ impl LiveForum {
                 .await
                 .map_err(|e| ForumFailure::unreachable(format!("POST {url}: {e}")))?;
             let status = resp.status().as_u16();
+            if resp.status().is_redirection() {
+                let location = resp.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_string);
+                return Err(redirect_refused("POST", &url, status, location.as_deref()));
+            }
             let raw = bounded_body(resp).await?;
             let answer = quoted(&String::from_utf8_lossy(&raw), 300);
             match status {
@@ -2442,7 +2498,7 @@ mod tests {
 
     /// R16-1: at start-up, the roster keys the forum does not list as able to
     /// decide (not an admin by its public whitelist check, no reviewer role)
-    /// are named, and only those.
+    /// are named, and only those, as keys that could not be checked.
     #[tokio::test]
     async fn the_start_up_check_names_roster_keys_the_forum_does_not_list() {
         let w = World::new().await;
@@ -2461,11 +2517,92 @@ mod tests {
         .unwrap();
         let lines = roster_coverage(&w.live.http, Some(&w.base), Some(&w.base), &w.live.secret, &roster).await;
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains(&outsider.public_key().to_hex()) && lines[0].contains("not a forum admin"), "{lines:?}");
+        // Independent review 19, A: a key the public check does not list may
+        // be a static admin, so it is "could not be checked", never "not a
+        // forum admin" (at 23a0e07b2 it was a warning naming the key as not
+        // an admin, on every start).
+        assert!(lines[0].contains(&outsider.public_key().to_hex()) && lines[0].contains("could not be checked"), "{lines:?}");
+        assert!(!lines[0].contains("is not a forum admin"), "{lines:?}");
         // No answer: said, not silently passed.
         let lines = roster_coverage(&w.live.http, Some("http://127.0.0.1:9"), None, &w.live.secret, &roster).await;
-        assert!(lines.iter().any(|l| l.contains("could not be asked")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("no answer from the relay")), "{lines:?}");
         assert_eq!(relay_http_origin("wss://relay.example/ws").as_deref(), Some("https://relay.example"));
         assert_eq!(relay_http_origin("ws://relay.example").as_deref(), None);
+    }
+
+    /// Independent review 19, A-1: a forum that answers "no decisions" for a
+    /// case whose approval VisionClaw holds (forward not refused) is its own
+    /// class, `not-held`: shown as that, not "a person must look", retried
+    /// slowly (a read, every 30 min) and released by itself once the forum
+    /// serves the decision. At 23a0e07b2 it was a `disagreement`, parked for
+    /// ever until a person retried it.
+    #[tokio::test]
+    async fn an_empty_answer_is_not_held_and_released_when_the_forum_serves_the_decision() {
+        let w = World::new().await;
+        let r = w.open("vc-elev-empty", 1_000).await;
+        let d = decide(&approver(), &r, "approve", 1_010);
+        assert!(w.intake().accept_for_test(&d).await.is_some());
+        let case = w.claim("vc-elev-empty").await;
+        let f = held_failure(&w.confirm(&case).await).clone();
+        assert_eq!(f.class, FailureClass::NotHeld, "{f}");
+        assert!(f.why.contains("the forum does not hold this decision"), "{f}");
+        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-empty").await.unwrap()).unwrap();
+        assert!(!plan.needs_person && !plan.stuck && !plan.possible_tampering, "{plan:?}");
+        let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
+        // Still empty at the next probe: not released.
+        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await.is_empty());
+        assert_eq!(w.status("vc-elev-empty").await, "failed");
+        // The forum serves it: released at the next probe, then confirmed.
+        w.publish(&d);
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 2 * half_hour + 2_000, &w.live).await,
+            vec!["vc-elev-empty".to_string()]
+        );
+        let case = w.claim("vc-elev-empty").await;
+        assert!(matches!(w.confirm(&case).await, PointOfUse::Proceed | PointOfUse::ProceedApiOnly(_)));
+    }
+
+    /// Independent review 19, A (R16-2): the forum's API clients follow no
+    /// redirect. A `302` from the configured origin to plain `http` is
+    /// refused as a configuration fault, and the target is never asked; the
+    /// receipt endpoint likewise.
+    #[tokio::test]
+    async fn a_redirect_from_the_forum_api_is_not_followed() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_url = format!("http://{}/stolen", target.local_addr().unwrap());
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = target.accept().await {
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"decisions\":[]}").await;
+            }
+        });
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", origin.local_addr().unwrap());
+        let location = target_url.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = origin.accept().await {
+                let mut buf = [0u8; 8192];
+                let _ = s.read(&mut buf).await;
+                let reply = format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
+                let _ = s.write_all(reply.as_bytes()).await;
+            }
+        });
+        let w = World::new().await;
+        let live = LiveForum::new(
+            Some(&base),
+            forum_http_client_builder().no_proxy().build().unwrap(),
+            w.live.secret,
+            w.live.relay.clone(),
+            ForumHealth::default(),
+        );
+        let f = live.decisions_page("vc-elev-x", 0, 1).await.unwrap_err();
+        assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
+        assert!(f.why.contains("redirects are not followed"), "{f}");
+        let f = live.post_receipt_stage(&"a".repeat(64), "consumer-received", "x").await.unwrap_err();
+        assert!(f.why.contains("redirects are not followed"), "{f}");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the redirect was followed");
     }
 }

@@ -862,6 +862,13 @@ async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumF
             "a person must look: the forum's verified record disagrees, so the case is not retried automatically; \
              retry (POST /api/broker/cases/{case_id}/retry) once the forum's record changes, or re-propose"
         ),
+        FailureClass::NotHeld => format!(
+            "the forum does not hold this decision; it is asked again every {} min and the case is released by itself \
+             when the forum serves the decision (never applied before); if it never does, check {} points at the \
+             right forum",
+            FORUM_RETRY_MAX.as_secs() / 60,
+            forum_confirmation::FORUM_API_URL_ENV
+        ),
         FailureClass::InvalidResponse => {
             if let Some(h) = health {
                 h.note_invalid(case_id, &failure.why);
@@ -968,6 +975,24 @@ pub(crate) async fn release_unconfirmed_at(
         let due = match plan.class {
             FailureClass::NotConfigured => enabled,
             FailureClass::Disagreement => false,
+            // Released only when a read (every 30 min) finds the forum holds
+            // a decision on the case (independent review 19, A-1).
+            FailureClass::NotHeld => {
+                enabled
+                    && now_ms - plan.last_at_ms >= probe_every
+                    && health.is_none_or(|h| h.probe_due(&format!("not-held:{id}"), now_ms, probe_every))
+                    && match forum_confirmation::read_forum_view(forum, &id).await {
+                        Ok(view) if !view.rows.is_empty() => {
+                            info!("[Application] case {id}: the forum now holds a decision on it; released");
+                            true
+                        }
+                        Ok(_) => false,
+                        Err(f) => {
+                            info!("[Application] case {id}: the forum could not be read: {f}");
+                            false
+                        }
+                    }
+            }
             FailureClass::InvalidResponse => enabled && plan.next_at_ms.is_some_and(|n| now_ms >= n),
             FailureClass::Unreachable => match plan.next_at_ms {
                 Some(n) => enabled && now_ms >= n,

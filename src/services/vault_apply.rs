@@ -253,10 +253,7 @@ pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<V
     if let Err(why) = forum_confirmation::forum_api_url(cfg.forum_api.as_deref()) {
         health.set_permanent_fault(&why);
     }
-    let http = reqwest::Client::builder()
-        .timeout(forum_confirmation::FORUM_REQUEST_TIMEOUT)
-        .build()
-        .map_err(|e| format!("HTTP client: {e}"))?;
+    let http = forum_confirmation::forum_http_client()?;
     let forum = LiveForum::new(cfg.forum_api.as_deref(), http, keys.secret_key().to_secret_bytes(), relay.clone(), health);
     let corpus_roster = vault_core::roster::Roster::load(&cfg.repo_root)?;
     let applier = VaultApplier {

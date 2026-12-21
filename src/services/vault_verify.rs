@@ -193,10 +193,7 @@ impl VaultVerifier {
                 relay.add_relay(relay_url.as_str()).await.map_err(|e| format!("relay {relay_url}: {e}"))?;
                 relay.connect().await;
                 relay.wait_for_connection(forum_confirmation::FORUM_REQUEST_TIMEOUT).await;
-                let http = reqwest::Client::builder()
-                    .timeout(forum_confirmation::FORUM_REQUEST_TIMEOUT)
-                    .build()
-                    .map_err(|e| format!("HTTP client: {e}"))?;
+                let http = forum_confirmation::forum_http_client()?;
                 let forum = LiveForum::new(api.as_deref(), http, keys.secret_key().to_secret_bytes(), relay.clone(), ForumHealth::default());
                 if let Err(why) = &forum.api {
                     return Err(why.clone());
