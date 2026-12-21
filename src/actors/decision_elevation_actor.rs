@@ -44,7 +44,7 @@ use crate::adapters::sqlite_enrichment_repository::lifecycle::{
     self as case_lifecycle, case_id_for_generation,
 };
 use crate::adapters::sqlite_enrichment_repository::{
-    CaseState, SqliteEnrichmentRepository,
+    CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
 };
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
@@ -66,6 +66,10 @@ const PANEL_ID: &str = "vc-decision-elevation";
 const CASE_PREFIX: &str = "vc-decelev-";
 /// How many decision-elevation cases may be open at once (bounds broker volume).
 const MAX_OPEN_CASES: usize = 16;
+/// The upkeep cadence: stale pending cases expire and unconfirmed requests
+/// are asked about again (independent review 6, F1), the same 600 s cycle
+/// the class-elevation actor runs.
+const CYCLE_INTERVAL: Duration = Duration::from_secs(600);
 /// GOV-2 merge-poll cadence: how often opened elevation PRs are checked for a
 /// terminal git state (merged → `decision_elevated`, closed → abandoned).
 const PR_POLL_INTERVAL: Duration = Duration::from_secs(120);
@@ -117,6 +121,11 @@ struct Reconcile;
 #[rtype(result = "()")]
 struct Drive;
 
+/// The cycle's upkeep of pending cases (independent review 6, F1).
+#[derive(Message)]
+#[rtype(result = "()")]
+struct Maintain;
+
 pub struct DecisionElevationActor {
     acsp: Option<Arc<AcspClient>>,
     panel_secret: String,
@@ -161,23 +170,59 @@ fn decision_draft(p: &crate::adapters::sqlite_enrichment_repository::EnrichmentP
         .map(str::to_string)
 }
 
-/// Pending cases a human can still answer (bound to a request).
-fn answerable_open(cases: &[DecisionCase]) -> usize {
+/// Pending cases a human can still answer: bound to a request the relay
+/// has confirmed (independent review 6, F1: an unconfirmed request does not
+/// hold a slot, nor does an unbound legacy row).
+fn answerable_open(cases: &[EnrichmentProposal]) -> usize {
     cases
         .iter()
-        .filter(|c| c.status == CaseState::Pending.as_str() && c.request_event_id.is_some())
+        .filter(|p| p.category.as_deref() == Some(CATEGORY))
+        .filter(|p| case_lifecycle::counts_against_budget(p))
         .count()
 }
 
-/// The pending cases past the TTL: what boot reconciliation times out.
-/// The boundary is exclusive: a case exactly at the TTL is still answerable.
-fn stale_pending(cases: &[DecisionCase], now_s: i64, ttl_s: i64) -> Vec<DecisionCase> {
-    cases
-        .iter()
-        .filter(|c| c.status == CaseState::Pending.as_str())
-        .filter(|c| now_s.saturating_sub(c.opened_at_s) > ttl_s)
-        .cloned()
-        .collect()
+/// When a decision-elevation case was opened: its body's `opened_at_s`, or
+/// the row's creation stamp for a body written before that field existed.
+fn opened_at(p: &EnrichmentProposal) -> i64 {
+    p.proposal_json
+        .get("opened_at_s")
+        .and_then(|v| v.as_i64())
+        .filter(|t| *t > 0)
+        .unwrap_or(p.created_at)
+}
+
+/// The upkeep of pending cases, at boot (expiry only) and every cycle
+/// (independent review 6, F1): expire stale ones by the one rule
+/// ([`case_application::expire_stale_pending`]) with their receipts, then
+/// ask the relay again about every unconfirmed request.
+async fn maintain_pending(
+    repo: &SqliteEnrichmentRepository,
+    acsp: Option<&AcspClient>,
+    now_s: i64,
+    recheck: bool,
+) -> Result<(usize, case_application::RecheckReport), String> {
+    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
+    let expired = case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
+    if let Some(acsp) = acsp {
+        for case_id in &expired {
+            if let Err(e) = acsp
+                .publish(&build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, ""))
+                .await
+            {
+                warn!("[DecisionElevation] expiry receipt publish failed for {case_id}: {e}");
+            }
+        }
+    }
+    let report = match acsp.filter(|_| recheck) {
+        Some(acsp) => {
+            case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+                acsp.recheck_request(&id).await
+            })
+            .await?
+        }
+        None => case_application::RecheckReport::default(),
+    };
+    Ok((expired.len(), report))
 }
 
 impl DecisionElevationActor {
@@ -404,6 +449,7 @@ impl Actor for DecisionElevationActor {
             }
         });
         ctx.run_interval(DRIVE_INTERVAL, |_act, ctx| ctx.address().do_send(Drive));
+        ctx.run_interval(CYCLE_INTERVAL, |_act, ctx| ctx.address().do_send(Maintain));
 
         if GitHubPRService::has_github_token() {
             info!("[DecisionElevation] GOV-2 merge poll armed (every {}s) — merged PRs fire decision_elevated", PR_POLL_INTERVAL.as_secs());
@@ -458,8 +504,7 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
                     .map_err(|e| format!("case store unreadable: {e}"))?;
                 let generation = case_lifecycle::next_generation(&base, &cases)
                     .map_err(|(id, status)| format!("decision already has case {id} ({status})"))?;
-                let typed: Vec<DecisionCase> = store.cases(CASE_PREFIX).await.map_err(|e| e.to_string())?;
-                let open = answerable_open(&typed);
+                let open = answerable_open(&cases);
                 if open >= MAX_OPEN_CASES {
                     return Err(format!(
                         "open-case budget ({MAX_OPEN_CASES}) reached; the decision stays runtime-only until a case frees"
@@ -482,14 +527,25 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
                     .open_case(&record)
                     .await
                     .map_err(|e| format!("case {case_id} not opened: {e}; nothing published"))?;
-                match acsp.publish(&build_action_request(&spec)).await {
-                    Ok(request_id) => match store.stamp_request(&case_id, &request_id).await {
+                match acsp.publish_request(&build_action_request(&spec)).await {
+                    // An unconfirmed request (review 6, F1) is stamped with
+                    // its marker in one transaction: bound, outside the
+                    // budget, re-checked each cycle.
+                    Ok(published) => match match published.unconfirmed.as_deref() {
+                        None => store.stamp_request(&case_id, &published.event_id).await,
+                        Some(why) => store
+                            .repository()
+                            .stamp_unconfirmed_request(&case_id, &published.event_id, why)
+                            .await,
+                    } {
                         Ok(true) => Ok((case_id, open + 1)),
                         Ok(false) => Err(format!(
-                            "case {case_id} moved before its request {request_id} was recorded; it cannot be decided"
+                            "case {case_id} moved before its request {} was recorded; it cannot be decided",
+                            published.event_id
                         )),
                         Err(e) => Err(format!(
-                            "request {request_id} published but not recorded on case {case_id}: {e}; it cannot be decided"
+                            "request {} published but not recorded on case {case_id}: {e}; it cannot be decided",
+                            published.event_id
                         )),
                     },
                     Err(e) => {
@@ -577,25 +633,14 @@ impl Handler<Reconcile> for DecisionElevationActor {
                         return;
                     }
                 };
-                let stale = stale_pending(&cases, now_s(), OPEN_CASE_TTL.as_secs() as i64);
-                for case in &stale {
-                    match store.expire_if_pending(&case.case_id).await {
-                        Ok(true) => {}
-                        Ok(false) => continue,
-                        Err(e) => {
-                            warn!("[DecisionElevation] expiry status persist failed for {}: {e}", case.case_id);
-                            continue;
-                        }
+                // The same expiry rule every cycle runs (review 6, F1).
+                let expired = match maintain_pending(repo, acsp.as_deref(), now_s(), false).await {
+                    Ok((n, _)) => n,
+                    Err(e) => {
+                        warn!("[DecisionElevation] boot expiry failed: {e}");
+                        0
                     }
-                    if let Some(acsp) = acsp.as_ref() {
-                        if let Err(e) = acsp
-                            .publish(&build_case_status_update(PANEL_ID, &case.case_id, EXPIRED_STATUS, ""))
-                            .await
-                        {
-                            warn!("[DecisionElevation] expiry receipt publish failed for {}: {e}", case.case_id);
-                        }
-                    }
-                }
+                };
                 let boot = case_application::reconcile_at_boot(repo, CASE_PREFIX).await;
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(repo).await;
@@ -603,7 +648,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
                 info!(
                     "[DecisionElevation] reconciliation: {} case(s) on record, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
                     cases.len(),
-                    stale.len(),
+                    expired,
                     boot.legacy.len(),
                     boot.interrupted,
                     boot.unbound.len()
@@ -613,6 +658,44 @@ impl Handler<Reconcile> for DecisionElevationActor {
                 // Only now may a drive claim anything (review 4, M1).
                 act.gate.open();
                 ctx.address().do_send(Drive);
+            }),
+        );
+    }
+}
+
+impl Handler<Maintain> for DecisionElevationActor {
+    type Result = ();
+
+    /// Every cycle (independent review 6, F1): stale pending cases expire in
+    /// the running process by the boot rule, and unconfirmed requests are
+    /// asked about again. Not before boot reconciliation has finished.
+    fn handle(&mut self, _msg: Maintain, ctx: &mut Self::Context) {
+        if !self.gate.may_drive() {
+            return;
+        }
+        let (Some(acsp), Some(store)) = (self.acsp.clone(), self.store.clone()) else {
+            return;
+        };
+        // One upkeep at a time, through the in-flight set (no new field).
+        let token = format!("{CASE_PREFIX}#maintain");
+        if !self.opening.insert(token.clone()) {
+            return;
+        }
+        ctx.spawn(
+            actix::fut::wrap_future::<_, Self>(async move {
+                match maintain_pending(store.repository(), Some(&acsp), now_s(), true).await {
+                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[DecisionElevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                        r.confirmed.len(),
+                        r.closed.len(),
+                        r.unconfirmed.len()
+                    ),
+                    Ok(_) => {}
+                    Err(e) => warn!("[DecisionElevation] cycle upkeep failed: {e}"),
+                }
+            })
+            .map(move |_, act, _ctx| {
+                act.opening.remove(&token);
             }),
         );
     }
@@ -983,48 +1066,50 @@ mod tests {
         assert_eq!(terminal_for_pr_state(PrState::Open), None);
     }
 
-    const TTL: i64 = 14 * 24 * 60 * 60;
     const NOW: i64 = 1_800_000_000;
 
-    fn case(id: &str, status: &str, opened_at_s: i64, request: Option<&str>) -> DecisionCase {
-        DecisionCase {
+    fn row(id: &str, status: &str, opened_at_s: i64, request: Option<&str>) -> EnrichmentProposal {
+        let mut body = json!({
+            "decision_urn": format!("urn:ngm:kg:decision:{id}"),
+            "file_path": format!("decisions/{id}.md"),
+            "draft": "# decision page",
+            "summary": "a significant decision",
+            "opened_at_s": opened_at_s,
+        });
+        if let Some(r) = request {
+            body["request_event_id"] = json!(r);
+        }
+        EnrichmentProposal {
             case_id: format!("{CASE_PREFIX}{id}"),
-            decision_urn: format!("urn:ngm:kg:decision:{id}"),
-            file_path: format!("decisions/{id}.md"),
-            draft: "# decision page".into(),
-            summary: "a significant decision".into(),
+            category: Some(CATEGORY.into()),
+            source_iri: None,
+            proposal_json: body,
             status: status.into(),
-            pr_url: None,
-            opened_at_s,
-            request_event_id: request.map(str::to_string),
+            created_at: 7,
+            updated_at: 7,
         }
     }
 
-    /// Only pending cases past the TTL time out; the boundary is exclusive;
-    /// approved, applying and elevating cases are never expired (an approval
-    /// is applied, and a pull request is legitimate work the poll owns).
+    /// The age clock: the body's `opened_at_s`, else the row's own stamp.
     #[test]
-    fn only_stale_pending_cases_time_out() {
-        let cases = vec![
-            case("stale", "pending", NOW - TTL - 1, Some("r")),
-            case("edge", "pending", NOW - TTL, Some("r")),
-            case("approved", "approved", NOW - TTL * 10, Some("r")),
-            case("elevating", "elevating", NOW - TTL * 10, Some("r")),
-            case("applying", "applying", NOW - TTL * 10, Some("r")),
-        ];
-        let stale = stale_pending(&cases, NOW, TTL);
-        assert_eq!(stale.len(), 1);
-        assert_eq!(stale[0].case_id, format!("{CASE_PREFIX}stale"));
+    fn a_case_is_aged_from_when_it_was_opened() {
+        assert_eq!(opened_at(&row("a", "pending", NOW, Some("r"))), NOW);
+        assert_eq!(opened_at(&row("b", "pending", 0, Some("r"))), 7);
     }
 
     /// The open-case budget counts only cases a human can answer: an unbound
-    /// legacy row (no request) does not hold a slot.
+    /// legacy row (no request) does not hold a slot, nor (review 6, F1) does
+    /// a case whose request the relay has not confirmed.
     #[test]
     fn the_budget_counts_only_answerable_cases() {
+        let mut unconfirmed = row("d", "pending", NOW, Some("r"));
+        unconfirmed.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] =
+            json!({ "reason": "relay unreachable", "since_ms": 1, "checks": 2 });
         let cases = vec![
-            case("a", "pending", NOW, Some("r")),
-            case("b", "pending", NOW, None),
-            case("c", "approved", NOW, Some("r")),
+            row("a", "pending", NOW, Some("r")),
+            row("b", "pending", NOW, None),
+            row("c", "approved", NOW, Some("r")),
+            unconfirmed,
         ];
         assert_eq!(answerable_open(&cases), 1);
     }

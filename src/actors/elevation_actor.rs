@@ -43,6 +43,7 @@ use crate::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom,
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
+use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
@@ -156,15 +157,60 @@ fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
         .collect()
 }
 
-/// Open cases a human can still answer: pending and bound to a request. They
-/// count against [`MAX_OPEN_CASES`]; an unbound legacy row does not.
+/// Open cases a human can still answer: pending, bound to a request, and
+/// that request confirmed by the relay. They count against
+/// [`MAX_OPEN_CASES`]; an unbound legacy row does not, nor does a case whose
+/// request the relay has not confirmed (independent review 6, F1: a relay
+/// outage used to fill the budget with cases nobody could answer).
 fn answerable_open(stored: &[StoredProposal]) -> usize {
     stored
         .iter()
         .filter(|p| p.case_id.starts_with(CASE_PREFIX))
-        .filter(|p| p.status == CaseState::Pending.as_str())
-        .filter(|p| !case_lifecycle::is_unbound_pending(p))
+        .filter(|p| case_lifecycle::counts_against_budget(p))
         .count()
+}
+
+/// When an elevation case was opened: its row's creation stamp.
+fn opened_at(p: &StoredProposal) -> i64 {
+    p.created_at
+}
+
+/// The cycle's upkeep of pending cases, also run at boot for expiry
+/// (independent review 6, F1): expire the stale ones by the one rule
+/// ([`case_application::expire_stale_pending`]) and publish their receipts,
+/// then ask the relay again about every unconfirmed request
+/// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
+/// not be read.
+async fn maintain_pending(
+    repo: &SqliteEnrichmentRepository,
+    acsp: &AcspClient,
+    now_s: i64,
+    recheck: bool,
+) -> Result<(usize, case_application::RecheckReport), String> {
+    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
+    let expired = case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
+    for case_id in &expired {
+        if let Err(e) = acsp
+            .publish(&build_case_status_update(
+                PANEL_ID,
+                case_id,
+                EXPIRED_STATUS,
+                &format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60)),
+            ))
+            .await
+        {
+            warn!("[Elevation] expiry receipt publish failed for {case_id}: {e}");
+        }
+    }
+    let report = if recheck {
+        case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+            acsp.recheck_request(&id).await
+        })
+        .await?
+    } else {
+        case_application::RecheckReport::default()
+    };
+    Ok((expired.len(), report))
 }
 
 pub struct ElevationActor {
@@ -997,25 +1043,6 @@ fn terminal_for_pr_state(state: PrState) -> Option<(&'static str, &'static str)>
 // closes out anything past `OPEN_CASE_TTL` with a receipt rather than leaving it
 // to rot.
 
-/// One open case recovered from the durable projection at boot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RecoveredCase {
-    case_id: String,
-    /// Proposal-row creation instant (unix **seconds**) — the case's age clock.
-    created_at_s: i64,
-    /// The working-set shape the `Decision` handler needs to apply a decision.
-    pending: PendingCase,
-}
-
-/// What boot reconciliation must do with one recovered open case.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ElevationReconcileAction {
-    /// Within the TTL — re-arm it so a late kind-31403 is still matched.
-    ResumePending(RecoveredCase),
-    /// Unanswered past the TTL — close it out with a receipt.
-    Expire(RecoveredCase),
-}
-
 /// Rehydrate an open elevation case from its durable row, or `None` when the row
 /// is not a recoverable case of THIS panel.
 ///
@@ -1024,7 +1051,7 @@ enum ElevationReconcileAction {
 /// deliberate: an `approve` commits the stored draft to the corpus, so a row
 /// without one cannot be honoured — and fabricating a replacement draft would
 /// commit text no agent authored and no human reviewed.
-fn recovered_case(p: &StoredProposal) -> Option<RecoveredCase> {
+fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
     if !p.case_id.starts_with(CASE_PREFIX) || p.status != CaseState::Pending.as_str() {
         return None;
     }
@@ -1042,56 +1069,12 @@ fn recovered_case(p: &StoredProposal) -> Option<RecoveredCase> {
     let label = s("label")
         .or_else(|| s("title").and_then(|t| t.strip_prefix("Elevate: ").map(str::to_string)))
         .unwrap_or_else(|| p.case_id.trim_start_matches(CASE_PREFIX).to_string());
-    Some(RecoveredCase {
-        case_id: p.case_id.clone(),
-        created_at_s: p.created_at,
-        pending: PendingCase {
-            label,
-            file_path,
-            draft,
-            request_event_id: s("request_event_id").map(|r| r.to_ascii_lowercase()),
-        },
+    Some(PendingCase {
+        label,
+        file_path,
+        draft,
+        request_event_id: s("request_event_id").map(|r| r.to_ascii_lowercase()),
     })
-}
-
-/// Pure reconciliation policy: resume every open case inside the TTL, expire the
-/// rest. Free of I/O so the TTL boundary is unit-testable without a relay, a
-/// store or an actor system — the same posture as
-/// `decision_elevation_actor::plan_reconciliation`.
-///
-/// The boundary is EXCLUSIVE: a case exactly at the TTL is still answerable.
-fn plan_elevation_reconciliation(
-    cases: Vec<RecoveredCase>,
-    now_s: i64,
-    ttl_s: i64,
-) -> Vec<ElevationReconcileAction> {
-    cases
-        .into_iter()
-        .map(|case| {
-            if now_s.saturating_sub(case.created_at_s) > ttl_s {
-                ElevationReconcileAction::Expire(case)
-            } else {
-                ElevationReconcileAction::ResumePending(case)
-            }
-        })
-        .collect()
-}
-
-/// Split a plan into the working set to re-arm and the cases to expire.
-fn split_reconciliation(
-    plan: Vec<ElevationReconcileAction>,
-) -> (HashMap<String, PendingCase>, Vec<RecoveredCase>) {
-    let mut resumed = HashMap::new();
-    let mut expired = Vec::new();
-    for action in plan {
-        match action {
-            ElevationReconcileAction::ResumePending(c) => {
-                resumed.insert(c.case_id, c.pending);
-            }
-            ElevationReconcileAction::Expire(c) => expired.push(c),
-        }
-    }
-    (resumed, expired)
 }
 
 impl Actor for ElevationActor {
@@ -1265,7 +1248,7 @@ impl Handler<VoiceTranscript> for ElevationActor {
                     );
                     let case_id = spec.case_id.clone();
                     let pending = open_case_durably(&repo, &spec, pending, |ev| async move {
-                        acsp.publish(&ev).await
+                        acsp.publish_request(&ev).await
                     })
                     .await?;
                     Ok::<_, String>((case_id, pending))
@@ -1335,6 +1318,24 @@ impl Handler<RunCycle> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
+                // Upkeep first (independent review 6, F1): stale pending
+                // cases expire in the running process by the boot rule, and
+                // unconfirmed requests are asked about again, so neither
+                // holds the budget below.
+                let now_s = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs() as i64;
+                match maintain_pending(&repo, &acsp, now_s, true).await {
+                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                        r.confirmed.len(),
+                        r.closed.len(),
+                        r.unconfirmed.len()
+                    ),
+                    Ok(_) => {}
+                    Err(e) => warn!("[Elevation] cycle upkeep failed: {e}"),
+                }
                 // The open-case budget and the "already proposed" set come
                 // from the store, every cycle: nothing here is rebuilt from
                 // a working set that a restart empties.
@@ -1401,7 +1402,7 @@ impl Handler<RunCycle> for ElevationActor {
                     let case_id = spec.case_id.clone();
                     let acsp = acsp.clone();
                     match open_case_durably(&repo, &spec, pending, |ev| async move {
-                        acsp.publish(&ev).await
+                        acsp.publish_request(&ev).await
                     })
                     .await
                     {
@@ -1449,7 +1450,6 @@ impl Handler<Reconcile> for ElevationActor {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1460,56 +1460,26 @@ impl Handler<Reconcile> for ElevationActor {
                         return;
                     }
                 };
-                let recovered: Vec<RecoveredCase> = rows.iter().filter_map(recovered_case).collect();
-                let (resumed, expired) = split_reconciliation(plan_elevation_reconciliation(
-                    recovered, now_s, ttl_s,
-                ));
-                for case in &expired {
-                    match repo.expire_if_pending(&case.case_id).await {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            info!(
-                                "[Elevation] case {} was decided before it could expire; left as it is",
-                                case.case_id
-                            );
-                            continue;
-                        }
+                let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
+                // The same expiry rule every cycle runs (review 6, F1).
+                let expired = match acsp.as_ref() {
+                    Some(acsp) => match maintain_pending(&repo, acsp, now_s, false).await {
+                        Ok((n, _)) => n,
                         Err(e) => {
-                            warn!(
-                                "[Elevation] expiry status persist failed for {}: {e}",
-                                case.case_id
-                            );
-                            continue;
+                            warn!("[Elevation] boot expiry failed: {e}");
+                            0
                         }
-                    }
-                    if let Some(acsp) = acsp.as_ref() {
-                        if let Err(e) = acsp
-                            .publish(&build_case_status_update(
-                                PANEL_ID,
-                                &case.case_id,
-                                EXPIRED_STATUS,
-                                &format!(
-                                    "unanswered for more than {} days",
-                                    ttl_s / (24 * 60 * 60)
-                                ),
-                            ))
-                            .await
-                        {
-                            warn!(
-                                "[Elevation] expiry receipt publish failed for {}: {e}",
-                                case.case_id
-                            );
-                        }
-                    }
-                }
+                    },
+                    None => 0,
+                };
                 let boot = case_application::reconcile_at_boot(&repo, CASE_PREFIX).await;
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(&repo).await;
                 }
                 info!(
-                    "[Elevation] boot reconciliation: {} case(s) open, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
-                    resumed.len(),
-                    expired.len(),
+                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
+                    open,
+                    expired,
                     boot.legacy.len(),
                     boot.interrupted,
                     boot.unbound.len()
@@ -1879,7 +1849,9 @@ fn now_ms() -> i64 {
 /// Open a case (independent review 3, finding 5): INSERT the row first
 /// (`pending`, no request id; a row already under the id, in any status, is
 /// refused and nothing is published), THEN publish the signed request, THEN
-/// stamp its id on the case. Two concurrent proposals of one id cannot both
+/// stamp its id on the case (with the unconfirmed marker when the relay could
+/// not confirm it holds the request, independent review 6, F1). Two
+/// concurrent proposals of one id cannot both
 /// publish: the second insert fails. A publish that fails, including a forum
 /// that answers `OK false` because it did not take the case, closes the row
 /// as `publish_failed` with that reason and is surfaced; nothing is stamped.
@@ -1891,7 +1863,7 @@ async fn open_case_durably<F, Fut>(
 ) -> Result<PendingCase, String>
 where
     F: FnOnce(crate::services::acsp::events::UnsignedAcspEvent) -> Fut,
-    Fut: std::future::Future<Output = Result<String, String>>,
+    Fut: std::future::Future<Output = Result<RequestPublication, String>>,
 {
     pending.request_event_id = None;
     match repo
@@ -1906,8 +1878,8 @@ where
         }
         Err(e) => return Err(format!("case {} not stored: {e}; nothing published", spec.case_id)),
     }
-    let request_id = match publish(build_action_request(spec)).await {
-        Ok(id) => id.to_ascii_lowercase(),
+    let (request_id, unconfirmed) = match publish(build_action_request(spec)).await {
+        Ok(p) => (p.event_id.to_ascii_lowercase(), p.unconfirmed),
         Err(e) => {
             let reason = format!("the signed request was not taken: {e}");
             if let Err(se) = repo.mark_publish_failed(&spec.case_id, &reason).await {
@@ -1916,7 +1888,13 @@ where
             return Err(format!("case {} closed as publish_failed: {reason}", spec.case_id));
         }
     };
-    match repo.stamp_request(&spec.case_id, &request_id).await {
+    // An unconfirmed request (review 6, F1) is stamped in the same
+    // transaction as its marker: bound, outside the budget, re-checked.
+    let stamped = match unconfirmed.as_deref() {
+        None => repo.stamp_request(&spec.case_id, &request_id).await,
+        Some(why) => repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why).await,
+    };
+    match stamped {
         Ok(true) => {
             pending.request_event_id = Some(request_id);
             Ok(pending)
@@ -1937,7 +1915,7 @@ where
 fn recovered_case_body(p: &StoredProposal) -> Option<PendingCase> {
     let mut pending_only = p.clone();
     pending_only.status = CaseState::Pending.as_str().into();
-    recovered_case(&pending_only).map(|r| r.pending)
+    recovered_case(&pending_only)
 }
 
 #[cfg(test)]
@@ -2055,7 +2033,7 @@ mod tests {
             let opened = open_case_durably(&repo, &spec1, pending1, |ev| {
                 let r = publish_as(&panel, &journal, &ev, now - 100);
                 r1_id = r.id.to_hex();
-                async move { Ok::<_, String>(r.id.to_hex()) }
+                async move { Ok::<_, String>(RequestPublication { event_id: r.id.to_hex(), unconfirmed: None }) }
             })
             .await
             .unwrap();
@@ -2078,7 +2056,7 @@ mod tests {
             let mut published_again = false;
             let refused = open_case_durably(&repo, &spec_again, pending_again, |_ev| {
                 published_again = true;
-                async move { Ok::<_, String>("0".repeat(64)) }
+                async move { Ok::<_, String>(RequestPublication { event_id: "0".repeat(64), unconfirmed: None }) }
             })
             .await
             .unwrap_err();
@@ -2133,7 +2111,7 @@ mod tests {
             let opened2 = open_case_durably(&repo, &spec2, pending2, |ev| {
                 let r = publish_as(&panel, &journal, &ev, now - 50);
                 r2_id = r.id.to_hex();
-                async move { Ok::<_, String>(r.id.to_hex()) }
+                async move { Ok::<_, String>(RequestPublication { event_id: r.id.to_hex(), unconfirmed: None }) }
             })
             .await
             .unwrap();
@@ -2231,7 +2209,7 @@ mod tests {
                     open_case_durably(repo, &spec, pending, |_ev| async move {
                         published.fetch_add(1, Ordering::SeqCst);
                         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                        Ok::<_, String>(format!("{degree:0>64}"))
+                        Ok::<_, String>(RequestPublication { event_id: format!("{degree:0>64}"), unconfirmed: None })
                     })
                     .await
                 }
@@ -2256,7 +2234,7 @@ mod tests {
             let (spec, pending) =
                 ElevationActor::case_for(&candidate("squatted", 1), None, ActionPriority::High, 1);
             let err = open_case_durably(&repo, &spec, pending, |_ev| async move {
-                Err::<String, _>("forum rejected: blocked: case is held by another request".to_string())
+                Err::<RequestPublication, _>("forum rejected: blocked: case is held by another request".to_string())
             })
             .await
             .unwrap_err();
@@ -2344,13 +2322,11 @@ mod tests {
             "pending",
         ))
         .expect("a pending elevation row rehydrates");
-        assert_eq!(recovered.case_id, "vc-elev-finality-mechanism");
-        assert_eq!(recovered.pending.file_path, "pages/Finality Mechanism.md");
-        assert!(recovered.pending.draft.contains("draft body"));
+        assert_eq!(recovered.file_path, "pages/Finality Mechanism.md");
+        assert!(recovered.draft.contains("draft body"));
         // The label is recovered from the durable row, never re-derived from a
         // fresh graph read (the graph may have moved on since the case opened).
-        assert_eq!(recovered.pending.label, "Finality Mechanism");
-        assert_eq!(recovered.created_at_s, 100);
+        assert_eq!(recovered.label, "Finality Mechanism");
     }
 
     #[test]
@@ -2368,80 +2344,53 @@ mod tests {
         );
     }
 
-    #[test]
-    fn reconciliation_resumes_a_case_inside_the_ttl_and_expires_one_outside_it() {
-        let now = 100 * DAY_S;
-        let fresh =
-            recovered_case(&stored_pending("vc-elev-fresh", now - DAY_S, "pending")).unwrap();
-        let stale = recovered_case(&stored_pending(
-            "vc-elev-stale",
-            now - 15 * DAY_S,
-            "pending",
-        ))
-        .unwrap();
-        let plan =
-            plan_elevation_reconciliation(vec![fresh, stale], now, OPEN_CASE_TTL.as_secs() as i64);
-        assert_eq!(plan.len(), 2);
-        assert!(
-            matches!(&plan[0], ElevationReconcileAction::ResumePending(c) if c.case_id == "vc-elev-fresh")
-        );
-        assert!(
-            matches!(&plan[1], ElevationReconcileAction::Expire(c) if c.case_id == "vc-elev-stale")
-        );
-    }
-
-    #[test]
-    fn the_ttl_boundary_is_exclusive() {
-        let now = 100 * DAY_S;
+    /// The expiry rule boot and every cycle share (review 6, F1): a pending
+    /// case past the TTL expires, one exactly at it is still answerable, and
+    /// a decided case is never touched.
+    #[tokio::test]
+    async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        for (id, status) in [("vc-elev-ttl-pending", "pending"), ("vc-elev-ttl-done", "rejected")] {
+            repo.create_or_update(&stored_pending(id, 0, status)).await.unwrap();
+        }
+        let at = repo.get("vc-elev-ttl-pending").await.unwrap().unwrap().created_at;
         let ttl = OPEN_CASE_TTL.as_secs() as i64;
-        let exactly =
-            recovered_case(&stored_pending("vc-elev-edge", now - ttl, "pending")).unwrap();
-        let plan = plan_elevation_reconciliation(vec![exactly], now, ttl);
-        assert!(
-            matches!(&plan[0], ElevationReconcileAction::ResumePending(_)),
-            "a case exactly at the TTL is still answerable"
-        );
+        let run = |now: i64| case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at);
+        assert!(run(at + ttl).await.unwrap().is_empty(), "a case exactly at the TTL is still answerable");
+        assert_eq!(run(at + ttl + 1).await.unwrap(), vec!["vc-elev-ttl-pending".to_string()]);
+        assert_eq!(repo.get("vc-elev-ttl-pending").await.unwrap().unwrap().status, "expired");
+        assert_eq!(repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status, "rejected");
+        assert!(run(at + 30 * DAY_S).await.unwrap().is_empty());
     }
 
     #[test]
-    fn terminal_rows_are_never_reconciled() {
-        let now = 100 * DAY_S;
-        let cases: Vec<RecoveredCase> =
-            ["approved", "rejected", "elevated", "abandoned", "expired"]
-                .iter()
-                .filter_map(|st| {
-                    recovered_case(&stored_pending("vc-elev-done", now - 30 * DAY_S, st))
-                })
-                .collect();
-        assert!(cases.is_empty(), "a decided case is not an open case");
-        assert!(
-            plan_elevation_reconciliation(cases, now, OPEN_CASE_TTL.as_secs() as i64).is_empty()
-        );
+    fn terminal_rows_are_never_recovered_as_open_cases() {
+        for st in ["approved", "rejected", "elevated", "abandoned", "expired"] {
+            assert!(recovered_case(&stored_pending("vc-elev-done", 0, st)).is_none(), "{st}");
+        }
     }
 
+    /// Review 6, F1: a pending case whose request the relay has not
+    /// confirmed does not count against the open-case budget, so a relay
+    /// outage cannot fill the budget with cases nobody can answer. A bound,
+    /// confirmed pending case still counts.
     #[test]
-    fn a_decision_arriving_after_a_restart_finds_its_case() {
-        // The regression EXP-AC-004 names: "a post-restart 31403 returning early
-        // at the in-memory map miss". Before reconciliation the map is empty and
-        // the decision is dropped; after it, the same decision resolves.
+    fn r6_f1_an_unconfirmed_request_does_not_hold_the_open_case_budget() {
         let now = 100 * DAY_S;
-        let case_id = "vc-elev-finality-mechanism";
-        let recovered = recovered_case(&stored_pending(case_id, now - DAY_S, "pending")).unwrap();
-
-        let mut cold: HashMap<String, PendingCase> = HashMap::new();
-        assert!(
-            cold.remove(case_id).is_none(),
-            "cold start drops the decision"
-        );
-
-        let plan =
-            plan_elevation_reconciliation(vec![recovered], now, OPEN_CASE_TTL.as_secs() as i64);
-        let (restored, expired) = split_reconciliation(plan);
-        assert!(expired.is_empty());
-        cold.extend(restored);
-
-        let matched = cold.remove(case_id).expect("the late decision now applies");
-        assert_eq!(matched.file_path, "pages/Finality Mechanism.md");
+        let mut rows = Vec::new();
+        for i in 0..MAX_OPEN_CASES {
+            let mut p = stored_pending(&format!("vc-elev-u{i}"), now, "pending");
+            p.proposal_json["request_event_id"] = json!(format!("{i:0>64}"));
+            p.proposal_json["request_unconfirmed"] =
+                json!({ "reason": "relay unreachable", "since_ms": now * 1000, "checks": 0 });
+            rows.push(p);
+        }
+        assert_eq!(answerable_open(&rows), 0, "unconfirmed requests filled the budget");
+        let mut confirmed = stored_pending("vc-elev-c", now, "pending");
+        confirmed.proposal_json["request_event_id"] = json!("c".repeat(64));
+        rows.push(confirmed);
+        assert_eq!(answerable_open(&rows), 1);
     }
 
     fn node(id: u32, label: &str, node_type: &str, authored: bool, domain: Option<&str>) -> Node {

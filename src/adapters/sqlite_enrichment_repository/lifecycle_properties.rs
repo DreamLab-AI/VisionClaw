@@ -24,6 +24,16 @@
 //! * F3: a second successor of the decision signed BEFORE the first one
 //!   (`SupersedeSiblingBackdated`), beside the later-signed sibling.
 //!   Invariant: no decision or supersession has two recorded successors.
+//! * F1: a case opened while the relay could not confirm the request
+//!   (`OpenUnconfirmed`), each cycle's re-check with the relay answering
+//!   held, not held then stored on re-send, refused, or unreachable
+//!   (`Recheck`), and expiry in the running process (`CycleExpire`).
+//!   Invariants: a pending case counts against the budget exactly when its
+//!   request is bound and confirmed; an unconfirmed case records as many
+//!   re-checks as the relay was unreachable and never reaches the bound
+//!   while pending; a case closed at the bound is `publish_failed` saying the
+//!   relay could not be reached, and may be re-proposed (I4); after a cycle's
+//!   expiry no pending case past the TTL remains.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -79,12 +89,22 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
+    /// Independent review 6, F1: a case opened while the relay could not
+    /// confirm it holds the request (first proposal, or a re-proposal).
+    OpenUnconfirmed(usize),
+    /// One cycle's re-check of every unconfirmed request, the relay
+    /// answering: 0 held, 1 not held then the re-send stored, 2 refused for
+    /// good, 3 unreachable.
+    Recheck(u8),
+    /// One cycle's expiry in the running process, the clock past the TTL of
+    /// every case open now.
+    CycleExpire,
 }
 
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..22) {
+    match rng.gen_range(0..26) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -108,7 +128,11 @@ fn random_event(rng: &mut StdRng) -> Ev {
         }
         19 => Ev::ResolvePr(s, b),
         20 => Ev::Reinstate(s),
-        _ => Ev::SupersedeSiblingBackdated(s, b),
+        21 => Ev::SupersedeSiblingBackdated(s, b),
+        22 => Ev::OpenUnconfirmed(s),
+        // Unreachable twice as often, so the bound is reached.
+        23 | 24 => Ev::Recheck(if b { 3 } else { rng.gen_range(0..3) }),
+        _ => Ev::CycleExpire,
     }
 }
 
@@ -130,6 +154,11 @@ struct Model {
     refused_at: HashMap<String, usize>,
     /// case id → the step at which it entered `elevating`.
     elevating_at: HashMap<String, usize>,
+    /// F1: case id → unreachable answers since its request was published
+    /// unconfirmed, for every case the model believes unconfirmed.
+    unconfirmed: HashMap<String, u32>,
+    /// F1: cases closed because the relay could not be reached.
+    closed_unreachable: Vec<String>,
 }
 
 impl Model {
@@ -168,6 +197,11 @@ async fn latest(repo: &SqliteEnrichmentRepository, base: &str) -> Option<Enrichm
 }
 
 async fn open(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str) -> Result<(), String> {
+    open_as(repo, m, case_id, false).await
+}
+
+/// [`open`], the relay confirming the request or (F1) not.
+async fn open_as(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str, unconfirmed: bool) -> Result<(), String> {
     repo.open_case(&EnrichmentProposal {
         case_id: case_id.into(),
         category: Some("knowledge_enrichment".into()),
@@ -180,8 +214,16 @@ async fn open(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str) -
     .await
     .map_err(|e| format!("open {case_id}: {e}"))?;
     let request = m.next_id();
-    if !repo.stamp_request(case_id, &request).await.unwrap() {
+    let stamped = if unconfirmed {
+        repo.stamp_unconfirmed_request(case_id, &request, "relay unreachable").await.unwrap()
+    } else {
+        repo.stamp_request(case_id, &request).await.unwrap()
+    };
+    if !stamped {
         return Err(format!("{case_id}: the request was not stamped"));
+    }
+    if unconfirmed {
+        m.unconfirmed.insert(case_id.to_string(), 0);
     }
     Ok(())
 }
@@ -369,6 +411,68 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
         }
+        Ev::OpenUnconfirmed(s) => {
+            let base = subject(s);
+            let prefix = PREFIXES.iter().find(|p| base.starts_with(*p)).unwrap();
+            let stored = repo.cases_with_prefix(prefix).await.unwrap();
+            if let Ok(g) = next_generation(base, &stored) {
+                open_as(repo, m, &case_id_for_generation(base, g), true).await?;
+            }
+        }
+        Ev::Recheck(answer) => {
+            use crate::services::acsp::client::RequestCheck;
+            for p in PREFIXES {
+                let report = crate::actors::case_application::recheck_unconfirmed(repo, p, |_id| async move {
+                    match answer {
+                        0 | 1 => RequestCheck::Held,
+                        2 => RequestCheck::Refused("forum rejected: blocked: case_held_by_another_request".into()),
+                        _ => RequestCheck::Unreachable("connection refused".into()),
+                    }
+                })
+                .await
+                .map_err(|e| format!("F1: the re-check failed: {e}"))?;
+                for id in report.confirmed.iter().chain(report.closed.iter().map(|(id, _)| id)) {
+                    m.unconfirmed.remove(id);
+                }
+                for id in &report.unconfirmed {
+                    *m.unconfirmed.get_mut(id).ok_or_else(|| format!("F1: {id} re-checked but never unconfirmed"))? += 1;
+                }
+                for (id, why) in &report.closed {
+                    if answer == 3 {
+                        if !why.contains("could not be reached") {
+                            return Err(format!("F1: {id} closed at the bound without saying why: {why}"));
+                        }
+                        m.closed_unreachable.push(id.clone());
+                    }
+                }
+            }
+            // A case the model counted unconfirmed that left `pending` some
+            // other way (a decision, expiry) is no longer re-checked.
+            let mut gone = Vec::new();
+            for id in m.unconfirmed.keys() {
+                if status(repo, id).await != "pending" {
+                    gone.push(id.clone());
+                }
+            }
+            for id in gone {
+                m.unconfirmed.remove(&id);
+            }
+        }
+        Ev::CycleExpire => {
+            let later = now_s() + 15 * 24 * 60 * 60;
+            for p in PREFIXES {
+                crate::actors::case_application::expire_stale_pending(repo, p, later, 14 * 24 * 60 * 60, |c| c.created_at)
+                    .await
+                    .map_err(|e| format!("F1: expiry failed: {e}"))?;
+            }
+            let mut all = Vec::new();
+            for p in PREFIXES {
+                all.extend(repo.cases_with_prefix(p).await.unwrap());
+            }
+            if let Some(c) = all.iter().find(|c| c.status == "pending") {
+                return Err(format!("F1: {} is still pending past the TTL in the running process", c.case_id));
+            }
+        }
         Ev::Expire(s) => {
             if let Some(c) = latest(repo, subject(s)).await {
                 let _ = repo.expire_if_pending(&c.case_id).await.unwrap();
@@ -524,6 +628,35 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             }
         }
     }
+    // F1 (independent review 6): a pending case counts against the open-case
+    // budget exactly when it is bound and the relay confirmed its request;
+    // an unconfirmed one has been re-checked fewer times than the bound and
+    // no more often than the relay was unreachable.
+    for c in &all {
+        if c.status != "pending" {
+            continue;
+        }
+        let model = m.unconfirmed.get(&c.case_id);
+        let counts = super::lifecycle::counts_against_budget(c);
+        if counts == model.is_some() {
+            return Err(format!("F1: {} counts against the budget: {counts}; unconfirmed: {model:?}", c.case_id));
+        }
+        let checks = super::lifecycle::unconfirmed_checks(c);
+        if checks != model.copied() {
+            return Err(format!("F1: {} records {checks:?} re-checks; the relay was unreachable {model:?} times", c.case_id));
+        }
+        if checks.is_some_and(|n| n >= crate::actors::case_application::UNCONFIRMED_CHECK_LIMIT) {
+            return Err(format!("F1: {} is still pending after {checks:?} re-checks", c.case_id));
+        }
+    }
+    // A case closed at the bound is `publish_failed`, saying so, and its
+    // subject may be proposed again.
+    for id in &m.closed_unreachable {
+        let Some(c) = all.iter().find(|c| &c.case_id == id) else { continue };
+        if c.status != "publish_failed" {
+            return Err(format!("F1: {id} closed at the bound is {}", c.status));
+        }
+    }
     // F3 (independent review 6): no decision or supersession has two
     // recorded successors, whatever the signed dates.
     for c in &all {
@@ -580,6 +713,8 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         step: 0,
         refused_at: HashMap::new(),
         elevating_at: HashMap::new(),
+        unconfirmed: HashMap::new(),
+        closed_unreachable: Vec::new(),
     };
     for (i, ev) in events.iter().enumerate() {
         m.step = i;
@@ -648,6 +783,20 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![
             Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::SupersedeHigher(0, false),
             Ev::SupersedeSiblingBackdated(0, true), Ev::OpenPr(0),
+        ],
+        // Review 6, F1: a relay outage while proposing. Five unconfirmed
+        // cases hold no budget; the relay stays unreachable for the bound;
+        // each closes `publish_failed` and may be proposed again.
+        vec![
+            Ev::OpenUnconfirmed(0), Ev::OpenUnconfirmed(1), Ev::OpenUnconfirmed(2), Ev::Recheck(3), Ev::Recheck(3),
+            Ev::Recheck(3), Ev::Recheck(3), Ev::Recheck(3), Ev::Recheck(3), Ev::Repropose(0), Ev::Approve(0),
+        ],
+        // …the relay held one (a decision arrives), confirms another after
+        // a "not held" and a re-send, refuses a third; then expiry runs in
+        // the running process.
+        vec![
+            Ev::OpenUnconfirmed(0), Ev::Approve(0), Ev::OpenUnconfirmed(1), Ev::Recheck(3), Ev::Recheck(1),
+            Ev::OpenUnconfirmed(2), Ev::Recheck(2), Ev::Repropose(2), Ev::CycleExpire, Ev::Repropose(1),
         ],
         // L2: an off-chain sibling never overrides the chain.
         vec![

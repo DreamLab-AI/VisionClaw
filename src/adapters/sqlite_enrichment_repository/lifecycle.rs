@@ -420,6 +420,39 @@ pub fn is_unbound_pending(p: &EnrichmentProposal) -> bool {
     p.status == CaseState::Pending.as_str() && recorded_request_id(p).is_none()
 }
 
+/// The body field that marks a pending case whose signed request the relay
+/// has not confirmed it holds (independent review 6, F1): `{ "reason",
+/// "since_ms", "checks" }`. It is not a state: the case is `pending` and
+/// bound to its request like any other, and the field goes when the relay
+/// confirms the request or the case leaves `pending`.
+pub const REQUEST_UNCONFIRMED: &str = "request_unconfirmed";
+
+fn unconfirmed_marker(reason: &str, checks: u32) -> serde_json::Value {
+    serde_json::json!({ "reason": reason, "since_ms": now_ms(), "checks": checks })
+}
+
+/// How many times the relay has been asked again about an unconfirmed
+/// request (`Some(0)` right after publishing), or `None` when the case is not
+/// a pending case with an unconfirmed request.
+pub fn unconfirmed_checks(p: &EnrichmentProposal) -> Option<u32> {
+    if p.status != CaseState::Pending.as_str() {
+        return None;
+    }
+    p.proposal_json
+        .get(REQUEST_UNCONFIRMED)
+        .and_then(|m| m.get("checks"))
+        .and_then(|c| c.as_u64())
+        .map(|c| c as u32)
+}
+
+/// A case that counts against an actor's open-case budget: `pending`, bound
+/// to a request, and that request confirmed by the relay. An unbound legacy
+/// row and a case whose request is unconfirmed (a relay outage) do not:
+/// nobody may be able to answer them (independent review 6, F1).
+pub fn counts_against_budget(p: &EnrichmentProposal) -> bool {
+    p.status == CaseState::Pending.as_str() && !is_unbound_pending(p) && unconfirmed_checks(p).is_none()
+}
+
 /// The generation a deliberate re-proposal of `base` may open, given every
 /// stored case: `Ok(n)`, or `Err((case_id, status))` naming the case that
 /// blocks it (open, being applied, or applied).
@@ -1004,8 +1037,27 @@ impl SqliteEnrichmentRepository {
     /// once. True when stamped; false when the case is not pending or already
     /// records a request (the binding never moves).
     pub async fn stamp_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+        self.stamp_request_as(case_id, request_event_id, None).await
+    }
+
+    /// [`Self::stamp_request`] for a request the relay has not confirmed it
+    /// holds ([`REQUEST_UNCONFIRMED`], independent review 6, F1), in the same
+    /// transaction: the case is bound to the request (a decision on it is
+    /// admitted if the relay did store it), does not count against the
+    /// open-case budget, and is re-checked against the relay each cycle.
+    pub async fn stamp_unconfirmed_request(
+        &self,
+        case_id: &str,
+        request_event_id: &str,
+        reason: &str,
+    ) -> Result<bool> {
+        self.stamp_request_as(case_id, request_event_id, Some(reason)).await
+    }
+
+    async fn stamp_request_as(&self, case_id: &str, request_event_id: &str, unconfirmed: Option<&str>) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
+        let unconfirmed = unconfirmed.map(|r| unconfirmed_marker(r, 0));
         self.immediate(move |tx| {
             use rusqlite::OptionalExtension;
             let row: Option<(String, String)> = tx
@@ -1031,12 +1083,74 @@ impl SqliteEnrichmentRepository {
                 return Ok(Ok(false));
             }
             body["request_event_id"] = serde_json::json!(request_event_id);
+            if let Some(marker) = unconfirmed {
+                body[REQUEST_UNCONFIRMED] = marker;
+            }
             tx.execute(
                 "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
                  WHERE case_id = ?1 AND status = 'pending'",
                 rusqlite::params![&case_id, body.to_string()],
             )?;
             Ok(Ok(true))
+        })
+        .await
+    }
+
+    /// One re-check of an unconfirmed request found the relay unreachable
+    /// (or refusing for now): count it, keeping the reason. The number of
+    /// re-checks so far, or `None` when the case is no longer a pending,
+    /// unconfirmed case (decided, expired, closed or confirmed meanwhile).
+    pub async fn note_unconfirmed_check(&self, case_id: &str, reason: &str) -> Result<Option<u32>> {
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        self.update_pending_body(case_id, move |body| {
+            let checks = body.get(REQUEST_UNCONFIRMED)?.get("checks")?.as_u64()? as u32 + 1;
+            body[REQUEST_UNCONFIRMED] = unconfirmed_marker(&reason, checks);
+            Some(checks)
+        })
+        .await
+    }
+
+    /// The relay holds the request (it said so, or answered `duplicate:` to
+    /// the re-sent event): the case is an ordinary open case from now on.
+    /// True when the marker was removed.
+    pub async fn confirm_request(&self, case_id: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        Ok(self
+            .update_pending_body(case_id, |body| {
+                body.as_object_mut()?.remove(REQUEST_UNCONFIRMED).map(|_| ())
+            })
+            .await?
+            .is_some())
+    }
+
+    /// Rewrite the body of a `pending` case with `f`, inside one
+    /// transaction; `f` returns `None` to leave it as it is. The status is
+    /// never changed here.
+    async fn update_pending_body<T, F>(&self, case_id: String, f: F) -> Result<Option<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut serde_json::Value) -> Option<T> + Send + 'static,
+    {
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1 AND status = 'pending'",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(mut body) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else {
+                return Ok(Ok(None));
+            };
+            let Some(out) = f(&mut body) else { return Ok(Ok(None)) };
+            tx.execute(
+                "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
+                 WHERE case_id = ?1 AND status = 'pending'",
+                rusqlite::params![&case_id, body.to_string()],
+            )?;
+            Ok(Ok(Some(out)))
         })
         .await
     }

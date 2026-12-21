@@ -116,8 +116,18 @@ impl AcspClient {
     }
 
     /// Sign an unsigned ACSP event and publish it, awaiting relay
-    /// acknowledgement from the pool.
+    /// acknowledgement from the pool. A case-opening request goes through
+    /// [`Self::publish_request`]; an unconfirmed one is only logged here, so
+    /// an actor that opens cases calls that instead.
     pub async fn publish(&self, ev: &UnsignedAcspEvent) -> Result<String, String> {
+        self.publish_request(ev).await.map(|p| p.event_id)
+    }
+
+    /// [`Self::publish`], saying whether a case-opening request is
+    /// unconfirmed: the relay did not answer and could not confirm it holds
+    /// the request (independent review 6, F1). The case is then stamped
+    /// unconfirmed and re-checked each cycle ([`Self::recheck_request`]).
+    pub async fn publish_request(&self, ev: &UnsignedAcspEvent) -> Result<RequestPublication, String> {
         let tags: Vec<Tag> = ev
             .tags
             .iter()
@@ -151,15 +161,20 @@ impl AcspClient {
                 || async move { relay_holds(client, event).await },
             )
             .await?;
-            if let PublishOutcome::Unconfirmed(why) = outcome {
-                warn!(
-                    "[ACSP] request {} for case {} unconfirmed ({why}); the case stays open bound to it and expires if no decision arrives",
-                    event.id,
-                    event.tags.identifier().unwrap_or_default()
-                );
-            }
+            let unconfirmed = match outcome {
+                PublishOutcome::Stored => None,
+                PublishOutcome::Unconfirmed(why) => {
+                    warn!(
+                        "[ACSP] request {} for case {} unconfirmed ({why}); the case stays bound to it, \
+                         outside the open-case budget, and the relay is asked again each cycle",
+                        event.id,
+                        event.tags.identifier().unwrap_or_default()
+                    );
+                    Some(why)
+                }
+            };
             debug!("[ACSP] published kind {} event {}", ev.kind, event.id);
-            return Ok(event.id.to_hex());
+            return Ok(RequestPublication { event_id: event.id.to_hex(), unconfirmed });
         }
         let output = self
             .client
@@ -176,7 +191,36 @@ impl AcspClient {
             return Err(format!("forum rejected: {reason}"));
         }
         debug!("[ACSP] published kind {} event {}", ev.kind, output.id());
-        Ok(output.id().to_hex())
+        Ok(RequestPublication { event_id: output.id().to_hex(), unconfirmed: None })
+    }
+
+    /// Ask the relay again about an unconfirmed case-opening request
+    /// (independent review 6, F1): the SAME signed event, read back from the
+    /// request journal, is looked up by id and, when the relay does not hold
+    /// it, re-sent (a relay that stored it meanwhile answers `duplicate:`).
+    /// A request no longer in the journal cannot be re-sent: refused.
+    pub async fn recheck_request(&self, request_id: &str) -> RequestCheck {
+        let Some(journaled) = self.own_journaled_request(request_id) else {
+            return RequestCheck::Refused(format!(
+                "the signed request {request_id} is not in this server's request journal, so it cannot be sent again"
+            ));
+        };
+        let event = match serde_json::to_string(&journaled)
+            .map_err(|e| e.to_string())
+            .and_then(|j| Event::from_json(j).map_err(|e| e.to_string()))
+        {
+            Ok(e) => e,
+            Err(e) => {
+                return RequestCheck::Refused(format!("the journaled request {request_id} is unreadable: {e}"))
+            }
+        };
+        let client = &self.client;
+        let event = &event;
+        recheck_with(
+            || async move { send_attempt(client, event).await },
+            || async move { relay_holds(client, event).await },
+        )
+        .await
     }
 
     /// Forward an event someone else already signed (a human's kind-31403
@@ -355,6 +399,57 @@ pub(crate) enum SendAttempt {
     Transport(String),
 }
 
+/// What publishing an event came to: its id, and for a case-opening request
+/// the reason the relay could not confirm it holds it, if it could not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestPublication {
+    pub event_id: String,
+    pub unconfirmed: Option<String>,
+}
+
+/// What asking the relay again about an unconfirmed request came to
+/// (independent review 6, F1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestCheck {
+    /// The relay holds it: it said so, or the re-sent event was stored or
+    /// answered `duplicate:`.
+    Held,
+    /// The relay refused it for good (`blocked:`, `invalid:`, …), or it can
+    /// no longer be sent: the case closes as `publish_failed`.
+    Refused(String),
+    /// The relay could not be reached, or refused for now: ask again next
+    /// cycle, up to the bound.
+    Unreachable(String),
+}
+
+/// One re-check of an unconfirmed request: ask the relay for it by id
+/// (`lookup`); held is held; not held re-sends the same signed event
+/// (`send`); a lookup that cannot be answered is unreachable.
+pub(crate) async fn recheck_with<S, SF, L, LF>(send: S, lookup: L) -> RequestCheck
+where
+    S: FnOnce() -> SF,
+    SF: std::future::Future<Output = SendAttempt>,
+    L: FnOnce() -> LF,
+    LF: std::future::Future<Output = Option<bool>>,
+{
+    match lookup().await {
+        Some(true) => RequestCheck::Held,
+        None => RequestCheck::Unreachable(
+            "the relay could not be asked whether it holds the request".into(),
+        ),
+        Some(false) => match send().await {
+            SendAttempt::Stored => RequestCheck::Held,
+            SendAttempt::Refused(r) if is_transient_refusal(&r) => {
+                RequestCheck::Unreachable(format!("forum rejected: {r} (temporary refusal)"))
+            }
+            SendAttempt::Refused(r) => RequestCheck::Refused(format!("forum rejected: {r}")),
+            SendAttempt::Transport(e) => RequestCheck::Unreachable(format!(
+                "the relay does not hold the request and re-sending it failed: {e}"
+            )),
+        },
+    }
+}
+
 /// What publishing a request came to when it did not fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PublishOutcome {
@@ -404,10 +499,13 @@ pub(crate) fn is_transient_refusal(reason: &str) -> bool {
 /// * a temporary refusal (`error:`, `rate-limited:`): retried, `Err` after
 ///   `attempts`;
 /// * a transport failure: the relay is asked whether it holds the event
-///   (`lookup`): held is stored; not held is retried, `Err` after
-///   `attempts`; when the LAST attempt can neither send nor ask, the outcome
-///   is [`PublishOutcome::Unconfirmed`] and the case stays open, because
-///   the forum may hold an open case for it.
+///   (`lookup`): held is stored; not held, or no answer, is retried; when
+///   the LAST attempt ends in a transport failure the outcome is
+///   [`PublishOutcome::Unconfirmed`], whatever the lookup said: a "not held"
+///   answer is not final while the send may still be in flight at the
+///   relay (independent review 6, F1, the reviewer's residual). The case
+///   stays bound, outside the open-case budget, and is re-checked each
+///   cycle.
 ///
 /// `send` re-sends the same signed event each time, so a request the relay
 /// already stored is answered `duplicate:`.
@@ -436,9 +534,10 @@ where
             SendAttempt::Transport(e) => match lookup().await {
                 Some(true) => return Ok(PublishOutcome::Stored),
                 Some(false) => {
-                    last = format!(
-                        "ACSP publish failed: {e}; the relay does not hold the request ({n} attempt(s))"
-                    );
+                    unknown = Some(format!(
+                        "ACSP publish failed: {e}; the relay does not hold the request yet ({n} attempt(s)); \
+                         the send may still be in flight"
+                    ));
                 }
                 None => {
                     unknown = Some(format!(
@@ -2090,14 +2189,76 @@ mod tests {
         // A timeout whose request the relay did store: stored, no resend.
         let (out, n, l) = publish_script(vec![Transport("timeout".into())], vec![Some(true)]).await;
         assert_eq!((out, n, l), (Ok(PublishOutcome::Stored), 1, 1));
-        // Timeouts the relay confirms it does not hold: closed as transport.
+        // Timeouts the relay says it does not hold: unconfirmed, not closed
+        // (review 6, F1: the send may still be in flight; the next cycles
+        // ask again).
         let t = || Transport("timeout".into());
         let (out, _, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
         assert_eq!(l, 3);
-        assert_eq!(publish_refusal_class(&out.unwrap_err()), "transport");
+        assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
         // The last attempt can neither send nor ask: the case stays open.
         let (out, _, _) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), None]).await;
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
+    }
+
+    /// Review 6, F1: after a transport failure, a "not held" answer is not
+    /// final: the send may still be in flight at the relay. When the last
+    /// attempt ends that way the request is unconfirmed (re-checked on the
+    /// next cycles), not closed, so a late store at the relay is found by
+    /// the re-check instead of leaving the forum with a case VisionClaw
+    /// closed. A definite refusal still closes at once.
+    #[tokio::test]
+    async fn r6_f1_a_not_held_answer_after_a_transport_failure_leaves_the_request_unconfirmed() {
+        use SendAttempt::*;
+        let t = || Transport("timeout".into());
+        let (out, n, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
+        assert_eq!((n, l), (3, 3));
+        assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
+        // A transport failure, then a definite refusal: closed, as before.
+        let (out, _, _) = publish_script(
+            vec![t(), Refused("blocked: case_held_by_another_request".into())],
+            vec![Some(false)],
+        )
+        .await;
+        assert!(out.is_err(), "{out:?}");
+    }
+
+    /// Review 6, F1: one re-check of an unconfirmed request. Held is held
+    /// (no send); not held re-sends the same event, whose `duplicate:` or
+    /// acceptance is held; a final refusal closes; a temporary refusal, a
+    /// failed re-send or a relay that cannot be asked is unreachable.
+    #[tokio::test]
+    async fn r6_f1_a_recheck_asks_by_id_then_resends_the_same_event() {
+        use SendAttempt::*;
+        async fn check(lookup: Option<bool>, send: Option<SendAttempt>) -> (RequestCheck, bool) {
+            let sent = std::sync::atomic::AtomicBool::new(false);
+            let out = recheck_with(
+                || {
+                    sent.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let a = send.clone().expect("an unexpected send");
+                    async move { a }
+                },
+                || async move { lookup },
+            )
+            .await;
+            (out, sent.into_inner())
+        }
+        assert_eq!(check(Some(true), None).await, (RequestCheck::Held, false));
+        assert_eq!(check(Some(false), Some(Stored)).await, (RequestCheck::Held, true));
+        assert_eq!(
+            check(Some(false), Some(classify_relay_message("duplicate: already have this event"))).await,
+            (RequestCheck::Held, true)
+        );
+        assert!(matches!(
+            check(Some(false), Some(Refused("blocked: case_held_by_another_request".into()))).await,
+            (RequestCheck::Refused(r), true) if r.contains("case_held_by_another_request")
+        ));
+        assert!(matches!(
+            check(Some(false), Some(Refused("rate-limited: slow down".into()))).await,
+            (RequestCheck::Unreachable(_), true)
+        ));
+        assert!(matches!(check(Some(false), Some(Transport("timeout".into()))).await, (RequestCheck::Unreachable(_), true)));
+        assert!(matches!(check(None, None).await, (RequestCheck::Unreachable(_), false)));
     }
 
     /// A second roster key: a superseder holding a higher governance role,

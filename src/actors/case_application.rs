@@ -28,8 +28,9 @@
 use log::{info, warn};
 
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-    is_unbound_pending, recorded_request_id, ProcessMarker,
+    is_unbound_pending, recorded_request_id, unconfirmed_checks, ProcessMarker,
 };
+use crate::services::acsp::client::RequestCheck;
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
 };
@@ -284,4 +285,131 @@ pub(crate) async fn log_unbound(repo: &SqliteEnrichmentRepository, prefix: &str)
         info!("[Application] no unbound pending cases under {prefix}");
     }
     ids
+}
+
+// ---------------------------------------------------------------------------
+// The cycle: unconfirmed requests and expiry (independent review 6, F1)
+// ---------------------------------------------------------------------------
+
+/// How many times an unconfirmed request is asked about again, one re-check
+/// per cycle, before its case closes as `publish_failed` because the relay
+/// could not be reached (about an hour at the 600 s cycle). Counted in the
+/// case body, so a restart does not reset it.
+pub(crate) const UNCONFIRMED_CHECK_LIMIT: u32 = 6;
+
+/// What one cycle's re-check of unconfirmed requests did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct RecheckReport {
+    /// The relay holds the request: an ordinary open case now.
+    pub confirmed: Vec<String>,
+    /// Closed as `publish_failed`, with the reason.
+    pub closed: Vec<(String, String)>,
+    /// Still unconfirmed: asked again next cycle.
+    pub unconfirmed: Vec<String>,
+}
+
+/// Each cycle: ask the relay again about every `pending` case under
+/// `prefix` whose request it has not confirmed (`check` is
+/// [`crate::services::acsp::AcspClient::recheck_request`] in production):
+///
+/// * held: the marker goes; the case counts against the budget from now on;
+/// * refused for good: `pending → publish_failed` with the forum's reason;
+/// * unreachable: counted; at [`UNCONFIRMED_CHECK_LIMIT`] the case closes
+///   `publish_failed`, saying the relay could not be reached, so the subject
+///   may be proposed again.
+///
+/// Every move is the store's own conditional transition: a decision that
+/// arrived meanwhile (so the relay did hold the request) has already moved
+/// the case out of `pending`, and nothing here touches it.
+pub(crate) async fn recheck_unconfirmed<C, F>(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+    check: C,
+) -> Result<RecheckReport, String>
+where
+    C: Fn(String) -> F,
+    F: std::future::Future<Output = RequestCheck>,
+{
+    let mut report = RecheckReport::default();
+    let rows = repo
+        .cases_with_prefix(prefix)
+        .await
+        .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?;
+    for p in rows {
+        if unconfirmed_checks(&p).is_none() {
+            continue;
+        }
+        let Some(request) = recorded_request_id(&p) else { continue };
+        let id = p.case_id.clone();
+        let store = |e: crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError| {
+            format!("case {id}: {e}")
+        };
+        match check(request.clone()).await {
+            RequestCheck::Held => {
+                if repo.confirm_request(&id).await.map_err(store)? {
+                    info!("[Application] case {id}: the relay holds request {request}; it is an open case");
+                    report.confirmed.push(id);
+                }
+            }
+            RequestCheck::Refused(why) => {
+                let reason = format!("the signed request was not taken: {why}");
+                if repo.mark_publish_failed(&id, &reason).await.map_err(store)? {
+                    warn!("[Application] case {id} closed as publish_failed: {reason}");
+                    report.closed.push((id, reason));
+                }
+            }
+            RequestCheck::Unreachable(why) => match repo.note_unconfirmed_check(&id, &why).await.map_err(store)? {
+                Some(n) if n >= UNCONFIRMED_CHECK_LIMIT => {
+                    let reason = format!(
+                        "the relay could not be reached to confirm request {request} after {n} checks ({why}); \
+                         closed so the subject may be proposed again"
+                    );
+                    if repo.mark_publish_failed(&id, &reason).await.map_err(store)? {
+                        warn!("[Application] case {id} closed as publish_failed: {reason}");
+                        report.closed.push((id, reason));
+                    }
+                }
+                Some(n) => {
+                    info!("[Application] case {id}: request {request} still unconfirmed ({why}; check {n} of {UNCONFIRMED_CHECK_LIMIT})");
+                    report.unconfirmed.push(id);
+                }
+                None => {}
+            },
+        }
+    }
+    Ok(report)
+}
+
+/// When a case was opened, by the owning actor's reading of its row.
+pub(crate) type OpenedAt = fn(&EnrichmentProposal) -> i64;
+
+/// The expiry rule, shared by boot reconciliation and every cycle of the
+/// running process (independent review 6, F1; review 4, S-c: before, a stale
+/// pending case expired only at boot): every `pending` case under `prefix`
+/// opened more than `ttl_s` before `now_s` (exclusive: one exactly at the
+/// TTL is still answerable) moves `pending → expired`, if still pending.
+/// Returns the ids that moved; the actor publishes their receipts.
+pub(crate) async fn expire_stale_pending(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+    now_s: i64,
+    ttl_s: i64,
+    opened_at: OpenedAt,
+) -> Result<Vec<String>, String> {
+    let rows = repo
+        .cases_with_prefix(prefix)
+        .await
+        .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?;
+    let mut expired = Vec::new();
+    for p in rows {
+        if p.status != CaseState::Pending.as_str() || now_s.saturating_sub(opened_at(&p)) <= ttl_s {
+            continue;
+        }
+        match repo.expire_if_pending(&p.case_id).await {
+            Ok(true) => expired.push(p.case_id),
+            Ok(false) => info!("[Application] case {} was decided before it could expire; left as it is", p.case_id),
+            Err(e) => warn!("[Application] expiry of {} not recorded: {e}", p.case_id),
+        }
+    }
+    Ok(expired)
 }
