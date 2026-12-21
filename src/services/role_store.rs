@@ -312,15 +312,69 @@ fn parse_default_role(value: Option<&str>) -> UserRole {
 /// A present-but-non-UTF-8 value is a *present invalid* value and fails closed
 /// to `Viewer`; it is never treated as an explicit `editor`.
 fn resolve_default_role() -> UserRole {
-    match std::env::var(RBAC_DEFAULT_ROLE_ENV) {
-        Ok(v) => parse_default_role(Some(&v)),
-        Err(std::env::VarError::NotPresent) => parse_default_role(None),
-        Err(std::env::VarError::NotUnicode(_)) => {
+    let value = std::env::var(RBAC_DEFAULT_ROLE_ENV);
+    let raw = match &value {
+        Ok(v) => Some(Ok(v.as_str())),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => Some(Err(())),
+    };
+    let (role, line) = default_role_and_source(raw);
+    info!("{line}");
+    role
+}
+
+/// The unassigned-signer default role for a raw [`RBAC_DEFAULT_ROLE_ENV`]
+/// value (`None` unset, `Some(Err(()))` not UTF-8), and the one start-up line
+/// that states the effective role and where it came from. Compose sets the
+/// variable from its own default, other deployments usually leave it unset,
+/// so the line is what tells an operator which posture is in force.
+pub fn default_role_and_source(raw: Option<Result<&str, ()>>) -> (UserRole, String) {
+    match raw {
+        None => (
+            parse_default_role(None),
+            format!(
+                "RBAC: unassigned-signer default role is viewer (code default: \
+                 {RBAC_DEFAULT_ROLE_ENV} is unset)"
+            ),
+        ),
+        Some(Err(())) => {
             error!(
                 "RBAC: {RBAC_DEFAULT_ROLE_ENV} is set but not valid UTF-8; \
                  failing closed to Viewer"
             );
-            UserRole::Viewer
+            (
+                UserRole::Viewer,
+                format!(
+                    "RBAC: unassigned-signer default role is viewer (failed closed: \
+                     {RBAC_DEFAULT_ROLE_ENV} is not valid UTF-8)"
+                ),
+            )
+        }
+        Some(Ok(v)) if v.is_empty() => (
+            parse_default_role(Some(v)),
+            format!(
+                "RBAC: unassigned-signer default role is viewer (code default: \
+                 {RBAC_DEFAULT_ROLE_ENV} is empty)"
+            ),
+        ),
+        Some(Ok(v)) => {
+            let role = parse_default_role(Some(v));
+            let recognised = matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "editor" | "viewer"
+            );
+            let source = if recognised {
+                format!("from {RBAC_DEFAULT_ROLE_ENV}={}", v.trim())
+            } else {
+                format!("failed closed: {RBAC_DEFAULT_ROLE_ENV}='{}' is not editor or viewer", v.trim())
+            };
+            (
+                role,
+                format!(
+                    "RBAC: unassigned-signer default role is {} ({source})",
+                    role.as_str()
+                ),
+            )
         }
     }
 }
@@ -390,12 +444,6 @@ impl RoleStore {
             }
         }
         let default_role = resolve_default_role();
-        if default_role != UserRole::default_authenticated() {
-            info!(
-                "RBAC: unassigned-signer default role is {} (via {RBAC_DEFAULT_ROLE_ENV})",
-                default_role.as_str()
-            );
-        }
         Ok(Self { conn, default_role })
     }
 
@@ -1051,6 +1099,40 @@ pub fn global_role_store() -> Option<Arc<RoleStore>> {
 
 #[cfg(test)]
 mod tests {
+    /// Finding 5 (independent review, 2026-12-21): one start-up line states
+    /// the effective unassigned-signer default and where it came from, so a
+    /// compose deployment (whose file sets `editor`) and one that leaves the
+    /// variable unset (`viewer`) are told apart in the log.
+    #[test]
+    fn the_default_role_line_names_the_role_and_its_source() {
+        let cases: [(Option<Result<&str, ()>>, UserRole, &str); 7] = [
+            (None, UserRole::Viewer, "viewer (code default: RBAC_DEFAULT_ROLE is unset)"),
+            (Some(Ok("")), UserRole::Viewer, "viewer (code default: RBAC_DEFAULT_ROLE is empty)"),
+            (Some(Ok("editor")), UserRole::Editor, "editor (from RBAC_DEFAULT_ROLE=editor)"),
+            (Some(Ok(" Viewer ")), UserRole::Viewer, "viewer (from RBAC_DEFAULT_ROLE=Viewer)"),
+            (
+                Some(Ok("admin")),
+                UserRole::Viewer,
+                "viewer (failed closed: RBAC_DEFAULT_ROLE='admin' is not editor or viewer)",
+            ),
+            (
+                Some(Ok("  ")),
+                UserRole::Viewer,
+                "viewer (failed closed: RBAC_DEFAULT_ROLE='' is not editor or viewer)",
+            ),
+            (
+                Some(Err(())),
+                UserRole::Viewer,
+                "viewer (failed closed: RBAC_DEFAULT_ROLE is not valid UTF-8)",
+            ),
+        ];
+        for (raw, role, tail) in cases {
+            let (got, line) = default_role_and_source(raw);
+            assert_eq!(got, role, "{raw:?}");
+            assert_eq!(line, format!("RBAC: unassigned-signer default role is {tail}"));
+        }
+    }
+
     use super::*;
 
     const PK_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
