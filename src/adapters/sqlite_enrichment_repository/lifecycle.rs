@@ -2466,6 +2466,22 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
+    /// Tests only: insert a case row whose body is the text `raw`, exactly as
+    /// given (an unreadable body, as a damaged store can hold).
+    pub async fn insert_raw_case(&self, case_id: &str, status: &str, raw: &str) -> Result<()> {
+        let (case_id, status, raw) = (case_id.to_string(), status.to_string(), raw.to_string());
+        self.immediate(move |tx| {
+            tx.execute(
+                "INSERT INTO enrichment_proposals
+                     (case_id, category, source_iri, proposal_json, status, created_at, updated_at)
+                 VALUES (?1, NULL, NULL, ?2, ?3, unixepoch(), unixepoch())",
+                rusqlite::params![&case_id, &raw, &status],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
     /// Tests only: insert a decision row as given (attributed or not, any
     /// event id) and move a pending case to its outcome. Production records
     /// decisions with [`Self::record_signed_decision`] and
@@ -3719,5 +3735,19 @@ mod tests {
         seed_approval(&repo, "vc-elev-n3f", &"3".repeat(64), true).await;
         repo.reconcile_legacy_cases("vc-elev-n3f").await.unwrap();
         assert_eq!(repo.get("vc-elev-n3f").await.unwrap().unwrap().status, "failed");
+    }
+
+    /// Review 8, item 5: one unreadable body under a prefix no longer fails
+    /// the whole read, so boot reconciliation succeeds (the gate opens and
+    /// upkeep runs); the row is skipped and reported.
+    #[tokio::test]
+    async fn r8_one_malformed_body_does_not_fail_the_whole_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-m-good", CaseState::Pending)).await.unwrap();
+        repo.insert_raw_case("vc-elev-m-bad", "pending", "{not json").await.unwrap();
+        let rows = repo.cases_with_prefix("vc-elev-m-").await.expect("one bad row failed the read");
+        assert_eq!(rows.iter().map(|p| p.case_id.as_str()).collect::<Vec<_>>(), vec!["vc-elev-m-good"]);
+        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-m-").await.expect("boot failed");
     }
 }

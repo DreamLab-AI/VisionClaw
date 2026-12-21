@@ -856,7 +856,28 @@ impl SqliteEnrichmentRepository {
     /// Every stored case whose id starts with `prefix`, in any status, with
     /// no limit. Boot reconciliation seeds the "already proposed" set from
     /// it, so a closed case's subject is not proposed again on restart.
+    ///
+    /// A row whose body cannot be read is skipped, not fatal (independent
+    /// review 8: before, one malformed `proposal_json` failed the whole read,
+    /// so boot reconciliation failed for ever, the drive gate never opened
+    /// and upkeep stopped). Skipping fails safe: the row is invisible to the
+    /// actors, so nothing claims, applies, expires or re-checks it, and a
+    /// re-proposal that would reuse its id is refused by the insert-first
+    /// open. Boot logs each one and the lifecycle view lists them
+    /// ([`Self::unreadable_cases_with_prefix`]).
     pub async fn cases_with_prefix(&self, prefix: &str) -> Result<Vec<EnrichmentProposal>> {
+        Ok(self.read_prefix(prefix).await?.0)
+    }
+
+    /// The rows under `prefix` whose body cannot be read, with the error:
+    /// `(case_id, error)`. Every other read skips them.
+    pub async fn unreadable_cases_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        Ok(self.read_prefix(prefix).await?.1)
+    }
+
+    /// The rows under `prefix`: those whose body reads, and `(case_id,
+    /// error)` for those whose body does not.
+    async fn read_prefix(&self, prefix: &str) -> Result<(Vec<EnrichmentProposal>, Vec<(String, String)>)> {
         let prefix = prefix.to_string();
         let rows: Vec<RawProposalRow> = self
             .conn
@@ -882,21 +903,23 @@ impl SqliteEnrichmentRepository {
             })
             .await
             .map_err(map_db_err)?;
-        rows.into_iter()
-            .map(
-                |(case_id, category, source_iri, proposal_json, status, created_at, updated_at)| {
-                    Ok(EnrichmentProposal {
-                        case_id,
-                        category,
-                        source_iri,
-                        proposal_json: serde_json::from_str(&proposal_json).map_err(map_json_err)?,
-                        status,
-                        created_at,
-                        updated_at,
-                    })
-                },
-            )
-            .collect()
+        let mut cases = Vec::with_capacity(rows.len());
+        let mut unreadable = Vec::new();
+        for (case_id, category, source_iri, proposal_json, status, created_at, updated_at) in rows {
+            match serde_json::from_str(&proposal_json) {
+                Ok(proposal_json) => cases.push(EnrichmentProposal {
+                    case_id,
+                    category,
+                    source_iri,
+                    proposal_json,
+                    status,
+                    created_at,
+                    updated_at,
+                }),
+                Err(e) => unreadable.push((case_id, e.to_string())),
+            }
+        }
+        Ok((cases, unreadable))
     }
 
     /// Every stored case's request binding (all categories, all statuses).

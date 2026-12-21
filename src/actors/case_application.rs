@@ -247,6 +247,20 @@ pub(crate) async fn reconcile_at_boot_as(
     }
     let interrupted = fail_interrupted_as(repo, prefix, marker).await?;
     let unbound = log_unbound(repo, prefix).await;
+    // Rows whose body cannot be read are skipped by every read (independent
+    // review 8): say so once, here.
+    match repo.unreadable_cases_with_prefix(prefix).await {
+        Ok(rows) => {
+            for (case_id, e) in rows {
+                warn!(
+                    "[Application] case {case_id} has an unreadable body ({e}); every read skips it, so it is \
+                     never claimed, applied, expired or re-checked: repair or remove the row \
+                     (GET /api/broker/cases/lifecycle lists it)"
+                );
+            }
+        }
+        Err(e) => warn!("[Application] unreadable rows under {prefix} not listed: {e}"),
+    }
     Ok(BootReport { legacy, interrupted, unbound })
 }
 
