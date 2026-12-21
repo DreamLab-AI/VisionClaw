@@ -22,6 +22,7 @@ export const HeadsetSignerPairing: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
   const [deviceKey, setDeviceKey] = useState('');
   const [bunkerUri, setBunkerUri] = useState('');
+  const [deviceCode, setDeviceCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [relaysText, setRelaysText] = useState('');
@@ -30,7 +31,7 @@ export const HeadsetSignerPairing: React.FC = () => {
   const [copied, setCopied] = useState(false);
 
   const onPairByCode = async () => {
-    const checked = validateNostrConnectInput(deviceKey, relaysText);
+    const checked = validateNostrConnectInput(deviceKey, relaysText, deviceCode);
     if (!checked.ok) {
       setCodeError(checked.message);
       return;
@@ -38,7 +39,7 @@ export const HeadsetSignerPairing: React.FC = () => {
     setCodeError(null);
     setStartingCode(true);
     try {
-      const result = await startCode(deviceKey, relaysText);
+      const result = await startCode(deviceKey, relaysText, deviceCode);
       if (!result.ok) setCodeError(result.error ?? 'A pairing code could not be made.');
     } finally {
       setStartingCode(false);
@@ -57,16 +58,17 @@ export const HeadsetSignerPairing: React.FC = () => {
 
   const onPair = async (e: React.FormEvent) => {
     e.preventDefault();
-    const checked = validatePairingInput(deviceKey, bunkerUri);
+    const checked = validatePairingInput(deviceKey, bunkerUri, deviceCode);
     if (!checked.ok) {
       setError(checked.message);
       return;
     }
     setError(null);
-    const result = await pair(deviceKey, bunkerUri);
+    const result = await pair(deviceKey, bunkerUri, deviceCode);
     if (result.ok) {
       setDeviceKey('');
       setBunkerUri('');
+      setDeviceCode('');
     } else {
       setError(result.error ?? 'The headset could not be paired.');
     }
@@ -125,6 +127,20 @@ export const HeadsetSignerPairing: React.FC = () => {
               />
             </label>
             <label className="block text-[10px] text-muted-foreground">
+              Pairing code shown on the headset
+              <input
+                type="text"
+                data-testid="headset-device-code"
+                value={deviceCode}
+                onChange={(e) => setDeviceCode(e.target.value)}
+                placeholder="8 characters, e.g. K7QM-2XWP"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={pairing}
+                className={INPUT_CLASS}
+              />
+            </label>
+            <label className="block text-[10px] text-muted-foreground">
               Signer bunker URI
               <input
                 type="text"
@@ -151,7 +167,7 @@ export const HeadsetSignerPairing: React.FC = () => {
           <div className="mb-3 space-y-2 border-t border-white/10 pt-2" data-testid="headset-code-section">
             <span className="block text-[11px] font-semibold">Pair by code</span>
             <p className="text-[10px] text-muted-foreground">
-              Uses the device key above. Your signer scans the code instead of you pasting a bunker URI.
+              Uses the device key and pairing code above. Your signer scans the code instead of you pasting a bunker URI.
             </p>
             <label className="block text-[10px] text-muted-foreground">
               Relays your signer uses (space or comma separated)

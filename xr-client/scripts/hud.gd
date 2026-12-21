@@ -408,6 +408,12 @@ func _ready() -> void:
 		# never fires request_completed, so _pending_case_id would block the
 		# decision gate forever.
 		decide_http.timeout = DECIDE_TIMEOUT_SEC
+	# Pairing code requests (finding 4, 2026-12-21): created here so the scene
+	# file needs no new node.
+	_pair_code_http = HTTPRequest.new()
+	_pair_code_http.timeout = DECIDE_TIMEOUT_SEC
+	add_child(_pair_code_http)
+	_pair_code_http.request_completed.connect(_on_pairing_code_completed)
 	close_doc_button.pressed.connect(hide_document)
 	scroll_up_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical -= DOC_SCROLL_STEP)
 	scroll_down_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical += DOC_SCROLL_STEP)
@@ -2813,6 +2819,49 @@ func signer_decision_body(action: String, reasoning: String) -> Dictionary:
 	return {"action": action, "reasoning": reasoning}
 
 
+## Pairing needs proof that this headset holds its device key: the server
+## issues a one-time code only to a request this headset signs (NIP-98), and
+## the human types the code into the control centre's pairing form.
+var _pair_code_http: HTTPRequest = null
+
+
+## Ask the server for a pairing code with a request signed by the device key.
+func request_pairing_code() -> void:
+	if _nostr_auth == null or _http_base.is_empty() or _pair_code_http == null:
+		return
+	var url := "%s/api/broker/headset-signer/device-codes" % _http_base
+	var auth: String = _nostr_auth.nip98_header(url, "POST")
+	var err := _pair_code_http.request(url, PackedStringArray([
+		"Authorization: %s" % auth,
+		"Content-Type: application/json",
+	]), HTTPClient.METHOD_POST, "{}")
+	if err != OK:
+		push_warning("HUD: pairing code request failed to start (%d)" % err)
+
+
+## What to show for a pairing code answer.
+func pairing_code_notice(response_code: int, body_text: String) -> String:
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	var code := str(body.get("device_code", ""))
+	if response_code < 200 or response_code >= 300 or code.is_empty():
+		return "Could not get a pairing code (HTTP %d)." % response_code
+	return "Pair this headset in the web control centre: device key %s, code %s-%s (valid %d minutes)." % [
+		_device_key(), code.substr(0, 4), code.substr(4), int(float(body.get("expires_in_secs", 300)) / 60.0)]
+
+
+func _on_pairing_code_completed(
+	result: int,
+	response_code: int,
+	_headers: PackedStringArray,
+	body: PackedByteArray
+) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		flash_notice("The server could not be reached for a pairing code.", 6.0)
+		return
+	flash_notice(pairing_code_notice(response_code, body.get_string_from_utf8()), 30.0)
+
+
 ## This headset's device key (hex), which the human binds in the control centre.
 func _device_key() -> String:
 	if _nostr_auth == null:
@@ -2927,6 +2976,9 @@ func _on_decide_completed(
 		return
 	var text := body.get_string_from_utf8()
 	flash_notice(signer_state_notice(response_code, text), 6.0)
+	if response_code == 403 and text.contains("device_not_paired"):
+		# Not paired yet: fetch a pairing code for the human to type in.
+		request_pairing_code()
 	if not signer_state_is_final(response_code, text):
 		if _signer_request_id.is_empty():
 			var parsed: Variant = JSON.parse_string(text)

@@ -41,9 +41,10 @@ async function open() {
   await waitFor(() => expect(screen.queryByText('Loading paired headsets…')).toBeNull());
 }
 
-function fill(device: string, uri: string) {
+function fill(device: string, uri: string, code = 'K7QM-2XWP') {
   fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: device } });
   fireEvent.change(screen.getByTestId('headset-bunker-uri'), { target: { value: uri } });
+  fireEvent.change(screen.getByTestId('headset-device-code'), { target: { value: code } });
 }
 
 beforeEach(() => {
@@ -70,6 +71,7 @@ describe('HeadsetSignerPairing', () => {
     expect(postSpy.mock.calls[0][1]).toEqual({
       device_pubkey: DEVICE,
       bunker_uri: 'bunker://abc?relay=wss%3A%2F%2Frelay.example',
+      device_code: 'K7QM2XWP',
     });
 
     resolvePost({ data: pairingRow, status: 201 });
@@ -90,6 +92,34 @@ describe('HeadsetSignerPairing', () => {
     expect(alert.textContent).toContain('different person');
     expect(alert.textContent).not.toContain('raw server text');
     expect(screen.queryByTestId('headset-pairing')).toBeNull();
+  });
+
+  it('refuses a missing or malformed pairing code without calling the server', async () => {
+    await open();
+    fill(DEVICE, 'bunker://abc', 'K7QM-2XW0');
+    fireEvent.click(screen.getByTestId('headset-pair'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('pairing code');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('explains a device_proof_required refusal', async () => {
+    postSpy.mockRejectedValue(apiError(403, 'device_proof_required', 'raw'));
+    await open();
+    fill(DEVICE, 'bunker://abc');
+    fireEvent.click(screen.getByTestId('headset-pair'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('ask the headset for a new one');
+    expect(alert.textContent).not.toContain('raw');
+  });
+
+  it('explains a device_paired_to_other refusal', async () => {
+    postSpy.mockRejectedValue(apiError(409, 'device_paired_to_other', 'raw'));
+    await open();
+    fill(DEVICE, 'bunker://abc');
+    fireEvent.click(screen.getByTestId('headset-pair'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('paired to someone else');
   });
 
   it('refuses a nostrconnect URI without calling the server', async () => {
@@ -132,13 +162,18 @@ describe('HeadsetSignerPairing', () => {
       });
       await open();
       fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: DEVICE } });
+      fireEvent.change(screen.getByTestId('headset-device-code'), { target: { value: 'k7qm 2xwp' } });
       fireEvent.change(screen.getByTestId('headset-code-relays'), { target: { value: 'wss://relay.example' } });
       fireEvent.click(screen.getByTestId('headset-code-start'));
 
       const uri = (await screen.findByTestId('headset-code-uri')) as HTMLTextAreaElement;
       expect(uri.value).toBe('nostrconnect://abc?secret=s');
       expect(postSpy.mock.calls[0][0]).toBe('/broker/headset-signer/nostrconnect');
-      expect(postSpy.mock.calls[0][1]).toEqual({ device_pubkey: DEVICE, relays: ['wss://relay.example'] });
+      expect(postSpy.mock.calls[0][1]).toEqual({
+        device_pubkey: DEVICE,
+        relays: ['wss://relay.example'],
+        device_code: 'K7QM2XWP',
+      });
 
       getDataSpy.mockImplementation(async (path: string) =>
         path === '/broker/headset-signer/nostrconnect/p1'
@@ -159,6 +194,7 @@ describe('HeadsetSignerPairing', () => {
       postSpy.mockResolvedValue({ data: { pairing_id: 'p2', uri: 'nostrconnect://abc?secret=s' }, status: 202 });
       await open();
       fireEvent.change(screen.getByTestId('headset-device-key'), { target: { value: DEVICE } });
+      fireEvent.change(screen.getByTestId('headset-device-code'), { target: { value: 'K7QM2XWP' } });
       fireEvent.change(screen.getByTestId('headset-code-relays'), { target: { value: 'wss://relay.example' } });
       fireEvent.click(screen.getByTestId('headset-code-start'));
       await screen.findByTestId('headset-code-uri');

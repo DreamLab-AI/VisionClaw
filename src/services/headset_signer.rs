@@ -766,8 +766,8 @@ pub async fn run_nostrconnect(
             Err(e) => {
                 warn!("[headset-signer] nostrconnect pairing save failed: {e}");
                 NostrConnectState::Failed {
-                    code: "headset_signer_store".into(),
-                    error: e,
+                    code: e.code().into(),
+                    error: e.to_string(),
                 }
             }
         },
@@ -841,6 +841,130 @@ fn same_event(asked: &UnsignedEvent, got: &Event) -> Result<(), SignerError> {
 // Pairing store
 // ---------------------------------------------------------------------------
 
+/// Why [`PairingStore::save`] stored nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PairingSaveError {
+    /// The device is paired to a different human, who must unpair it first.
+    PairedToOther,
+    /// The store failed.
+    Store(String),
+}
+
+impl PairingSaveError {
+    /// Stable machine-readable code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::PairedToOther => "device_paired_to_other",
+            Self::Store(_) => "headset_signer_store",
+        }
+    }
+}
+
+impl std::fmt::Display for PairingSaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PairedToOther => f.write_str(
+                "this headset is paired to someone else; they must unpair it first",
+            ),
+            Self::Store(e) => f.write_str(e),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Device possession: one-time pairing codes
+// ---------------------------------------------------------------------------
+
+/// How long a device pairing code stays valid.
+pub const DEVICE_CODE_TTL: Duration = Duration::from_secs(300);
+/// Characters of a device pairing code: no `0`/`O`, `1`/`I`/`L` look-alikes.
+pub const DEVICE_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/// Length of a device pairing code (about 40 bits).
+pub const DEVICE_CODE_LEN: usize = 8;
+/// Wrong guesses allowed against one code before it is withdrawn.
+pub const DEVICE_CODE_MAX_FAILURES: u32 = 5;
+
+/// One-time pairing codes that prove the device holds its key.
+///
+/// The headset asks for a code with a request signed by its device key
+/// (NIP-98, verified by the same gate as every other device-signed request,
+/// such as its decision intents), and shows the code. The human types it into
+/// the pairing form; pairing is refused unless the code was issued to that
+/// device key, is unexpired and unused. The device key is public; the code
+/// can only be obtained by a request signed with the device's secret key, so a
+/// pairing proves the device took part. No cryptography is written here: the
+/// signature check is the existing NIP-98 verification, and the code is drawn
+/// from the operating system's generator ([`rand::rngs::OsRng`]).
+#[derive(Default)]
+pub struct DeviceChallenges {
+    inner: Mutex<HashMap<String, DeviceCode>>,
+}
+
+struct DeviceCode {
+    code: String,
+    issued: Instant,
+    failures: u32,
+}
+
+/// A code as the human typed it: spaces and hyphens dropped, upper case.
+pub fn normalise_device_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
+impl DeviceChallenges {
+    /// Issue a fresh code to `device_pubkey` (lowercase hex), replacing any
+    /// earlier one for that device.
+    pub fn issue(&self, device_pubkey: &str) -> String {
+        use rand::Rng;
+        let mut rng = rand::rngs::OsRng;
+        let code: String = (0..DEVICE_CODE_LEN)
+            .map(|_| DEVICE_CODE_ALPHABET[rng.gen_range(0..DEVICE_CODE_ALPHABET.len())] as char)
+            .collect();
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.retain(|_, c| c.issued.elapsed() < DEVICE_CODE_TTL);
+        map.insert(
+            device_pubkey.trim().to_ascii_lowercase(),
+            DeviceCode {
+                code: code.clone(),
+                issued: Instant::now(),
+                failures: 0,
+            },
+        );
+        code
+    }
+
+    /// Use up `code` for `device_pubkey`. True only when it is the live code
+    /// issued to that device; a correct code is removed (single use), and a
+    /// code is withdrawn after [`DEVICE_CODE_MAX_FAILURES`] wrong guesses.
+    pub fn consume(&self, device_pubkey: &str, code: &str) -> bool {
+        use subtle::ConstantTimeEq;
+        let device = device_pubkey.trim().to_ascii_lowercase();
+        let given = normalise_device_code(code);
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(entry) = map.get_mut(&device) else {
+            return false;
+        };
+        if entry.issued.elapsed() >= DEVICE_CODE_TTL {
+            map.remove(&device);
+            return false;
+        }
+        let matches = given.len() == entry.code.len()
+            && bool::from(given.as_bytes().ct_eq(entry.code.as_bytes()));
+        if matches {
+            map.remove(&device);
+            return true;
+        }
+        entry.failures += 1;
+        if entry.failures >= DEVICE_CODE_MAX_FAILURES {
+            map.remove(&device);
+        }
+        false
+    }
+}
+
 /// Schema of the pairing store (its own file, `data/headset-signer.sqlite3`).
 pub const PAIRING_SCHEMA: &str = r#"
 PRAGMA secure_delete = ON;
@@ -903,8 +1027,16 @@ impl PairingStore {
         &self.path
     }
 
-    /// Save `pairing`, replacing any earlier pairing of the same device.
-    pub async fn save(&self, pairing: &SignerPairing) -> Result<(), String> {
+    /// Save `pairing`. A device already paired to the SAME human is re-paired
+    /// (its signer and client key replaced); a device paired to a different
+    /// human is refused with [`PairingSaveError::PairedToOther`]: that human
+    /// must unpair it first. The check and the write are one statement, so two
+    /// concurrent pairings cannot both take the device.
+    ///
+    /// Until the independent review of 2026-12-21 the conflict clause replaced
+    /// any pairing of the device, so anyone who knew the (public) device key
+    /// could re-bind another person's headset to their own signer.
+    pub async fn save(&self, pairing: &SignerPairing) -> Result<(), PairingSaveError> {
         let device = pairing.device_pubkey.clone();
         let human = pairing.human_pubkey.to_hex();
         let signer = pairing.signer_pubkey.to_hex();
@@ -915,23 +1047,46 @@ impl PairingStore {
                 .map(|r| r.to_string())
                 .collect::<Vec<_>>(),
         )
-        .map_err(store_err)?;
+        .map_err(|e| PairingSaveError::Store(store_err(e)))?;
         let secret = pairing.client_keys.secret_key().to_secret_hex();
         self.conn
-            .call(move |c| -> rusqlite::Result<()> {
+            .call(move |c| -> rusqlite::Result<usize> {
                 c.execute(
                     "INSERT INTO headset_signer_pairings
                          (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
                      VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT(device_pubkey) DO UPDATE SET
-                         human_pubkey = excluded.human_pubkey,
                          signer_pubkey = excluded.signer_pubkey,
                          relays_json = excluded.relays_json,
                          client_secret_hex = excluded.client_secret_hex,
-                         created_at = unixepoch()",
+                         created_at = unixepoch()
+                     WHERE headset_signer_pairings.human_pubkey = excluded.human_pubkey",
                     rusqlite::params![device, human, signer, relays, secret],
-                )?;
-                Ok(())
+                )
+            })
+            .await
+            .map_err(|e| PairingSaveError::Store(store_err(e)))
+            .and_then(|changed| {
+                if changed == 1 {
+                    Ok(())
+                } else {
+                    Err(PairingSaveError::PairedToOther)
+                }
+            })
+    }
+
+    /// The human a device is paired to (lowercase hex), if any.
+    pub async fn human_of(&self, device_pubkey: &str) -> Result<Option<String>, String> {
+        let device = device_pubkey.trim().to_ascii_lowercase();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                use rusqlite::OptionalExtension;
+                c.query_row(
+                    "SELECT human_pubkey FROM headset_signer_pairings WHERE device_pubkey = ?1",
+                    [&device],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
             })
             .await
             .map_err(store_err)
@@ -1112,6 +1267,8 @@ pub struct HeadsetSigner {
     pub requests: SignerRequests,
     /// `nostrconnect://` pairings in flight.
     pub attempts: NostrConnectAttempts,
+    /// One-time device pairing codes.
+    pub device_codes: DeviceChallenges,
 }
 
 impl HeadsetSigner {
@@ -1124,6 +1281,7 @@ impl HeadsetSigner {
             timeout: signer_timeout_from_env(),
             requests: SignerRequests::default(),
             attempts: NostrConnectAttempts::default(),
+            device_codes: DeviceChallenges::default(),
         })
     }
 }
@@ -1683,6 +1841,7 @@ mod tests {
             timeout: T,
             requests: SignerRequests::default(),
             attempts: NostrConnectAttempts::default(),
+            device_codes: DeviceChallenges::default(),
         }
     }
 

@@ -198,3 +198,15 @@ func test_signer_states_are_shown_honestly():
 	assert_true(hud.signer_state_is_final(403, ""), "an error ends the request")
 	hud.queue_free()
 	await get_tree().process_frame
+
+
+func test_a_pairing_code_is_shown_with_the_device_key():
+	var hud: Node3D = await _make_hud()
+	var ok := '{"device_pubkey":"ab","device_code":"ABCD2345","expires_in_secs":300}'
+	var notice: String = hud.pairing_code_notice(201, ok)
+	assert_true(notice.contains("ABCD-2345"), notice)
+	assert_true(notice.contains("5 minutes"), notice)
+	assert_true(hud.pairing_code_notice(401, "").contains("Could not get a pairing code"))
+	assert_true(hud.pairing_code_notice(201, "{}").contains("Could not get a pairing code"))
+	hud.queue_free()
+	await get_tree().process_frame

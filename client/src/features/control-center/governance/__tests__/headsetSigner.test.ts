@@ -7,12 +7,14 @@ import {
   isFinalNostrConnectStatus,
   parseNostrConnectOffer,
   parseNostrConnectStatus,
+  validateDeviceCode,
   validateNostrConnectInput,
   validatePairingInput,
 } from '../headsetSigner';
 
 const DEVICE = 'ab'.repeat(32);
 const SIGNER = 'cd'.repeat(32);
+const CODE = 'K7QM2XWP';
 const row = (over: Record<string, unknown> = {}) => ({
   device_pubkey: DEVICE,
   human_pubkey: 'ef'.repeat(32),
@@ -24,20 +26,20 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 describe('validatePairingInput', () => {
   it('accepts a good pair and lowercases the device key', () => {
-    const r = validatePairingInput(` ${DEVICE.toUpperCase()} `, ' bunker://abc?relay=wss%3A%2F%2Fr ');
-    expect(r).toEqual({ ok: true, devicePubkey: DEVICE, bunkerUri: 'bunker://abc?relay=wss%3A%2F%2Fr' });
+    const r = validatePairingInput(` ${DEVICE.toUpperCase()} `, ' bunker://abc?relay=wss%3A%2F%2Fr ', CODE);
+    expect(r).toEqual({ ok: true, devicePubkey: DEVICE, bunkerUri: 'bunker://abc?relay=wss%3A%2F%2Fr', deviceCode: CODE });
   });
 
   it('rejects a malformed device key', () => {
     for (const bad of ['', 'abc', 'zz'.repeat(32), 'ab'.repeat(31), 'ab'.repeat(33)]) {
-      const r = validatePairingInput(bad, 'bunker://x');
+      const r = validatePairingInput(bad, 'bunker://x', CODE);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.field).toBe('deviceKey');
     }
   });
 
   it('refuses a nostrconnect URI with a clear message', () => {
-    const r = validatePairingInput(DEVICE, 'nostrconnect://abc');
+    const r = validatePairingInput(DEVICE, 'nostrconnect://abc', CODE);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.field).toBe('bunkerUri');
@@ -48,7 +50,7 @@ describe('validatePairingInput', () => {
 
   it('rejects other or empty URIs', () => {
     for (const bad of ['', 'https://x', 'bunker://', 'BUNKER x']) {
-      const r = validatePairingInput(DEVICE, bad);
+      const r = validatePairingInput(DEVICE, bad, CODE);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.field).toBe('bunkerUri');
     }
@@ -104,6 +106,8 @@ describe('headsetSignerErrorMessage', () => {
     'signer_unreachable',
     'headset_signer_unavailable',
     'pairing_not_found',
+    'device_proof_required',
+    'device_paired_to_other',
   ];
 
   it('gives each known code its own plain sentence, not the fallback', () => {
@@ -127,28 +131,56 @@ describe('headsetSignerErrorMessage', () => {
   });
 });
 
+describe('validateDeviceCode', () => {
+  it('strips spaces and hyphens and upper-cases', () => {
+    expect(validateDeviceCode(' k7qm-2xwp ')).toEqual({ ok: true, deviceCode: CODE });
+    expect(validateDeviceCode('k7 qm 2x wp')).toEqual({ ok: true, deviceCode: CODE });
+  });
+
+  it('rejects the wrong length or characters outside the alphabet', () => {
+    for (const bad of ['', 'K7QM2XW', 'K7QM2XWPA', 'K7QM2XW0', 'K7QM2XW1', 'K7QM2XWI', 'K7QM2XWL', 'K7QM2XWO', 'K7QM_2XW']) {
+      expect(validateDeviceCode(bad).ok).toBe(false);
+    }
+  });
+
+  it('is required by both pairing validators, reported on the deviceCode field', () => {
+    const pair = validatePairingInput(DEVICE, 'bunker://x', 'abc');
+    expect(pair.ok).toBe(false);
+    if (!pair.ok) expect(pair.field).toBe('deviceCode');
+    const connect = validateNostrConnectInput(DEVICE, 'wss://a.example', '');
+    expect(connect.ok).toBe(false);
+    if (!connect.ok) expect(connect.field).toBe('deviceCode');
+  });
+
+  it('words the two device-proof refusals', () => {
+    expect(headsetSignerErrorMessage('device_proof_required', 'x')).toContain('ask the headset for a new one');
+    expect(headsetSignerErrorMessage('device_paired_to_other', 'x')).toContain('they must unpair it first');
+  });
+});
+
 describe('validateNostrConnectInput', () => {
   it('accepts a device key and relays split by spaces, commas or lines, dropping duplicates', () => {
-    const r = validateNostrConnectInput(` ${DEVICE.toUpperCase()} `, 'wss://a.example, wss://b.example\nwss://a.example  ws://c.example');
+    const r = validateNostrConnectInput(` ${DEVICE.toUpperCase()} `, 'wss://a.example, wss://b.example\nwss://a.example  ws://c.example', CODE);
     expect(r).toEqual({
       ok: true,
       devicePubkey: DEVICE,
       relays: ['wss://a.example', 'wss://b.example', 'ws://c.example'],
+      deviceCode: CODE,
     });
   });
 
   it('rejects a bad device key, no relays, too many relays and non-relay addresses', () => {
-    const badDevice = validateNostrConnectInput('abc', 'wss://a.example');
+    const badDevice = validateNostrConnectInput('abc', 'wss://a.example', CODE);
     expect(badDevice.ok).toBe(false);
     if (!badDevice.ok) expect(badDevice.field).toBe('deviceKey');
     for (const text of ['', '  ,  ']) {
-      const r = validateNostrConnectInput(DEVICE, text);
+      const r = validateNostrConnectInput(DEVICE, text, CODE);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.field).toBe('relays');
     }
     const many = Array.from({ length: 9 }, (_, i) => `wss://r${i}.example`).join(' ');
-    expect(validateNostrConnectInput(DEVICE, many).ok).toBe(false);
-    const http = validateNostrConnectInput(DEVICE, 'https://a.example');
+    expect(validateNostrConnectInput(DEVICE, many, CODE).ok).toBe(false);
+    const http = validateNostrConnectInput(DEVICE, 'https://a.example', CODE);
     expect(http.ok).toBe(false);
     if (!http.ok) expect(http.message).toContain('https://a.example');
   });

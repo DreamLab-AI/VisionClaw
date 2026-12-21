@@ -54,12 +54,12 @@ export interface HeadsetSigner {
   /** True while a pair request is waiting on the human's signer. */
   pairing: boolean;
   refresh: () => Promise<void>;
-  pair: (deviceKey: string, bunkerUri: string) => Promise<HeadsetSignerResult>;
+  pair: (deviceKey: string, bunkerUri: string, deviceCode: string) => Promise<HeadsetSignerResult>;
   unpair: (devicePubkey: string) => Promise<HeadsetSignerResult>;
   /** The pairing by code in progress or just finished, if any. */
   codePairing: CodePairing | null;
   /** Ask the server for a `nostrconnect://` code and start polling its status. */
-  startCode: (deviceKey: string, relaysText: string) => Promise<HeadsetSignerResult>;
+  startCode: (deviceKey: string, relaysText: string, deviceCode: string) => Promise<HeadsetSignerResult>;
   /** Stop watching the current code and clear it. */
   cancelCode: () => void;
 }
@@ -108,14 +108,14 @@ export function useHeadsetSigner(): HeadsetSigner {
   }, [refresh]);
 
   const pair = useCallback(
-    async (deviceKey: string, bunkerUri: string): Promise<HeadsetSignerResult> => {
-      const checked = validatePairingInput(deviceKey, bunkerUri);
+    async (deviceKey: string, bunkerUri: string, deviceCode: string): Promise<HeadsetSignerResult> => {
+      const checked = validatePairingInput(deviceKey, bunkerUri, deviceCode);
       if (!checked.ok) return { ok: false, error: checked.message };
       setPairing(true);
       try {
         const resp = await unifiedApiClient.post(
           PAIRINGS_PATH,
-          { device_pubkey: checked.devicePubkey, bunker_uri: checked.bunkerUri },
+          { device_pubkey: checked.devicePubkey, bunker_uri: checked.bunkerUri, device_code: checked.deviceCode },
           // A pair is not safe to repeat blindly, and the signer may take a minute.
           { timeout: PAIR_TIMEOUT_MS, retries: 0 },
         );
@@ -194,15 +194,15 @@ export function useHeadsetSigner(): HeadsetSigner {
   );
 
   const startCode = useCallback(
-    async (deviceKey: string, relaysText: string): Promise<HeadsetSignerResult> => {
-      const checked = validateNostrConnectInput(deviceKey, relaysText);
+    async (deviceKey: string, relaysText: string, deviceCode: string): Promise<HeadsetSignerResult> => {
+      const checked = validateNostrConnectInput(deviceKey, relaysText, deviceCode);
       if (!checked.ok) return { ok: false, error: checked.message };
       stopPolling();
       setCodePairing(null);
       try {
         const resp = await unifiedApiClient.post(
           NOSTRCONNECT_PATH,
-          { device_pubkey: checked.devicePubkey, relays: checked.relays },
+          { device_pubkey: checked.devicePubkey, relays: checked.relays, device_code: checked.deviceCode },
           { retries: 0 },
         );
         const offer = parseNostrConnectOffer(resp.data);

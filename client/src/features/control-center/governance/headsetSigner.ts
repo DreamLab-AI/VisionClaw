@@ -68,13 +68,36 @@ export function parseErrorCode(body: unknown): string | undefined {
   return typeof code === 'string' && code.length > 0 ? code : undefined;
 }
 
+/** The alphabet of the one-time pairing code a headset displays (no I, L, O, 0 or 1). */
+const DEVICE_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+
+/** Result of checking the pairing code the human read off the headset. */
+export type DeviceCodeResult = { ok: true; deviceCode: string } | { ok: false; message: string };
+
+/**
+ * Normalise and check the headset's one-time pairing code: spaces and hyphens
+ * are dropped and letters upper-cased, then exactly 8 characters of the code
+ * alphabet must remain.
+ */
+export function validateDeviceCode(input: string): DeviceCodeResult {
+  const code = input.replace(/[\s-]+/g, '').toUpperCase();
+  if (!DEVICE_CODE.test(code)) {
+    return {
+      ok: false,
+      message:
+        'The pairing code shown on the headset must be 8 characters (letters and digits; it has no I, L, O, 0 or 1).',
+    };
+  }
+  return { ok: true, deviceCode: code };
+}
+
 /** What the human typed, checked and normalised for the pair request. */
 export type PairingInputResult =
-  | { ok: true; devicePubkey: string; bunkerUri: string }
-  | { ok: false; field: 'deviceKey' | 'bunkerUri'; message: string };
+  | { ok: true; devicePubkey: string; bunkerUri: string; deviceCode: string }
+  | { ok: false; field: 'deviceKey' | 'bunkerUri' | 'deviceCode'; message: string };
 
 /** Check the two inputs before anything is sent. The device key is normalised to lowercase. */
-export function validatePairingInput(deviceKey: string, bunkerUri: string): PairingInputResult {
+export function validatePairingInput(deviceKey: string, bunkerUri: string, deviceCode: string): PairingInputResult {
   const device = deviceKey.trim();
   if (!HEX_64.test(device)) {
     return {
@@ -99,7 +122,9 @@ export function validatePairingInput(deviceKey: string, bunkerUri: string): Pair
       message: 'The signer URI must start with bunker://, as given by your signer.',
     };
   }
-  return { ok: true, devicePubkey: device.toLowerCase(), bunkerUri: uri };
+  const code = validateDeviceCode(deviceCode);
+  if (!code.ok) return { ok: false, field: 'deviceCode', message: code.message };
+  return { ok: true, devicePubkey: device.toLowerCase(), bunkerUri: uri, deviceCode: code.deviceCode };
 }
 
 /** The most relays a pair-by-code request may name (the server's limit). */
@@ -107,14 +132,18 @@ export const MAX_NOSTRCONNECT_RELAYS = 8;
 
 /** What the human typed for pairing by code, checked and normalised for the start request. */
 export type NostrConnectInputResult =
-  | { ok: true; devicePubkey: string; relays: string[] }
-  | { ok: false; field: 'deviceKey' | 'relays'; message: string };
+  | { ok: true; devicePubkey: string; relays: string[]; deviceCode: string }
+  | { ok: false; field: 'deviceKey' | 'relays' | 'deviceCode'; message: string };
 
 /**
  * Check the device key and the relay list (separated by spaces, commas or new lines) before
  * anything is sent. Relays must be ws:// or wss:// addresses; duplicates are dropped.
  */
-export function validateNostrConnectInput(deviceKey: string, relaysText: string): NostrConnectInputResult {
+export function validateNostrConnectInput(
+  deviceKey: string,
+  relaysText: string,
+  deviceCode: string,
+): NostrConnectInputResult {
   const device = deviceKey.trim();
   if (!HEX_64.test(device)) {
     return {
@@ -134,7 +163,9 @@ export function validateNostrConnectInput(deviceKey: string, relaysText: string)
   if (bad) {
     return { ok: false, field: 'relays', message: `"${bad}" is not a relay address; it must start with wss:// or ws://.` };
   }
-  return { ok: true, devicePubkey: device.toLowerCase(), relays };
+  const code = validateDeviceCode(deviceCode);
+  if (!code.ok) return { ok: false, field: 'deviceCode', message: code.message };
+  return { ok: true, devicePubkey: device.toLowerCase(), relays, deviceCode: code.deviceCode };
 }
 
 /** The server's answer to starting a pairing by code. */
@@ -216,6 +247,10 @@ export function headsetSignerErrorMessage(code: string | undefined, fallback: st
       return 'The server could not reach your signer through its relays. Check the signer is online and try again.';
     case 'headset_signer_unavailable':
       return 'Headset signing is not available on this server right now.';
+    case 'device_proof_required':
+      return 'The pairing code is missing, wrong, used or expired; ask the headset for a new one.';
+    case 'device_paired_to_other':
+      return 'This headset is paired to someone else; they must unpair it first.';
     case 'pairing_not_found':
       return 'That headset is no longer paired.';
     default:
