@@ -74,7 +74,7 @@ enum Command {
     /// from its premises with no engine and no network. The report also
     /// states whether the certified named closure equals Whelk's.
     Certify(CertifyArgs),
-    /// Apply a decided vault case (`vc-vault-<digest>`): verify and admit the
+    /// Apply a decided vault case (`vault-<digest>`): verify and admit the
     /// forum's decision, confirm it with the forum, write the page with a
     /// stamp citing the decision and the proposal, and post the forum's
     /// `applied` receipt (VisionClaw ADR-2234). Run it with the key that
@@ -265,7 +265,7 @@ struct ProposeArgs {
 /// `vault apply` arguments.
 #[derive(Debug, Args)]
 struct ApplyArgs {
-    /// The case id, `vc-vault-<64 hex>` (what `vault propose` printed).
+    /// The case id, `vault-<64 hex>` (what `vault propose` printed).
     case: String,
     /// The applier's own data directory: its case store, request journal and
     /// lock. Not the server's.

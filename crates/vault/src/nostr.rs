@@ -10,7 +10,7 @@
 //!
 //! | tag | value |
 //! |---|---|
-//! | `d` | the case id, `vc-vault-<digest hex>` ([`vault_core::apply::case_id_for`]) — the replaceable-event address |
+//! | `d` | the case id, `vault-<digest hex>` ([`vault_core::apply::case_id_for`]) — the replaceable-event address; the forum's operator assigns the prefix `vault-` to this key |
 //! | `context_url` | the subject IRI |
 //! | `level` | `content`, `schema` or `demotion` |
 //! | `tp-verifiability` / `tp-reversibility` / `tp-stakes` | the operator's task properties |
@@ -99,7 +99,7 @@ pub fn task_properties(level: Level) -> TaskProperties {
 
 /// Build the unsigned 31402 for `proposal`.
 ///
-/// The `d` tag is the case id (`vc-vault-<digest hex>`). The request carries no
+/// The `d` tag is the case id (`vault-<digest hex>`). The request carries no
 /// NIP-40 `expiration` tag, so a relay cannot delete the signed request an
 /// applied change cites; `stale_after` stays in the content and must be
 /// RFC 3339.
@@ -374,7 +374,7 @@ mod tests {
         let p = proposal(Level::Content, vec![]);
         let e = action_request(&p, PUBKEY, 1_790_000_000).unwrap();
         assert_eq!(e.kind, 31402);
-        let case = format!("vc-vault-{}", p.digest_hex());
+        let case = format!("vault-{}", p.digest_hex());
         assert_eq!(tag(&e, "d"), Some(case.as_str()));
         assert_eq!(
             tag(&e, "context_url"),

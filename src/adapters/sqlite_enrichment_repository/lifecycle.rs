@@ -384,7 +384,7 @@ pub const ELEVATION_CASE_PREFIXES: [&str; 2] = ["vc-elev-", "vc-decelev-"];
 
 /// Whether `case_id` is an elevation case, any generation.
 ///
-/// A vault case (`vc-vault-`, applied by `vault apply`, ADR-2234) takes the
+/// A vault case (`vault-`, applied by `vault apply`, ADR-2234) takes the
 /// same strict rules: it moves towards application only on a signed,
 /// attributed decision.
 pub fn is_elevation_case_id(case_id: &str) -> bool {

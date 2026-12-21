@@ -1,6 +1,6 @@
 //! The pure page transformation of a governed `vault apply`.
 //!
-//! A governed apply is: a forum case (`vc-vault-<digest>`) carries a
+//! A governed apply is: a forum case (`vault-<digest>`) carries a
 //! [`PatchProposal`]; a decision on that case is signed; the page changes, and
 //! the change cites both signed events. This module is the middle of that
 //! pipeline and nothing else: it takes the proposal, the page as it is now, the
@@ -10,9 +10,12 @@
 //! always give the same bytes.
 //!
 //! * [`case_id_for`] and [`digest_of_case_id`] map a proposal to its case id and
-//!   back. The id form is `vc-vault-` followed by the proposal digest's 64
-//!   lowercase hex characters ([`VAULT_CASE_PREFIX`]); the bare-hex form that
-//!   `vault propose` used to file is refused as [`ApplyRefusal::LegacyCaseId`].
+//!   back. The id form is `vault-` followed by the proposal digest's 64
+//!   lowercase hex characters ([`VAULT_CASE_PREFIX`]), a prefix outside
+//!   VisionClaw's `vc-` (which the forum gives the panel key: one prefix per
+//!   registered agent key, overlapping prefixes refused). The forms `vault
+//!   propose` filed before, the bare digest and `vc-vault-<digest>`, are
+//!   refused as [`ApplyRefusal::LegacyCaseId`].
 //! * [`bind_request`] binds a 31402 request's content to its case id: the
 //!   proposal must hash to its own `digest`, and that digest must be the case's.
 //! * [`apply_promotion`] applies the diff with the strict [`crate::patch`]
@@ -31,12 +34,14 @@
 //!     vec![], "process:vault/1.0", "g@1", "2026-12-01T00:00:00Z",
 //! );
 //! let case = case_id_for(&proposal);
-//! assert!(case.starts_with("vc-vault-"));
+//! assert!(case.starts_with("vault-"));
 //! assert_eq!(digest_of_case_id(&case).unwrap(), proposal.digest_hex());
-//! // The bare digest is the old id form.
-//! let legacy = digest_of_case_id(proposal.digest_hex()).unwrap_err();
-//! assert!(matches!(legacy, ApplyRefusal::LegacyCaseId { .. }));
-//! assert_eq!(legacy.code(), "LEGACY_CASE_ID");
+//! // The bare digest and `vc-vault-<digest>` are the old id forms.
+//! for old in [proposal.digest_hex().to_owned(), format!("vc-vault-{}", proposal.digest_hex())] {
+//!     let legacy = digest_of_case_id(&old).unwrap_err();
+//!     assert!(matches!(legacy, ApplyRefusal::LegacyCaseId { .. }));
+//!     assert_eq!(legacy.code(), "LEGACY_CASE_ID");
+//! }
 //! ```
 
 use serde_yaml::Value as Yaml;
@@ -49,8 +54,14 @@ use crate::promotion::{self, PromotionError, PromotionState, Transition};
 use crate::proposal::{Level, PatchProposal, ProposalKind};
 use crate::roster::Roster;
 
-/// The prefix of a vault case id: `vc-vault-<64 lowercase hex>`.
-pub const VAULT_CASE_PREFIX: &str = "vc-vault-";
+/// The prefix of a vault case id: `vault-<64 lowercase hex>`. The forum's
+/// operator assigns it to the `vault propose` key (and `vc-` to VisionClaw's
+/// panel key) before the forum's case namespace is set to `enforce`.
+pub const VAULT_CASE_PREFIX: &str = "vault-";
+
+/// The prefix `vault propose` used before `vault-`, inside VisionClaw's
+/// `vc-` (refused: [`ApplyRefusal::LegacyCaseId`]).
+pub const LEGACY_VAULT_CASE_PREFIX: &str = "vc-vault-";
 
 /// Why a governed apply was refused. Each variant has a stable
 /// [`ApplyRefusal::code`]; each message is one plain sentence naming the case
@@ -78,13 +89,14 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
-    /// A bare 64-hex case id, the form `vault propose` used to file.
-    #[error("case {case}: proposed under the old id form, which no forum case prefix can cover; re-propose with `vault propose`, which files the same change as {VAULT_CASE_PREFIX}<same digest>; the old case lapses on the forum at its stale_after")]
+    /// A case id in a form `vault propose` used to file: the bare 64-hex
+    /// digest, or `vc-vault-<digest>`.
+    #[error("case {case}: proposed under an old id form (a bare digest, or {LEGACY_VAULT_CASE_PREFIX}<digest>, which sits inside VisionClaw's `vc-` prefix that the forum gives another key), so it is never applied; re-propose with `vault propose`, which files the change as {VAULT_CASE_PREFIX}<digest>; the old case lapses on the forum at its stale_after")]
     LegacyCaseId {
         /// The case id as given.
         case: String,
     },
-    /// Not `vc-vault-` plus 64 lowercase hex.
+    /// Not `vault-` plus 64 lowercase hex.
     #[error("case {case}: not a vault case id (expected {VAULT_CASE_PREFIX} followed by 64 lowercase hex characters); apply only cases filed by `vault propose`")]
     NotAVaultCase {
         /// The case id as given.
@@ -197,7 +209,7 @@ impl ApplyRefusal {
 /// The signed events a governed apply cites.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Citation {
-    /// The case id, `vc-vault-<digest>`.
+    /// The case id, `vault-<digest>`.
     pub case_id: String,
     /// The id of the signed 31402 request.
     pub proposal_event_id: String,
@@ -240,7 +252,8 @@ pub fn case_id_for(proposal: &PatchProposal) -> String {
 /// The digest hex a case id names.
 ///
 /// # Errors
-/// [`ApplyRefusal::LegacyCaseId`] for a bare 64-hex id, and
+/// [`ApplyRefusal::LegacyCaseId`] for a bare 64-hex id or
+/// `vc-vault-<64 hex>`, and
 /// [`ApplyRefusal::NotAVaultCase`] for anything that is not the prefix plus
 /// exactly 64 lowercase hex characters.
 pub fn digest_of_case_id(case_id: &str) -> Result<&str, ApplyRefusal> {
@@ -248,7 +261,11 @@ pub fn digest_of_case_id(case_id: &str) -> Result<&str, ApplyRefusal> {
         if is_hex64(hex) {
             return Ok(hex);
         }
-    } else if is_hex64(case_id) {
+    } else if is_hex64(case_id)
+        || case_id
+            .strip_prefix(LEGACY_VAULT_CASE_PREFIX)
+            .is_some_and(is_hex64)
+    {
         return Err(ApplyRefusal::LegacyCaseId {
             case: case_id.to_owned(),
         });
@@ -735,11 +752,24 @@ mod tests {
         );
     }
 
+    /// Item 2 (independent review 19, B2): the case prefix is `vault-`,
+    /// outside `vc-` in both directions, and the old forms are refused with
+    /// a message naming the new one. Failed at 23a0e07b2 (`vc-vault-`).
+    #[test]
+    fn the_case_prefix_does_not_overlap_visionclaws() {
+        let id = case_id_for(&amend());
+        assert!(id.starts_with("vault-"), "{id}");
+        assert!(!id.starts_with("vc-") && !"vc-".starts_with(VAULT_CASE_PREFIX));
+    }
+
     #[test]
     fn binding_refuses_the_old_and_foreign_case_ids() {
         let p = amend();
         let json = serde_json::to_string(&p).unwrap();
         assert_eq!(code(bind_request(p.digest_hex(), &json)), "LEGACY_CASE_ID");
+        let old = format!("{LEGACY_VAULT_CASE_PREFIX}{}", p.digest_hex());
+        assert_eq!(code(bind_request(&old, &json)), "LEGACY_CASE_ID");
+        assert!(bind_request(&old, &json).unwrap_err().to_string().contains("vault-<digest>"));
         assert_eq!(code(bind_request("some-case", &json)), "NOT_A_VAULT_CASE");
         let upper = format!("{VAULT_CASE_PREFIX}{}", p.digest_hex().to_uppercase());
         assert_eq!(code(bind_request(&upper, &json)), "NOT_A_VAULT_CASE");

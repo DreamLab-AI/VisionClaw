@@ -2,7 +2,7 @@
 //! ADR-2234, proposed 2026-12-21).
 //!
 //! A vault case is one `PatchProposal` that `vault propose` signed as a
-//! kind-31402 under the case id `vc-vault-<digest>` and that a human decided
+//! kind-31402 under the case id `vault-<digest>` and that a human decided
 //! on the forum with a kind-31403. Applying it changes one shared fact: the
 //! page in the corpus checkout, written with a `verified` stamp that cites the
 //! decision and the proposal ([`vault_core::apply::apply_promotion`]). This
@@ -21,7 +21,7 @@
 //!
 //! ## In order
 //!
-//! 1. The case id must be `vc-vault-<64 hex>`; the request is read from the
+//! 1. The case id must be `vault-<64 hex>`; the request is read from the
 //!    applier's journal, or fetched from the relay (kind 31402, `d` = the case,
 //!    signed by the applier's own key, which raised the case and is the only
 //!    agent the forum lets post its receipt), verified, and bound to the case
@@ -982,7 +982,7 @@ mod tests {
         let w = World::new().await;
         let p = proposal();
         let (request, case_id) = w.propose(&p);
-        assert!(case_id.starts_with("vc-vault-"));
+        assert!(case_id.starts_with("vault-"));
         // No decision yet: refused, nothing written.
         assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
         assert_eq!(w.page(), BEFORE);
@@ -1087,6 +1087,7 @@ mod tests {
         let p = proposal();
         // The old id form, and a foreign id.
         assert_eq!(code(&w.apply(p.digest_hex()).await), "LEGACY_CASE_ID");
+        assert_eq!(code(&w.apply(&format!("vc-vault-{}", p.digest_hex())).await), "LEGACY_CASE_ID");
         assert_eq!(code(&w.apply("vc-elev-golden").await), "NOT_A_VAULT_CASE");
         // No request signed by this key.
         assert_eq!(code(&w.apply(&vault_core::apply::case_id_for(&p)).await), "NO_REQUEST");
