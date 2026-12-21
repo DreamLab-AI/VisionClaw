@@ -2728,6 +2728,100 @@ mod tests {
             }
         }
         assert_eq!(n, 144);
+        // The unconfirmed marker (review 6, F1) as a row of THIS TEST'S model,
+        // not a `CaseState` (independent review 8, N1): `pending` with the
+        // marker is its own row, so the table test sees its moves. Its
+        // model: it leaves to `pending` (the relay confirmed the request), to
+        // a decision's outcome, to `expired`, or to `publish_failed` (the
+        // relay refused the request, or the bound); nothing enters it except
+        // the stamping of an unbound pending case (below); and it counts
+        // against the open-case budget, as `pending` does.
+        const UNCONFIRMED: &str = "pending+unconfirmed";
+        let marker_moves: [&str; 6] = ["pending", "approved", "rejected", "reviewed", "expired", "publish_failed"];
+        let row_of = |p: &EnrichmentProposal| {
+            if unconfirmed_checks(p).is_some() { UNCONFIRMED.to_string() } else { p.status.clone() }
+        };
+        let rows: Vec<&str> = CaseState::ALL.iter().map(|s| s.as_str()).chain([UNCONFIRMED]).collect();
+        for from in rows.iter().copied() {
+            for to in rows.iter().copied() {
+                if from != UNCONFIRMED && to != UNCONFIRMED {
+                    continue; // the 144 above
+                }
+                n += 1;
+                let id = format!("vc-elev-pair-{n}-x");
+                let mut row = case(&id, CaseState::parse(from).unwrap_or(CaseState::Pending));
+                if from == UNCONFIRMED {
+                    // Past the window, one check short of the minimum: one
+                    // more unreachable answer closes it at the bound.
+                    row.proposal_json[REQUEST_UNCONFIRMED] = serde_json::json!({
+                        "reason": "relay timed out", "since_ms": 0,
+                        "checks": crate::actors::case_application::UNCONFIRMED_CHECK_LIMIT - 1,
+                    });
+                }
+                repo.create_or_update(&row).await.unwrap();
+                if from != UNCONFIRMED && from != "pending" {
+                    seed_approval(&repo, &id, &format!("{n:0>64}"), true).await;
+                }
+                // Every call that writes the marker or moves a pending case.
+                let _ = repo.stamp_unconfirmed_request(&id, &"e".repeat(64), "relay timed out").await;
+                match to {
+                    "pending" => {
+                        let _ = repo.confirm_request(&id).await.unwrap();
+                    }
+                    "approved" | "rejected" | "reviewed" => {
+                        let verb = match to { "approved" => "approve", "rejected" => "reject", _ => "amend" };
+                        let v = verified(&agent, &human, ApproverLabel::Human, &id, verb);
+                        let _ = repo
+                            .record_signed_decision(&v, DecisionProvenance {
+                                activity_urn: format!("urn:visionclaw:execution:pair-{n}"),
+                                ..Default::default()
+                            })
+                            .await;
+                    }
+                    "expired" => {
+                        let _ = repo.expire_if_pending(&id).await.unwrap();
+                    }
+                    "publish_failed" => {
+                        use crate::services::acsp::client::RequestCheck;
+                        crate::actors::case_application::recheck_unconfirmed(&repo, &id, |_r| async move {
+                            RequestCheck::Unreachable("connection refused".into())
+                        })
+                        .await
+                        .unwrap();
+                    }
+                    UNCONFIRMED => {
+                        let _ = repo.note_unconfirmed_check(&id, "connection refused").await.unwrap();
+                    }
+                    _ => {
+                        // Every other target: the attempts the 144 make.
+                        let t = CaseState::parse(to).unwrap();
+                        let _ = repo.transition(&id, CaseState::Pending, t, Some("why"), Some("https://x/pull/1")).await;
+                        let _ = repo.claim_application(&id).await.unwrap();
+                        let _ = repo.mark_elevating(&id, "https://x/pull/2").await.unwrap();
+                        let _ = repo.mark_application_failed(&id, "why").await.unwrap();
+                        let _ = repo.reconcile_legacy_cases(&id).await.unwrap();
+                    }
+                }
+                let now = repo.get(&id).await.unwrap().unwrap();
+                let allowed = from == UNCONFIRMED && (marker_moves.contains(&to) || to == UNCONFIRMED);
+                let expected = if allowed { to } else { from };
+                assert_eq!(row_of(&now), expected, "{from} -> {to}");
+                // The budget, by the model: a pending row counts, with the
+                // marker or without (review 8, N1).
+                assert_eq!(
+                    counts_against_budget(&now),
+                    matches!(row_of(&now).as_str(), "pending" | UNCONFIRMED),
+                    "{from} -> {to}: budget"
+                );
+            }
+        }
+        assert_eq!(n, 169);
+        // The one entry into the marker: stamping an unbound pending case.
+        let mut unbound = case("vc-elev-pair-unbound-x", CaseState::Pending);
+        unbound.proposal_json = serde_json::json!({ "content": "d" });
+        repo.create_or_update(&unbound).await.unwrap();
+        assert!(repo.stamp_unconfirmed_request("vc-elev-pair-unbound-x", &"f".repeat(64), "timed out").await.unwrap());
+        assert_eq!(row_of(&repo.get("vc-elev-pair-unbound-x").await.unwrap().unwrap()), UNCONFIRMED);
         // I4, statically: every state has an exit or is terminal, and every
         // terminal state permits re-proposal except `elevated`.
         for st in CaseState::ALL {

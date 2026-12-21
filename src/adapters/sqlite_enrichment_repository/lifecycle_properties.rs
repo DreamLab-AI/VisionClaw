@@ -56,10 +56,41 @@
 //!   timeout itself is the HTTP client's (`github_pr_service`), tested there
 //!   against a server that never answers; this test cannot see it.
 //!
+//! Independent review 8 added (and replaced the oracles it named as
+//! self-fulfilling with ones computed from the raw rows):
+//!
+//! * I1 is judged by [`independent_permits`] (the signed decision and every
+//!   link of its chain read from the raw rows, plus any refused sibling of a
+//!   link), not by the store's `permits_application`.
+//! * N1: the budget is judged against the model's own record of which cases
+//!   it bound to a request, not by the marker. `Recheck(seed, advance)`
+//!   answers PER REQUEST (held, not held then stored, refused, unreachable,
+//!   or not re-sendable from this server) and moves a virtual clock on by
+//!   `advance` × 10 min; the model counts each case's checks and elapsed
+//!   time itself, never reading the report, and asserts each case is closed
+//!   exactly when the window AND the minimum checks have both passed, with a
+//!   reason that says it was unconfirmed at the bound and is classed as a
+//!   transport failure, and that a refusal-free closure never says "not
+//!   taken".
+//! * N2: supersessions refused as a second successor are kept as the intake
+//!   keeps them; `ParkSibling` parks siblings (received in one order, one of
+//!   them backdated) and `Settle` settles them as the intake does. Invariants:
+//!   siblings that disagree in class count as a refusal on the chain (so the
+//!   F2 invariant forbids applying them), and the recorded successor of a
+//!   decision is the first one DELIVERED, whatever the signed dates.
+//! * N3: a legacy `approved` row with a pull-request URL in its body, and a
+//!   legacy `elevating` row with none, each appearing before a boot (the
+//!   gate shut). Invariants: the first is never `superseded` or `expired`;
+//!   the second never ends `failed` with a refusal in force (I1).
+//! * N4: a link whose action contains U+001F (`SupersedeCrafted`), judged by
+//!   the raw action.
+//! * Item 5: a row with an unreadable body (`MalformedRow`); every boot must
+//!   still succeed.
+//!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use nostr_sdk::prelude::Keys;
 use rand::{rngs::StdRng, Rng, SeedableRng};
@@ -69,8 +100,8 @@ use super::lifecycle::{
     DecisionProvenance, ProcessMarker, UnsignedDecision,
 };
 use super::{
-    EnrichmentProposal, EnrichmentStoreError, SqliteEnrichmentRepository, StoredDecision,
-    StoredSupersession, SupersessionEffect,
+    EnrichmentProposal, EnrichmentStoreError, ParkedSupersession, SqliteEnrichmentRepository, StoredDecision,
+    StoredSupersession, SupersessionEffect, SupersessionOutcome,
 };
 use crate::services::github_pr_service::PrOwner;
 use crate::services::signed_decision::test_support::verified;
@@ -131,10 +162,33 @@ enum Ev {
     /// Independent review 6, F1: a case opened while the relay could not
     /// confirm it holds the request (first proposal, or a re-proposal).
     OpenUnconfirmed(usize),
-    /// One cycle's re-check of every unconfirmed request, the relay
-    /// answering: 0 held, 1 not held then the re-send stored, 2 refused for
-    /// good, 3 unreachable.
-    Recheck(u8),
+    /// One cycle's re-check of every unconfirmed request (review 8, N1),
+    /// after the virtual clock moved on `advance` × 10 min. The relay's
+    /// answer, by `seed`: 0-63 unreachable for every request; 64-95 every
+    /// request not re-sendable from this server; 96-127 held for every
+    /// request; 128-159 refused for good; 160-255 mixed, per request (held,
+    /// not held then stored on re-send, refused, unreachable, not
+    /// re-sendable).
+    Recheck(u8, u8),
+    /// Review 8, N4: a supersession of the outcome in force whose signed
+    /// action contains U+001F (`approve\u{1f}approve`), recorded as the store
+    /// would record one the intake let through.
+    SupersedeCrafted(usize),
+    /// Review 8, N2: a supersession of the case's decision parked as the
+    /// intake parks one received before its target (approve or reject;
+    /// backdated or not). Received in the order the events run.
+    ParkSibling(usize, bool, bool),
+    /// Review 8, N2: the intake settles the parked supersessions.
+    Settle,
+    /// Review 8, N3: a legacy `approved` row an earlier version left with
+    /// the pull request it opened in its body, and a signed approval kept
+    /// without its event; a new process starts (the gate shut until boot).
+    LegacyApprovedWithPr(usize),
+    /// Review 8, N3: a legacy `elevating` row with no pull request recorded,
+    /// and a signed approval; a new process starts (the gate shut).
+    LegacyElevatingNoPr(usize),
+    /// Review 8, item 5: a row whose body cannot be read.
+    MalformedRow,
     /// One cycle's expiry in the running process, the clock past the TTL of
     /// every case open now.
     CycleExpire,
@@ -143,7 +197,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..31) {
+    match rng.gen_range(0..38) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -175,14 +229,24 @@ fn random_event(rng: &mut StdRng) -> Ev {
         20 => Ev::Reinstate(s),
         21 => Ev::SupersedeSiblingBackdated(s, b),
         22 => Ev::OpenUnconfirmed(s),
-        // Unreachable twice as often, so the bound is reached.
-        23 | 24 => Ev::Recheck(if b { 3 } else { rng.gen_range(0..3) }),
+        // Unreachable often, the clock moving 0, 10 or 30 minutes, so both
+        // halves of the bound are reached.
+        23 | 24 => Ev::Recheck(
+            if b { rng.gen_range(0..64) } else { rng.gen_range(64..=255) },
+            [0u8, 1, 3][rng.gen_range(0..3)],
+        ),
         25 => Ev::CycleExpire,
         26 => Ev::ApproveLegacy(s),
         27 => Ev::LegacyApplyingUnsigned(s),
         28 => Ev::OpenPrTimesOut(s),
         29 => Ev::RestartBootFails,
-        _ => Ev::ReconcileRetry,
+        30 => Ev::ReconcileRetry,
+        31 => Ev::SupersedeCrafted(s),
+        32 | 33 => Ev::ParkSibling(s, b, rng.gen_bool(0.5)),
+        34 => Ev::Settle,
+        35 => Ev::LegacyApprovedWithPr(s),
+        36 => Ev::LegacyElevatingNoPr(s),
+        _ => Ev::MalformedRow,
     }
 }
 
@@ -204,11 +268,29 @@ struct Model {
     refused_at: HashMap<String, usize>,
     /// case id → the step at which it entered `elevating`.
     elevating_at: HashMap<String, usize>,
-    /// F1: case id → unreachable answers since its request was published
-    /// unconfirmed, for every case the model believes unconfirmed.
-    unconfirmed: HashMap<String, u32>,
-    /// F1: cases closed because the relay could not be reached.
-    closed_unreachable: Vec<String>,
+    /// F1/N1: case id → (the real clock just before its request was stamped
+    /// unconfirmed, relay checks since), for every case the model believes
+    /// unconfirmed. Counted by the model from the answers it gave.
+    unconfirmed: HashMap<String, (i64, u32)>,
+    /// N1: case id → the request id the model bound it to (every case the
+    /// model opened); the budget oracle.
+    requests: HashMap<String, String>,
+    /// N1: how far the virtual clock of the re-checks runs ahead of the real
+    /// one.
+    offset_ms: i64,
+    /// N1: cases the model expects closed at the bound, and whether the last
+    /// answer was "unreachable" (else "not re-sendable").
+    closed_at_bound: Vec<(String, bool)>,
+    /// N2: every supersession delivered to the intake, in the order it was
+    /// received: (superseding id, superseded id).
+    delivered: Vec<(String, String)>,
+    /// N2: the delivered supersessions the store has processed (recorded,
+    /// or refused as a second successor).
+    processed: HashSet<String>,
+    /// N3: legacy `approved` rows with a pull request in their body.
+    legacy_pr: HashSet<String>,
+    /// N3: legacy `elevating` rows with no pull request (exempt from I3).
+    legacy_elevating: HashSet<String>,
     /// F6: the drive gate of this process's actors; claims, applications
     /// and the cycle run only while it is open.
     gate_open: bool,
@@ -269,6 +351,7 @@ async fn open_as(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str
     .await
     .map_err(|e| format!("open {case_id}: {e}"))?;
     let request = m.next_id();
+    let before_stamp = now_ms();
     let stamped = if unconfirmed {
         repo.stamp_unconfirmed_request(case_id, &request, "relay unreachable").await.unwrap()
     } else {
@@ -277,10 +360,78 @@ async fn open_as(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id: &str
     if !stamped {
         return Err(format!("{case_id}: the request was not stamped"));
     }
+    m.requests.insert(case_id.to_string(), request);
     if unconfirmed {
-        m.unconfirmed.insert(case_id.to_string(), 0);
+        m.unconfirmed.insert(case_id.to_string(), (before_stamp, 0));
     }
     Ok(())
+}
+
+/// The signed event of a supersession as the intake keeps it: its content
+/// names the action.
+fn event_json(id: &str, action: &str) -> String {
+    serde_json::json!({
+        "id": id,
+        "kind": 31403,
+        "content": serde_json::json!({ "action": action, "reasoning": "second review" }).to_string(),
+    })
+    .to_string()
+}
+
+/// The action a kept event names, read from the raw JSON.
+fn action_of(event_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(event_json).ok()?;
+    let c: serde_json::Value = serde_json::from_str(v.get("content")?.as_str()?).ok()?;
+    Some(c.get("action")?.as_str()?.to_string())
+}
+
+/// Hand `s` to the store as the relay intake does: record it, or, refused as
+/// a second successor, keep the refusal with the signed event.
+async fn deliver(repo: &SqliteEnrichmentRepository, m: &mut Model, s: StoredSupersession, received_at_ms: i64) {
+    match repo.record_supersession(&s).await {
+        Ok(SupersessionOutcome::Recorded(_)) => {
+            m.processed.insert(s.superseding_event_id.clone());
+        }
+        Err(EnrichmentStoreError::SecondSuccessor(why)) => {
+            m.processed.insert(s.superseding_event_id.clone());
+            let parked = ParkedSupersession {
+                superseding_event_id: s.superseding_event_id.clone(),
+                case_id: s.case_id.clone(),
+                superseded_event_id: s.superseded_event_id.clone(),
+                event_json: event_json(&s.superseding_event_id, &s.action),
+                signed_at_s: s.signed_at_s,
+                received_at_ms,
+                state: super::lifecycle::AWAITING_TARGET.into(),
+                reason: None,
+            };
+            repo.refuse_supersession(&parked, &why).await.unwrap();
+        }
+        _ => {}
+    }
+}
+
+/// Settle the parked supersessions in the store's order, as the intake
+/// does after recording a decision and the actor before any claim.
+async fn settle(repo: &SqliteEnrichmentRepository, m: &mut Model) {
+    for p in repo.settleable_supersessions().await.unwrap() {
+        let s = StoredSupersession {
+            superseding_event_id: p.superseding_event_id.clone(),
+            case_id: p.case_id.clone(),
+            superseded_event_id: p.superseded_event_id.clone(),
+            superseded_outcome: String::new(),
+            superseded_signer: None,
+            signer: m.original.public_key().to_hex(),
+            approver_label: Some("human".into()),
+            action: action_of(&p.event_json).unwrap_or_default(),
+            reasoning: Some("second review".into()),
+            signed_at_s: p.signed_at_s,
+            recorded_at_ms: now_ms(),
+            authority: "original-signer".into(),
+            effect: SupersessionEffect::Recorded,
+            case_status: String::new(),
+        };
+        deliver(repo, m, s, p.received_at_ms).await;
+    }
 }
 
 async fn status(repo: &SqliteEnrichmentRepository, case_id: &str) -> String {
@@ -326,7 +477,16 @@ async fn supersede_at(
         effect: SupersessionEffect::Recorded,
         case_status: String::new(),
     };
-    let _ = repo.record_supersession(&s).await;
+    record_delivered(repo, m, s).await
+}
+
+/// A supersession delivered live: anything parked is settled first (the
+/// intake settles after every recorded decision, so parked siblings never
+/// wait behind a later delivery), then it is handed to the store.
+async fn record_delivered(repo: &SqliteEnrichmentRepository, m: &mut Model, s: StoredSupersession) {
+    settle(repo, m).await;
+    m.delivered.push((s.superseding_event_id.clone(), s.superseded_event_id.clone()));
+    deliver(repo, m, s, now_ms()).await;
 }
 
 /// Apply one event. `Err` is an invariant broken at this step.
@@ -431,10 +591,12 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             if !m.gate_open {
                 return invariants(repo, m).await;
             }
+            // The actor settles parked supersessions before any claim.
+            settle(repo, m).await;
             if let Some(c) = latest(repo, subject(s)).await {
                 if repo.claim_application_as(&c.case_id, &m.marker).await.unwrap() {
-                    let f = repo.outcome_in_force(&c.case_id).await.unwrap();
-                    if !f.as_ref().is_some_and(|f| f.permits_application()) {
+                    if !independent_permits(repo, &c.case_id).await {
+                        let f = repo.outcome_in_force(&c.case_id).await.unwrap();
                         return Err(format!("I1: {} claimed with {f:?} in force", c.case_id));
                     }
                     m.claimed_by.insert(c.case_id.clone(), m.marker.id.clone());
@@ -447,8 +609,8 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
             if let Some(c) = latest(repo, subject(s)).await {
                 if repo.confirm_in_force(&c.case_id).await.unwrap() {
-                    let f = repo.outcome_in_force(&c.case_id).await.unwrap();
-                    if !f.as_ref().is_some_and(|f| f.permits_application()) {
+                    if !independent_permits(repo, &c.case_id).await {
+                        let f = repo.outcome_in_force(&c.case_id).await.unwrap();
                         return Err(format!("I2: a pull request requested for {} with {f:?} in force", c.case_id));
                     }
                     let branch = PrOwner::Case(c.case_id.clone()).branch();
@@ -500,8 +662,8 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 )
                 .await;
                 if code.is_success() {
-                    let f = repo.outcome_in_force(&c.case_id).await.unwrap();
-                    if !f.as_ref().is_some_and(|f| f.permits_application()) {
+                    if !independent_permits(repo, &c.case_id).await {
+                        let f = repo.outcome_in_force(&c.case_id).await.unwrap();
                         return Err(format!("I1: retry of {} accepted with {f:?} in force: {body}", c.case_id));
                     }
                     // F7: only an approval whose signed event was kept can be
@@ -598,38 +760,32 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 open_as(repo, m, &case_id_for_generation(base, g), true).await?;
             }
         }
-        Ev::Recheck(answer) => {
+        Ev::Recheck(seed, advance) => {
             if !m.gate_open {
                 return invariants(repo, m).await;
             }
-            use crate::services::acsp::client::RequestCheck;
-            for p in PREFIXES {
-                let report = crate::actors::case_application::recheck_unconfirmed(repo, p, |_id| async move {
-                    match answer {
-                        0 | 1 => RequestCheck::Held,
-                        2 => RequestCheck::Refused("forum rejected: blocked: case_held_by_another_request".into()),
-                        _ => RequestCheck::Unreachable("connection refused".into()),
-                    }
-                })
-                .await
-                .map_err(|e| format!("F1: the re-check failed: {e}"))?;
-                for id in report.confirmed.iter().chain(report.closed.iter().map(|(id, _)| id)) {
-                    m.unconfirmed.remove(id);
-                }
-                for id in &report.unconfirmed {
-                    *m.unconfirmed.get_mut(id).ok_or_else(|| format!("F1: {id} re-checked but never unconfirmed"))? += 1;
-                }
-                for (id, why) in &report.closed {
-                    if answer == 3 {
-                        if !why.contains("could not be reached") {
-                            return Err(format!("F1: {id} closed at the bound without saying why: {why}"));
-                        }
-                        m.closed_unreachable.push(id.clone());
+            use crate::actors::case_application::{
+                recheck_unconfirmed_at, CLOSED_AT_BOUND, UNCONFIRMED_CHECK_LIMIT, UNCONFIRMED_WINDOW,
+            };
+            use crate::services::acsp::client::{publish_refusal_class, recheck_unsendable, RequestCheck};
+            m.offset_ms += i64::from(advance) * 600_000;
+            let now = now_ms() + m.offset_ms;
+            // The relay's answer to one request, by the seed (the model's
+            // own rule; the store never sees it).
+            let answer_of = move |request: &str| -> u8 {
+                match seed {
+                    0..=63 => 3,
+                    64..=95 => 4,
+                    96..=127 => 0,
+                    128..=159 => 2,
+                    _ => {
+                        let h = request.bytes().fold(u32::from(seed), |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
+                        (h % 5) as u8
                     }
                 }
-            }
-            // A case the model counted unconfirmed that left `pending` some
-            // other way (a decision, expiry) is no longer re-checked.
+            };
+            // A case that left `pending` some other way (a decision, expiry)
+            // is no longer re-checked.
             let mut gone = Vec::new();
             for id in m.unconfirmed.keys() {
                 if status(repo, id).await != "pending" {
@@ -638,6 +794,68 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             }
             for id in gone {
                 m.unconfirmed.remove(&id);
+            }
+            for p in PREFIXES {
+                recheck_unconfirmed_at(repo, p, now, |request| async move {
+                    match answer_of(&request) {
+                        0 | 1 => RequestCheck::Held,
+                        2 => RequestCheck::Refused("forum rejected: blocked: case_held_by_another_request".into()),
+                        3 => RequestCheck::Unreachable("connection refused".into()),
+                        _ => recheck_unsendable(None, "the signed request is not in this server's request journal".into()),
+                    }
+                })
+                .await
+                .map_err(|e| format!("F1: the re-check failed: {e}"))?;
+            }
+            // What the model expects of each case, from the answer it gave,
+            // its own count and its own clock.
+            let window = UNCONFIRMED_WINDOW.as_millis() as i64;
+            for (id, (since, checks)) in m.unconfirmed.clone() {
+                let request = m.requests.get(&id).cloned().unwrap_or_default();
+                let c = repo.get(&id).await.unwrap().unwrap();
+                let reason = repo.transitions_for(&id).await.unwrap().pop().and_then(|t| t.reason).unwrap_or_default();
+                let marker_checks = c.proposal_json["request_unconfirmed"]["checks"].as_u64().map(|n| n as u32);
+                match answer_of(&request) {
+                    0 | 1 => {
+                        if c.status != "pending" || marker_checks.is_some() {
+                            return Err(format!("F1: {id} held by the relay is {} with marker {marker_checks:?}", c.status));
+                        }
+                        m.unconfirmed.remove(&id);
+                    }
+                    2 => {
+                        if c.status != "publish_failed" || !reason.contains("not taken") {
+                            return Err(format!("F1: {id} refused by the relay is {}: {reason}", c.status));
+                        }
+                        m.unconfirmed.remove(&id);
+                    }
+                    a => {
+                        let checks = checks + 1;
+                        let at_bound = checks >= UNCONFIRMED_CHECK_LIMIT && now - since >= window;
+                        if at_bound {
+                            if c.status != "publish_failed"
+                                || !reason.contains(CLOSED_AT_BOUND)
+                                || reason.contains("not taken")
+                                || publish_refusal_class(&reason) != "transport"
+                            {
+                                return Err(format!(
+                                    "N1: {id} should have closed at the bound ({checks} checks, {} min): {} — {reason}",
+                                    (now - since) / 60_000,
+                                    c.status
+                                ));
+                            }
+                            m.closed_at_bound.push((id.clone(), a == 3));
+                            m.unconfirmed.remove(&id);
+                        } else {
+                            if c.status != "pending" {
+                                return Err(format!(
+                                    "N1: {id} closed before the bound ({checks} checks, {} min): {reason}",
+                                    (now - since) / 60_000
+                                ));
+                            }
+                            m.unconfirmed.insert(id.clone(), (since, checks));
+                        }
+                    }
+                }
             }
         }
         Ev::CycleExpire => {
@@ -662,6 +880,110 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             if let Some(c) = latest(repo, subject(s)).await {
                 let _ = repo.expire_if_pending(&c.case_id).await.unwrap();
             }
+        }
+        Ev::SupersedeCrafted(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if let Some(f) = repo.outcome_in_force(&c.case_id).await.unwrap() {
+                    m.counter += 1;
+                    let crafted = StoredSupersession {
+                        superseding_event_id: format!("{:064x}", m.counter),
+                        case_id: c.case_id.clone(),
+                        superseded_event_id: f.event_id,
+                        superseded_outcome: String::new(),
+                        superseded_signer: None,
+                        signer: m.original.public_key().to_hex(),
+                        approver_label: Some("human".into()),
+                        action: "approve\u{1f}approve".into(),
+                        reasoning: Some("crafted".into()),
+                        signed_at_s: now_s() + m.counter as i64,
+                        recorded_at_ms: now_ms(),
+                        authority: "original-signer".into(),
+                        effect: SupersessionEffect::Recorded,
+                        case_status: String::new(),
+                    };
+                    record_delivered(repo, m, crafted).await;
+                }
+            }
+        }
+        Ev::ParkSibling(s, approve, backdated) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if let Some(f) = repo.outcome_in_force(&c.case_id).await.unwrap() {
+                    m.counter += 1;
+                    let id = format!("{:064x}", m.counter);
+                    let action = if approve { "approve" } else { "reject" };
+                    let parked = ParkedSupersession {
+                        superseding_event_id: id.clone(),
+                        case_id: c.case_id.clone(),
+                        superseded_event_id: f.decision_event_id.clone(),
+                        event_json: event_json(&id, action),
+                        signed_at_s: if backdated { now_s() - 100_000 + m.counter as i64 } else { now_s() + m.counter as i64 },
+                        received_at_ms: now_ms() + m.counter as i64,
+                        state: super::lifecycle::AWAITING_TARGET.into(),
+                        reason: None,
+                    };
+                    if repo.park_supersession(&parked).await.unwrap() {
+                        m.delivered.push((id, f.decision_event_id));
+                    }
+                }
+            }
+        }
+        Ev::Settle => settle(repo, m).await,
+        Ev::LegacyApprovedWithPr(s) | Ev::LegacyElevatingNoPr(s) => {
+            let base = subject(s);
+            let prefix = PREFIXES.iter().find(|p| base.starts_with(*p)).unwrap();
+            let stored = repo.cases_with_prefix(prefix).await.unwrap();
+            if let Ok(g) = next_generation(base, &stored) {
+                let case_id = case_id_for_generation(base, g);
+                let with_pr = matches!(ev, Ev::LegacyApprovedWithPr(_));
+                let mut body = body();
+                body["request_event_id"] = serde_json::json!(m.next_id());
+                if with_pr {
+                    body["pr_url"] = serde_json::json!(format!("https://github.com/o/r/pull/legacy-{}", m.counter));
+                }
+                repo.create_or_update(&EnrichmentProposal {
+                    case_id: case_id.clone(),
+                    category: Some("knowledge_enrichment".into()),
+                    source_iri: None,
+                    proposal_json: body,
+                    status: if with_pr { "approved" } else { "elevating" }.into(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .unwrap();
+                // A signed approval as an earlier version kept it: without
+                // its event for the pull-request row, with it for the other.
+                let id = m.next_id();
+                repo.record_unapplied_decision(&StoredDecision {
+                    case_id: case_id.clone(),
+                    outcome: "approve".into(),
+                    attributed: true,
+                    broker_pubkey: Some(m.original.public_key().to_hex()),
+                    activity_urn: format!("urn:visionclaw:execution:legacy-{id}"),
+                    decision_event_id: Some(id),
+                    decision_created_at_s: Some(now_s()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+                if with_pr {
+                    // That pull request is on the case's own branch (I3).
+                    m.branches.insert(PrOwner::Case(case_id.clone()).branch(), case_id.clone());
+                    m.legacy_pr.insert(case_id);
+                } else {
+                    m.legacy_elevating.insert(case_id);
+                }
+                // The data of an earlier version is met by a new process,
+                // whose gate is shut until its boot reconciliation.
+                m.marker = ProcessMarker::fresh(now_ms() + 1);
+                m.gate_open = false;
+            }
+        }
+        Ev::MalformedRow => {
+            m.counter += 1;
+            repo.insert_raw_case(&format!("vc-elev-prop-bad-{}", m.counter), "pending", "{not json")
+                .await
+                .unwrap();
         }
         Ev::WriteBackUnsigned(s) => {
             if let Some(c) = latest(repo, subject(s)).await {
@@ -691,7 +1013,10 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
         }
         Ev::ResolvePr(s, merged) => {
             if let Some(c) = latest(repo, subject(s)).await {
-                let _ = repo.resolve_pull_request(&c.case_id, merged).await.unwrap();
+                // The merge poll skips an `elevating` row with no URL.
+                if repo.pull_request_of(&c.case_id).await.unwrap().is_some() {
+                    let _ = repo.resolve_pull_request(&c.case_id, merged).await.unwrap();
+                }
             }
         }
     }
@@ -703,8 +1028,11 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
 /// walk from it is not approval-class, judged here from the raw rows and
 /// independently of [`super::lifecycle::OUTCOME_IN_FORCE_SQL`]: the root is
 /// the case's signed decision; each step follows the successor of the
-/// current link (there is one: see [`invariants`], F3). `None` when no
-/// signed decision is recorded.
+/// current link (there is one: see [`invariants`], F3); each action is
+/// classified whole, as signed (review 8, N4). A link with a sibling refused
+/// as a second successor whose kept action is not approval-class counts as a
+/// refusal too (review 8, N2: the forum may have kept that one). `None` when
+/// no signed decision is recorded.
 async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> Option<bool> {
     use super::status_for_outcome;
     let decisions = repo.decisions_for(case_id).await.unwrap();
@@ -712,6 +1040,7 @@ async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> 
     let sups = repo.supersessions(Some(case_id)).await.unwrap();
     let mut refused = status_for_outcome(&root.outcome) != "approved";
     let mut current = root.decision_event_id.clone().unwrap();
+    let mut links = vec![current.clone()];
     for _ in 0..=sups.len() {
         let Some(next) = sups
             .iter()
@@ -724,8 +1053,31 @@ async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> 
         };
         refused |= status_for_outcome(&next.action) != "approved";
         current = next.superseding_event_id.clone();
+        links.push(current.clone());
+    }
+    for r in repo.supersession_inbox(Some("refused")).await.unwrap() {
+        if r.case_id == case_id
+            && r.reason.as_deref().is_some_and(|w| w.starts_with("second_successor:"))
+            && links.contains(&r.superseded_event_id)
+            && action_of(&r.event_json).map_or(true, |a| status_for_outcome(&a) != "approved")
+        {
+            refused = true;
+        }
     }
     Some(refused)
+}
+
+/// Whether `case_id` may be applied, judged from the raw rows (review 8,
+/// replacing the store's own `permits_application` as the I1 oracle): its
+/// signed decision is an attributed approval, and nothing on its chain, nor
+/// a refused sibling of a link, is anything else.
+async fn independent_permits(repo: &SqliteEnrichmentRepository, case_id: &str) -> bool {
+    use super::status_for_outcome;
+    let decisions = repo.decisions_for(case_id).await.unwrap();
+    let Some(root) = decisions.iter().find(|d| d.decision_event_id.is_some()) else {
+        return false;
+    };
+    root.attributed && status_for_outcome(&root.outcome) == "approved" && chain_has_refusal(repo, case_id).await == Some(false)
 }
 
 /// F2 (independent review 6): once a case's chain has passed through a
@@ -747,7 +1099,11 @@ async fn reinstatement_invariant(
         if moved && c.status == "elevating" {
             m.elevating_at.insert(c.case_id.clone(), m.step);
         }
-        if let Some(&at) = m.refused_at.get(&c.case_id) {
+        // N3: boot carries a legacy row with a pull request in its body into
+        // `elevating` to TRACK the pull request an earlier version opened;
+        // this code applies nothing there.
+        let legacy_tracked = m.legacy_pr.contains(&c.case_id);
+        if let Some(&at) = m.refused_at.get(&c.case_id).filter(|_| !legacy_tracked) {
             if moved && matches!(c.status.as_str(), "applying" | "elevating") {
                 return Err(format!(
                     "F2: {} moved to {} after its chain passed through a refusal (step {at})",
@@ -760,7 +1116,11 @@ async fn reinstatement_invariant(
         }
         if chain_has_refusal(repo, &c.case_id).await == Some(true) {
             m.refused_at.entry(c.case_id.clone()).or_insert(m.step);
-            if matches!(c.status.as_str(), "approved" | "failed") {
+            // N3: a legacy row whose body names the pull request an earlier
+            // version opened stays `approved`, pending review, until boot
+            // tracks it (`elevating`); the gate is shut meanwhile.
+            let awaiting_boot = c.status == "approved" && m.legacy_pr.contains(&c.case_id) && !m.gate_open;
+            if matches!(c.status.as_str(), "approved" | "failed") && !awaiting_boot {
                 return Err(format!("F2: {} is {} with a refusal on its chain", c.case_id, c.status));
             }
         }
@@ -789,11 +1149,15 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
         let state = CaseState::parse(&c.status).ok_or_else(|| format!("{} has status {}", c.case_id, c.status))?;
         // I1: a case that may be claimed (approved) or retried (failed) has
         // an approval from a signed, attributed decision in force.
-        if matches!(state, CaseState::Approved | CaseState::Failed) {
+        let awaiting_boot = state == CaseState::Approved && m.legacy_pr.contains(&c.case_id) && !m.gate_open;
+        if matches!(state, CaseState::Approved | CaseState::Failed) && !awaiting_boot && !independent_permits(repo, &c.case_id).await {
             let f = repo.outcome_in_force(&c.case_id).await.unwrap();
-            if !f.as_ref().is_some_and(|f| f.permits_application()) {
-                return Err(format!("I1: {} is {state} with {f:?} in force", c.case_id));
-            }
+            return Err(format!("I1: {} is {state} with {f:?} in force", c.case_id));
+        }
+        // N3: a legacy row's pull request is never declared "nothing
+        // applied": it is never closed as superseded or expired.
+        if m.legacy_pr.contains(&c.case_id) && matches!(state, CaseState::Superseded | CaseState::Expired) {
+            return Err(format!("N3: {} with a pull request in its body is {state}", c.case_id));
         }
         // Every logged transition is in the table, under its cause.
         for t in repo.transitions_for(&c.case_id).await.unwrap() {
@@ -806,40 +1170,56 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
         }
         // I2/I3: a case that entered `elevating` did so through a pull request
         // on its own branch (the model's map) or a recorded legacy URL.
-        if matches!(state, CaseState::Elevating | CaseState::Elevated | CaseState::Abandoned) {
+        if matches!(state, CaseState::Elevating | CaseState::Elevated | CaseState::Abandoned)
+            && !m.legacy_elevating.contains(&c.case_id)
+        {
             let branch = PrOwner::Case(c.case_id.clone()).branch();
             if m.branches.get(&branch) != Some(&c.case_id) {
                 return Err(format!("I3: {} is {state} with no pull request on its own branch", c.case_id));
             }
         }
     }
-    // F1 (independent review 6): a pending case counts against the open-case
-    // budget exactly when it is bound and the relay confirmed its request;
-    // an unconfirmed one has been re-checked fewer times than the bound and
-    // no more often than the relay was unreachable.
+    // N1 (independent review 8, replacing review 6's oracle): a pending
+    // case counts against the open-case budget exactly when the model bound
+    // it to a request, confirmed or not; an unconfirmed one records the
+    // checks the model counted from its own answers.
     for c in &all {
         if c.status != "pending" {
             continue;
         }
-        let model = m.unconfirmed.get(&c.case_id);
         let counts = super::lifecycle::counts_against_budget(c);
-        if counts == model.is_some() {
-            return Err(format!("F1: {} counts against the budget: {counts}; unconfirmed: {model:?}", c.case_id));
+        if counts != m.requests.contains_key(&c.case_id) {
+            return Err(format!("N1: {} counts against the budget: {counts}; bound by the model: {}", c.case_id, !counts));
         }
-        let checks = super::lifecycle::unconfirmed_checks(c);
-        if checks != model.copied() {
-            return Err(format!("F1: {} records {checks:?} re-checks; the relay was unreachable {model:?} times", c.case_id));
-        }
-        if checks.is_some_and(|n| n >= crate::actors::case_application::UNCONFIRMED_CHECK_LIMIT) {
-            return Err(format!("F1: {} is still pending after {checks:?} re-checks", c.case_id));
+        let checks = c.proposal_json["request_unconfirmed"]["checks"].as_u64().map(|n| n as u32);
+        let model = m.unconfirmed.get(&c.case_id).map(|(_, n)| *n);
+        if checks != model {
+            return Err(format!("F1: {} records {checks:?} re-checks; the model counted {model:?}", c.case_id));
         }
     }
-    // A case closed at the bound is `publish_failed`, saying so, and its
-    // subject may be proposed again.
-    for id in &m.closed_unreachable {
+    // A case closed at the bound stays `publish_failed`.
+    for (id, _) in &m.closed_at_bound {
         let Some(c) = all.iter().find(|c| &c.case_id == id) else { continue };
         if c.status != "publish_failed" {
-            return Err(format!("F1: {id} closed at the bound is {}", c.status));
+            return Err(format!("N1: {id} closed at the bound is {}", c.status));
+        }
+    }
+    // N2: the recorded successor of a decision or link is the first one
+    // delivered, whatever the signed dates.
+    for c in &all {
+        for sup in repo.supersessions(Some(&c.case_id)).await.unwrap() {
+            let first = m
+                .delivered
+                .iter()
+                .find(|(id, target)| *target == sup.superseded_event_id && m.processed.contains(id));
+            if let Some((first, _)) = first {
+                if *first != sup.superseding_event_id {
+                    return Err(format!(
+                        "N2: {} kept {} as the successor of {}, but {first} was delivered first",
+                        c.case_id, sup.superseding_event_id, sup.superseded_event_id
+                    ));
+                }
+            }
         }
     }
     // F8 (independent review 6): a transition logged under the supersession
@@ -911,7 +1291,13 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         refused_at: HashMap::new(),
         elevating_at: HashMap::new(),
         unconfirmed: HashMap::new(),
-        closed_unreachable: Vec::new(),
+        requests: HashMap::new(),
+        offset_ms: 0,
+        closed_at_bound: Vec::new(),
+        delivered: Vec::new(),
+        processed: HashSet::new(),
+        legacy_pr: HashSet::new(),
+        legacy_elevating: HashSet::new(),
     };
     for (i, ev) in events.iter().enumerate() {
         m.step = i;
@@ -985,16 +1371,49 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         // cases hold no budget; the relay stays unreachable for the bound;
         // each closes `publish_failed` and may be proposed again.
         vec![
-            Ev::OpenUnconfirmed(0), Ev::OpenUnconfirmed(1), Ev::OpenUnconfirmed(2), Ev::Recheck(3), Ev::Recheck(3),
-            Ev::Recheck(3), Ev::Recheck(3), Ev::Recheck(3), Ev::Recheck(3), Ev::Repropose(0), Ev::Approve(0),
+            Ev::OpenUnconfirmed(0), Ev::OpenUnconfirmed(1), Ev::OpenUnconfirmed(2), Ev::Recheck(0, 1), Ev::Recheck(0, 1),
+            Ev::Recheck(0, 1), Ev::Recheck(0, 1), Ev::Recheck(0, 1), Ev::Recheck(0, 1), Ev::Repropose(0), Ev::Approve(0),
         ],
         // …the relay held one (a decision arrives), confirms another after
         // a "not held" and a re-send, refuses a third; then expiry runs in
         // the running process.
         vec![
-            Ev::OpenUnconfirmed(0), Ev::Approve(0), Ev::OpenUnconfirmed(1), Ev::Recheck(3), Ev::Recheck(1),
-            Ev::OpenUnconfirmed(2), Ev::Recheck(2), Ev::Repropose(2), Ev::CycleExpire, Ev::Repropose(1),
+            Ev::OpenUnconfirmed(0), Ev::Approve(0), Ev::OpenUnconfirmed(1), Ev::Recheck(0, 0), Ev::Recheck(100, 0),
+            Ev::OpenUnconfirmed(2), Ev::Recheck(130, 0), Ev::Repropose(2), Ev::CycleExpire, Ev::Repropose(1),
         ],
+        // Review 8, N1: a burst of extra cycles within minutes never closes
+        // an unconfirmed case; once the window has passed, the next check
+        // does; a request this server cannot re-send closes only at the
+        // bound too.
+        vec![
+            Ev::OpenUnconfirmed(0), Ev::Recheck(0, 0), Ev::Recheck(0, 0), Ev::Recheck(0, 0), Ev::Recheck(0, 0),
+            Ev::Recheck(0, 0), Ev::Recheck(0, 0), Ev::Recheck(0, 0), Ev::Recheck(0, 0), Ev::Recheck(0, 6),
+            Ev::OpenUnconfirmed(1), Ev::Recheck(70, 0), Ev::Recheck(70, 0), Ev::Recheck(70, 0), Ev::Recheck(70, 0),
+            Ev::Recheck(70, 0), Ev::Recheck(70, 6), Ev::Repropose(1),
+        ],
+        // Review 8, N2: siblings that disagree in class, live (the approval
+        // first) and through the parked path (the refusal received first,
+        // the approval backdated): never applied.
+        vec![Ev::Open(1), Ev::Approve(1), Ev::SupersedeSibling(1, true), Ev::SupersedeSibling(1, false), Ev::Claim(1), Ev::OpenPr(1)],
+        vec![
+            Ev::Open(0), Ev::Approve(0), Ev::ParkSibling(0, false, false), Ev::ParkSibling(0, true, true), Ev::Settle,
+            Ev::Claim(0), Ev::OpenPr(0), Ev::Repropose(0),
+        ],
+        vec![
+            Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::ParkSibling(2, true, true), Ev::ParkSibling(2, false, false),
+            Ev::Settle, Ev::OpenPr(2), Ev::Retry(2),
+        ],
+        // Review 8, N3: a supersession of a legacy approved row with a pull
+        // request, before boot; and of a legacy elevating row with none.
+        vec![
+            Ev::Open(0), Ev::Reject(0), Ev::LegacyApprovedWithPr(0), Ev::SupersedeHigher(0, false),
+            Ev::Restart, Ev::ResolvePr(0, true),
+        ],
+        vec![Ev::LegacyElevatingNoPr(1), Ev::SupersedeHigher(1, false), Ev::Restart, Ev::Retry(1), Ev::Repropose(1)],
+        // Review 8, N4: a crafted middle link, then an approval, while applying.
+        vec![Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::SupersedeCrafted(2), Ev::SupersedeHigher(2, true), Ev::OpenPr(2)],
+        // Review 8, item 5: an unreadable row; boot still succeeds.
+        vec![Ev::MalformedRow, Ev::Restart, Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::OpenPr(0)],
         // Review 6, F5: a claim, then a restart under a clock that stepped
         // back; the interrupted case is failed and can be retried.
         vec![Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartClockBack, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0)],
