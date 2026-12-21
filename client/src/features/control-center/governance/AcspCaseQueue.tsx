@@ -38,7 +38,7 @@ import { Scale } from 'lucide-react';
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
-import { useAgentOnlyDecisions, useCaseHistory, useSupersessions } from './useDecisionHistory';
+import { retryCase, useAgentOnlyDecisions, useCaseHistory, useCaseLifecycle, useSupersessions } from './useDecisionHistory';
 import {
   agentOnlyPolicyText,
   approverLabelText,
@@ -51,7 +51,18 @@ import {
   noHumanSignerText,
   shortKey,
   tripleText,
+  caseStatusIsFailure,
+  caseStatusText,
+  forumForwardText,
+  forumNotTakenText,
+  lifecycleAttentionCount,
+  requestUnboundText,
+  transitionLink,
+  transitionText,
   type CaseDecision,
+  type CaseHistoryView,
+  type ForumForward,
+  type SupersessionInboxEntry,
 } from './decisionHistory';
 import {
   MIN_RATIONALE_CHARS,
@@ -79,8 +90,121 @@ const KeyText: React.FC<{ value: string | null; label: string }> = ({ value, lab
   </span>
 );
 
+/** What forwarding a decision to the forum did; loud when the forum did not take it. */
+const ForumForwardNote: React.FC<{ forward: ForumForward }> = ({ forward }) =>
+  forward.kind === 'published' ? (
+    <div data-testid="acsp-forum-forward" data-state="published" className="text-muted-foreground">
+      {forumForwardText(forward)}
+    </div>
+  ) : (
+    <div data-testid="acsp-forum-forward" data-state={forward.kind} role="alert" className="mt-1 rounded bg-red-500/15 p-1 text-red-400 font-medium">
+      <div>{forumForwardText(forward)}</div>
+      <div>{forumNotTakenText}</div>
+    </div>
+  );
+
+/** A parked or refused supersession with its reason. */
+const InboxRow: React.FC<{ entry: SupersessionInboxEntry }> = ({ entry }) => (
+  <li data-testid="acsp-inbox-row" data-state={entry.state} className="rounded bg-white/5 p-1 text-[10px]">
+    <div className={entry.state === 'refused' ? 'text-red-400 font-medium' : 'text-amber-400 font-medium'}>
+      {entry.state === 'refused' ? 'Supersession refused' : 'Supersession awaiting its target'}
+    </div>
+    <div className="text-muted-foreground break-all">
+      <span title={entry.supersedingEventId} className="font-mono">{shortKey(entry.supersedingEventId)}</span>
+      {entry.supersededEventId && (
+        <> supersedes <span title={entry.supersededEventId} className="font-mono">{shortKey(entry.supersededEventId)}</span></>
+      )}
+      {entry.signedAtS !== null && <> · signed {formatDecidedAt(entry.signedAtS * 1000)}</>}
+    </div>
+    {entry.reason && <div className="text-muted-foreground break-words">Reason: {entry.reason}</div>}
+  </li>
+);
+
+/** The case's state, its reason, the unbound warning, the retry button and the transition log. */
+const CaseStateBlock: React.FC<{ caseId: string; view: CaseHistoryView; onChanged: () => void }> = ({ caseId, view, onChanged }) => {
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const retry = async () => {
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      const result = await retryCase(caseId);
+      if (result.ok) onChanged();
+      else setRetryError(result.error ?? 'The retry was refused.');
+    } finally {
+      setRetrying(false);
+    }
+  };
+  return (
+    <div className="mb-1 space-y-1" data-testid="acsp-case-state">
+      {view.status && (
+        <div className="text-[10px]">
+          <span
+            data-testid="acsp-case-status"
+            data-status={view.status}
+            className={`px-1 rounded ${caseStatusIsFailure(view.status) ? 'bg-red-500/15 text-red-400' : 'bg-white/10 text-foreground'}`}
+          >
+            {caseStatusText(view.status)}
+          </span>
+          {view.statusReason && (
+            <span data-testid="acsp-case-status-reason" className="ml-1 text-muted-foreground break-words">
+              {view.statusReason}
+            </span>
+          )}
+        </div>
+      )}
+      {view.requestUnbound && (
+        <p data-testid="acsp-request-unbound" role="alert" className="text-[10px] text-amber-400 font-medium">
+          {requestUnboundText}
+        </p>
+      )}
+      {view.status === 'failed' && (
+        <div>
+          <button
+            type="button"
+            data-testid="acsp-retry"
+            disabled={retrying}
+            onClick={() => void retry()}
+            className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            {retrying ? 'Retrying…' : 'Retry application'}
+          </button>
+          {retryError && (
+            <p data-testid="acsp-retry-error" role="alert" className="mt-1 text-[10px] text-red-400 break-words">{retryError}</p>
+          )}
+        </div>
+      )}
+      {view.supersessionInbox.length > 0 && (
+        <ul className="space-y-1" data-testid="acsp-inbox">
+          {view.supersessionInbox.map((e) => (
+            <InboxRow key={`${e.supersedingEventId}-${e.state}`} entry={e} />
+          ))}
+        </ul>
+      )}
+      {view.transitions.length > 0 && (
+        <ol className="space-y-0.5 text-[10px] text-muted-foreground" data-testid="acsp-transitions" aria-label="Transition log">
+          {view.transitions.map((t, i) => {
+            const link = transitionLink(t);
+            return (
+              <li key={`${t.atMs ?? 'x'}-${i}`} data-testid="acsp-transition">
+                <span>{formatDecidedAt(t.atMs)}</span> {transitionText(t)} ({t.cause})
+                {t.reason && <> — {t.reason}</>}
+                {link ? (
+                  <> <a href={link} target="_blank" rel="noopener noreferrer" className="underline">pull request</a></>
+                ) : (
+                  t.detail && <> · {t.detail}</>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+};
+
 /** One decision row; custodial and no-human rows are visibly distinct. */
-const DecisionRow: React.FC<{ decision: CaseDecision }> = ({ decision }) => {
+const DecisionRow: React.FC<{ decision: CaseDecision; forward?: ForumForward }> = ({ decision, forward }) => {
   const custodial = decision.attributed && decision.approverLabel === 'custodial';
   const unsignedAdmin = decision.attribution === 'unsigned-administrative';
   const unverified = decision.attribution === 'unverified';
@@ -126,6 +250,7 @@ const DecisionRow: React.FC<{ decision: CaseDecision }> = ({ decision }) => {
         </div>
       )}
       {decision.reasoning && <div className="text-muted-foreground break-words">Reasoning: {decision.reasoning}</div>}
+      {forward && <ForumForwardNote forward={forward} />}
     </li>
   );
 };
@@ -156,17 +281,123 @@ const CaseHistory: React.FC<{ caseId: string }> = ({ caseId }) => {
             <p className="text-[10px] text-muted-foreground">Loading history…</p>
           ) : history.error ? (
             <p role="alert" data-testid="acsp-history-error" className="text-[10px] text-red-400">{history.error}</p>
-          ) : history.data.length === 0 ? (
-            <p data-testid="acsp-history-empty" className="text-[10px] text-muted-foreground">No decisions yet.</p>
           ) : (
-            <ul className="space-y-1">
-              {history.data.map((d) => (
-                <DecisionRow key={d.activityUrn} decision={d} />
-              ))}
-            </ul>
+            <>
+              <CaseStateBlock caseId={caseId} view={history.data} onChanged={() => void history.load()} />
+              {history.data.decisions.length === 0 ? (
+                <p data-testid="acsp-history-empty" className="text-[10px] text-muted-foreground">No decisions yet.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {history.data.decisions.map((d) => (
+                    <DecisionRow
+                      key={d.activityUrn}
+                      decision={d}
+                      forward={d.decisionEventId ? history.data.forumForward[d.decisionEventId] : undefined}
+                    />
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       )}
+    </div>
+  );
+};
+
+/** One titled list in the lifecycle panel, with its count. */
+const LifecycleSection: React.FC<{ id: string; title: string; hint?: string; count: number; children: React.ReactNode }> = ({
+  id,
+  title,
+  hint,
+  count,
+  children,
+}) => (
+  <section data-testid={`acsp-lifecycle-${id}`} data-count={count} className="rounded bg-white/5 p-2 text-[10px]">
+    <h4 className="font-medium">
+      {title} <span data-testid={`acsp-lifecycle-${id}-count`} className={count > 0 ? 'text-amber-400' : 'text-muted-foreground'}>({count})</span>
+    </h4>
+    {hint && count > 0 && <p className="text-muted-foreground">{hint}</p>}
+    {count > 0 && <ul className="mt-1 space-y-1">{children}</ul>}
+  </section>
+);
+
+/** The "Case lifecycle" view: the cases the state machine needs a human to look at. */
+const LifecycleView: React.FC = () => {
+  const state = useCaseLifecycle();
+  const { load } = state;
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (state.loading || !state.loaded) return <p className="text-xs text-muted-foreground">Loading case lifecycle…</p>;
+  if (state.error) return <p role="alert" data-testid="acsp-lifecycle-error" className="text-xs text-red-400">{state.error}</p>;
+  const l = state.data;
+  const caseLine = (c: { caseId: string; reason: string | null }, key: string) => (
+    <li key={key} data-testid="acsp-lifecycle-row" className="break-words">
+      <span className="font-mono">{c.caseId}</span>
+      {c.reason && <span className="text-muted-foreground"> — {c.reason}</span>}
+    </li>
+  );
+  return (
+    <div className="space-y-2" data-testid="acsp-lifecycle">
+      <p data-testid="acsp-lifecycle-total" className="text-[10px] text-muted-foreground">
+        {lifecycleAttentionCount(l) === 0 ? 'No case needs attention.' : `${lifecycleAttentionCount(l)} item(s) need attention.`}
+      </p>
+      <LifecycleSection id="failed" title="Failed" hint="Open the case history to retry the application." count={l.failed.length}>
+        {l.failed.map((c) => (
+          <li key={c.caseId} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{c.caseId}</span>
+            {c.reason && <span className="text-red-400"> — {c.reason}</span>}
+            <CaseHistory caseId={c.caseId} />
+          </li>
+        ))}
+      </LifecycleSection>
+      <LifecycleSection id="publish-failed" title="Refused publications" count={l.publishFailed.length}>
+        {l.publishFailed.map((c) => caseLine(c, c.caseId))}
+      </LifecycleSection>
+      <LifecycleSection id="awaiting-application" title="Awaiting application" count={l.awaitingApplication.length}>
+        {l.awaitingApplication.map((c) => caseLine(c, c.caseId))}
+      </LifecycleSection>
+      <LifecycleSection
+        id="approved-unsigned"
+        title="Approved without a signed decision"
+        hint="These were never applied."
+        count={l.approvedWithoutSignedDecision.length}
+      >
+        {l.approvedWithoutSignedDecision.map((c) => caseLine(c, c.caseId))}
+      </LifecycleSection>
+      <LifecycleSection
+        id="pending-no-request"
+        title="Pending without a request"
+        hint="Re-propose these; they can never be decided."
+        count={l.pendingWithoutRequest.length}
+      >
+        {l.pendingWithoutRequest.map((c) => (
+          <li key={c.caseId} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{c.caseId}</span>
+            {c.createdAt && <span className="text-muted-foreground"> — created {c.createdAt}</span>}
+          </li>
+        ))}
+      </LifecycleSection>
+      <LifecycleSection id="supersessions-awaiting" title="Supersessions awaiting their target" count={l.supersessionsAwaitingTarget.length}>
+        {l.supersessionsAwaitingTarget.map((e) => <InboxRow key={`${e.supersedingEventId}-a`} entry={e} />)}
+      </LifecycleSection>
+      <LifecycleSection id="supersessions-refused" title="Supersessions refused" count={l.supersessionsRefused.length}>
+        {l.supersessionsRefused.map((e) => <InboxRow key={`${e.supersedingEventId}-r`} entry={e} />)}
+      </LifecycleSection>
+      <LifecycleSection
+        id="forum-not-published"
+        title="Decisions the forum did not take"
+        hint={forumNotTakenText}
+        count={l.forumForwardNotPublished.length}
+      >
+        {l.forumForwardNotPublished.map((f, i) => (
+          <li key={`${f.caseId}-${f.decisionEventId ?? i}`} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{f.caseId}</span>
+            <span className="text-red-400"> — {forumForwardText(f.forumForward)}</span>
+          </li>
+        ))}
+      </LifecycleSection>
     </div>
   );
 };
@@ -440,7 +671,7 @@ export const AcspCaseQueue: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [view, setView] = useState<'pending' | 'agent-only' | 'superseded'>('pending');
+  const [view, setView] = useState<'pending' | 'agent-only' | 'superseded' | 'lifecycle'>('pending');
   // What the last accepted decision says about whose key signed it.
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -492,7 +723,7 @@ export const AcspCaseQueue: React.FC = () => {
           </div>
 
           <div className="flex gap-2 mb-2" role="tablist" aria-label="Governance views">
-            {(['pending', 'agent-only', 'superseded'] as const).map((v) => (
+            {(['pending', 'agent-only', 'superseded', 'lifecycle'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -502,7 +733,7 @@ export const AcspCaseQueue: React.FC = () => {
                 onClick={() => setView(v)}
                 className={`text-[10px] px-2 py-0.5 rounded ${view === v ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                {v === 'pending' ? 'Pending' : v === 'agent-only' ? 'Agent-only sign-offs' : 'Superseded'}
+                {v === 'pending' ? 'Pending' : v === 'agent-only' ? 'Agent-only sign-offs' : v === 'superseded' ? 'Superseded' : 'Case lifecycle'}
               </button>
             ))}
           </div>
@@ -517,6 +748,8 @@ export const AcspCaseQueue: React.FC = () => {
             <AgentOnlyView />
           ) : view === 'superseded' ? (
             <SupersededView />
+          ) : view === 'lifecycle' ? (
+            <LifecycleView />
           ) : loading ? (
             <p className="text-xs text-muted-foreground">Loading cases…</p>
           ) : pending.length === 0 ? (

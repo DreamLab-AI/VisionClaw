@@ -235,3 +235,95 @@ describe('parseSupersessions', () => {
     expect(r.authority).toBeNull();
   });
 });
+
+import {
+  parseCaseHistoryView,
+  parseCaseLifecycle,
+  parseForumForward,
+  lifecycleAttentionCount,
+  transitionLink,
+  transitionText,
+} from '../decisionHistory';
+
+describe('case state machine parsing', () => {
+  it('tolerates an older server with none of the new fields', () => {
+    const v = parseCaseHistoryView({ case_id: 'c', decisions: [row({ activity_urn: 'urn:a' })] });
+    expect(v.decisions).toHaveLength(1);
+    expect(v.status).toBeNull();
+    expect(v.statusReason).toBeNull();
+    expect(v.requestUnbound).toBe(false);
+    expect(v.forumForward).toEqual({});
+    expect(v.supersessionInbox).toEqual([]);
+    expect(v.transitions).toEqual([]);
+    expect(parseCaseHistoryView(null).decisions).toEqual([]);
+  });
+
+  it('parses status, reason, forum forward, inbox and transitions', () => {
+    const v = parseCaseHistoryView({
+      decisions: [],
+      status: 'published',
+      status_reason: 'merged',
+      request_unbound: true,
+      forum_forward: { e1: 'published', e2: 'skipped: no relay', e3: 'refused: bad key', e4: 'odd', e5: 7 },
+      supersession_inbox: [
+        { superseding_event_id: 's1', superseded_event_id: 'd1', state: 'awaiting-target', reason: 'target unseen', signed_at_s: 5 },
+        { superseding_event_id: 's2', state: 'bogus' },
+      ],
+      transitions: [
+        { case_id: 'c', from_status: null, to_status: 'pending', cause: 'created', at_ms: 1 },
+        { case_id: 'c', from_status: 'applying', to_status: 'elevating', cause: 'pr', reason: null, detail: 'https://example.org/pr/1', at_ms: 2 },
+        { to_status: 'x' },
+      ],
+    });
+    expect(v.status).toBe('elevated');
+    expect(v.statusReason).toBe('merged');
+    expect(v.requestUnbound).toBe(true);
+    expect(v.forumForward.e1.kind).toBe('published');
+    expect(v.forumForward.e2).toMatchObject({ kind: 'skipped', reason: 'no relay' });
+    expect(v.forumForward.e3).toMatchObject({ kind: 'refused', reason: 'bad key' });
+    expect(v.forumForward.e4.kind).toBe('unknown');
+    expect(v.forumForward.e5).toBeUndefined();
+    expect(v.supersessionInbox).toHaveLength(1);
+    expect(v.supersessionInbox[0]).toMatchObject({ state: 'awaiting-target', reason: 'target unseen', signedAtS: 5 });
+    expect(v.transitions).toHaveLength(2);
+    expect(transitionText(v.transitions[0])).toBe('new → pending');
+    expect(transitionLink(v.transitions[0])).toBeNull();
+    expect(transitionLink(v.transitions[1])).toBe('https://example.org/pr/1');
+  });
+
+  it('never links a non-http detail', () => {
+    const v = parseCaseHistoryView({ transitions: [{ from_status: 'a', to_status: 'elevating', cause: 'c', detail: 'javascript:alert(1)' }] });
+    expect(transitionLink(v.transitions[0])).toBeNull();
+  });
+
+  it('parses a bare forum-forward string', () => {
+    expect(parseForumForward('skipped')).toMatchObject({ kind: 'skipped', reason: null });
+    expect(parseForumForward('')).toBeNull();
+  });
+
+  it('parses the lifecycle report and drops malformed rows', () => {
+    const l = parseCaseLifecycle({
+      transitions: [{ from: null, to: 'published', cause: 'x' }, { to: 'a' }],
+      failed: [{ case_id: 'f1', reason: 'pr failed' }, { reason: 'no id' }],
+      publish_failed: [{ case_id: 'p1', reason: 'refused' }],
+      awaiting_application: [{ case_id: 'a1' }],
+      approved_without_signed_decision: [{ case_id: 'u1' }],
+      pending_without_request: [{ case_id: 'n1', created_at: '2026-12-01' }, { case_id: 'n2', created_at: 0 }],
+      supersessions_awaiting_target: [{ superseding_event_id: 's1' }],
+      supersessions_refused: [{ superseding_event_id: 's2', reason: 'bad' }],
+      forum_forward_not_published: [
+        { case_id: 'c', decision_event_id: 'd', forum_forward: 'refused: no' },
+        { case_id: 'c', decision_event_id: 'd2', forum_forward: 'published' },
+      ],
+    });
+    expect(l.transitions).toEqual([{ from: null, to: 'elevated', cause: 'x' }]);
+    expect(l.failed).toEqual([{ caseId: 'f1', reason: 'pr failed' }]);
+    expect(l.pendingWithoutRequest[0].createdAt).toBe('2026-12-01');
+    expect(l.pendingWithoutRequest[1].createdAt).toBe('1970-01-01T00:00:00.000Z');
+    expect(l.supersessionsAwaitingTarget[0].state).toBe('awaiting-target');
+    expect(l.supersessionsRefused[0]).toMatchObject({ state: 'refused', reason: 'bad' });
+    expect(l.forumForwardNotPublished).toHaveLength(1);
+    expect(lifecycleAttentionCount(l)).toBe(9);
+    expect(lifecycleAttentionCount(parseCaseLifecycle('junk'))).toBe(0);
+  });
+});

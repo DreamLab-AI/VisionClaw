@@ -425,3 +425,288 @@ export function formatDecidedAt(ms: number | null): string {
 export function tripleText(t: WrittenBackTriple): string {
   return `${t.s} ${t.p} ${t.o}`;
 }
+
+// ---------------------------------------------------------------------------
+// Elevation case state machine (history detail, lifecycle report, retry)
+// ---------------------------------------------------------------------------
+
+/** What forwarding a decision to the forum did, as the server reports it. */
+export type ForumForwardKind = 'published' | 'skipped' | 'refused' | 'unknown';
+
+/** One decision's forum-forward outcome, split into a kind and its reason. */
+export interface ForumForward {
+  kind: ForumForwardKind;
+  /** The text after `skipped:` or `refused:`; `null` for `published`. */
+  reason: string | null;
+  /** The server's string, verbatim. */
+  raw: string;
+}
+
+/** A supersession the server parked or refused, from `supersession_inbox`. */
+export interface SupersessionInboxEntry {
+  caseId: string | null;
+  supersedingEventId: string;
+  supersededEventId: string | null;
+  state: 'awaiting-target' | 'refused';
+  reason: string | null;
+  signedAtS: number | null;
+}
+
+/** One row of a case's durable transition log. */
+export interface CaseTransition {
+  caseId: string | null;
+  fromStatus: string | null;
+  toStatus: string;
+  cause: string;
+  reason: string | null;
+  /** The pull-request URL when the case moved to `elevating`. */
+  detail: string | null;
+  atMs: number | null;
+}
+
+/** A case's decisions together with its state-machine position. */
+export interface CaseHistoryView {
+  decisions: CaseDecision[];
+  /** Normalised status (legacy `published` reads as `elevated`); `null` from an older server. */
+  status: string | null;
+  statusReason: string | null;
+  /** A pending case that records no request: it can never be decided. */
+  requestUnbound: boolean;
+  /** Forum-forward outcome by `decision_event_id`. */
+  forumForward: Record<string, ForumForward>;
+  supersessionInbox: SupersessionInboxEntry[];
+  transitions: CaseTransition[];
+}
+
+/** Statuses the server defines, for display. Legacy `published` is mapped to `elevated`. */
+export function normaliseCaseStatus(v: unknown): string | null {
+  const s = str(v);
+  if (!s) return null;
+  return s === 'published' ? 'elevated' : s;
+}
+
+/** Parse a forum-forward string such as `published`, `skipped: no relay` or `refused: bad key`. */
+export function parseForumForward(v: unknown): ForumForward | null {
+  const raw = str(v);
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed === 'published') return { kind: 'published', reason: null, raw };
+  const m = /^(skipped|refused)\s*:?\s*(.*)$/s.exec(trimmed);
+  if (m) {
+    return { kind: m[1] as 'skipped' | 'refused', reason: m[2].length > 0 ? m[2] : null, raw };
+  }
+  return { kind: 'unknown', reason: null, raw };
+}
+
+function toInboxEntry(raw: unknown, fallback?: 'awaiting-target' | 'refused'): SupersessionInboxEntry | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const supersedingEventId = str(r.superseding_event_id);
+  const state = r.state === 'awaiting-target' || r.state === 'refused' ? r.state : (fallback ?? null);
+  if (!supersedingEventId || !state) return null;
+  return {
+    caseId: str(r.case_id),
+    supersedingEventId,
+    supersededEventId: str(r.superseded_event_id),
+    state,
+    reason: str(r.reason),
+    signedAtS: ms(r.signed_at_s),
+  };
+}
+
+function toTransition(raw: unknown): CaseTransition | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const toStatus = normaliseCaseStatus(r.to_status);
+  const cause = str(r.cause);
+  if (!toStatus || !cause) return null;
+  return {
+    caseId: str(r.case_id),
+    fromStatus: normaliseCaseStatus(r.from_status),
+    toStatus,
+    cause,
+    reason: str(r.reason),
+    detail: str(r.detail),
+    atMs: ms(r.at_ms),
+  };
+}
+
+function rows<T>(v: unknown, parse: (x: unknown) => T | null): T[] {
+  if (!Array.isArray(v)) return [];
+  const out: T[] = [];
+  for (const item of v) {
+    const p = parse(item);
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Parse the whole history response. Every field added by the case state
+ * machine is optional, so a response from an older server yields the decisions
+ * with `status: null` and empty lists.
+ */
+export function parseCaseHistoryView(raw: unknown): CaseHistoryView {
+  const r = obj(raw);
+  const forumForward: Record<string, ForumForward> = {};
+  const ff = obj(r?.forum_forward);
+  if (ff) {
+    for (const [eventId, value] of Object.entries(ff)) {
+      const parsed = parseForumForward(value);
+      if (parsed) forumForward[eventId] = parsed;
+    }
+  }
+  return {
+    decisions: parseCaseHistory(raw),
+    status: normaliseCaseStatus(r?.status),
+    statusReason: str(r?.status_reason),
+    requestUnbound: r?.request_unbound === true,
+    forumForward,
+    supersessionInbox: rows(r?.supersession_inbox, (x) => toInboxEntry(x)),
+    transitions: rows(r?.transitions, toTransition),
+  };
+}
+
+/** The history view an unloaded or failed fetch shows. */
+export const EMPTY_CASE_HISTORY: CaseHistoryView = {
+  decisions: [],
+  status: null,
+  statusReason: null,
+  requestUnbound: false,
+  forumForward: {},
+  supersessionInbox: [],
+  transitions: [],
+};
+
+/** Shown on a pending case that records no request. */
+export const requestUnboundText = 'This case records no request: re-propose it. It can never be decided.';
+
+/** Shown against a decision the forum did not take. */
+export const forumNotTakenText =
+  'The forum did not take this decision, so no forum supersession can name it.';
+
+/** Status words for the case badge. */
+export function caseStatusText(status: string | null): string {
+  switch (status) {
+    case 'publish_failed':
+      return 'publication failed';
+    case 'elevated':
+      return 'elevated';
+    default:
+      return status ?? 'unknown';
+  }
+}
+
+/** Whether a status needs a human's eye (failure states). */
+export function caseStatusIsFailure(status: string | null): boolean {
+  return status === 'failed' || status === 'publish_failed' || status === 'abandoned';
+}
+
+/** A one-line description of a forum-forward outcome. */
+export function forumForwardText(f: ForumForward): string {
+  if (f.kind === 'published') return 'Forwarded to the forum: published';
+  if (f.kind === 'skipped') return `Forum forward skipped${f.reason ? `: ${f.reason}` : ''}`;
+  if (f.kind === 'refused') return `Forum refused${f.reason ? `: ${f.reason}` : ''}`;
+  return `Forum forward: ${f.raw}`;
+}
+
+/** `from → to` for a transition; a first transition has no origin. */
+export function transitionText(t: CaseTransition): string {
+  return `${t.fromStatus ?? 'new'} → ${t.toStatus}`;
+}
+
+/** Whether a transition's `detail` is a link worth rendering (pull request for `elevating`). */
+export function transitionLink(t: CaseTransition): string | null {
+  return t.toStatus === 'elevating' && t.detail && /^https?:\/\//i.test(t.detail) ? t.detail : null;
+}
+
+/** One case with a reason, in the lifecycle report. */
+export interface LifecycleCaseReason {
+  caseId: string;
+  reason: string | null;
+}
+
+/** A decision the forum did not take, in the lifecycle report. */
+export interface LifecycleForumForward {
+  caseId: string;
+  decisionEventId: string | null;
+  forumForward: ForumForward;
+}
+
+/** The `GET /api/broker/cases/lifecycle` report. */
+export interface CaseLifecycle {
+  transitions: { from: string | null; to: string; cause: string }[];
+  failed: LifecycleCaseReason[];
+  publishFailed: LifecycleCaseReason[];
+  awaitingApplication: LifecycleCaseReason[];
+  approvedWithoutSignedDecision: LifecycleCaseReason[];
+  pendingWithoutRequest: { caseId: string; createdAt: string | null }[];
+  supersessionsAwaitingTarget: SupersessionInboxEntry[];
+  supersessionsRefused: SupersessionInboxEntry[];
+  forumForwardNotPublished: LifecycleForumForward[];
+}
+
+function caseReason(raw: unknown): LifecycleCaseReason | null {
+  const r = obj(raw);
+  const caseId = str(r?.case_id);
+  return r && caseId ? { caseId, reason: str(r.reason) } : null;
+}
+
+/** Parse the lifecycle report; absent or malformed lists read as empty. */
+export function parseCaseLifecycle(raw: unknown): CaseLifecycle {
+  const r = obj(raw);
+  const createdAt = (x: unknown) => {
+    const o = obj(x);
+    const caseId = str(o?.case_id);
+    if (!o || !caseId) return null;
+    const c = o.created_at;
+    return { caseId, createdAt: typeof c === 'number' ? new Date(c).toISOString() : str(c) };
+  };
+  return {
+    transitions: rows(r?.transitions, (x) => {
+      const o = obj(x);
+      const to = normaliseCaseStatus(o?.to);
+      const cause = str(o?.cause);
+      return o && to && cause ? { from: normaliseCaseStatus(o.from), to, cause } : null;
+    }),
+    failed: rows(r?.failed, caseReason),
+    publishFailed: rows(r?.publish_failed, caseReason),
+    awaitingApplication: rows(r?.awaiting_application, caseReason),
+    approvedWithoutSignedDecision: rows(r?.approved_without_signed_decision, caseReason),
+    pendingWithoutRequest: rows(r?.pending_without_request, createdAt),
+    supersessionsAwaitingTarget: rows(r?.supersessions_awaiting_target, (x) => toInboxEntry(x, 'awaiting-target')),
+    supersessionsRefused: rows(r?.supersessions_refused, (x) => toInboxEntry(x, 'refused')),
+    forumForwardNotPublished: rows(r?.forum_forward_not_published, (x) => {
+      const o = obj(x);
+      const caseId = str(o?.case_id);
+      const ff = parseForumForward(o?.forum_forward);
+      return o && caseId && ff && ff.kind !== 'published'
+        ? { caseId, decisionEventId: str(o.decision_event_id), forumForward: ff }
+        : null;
+    }),
+  };
+}
+
+/** The lifecycle report an unloaded or failed fetch shows. */
+export const EMPTY_CASE_LIFECYCLE: CaseLifecycle = parseCaseLifecycle(null);
+
+/** Total number of cases needing attention in a lifecycle report. */
+export function lifecycleAttentionCount(l: CaseLifecycle): number {
+  return (
+    l.failed.length +
+    l.publishFailed.length +
+    l.awaitingApplication.length +
+    l.approvedWithoutSignedDecision.length +
+    l.pendingWithoutRequest.length +
+    l.supersessionsAwaitingTarget.length +
+    l.supersessionsRefused.length +
+    l.forumForwardNotPublished.length
+  );
+}
+
+/** What the retry route answered. */
+export interface RetryResult {
+  ok: boolean;
+  /** The server's error text on refusal (409), or a fallback. */
+  error?: string;
+}
