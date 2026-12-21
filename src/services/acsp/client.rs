@@ -311,60 +311,78 @@ impl AcspClient {
         settle_parked_supersessions(repo, &self.decision_authority()).await;
     }
 
-    /// Long-lived subscription for kind-31403 ActionResponse events whose
-    /// d-tag starts with `case_prefix` (each agentic actor namespaces its case
-    /// ids, e.g. `vc-elev-`). Decisions are delivered through `sink`. The SDK
-    /// pool owns reconnection; this future runs until the receiver side of
-    /// `sink` drops.
+    /// The relay intake for kind-31403 ActionResponse events whose d-tag
+    /// starts with `case_prefix` (each agentic actor namespaces its case ids,
+    /// e.g. `vc-elev-`), in two parts, in this order (independent review 10,
+    /// R10-1):
     ///
-    /// With a `cursor` store the subscription resumes from the newest decision
-    /// it processed before (less [`CURSOR_OVERLAP_SECS`]), so a decision signed
-    /// while this server was down is still delivered; events are de-duplicated
-    /// by id. A store with no cursor yet starts from when this process started
-    /// (independent review 8, N3: the actors start the subscription only
-    /// after boot reconciliation has succeeded, and a case opened in between
-    /// must not miss its decision). Without a store it starts at "now" and
-    /// says so.
+    /// 1. **Catch-up.** The live subscription is requested first, so a
+    ///    decision published from here on is held in the notification
+    ///    channel; then every decision and supersession signed since the
+    ///    stored cursor (less [`CURSOR_OVERLAP_SECS`]; with no cursor yet,
+    ///    since this process started) is read back from the relay page by
+    ///    page ([`read_back`], R10-2) and run through the intake in signed
+    ///    order. How it ended is sent on `caught_up`: the owning actor opens
+    ///    its drive gate only on `Ok`, so nothing is claimed or applied
+    ///    before every decision signed while the server was down is
+    ///    recorded. On `Err` (the relay could not be read to the cursor, or
+    ///    there is no case store) the live subscription is dropped and this
+    ///    returns; the actor's next reconciliation attempt starts a new one.
+    /// 2. **Live.** The held notifications, then every later one, run through
+    ///    the same intake ([`pump_decisions`]), until the receiver side of
+    ///    `sink` drops. A decision that arrived during the catch-up is
+    ///    processed after the catch-up's events, in the order it arrived;
+    ///    one the catch-up already processed is a replay (de-duplicated by
+    ///    event id).
+    ///
+    /// Decisions are delivered through `sink`. The SDK pool owns
+    /// reconnection. Without a case store nothing can be bound to a request,
+    /// so the catch-up fails at once.
     pub async fn run_decision_subscription(
         &self,
         case_prefix: String,
         sink: tokio::sync::mpsc::UnboundedSender<CaseDecision>,
         cursor: Option<Arc<SqliteEnrichmentRepository>>,
+        caught_up: tokio::sync::oneshot::Sender<Result<CatchUp, String>>,
     ) {
         let now = Timestamp::now().as_u64();
-        let stored = match &cursor {
-            Some(repo) => match repo.decision_cursor(&case_prefix).await {
-                Ok(c) => c,
-                Err(e) => {
-                    warn!("[ACSP] decision cursor unreadable for '{case_prefix}': {e}; starting at now");
-                    None
-                }
-            },
-            None => {
-                warn!("[ACSP] no decision cursor store for '{case_prefix}': decisions signed while this server is down will be missed");
-                None
+        let Some(repo) = cursor.clone() else {
+            let _ = caught_up.send(Err(format!(
+                "no case store for '{case_prefix}': no decision could be recorded, so none was caught up"
+            )));
+            return;
+        };
+        let stored = match repo.decision_cursor(&case_prefix).await {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = caught_up.send(Err(format!("decision cursor unreadable for '{case_prefix}': {e}")));
+                return;
             }
         };
-        let since = match &cursor {
-            Some(_) => {
-                let started = u64::try_from(crate::adapters::sqlite_enrichment_repository::lifecycle::ProcessMarker::current().started_at_ms / 1000).unwrap_or(now);
-                subscription_since(stored.as_ref(), started.min(now))
-            }
-            None => now,
-        };
+        let started = u64::try_from(
+            crate::adapters::sqlite_enrichment_repository::lifecycle::ProcessMarker::current().started_at_ms / 1000,
+        )
+        .unwrap_or(now);
+        let since = subscription_since(stored.as_ref(), started.min(now));
         info!(
-            "[ACSP] decision subscription '{case_prefix}' from {since} (cursor {:?})",
+            "[ACSP] decision intake '{case_prefix}': catching up from {since} (cursor {:?}), then live",
             stored
                 .as_ref()
                 .map(|c| (c.created_at_s, c.event_id.as_str()))
         );
+        // Held from before the live REQ, so nothing published during the
+        // catch-up is missed.
+        let notifications = self.client.notifications();
         let filter = Filter::new()
             .kind(Kind::Custom(KIND_ACTION_RESPONSE))
             .since(Timestamp::from(since));
-        if let Err(e) = self.client.subscribe(filter, None).await {
-            warn!("[ACSP] decision subscribe failed: {e}");
-            return;
-        }
+        let live = match self.client.subscribe(filter, None).await {
+            Ok(output) => output.val,
+            Err(e) => {
+                let _ = caught_up.send(Err(format!("decision subscribe failed: {e}")));
+                return;
+            }
+        };
 
         let intake = DecisionIntake {
             request_dir: self.request_dir.clone(),
@@ -375,14 +393,35 @@ impl AcspClient {
             clock: system_clock(),
         };
         let client = self.client.clone();
+        let pages = |req: PageRequest| {
+            let client = client.clone();
+            async move { fetch_page(&client, req, LAG_REFETCH_TIMEOUT).await }
+        };
+        match catch_up(&intake, &sink, since, stored.as_ref(), pages).await {
+            Ok(report) => {
+                info!(
+                    "[ACSP] decision intake '{}': caught up ({} event(s) in {} page(s) read since {since}); live from now",
+                    intake.case_prefix, report.events, report.pages
+                );
+                let _ = caught_up.send(Ok(report));
+            }
+            Err(e) => {
+                warn!("[ACSP] decision intake '{}': catch-up FAILED: {e}", intake.case_prefix);
+                self.client.unsubscribe(&live).await;
+                let _ = caught_up.send(Err(e));
+                return;
+            }
+        }
+        let client = self.client.clone();
         let refetch = move |since: u64| {
             let client = client.clone();
             async move {
-                let filter = Filter::new()
-                    .kind(Kind::Custom(KIND_ACTION_RESPONSE))
-                    .since(Timestamp::from(since));
-                match client.fetch_events(filter, LAG_REFETCH_TIMEOUT).await {
-                    Ok(events) => events.into_iter().collect::<Vec<Event>>(),
+                let pages = |req: PageRequest| {
+                    let client = client.clone();
+                    async move { fetch_page(&client, req, LAG_REFETCH_TIMEOUT).await }
+                };
+                match read_back(since, pages).await {
+                    Ok(back) => back.events,
                     Err(e) => {
                         warn!("[ACSP] re-reading decisions since {since} after a lag failed: {e}");
                         Vec::new()
@@ -390,12 +429,237 @@ impl AcspClient {
                 }
             }
         };
-        pump_decisions(&intake, self.client.notifications(), &sink, since, refetch).await;
+        pump_decisions(&intake, notifications, &sink, since, refetch).await;
     }
 }
 
-/// How long a lag recovery waits for the relay to return the re-read window.
+/// How long one page of a catch-up or lag re-read may take before it counts
+/// as failed.
 pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+// ---------------------------------------------------------------------------
+// Reading the relay back, page by page (independent review 10, R10-2)
+// ---------------------------------------------------------------------------
+
+/// The most events one page asks the relay for. The forum relay answers a
+/// filter with at most its `limit` (500 when absent, clamped to 1000),
+/// newest first by `created_at` (`nostr-bbs-relay-worker`
+/// `relay_do/storage.rs` `query_events_checked`, `relay_do/filter.rs`
+/// `build_filter_query`, at `fix/estate-audit-2026-12-20` 55d197c9), so a
+/// read without paging silently lost everything older than the newest 500
+/// kind-31403 events forum-wide. 500 also stays inside nostr-sdk's 512-event
+/// stream buffer per relay.
+pub const CATCH_UP_PAGE_LIMIT: usize = 500;
+
+/// The most pages one read-back takes (100 000 events) before it gives up as
+/// failed rather than run without end.
+pub const CATCH_UP_MAX_PAGES: usize = 200;
+
+/// One page of a read-back: kind-31403 events with `since <= created_at <=
+/// until` (both inclusive, as NIP-01 and the forum relay apply them; no
+/// `until` on the first page), at most `limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PageRequest {
+    pub since: u64,
+    pub until: Option<u64>,
+    pub limit: usize,
+}
+
+/// What a completed read-back found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ReadBack {
+    /// Every event in the window, once each, in signed order (`created_at`,
+    /// then event id).
+    pub events: Vec<Event>,
+    /// Pages read.
+    pub pages: usize,
+}
+
+/// What a completed catch-up did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CatchUp {
+    /// Events read back (every kind-31403 in the window, any case).
+    pub events: usize,
+    /// Pages read.
+    pub pages: usize,
+}
+
+/// Read back every kind-31403 event signed at or after `since`, page by
+/// page, through `fetch`, newest first, until a page comes back empty.
+///
+/// The relay pages by `created_at` only (it has no cursor by event id), so
+/// each next page asks `until` = the oldest second seen so far, inclusive,
+/// and events already seen there are recognised by id (the tie-break). A
+/// page that brings nothing new is entirely at that second: the next page
+/// starts one second earlier. A page cut short (the relay drops NIP-40
+/// expired rows after its LIMIT) never ends the read; only an empty page
+/// does.
+///
+/// `Err` when the window cannot be read completely: a page failed (timeout,
+/// the relay closed the read, the pool shut down), a full page of events
+/// shares one second (no `until` can page past them, and a full page cannot
+/// be told from more), or more than
+/// [`CATCH_UP_MAX_PAGES`] pages were needed.
+pub(crate) async fn read_back<F, Fut>(since: u64, mut fetch: F) -> Result<ReadBack, String>
+where
+    F: FnMut(PageRequest) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<Event>, String>>,
+{
+    let mut seen: std::collections::HashSet<EventId> = std::collections::HashSet::new();
+    let mut events: Vec<Event> = Vec::new();
+    let mut until: Option<u64> = None;
+    for page in 1..=CATCH_UP_MAX_PAGES {
+        let req = PageRequest { since, until, limit: CATCH_UP_PAGE_LIMIT };
+        let got = fetch(req).await.map_err(|e| format!("page {page} (since {since}, until {until:?}): {e}"))?;
+        // A relay that answers outside the window is not trusted for it.
+        let got: Vec<Event> = got
+            .into_iter()
+            .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
+            .collect();
+        if got.is_empty() {
+            events.sort_by_key(|e| (e.created_at, e.id));
+            return Ok(ReadBack { events, pages: page });
+        }
+        let oldest = got.iter().map(|e| e.created_at.as_u64()).min().unwrap_or(since);
+        let full = got.len() >= CATCH_UP_PAGE_LIMIT;
+        let mut fresh = 0usize;
+        for e in got {
+            if seen.insert(e.id) {
+                events.push(e);
+                fresh += 1;
+            }
+        }
+        until = if fresh == 0 {
+            // Everything here is at the second `until` names, already seen.
+            if full {
+                return Err(format!(
+                    "{CATCH_UP_PAGE_LIMIT} or more events are dated second {oldest}; the relay cannot be paged past them"
+                ));
+            }
+            match oldest.checked_sub(1) {
+                Some(u) if u >= since => Some(u),
+                _ => {
+                    events.sort_by_key(|e| (e.created_at, e.id));
+                    return Ok(ReadBack { events, pages: page });
+                }
+            }
+        } else {
+            Some(oldest)
+        };
+    }
+    Err(format!(
+        "more than {CATCH_UP_MAX_PAGES} pages of {CATCH_UP_PAGE_LIMIT} events since {since}; not caught up"
+    ))
+}
+
+/// Catch the intake up: read back every event since `since` ([`read_back`])
+/// and run each through `intake` in signed order, to completion, before the
+/// caller lets anything be applied (independent review 10, R10-1).
+///
+/// With a stored `cursor` the read must REACH it: the cursor's own event,
+/// processed before, is inside the window, so a read that never returns it
+/// means the relay may no longer hold the history back to the cursor. The
+/// relay is then asked for any one event at or before the cursor's second:
+/// one there means history is held and only that event is gone (deleted), so
+/// the catch-up stands; none means history was dropped, and the catch-up
+/// fails, because decisions signed in the gap may be missing (R10-2).
+pub(crate) async fn catch_up<F, Fut>(
+    intake: &DecisionIntake,
+    sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
+    since: u64,
+    cursor: Option<&DecisionCursor>,
+    mut fetch: F,
+) -> Result<CatchUp, String>
+where
+    F: FnMut(PageRequest) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<Event>, String>>,
+{
+    let back = read_back(since, &mut fetch).await?;
+    if let Some(c) = cursor {
+        let reached = back.events.iter().any(|e| e.id.to_hex().eq_ignore_ascii_case(&c.event_id));
+        if !reached {
+            let at = c.created_at_s;
+            let older = fetch(PageRequest { since: 0, until: Some(at), limit: 1 })
+                .await
+                .map_err(|e| format!("the cursor's event {} was not read back, and the relay could not be asked about older history: {e}", c.event_id))?;
+            if !older.iter().any(|e| e.created_at.as_u64() <= at) {
+                return Err(format!(
+                    "the relay no longer holds the history back to the cursor (event {} at {}): decisions signed in the gap may be missing",
+                    c.event_id, c.created_at_s
+                ));
+            }
+            warn!(
+                "[ACSP] the cursor's event {} is no longer on the relay, but older history is: treated as deleted; caught up",
+                c.event_id
+            );
+        }
+    }
+    for event in &back.events {
+        if !intake.deliver(event, sink).await {
+            return Err("the decision sink closed during the catch-up".into());
+        }
+    }
+    Ok(CatchUp { events: back.events.len(), pages: back.pages })
+}
+
+/// One page from the relay through `client`, read to its end of stored
+/// events (EOSE). `Err` when the relay does not answer within `timeout`,
+/// closes the read, or the pool's notifications were skipped while reading,
+/// so a failed page is never taken for an empty one (nostr-sdk's own
+/// `fetch_events` returns what it has on a timeout).
+async fn fetch_page(client: &Client, req: PageRequest, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
+    let mut filter = Filter::new()
+        .kind(Kind::Custom(KIND_ACTION_RESPONSE))
+        .since(Timestamp::from(req.since))
+        .limit(req.limit);
+    if let Some(u) = req.until {
+        filter = filter.until(Timestamp::from(u));
+    }
+    let id = SubscriptionId::generate();
+    let mut notifications = client.notifications();
+    let opts = SubscribeAutoCloseOptions::default()
+        .exit_policy(ReqExitPolicy::ExitOnEOSE)
+        .timeout(Some(timeout));
+    let output = client
+        .subscribe_with_id(id.clone(), filter, Some(opts))
+        .await
+        .map_err(|e| format!("the read could not be sent: {e}"))?;
+    if output.success.is_empty() {
+        return Err(format!("no relay took the read: {:?}", output.failed));
+    }
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut events = Vec::new();
+    loop {
+        let next = match tokio::time::timeout_at(deadline, notifications.recv()).await {
+            Ok(n) => n,
+            Err(_) => {
+                client.unsubscribe(&id).await;
+                return Err(format!("the relay sent no end of stored events within {} s", timeout.as_secs()));
+            }
+        };
+        match next {
+            Ok(RelayPoolNotification::Message { message, .. }) => match message {
+                RelayMessage::Event { subscription_id, event } if *subscription_id == id => {
+                    events.push(event.into_owned())
+                }
+                RelayMessage::EndOfStoredEvents(sid) if *sid == id => return Ok(events),
+                RelayMessage::Closed { subscription_id, message } if *subscription_id == id => {
+                    return Err(format!("the relay closed the read: {message}"))
+                }
+                _ => {}
+            },
+            Ok(RelayPoolNotification::Shutdown) => return Err("the relay pool shut down".into()),
+            Ok(_) => {}
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                client.unsubscribe(&id).await;
+                return Err(format!("{n} relay notifications were skipped while reading"));
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                return Err("the relay pool's notifications closed".into())
+            }
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Publishing a case-opening request (independent review 4, L1)
@@ -951,7 +1215,18 @@ impl DecisionIntake {
     ) {
         let parked = parked_from(case_id, event);
         match admit_and_record_supersession(repo, case_id, event, stored, authority).await {
-            Ok(()) => self.advance(event.created_at, &event.id).await,
+            Ok(()) => {
+                self.advance(event.created_at, &event.id).await;
+                // A supersession of this one that arrived first was parked
+                // waiting for it: settle it now, as after a recorded
+                // decision, so an application in progress meets it at its
+                // next step rather than at the next drive (independent
+                // review 10, R10-1). The catch-up runs in signed order and a
+                // supersession is never dated before the link it names, so
+                // there the link comes first; live, the relay may deliver
+                // the two in either order.
+                settle_parked_supersessions(repo, authority).await;
+            }
             Err(SupersessionFate::AwaitingTarget(why)) => match repo.park_supersession(&parked).await {
                 Ok(_) => {
                     info!(
@@ -2446,5 +2721,404 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-m1").await, "applying");
         assert!(f.repo.mark_elevating("vc-elev-m1", "https://github.com/o/r/pull/7").await.unwrap(), "the opened pull request was not recorded");
     }
-}
 
+    // -----------------------------------------------------------------
+    // Independent review 10: R10-1 (catch-up before the gate) and R10-2
+    // (paging to the cursor)
+    // -----------------------------------------------------------------
+
+    /// A relay with the forum relay's read semantics (nostr-rust-forum
+    /// `fix/estate-audit-2026-12-20` 55d197c9, `relay_do/storage.rs`
+    /// `query_events_checked` and `relay_do/filter.rs` `build_filter_query`):
+    /// `since`/`until` inclusive, newest first by `created_at` with NO id
+    /// tie-break (ties come back in storage order), at most `limit` (500 when
+    /// absent, clamped to 1000).
+    #[derive(Clone, Default)]
+    struct ForumRelay {
+        events: Vec<Event>,
+    }
+
+    impl ForumRelay {
+        fn read(&self, since: u64, until: Option<u64>, limit: Option<usize>) -> Vec<Event> {
+            let mut hit: Vec<Event> = self
+                .events
+                .iter()
+                .filter(|e| e.kind == Kind::Custom(KIND_ACTION_RESPONSE))
+                .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
+                .cloned()
+                .collect();
+            // Stable sort: ties keep storage order, as SQLite without an id
+            // in the ORDER BY may.
+            hit.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            hit.truncate(limit.unwrap_or(500).min(1000));
+            hit
+        }
+
+        fn page(&self, req: PageRequest) -> Result<Vec<Event>, String> {
+            Ok(self.read(req.since, req.until, Some(req.limit)))
+        }
+    }
+
+    /// Kind-31403 traffic of other panels (kanban cards), dated `at(i)`.
+    fn filler(n: usize, at: impl Fn(usize) -> u64) -> Vec<Event> {
+        let k = Keys::generate();
+        (0..n)
+            .map(|i| {
+                EventBuilder::new(Kind::Custom(KIND_ACTION_RESPONSE), r#"{"action":"approve"}"#)
+                    .tags([Tag::identifier(format!("kanban-card-{i}"))])
+                    .custom_created_at(Timestamp::from(at(i)))
+                    .sign_with_keys(&k)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// An approved case `case_id` (the approval through the intake, which
+    /// sets the cursor) and its approval event.
+    async fn approved_case(f: &Fixture, intake: &DecisionIntake, case_id: &str, at: u64) -> Event {
+        let r = f.open_with_draft(case_id, at, "# draft").await;
+        let approval = decide(&approver(), &r, "approve", at + 10);
+        assert!(intake.accept(&approval).await.is_some());
+        approval
+    }
+
+    /// R10-2: the forum relay holds more than one page of kind-31403 events
+    /// since the cursor; the rejection of an approved case, signed first
+    /// while the server was down, is on the LAST (oldest) page. An unpaged
+    /// read (what the subscription sent until this change: kind and since,
+    /// no limit) gets only the newest 500 and misses it; the paged catch-up
+    /// records it, so the overturned approval is never claimed.
+    #[tokio::test]
+    async fn r10_2_a_rejection_on_the_last_page_is_caught_up() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let approval = approved_case(&f, &intake, "vc-elev-p1", 1_000).await;
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let rejection = supersede(&approver(), "vc-elev-p1", &approval.id.to_hex(), "reject", 1_020);
+        let mut relay = ForumRelay::default();
+        relay.events.push(approval.clone());
+        relay.events.push(rejection.clone());
+        relay.events.extend(filler(1_200, |i| 1_100 + (i as u64 / 3)));
+        let since = subscription_since(Some(&cursor), 5_000);
+
+        let unpaged = relay.read(since, None, None);
+        assert_eq!(unpaged.len(), 500);
+        assert!(!unpaged.iter().any(|e| e.id == rejection.id), "the fake relay does not cap like the forum");
+
+        let asked = std::sync::Mutex::new(Vec::new());
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let done = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            asked.lock().unwrap().push(req);
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .expect("caught up");
+        assert_eq!(done.events, 1_202);
+        assert!(asked.lock().unwrap().len() >= 4, "{:?}", asked.lock().unwrap());
+        assert!(asked.lock().unwrap().iter().all(|r| r.limit == CATCH_UP_PAGE_LIMIT && r.since == since));
+        assert_eq!(status_of(&f, "vc-elev-p1").await, "superseded", "the rejection on the last page was missed");
+        assert!(!f.repo.claim_application("vc-elev-p1").await.unwrap());
+    }
+
+    /// R10-2: more events dated one second than a page holds cannot be
+    /// paged past by `until` (the relay has no id cursor): the catch-up
+    /// fails rather than call itself complete (a full page at one second
+    /// fails too: it cannot be told from more). Fewer than a page at one
+    /// second is read completely, in signed order.
+    #[tokio::test]
+    async fn r10_2_more_events_in_one_second_than_a_page_fails_the_catch_up() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let mut relay = ForumRelay::default();
+        relay.events.extend(filler(CATCH_UP_PAGE_LIMIT + 1, |_| 2_000));
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let err = catch_up(&intake, &sink, 1_000, None, |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("cannot be paged past"), "{err}");
+        let mut relay = ForumRelay::default();
+        // A full page at one second is ambiguous (more may follow), so it
+        // fails too; one fewer than a page is read completely.
+        relay.events.extend(filler(CATCH_UP_PAGE_LIMIT - 1, |_| 2_000));
+        relay.events.extend(filler(3, |_| 1_999));
+        let back = read_back(1_000, |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .unwrap();
+        assert_eq!(back.events.len(), CATCH_UP_PAGE_LIMIT + 2);
+        let mut sorted = back.events.clone();
+        sorted.sort_by_key(|e| (e.created_at, e.id));
+        assert_eq!(back.events, sorted, "not in signed order");
+    }
+
+    /// R10-1/R10-2: a page that fails (timeout, the relay closed the read)
+    /// fails the whole catch-up and nothing is delivered, so the gate stays
+    /// shut; the next attempt reads the same window again and completes.
+    #[tokio::test]
+    async fn r10_2_a_page_that_fails_fails_the_catch_up() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let approval = approved_case(&f, &intake, "vc-elev-p3", 1_000).await;
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let mut relay = ForumRelay::default();
+        relay.events.push(approval.clone());
+        relay.events.push(supersede(&approver(), "vc-elev-p3", &approval.id.to_hex(), "reject", 1_020));
+        relay.events.extend(filler(700, |i| 1_100 + i as u64));
+        let since = subscription_since(Some(&cursor), 5_000);
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let mut n = 0;
+        let err = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            n += 1;
+            let r = if n == 2 { Err("the relay sent no end of stored events within 20 s".to_string()) } else { relay.page(req) };
+            async move { r }
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("page 2"), "{err}");
+        assert_eq!(status_of(&f, "vc-elev-p3").await, "approved", "a partial catch-up delivered events");
+        let mut gate = crate::actors::case_application::DriveGate::default();
+        assert!(gate.reconciled(false).is_some() && !gate.may_drive());
+        catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .unwrap();
+        assert_eq!(status_of(&f, "vc-elev-p3").await, "superseded");
+    }
+
+    /// R10-2: a catch-up must reach the cursor. When the relay no longer
+    /// holds the cursor's event and nothing at or before its second (it
+    /// dropped history), the catch-up fails; when older history is there
+    /// (the one event was deleted), it stands.
+    #[tokio::test]
+    async fn r10_2_a_cursor_the_relay_no_longer_reaches_fails_the_catch_up() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        approved_case(&f, &intake, "vc-elev-p4", 1_000).await;
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let since = subscription_since(Some(&cursor), 5_000);
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let mut relay = ForumRelay::default();
+        relay.events.extend(filler(20, |i| 1_500 + i as u64));
+        let err = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("no longer holds the history"), "{err}");
+        relay.events.extend(filler(1, |_| 100));
+        catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .expect("history is held; only the cursor's event is gone");
+    }
+
+    /// R10-1: missed decisions are recorded by the catch-up before anything
+    /// is claimed: an approved case whose approval was overturned while the
+    /// server was down is superseded when the gate opens, and the first
+    /// drive's claim is refused. The gate opens on the intake's answer
+    /// alone; a failed or missing answer keeps it shut.
+    #[tokio::test]
+    async fn r10_1_the_catch_up_records_a_missed_rejection_before_anything_is_claimed() {
+        use crate::actors::case_application::{await_catch_up, Claimed, DriveGate};
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let approval = approved_case(&f, &intake, "vc-elev-c1", 1_000).await;
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let mut relay = ForumRelay::default();
+        relay.events.push(approval.clone());
+        relay.events.push(supersede(&approver(), "vc-elev-c1", &approval.id.to_hex(), "reject", 1_020));
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let since = subscription_since(Some(&cursor), 5_000);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let report = catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await;
+        tx.send(report).unwrap();
+        let mut gate = DriveGate::default();
+        assert!(!gate.may_drive());
+        assert_eq!(gate.reconciled(await_catch_up("[test]", rx).await), None);
+        assert!(gate.may_drive());
+        assert!(matches!(f.claim(&intake, "vc-elev-c1").await, Claimed::NotClaimable));
+        assert_eq!(status_of(&f, "vc-elev-c1").await, "superseded");
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<CatchUp, String>>();
+        tx.send(Err("relay unreachable".into())).unwrap();
+        let mut shut = DriveGate::default();
+        assert!(shut.reconciled(await_catch_up("[test]", rx).await).is_some() && !shut.may_drive());
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<CatchUp, String>>();
+        drop(tx);
+        assert!(!await_catch_up("[test]", rx).await);
+    }
+
+    /// R10-1: a live event that arrives while the catch-up runs is held
+    /// and processed after every catch-up event, so the order of one case's
+    /// events is kept: the catch-up records a re-approval (a link) and the
+    /// live rejection of that link, published during the catch-up, is
+    /// recorded as its successor, not parked ahead of it.
+    #[tokio::test]
+    async fn r10_1_a_live_event_during_the_catch_up_is_processed_after_it() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let approval = approved_case(&f, &intake, "vc-elev-c2", 1_000).await;
+        let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        let link = supersede(&approver(), "vc-elev-c2", &approval.id.to_hex(), "approve", 1_020);
+        let live = supersede(&approver(), "vc-elev-c2", &link.id.to_hex(), "reject", 1_030);
+        let mut relay = ForumRelay::default();
+        relay.events.push(approval.clone());
+        relay.events.push(link.clone());
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
+        let since = subscription_since(Some(&cursor), 5_000);
+        let url = RelayUrl::parse("wss://relay.example").unwrap();
+        let mut pages = 0;
+        catch_up(&intake, &sink, since, Some(&cursor), |req| {
+            pages += 1;
+            if pages == 1 {
+                tx.send(RelayPoolNotification::Event {
+                    relay_url: url.clone(),
+                    subscription_id: SubscriptionId::new("live"),
+                    event: Box::new(live.clone()),
+                })
+                .unwrap();
+            }
+            let r = relay.page(req);
+            async move { r }
+        })
+        .await
+        .unwrap();
+        assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
+        drop(tx);
+        pump_decisions(&intake, rx, &sink, since, |_| async { Vec::new() }).await;
+        let chain = f.repo.supersessions(Some("vc-elev-c2")).await.unwrap();
+        assert_eq!(chain.len(), 2, "{chain:?}");
+        assert!(chain.iter().any(|s| s.superseding_event_id == live.id.to_hex() && s.superseded_event_id == link.id.to_hex()));
+        assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty(), "the live event was parked");
+        assert_eq!(status_of(&f, "vc-elev-c2").await, "superseded");
+        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, live.id.to_hex());
+    }
+
+    /// R10-1, the neighbour: a supersession that arrived before the link it
+    /// names was parked; when the link is recorded it is settled at once
+    /// (as after a recorded decision), so an application in progress meets
+    /// it at its next step. Before, it waited for the next drive.
+    #[tokio::test]
+    async fn r10_1_a_supersession_parked_before_its_link_settles_when_the_link_is_recorded() {
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r = f.open_with_draft("vc-elev-c3", 1_000, "# c3").await;
+        let approval = decide(&approver(), &r, "approve", 1_010);
+        assert!(intake.accept(&approval).await.is_some());
+        assert!(f.repo.claim_application("vc-elev-c3").await.unwrap());
+        let link = supersede(&approver(), "vc-elev-c3", &approval.id.to_hex(), "approve", 1_020);
+        let early = supersede(&approver(), "vc-elev-c3", &link.id.to_hex(), "reject", 1_030);
+        assert!(intake.accept(&early).await.is_none());
+        assert_eq!(f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().len(), 1);
+        assert!(intake.accept(&link).await.is_none());
+        assert!(
+            f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().is_empty(),
+            "the parked supersession still waits after its link was recorded"
+        );
+        assert!(!f.repo.confirm_in_force("vc-elev-c3").await.unwrap(), "the application went on past a recorded rejection");
+        assert_eq!(status_of(&f, "vc-elev-c3").await, "superseded");
+    }
+
+    /// A NIP-01 relay over a real websocket with the forum relay's read
+    /// semantics ([`ForumRelay`]): REQ is answered with the stored page and
+    /// EOSE. `drop_after` closes a connection after that many REQs (a relay
+    /// that goes away mid-catch-up). Returns its URL and every filter asked.
+    async fn ws_relay(relay: ForumRelay, drop_after: Option<usize>) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as Ws;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let reqs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = reqs.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let relay = relay.clone();
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
+                    let mut served = 0usize;
+                    while let Some(Ok(msg)) = ws.next().await {
+                        let Ws::Text(text) = msg else { continue };
+                        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                        if v[0] != "REQ" {
+                            continue;
+                        }
+                        if drop_after.is_some_and(|d| served >= d) {
+                            let _ = ws.close(None).await;
+                            return;
+                        }
+                        served += 1;
+                        let sub = v[1].as_str().unwrap_or_default().to_string();
+                        let filter = v[2].clone();
+                        seen.lock().unwrap().push(filter.clone());
+                        let since = filter["since"].as_u64().unwrap_or(0);
+                        let until = filter["until"].as_u64();
+                        let limit = filter["limit"].as_u64().map(|l| l as usize);
+                        for e in relay.read(since, until, limit) {
+                            if ws.send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json()))).await.is_err() {
+                                return;
+                            }
+                        }
+                        let _ = ws.send(Ws::Text(format!(r#"["EOSE","{sub}"]"#))).await;
+                    }
+                });
+            }
+        });
+        (url, reqs)
+    }
+
+    /// R10-2 through the real nostr-sdk client and a websocket relay with
+    /// the forum's cap: 1 300 events are read back in pages of 500 to EOSE,
+    /// every one once; a relay that drops the connection mid-read fails the
+    /// read instead of returning what it had.
+    #[tokio::test]
+    async fn r10_2_the_real_client_pages_a_websocket_relay_with_the_forums_limit() {
+        let mut relay = ForumRelay::default();
+        relay.events.extend(filler(1_300, |i| 10_000 + (i as u64 / 2)));
+        let (url, reqs) = ws_relay(relay.clone(), None).await;
+        let client = Client::new(Keys::generate());
+        client.add_relay(url.as_str()).await.unwrap();
+        client.connect().await;
+        client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+        let back = read_back(9_000, |req| {
+            let client = client.clone();
+            async move { fetch_page(&client, req, std::time::Duration::from_secs(5)).await }
+        })
+        .await
+        .expect("read back");
+        assert_eq!(back.events.len(), 1_300);
+        let ids: std::collections::HashSet<_> = back.events.iter().map(|e| e.id).collect();
+        assert_eq!(ids.len(), 1_300);
+        let asked = reqs.lock().unwrap().clone();
+        assert!(asked.len() >= 3, "{asked:?}");
+        assert!(asked.iter().all(|f| f["limit"] == CATCH_UP_PAGE_LIMIT as u64 && f["kinds"] == serde_json::json!([31403])));
+
+        let (url, _) = ws_relay(relay, Some(1)).await;
+        let client = Client::new(Keys::generate());
+        client.add_relay(url.as_str()).await.unwrap();
+        client.connect().await;
+        client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+        let err = read_back(9_000, |req| {
+            let client = client.clone();
+            async move { fetch_page(&client, req, std::time::Duration::from_secs(3)).await }
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("page 2"), "{err}");
+    }
+}

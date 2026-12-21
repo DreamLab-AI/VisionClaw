@@ -264,11 +264,41 @@ pub(crate) async fn reconcile_at_boot_as(
     Ok(BootReport { legacy, interrupted, unbound })
 }
 
+/// Boot, after the store part: wait for the relay intake's catch-up of every
+/// decision and supersession signed since the cursor (independent review 10,
+/// R10-1). True only when it completed; a failure, or an intake that ended
+/// without answering, is logged with `who` and is false, so the caller's
+/// gate stays shut and its back-off runs the boot attempt again.
+pub(crate) async fn await_catch_up(
+    who: &str,
+    answer: tokio::sync::oneshot::Receiver<Result<crate::services::acsp::client::CatchUp, String>>,
+) -> bool {
+    match answer.await {
+        Ok(Ok(c)) => {
+            info!("{who} missed decisions caught up: {} event(s) read in {} page(s); the gate opens", c.events, c.pages);
+            true
+        }
+        Ok(Err(e)) => {
+            warn!(
+                "{who} catch-up of missed decisions FAILED: {e}; no approved case is applied until a catch-up \
+                 completes, because a decision signed while the server was down may overturn it"
+            );
+            false
+        }
+        Err(_) => {
+            warn!("{who} the relay intake ended before its catch-up answered; no approved case is applied");
+            false
+        }
+    }
+}
+
 /// Whether an actor may drive (claim and apply) and run its cycle yet: only
 /// once its boot reconciliation has SUCCEEDED (independent review 4, M1,
 /// safeguard one; the claim check in [`fail_interrupted`] is safeguard two;
 /// review 6, F6: a reconciliation that could not read the store no longer
-/// opens it).
+/// opens it) AND the relay intake's catch-up of the decisions signed while
+/// the server was down has completed (independent review 10, R10-1: both
+/// are one boot attempt, reported here as one outcome).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DriveGate {
     reconciled: bool,
@@ -287,12 +317,18 @@ impl DriveGate {
         self.reconciled
     }
 
-    /// Boot reconciliation ended. On success the gate opens (`None`). On
-    /// failure it stays shut and the answer is how long to wait before
-    /// trying again: 2 s, doubling, at most 5 min. Meanwhile the actor
-    /// claims nothing, applies nothing and runs no cycle; the relay intake
-    /// keeps recording decisions and supersessions, and the merge poll keeps
-    /// resolving pull requests already open.
+    /// A boot attempt (reconciliation, then the catch-up) ended. On success
+    /// the gate opens (`None`). On failure it stays shut and the answer is
+    /// how long to wait before trying again: 2 s, doubling, at most 5 min.
+    /// Meanwhile the actor claims nothing, applies nothing and runs no cycle
+    /// (so no new case from the cycle, no re-check, no expiry beyond each
+    /// attempt's own). The relay intake is NOT running: it is started by
+    /// each attempt and stops when that attempt's catch-up fails, and the
+    /// next attempt reads from the cursor again (before review 10 this said
+    /// it kept recording; that stopped being true with review 8's N3).
+    /// Decisions and supersessions through the decide routes and the headset
+    /// are still recorded in the store; the merge poll keeps resolving pull
+    /// requests already open; a spoken command can still open a case.
     pub(crate) fn reconciled(&mut self, ok: bool) -> Option<std::time::Duration> {
         if ok {
             self.reconciled = true;

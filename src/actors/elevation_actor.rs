@@ -1097,17 +1097,21 @@ fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
 
 /// The relay intake for this panel's decisions: the subscription records
 /// each decision in the store (its cursor lives there too) and forwards it
-/// to the actor as a wake-up. Started once, when boot reconciliation has
-/// succeeded (independent review 8, N3).
+/// to the actor as a wake-up. Started by boot reconciliation once the store
+/// part has succeeded; the answer on the returned receiver says whether the
+/// catch-up of decisions signed while the server was down completed
+/// (independent review 10, R10-1). On failure the intake has stopped and the
+/// next reconciliation attempt starts it again.
 fn spawn_decision_subscription(
     client: Arc<AcspClient>,
     cursor_repo: Arc<SqliteEnrichmentRepository>,
     addr: Addr<ElevationActor>,
-) {
+) -> tokio::sync::oneshot::Receiver<Result<crate::services::acsp::client::CatchUp, String>> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
+    let (caught_up, answer) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         client
-            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo))
+            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo), caught_up)
             .await;
     });
     tokio::spawn(async move {
@@ -1115,6 +1119,7 @@ fn spawn_decision_subscription(
             addr.do_send(Decision(d));
         }
     });
+    answer
 }
 
 impl Actor for ElevationActor {
@@ -1124,12 +1129,11 @@ impl Actor for ElevationActor {
         info!("[Elevation] actor starting (panel '{PANEL_ID}', case prefix '{CASE_PREFIX}')");
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
-        // The decision subscription starts only once boot reconciliation has
-        // succeeded (the `Reconcile` handler; independent review 8, N3), so
-        // no relayed decision or supersession meets a legacy row before boot
-        // has moved it. A decision signed meanwhile is caught up: the
-        // subscription resumes from the stored cursor (less the overlap), or,
-        // with no cursor yet, from when this process started.
+        // The relay intake starts inside boot reconciliation, after its
+        // store part has succeeded (independent review 8, N3), and the gate
+        // opens only once the intake's catch-up of every decision signed
+        // while the server was down has completed (independent review 10,
+        // R10-1): the `Reconcile` handler.
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1465,17 +1469,21 @@ impl Handler<Reconcile> for ElevationActor {
 
     /// FR4.5 (EXP-AC-004) at boot, from the store only: time out pending
     /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
-    /// pending), fail applications a previous process left `applying`, list
-    /// pending cases that record no request, prune the request journal, then
-    /// drive the approved cases and refill the window. When the store cannot
-    /// be read the drive gate stays shut and this runs again after a
-    /// back-off, until it succeeds (independent review 6, F6).
+    /// pending), move legacy rows, fail applications a previous process left
+    /// `applying`, list pending cases that record no request, prune the
+    /// request journal. Then start the relay intake and wait for its
+    /// catch-up of every decision and supersession signed since the cursor
+    /// (independent review 10, R10-1). Only when both succeeded does the gate
+    /// open and the first drive and cycle run. When either fails the gate
+    /// stays shut and the whole attempt runs again after the back-off
+    /// (independent review 6, F6), until it succeeds.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
         if self.gate.may_drive() {
             return;
         }
         let repo = self.enrichment_repo.clone();
         let acsp = self.acsp.clone();
+        let addr = ctx.address();
         let now_s = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -1509,34 +1517,37 @@ impl Handler<Reconcile> for ElevationActor {
                         return false;
                     }
                 };
-                if let Some(acsp) = acsp.as_ref() {
-                    acsp.prune_request_journal(&repo).await;
-                }
+                let Some(acsp) = acsp else {
+                    warn!("[Elevation] boot: no relay client, so missed decisions cannot be caught up");
+                    return false;
+                };
+                acsp.prune_request_journal(&repo).await;
                 info!(
-                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
+                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound; catching up missed decisions",
                     open,
                     expired,
                     boot.legacy.len(),
                     boot.interrupted,
                     boot.unbound.len()
                 );
-                true
+                // The intake starts now, and nothing is applied until its
+                // catch-up has completed (review 10, R10-1).
+                let answer = spawn_decision_subscription(acsp, repo.clone(), addr);
+                case_application::await_catch_up("[Elevation]", answer).await
             })
             .map(|ok, act, ctx| match act.gate.reconciled(ok) {
-                // Only now may a drive claim anything (review 4, M1), and
-                // only after a reconciliation that succeeded (review 6, F6);
-                // and only now does the relay intake start (review 8, N3).
+                // Only now may a drive claim anything (review 4, M1), only
+                // after a reconciliation that succeeded (review 6, F6), and
+                // only once every decision signed while the server was down
+                // is recorded (review 10, R10-1).
                 None => {
-                    if let Some(client) = act.acsp.clone() {
-                        spawn_decision_subscription(client, act.enrichment_repo.clone(), ctx.address());
-                    }
                     ctx.address().do_send(Drive);
                     ctx.address().do_send(RunCycle);
                 }
                 Some(wait) => {
                     warn!(
-                        "[Elevation] boot reconciliation incomplete; nothing is claimed or applied, and no \
-                         cycle runs, until it succeeds; trying again in {} s",
+                        "[Elevation] boot reconciliation or the catch-up of missed decisions incomplete; nothing is \
+                         claimed or applied, and no cycle runs, until both succeed; trying again in {} s",
                         wait.as_secs()
                     );
                     ctx.run_later(wait, |_act, ctx| ctx.address().do_send(Reconcile));
