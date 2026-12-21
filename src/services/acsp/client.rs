@@ -166,7 +166,7 @@ impl AcspClient {
                 PublishOutcome::Unconfirmed(why) => {
                     warn!(
                         "[ACSP] request {} for case {} unconfirmed ({why}); the case stays bound to it, \
-                         outside the open-case budget, and the relay is asked again each cycle",
+                         counting against the open-case budget, and the relay is asked again each cycle",
                         event.id,
                         event.tags.identifier().unwrap_or_default()
                     );
@@ -198,29 +198,40 @@ impl AcspClient {
     /// (independent review 6, F1): the SAME signed event, read back from the
     /// request journal, is looked up by id and, when the relay does not hold
     /// it, re-sent (a relay that stored it meanwhile answers `duplicate:`).
-    /// A request no longer in the journal cannot be re-sent: refused.
+    ///
+    /// A request this server can no longer send (not in the journal, signed
+    /// by another panel key, unreadable) is still looked up by id: held is
+    /// held; otherwise it is [`RequestCheck::NotResendable`], never a refusal,
+    /// because the relay was not the one that said no and may hold it
+    /// (independent review 8, N1).
     pub async fn recheck_request(&self, request_id: &str) -> RequestCheck {
-        let Some(journaled) = self.own_journaled_request(request_id) else {
-            return RequestCheck::Refused(format!(
-                "the signed request {request_id} is not in this server's request journal, so it cannot be sent again"
-            ));
-        };
-        let event = match serde_json::to_string(&journaled)
-            .map_err(|e| e.to_string())
-            .and_then(|j| Event::from_json(j).map_err(|e| e.to_string()))
-        {
-            Ok(e) => e,
-            Err(e) => {
-                return RequestCheck::Refused(format!("the journaled request {request_id} is unreadable: {e}"))
-            }
+        let journaled = match self.own_journaled_request(request_id) {
+            None => Err(format!(
+                "the signed request {request_id} is not in this server's request journal under its panel key"
+            )),
+            Some(j) => serde_json::to_string(&j)
+                .map_err(|e| e.to_string())
+                .and_then(|j| Event::from_json(j).map_err(|e| e.to_string()))
+                .map_err(|e| format!("the journaled request {request_id} is unreadable: {e}")),
         };
         let client = &self.client;
-        let event = &event;
-        recheck_with(
-            || async move { send_attempt(client, event).await },
-            || async move { relay_holds(client, event).await },
-        )
-        .await
+        match journaled {
+            Ok(event) => {
+                let event = &event;
+                recheck_with(
+                    || async move { send_attempt(client, event).await },
+                    || async move { relay_holds(client, event).await },
+                )
+                .await
+            }
+            Err(why) => {
+                let held = match EventId::from_hex(request_id) {
+                    Ok(id) => relay_holds_id(client, id).await,
+                    Err(_) => None,
+                };
+                recheck_unsendable(held, why)
+            }
+        }
     }
 
     /// Forward an event someone else already signed (a human's kind-31403
@@ -430,6 +441,22 @@ pub enum RequestCheck {
     /// The relay could not be reached, or refused for now: ask again next
     /// cycle, up to the bound.
     Unreachable(String),
+    /// This server cannot send the request again (it is not in the request
+    /// journal under the panel key, or unreadable) and the relay did not say
+    /// it holds it (independent review 8, N1). Not a refusal: the relay may
+    /// hold it. Counted like `Unreachable`, closing at the bound with a
+    /// reason that says so.
+    NotResendable(String),
+}
+
+/// A re-check of a request this server cannot send again: `held` is the
+/// relay's answer to a lookup by id (`None`: it could not be asked).
+pub(crate) fn recheck_unsendable(held: Option<bool>, why: String) -> RequestCheck {
+    match held {
+        Some(true) => RequestCheck::Held,
+        Some(false) => RequestCheck::NotResendable(format!("{why}; the relay does not hold it yet")),
+        None => RequestCheck::NotResendable(format!("{why}; the relay could not be asked whether it holds it")),
+    }
 }
 
 /// One re-check of an unconfirmed request: ask the relay for it by id
@@ -514,8 +541,8 @@ pub(crate) fn is_transient_refusal(reason: &str) -> bool {
 ///   [`PublishOutcome::Unconfirmed`], whatever the lookup said: a "not held"
 ///   answer is not final while the send may still be in flight at the
 ///   relay (independent review 6, F1, the reviewer's residual). The case
-///   stays bound, outside the open-case budget, and is re-checked each
-///   cycle.
+///   stays bound, counting against the open-case budget (review 8, N1), and
+///   is re-checked each cycle.
 ///
 /// `send` re-sends the same signed event each time, so a request the relay
 /// already stored is answered `duplicate:`.
@@ -589,11 +616,13 @@ async fn send_attempt(client: &Client, event: &Event) -> SendAttempt {
 /// Whether the relay holds `event` (asked by id): `None` when it cannot be
 /// asked.
 async fn relay_holds(client: &Client, event: &Event) -> Option<bool> {
-    match client
-        .fetch_events(Filter::new().id(event.id), RELAY_LOOKUP_TIMEOUT)
-        .await
-    {
-        Ok(events) => Some(events.into_iter().any(|e| e.id == event.id)),
+    relay_holds_id(client, event.id).await
+}
+
+/// Whether the relay holds the event `id`: `None` when it cannot be asked.
+async fn relay_holds_id(client: &Client, id: EventId) -> Option<bool> {
+    match client.fetch_events(Filter::new().id(id), RELAY_LOOKUP_TIMEOUT).await {
+        Ok(events) => Some(events.into_iter().any(|e| e.id == id)),
         Err(_) => None,
     }
 }
@@ -602,10 +631,19 @@ async fn relay_holds(client: &Client, event: &Event) -> Option<bool> {
 /// `held_by_another_request` (the forum's case-holding rule: another author
 /// opened this case id first; independent review 4, M3), `transient` (a
 /// temporary refusal outlasted the retries), `transport` (the relay could not
-/// be reached and does not hold the request), `refused` (any other final
-/// refusal) or `unknown`.
+/// be reached and does not hold the request, or the request was never
+/// confirmed and its case closed at the unconfirmed bound; independent
+/// review 8: before, a closure at the bound read as `unknown`), `refused`
+/// (any other final refusal) or `unknown`. A closure at the bound is
+/// classed first: its reason quotes the last relay answer, which may itself
+/// name a temporary refusal.
 pub fn publish_refusal_class(reason: &str) -> &'static str {
-    if reason.contains("case_held_by_another_request") {
+    if reason.contains(crate::actors::case_application::CLOSED_AT_BOUND)
+        // The wording 459064b4a wrote for the same closure.
+        || (reason.contains("the relay could not be reached to confirm request") && reason.contains("checks"))
+    {
+        "transport"
+    } else if reason.contains("case_held_by_another_request") {
         "held_by_another_request"
     } else if reason.contains("temporary refusal") {
         "transient"
@@ -2217,6 +2255,20 @@ mod tests {
     /// next cycles), not closed, so a late store at the relay is found by
     /// the re-check instead of leaving the forum with a case VisionClaw
     /// closed. A definite refusal still closes at once.
+    /// Review 8, item 5: a case closed at the unconfirmed bound reads as a
+    /// transport failure on the lifecycle view, not `unknown`; the reason
+    /// written by 459064b4a is read the same way.
+    #[test]
+    fn r8_closures_at_the_unconfirmed_bound_are_transport() {
+        assert_eq!(
+            publish_refusal_class(
+                "the relay could not be reached to confirm request abc after 6 checks (connection refused); \
+                 closed so the subject may be proposed again"
+            ),
+            "transport"
+        );
+    }
+
     #[tokio::test]
     async fn r6_f1_a_not_held_answer_after_a_transport_failure_leaves_the_request_unconfirmed() {
         use SendAttempt::*;

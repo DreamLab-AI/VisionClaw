@@ -161,6 +161,21 @@ describe('case history state machine', () => {
     expect(screen.queryByTestId('acsp-outcome-in-force')).toBeNull();
   });
 
+  it('shows a request the relay has not confirmed, with its reason, since and checks (review 8, N1)', async () => {
+    route({
+      decisions: [],
+      status: 'pending',
+      request_unconfirmed: { reason: 'the relay could not be asked whether it holds the request', since_ms: 1797800000000, checks: 2 },
+      transitions: [],
+    });
+    await openHistory();
+    const u = await screen.findByTestId('acsp-request-unconfirmed');
+    expect(u).toHaveTextContent('The relay has not confirmed it holds this case\'s request');
+    expect(u).toHaveTextContent('the relay could not be asked whether it holds the request');
+    expect(u).toHaveTextContent('2 re-check(s)');
+    expect(u).toHaveAttribute('data-checks', '2');
+  });
+
   it('labels the legacy reconciliation cause', async () => {
     route({
       decisions: [decision],
@@ -284,6 +299,22 @@ describe('Case lifecycle panel', () => {
     expect(screen.getByTestId('acsp-lifecycle-applying')).toHaveTextContent('Being applied');
     expect(screen.getByTestId('acsp-lifecycle-claimed-by')).toHaveTextContent('claimed by process 0123456789abcdef');
     // Only the elevating-without-pull-request case needs attention.
+    expect(screen.getByTestId('acsp-lifecycle-total')).toHaveTextContent('1 item(s) need attention');
+  });
+  it('lists unconfirmed requests and unreadable rows (review 8, N1 and item 5)', async () => {
+    await openLifecycle({
+      pending_unconfirmed: [{ case_id: 'u1', reason: 'relay timed out', since_ms: 1797800000000, checks: 3 }],
+      unreadable_cases: [{ case_id: 'bad1', error: 'expected value at line 1 column 2' }],
+    });
+    const count = (id: string) => screen.getByTestId(`acsp-lifecycle-${id}-count`).textContent;
+    expect(count('unconfirmed')).toBe('(1)');
+    expect(count('unreadable')).toBe('(1)');
+    expect(screen.getByTestId('acsp-lifecycle-unconfirmed')).toHaveTextContent('u1');
+    expect(screen.getByTestId('acsp-lifecycle-unconfirmed')).toHaveTextContent('relay timed out');
+    expect(screen.getByTestId('acsp-lifecycle-unconfirmed')).toHaveTextContent('3 re-check(s)');
+    expect(screen.getByTestId('acsp-lifecycle-unreadable')).toHaveTextContent('bad1');
+    expect(screen.getByTestId('acsp-lifecycle-unreadable')).toHaveTextContent('expected value at line 1 column 2');
+    // The unreadable row needs a person; an unconfirmed request resolves itself within the bound.
     expect(screen.getByTestId('acsp-lifecycle-total')).toHaveTextContent('1 item(s) need attention');
   });
 });

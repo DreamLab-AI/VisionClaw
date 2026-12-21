@@ -61,6 +61,7 @@ import {
   forumNotTakenText,
   lifecycleAttentionCount,
   requestUnboundText,
+  requestUnconfirmedText,
   transitionLink,
   transitionText,
   type CaseDecision,
@@ -164,6 +165,17 @@ const CaseStateBlock: React.FC<{ caseId: string; view: CaseHistoryView; onChange
       {view.requestUnbound && (
         <p data-testid="acsp-request-unbound" role="alert" className="text-[10px] text-amber-400 font-medium">
           {requestUnboundText}
+        </p>
+      )}
+      {view.requestUnconfirmed && (
+        <p
+          data-testid="acsp-request-unconfirmed"
+          data-checks={view.requestUnconfirmed.checks ?? undefined}
+          role="status"
+          className="text-[10px] text-amber-400 break-words"
+        >
+          {requestUnconfirmedText(view.requestUnconfirmed)}
+          {view.requestUnconfirmed.reason && <span className="text-muted-foreground"> Last answer: {view.requestUnconfirmed.reason}</span>}
         </p>
       )}
       {inForce && (
@@ -459,6 +471,29 @@ const LifecycleView: React.FC = () => {
             {c.createdAt && <span className="text-muted-foreground"> — created {c.createdAt}</span>}
           </li>
         ))}
+      </LifecycleSection>
+      <LifecycleSection
+        id="unconfirmed"
+        title="Requests the relay has not confirmed"
+        hint="Each is asked about again every cycle; it counts against the open-case budget until the relay confirms it or the bound closes it."
+        count={l.pendingUnconfirmed.length}
+      >
+        {l.pendingUnconfirmed.map((c) => (
+          <li key={c.caseId} data-testid="acsp-lifecycle-row" className="break-words">
+            <span className="font-mono">{c.caseId}</span>
+            {c.reason && <span className="text-muted-foreground"> — {c.reason}</span>}
+            {c.sinceMs !== null && <span className="text-muted-foreground"> · since {formatDecidedAt(c.sinceMs)}</span>}
+            {c.checks !== null && <span className="text-muted-foreground"> · {c.checks} re-check(s)</span>}
+          </li>
+        ))}
+      </LifecycleSection>
+      <LifecycleSection
+        id="unreadable"
+        title="Unreadable case rows"
+        hint="Every read skips these; a person must repair or remove the row."
+        count={l.unreadableCases.length}
+      >
+        {l.unreadableCases.map((c) => caseLine({ caseId: c.caseId, reason: c.error }, c.caseId))}
       </LifecycleSection>
       <LifecycleSection id="supersessions-awaiting" title="Supersessions awaiting their target" count={l.supersessionsAwaitingTarget.length}>
         {l.supersessionsAwaitingTarget.map((e) => <InboxRow key={`${e.supersedingEventId}-a`} entry={e} />)}

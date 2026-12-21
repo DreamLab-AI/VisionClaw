@@ -429,12 +429,16 @@ pub fn is_unbound_pending(p: &EnrichmentProposal) -> bool {
 /// The body field that marks a pending case whose signed request the relay
 /// has not confirmed it holds (independent review 6, F1): `{ "reason",
 /// "since_ms", "checks" }`. It is not a state: the case is `pending` and
-/// bound to its request like any other, and the field goes when the relay
-/// confirms the request or the case leaves `pending`.
+/// bound to its request like any other (and, since independent review 8,
+/// N1, counts against the open-case budget like any other), and the field
+/// goes when the relay confirms the request; after the case leaves
+/// `pending` it is ignored. `since_ms` is when the request first went
+/// unconfirmed and `checks` the relay checks since; the lifecycle view and
+/// the case history show all three.
 pub const REQUEST_UNCONFIRMED: &str = "request_unconfirmed";
 
-fn unconfirmed_marker(reason: &str, checks: u32) -> serde_json::Value {
-    serde_json::json!({ "reason": reason, "since_ms": now_ms(), "checks": checks })
+fn unconfirmed_marker(reason: &str, since_ms: i64, checks: u32) -> serde_json::Value {
+    serde_json::json!({ "reason": reason, "since_ms": since_ms, "checks": checks })
 }
 
 /// How many times the relay has been asked again about an unconfirmed
@@ -451,12 +455,32 @@ pub fn unconfirmed_checks(p: &EnrichmentProposal) -> Option<u32> {
         .map(|c| c as u32)
 }
 
-/// A case that counts against an actor's open-case budget: `pending`, bound
-/// to a request, and that request confirmed by the relay. An unbound legacy
-/// row and a case whose request is unconfirmed (a relay outage) do not:
-/// nobody may be able to answer them (independent review 6, F1).
+/// A case that counts against an actor's open-case budget: `pending` and
+/// bound to a request, whether or not the relay has confirmed that request
+/// (independent review 8, N1: review 6's F1 had taken unconfirmed cases out
+/// of the budget, so a relay that takes writes but answers slowly could be
+/// sent about 30 cases an hour against a budget of 5). The re-check bound
+/// (`case_application::UNCONFIRMED_WINDOW` and at least
+/// `UNCONFIRMED_CHECK_LIMIT` relay checks) limits how long an unconfirmed
+/// case holds its slot, so the budget is again an upper bound on the cases
+/// the forum can see. An unbound legacy row does not count: nobody can
+/// answer it.
 pub fn counts_against_budget(p: &EnrichmentProposal) -> bool {
-    p.status == CaseState::Pending.as_str() && !is_unbound_pending(p) && unconfirmed_checks(p).is_none()
+    p.status == CaseState::Pending.as_str() && !is_unbound_pending(p)
+}
+
+/// The unconfirmed marker of a pending case: `(reason, since_ms, checks)`,
+/// or `None` when the case is not a pending case with an unconfirmed
+/// request. `since_ms` is when the request first went unconfirmed; a
+/// re-check never moves it forward.
+pub fn unconfirmed_marker_of(p: &EnrichmentProposal) -> Option<(Option<String>, i64, u32)> {
+    let checks = unconfirmed_checks(p)?;
+    let m = p.proposal_json.get(REQUEST_UNCONFIRMED)?;
+    Some((
+        m.get("reason").and_then(|r| r.as_str()).map(str::to_string),
+        m.get("since_ms").and_then(|t| t.as_i64()).unwrap_or(0),
+        checks,
+    ))
 }
 
 /// The generation a deliberate re-proposal of `base` may open, given every
@@ -1204,7 +1228,7 @@ impl SqliteEnrichmentRepository {
     async fn stamp_request_as(&self, case_id: &str, request_event_id: &str, unconfirmed: Option<&str>) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
-        let unconfirmed = unconfirmed.map(|r| unconfirmed_marker(r, 0));
+        let unconfirmed = unconfirmed.map(|r| unconfirmed_marker(r, now_ms(), 0));
         self.immediate(move |tx| {
             use rusqlite::OptionalExtension;
             let row: Option<(String, String)> = tx
@@ -1244,15 +1268,28 @@ impl SqliteEnrichmentRepository {
     }
 
     /// One re-check of an unconfirmed request found the relay unreachable
-    /// (or refusing for now): count it, keeping the reason. The number of
-    /// re-checks so far, or `None` when the case is no longer a pending,
-    /// unconfirmed case (decided, expired, closed or confirmed meanwhile).
+    /// (or refusing for now, or the request could not be re-sent): count it,
+    /// keeping the reason. The number of re-checks so far, or `None` when the
+    /// case is no longer a pending, unconfirmed case (decided, expired,
+    /// closed or confirmed meanwhile).
     pub async fn note_unconfirmed_check(&self, case_id: &str, reason: &str) -> Result<Option<u32>> {
+        self.note_unconfirmed_check_at(case_id, reason, now_ms()).await
+    }
+
+    /// [`Self::note_unconfirmed_check`] at `now_ms`. The marker's `since_ms`
+    /// (when the request first went unconfirmed) is kept, so the bound can be
+    /// measured in time (independent review 8, N1: before, every check
+    /// rewrote it); only a `since_ms` ahead of `now_ms` (a clock that
+    /// stepped back) is brought back to `now_ms`, so the bound is never
+    /// pushed out of reach.
+    pub async fn note_unconfirmed_check_at(&self, case_id: &str, reason: &str, now_ms: i64) -> Result<Option<u32>> {
         let case_id = case_id.to_string();
         let reason = reason.to_string();
         self.update_pending_body(case_id, move |body| {
-            let checks = body.get(REQUEST_UNCONFIRMED)?.get("checks")?.as_u64()? as u32 + 1;
-            body[REQUEST_UNCONFIRMED] = unconfirmed_marker(&reason, checks);
+            let marker = body.get(REQUEST_UNCONFIRMED)?;
+            let checks = marker.get("checks")?.as_u64()? as u32 + 1;
+            let since = marker.get("since_ms").and_then(|t| t.as_i64()).unwrap_or(now_ms).min(now_ms);
+            body[REQUEST_UNCONFIRMED] = unconfirmed_marker(&reason, since, checks);
             Some(checks)
         })
         .await
@@ -3749,5 +3786,40 @@ mod tests {
         let rows = repo.cases_with_prefix("vc-elev-m-").await.expect("one bad row failed the read");
         assert_eq!(rows.iter().map(|p| p.case_id.as_str()).collect::<Vec<_>>(), vec!["vc-elev-m-good"]);
         crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-m-").await.expect("boot failed");
+    }
+
+    /// Review 8, N1: an unconfirmed case counts against the open-case
+    /// budget again (bounded in time by the re-check bound), so the budget
+    /// is an upper bound on the cases the forum can see.
+    #[tokio::test]
+    async fn r8_n1_an_unconfirmed_case_counts_against_the_open_case_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let mut row = case("vc-elev-n1", CaseState::Pending);
+        row.proposal_json = serde_json::json!({ "content": "d" });
+        repo.open_case(&row).await.unwrap();
+        assert!(repo.stamp_unconfirmed_request("vc-elev-n1", &"1".repeat(64), "relay timed out").await.unwrap());
+        let p = repo.get("vc-elev-n1").await.unwrap().unwrap();
+        assert_eq!(unconfirmed_checks(&p), Some(0));
+        assert!(counts_against_budget(&p), "an unconfirmed case is outside the budget");
+    }
+
+    /// Review 8, N1: a re-check keeps the instant the request first went
+    /// unconfirmed (`since_ms`), so the bound can be measured in time.
+    #[tokio::test]
+    async fn r8_n1_a_recheck_keeps_when_the_request_went_unconfirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let mut row = case("vc-elev-n1s", CaseState::Pending);
+        row.proposal_json = serde_json::json!({ "content": "d" });
+        repo.open_case(&row).await.unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-n1s", &"1".repeat(64), "relay timed out").await.unwrap();
+        let since = |p: EnrichmentProposal| p.proposal_json[REQUEST_UNCONFIRMED]["since_ms"].as_i64().unwrap();
+        let first = since(repo.get("vc-elev-n1s").await.unwrap().unwrap());
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert_eq!(repo.note_unconfirmed_check("vc-elev-n1s", "connection refused").await.unwrap(), Some(1));
+        let p = repo.get("vc-elev-n1s").await.unwrap().unwrap();
+        assert_eq!(since(p.clone()), first, "the re-check moved since_ms");
+        assert_eq!(p.proposal_json[REQUEST_UNCONFIRMED]["reason"], "connection refused");
     }
 }

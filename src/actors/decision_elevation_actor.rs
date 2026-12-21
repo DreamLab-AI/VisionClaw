@@ -171,9 +171,10 @@ fn decision_draft(p: &crate::adapters::sqlite_enrichment_repository::EnrichmentP
         .map(str::to_string)
 }
 
-/// Pending cases a human can still answer: bound to a request the relay
-/// has confirmed (independent review 6, F1: an unconfirmed request does not
-/// hold a slot, nor does an unbound legacy row).
+/// Open cases: pending and bound to a request, confirmed by the relay or not
+/// (independent review 8, N1: an unconfirmed request holds its slot until
+/// the re-check bound closes it, so the budget bounds what the forum sees).
+/// An unbound legacy row does not count.
 fn answerable_open(cases: &[EnrichmentProposal]) -> usize {
     cases
         .iter()
@@ -216,10 +217,21 @@ async fn maintain_pending(
     }
     let report = match acsp.filter(|_| recheck) {
         Some(acsp) => {
-            case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+            let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
                 acsp.recheck_request(&id).await
             })
-            .await?
+            .await?;
+            // The same receipt an expired case gets, for a case closed at
+            // the unconfirmed bound, best effort (independent review 8, N1).
+            for case_id in &report.at_bound {
+                if let Err(e) = acsp
+                    .publish(&build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, ""))
+                    .await
+                {
+                    warn!("[DecisionElevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
+                }
+            }
+            report
         }
         None => case_application::RecheckReport::default(),
     };
@@ -544,8 +556,8 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
                     .map_err(|e| format!("case {case_id} not opened: {e}; nothing published"))?;
                 match acsp.publish_request(&build_action_request(&spec)).await {
                     // An unconfirmed request (review 6, F1) is stamped with
-                    // its marker in one transaction: bound, outside the
-                    // budget, re-checked each cycle.
+                    // its marker in one transaction: bound, counted against
+                    // the budget (review 8, N1), re-checked each cycle.
                     Ok(published) => match match published.unconfirmed.as_deref() {
                         None => store.stamp_request(&case_id, &published.event_id).await,
                         Some(why) => store
@@ -1136,11 +1148,12 @@ mod tests {
         assert_eq!(opened_at(&row("b", "pending", 0, Some("r"))), 7);
     }
 
-    /// The open-case budget counts only cases a human can answer: an unbound
-    /// legacy row (no request) does not hold a slot, nor (review 6, F1) does
-    /// a case whose request the relay has not confirmed.
+    /// The open-case budget counts every bound pending case: an unbound
+    /// legacy row (no request) does not hold a slot, and since review 8, N1
+    /// a case whose request the relay has not confirmed DOES (review 6, F1
+    /// had left it out, so the budget no longer bounded what the forum saw).
     #[test]
-    fn the_budget_counts_only_answerable_cases() {
+    fn the_budget_counts_bound_pending_cases_confirmed_or_not() {
         let mut unconfirmed = row("d", "pending", NOW, Some("r"));
         unconfirmed.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] =
             json!({ "reason": "relay unreachable", "since_ms": 1, "checks": 2 });
@@ -1150,6 +1163,6 @@ mod tests {
             row("c", "approved", NOW, Some("r")),
             unconfirmed,
         ];
-        assert_eq!(answerable_open(&cases), 1);
+        assert_eq!(answerable_open(&cases), 2);
     }
 }

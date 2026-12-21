@@ -1946,6 +1946,14 @@ pub(crate) async fn case_history_body(
             "reason": retry.as_ref().map(|r| r.1.clone()),
         },
         "request_unbound": stored.as_ref().is_some_and(crate::adapters::sqlite_enrichment_repository::lifecycle::is_unbound_pending),
+        // The unconfirmed marker of a pending case (independent review 8,
+        // N1: before, only the logs showed it).
+        "request_unconfirmed": stored
+            .as_ref()
+            .and_then(crate::adapters::sqlite_enrichment_repository::lifecycle::unconfirmed_marker_of)
+            .map(|(reason, since_ms, checks)| serde_json::json!({
+                "reason": reason, "since_ms": since_ms, "checks": checks,
+            })),
         "decisions": decisions,
         "forum_forward": forwards,
         "supersessions": supersessions,
@@ -1961,12 +1969,14 @@ pub(crate) async fn case_history_body(
 /// that record no signed decision (never applied), pending cases that record
 /// no request (data from before requests were recorded: re-propose them),
 /// supersessions parked or refused, and signed decisions the forum did not
-/// take.
+/// take. Also (independent review 8) pending cases whose request the relay
+/// has not confirmed, with the marker's reason, since and checks, and rows
+/// whose body cannot be read (every other read skips them).
 pub(crate) async fn lifecycle_status_body(
     repo: &SqliteEnrichmentRepository,
 ) -> Result<serde_json::Value, String> {
     use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-        is_unbound_pending, CaseState as S, Cause, ELEVATION_CASE_PREFIXES, TRANSITIONS,
+        is_unbound_pending, unconfirmed_marker_of, CaseState as S, Cause, ELEVATION_CASE_PREFIXES, TRANSITIONS,
     };
     let mut failed = Vec::new();
     let mut publish_failed = Vec::new();
@@ -1976,8 +1986,18 @@ pub(crate) async fn lifecycle_status_body(
     let mut applying = Vec::new();
     let mut elevating_without_pull_request = Vec::new();
     let mut legacy_reconciled = Vec::new();
+    let mut pending_unconfirmed = Vec::new();
+    let mut unreadable = Vec::new();
     for prefix in ELEVATION_CASE_PREFIXES {
+        for (case_id, error) in repo.unreadable_cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
+            unreadable.push(serde_json::json!({ "case_id": case_id, "error": error }));
+        }
         for p in repo.cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
+            if let Some((reason, since_ms, checks)) = unconfirmed_marker_of(&p) {
+                pending_unconfirmed.push(serde_json::json!({
+                    "case_id": p.case_id, "reason": reason, "since_ms": since_ms, "checks": checks,
+                }));
+            }
             let transitions = repo.transitions_for(&p.case_id).await.map_err(|e| e.to_string())?;
             let reason = transitions.last().and_then(|t| t.reason.clone());
             for t in transitions.iter().filter(|t| t.cause == Cause::Legacy.as_str()) {
@@ -2058,6 +2078,8 @@ pub(crate) async fn lifecycle_status_body(
         "supersessions_awaiting_target": inbox.iter().filter(|p| p.state == "awaiting-target").collect::<Vec<_>>(),
         "supersessions_refused": inbox.iter().filter(|p| p.state == "refused").collect::<Vec<_>>(),
         "forum_forward_not_published": forwards,
+        "pending_unconfirmed": pending_unconfirmed,
+        "unreadable_cases": unreadable,
     }))
 }
 
@@ -3471,6 +3493,38 @@ mod signed_decision_tests {
         // A pending case with no request is listed as one to re-propose.
         let status = lifecycle_status_body(&enrich).await.unwrap();
         assert_eq!(status["pending_without_request"][0]["case_id"], "vc-elev-s2--2");
+    }
+
+    /// Review 8, N1 and item 5: the lifecycle view lists every pending case
+    /// whose request is unconfirmed, with the marker's reason, since and
+    /// checks, and the case history shows the marker; a row whose body
+    /// cannot be read is skipped by every read and listed, so one bad row no
+    /// longer fails the view (or boot reconciliation).
+    #[tokio::test]
+    async fn r8_the_lifecycle_view_shows_unconfirmed_requests_and_unreadable_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_onto, enrich) = repos(dir.path()).await;
+        let mut c = stored_case(None);
+        c.case_id = "vc-elev-u1".into();
+        enrich.open_case(&c).await.unwrap();
+        assert!(enrich
+            .stamp_unconfirmed_request("vc-elev-u1", &"1".repeat(64), "relay timed out")
+            .await
+            .unwrap());
+        let status = lifecycle_status_body(&enrich).await.unwrap();
+        let u = &status["pending_unconfirmed"][0];
+        assert_eq!(u["case_id"], "vc-elev-u1", "{status}");
+        assert_eq!(u["reason"], "relay timed out");
+        assert_eq!(u["checks"], 0);
+        assert!(u["since_ms"].as_i64().is_some_and(|t| t > 0), "{u}");
+        let history = case_history_body(&enrich, "vc-elev-u1").await.unwrap();
+        assert_eq!(history["request_unconfirmed"]["reason"], "relay timed out", "{history}");
+        assert_eq!(history["request_unconfirmed"]["checks"], 0);
+        enrich.insert_raw_case("vc-elev-bad", "approved", "{not json").await.unwrap();
+        let status = lifecycle_status_body(&enrich).await.expect("one unreadable row failed the view");
+        assert_eq!(status["unreadable_cases"][0]["case_id"], "vc-elev-bad", "{status}");
+        assert!(status["unreadable_cases"][0]["error"].as_str().is_some());
+        assert_eq!(status["pending_unconfirmed"][0]["case_id"], "vc-elev-u1");
     }
 
     #[tokio::test]

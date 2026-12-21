@@ -482,6 +482,19 @@ export interface OutcomeInForce {
   depth: number;
 }
 
+/**
+ * The marker of a pending case whose signed request the relay has not
+ * confirmed it holds (review 6, F1; shown since review 8, N1): why, since
+ * when, and how many times the relay has been asked again. The case stays
+ * pending and counts against the open-case budget until the relay confirms
+ * the request or the re-check bound closes the case.
+ */
+export interface RequestUnconfirmed {
+  reason: string | null;
+  sinceMs: number | null;
+  checks: number | null;
+}
+
 /** A case's decisions together with its state-machine position. */
 export interface CaseHistoryView {
   decisions: CaseDecision[];
@@ -490,6 +503,8 @@ export interface CaseHistoryView {
   statusReason: string | null;
   /** A pending case that records no request: it can never be decided. */
   requestUnbound: boolean;
+  /** A pending case whose request the relay has not confirmed; `null` otherwise or from an older server. */
+  requestUnconfirmed: RequestUnconfirmed | null;
   /** Forum-forward outcome by `decision_event_id`. */
   forumForward: Record<string, ForumForward>;
   supersessionInbox: SupersessionInboxEntry[];
@@ -560,6 +575,20 @@ function rows<T>(v: unknown, parse: (x: unknown) => T | null): T[] {
     if (p) out.push(p);
   }
   return out;
+}
+
+/** Parse a `request_unconfirmed` marker; `null` when absent or not an object. */
+export function parseRequestUnconfirmed(raw: unknown): RequestUnconfirmed | null {
+  const r = obj(raw);
+  if (!r) return null;
+  return { reason: str(r.reason), sinceMs: ms(r.since_ms), checks: ms(r.checks) };
+}
+
+/** The sentence for a request the relay has not confirmed. */
+export function requestUnconfirmedText(u: RequestUnconfirmed): string {
+  const since = u.sinceMs !== null ? ` since ${formatDecidedAt(u.sinceMs)}` : '';
+  const checks = u.checks !== null ? `; ${u.checks} re-check(s) so far` : '';
+  return `The relay has not confirmed it holds this case's request${since}${checks}. It is asked again each cycle; the case stays open, counting against the open-case budget, until the relay confirms it or the bound closes it.`;
 }
 
 /** Parse the `retry` object; anything absent or malformed reads as not retryable. */
@@ -637,6 +666,7 @@ export function parseCaseHistoryView(raw: unknown): CaseHistoryView {
     status: normaliseCaseStatus(r?.status),
     statusReason: str(r?.status_reason),
     requestUnbound: r?.request_unbound === true,
+    requestUnconfirmed: parseRequestUnconfirmed(r?.request_unconfirmed),
     forumForward,
     supersessionInbox: rows(r?.supersession_inbox, (x) => toInboxEntry(x)),
     transitions: rows(r?.transitions, toTransition),
@@ -651,6 +681,7 @@ export const EMPTY_CASE_HISTORY: CaseHistoryView = {
   status: null,
   statusReason: null,
   requestUnbound: false,
+  requestUnconfirmed: null,
   forumForward: {},
   supersessionInbox: [],
   transitions: [],
@@ -759,6 +790,10 @@ export interface CaseLifecycle {
   legacyReconciled: LifecycleLegacyReconciled[];
   elevatingWithoutPullRequest: { caseId: string }[];
   applying: LifecycleApplying[];
+  /** Pending cases whose request the relay has not confirmed (informational: the bound closes them). */
+  pendingUnconfirmed: ({ caseId: string } & RequestUnconfirmed)[];
+  /** Case rows whose body could not be read: skipped by every read, listed here for a person. */
+  unreadableCases: { caseId: string; error: string | null }[];
 }
 
 function caseReason(raw: unknown): LifecycleCaseReason | null {
@@ -798,7 +833,7 @@ export function publishFailureText(c: PublishFailureClass): string | null {
     case 'transient':
       return 'the forum refused it temporarily and retries ran out';
     case 'transport':
-      return 'the relay could not be reached';
+      return 'the relay could not be reached, or did not confirm the request in time';
     case 'refused':
       return 'the forum refused it';
     default:
@@ -861,6 +896,16 @@ export function parseCaseLifecycle(raw: unknown): CaseLifecycle {
       const caseId = str(o?.case_id);
       return o && caseId ? { caseId, claimedBy: str(o.claimed_by), atMs: ms(o.at_ms) } : null;
     }),
+    pendingUnconfirmed: rows(r?.pending_unconfirmed, (x) => {
+      const caseId = str(obj(x)?.case_id);
+      const marker = parseRequestUnconfirmed(x);
+      return caseId && marker ? { caseId, ...marker } : null;
+    }),
+    unreadableCases: rows(r?.unreadable_cases, (x) => {
+      const o = obj(x);
+      const caseId = str(o?.case_id);
+      return o && caseId ? { caseId, error: str(o.error) } : null;
+    }),
   };
 }
 
@@ -868,8 +913,9 @@ export function parseCaseLifecycle(raw: unknown): CaseLifecycle {
 export const EMPTY_CASE_LIFECYCLE: CaseLifecycle = parseCaseLifecycle(null);
 
 /**
- * Total number of cases needing attention in a lifecycle report. `applying`
- * and `legacyReconciled` are informational and not counted.
+ * Total number of cases needing attention in a lifecycle report. `applying`,
+ * `legacyReconciled` and `pendingUnconfirmed` are informational and not
+ * counted.
  */
 export function lifecycleAttentionCount(l: CaseLifecycle): number {
   return (
@@ -881,7 +927,8 @@ export function lifecycleAttentionCount(l: CaseLifecycle): number {
     l.supersessionsAwaitingTarget.length +
     l.supersessionsRefused.length +
     l.forumForwardNotPublished.length +
-    l.elevatingWithoutPullRequest.length
+    l.elevatingWithoutPullRequest.length +
+    l.unreadableCases.length
   );
 }
 

@@ -28,7 +28,7 @@
 use log::{info, warn};
 
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-    is_unbound_pending, recorded_request_id, unconfirmed_checks, ProcessMarker,
+    is_unbound_pending, recorded_request_id, unconfirmed_marker_of, ProcessMarker,
 };
 use crate::services::acsp::client::RequestCheck;
 use crate::adapters::sqlite_enrichment_repository::{
@@ -337,11 +337,18 @@ pub(crate) async fn log_unbound(repo: &SqliteEnrichmentRepository, prefix: &str)
 // The cycle: unconfirmed requests and expiry (independent review 6, F1)
 // ---------------------------------------------------------------------------
 
-/// How many times an unconfirmed request is asked about again, one re-check
-/// per cycle, before its case closes as `publish_failed` because the relay
-/// could not be reached (about an hour at the 600 s cycle). Counted in the
-/// case body, so a restart does not reset it.
+/// The least number of relay checks an unconfirmed request gets before its
+/// case may close at the bound (one per cycle; counted in the case body, so
+/// a restart does not reset it). With [`UNCONFIRMED_WINDOW`] it makes the
+/// bound: a case closes only when BOTH have passed, so a process that was
+/// down for the window still asks the relay this many times, and a burst of
+/// extra cycles (one runs after every non-approval decision and every
+/// application) cannot close it in minutes (independent review 8, N1).
 pub(crate) const UNCONFIRMED_CHECK_LIMIT: u32 = 6;
+
+/// How long after a request went unconfirmed (the marker's `since_ms`) its
+/// case may close at the bound: the six 600 s cycles the bound always meant.
+pub(crate) const UNCONFIRMED_WINDOW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// What one cycle's re-check of unconfirmed requests did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -350,20 +357,34 @@ pub(crate) struct RecheckReport {
     pub confirmed: Vec<String>,
     /// Closed as `publish_failed`, with the reason.
     pub closed: Vec<(String, String)>,
+    /// Of `closed`, the cases closed at the bound (the relay never confirmed
+    /// the request, and may still hold it): the actor publishes a receipt
+    /// for each, as for an expired case (review 8, N1).
+    pub at_bound: Vec<String>,
     /// Still unconfirmed: asked again next cycle.
     pub unconfirmed: Vec<String>,
 }
+
+/// The phrase every closure at the bound carries; the lifecycle view reads
+/// it as a transport failure (`publish_refusal_class`).
+pub(crate) const CLOSED_AT_BOUND: &str = "unconfirmed at the bound";
 
 /// Each cycle: ask the relay again about every `pending` case under
 /// `prefix` whose request it has not confirmed (`check` is
 /// [`crate::services::acsp::AcspClient::recheck_request`] in production):
 ///
-/// * held: the marker goes; the case counts against the budget from now on;
-/// * refused for good: `pending → publish_failed` with the forum's reason;
-/// * unreachable: counted; at [`UNCONFIRMED_CHECK_LIMIT`] the case closes
-///   `publish_failed`, saying the relay could not be reached, so the subject
-///   may be proposed again.
+/// * held: the marker goes; the case is an ordinary open case;
+/// * refused for good by the relay: `pending → publish_failed` with the
+///   forum's reason;
+/// * unreachable, or (review 8, N1) the request cannot be re-sent from this
+///   server: counted, keeping the reason. The case closes `publish_failed`
+///   at the bound, once [`UNCONFIRMED_WINDOW`] has passed since the request
+///   went unconfirmed AND it has had [`UNCONFIRMED_CHECK_LIMIT`] relay
+///   checks, with a reason that says which (never "not taken": the relay
+///   did not refuse it, and may hold it), so the subject may be proposed
+///   again.
 ///
+/// The case counts against the open-case budget throughout (review 8, N1).
 /// Every move is the store's own conditional transition: a decision that
 /// arrived meanwhile (so the relay did hold the request) has already moved
 /// the case out of `pending`, and nothing here touches it.
@@ -376,21 +397,39 @@ where
     C: Fn(String) -> F,
     F: std::future::Future<Output = RequestCheck>,
 {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    recheck_unconfirmed_at(repo, prefix, now_ms, check).await
+}
+
+/// [`recheck_unconfirmed`] at `now_ms` (tests drive the clock).
+pub(crate) async fn recheck_unconfirmed_at<C, F>(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+    now_ms: i64,
+    check: C,
+) -> Result<RecheckReport, String>
+where
+    C: Fn(String) -> F,
+    F: std::future::Future<Output = RequestCheck>,
+{
+    let window_ms = UNCONFIRMED_WINDOW.as_millis() as i64;
     let mut report = RecheckReport::default();
     let rows = repo
         .cases_with_prefix(prefix)
         .await
         .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?;
     for p in rows {
-        if unconfirmed_checks(&p).is_none() {
-            continue;
-        }
+        let Some((_, since_ms, _)) = unconfirmed_marker_of(&p) else { continue };
         let Some(request) = recorded_request_id(&p) else { continue };
         let id = p.case_id.clone();
         let store = |e: crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError| {
             format!("case {id}: {e}")
         };
-        match check(request.clone()).await {
+        let answer = check(request.clone()).await;
+        match answer {
             RequestCheck::Held => {
                 if repo.confirm_request(&id).await.map_err(store)? {
                     info!("[Application] case {id}: the relay holds request {request}; it is an open case");
@@ -404,23 +443,39 @@ where
                     report.closed.push((id, reason));
                 }
             }
-            RequestCheck::Unreachable(why) => match repo.note_unconfirmed_check(&id, &why).await.map_err(store)? {
-                Some(n) if n >= UNCONFIRMED_CHECK_LIMIT => {
+            RequestCheck::Unreachable(ref why) | RequestCheck::NotResendable(ref why) => {
+                let resendable = matches!(answer, RequestCheck::Unreachable(_));
+                let Some(n) = repo.note_unconfirmed_check_at(&id, why, now_ms).await.map_err(store)? else {
+                    continue;
+                };
+                // A clock that stepped back is measured from now (the store
+                // brought `since_ms` back to it).
+                let elapsed = now_ms - since_ms.min(now_ms);
+                if n >= UNCONFIRMED_CHECK_LIMIT && elapsed >= window_ms {
+                    let what = if resendable {
+                        format!("the relay could not be reached to confirm request {request}")
+                    } else {
+                        format!("this server could not send request {request} again and the relay never confirmed it")
+                    };
                     let reason = format!(
-                        "the relay could not be reached to confirm request {request} after {n} checks ({why}); \
-                         closed so the subject may be proposed again"
+                        "{what}: {CLOSED_AT_BOUND} ({} min, {n} checks; last: {why}); the relay may still hold it \
+                         and show the case; closed so the subject may be proposed again",
+                        elapsed / 60_000
                     );
                     if repo.mark_publish_failed(&id, &reason).await.map_err(store)? {
                         warn!("[Application] case {id} closed as publish_failed: {reason}");
+                        report.at_bound.push(id.clone());
                         report.closed.push((id, reason));
                     }
-                }
-                Some(n) => {
-                    info!("[Application] case {id}: request {request} still unconfirmed ({why}; check {n} of {UNCONFIRMED_CHECK_LIMIT})");
+                } else {
+                    info!(
+                        "[Application] case {id}: request {request} still unconfirmed ({why}; check {n}, {} of {} min)",
+                        elapsed / 60_000,
+                        window_ms / 60_000
+                    );
                     report.unconfirmed.push(id);
                 }
-                None => {}
-            },
+            }
         }
     }
     Ok(report)

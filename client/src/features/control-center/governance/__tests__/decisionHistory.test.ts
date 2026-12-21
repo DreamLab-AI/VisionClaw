@@ -330,6 +330,20 @@ describe('case state machine parsing', () => {
     expect(lifecycleAttentionCount(parseCaseLifecycle('junk'))).toBe(0);
   });
 
+  it('parses the unconfirmed marker and the lifecycle lists added by review 8', () => {
+    const v = parseCaseHistoryView({ request_unconfirmed: { reason: 'r', since_ms: 5, checks: 1 } });
+    expect(v.requestUnconfirmed).toEqual({ reason: 'r', sinceMs: 5, checks: 1 });
+    expect(parseCaseHistoryView({}).requestUnconfirmed).toBeNull();
+    expect(parseCaseHistoryView({ request_unconfirmed: 'junk' }).requestUnconfirmed).toBeNull();
+    const l = parseCaseLifecycle({
+      pending_unconfirmed: [{ case_id: 'u1', reason: 'r', since_ms: 5, checks: 2 }, { reason: 'no id' }],
+      unreadable_cases: [{ case_id: 'b1', error: 'bad json' }, {}],
+    });
+    expect(l.pendingUnconfirmed).toEqual([{ caseId: 'u1', reason: 'r', sinceMs: 5, checks: 2 }]);
+    expect(l.unreadableCases).toEqual([{ caseId: 'b1', error: 'bad json' }]);
+    expect(lifecycleAttentionCount(l)).toBe(1);
+  });
+
   it('reads absent retry and outcome_in_force as not retryable and none', () => {
     const v = parseCaseHistoryView({ decisions: [], status: 'failed' });
     expect(v.retry).toEqual({ retryable: false, code: null, reason: null });

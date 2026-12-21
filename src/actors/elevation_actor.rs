@@ -157,11 +157,12 @@ fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
         .collect()
 }
 
-/// Open cases a human can still answer: pending, bound to a request, and
-/// that request confirmed by the relay. They count against
-/// [`MAX_OPEN_CASES`]; an unbound legacy row does not, nor does a case whose
-/// request the relay has not confirmed (independent review 6, F1: a relay
-/// outage used to fill the budget with cases nobody could answer).
+/// Open cases: pending and bound to a request, confirmed by the relay or
+/// not. They count against [`MAX_OPEN_CASES`], so the budget bounds the
+/// cases the forum can see (independent review 8, N1: review 6's F1 had
+/// left unconfirmed ones out, and a slow relay was sent about 30 cases an
+/// hour); the re-check bound limits how long an unconfirmed one holds its
+/// slot. An unbound legacy row does not count.
 fn answerable_open(stored: &[StoredProposal]) -> usize {
     stored
         .iter()
@@ -210,6 +211,23 @@ async fn maintain_pending(
     } else {
         case_application::RecheckReport::default()
     };
+    // A case closed at the unconfirmed bound may be on the forum (the relay
+    // may hold the request): the same receipt an expired case gets, best
+    // effort (independent review 8, N1). When the relay cannot be reached
+    // the forum shows the case open and VisionClaw refuses a decision on it.
+    for case_id in &report.at_bound {
+        if let Err(e) = acsp
+            .publish(&build_case_status_update(
+                PANEL_ID,
+                case_id,
+                EXPIRED_STATUS,
+                "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision",
+            ))
+            .await
+        {
+            warn!("[Elevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
+        }
+    }
     Ok((expired.len(), report))
 }
 
@@ -1922,7 +1940,8 @@ where
         }
     };
     // An unconfirmed request (review 6, F1) is stamped in the same
-    // transaction as its marker: bound, outside the budget, re-checked.
+    // transaction as its marker: bound, counted against the budget
+    // (review 8, N1), re-checked until confirmed or the bound closes it.
     let stamped = match unconfirmed.as_deref() {
         None => repo.stamp_request(&spec.case_id, &request_id).await,
         Some(why) => repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why).await,
@@ -2404,12 +2423,13 @@ mod tests {
         }
     }
 
-    /// Review 6, F1: a pending case whose request the relay has not
-    /// confirmed does not count against the open-case budget, so a relay
-    /// outage cannot fill the budget with cases nobody can answer. A bound,
-    /// confirmed pending case still counts.
+    /// Review 8, N1 (reversing review 6, F1's budget rule): a pending case
+    /// whose request the relay has not confirmed COUNTS against the open-case
+    /// budget, now that the re-check bound limits how long it can hold a
+    /// slot; so a relay that takes writes but answers slowly cannot see more
+    /// than the budget of cases. An unbound legacy row still does not count.
     #[test]
-    fn r6_f1_an_unconfirmed_request_does_not_hold_the_open_case_budget() {
+    fn r8_n1_an_unconfirmed_request_holds_the_open_case_budget() {
         let now = 100 * DAY_S;
         let mut rows = Vec::new();
         for i in 0..MAX_OPEN_CASES {
@@ -2419,11 +2439,133 @@ mod tests {
                 json!({ "reason": "relay unreachable", "since_ms": now * 1000, "checks": 0 });
             rows.push(p);
         }
-        assert_eq!(answerable_open(&rows), 0, "unconfirmed requests filled the budget");
-        let mut confirmed = stored_pending("vc-elev-c", now, "pending");
-        confirmed.proposal_json["request_event_id"] = json!("c".repeat(64));
-        rows.push(confirmed);
-        assert_eq!(answerable_open(&rows), 1);
+        assert_eq!(answerable_open(&rows), MAX_OPEN_CASES, "unconfirmed requests are outside the budget");
+        rows.push(stored_pending("vc-elev-unbound", now, "pending"));
+        assert_eq!(answerable_open(&rows), MAX_OPEN_CASES, "an unbound legacy row counts");
+    }
+
+    /// Review 8, N1: the bound on an unconfirmed request is not a count of
+    /// cycles. Extra cycles (one after every non-approval decision and every
+    /// application) re-check it many times within minutes; it stays open,
+    /// bound and counted, until the window has passed.
+    #[tokio::test]
+    async fn r8_n1_extra_cycles_never_close_an_unconfirmed_case_in_minutes() {
+        use crate::services::acsp::client::RequestCheck;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        repo.open_case(&stored_pending("vc-elev-burst", 0, "pending")).await.unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-burst", &"1".repeat(64), "relay timed out").await.unwrap();
+        for _ in 0..(3 * case_application::UNCONFIRMED_CHECK_LIMIT) {
+            case_application::recheck_unconfirmed(&repo, CASE_PREFIX, |_id| async move {
+                RequestCheck::Unreachable("connection refused".into())
+            })
+            .await
+            .unwrap();
+        }
+        let p = repo.get("vc-elev-burst").await.unwrap().unwrap();
+        assert_eq!(p.status, "pending", "closed within minutes by a burst of cycles");
+    }
+
+    /// Review 8, N1: the bound is elapsed time since the request went
+    /// unconfirmed (the marker's `since_ms`) AND a minimum number of relay
+    /// checks. Neither alone closes the case; together they do, saying it
+    /// was unconfirmed at the bound, classed as a transport failure, and
+    /// listed for a receipt. A clock that stepped back is measured from the
+    /// step, so the bound is never out of reach.
+    #[tokio::test]
+    async fn r8_n1_the_bound_needs_the_window_and_the_minimum_checks() {
+        use crate::services::acsp::client::{publish_refusal_class, RequestCheck};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
+        let limit = case_application::UNCONFIRMED_CHECK_LIMIT;
+        let open = |id: &'static str| {
+            let repo = &repo;
+            async move {
+                repo.open_case(&stored_pending(id, 0, "pending")).await.unwrap();
+                repo.stamp_unconfirmed_request(id, &format!("{:0>64}", id.len()), "relay timed out").await.unwrap();
+                repo.get(id).await.unwrap().unwrap().proposal_json["request_unconfirmed"]["since_ms"]
+                    .as_i64()
+                    .unwrap()
+            }
+        };
+        let unreachable = |_id: String| async move { RequestCheck::Unreachable("connection refused".into()) };
+        let status = |id: &'static str| {
+            let repo = &repo;
+            async move { repo.get(id).await.unwrap().unwrap().status }
+        };
+        // Long past the window: still not closed before the minimum checks.
+        let since = open("vc-elev-late").await;
+        for n in 1..limit {
+            let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 3 * window, unreachable).await.unwrap();
+            assert!(r.closed.is_empty(), "closed after {n} check(s), before the minimum");
+        }
+        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 3 * window, unreachable).await.unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-late".to_string()]);
+        let (_, reason) = &r.closed[0];
+        assert!(reason.contains(case_application::CLOSED_AT_BOUND), "{reason}");
+        assert!(reason.contains("could not be reached"), "{reason}");
+        assert!(!reason.contains("not taken"), "{reason}");
+        assert_eq!(publish_refusal_class(reason), "transport");
+        assert_eq!(status("vc-elev-late").await, "publish_failed");
+        // Many checks, but inside the window: open until the window passes.
+        let since = open("vc-elev-soon").await;
+        for _ in 0..(2 * limit) {
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window - 60_000, unreachable).await.unwrap();
+        }
+        assert_eq!(status("vc-elev-soon").await, "pending");
+        let p = repo.get("vc-elev-soon").await.unwrap().unwrap();
+        assert!(case_lifecycle::counts_against_budget(&p), "an unconfirmed case left the budget");
+        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, unreachable).await.unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-soon".to_string()]);
+        // A clock that stepped back an hour: measured from the step.
+        let since = open("vc-elev-back").await;
+        let back = since - window;
+        for _ in 0..limit {
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back, unreachable).await.unwrap();
+        }
+        assert_eq!(status("vc-elev-back").await, "pending");
+        let marker = repo.get("vc-elev-back").await.unwrap().unwrap().proposal_json["request_unconfirmed"].clone();
+        assert_eq!(marker["since_ms"].as_i64(), Some(back), "{marker}");
+        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back + window, unreachable).await.unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-back".to_string()]);
+    }
+
+    /// Review 8, N1: a re-check of a request this server can no longer send
+    /// (not in the journal under its panel key) is not a refusal by the
+    /// relay: it is asked about by id, held is held, and otherwise it is
+    /// counted like an unreachable relay and closes only at the bound, with a
+    /// reason that says this server could not send it again.
+    #[tokio::test]
+    async fn r8_n1_a_request_that_cannot_be_resent_is_not_closed_as_refused() {
+        use crate::services::acsp::client::{publish_refusal_class, recheck_unsendable, RequestCheck};
+        assert_eq!(recheck_unsendable(Some(true), "missing".into()), RequestCheck::Held);
+        assert!(matches!(recheck_unsendable(Some(false), "missing".into()), RequestCheck::NotResendable(_)));
+        assert!(matches!(recheck_unsendable(None, "missing".into()), RequestCheck::NotResendable(_)));
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        repo.open_case(&stored_pending("vc-elev-gone", 0, "pending")).await.unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-gone", &"9".repeat(64), "relay timed out").await.unwrap();
+        let since = repo.get("vc-elev-gone").await.unwrap().unwrap().proposal_json["request_unconfirmed"]["since_ms"]
+            .as_i64()
+            .unwrap();
+        let gone = |_id: String| async move {
+            recheck_unsendable(None, "the signed request is not in this server's request journal under its panel key".into())
+        };
+        let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
+        let first = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 1_000, gone).await.unwrap();
+        assert!(first.closed.is_empty(), "closed at once, as if the relay had refused: {first:?}");
+        let p = repo.get("vc-elev-gone").await.unwrap().unwrap();
+        assert_eq!(p.status, "pending");
+        assert!(p.proposal_json["request_unconfirmed"]["reason"].as_str().unwrap().contains("journal"));
+        let mut last = first;
+        for _ in 1..case_application::UNCONFIRMED_CHECK_LIMIT {
+            last = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, gone).await.unwrap();
+        }
+        let (_, reason) = &last.closed[0];
+        assert!(reason.contains("could not send request"), "{reason}");
+        assert!(!reason.contains("not taken"), "{reason}");
+        assert_eq!(publish_refusal_class(reason), "transport");
     }
 
     fn node(id: u32, label: &str, node_type: &str, authored: bool, domain: Option<&str>) -> Node {
