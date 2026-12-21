@@ -138,6 +138,28 @@ impl AcspClient {
                 event.as_json().as_bytes(),
             )
             .map_err(|e| format!("ACSP request journal: {e}"))?;
+            // A case-opening request: a temporary refusal is retried, and a
+            // transport failure never closes the case while the relay may
+            // hold the request (independent review 4, L1). The same signed
+            // event (same id) is re-sent each time.
+            let client = &self.client;
+            let event = &event;
+            let outcome = publish_with_retries(
+                PUBLISH_ATTEMPTS,
+                PUBLISH_BACKOFF,
+                || async move { send_attempt(client, event).await },
+                || async move { relay_holds(client, event).await },
+            )
+            .await?;
+            if let PublishOutcome::Unconfirmed(why) = outcome {
+                warn!(
+                    "[ACSP] request {} for case {} unconfirmed ({why}); the case stays open bound to it and expires if no decision arrives",
+                    event.id,
+                    event.tags.identifier().unwrap_or_default()
+                );
+            }
+            debug!("[ACSP] published kind {} event {}", ev.kind, event.id);
+            return Ok(event.id.to_hex());
         }
         let output = self
             .client
@@ -309,6 +331,183 @@ impl AcspClient {
 
 /// How long a lag recovery waits for the relay to return the re-read window.
 pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+// ---------------------------------------------------------------------------
+// Publishing a case-opening request (independent review 4, L1)
+// ---------------------------------------------------------------------------
+
+/// Attempts at publishing one case-opening request before giving up.
+pub const PUBLISH_ATTEMPTS: u32 = 3;
+/// Back-off between attempts, multiplied by the attempt number.
+pub const PUBLISH_BACKOFF: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long asking the relay whether it holds a request may take.
+pub const RELAY_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How one attempt to send a signed event ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SendAttempt {
+    /// The relay stored it (`OK true`, or `OK false` with `duplicate:`).
+    Stored,
+    /// `OK false` with this reason: the relay did not store it.
+    Refused(String),
+    /// No relay answer (connection failure, timeout): the relay may have
+    /// stored it.
+    Transport(String),
+}
+
+/// What publishing a request came to when it did not fail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PublishOutcome {
+    /// The relay stored it (acknowledged, or found there after a transport
+    /// failure).
+    Stored,
+    /// The relay did not answer and could not be asked: it may hold the
+    /// request, so the case is not closed.
+    Unconfirmed(String),
+}
+
+/// The NIP-01 machine-readable prefixes of an `OK false` message.
+const NIP01_PREFIXES: [&str; 9] = [
+    "duplicate:", "pow:", "blocked:", "rate-limited:", "invalid:", "restricted:", "error:",
+    "auth-required:", "payment-required:",
+];
+
+/// Classify a relay's answer for one relay. An `OK false` message carries a
+/// NIP-01 prefix; anything else the pool reports (a timeout, "not
+/// connected") is a transport failure.
+pub(crate) fn classify_relay_message(message: &str) -> SendAttempt {
+    let m = message.trim();
+    let lower = m.to_ascii_lowercase();
+    if lower.starts_with("duplicate:") {
+        return SendAttempt::Stored;
+    }
+    if NIP01_PREFIXES.iter().any(|p| lower.starts_with(p)) {
+        return SendAttempt::Refused(m.to_string());
+    }
+    SendAttempt::Transport(m.to_string())
+}
+
+/// A refusal the relay asks to be retried: `error:` (the forum's "relay
+/// schema incomplete …; retry later", "could not look up the request's
+/// case; retry", "could not record the request's case; retry") and
+/// `rate-limited:`. Every other prefix (`blocked:`, `invalid:`, …) is final.
+pub(crate) fn is_transient_refusal(reason: &str) -> bool {
+    let lower = reason.trim().to_ascii_lowercase();
+    lower.starts_with("error:") || lower.starts_with("rate-limited:")
+}
+
+/// Publish one signed request with a bounded retry (review 4, L1):
+///
+/// * stored: done;
+/// * a final refusal (`blocked: case_held_by_another_request`, `invalid:`,
+///   …): `Err` at once: the forum guarantees it did not store it;
+/// * a temporary refusal (`error:`, `rate-limited:`): retried, `Err` after
+///   `attempts`;
+/// * a transport failure: the relay is asked whether it holds the event
+///   (`lookup`): held is stored; not held is retried, `Err` after
+///   `attempts`; when the LAST attempt can neither send nor ask, the outcome
+///   is [`PublishOutcome::Unconfirmed`] and the case stays open, because
+///   the forum may hold an open case for it.
+///
+/// `send` re-sends the same signed event each time, so a request the relay
+/// already stored is answered `duplicate:`.
+pub(crate) async fn publish_with_retries<S, SF, L, LF>(
+    attempts: u32,
+    backoff: std::time::Duration,
+    mut send: S,
+    mut lookup: L,
+) -> Result<PublishOutcome, String>
+where
+    S: FnMut() -> SF,
+    SF: std::future::Future<Output = SendAttempt>,
+    L: FnMut() -> LF,
+    LF: std::future::Future<Output = Option<bool>>,
+{
+    let attempts = attempts.max(1);
+    let mut last = String::from("no attempt was made");
+    for n in 1..=attempts {
+        let mut unknown = None;
+        match send().await {
+            SendAttempt::Stored => return Ok(PublishOutcome::Stored),
+            SendAttempt::Refused(r) if is_transient_refusal(&r) => {
+                last = format!("forum rejected: {r} (temporary refusal; {n} attempt(s))");
+            }
+            SendAttempt::Refused(r) => return Err(format!("forum rejected: {r}")),
+            SendAttempt::Transport(e) => match lookup().await {
+                Some(true) => return Ok(PublishOutcome::Stored),
+                Some(false) => {
+                    last = format!(
+                        "ACSP publish failed: {e}; the relay does not hold the request ({n} attempt(s))"
+                    );
+                }
+                None => {
+                    unknown = Some(format!(
+                        "ACSP publish failed: {e}; the relay could not be asked whether it holds the request"
+                    ));
+                }
+            },
+        }
+        if n == attempts {
+            if let Some(u) = unknown {
+                return Ok(PublishOutcome::Unconfirmed(u));
+            }
+        } else {
+            if let Some(u) = unknown {
+                last = u;
+            }
+            tokio::time::sleep(backoff * n).await;
+        }
+    }
+    Err(last)
+}
+
+/// One attempt at sending `event` through `client`'s relay pool.
+async fn send_attempt(client: &Client, event: &Event) -> SendAttempt {
+    match client.send_event(event).await {
+        Err(e) => SendAttempt::Transport(e.to_string()),
+        Ok(output) if !output.success.is_empty() => SendAttempt::Stored,
+        Ok(output) => classify_relay_message(
+            output
+                .failed
+                .values()
+                .next()
+                .map(String::as_str)
+                .unwrap_or("no relay accepted the event"),
+        ),
+    }
+}
+
+/// Whether the relay holds `event` (asked by id): `None` when it cannot be
+/// asked.
+async fn relay_holds(client: &Client, event: &Event) -> Option<bool> {
+    match client
+        .fetch_events(Filter::new().id(event.id), RELAY_LOOKUP_TIMEOUT)
+        .await
+    {
+        Ok(events) => Some(events.into_iter().any(|e| e.id == event.id)),
+        Err(_) => None,
+    }
+}
+
+/// The class of a `publish_failed` reason, for the lifecycle view:
+/// `held_by_another_request` (the forum's case-holding rule: another author
+/// opened this case id first; independent review 4, M3), `transient` (a
+/// temporary refusal outlasted the retries), `transport` (the relay could not
+/// be reached and does not hold the request), `refused` (any other final
+/// refusal) or `unknown`.
+pub fn publish_refusal_class(reason: &str) -> &'static str {
+    if reason.contains("case_held_by_another_request") {
+        "held_by_another_request"
+    } else if reason.contains("temporary refusal") {
+        "transient"
+    } else if reason.contains("ACSP publish failed") {
+        "transport"
+    } else if reason.contains("forum rejected") {
+        "refused"
+    } else {
+        "unknown"
+    }
+}
 
 /// Feed relay notifications through `intake` into `sink` until the pool shuts
 /// down or the sink closes.
@@ -1817,5 +2016,74 @@ mod tests {
         // After a restart, a decision signed up to the skew before now is re-read.
         assert!(subscription_since(Some(&c), NOW + 10) <= NOW - crate::services::signed_decision::FUTURE_SKEW_SECS);
     }
-}
 
+    // -----------------------------------------------------------------
+    // Independent review 4 (2026-12-21), L1: publishing a request
+    // -----------------------------------------------------------------
+
+    /// Run the publish policy against scripted relay answers; returns the
+    /// outcome and how many sends and lookups it made.
+    async fn publish_script(
+        sends: Vec<SendAttempt>,
+        lookups: Vec<Option<bool>>,
+    ) -> (Result<PublishOutcome, String>, usize, usize) {
+        let sends = std::sync::Mutex::new(sends.into_iter());
+        let lookups = std::sync::Mutex::new(lookups.into_iter());
+        let (ns, nl) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+        let out = publish_with_retries(
+            PUBLISH_ATTEMPTS,
+            std::time::Duration::from_millis(1),
+            || {
+                ns.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let next = sends.lock().unwrap().next().expect("an unexpected send");
+                async move { next }
+            },
+            || {
+                nl.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let next = lookups.lock().unwrap().next().expect("an unexpected lookup");
+                async move { next }
+            },
+        )
+        .await;
+        (out, ns.into_inner(), nl.into_inner())
+    }
+
+    /// Review 4, L1: the relay's refusals are classified. A final refusal
+    /// (the case held by another request) closes at once; a temporary one
+    /// is retried a bounded number of times; a transport failure asks the
+    /// relay for the request id before deciding, and never closes a case
+    /// the forum may hold. Before, every `Err` closed the case.
+    #[tokio::test]
+    async fn r4_l1_a_relay_refusal_is_classified_retried_and_never_closes_a_case_the_forum_may_hold() {
+        use SendAttempt::*;
+        assert_eq!(classify_relay_message("blocked: case_held_by_another_request"), Refused("blocked: case_held_by_another_request".into()));
+        assert_eq!(classify_relay_message("duplicate: already have this event"), Stored);
+        assert_eq!(classify_relay_message("timeout"), Transport("timeout".into()));
+        assert!(is_transient_refusal("error: relay schema incomplete (broker_cases); retry later"));
+        assert!(!is_transient_refusal("blocked: case_held_by_another_request"));
+        // Final: one send, no lookup.
+        let (out, n, l) = publish_script(vec![Refused("blocked: case_held_by_another_request".into())], vec![]).await;
+        assert_eq!((n, l), (1, 0));
+        let reason = out.unwrap_err();
+        assert_eq!(publish_refusal_class(&format!("the signed request was not taken: {reason}")), "held_by_another_request");
+        // Temporary, then stored.
+        let (out, n, _) = publish_script(vec![Refused("error: could not look up the request's case; retry".into()), Stored], vec![]).await;
+        assert_eq!((out, n), (Ok(PublishOutcome::Stored), 2));
+        // Temporary every time: bounded, then classified transient.
+        let e = || Refused("error: the relay could not record the request's case; retry".into());
+        let (out, n, _) = publish_script(vec![e(), e(), e()], vec![]).await;
+        assert_eq!(n, PUBLISH_ATTEMPTS as usize);
+        assert_eq!(publish_refusal_class(&out.unwrap_err()), "transient");
+        // A timeout whose request the relay did store: stored, no resend.
+        let (out, n, l) = publish_script(vec![Transport("timeout".into())], vec![Some(true)]).await;
+        assert_eq!((out, n, l), (Ok(PublishOutcome::Stored), 1, 1));
+        // Timeouts the relay confirms it does not hold: closed as transport.
+        let t = || Transport("timeout".into());
+        let (out, _, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
+        assert_eq!(l, 3);
+        assert_eq!(publish_refusal_class(&out.unwrap_err()), "transport");
+        // The last attempt can neither send nor ask: the case stays open.
+        let (out, _, _) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), None]).await;
+        assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
+    }
+}
