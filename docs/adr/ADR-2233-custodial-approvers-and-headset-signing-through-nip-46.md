@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
-verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
+verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
+verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
 repo: visionclaw
@@ -342,3 +342,45 @@ The following are NOT changed by this round. They are written here so that a per
 - **An `elevating` case whose pull request or repository was deleted** stays `elevating` for ever (it predates this branch).
 
 **Nobody has run this against a live relay, forum, signer or GitHub, nor started the server with these actors.** Everything above rests on source reading, library unit tests and the property test, a SQL replay by the reviewer, and, for F3, a reading of the forum's committed source. The actors' timers and message order were not run under Actix.
+
+### Restated after the eighth review — 2026-12-21
+
+The eighth independent review (estate-audit file `r8-review-2026-12-21.md`; the note below) lists the residual risks a human must accept knowingly. Restated here, with what this round changed:
+
+- **Orphan cases on the forum (new).** VisionClaw's own last re-send of an unconfirmed request can land at the relay after the bound has closed the case. The forum then shows a case VisionClaw no longer tracks; a forum admin's decision on it is refused by a log line, and the case appears on no VisionClaw view. Since this round a closure at the bound publishes the expiry receipt when the relay is reachable, but that is a panel update the forum does not close its case from, and the budget now limits how many such cases can exist (about five an hour for class elevation).
+- **Siblings on the forum.** VisionClaw and the forum can still name different successors of one decision (VisionClaw: the first it receives live, the first signed in a lag re-read, the first received when parked; the forum: the first whose projection commits). Since this round that can only fail safe: siblings that disagree in class are never applied here.
+- **`elevated` means "merged", not "the approved draft landed"** (review 6, F4).
+- **Branch ownership** rests on a commit-message trailer that anyone with push access could write.
+- **A second process** on one data directory is unsupported and undetected.
+- **Clock rules remain** (the TTL and a case's age). **A forward clock jump (new)** of 14 days or more now expires every pending case in the running process, not only at boot. The unconfirmed bound is now measured in time as well; a backward jump is measured from the step.
+- **Squatting of case ids** (review 4, M3) is accepted and only made visible.
+- **The pull-request call is still an unguarded window** (I2 and I5).
+- **F9 and F10** stand as review 6 described them.
+- **A deleted pull request** leaves its case `elevating` for ever.
+- **Nobody has run this against a live relay, forum, signer or GitHub, nor started the server with these actors.**
+
+## Note — 2026-12-21: an eighth independent review — the budget bounds the forum again, conflicting siblings never apply
+
+An eighth independent reviewer read the sixth round's answer at `459064b4a` (estate-audit file `r8-review-2026-12-21.md`). It found review 6's two conditions met, and would merge once two more were met: N1 (MEDIUM), opened by review 6's F1 fix, and N2 (LOW-MEDIUM); N3 and N4 (LOW) it wanted in the same pass. This round adds no case state, route, setting, timer or message type, and restructures nothing. Each commit message states its interaction with the open-case budget, supersession (live, parked, chain, refused sibling), retry, re-proposal, boot reconciliation, expiry and the unconfirmed marker.
+
+**The two conditions.**
+1. *N1* (`270daaa2d`). Unconfirmed cases count against the open-case budget again (`counts_against_budget` is `pending` and bound), so the budget is again an upper bound on the cases the forum can see. The re-check bound is now time AND checks: a case closes at the bound only when 60 minutes have passed since the marker's `since_ms` and it has had at least six relay checks, so a burst of extra cycles cannot close it in minutes and a long outage of VisionClaw itself still asks the relay six times. A re-check that cannot re-send the request (not in the journal under the panel key) asks the relay by id and otherwise counts like an unreachable relay, closing only at the bound with a reason that says so, never as a refusal. A closure at the bound publishes the expiry receipt (kind 31404, the existing path) when the relay is reachable, and is classed `transport` on the lifecycle view. The marker (reason, since, checks) is shown in the case history and on the lifecycle view, and in the control centre's case detail and lifecycle view.
+2. *N2* (`ca2681f69`). A supersession refused as a second successor whose action is not approval-class, naming any link on a case's chain, stops the case: `permits_application` is false, `confirm_in_force` stops it, and an `approved` or `failed` case moves to `superseded` saying the forum relayed conflicting supersessions. So the two sides can only disagree in the fail-safe direction, whichever sibling either kept. Parked supersessions settle in the order they were received.
+
+**What "first received" means, path by path** (correcting the sixth-review note's "it keeps the first it receives", which was not true on the catch-up paths):
+- live delivery: the first successor broadcast to the subscription is recorded;
+- lag recovery: the re-read window is processed in signed order (`created_at`, then id), so among siblings re-read together the earliest-signed is recorded;
+- parked supersessions (received before their decision): settled in received order, which on a cold catch-up is the order the relay returned them.
+On every path, siblings that disagree in class are never applied (N2), so the order decides only which of two same-class siblings is recorded. This holds with relays that do and do not store at most one successor per decision, and with events a subscriber already holds.
+
+**N3 and N4.**
+- N3 (`24fcd98a8`): a supersession of a legacy `approved` row whose body names a pull request is `pending-review` with no move, so boot still tracks the pull request (`elevating`). A legacy `elevating` row with no pull request whose approval a supersession took out of force before boot goes on `failed → superseded` (the table's row) rather than staying `failed` with a refusal in force. The decision subscription starts only after boot reconciliation has succeeded; decisions signed meanwhile are caught up from the cursor (or, with none yet, from when the process started).
+- N4 (`243089764`): the chain flag is trusted only when the path splits into one outcome per link; decision and supersession intake refuse actions outside the contract's vocabulary (`DECISION_ACTIONS`, the forum's `DecisionOutcome::action_str`), as malformed.
+
+**Informational items taken.** One unreadable case body no longer fails every read of its prefix, so boot reconciliation and upkeep continue; the row is skipped, logged at boot and listed on the lifecycle view (`81cca7911`). A closure at the bound is classed `transport` (`270daaa2d`).
+
+**Tests.** The property test and the all-pairs test were extended (`937e89d51`): I1 and the budget are now judged from the raw rows and the model's own record, not the store's own predicates; the marker is a row of the all-pairs test's model; each fix was broken on purpose and the property test failed. The F11 and F6 oracles remain the implementation's own.
+
+**Additions in this round** (for the "add nothing" rule): constant `UNCONFIRMED_WINDOW` (60 min) and the phrase constant `CLOSED_AT_BOUND`; enum variant `RequestCheck::NotResendable`; fields `OutcomeInForce::sibling_conflict` and `RecheckReport::at_bound`; an eighth column `ids` in `OUTCOME_IN_FORCE_SQL`; JSON keys `request_unconfirmed` (case history), `pending_unconfirmed` and `unreadable_cases` (lifecycle view); functions `unconfirmed_marker_of`, `note_unconfirmed_check_at`, `recheck_unconfirmed_at`, `recheck_unsendable`, `check_contract_action`, `unreadable_cases_with_prefix`, `spawn_decision_subscription` (moved code), and private helpers; the test-only `insert_raw_case`; in the client, the `RequestUnconfirmed` type, `parseRequestUnconfirmed`, `requestUnconfirmedText`, the `requestUnconfirmed`, `pendingUnconfirmed` and `unreadableCases` fields, and two sections of the existing lifecycle view. No state, route, setting, timer, message type, table or column.
+
+**Not run:** a live relay, forum, signer or GitHub; a server start; the actors' timers and message order under Actix (so the subscription's new start point and the receipts at the bound are covered by reading, not by a test). The forum was read at `3af16705` on `fix/estate-audit-2026-12-20`, where another change is making the relay store at most one successor per decision; VisionClaw's rule above does not depend on it.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
+verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -504,3 +504,8 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
 The decision holds.
+
+
+## Re-verification — 2026-12-21 (`937e89d51`)
+
+Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The unconfirmed-request bound is measured in time and checks, a closure at the bound publishes the existing expiry receipt, and each actor starts its decision subscription only after boot reconciliation has succeeded (`spawn_decision_subscription`, the existing spawning code moved, not new code). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.

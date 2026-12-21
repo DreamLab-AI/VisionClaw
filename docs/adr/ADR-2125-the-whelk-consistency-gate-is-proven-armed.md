@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
+verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -163,3 +163,8 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the cycle now expires stale pending cases and re-checks unconfirmed requests before it proposes. The drive (and the cycle) wait for a boot reconciliation that succeeded. The consistency gate is not touched: it still runs on every claim, before any pull request, and still fails closed.
 
 The decision holds.
+
+
+## Re-verification — 2026-12-21 (`937e89d51`)
+
+Governed change in `1c2640eda..937e89d51` to `src/actors/elevation_actor.rs` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date): the open-case budget, the unconfirmed-request bound and its receipt, and when the decision subscription starts. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.

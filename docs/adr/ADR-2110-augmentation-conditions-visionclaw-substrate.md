@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
+verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -439,3 +439,14 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 - `src/adapters/sqlite_enrichment_repository.rs` (`d1788cb06`): a new store error, `SecondSuccessor`, for a second supersession of one decision. The judgment surfaces this record instruments keep their columns and reads.
 
 The decision holds; the expiry commitment is now met while the server runs, not only at boot. Not run: the probe itself (it needs the dev container and a live server).
+
+
+## Re-verification — 2026-12-21 (`937e89d51`)
+
+Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs` (`270daaa2d`, `24fcd98a8`): a pending case whose request the relay has not confirmed counts against the open-case budget again, and closes `publish_failed` only after 60 minutes and at least six relay checks, with the same `elevation_expired` receipt an expired case gets; the decision subscription starts after boot reconciliation has succeeded.
+- `src/adapters/sqlite_enrichment_repository.rs` (`81cca7911`): a row whose body cannot be read is skipped by the prefix read and listed, instead of failing the read.
+- `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`270daaa2d`): the case detail shows an unconfirmed request (reason, since, checks); the lifecycle view lists unconfirmed requests and unreadable rows.
+
+The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
