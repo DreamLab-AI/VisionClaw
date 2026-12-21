@@ -565,7 +565,11 @@ const INFER_META_IRI: &str = "urn:ngm:inference:meta";
 // ADR-099 D3: provenance vocabulary attached to every inferred quad so the
 // asserted-vs-inferred distinction is queryable and each inference traces to a
 // reasoner run.
-const P_PROV_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
+/// PROV-O `wasGeneratedBy`: links a derived subject to the activity that
+/// produced it (inference runs, and the decide path's write-back provenance).
+pub const P_PROV_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
+/// The owner DID a scoped `:summary` write-back attributes its subject to.
+pub const P_OWNER_DID: &str = "https://narrativegoldmine.com/ns/v1#ownerDid";
 const T_PROV_ACTIVITY: &str = "http://www.w3.org/ns/prov#Activity";
 const P_PROV_ENDED_AT: &str = "http://www.w3.org/ns/prov#endedAtTime";
 const P_DERIVATION: &str = "https://narrativegoldmine.com/ns/v1#derivation";
@@ -815,8 +819,6 @@ impl OxigraphOntologyRepository {
         activity_urn: &str,
         summary_triples: Vec<(String, String, String)>,
     ) -> RepoResult<()> {
-        const P_PROV_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
-        const P_OWNER_DID: &str = "https://narrativegoldmine.com/ns/v1#ownerDid";
 
         if !iri_is_safe(activity_urn) {
             return Err(db_err(format!("unsafe activity URN: {activity_urn}")));

@@ -34,15 +34,33 @@ const FORBIDDEN_GRAPHS: [&str; 2] = [
 
 /// Predicates only the decide path writes into `:summary`: the decision
 /// provenance of a write-back (its outcome, its approver's label, its
-/// no-human-signer mark) and the regeneration marker. A caller of this route
-/// may not write them, so no decision, approver or label can be asserted here
-/// without a decision behind it (independent review, 2026-12-21, item 7).
-pub(crate) const RESERVED_PREDICATES: [&str; 4] = [
+/// no-human-signer mark, the activity that generated it and the owner DID it
+/// is attributed to) and the regeneration marker. A caller of this route may
+/// not write them, so no decision, approver, activity or owner can be
+/// asserted here without a decision behind it (independent review,
+/// 2026-12-21, item 7; the activity and owner predicates were added after the
+/// second review, finding 6).
+pub(crate) const RESERVED_PREDICATES: [&str; 6] = [
     crate::handlers::enrichment_proposals_handler::P_ENRICHMENT_DECISION,
     crate::handlers::enrichment_proposals_handler::P_APPROVER_LABEL,
     crate::handlers::enrichment_proposals_handler::P_NO_HUMAN_SIGNER,
     "https://narrativegoldmine.com/ns/v1#regeneratedAt",
+    crate::adapters::oxigraph_ontology_repository::P_PROV_GENERATED_BY,
+    crate::adapters::oxigraph_ontology_repository::P_OWNER_DID,
 ];
+
+/// Subject namespaces the decide path writes its write-backs under: the
+/// owner-scoped proposal URN (`urn:visionclaw:kg:<owner>:...`) and the
+/// unscoped fallback (`urn:ngm:enrichment-proposal:<case>`). Those subjects
+/// already carry a decision's provenance, so this route may add nothing to
+/// them (independent review 2, 2026-12-21, finding 6).
+pub(crate) const RESERVED_SUBJECT_PREFIXES: [&str; 2] =
+    ["urn:visionclaw:kg:", "urn:ngm:enrichment-proposal:"];
+
+/// A term as written, without surrounding angle brackets.
+fn bare(term: &str) -> &str {
+    term.trim().trim_start_matches('<').trim_end_matches('>')
+}
 
 /// The only writable derived graphs.
 const ALLOWED_GRAPHS: [&str; 2] = [
@@ -88,7 +106,18 @@ pub(crate) fn validate_derived_quads(quads: &[DerivedQuad]) -> Result<(), HttpRe
                 "detail": "derived writes may not target :assert or :inferred",
             })));
         }
-        if RESERVED_PREDICATES.contains(&q.p.trim().trim_start_matches('<').trim_end_matches('>')) {
+        if RESERVED_SUBJECT_PREFIXES
+            .iter()
+            .any(|prefix| bare(&q.s).starts_with(prefix))
+        {
+            warn!("[ontology-derived] rejected write to a decision subject: {}", q.s);
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "reserved subject",
+                "subject": q.s,
+                "detail": "this subject is a decision's write-back; only a decision writes to it",
+            })));
+        }
+        if RESERVED_PREDICATES.contains(&bare(&q.p)) {
             warn!("[ontology-derived] rejected reserved predicate write: {}", q.p);
             return Err(HttpResponse::BadRequest().json(json!({
                 "error": "reserved predicate",
@@ -476,6 +505,81 @@ mod tests {
             graph: "urn:ngm:graph:ontology:summary".into(),
             s: "urn:ngm:concept:x".into(),
             p: "http://www.w3.org/2000/01/rdf-schema#comment".into(),
+            o: "a derived note".into(),
+        }];
+        assert!(validate_derived_quads(&ok).is_ok());
+    }
+
+    /// Independent review 2 (2026-12-21), finding 6: the decide path also
+    /// writes `prov:wasGeneratedBy <activity>` and `ownerDid`, and its
+    /// subjects carry `approverLabel "human"`. Before, this route accepted
+    /// both predicates and any triple on those subjects, so a power user could
+    /// pin a signed decision's activity and a human's DID on any subject.
+    #[tokio::test]
+    async fn attack_a_derived_write_borrows_a_decisions_activity_owner_or_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, _enrich) = repos(dir.path()).await;
+        let pk = "a".repeat(64);
+        let comment = "http://www.w3.org/2000/01/rdf-schema#comment";
+        let attempts = [
+            (
+                "urn:ngm:concept:x".to_string(),
+                "http://www.w3.org/ns/prov#wasGeneratedBy".to_string(),
+                "urn:visionclaw:execution:sha256-12-aaaaaaaaaaaa".to_string(),
+            ),
+            (
+                "urn:ngm:concept:x".to_string(),
+                "https://narrativegoldmine.com/ns/v1#ownerDid".to_string(),
+                format!("did:nostr:{pk}"),
+            ),
+            (
+                "urn:ngm:concept:x".to_string(),
+                "<http://www.w3.org/ns/prov#wasGeneratedBy>".to_string(),
+                "urn:x".to_string(),
+            ),
+            (
+                format!("urn:visionclaw:kg:{pk}:sha256-12-deadbeef0000"),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+            (
+                format!("<urn:visionclaw:kg:{pk}:sha256-12-deadbeef0000>"),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+            (
+                "urn:ngm:enrichment-proposal:case-1".to_string(),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+        ];
+        for (s, p, o) in attempts {
+            let quads = vec![DerivedQuad {
+                graph: "urn:ngm:graph:ontology:summary".into(),
+                s,
+                p,
+                o,
+            }];
+            if validate_derived_quads(&quads).is_ok() {
+                onto.append_derived_quads(
+                    quads.into_iter().map(|q| (q.graph, q.s, q.p, q.o)).collect(),
+                )
+                .await
+                .unwrap();
+            }
+        }
+        let summary = summary_text(&onto).await;
+        assert!(
+            !summary.contains("wasGeneratedBy")
+                && !summary.contains("ownerDid")
+                && !summary.contains("added"),
+            "a decision's provenance or subject was written through the derived route: {summary}"
+        );
+        // Ordinary derived quads on concept subjects still pass.
+        let ok = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:observed".into(),
+            s: "urn:ngm:concept:x".into(),
+            p: comment.into(),
             o: "a derived note".into(),
         }];
         assert!(validate_derived_quads(&ok).is_ok());
