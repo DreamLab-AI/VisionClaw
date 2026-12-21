@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
+verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -247,5 +247,13 @@ Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`
 Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
 
 - `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+
+- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): only the pull-request call changed (a branch per proposal, fourth independent review, H2). The vault markdown it commits, and the frontmatter gate before it, are unchanged.
 
 The decision holds.

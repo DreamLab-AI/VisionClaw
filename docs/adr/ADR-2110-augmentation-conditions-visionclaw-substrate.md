@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
+verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -421,3 +421,12 @@ Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs` (state machine in `lifecycle.rs`), `src/handlers/broker_inbox_handler.rs`: case statuses move only through the state machine and two broker routes are added. The judgment surfaces this decision instruments (decision rows, approver labels, KPI reads, the broker queue) keep their columns and reads; the gate's refusal is still an unattributed `system:whelk-gate` row, now recorded beside the human approval. The control-centre files it governs (`AcspCaseQueue.tsx`, `brokerCaseQueue.ts`) gain a case-lifecycle tab and the case's state in its history (`54c63b4d7`); `brokerCaseQueue.ts` is unchanged.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+
+- `scripts/activation/adr-2110-check.py` (`b5877b087`): the broker probe no longer seeds a case into the live `enrichment.sqlite3` or deletes rows from it, because only the case state machine writes those tables (review 4, L3). It uses a pending `high`/`critical`-tier case the inbox already serves, posts unsigned recommendations without a rationale (each must be refused 422), and reads the case history route before and after to show nothing was recorded. With no such case it fails as "not exercised" instead of seeding one. The other probes are unchanged. This amends "It seeds its own labelled fixtures" above for the broker probe only.
+- `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`e673cf23c`, `7f7a147de`): the claim and the retry require the approval to be in force, boot reconciliation runs before any drive, and the control centre offers Retry only when the server allows it. The judgment surfaces this record instruments keep their columns and reads.
+
+The decision holds. Not run: the probe itself (it needs the dev container and a live server).

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -299,5 +299,13 @@ Re-verified at `462deb34b` (`git diff 7da4c1798..462deb34b` over the governed pa
 Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
 
 - `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` (`6e71800be`): `P_PROV_GENERATED_BY` and `P_OWNER_DID` become public constants so the derived route can reserve them; what is written, and to which graph, is unchanged.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+
+- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): the two pull-request calls name their branch from the proposal id (`PrOwner::Proposal`) instead of the agent id, so two proposals by one agent no longer share a branch (fourth independent review, H2). Provenance emission and the append-only provenance graph are untouched.
 
 The decision holds.

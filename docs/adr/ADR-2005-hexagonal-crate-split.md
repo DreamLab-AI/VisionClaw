@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
+verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -486,5 +486,13 @@ The decision holds.
 Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
 
 - `src/actors/case_application.rs` (new, `pub(crate)`), `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/mod.rs`: the two elevation actors share one application module and drive from the store. Both stay in the root crate's `src/actors`, which this decision leaves in the root binary; no crate boundary or layer direction changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`e673cf23c`), `src/services/github_pr_service.rs` (`b7b9efd49`): the boot reconciliation, drive gate and pre-request check stay in the root crate's actor layer, reading the store through the existing adapter; the pull-request service stays a root-crate service. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
 The decision holds.
