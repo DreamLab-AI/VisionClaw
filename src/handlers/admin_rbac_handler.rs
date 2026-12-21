@@ -10,6 +10,7 @@
 //! |--------|-------------------------------------|----------|----------------------------|
 //! | GET    | `/api/admin/rbac/whoami`            | any auth | caller's own resolved role |
 //! | GET    | `/api/admin/rbac/users`             | Admin    | list explicit assignments  |
+//! | GET    | `/api/admin/rbac/audit`             | Admin    | read recorded role changes |
 //! | PUT    | `/api/admin/rbac/users/{pubkey}/role` | Admin  | assign a role              |
 //! | DELETE | `/api/admin/rbac/users/{pubkey}/role` | Admin  | revert to default role     |
 
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::rbac::UserRole;
 use crate::services::nostr_service::NostrService;
 use crate::services::role_store::{
-    global_role_store, CallerAuthority, RoleAssignment, RoleStore, RoleStoreError,
+    global_role_store, CallerAuthority, RoleAssignment, RoleAuditRecord, RoleStore, RoleStoreError,
 };
 use crate::utils::auth::{verify_access, verify_admin, AccessLevel};
 
@@ -53,6 +54,29 @@ impl From<RoleAssignment> for UserRoleView {
 #[derive(Serialize)]
 struct UsersResponse {
     users: Vec<UserRoleView>,
+}
+
+/// Records on an audit page when the request names no `limit`.
+const AUDIT_PAGE_DEFAULT: u32 = 50;
+/// The most records one audit page may hold.
+const AUDIT_PAGE_MAX: u32 = 200;
+
+/// Query of `GET /api/admin/rbac/audit`.
+#[derive(Deserialize)]
+struct AuditQuery {
+    /// Only changes to this pubkey (64 hex characters).
+    target: Option<String>,
+    /// Only records older than this id: the previous page's `next_before`.
+    before: Option<i64>,
+    /// Records per page, 1 to [`AUDIT_PAGE_MAX`].
+    limit: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct AuditResponse {
+    records: Vec<RoleAuditRecord>,
+    /// The `before` that reads the next (older) page; `null` on the last one.
+    next_before: Option<i64>,
 }
 
 /// Body of `PUT /api/admin/rbac/users/{pubkey}/role`.
@@ -114,6 +138,57 @@ pub async fn list_users(req: HttpRequest, nostr: web::Data<NostrService>) -> imp
             warn!("RBAC list_users failed: {e}");
             HttpResponse::InternalServerError().json(ErrorBody {
                 error: format!("failed to list roles: {e}"),
+            })
+        }
+    }
+}
+
+/// GET /api/admin/rbac/audit?target=&before=&limit= — recorded role changes,
+/// newest first (Admin+). Read-only.
+///
+/// Paged by record id, so a change made while a reader pages through neither
+/// repeats nor hides a record. Every record holds public keys, role names and a
+/// time; a storage failure is logged and reported without its detail.
+pub async fn list_audit(req: HttpRequest, nostr: web::Data<NostrService>) -> impl Responder {
+    if let Err(resp) = verify_admin(&req, &nostr).await {
+        return resp;
+    }
+    let bad_request = |error: String| HttpResponse::BadRequest().json(ErrorBody { error });
+    // Read here rather than by an extractor, which would answer a malformed
+    // query before the caller is known to be allowed.
+    let query = match web::Query::<AuditQuery>::from_query(req.query_string()) {
+        Ok(q) => q.into_inner(),
+        Err(e) => return bad_request(format!("invalid query: {e}")),
+    };
+    let limit = query.limit.unwrap_or(AUDIT_PAGE_DEFAULT);
+    if !(1..=AUDIT_PAGE_MAX).contains(&limit) {
+        return bad_request(format!("limit must be between 1 and {AUDIT_PAGE_MAX}"));
+    }
+    let store = match store_or_unavailable() {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    // One record more than the page says whether another page follows.
+    match store
+        .audit_page(query.target.as_deref(), query.before, limit + 1)
+        .await
+    {
+        Ok(mut records) => {
+            let more = records.len() > limit as usize;
+            records.truncate(limit as usize);
+            let next_before = records.last().filter(|_| more).map(|r| r.id);
+            HttpResponse::Ok().json(AuditResponse {
+                records,
+                next_before,
+            })
+        }
+        Err(RoleStoreError::InvalidPubkey(_)) => {
+            bad_request("target must be a 64-character hex pubkey".to_string())
+        }
+        Err(e) => {
+            warn!("RBAC list_audit failed: {e}");
+            HttpResponse::InternalServerError().json(ErrorBody {
+                error: "failed to read the role audit".to_string(),
             })
         }
     }
@@ -285,6 +360,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
         web::scope("/admin/rbac")
             .route("/whoami", web::get().to(whoami))
             .route("/users", web::get().to(list_users))
+            .route("/audit", web::get().to(list_audit))
             .route("/users/{pubkey}/role", web::put().to(assign_role))
             .route("/users/{pubkey}/role", web::delete().to(revoke_role)),
     );

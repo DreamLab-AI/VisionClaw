@@ -132,7 +132,7 @@ pub struct UnsignedWriteRecord {
 }
 
 /// One recorded role change.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct RoleAuditRecord {
     /// Monotonic record id.
     pub id: i64,
@@ -750,32 +750,41 @@ impl RoleStore {
                     "SELECT id, actor, target, old_role, new_role, at
                      FROM role_audit WHERE target = ?1 ORDER BY id",
                 )?;
-                let rows = stmt
-                    .query_map([key], |r| {
-                        Ok((
-                            r.get::<_, i64>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, Option<String>>(3)?,
-                            r.get::<_, Option<String>>(4)?,
-                            r.get::<_, i64>(5)?,
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(rows)
+                let rows = stmt.query_map([key], audit_record)?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
             })
             .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, actor, target, old, new, at)| RoleAuditRecord {
-                id,
-                actor,
-                target,
-                old_role: old.as_deref().and_then(UserRole::parse),
-                new_role: new.as_deref().and_then(UserRole::parse),
-                at,
+        Ok(rows)
+    }
+
+    /// One page of role changes, newest first: at most `limit` records, only
+    /// those older than record `before` when given, only `target`'s when given.
+    /// The records that follow are those before the last one returned.
+    ///
+    /// # Errors
+    /// [`RoleStoreError::InvalidPubkey`] when `target` is not a 64-hex pubkey.
+    pub async fn audit_page(
+        &self,
+        target: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<RoleAuditRecord>, RoleStoreError> {
+        let target = target.map(validate_pubkey).transpose()?;
+        let rows = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(
+                    "SELECT id, actor, target, old_role, new_role, at
+                     FROM role_audit
+                     WHERE (?1 IS NULL OR target = ?1) AND (?2 IS NULL OR id < ?2)
+                     ORDER BY id DESC LIMIT ?3",
+                )?;
+                let rows =
+                    stmt.query_map(rusqlite::params![target, before, limit], audit_record)?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
             })
-            .collect())
+            .await?;
+        Ok(rows)
     }
 
     /// Append one [`UnsignedWrite`] to the audit table.
@@ -977,6 +986,25 @@ impl RoleStore {
 /// to the connection's busy timeout) and read what it committed.
 fn write_tx(c: &mut rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
     c.transaction_with_behavior(TransactionBehavior::Immediate)
+}
+
+/// Read one `role_audit` row selected as `id, actor, target, old_role,
+/// new_role, at`. The table's `CHECK` admits only the four role names and NULL.
+fn audit_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<RoleAuditRecord> {
+    let role = |i: usize| -> rusqlite::Result<Option<UserRole>> {
+        Ok(row
+            .get::<_, Option<String>>(i)?
+            .as_deref()
+            .and_then(UserRole::parse))
+    };
+    Ok(RoleAuditRecord {
+        id: row.get(0)?,
+        actor: row.get(1)?,
+        target: row.get(2)?,
+        old_role: role(3)?,
+        new_role: role(4)?,
+        at: row.get(5)?,
+    })
 }
 
 /// Append a role-change record inside the caller's open transaction, so the
