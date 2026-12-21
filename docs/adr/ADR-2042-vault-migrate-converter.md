@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: [ADR-2113]
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
 verified_paths: [crates/vault-migrate, Cargo.toml, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: the in-place conversion of the corpus repo is committed, after which the crate is kept only as the round-trip/no-op checker
@@ -243,3 +243,11 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
 Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `Cargo.toml` adds a direct `nostr = 0.43.1` dependency (default features off; `std`, `nip44`, `nip46`) to switch on NIP-46 in the version `nostr-sdk` 0.43 already locks; `Cargo.lock` gains only an edge from `nostr` 0.43.1 to the already-present `aes`. The converter is untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+
+- `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
+
+The decision holds.

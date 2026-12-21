@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 91313d934834cb0375492a1bb214861717c6f219
+verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -231,5 +231,13 @@ Census work item 6 is built. Every grant or revoke writes one `role_audit` row (
 Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
 
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+
+- `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
 
 The decision holds.

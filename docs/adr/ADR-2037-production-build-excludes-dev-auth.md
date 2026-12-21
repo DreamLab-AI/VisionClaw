@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 91313d934834cb0375492a1bb214861717c6f219
+verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -239,5 +239,13 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
 
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+
+- `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 
 The decision holds.

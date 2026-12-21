@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -95,3 +95,11 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 **Re-verified 2026-12-20 at `94038d579`.** `git diff 688775d17..a33927b16 -- scripts/gpu-physics-gate.sh` (one commit, `fbb46da25`). The only change is the preflight file check at `scripts/gpu-physics-gate.sh:75-76`: it was `[[ -f agentbox/schema/federation-kinds.json ]]` (dying with "the agentbox submodule is not checked out") and is now `[[ -f src/uri/federation-kinds.json ]]` (dying with "the embedded federation contract is missing from src/uri"), following the ADR-2021 contract move. This record's claim about the gate is that it "runs all of the above plus the CI CPU crates, clippy, fmt and this index check"; that still reads true: `cargo fmt --all --check` `:90`, CPU crates build, clippy and test `:93-98`, the lib suite with the buffer-registry tests `:101`, the lifecycle and SSSP tests under `compute-sanitizer` memcheck `:108-111` (minimum `LIFECYCLE_MIN_TESTS=12`, `:44`), the force-kernel harness `:116-118`, the clippy ceiling `:123-129` and the ADR index check `:132-139`. Every other governed path (the unified GPU compute modules, `sssp.rs`, `physics_config.rs`, `sqlite_settings_repository.rs`, `pathfinding.rs`, the `.cu` source and the force-kernel harness) is unchanged in the range, so the decision (declared-once graph-sized buffers, SSSP results cleared on graph change, SSSP spring adjustment off by default) holds as written. Not run: no GPU test, no cargo command, no gate run. Note for the gate itself: its `KNOWN_STALE_ADRS` list (`:34`) still names only seven older records, so the ADR index step fails on any record in this re-verification round until it is re-stamped. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+
+- `src/utils/unified_gpu_compute/buffers.rs` (`4c284ab5f`): test code only. The registry scan's comment stripper now blanks string literal contents, so the module's own fixture (a two-field `UnifiedGPUCompute` in a raw string) no longer replaces the real struct when `buffers.rs` is listed after `construction.rs`; `every_device_buffer_field_is_registered_fixed_extent_or_nested` now passes and checks the real fields.
+
+The decision holds.

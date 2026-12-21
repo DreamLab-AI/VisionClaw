@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9403971269134e5522dccbe500324a6c4ef509be
+verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
 owner: jjohare
 review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
@@ -76,3 +76,10 @@ The fixture is re-vendored from ontomark tag `v0.10.0` (`fa173a183e65a29944becb6
 
 **Evidence (source and test only; nothing deployed).** `40001e84d` pinned the old rule's three gaps against a transcription of ontomark's (84 held-back cells, 44 where `visibility` was ignored, 8 where an unreadable `public` was ignored, all in the publishing direction). After the change `tests/visibility_rule.rs` requires all 900 cells to equal ontomark's answer, and `tests/ontomark_adversarial.rs` requires VisionClaw's public set to equal `expected/inclusion.json` exactly under vocabulary 3, 2 and none, with no named differences ("Held Scratch" under 3 failed before the fix). `cargo test -p vault-core -p vault -p visionclaw-domain`: every target passes. The root crate's sources changed only in comments and were not built. On visionGraph `origin/main` (`29d6a86dc`, 11,981 pages under `knowledge/` and `working/`, vocabulary 3) the old and new readers agree on every page: 10,071 public under both, 0 changed, no page in a held-back folder, no new problem; VisionClaw tracks no vault of its own beyond test fixtures.
 
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+
+- `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
+
+The decision holds.
