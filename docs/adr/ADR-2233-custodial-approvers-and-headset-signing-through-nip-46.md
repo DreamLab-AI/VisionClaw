@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 91313d934834cb0375492a1bb214861717c6f219
+verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
 verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -167,3 +167,11 @@ An independent reviewer read `fix/golden-thread-2026-12-20` at `83aed36f9` and r
 7. **Items the reviewer did not reach.** `POST /api/ontology/derived` accepted quads using the decide path's provenance predicates, so a power user could write `approverLabel "human"` for a decision that never existed; those predicates (and the regeneration marker) are now refused on that route (`c7a362f84`; test `attack_a_derived_write_forges_a_human_approval_in_summary`). The relay roster refusal test did not test what its name claimed for self-approval (the panel key was never on the roster, so the case passed as off-roster); it now asserts each refusal's reason and repeats self-approval with the panel key on the roster (`b6712da9d`).
 
 Checks at the tip of these commits: library 2054 passed, 35 failed (the same 35 as before them: 33 need a CUDA device, 2 read a PTX older than the kernel change); control-centre vitest 235/235 in `src/features/control-center` and `tsc --noEmit` clean. Not run: the headset GUT tests (no Godot), a live relay, a real signer, a server start.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+
+- The changes in this range are the fixes described in the note of 2026-12-21 above (`d46365b1a`, `eec89ba15`, `6913b069b`, `f8c55fa0f`, `b6712da9d`, `c7a362f84`).
+
+The decision holds.

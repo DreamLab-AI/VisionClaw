@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -123,3 +123,11 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
 Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): the elevation actors' `CaseDecision` record carries the responder's roster label, a no-human-signer mark and the request signer into the stored row (`decision_record`); the relay intake labels the responder from the roster and refuses a custodial key answering this service's own request unless agent-only sign-off is allowed. Gate, PR and status logic are untouched. The consistency gate and its synthetic `system:whelk-gate` reject are unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+
+- `src/actors/elevation_actor.rs` (`dfc130782`): after the gate passes, a refused decision record now stops the pull request; the gate itself and its fail-closed behaviour are unchanged.
+
+The decision holds.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 91313d934834cb0375492a1bb214861717c6f219
+verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -391,5 +391,17 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
 
 - `src/services/kpi_compute.rs` and `src/adapters/sqlite_enrichment_repository.rs` (`88f218fce`): the KPI reads carry the approver label, and every decision-derived KPI counts human, custodial, no-human-signer, unlabelled and gate decisions apart. HITL Precision and Trust Variance now count human-labelled decisions only; unlabelled rows, which they used to count as human, are reported apart. The KPI definitions are otherwise unchanged; the split is additive on each tile and in each snapshot's lineage.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+
+- `src/adapters/sqlite_enrichment_repository.rs` (`6913b069b`): a decision moves a case only from `pending`, and a signed decision older than one recorded on the case is refused; a case therefore counts one terminal decision in the HITL reads.
+- `src/services/kpi_compute.rs` (`eec89ba15`): a new signer class, `unsigned_administrative`, for ingest write-backs; it is never counted as human review.
+- `src/actors/elevation_actor.rs` (`dfc130782`): no pull request when the approval is not recorded.
+- `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`e45ce38eb`): history rows show unsigned administrative writes and unverified rows as such.
+- Each makes the augmentation measures stricter; none changes what they measure.
 
 The decision holds.

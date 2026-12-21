@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: aafb185d2dc70bc47d7638498761ae63e5305823
+verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -147,3 +147,11 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
 Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/handlers/enrichment_proposals_handler.rs` gains the labelled-roster authority, the custodial guard, label fields on the record and response, and two read handlers (case history, agent-only list). `require_agent_key` and `check_agent_key` are untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+
+- `src/handlers/enrichment_proposals_handler.rs` (`d46365b1a`, `eec89ba15`, `6913b069b`, `c7a362f84`): admission, attribution and the decision store changed after an independent review (ADR-2233 note of 2026-12-21); the `X-Agent-Key` check (`require_agent_key`, constant-time, fail-closed) is unchanged.
+
+The decision holds.
