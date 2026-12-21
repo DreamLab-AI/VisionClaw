@@ -1260,7 +1260,7 @@ async fn main() -> std::io::Result<()> {
                     // Briefing workflow (voice → brief → role agents → debrief)
                     .configure(visionclaw_server::handlers::configure_briefing_routes)
 
-                    // Memory flash events (RuVector access → WS broadcast to all clients)
+                    // Memory flash events (RuVector access → WS broadcast to power users)
                     .configure(visionclaw_server::handlers::configure_memory_flash_routes)
 
                     // Live memory cloud: stratified snapshot, vectors, sidecar

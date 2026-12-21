@@ -41,6 +41,7 @@
 
 use actix_web::HttpRequest;
 
+use crate::actors::messages::SessionReadAccess;
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::AccessLevel;
 
@@ -237,6 +238,18 @@ pub(crate) fn may_write_graph(pubkey: Option<&str>, access: &AccessLevel) -> boo
 /// (`physics_handler::pin_nodes`); the socket now asks for the same.
 pub(crate) fn may_pin(pubkey: Option<&str>, access: &AccessLevel, is_power_user: bool) -> bool {
     may_write_graph(pubkey, access) && is_power_user
+}
+
+/// What this socket identity may be sent of a restricted broadcast. The rule
+/// is the REST one (`PowerUser` or above), read from the server-side level.
+pub(crate) fn read_access(access: &AccessLevel, dev_asserted: bool) -> SessionReadAccess {
+    if !access.has_permission(&AccessLevel::PowerUser) {
+        SessionReadAccess::General
+    } else if dev_asserted {
+        SessionReadAccess::DevAsserted
+    } else {
+        SessionReadAccess::PowerUser
+    }
 }
 
 #[cfg(test)]
@@ -588,5 +601,24 @@ mod tests {
             .to_http_request();
         let (carrier, _) = upgrade_credential(&req).unwrap().unwrap();
         assert_eq!(carrier, WsCarrier::SignedSubprotocol);
+    }
+
+    /// Restricted broadcasts follow the server-side level, and the development
+    /// token is told apart from a proven identity.
+    #[test]
+    fn read_access_follows_the_server_side_level() {
+        use SessionReadAccess::{DevAsserted, General, PowerUser};
+        for (level, dev, want) in [
+            (AccessLevel::ReadOnly, false, General),
+            (AccessLevel::Authenticated, false, General),
+            (AccessLevel::WriteGraph, false, General),
+            (AccessLevel::WriteSettings, false, General),
+            (AccessLevel::PowerUser, false, PowerUser),
+            (AccessLevel::Admin, false, PowerUser),
+            (AccessLevel::Admin, true, DevAsserted),
+            (AccessLevel::ReadOnly, true, General),
+        ] {
+            assert_eq!(read_access(&level, dev), want, "{level:?} dev={dev}");
+        }
     }
 }

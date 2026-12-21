@@ -33,7 +33,7 @@ use actix_web::{web, HttpRequest, HttpResponse};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 
-use crate::actors::messages::BroadcastMessage;
+use crate::actors::messages::{BroadcastAudience, BroadcastMessage};
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
     EnrichmentProposal as StoredProposal, EnrichmentStoreError, SqliteEnrichmentRepository,
@@ -1619,12 +1619,16 @@ async fn finish_decision(
     state: &AppState,
     client_coordinator: &actix::Addr<ClientCoordinatorActor>,
 ) -> HttpResponse {
-    // Broadcast to connected clients so the loop is observable.
+    // Broadcast to the sessions that may read the broker inbox, so the loop is
+    // observable to them.
     if let Ok(json) = serde_json::to_string(&DecisionBroadcast {
         type_: "enrichment_decision",
         data: &record,
     }) {
-        client_coordinator.do_send(BroadcastMessage { message: json });
+        client_coordinator.do_send(BroadcastMessage {
+            message: json,
+            audience: BroadcastAudience::BrokerReaders,
+        });
     }
 
     // REC-2 / D3: publish the broker case-queue events over the multiplexed

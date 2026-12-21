@@ -581,7 +581,10 @@ impl GraphServiceSupervisor {
                     "{{\"type\":\"graphUpdated\",\"revision\":{},\"reason\":\"{}\"}}",
                     act.graph_revision, reason
                 );
-                client.do_send(msgs::BroadcastMessage { message: payload });
+                client.do_send(msgs::BroadcastMessage {
+                    message: payload,
+                    audience: msgs::BroadcastAudience::Everyone,
+                });
                 info!(
                     "GraphServiceSupervisor: broadcast graphUpdated rev={} reason={}",
                     act.graph_revision, reason
