@@ -26,7 +26,7 @@ use vault_core::vocabulary::Vocabulary;
 /// `ontomark` CLI (ADR-OM-005; ontomark `docs/DEPRECATION.md` §2.1, rows
 /// VC-29/VC-30).
 const MOVED_VERBS_HELP: &str =
-    "Moved: `find`, `retrieve`, `tree`, `edit`, `create` and `apply` now live in the `ontomark` CLI.";
+    "Moved: `find`, `retrieve`, `tree`, `edit`, `create` and the ungoverned `apply <proposal.json>` now live in the `ontomark` CLI. `vault apply <case>` here applies only a forum case decided by a human (VisionClaw ADR-2234).";
 
 /// The single door onto the sovereign corpus.
 #[derive(Debug, Parser)]
@@ -996,6 +996,13 @@ mod tests {
             // clap renders an InvalidValue as exit 2, which is the contract.
             assert_eq!(error.exit_code(), 2, "{args:?}");
         }
+        // The ungoverned `apply <proposal.json> --expect …` moved too. The
+        // name now belongs to the governed `vault apply <case>` (ADR-2234),
+        // which takes no `--expect`: the old invocation is still refused
+        // (exit 2) before anything is read or written.
+        let error = parse(&["apply", "proposal.json", "--expect", "docs=1"]).expect_err("the old apply must be rejected");
+        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument, "{error}");
+        assert_eq!(error.exit_code(), 2);
     }
 
     #[test]
@@ -1027,7 +1034,6 @@ mod tests {
             vec!["tree", "Spatial Computing"],
             vec!["edit", "Knowledge Graph", "--set", "status=stable"],
             vec!["create", "staged.md", "--expect", "docs=1"],
-            vec!["apply", "proposal.json", "--expect", "docs=1"],
         ] {
             let error = parse(&args).expect_err(&format!("{args:?} must be rejected"));
             assert_eq!(

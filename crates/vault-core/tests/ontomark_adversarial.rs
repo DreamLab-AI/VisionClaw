@@ -198,3 +198,74 @@ fn visionclaw_publishes_exactly_what_the_bundle_expects() {
         assert_eq!(ours, expected, "vocabulary {version:?}");
     }
 }
+
+/// A governed `vault apply` (VisionClaw ADR-2234) does not change what is
+/// published: every page of the bundle, promoted by a human decision (a body
+/// line appended by the approved diff, then `Approve` with its stamp and
+/// `status: stable`), is public exactly when the contract says the page is.
+/// Promotion writes only `status` and `verified`, which the visibility rule
+/// does not read; this pins that.
+#[test]
+fn a_promotion_does_not_change_what_is_published() {
+    use vault_core::apply::{apply_promotion, case_id_for, Applied, Citation};
+    use vault_core::proposal::{Level, PatchProposal};
+    use vault_core::roster::Roster;
+
+    const HUMAN: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
+    let roster = Roster::from_yaml_str(&format!(
+        "principals:\n  - did: did:nostr:{HUMAN}\n    label: owner\n    kind: human\n"
+    ));
+    let inclusion = read_json("expected/inclusion.json");
+    let vault = fixture().join("vault");
+    for case in cases() {
+        let text = std::fs::read_to_string(vault.join(&case.rel)).unwrap();
+        assert!(text.ends_with('\n'), "{}: the diff below needs a final newline", case.id);
+        let page = case.id.rsplit('/').next().unwrap();
+        let n = text.lines().count();
+        let mut diff = format!("--- a/{page}\n+++ b/{page}\n@@ -1,{n} +1,{} @@\n", n + 1);
+        for line in text.split_inclusive('\n') {
+            diff.push(' ');
+            diff.push_str(line);
+        }
+        diff.push_str("+Reviewed.\n");
+        let proposal = PatchProposal::new(
+            Level::Content,
+            "urn:example:adversarial",
+            page,
+            "a body line",
+            diff,
+            vec![],
+            "process:vault/1.0",
+            "g@1",
+            "2027-01-04T00:00:00Z",
+        );
+        let citation = Citation {
+            case_id: case_id_for(&proposal),
+            proposal_event_id: "a".repeat(64),
+            proposal_signed_at: "2026-12-20T10:00:00Z".into(),
+            decision_event_id: "b".repeat(64),
+            decision_signed_at: "2026-12-21T10:00:00Z".into(),
+            decider: HUMAN.into(),
+            human: true,
+        };
+        let Applied::Written { text: promoted, .. } =
+            apply_promotion(page, Some(&text), &proposal, &citation, &roster)
+                .unwrap_or_else(|e| panic!("{}: {e}", case.id))
+        else {
+            panic!("{}: not written", case.id)
+        };
+        let fm = frontmatter::split(&promoted)
+            .yaml
+            .map(|y| Frontmatter::parse(y).unwrap())
+            .unwrap_or_default();
+        assert_eq!(fm.text("status").as_deref(), Some("stable"), "{}", case.id);
+        for version in [Some(3), Some(2), None] {
+            assert_eq!(
+                is_public(&fm.map, Rules::for_path(&case.rel, version)),
+                expected_public(&case, &inclusion),
+                "{} under vocabulary {version:?}: a promotion changed what is published",
+                case.id
+            );
+        }
+    }
+}
