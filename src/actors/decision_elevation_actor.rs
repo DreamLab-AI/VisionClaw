@@ -141,6 +141,9 @@ pub struct DecisionElevationActor {
     /// Reconciliation runs exactly once per process.
     reconciled: bool,
     reconcile_attempts: u8,
+    /// No drive until boot reconciliation has finished (independent review
+    /// 4, M1).
+    gate: case_application::DriveGate,
 }
 
 /// Is this a production deployment? The one determination
@@ -215,6 +218,7 @@ impl DecisionElevationActor {
             store: None,
             reconciled: false,
             reconcile_attempts: 0,
+            gate: case_application::DriveGate::default(),
         })
     }
 
@@ -592,20 +596,24 @@ impl Handler<Reconcile> for DecisionElevationActor {
                         }
                     }
                 }
-                let interrupted = case_application::fail_interrupted(repo, CASE_PREFIX).await;
-                let unbound = case_application::log_unbound(repo, CASE_PREFIX).await;
+                let boot = case_application::reconcile_at_boot(repo, CASE_PREFIX).await;
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(repo).await;
                 }
                 info!(
-                    "[DecisionElevation] reconciliation: {} case(s) on record, {} timed out, {} interrupted application(s) failed, {} unbound",
+                    "[DecisionElevation] reconciliation: {} case(s) on record, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
                     cases.len(),
                     stale.len(),
-                    interrupted,
-                    unbound.len()
+                    boot.legacy.len(),
+                    boot.interrupted,
+                    boot.unbound.len()
                 );
             })
-            .map(|_, _act, ctx| ctx.address().do_send(Drive)),
+            .map(|_, act, ctx| {
+                // Only now may a drive claim anything (review 4, M1).
+                act.gate.open();
+                ctx.address().do_send(Drive);
+            }),
         );
     }
 }
@@ -617,6 +625,11 @@ impl Handler<Drive> for DecisionElevationActor {
     /// review 3, findings 1, 3 and 4): claim, re-admit the signed approval,
     /// check the draft, open the pull request and record it.
     fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
+        // Nothing is claimed before boot reconciliation has finished: its
+        // end sends a drive (independent review 4, M1).
+        if !self.gate.may_drive() {
+            return;
+        }
         let (Some(acsp), Some(store)) = (self.acsp.clone(), self.store.clone()) else {
             return;
         };
@@ -703,6 +716,20 @@ async fn apply_case(
         )
         .await;
         return Err(());
+    }
+    // I2: the store says once more, immediately before the pull request is
+    // requested, that the case is still being applied and its approval is
+    // still in force; a supersession that landed meanwhile stops it here.
+    match repo.confirm_in_force(case_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            warn!("[DecisionElevation] case {case_id}: the approval left force before the pull request was requested; stopped");
+            return Ok(None);
+        }
+        Err(e) => {
+            case_application::fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            return Err(());
+        }
     }
     let agent_ctx = AgentContext {
         agent_id: format!("decision-{}", decision_slug(&decision_urn, &summary)),

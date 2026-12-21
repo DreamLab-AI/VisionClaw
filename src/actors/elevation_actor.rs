@@ -202,6 +202,9 @@ pub struct ElevationActor {
     /// A drive is running; another request runs once it finishes.
     driving: bool,
     drive_again: bool,
+    /// No drive until boot reconciliation has finished (independent review
+    /// 4, M1).
+    gate: case_application::DriveGate,
     /// Conversational demand (decaying) — the PRIMARY elevation signal.
     voice: VoiceDemandLedger,
     /// Concept lookup over the latest graph snapshot's elevatable labels.
@@ -260,6 +263,7 @@ impl ElevationActor {
             awaiting_merge: 0,
             driving: false,
             drive_again: false,
+            gate: case_application::DriveGate::default(),
             voice: VoiceDemandLedger::new(),
             concept_index: Arc::new(ConceptIndex::build(std::iter::empty())),
             elevated_count: 0,
@@ -1498,20 +1502,22 @@ impl Handler<Reconcile> for ElevationActor {
                         }
                     }
                 }
-                let interrupted = case_application::fail_interrupted(&repo, CASE_PREFIX).await;
-                let unbound = case_application::log_unbound(&repo, CASE_PREFIX).await;
+                let boot = case_application::reconcile_at_boot(&repo, CASE_PREFIX).await;
                 if let Some(acsp) = acsp.as_ref() {
                     acsp.prune_request_journal(&repo).await;
                 }
                 info!(
-                    "[Elevation] boot reconciliation: {} case(s) open, {} timed out, {} interrupted application(s) failed, {} unbound",
+                    "[Elevation] boot reconciliation: {} case(s) open, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
                     resumed.len(),
                     expired.len(),
-                    interrupted,
-                    unbound.len()
+                    boot.legacy.len(),
+                    boot.interrupted,
+                    boot.unbound.len()
                 );
             })
-            .map(|_, _act, ctx| {
+            .map(|_, act, ctx| {
+                // Only now may a drive claim anything (review 4, M1).
+                act.gate.open();
                 ctx.address().do_send(Drive);
                 ctx.address().do_send(RunCycle);
             }),
@@ -1562,6 +1568,11 @@ impl Handler<Drive> for ElevationActor {
     /// Apply every `approved` case of this panel in the store (independent
     /// review 3, findings 3 and 4), one at a time.
     fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
+        // Nothing is claimed before boot reconciliation has finished: its
+        // end sends a drive (independent review 4, M1).
+        if !self.gate.may_drive() {
+            return;
+        }
         let Some(acsp) = self.acsp.clone() else {
             return;
         };
@@ -1684,6 +1695,20 @@ async fn apply_case(
         )
         .await;
         return ApplyOutcome::Failed { gate: false };
+    }
+    // I2: the store says once more, immediately before the pull request is
+    // requested, that the case is still being applied and its approval is
+    // still in force; a supersession that landed meanwhile stops it here.
+    match repo.confirm_in_force(case_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            warn!("[Elevation] case {case_id}: the approval left force before the pull request was requested; stopped");
+            return ApplyOutcome::Skipped;
+        }
+        Err(e) => {
+            case_application::fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            return ApplyOutcome::Failed { gate: false };
+        }
     }
     let pr = GitHubPRService::new();
     let agent_ctx = AgentContext {

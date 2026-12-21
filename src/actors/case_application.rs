@@ -12,8 +12,8 @@
 //! 1. parked supersessions whose target is now recorded are settled (a claim
 //!    is refused by the store while one is waiting, so this only saves a
 //!    round);
-//! 2. the claim, `approved → applying`, which the store grants only for a
-//!    case recording a signed, attributed approval;
+//! 2. the claim, `approved → applying`, which the store grants only while
+//!    an approval from a signed, attributed decision is in force (I1);
 //! 3. the stored signed 31403 is admitted again through the one admission
 //!    ([`admit_signed_decision`]): bound to the request the case records,
 //!    verified, on the roster now, the custodial guard;
@@ -21,12 +21,14 @@
 //!    request committed to.
 //!
 //! Any failure after the claim moves the case to `failed` with the reason,
-//! from which a deliberate retry or a re-proposal follows.
+//! from which a deliberate retry or a re-proposal follows. Immediately before
+//! the pull request is requested the actor asks the store once more
+//! ([`SqliteEnrichmentRepository::confirm_in_force`], I2).
 
 use log::{info, warn};
 
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-    is_unbound_pending, recorded_request_id,
+    is_unbound_pending, recorded_request_id, ProcessMarker,
 };
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
@@ -147,24 +149,115 @@ pub(crate) async fn cases_in(
     }
 }
 
-/// Boot: an `applying` case had its application interrupted (the process
-/// stopped between the claim and the pull request being recorded). Its
-/// external outcome is unknown, so it is never retried blindly: it moves to
-/// `failed` with that reason, where a person checks the corpus repository and
-/// retries or re-proposes. Returns how many.
+/// Boot: an `applying` case whose claim another process took before this one
+/// started had its application interrupted (that process stopped between the
+/// claim and the pull request being recorded). Its external outcome is
+/// unknown, so it is never retried blindly: it moves to `failed` with that
+/// reason (or `superseded`, when its approval has left force meanwhile),
+/// where a person checks the corpus repository and retries or re-proposes.
+/// A case this process claimed, or any claim taken after it started, is a
+/// live application and is left alone (independent review 4, M1, I5).
+/// Returns how many moved.
 pub(crate) async fn fail_interrupted(repo: &SqliteEnrichmentRepository, prefix: &str) -> usize {
+    fail_interrupted_as(repo, prefix, ProcessMarker::current()).await
+}
+
+/// [`fail_interrupted`] as the process `marker` (tests stand another
+/// process in with it).
+pub(crate) async fn fail_interrupted_as(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+    marker: &ProcessMarker,
+) -> usize {
     let mut n = 0;
     for case in cases_in(repo, prefix, CaseState::Applying).await {
-        fail(
-            repo,
-            &case.case_id,
-            "the application was interrupted before a pull request was recorded; check the \
-             corpus repository for one before retrying",
-        )
-        .await;
-        n += 1;
+        match repo
+            .fail_if_interrupted(
+                &case.case_id,
+                marker,
+                "the application was interrupted before a pull request was recorded; check the \
+                 corpus repository for one before retrying",
+            )
+            .await
+        {
+            Ok(true) => {
+                warn!("[Application] case {} was interrupted by a restart; failed", case.case_id);
+                n += 1;
+            }
+            Ok(false) => info!("[Application] case {} is being applied by a live process; left alone", case.case_id),
+            Err(e) => warn!("[Application] interruption of {} not recorded: {e}", case.case_id),
+        }
     }
     n
+}
+
+/// What boot reconciliation did for one prefix.
+#[derive(Debug, Default)]
+pub(crate) struct BootReport {
+    /// Rows an earlier version left with no way out, moved
+    /// ([`SqliteEnrichmentRepository::reconcile_legacy_cases`]).
+    pub legacy: Vec<crate::adapters::sqlite_enrichment_repository::CaseTransition>,
+    /// Applications another process left interrupted, failed.
+    pub interrupted: usize,
+    /// Pending cases that record no request.
+    pub unbound: Vec<String>,
+}
+
+/// The store part of boot reconciliation for `prefix`, shared by both actors
+/// and run before they first drive: legacy rows first (so none is ever
+/// claimed), then interrupted applications, then the unbound list. Expiry
+/// stays with each actor (it publishes receipts).
+pub(crate) async fn reconcile_at_boot(repo: &SqliteEnrichmentRepository, prefix: &str) -> BootReport {
+    reconcile_at_boot_as(repo, prefix, ProcessMarker::current()).await
+}
+
+/// [`reconcile_at_boot`] as the process `marker`.
+pub(crate) async fn reconcile_at_boot_as(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+    marker: &ProcessMarker,
+) -> BootReport {
+    let legacy = match repo.reconcile_legacy_cases(prefix).await {
+        Ok(moved) => moved,
+        Err(e) => {
+            warn!("[Application] legacy reconciliation of {prefix} failed: {e}");
+            Vec::new()
+        }
+    };
+    for t in &legacy {
+        warn!(
+            "[Application] legacy case {} moved {} -> {} at boot: {}{}",
+            t.case_id,
+            t.from_status.as_deref().unwrap_or("?"),
+            t.to_status,
+            t.reason.as_deref().unwrap_or(""),
+            t.detail.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()
+        );
+    }
+    let interrupted = fail_interrupted_as(repo, prefix, marker).await;
+    let unbound = log_unbound(repo, prefix).await;
+    BootReport { legacy, interrupted, unbound }
+}
+
+/// Whether an actor may drive (claim and apply) yet: only once its boot
+/// reconciliation has finished (independent review 4, M1, safeguard one;
+/// the claim-time check in [`fail_interrupted`] is safeguard two, and either
+/// alone keeps reconciliation off a live application).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DriveGate {
+    reconciled: bool,
+}
+
+impl DriveGate {
+    /// True once [`Self::open`] has been called.
+    pub(crate) fn may_drive(self) -> bool {
+        self.reconciled
+    }
+
+    /// Boot reconciliation has finished.
+    pub(crate) fn open(&mut self) {
+        self.reconciled = true;
+    }
 }
 
 /// Boot: list, once, the pending cases under `prefix` that record no request

@@ -34,6 +34,8 @@ use std::sync::Arc;
 
 pub mod lifecycle;
 #[cfg(test)]
+mod lifecycle_properties;
+#[cfg(test)]
 mod writer_scan;
 pub use lifecycle::{
     approvals, is_elevation_case_id, CaseState, CaseTransition, DecisionProvenance,
@@ -683,6 +685,9 @@ pub struct SqliteEnrichmentRepository {
 impl SqliteEnrichmentRepository {
     /// Open (or create) the enrichment DB at `db_path` and apply [`CREATE_SCHEMA`].
     pub async fn open(db_path: &Path) -> Result<Self> {
+        // Fix this process's marker no later than its first store open, so
+        // every claim it takes is dated after its start (I5).
+        let _ = lifecycle::ProcessMarker::current();
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
         conn.call(|c| -> rusqlite::Result<_> {
             // Writers on other connections to this file (the decision

@@ -956,8 +956,14 @@ pub(crate) fn admit_signed_decision(
         None => match journal(&opened_with) {
             Some(r) => r,
             // The journal entry of a closed case is pruned: say why the
-            // decision is refused rather than that a request is missing.
-            None if stored.status != "pending" => {
+            // decision is refused rather than that a request is missing. A
+            // case whose request is kept (`pending`, `approved`, `applying`,
+            // `failed`) has lost it: say so (independent review 4, L6;
+            // before, a re-admission at application time reported the
+            // `applying` case as "not pending").
+            None if !crate::adapters::sqlite_enrichment_repository::CaseState::parse(&stored.status)
+                .is_some_and(|s| s.keeps_request()) =>
+            {
                 return Err(AdmissionRefusal::new(
                     StatusCode::CONFLICT,
                     "decision_case_closed",
@@ -1921,10 +1927,24 @@ pub(crate) async fn case_history_body(
         .last()
         .filter(|t| Some(&t.to_status) == status.as_ref())
         .and_then(|t| t.reason.clone());
+    // Whether the Retry button may be offered, and why not (independent
+    // review 4, H1): the same refusal the retry route gives.
+    let outcome_in_force = repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())?;
+    let retry = if crate::adapters::sqlite_enrichment_repository::lifecycle::is_elevation_case_id(case_id) {
+        repo.retry_refusal(case_id).await.map_err(|e| e.to_string())?
+    } else {
+        Some(("not_an_elevation_case", "only an elevation case is applied".to_string()))
+    };
     Ok(serde_json::json!({
         "case_id": case_id,
         "status": status,
         "status_reason": status_reason,
+        "outcome_in_force": outcome_in_force,
+        "retry": {
+            "retryable": retry.is_none(),
+            "code": retry.as_ref().map(|r| r.0),
+            "reason": retry.as_ref().map(|r| r.1.clone()),
+        },
         "request_unbound": stored.as_ref().is_some_and(crate::adapters::sqlite_enrichment_repository::lifecycle::is_unbound_pending),
         "decisions": decisions,
         "forum_forward": forwards,
@@ -1946,28 +1966,53 @@ pub(crate) async fn lifecycle_status_body(
     repo: &SqliteEnrichmentRepository,
 ) -> Result<serde_json::Value, String> {
     use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-        is_unbound_pending, CaseState as S, ELEVATION_CASE_PREFIXES, TRANSITIONS,
+        is_unbound_pending, CaseState as S, Cause, ELEVATION_CASE_PREFIXES, TRANSITIONS,
     };
     let mut failed = Vec::new();
     let mut publish_failed = Vec::new();
     let mut awaiting_application = Vec::new();
     let mut approved_without_signed_decision = Vec::new();
     let mut unbound = Vec::new();
+    let mut applying = Vec::new();
+    let mut elevating_without_pull_request = Vec::new();
+    let mut legacy_reconciled = Vec::new();
     for prefix in ELEVATION_CASE_PREFIXES {
         for p in repo.cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
-            let reason = || async {
-                repo.transitions_for(&p.case_id)
-                    .await
-                    .ok()
-                    .and_then(|t| t.last().and_then(|t| t.reason.clone()))
-            };
+            let transitions = repo.transitions_for(&p.case_id).await.map_err(|e| e.to_string())?;
+            let reason = transitions.last().and_then(|t| t.reason.clone());
+            for t in transitions.iter().filter(|t| t.cause == Cause::Legacy.as_str()) {
+                legacy_reconciled.push(serde_json::json!({
+                    "case_id": t.case_id, "from": t.from_status, "to": t.to_status,
+                    "reason": t.reason, "detail": t.detail, "at_ms": t.at_ms,
+                }));
+            }
             match S::parse(&p.status) {
-                Some(S::Failed) => failed.push(serde_json::json!({
-                    "case_id": p.case_id, "reason": reason().await,
-                })),
+                Some(S::Failed) => {
+                    let refusal = repo.retry_refusal(&p.case_id).await.map_err(|e| e.to_string())?;
+                    failed.push(serde_json::json!({
+                        "case_id": p.case_id, "reason": reason,
+                        "retryable": refusal.is_none(),
+                        "retry_refusal": refusal.map(|(code, reason)| serde_json::json!({ "code": code, "reason": reason })),
+                    }))
+                }
                 Some(S::PublishFailed) => publish_failed.push(serde_json::json!({
-                    "case_id": p.case_id, "reason": reason().await,
+                    "case_id": p.case_id,
+                    "reason_class": crate::services::acsp::client::publish_refusal_class(reason.as_deref().unwrap_or_default()),
+                    "reason": reason,
                 })),
+                Some(S::Applying) => {
+                    let claim = transitions.iter().rev().find(|t| t.cause == Cause::Claim.as_str());
+                    applying.push(serde_json::json!({
+                        "case_id": p.case_id,
+                        "claimed_by": claim.and_then(|t| t.detail.clone()),
+                        "at_ms": claim.map(|t| t.at_ms),
+                    }))
+                }
+                Some(S::Elevating)
+                    if repo.pull_request_of(&p.case_id).await.map_err(|e| e.to_string())?.is_none() =>
+                {
+                    elevating_without_pull_request.push(serde_json::json!({ "case_id": p.case_id }))
+                }
                 Some(S::Approved) => {
                     let signed = repo
                         .signed_approval_event(&p.case_id)
@@ -2007,6 +2052,9 @@ pub(crate) async fn lifecycle_status_body(
         "awaiting_application": awaiting_application,
         "approved_without_signed_decision": approved_without_signed_decision,
         "pending_without_request": unbound,
+        "applying": applying,
+        "elevating_without_pull_request": elevating_without_pull_request,
+        "legacy_reconciled": legacy_reconciled,
         "supersessions_awaiting_target": inbox.iter().filter(|p| p.state == "awaiting-target").collect::<Vec<_>>(),
         "supersessions_refused": inbox.iter().filter(|p| p.state == "refused").collect::<Vec<_>>(),
         "forum_forward_not_published": forwards,
@@ -2026,13 +2074,19 @@ pub async fn lifecycle_status(state: web::Data<AppState>) -> HttpResponse {
     }
 }
 
-/// What a retry request did, as an HTTP response.
+/// What a retry request did, as an HTTP response. Refused, with the reason
+/// from [`SqliteEnrichmentRepository::retry_refusal`], unless the case is a
+/// failed elevation case whose approval is still in force and that was not
+/// re-proposed; `approval_superseded` when the forum overturned the approval
+/// (independent review 4, H1: before, the retry needed only that an approval
+/// row existed, and re-applied an overturned approval). The store checks the
+/// outcome in force again inside the retry's own transaction.
 pub(crate) async fn retry_application_body(
     repo: &SqliteEnrichmentRepository,
     case_id: &str,
     by: &str,
 ) -> (actix_web::http::StatusCode, serde_json::Value) {
-    use crate::adapters::sqlite_enrichment_repository::lifecycle::{generation_of, is_elevation_case_id};
+    use crate::adapters::sqlite_enrichment_repository::lifecycle::is_elevation_case_id;
     use actix_web::http::StatusCode;
     if !is_elevation_case_id(case_id) {
         return (
@@ -2041,25 +2095,19 @@ pub(crate) async fn retry_application_body(
                 "error": "only an elevation case is applied, so only one can be retried" }),
         );
     }
-    // A later generation supersedes a failed case: retrying it would apply
-    // the same subject twice.
-    let base = generation_of(case_id).0;
-    let prefix = crate::adapters::sqlite_enrichment_repository::lifecycle::ELEVATION_CASE_PREFIXES
-        .iter()
-        .find(|p| case_id.starts_with(*p))
-        .copied()
-        .unwrap_or_default();
-    if let Ok(rows) = repo.cases_with_prefix(prefix).await {
-        let mine = generation_of(case_id).1;
-        if let Some(later) = rows
-            .iter()
-            .find(|p| generation_of(&p.case_id).0 == base && generation_of(&p.case_id).1 > mine)
-        {
+    match repo.retry_refusal(case_id).await {
+        Ok(Some((code, reason))) => {
             return (
                 StatusCode::CONFLICT,
-                serde_json::json!({ "success": false, "code": "case_reproposed",
-                    "error": format!("case {case_id} was re-proposed as {}; retry that case instead", later.case_id) }),
-            );
+                serde_json::json!({ "success": false, "code": code, "error": reason }),
+            )
+        }
+        Ok(None) => {}
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                serde_json::json!({ "success": false, "error": e.to_string() }),
+            )
         }
     }
     match repo.retry_application(case_id, by).await {
@@ -2067,11 +2115,20 @@ pub(crate) async fn retry_application_body(
             StatusCode::OK,
             serde_json::json!({ "success": true, "case_id": case_id, "status": CaseState::Approved }),
         ),
-        Ok(false) => (
-            StatusCode::CONFLICT,
-            serde_json::json!({ "success": false, "code": "case_not_failed",
-                "error": format!("case {case_id} is not a failed application with a signed approval") }),
-        ),
+        // Moved between the check and the transition (a supersession or a
+        // concurrent retry): say what it is now.
+        Ok(false) => {
+            let (code, reason) = repo
+                .retry_refusal(case_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(("case_not_failed", format!("case {case_id} is no longer a failed application")));
+            (
+                StatusCode::CONFLICT,
+                serde_json::json!({ "success": false, "code": code, "error": reason }),
+            )
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({ "success": false, "error": e.to_string() }),
@@ -2909,22 +2966,28 @@ mod signed_decision_tests {
             .await
             .unwrap();
         let SupersessionOutcome::Recorded(s) = out else { panic!("not recorded") };
-        // The write-back had landed: nothing is undone, a human must review.
-        assert_eq!(s.effect, SupersessionEffect::PendingReview);
+        // The `:summary` write-back had landed, but for an elevation case the
+        // application is the pull request, which had not been requested: the
+        // application is stopped (independent review 4, H1 path 2; before,
+        // the write-back counted as applied and the case stayed `approved`).
+        assert_eq!(s.effect, SupersessionEffect::ApplicationStopped);
         let body = superseded_body(&enrich).await.unwrap();
         assert_eq!(body["total"], 1);
-        assert_eq!(body["pending_review"], 1);
+        assert_eq!(body["pending_review"], 0);
         let row = &body["supersessions"][0];
         assert_eq!(row["case_id"], "vc-elev-sv");
-        assert_eq!(row["effect"], "pending-review");
-        assert_eq!(row["pending_review"], true);
+        assert_eq!(row["effect"], "application-stopped");
+        assert_eq!(row["pending_review"], false);
         assert_eq!(row["superseded_outcome"], "approve");
         assert_eq!(row["superseded_event_id"], serde_json::json!(superseded));
         assert_eq!(row["authority"], "original-signer");
-        assert_eq!(row["case_status"], "approved");
+        assert_eq!(row["case_status"], "superseded");
         let history = case_history_body(&enrich, "vc-elev-sv").await.unwrap();
-        assert_eq!(history["superseded_pending_review"], true);
+        assert_eq!(history["superseded_pending_review"], false);
         assert_eq!(history["supersessions"][0]["action"], "reject");
+        assert_eq!(history["outcome_in_force"]["outcome"], "reject");
+        assert_eq!(history["outcome_in_force"]["depth"], 1);
+        assert_eq!(history["retry"]["retryable"], false);
         // The agent-only list always carries the effective policy.
         let list = agent_only_body(&enrich).await.unwrap();
         for key in ["allowed", "production", "overridden", "determined_from"] {
@@ -3015,6 +3078,30 @@ mod signed_decision_tests {
         let rec = record_decision(CASE, &admitted.body).unwrap();
         assert!(rec.writeback_triggered && !rec.attributed);
         assert!(!should_write_back(&rec));
+    }
+
+    /// Review 4, L6: a request missing from the journal of a case that keeps
+    /// it (`applying` at re-admission, `approved`, `failed`) is reported as
+    /// missing, not as "not pending"; a closed case still says it is closed.
+    #[test]
+    fn a_missing_request_of_a_case_that_keeps_it_is_reported_as_missing() {
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let req = request(&agent, CASE);
+        let dec = decision(&human, CASE, &req.id, "approve");
+        let roster = roster_of(&[&human]);
+        for (status, code) in [
+            ("applying", "decision_request_missing"),
+            ("approved", "decision_request_missing"),
+            ("failed", "decision_request_missing"),
+            ("pending", "decision_request_missing"),
+            ("rejected", "decision_case_closed"),
+            ("elevated", "decision_case_closed"),
+        ] {
+            let mut stored = stored_case(Some(&req.id));
+            stored.status = status.into();
+            let r = admit_decision(CASE, signed_body(&dec, None), Some(&stored), no_journal, &roster).unwrap_err();
+            assert_eq!(r.code, code, "{status}");
+        }
     }
 
     #[test]
@@ -3354,15 +3441,18 @@ mod signed_decision_tests {
         let status = lifecycle_status_body(&enrich).await.unwrap();
         assert_eq!(status["forum_forward_not_published"][0]["decision_event_id"], event_id);
         assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
-        assert_eq!(status["transitions"].as_array().unwrap().len(), 12);
+        assert_eq!(status["transitions"].as_array().unwrap().len(), 17);
 
         // A failed application: listed with its reason, retried once.
         assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
         assert!(enrich.mark_application_failed("vc-elev-s2", "no GitHub token").await.unwrap());
         let status = lifecycle_status_body(&enrich).await.unwrap();
         assert_eq!(status["failed"][0]["reason"], "no GitHub token");
+        assert_eq!(status["failed"][0]["retryable"], true);
+        assert_eq!(status["applying"].as_array().unwrap().len(), 0);
         let history = case_history_body(&enrich, "vc-elev-s2").await.unwrap();
         assert_eq!(history["status_reason"], "no GitHub token");
+        assert_eq!(history["retry"]["retryable"], true);
         let (code, _) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
         assert_eq!(code, StatusCode::OK);
         assert_eq!(enrich.get("vc-elev-s2").await.unwrap().unwrap().status, "approved");

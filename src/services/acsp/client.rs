@@ -2018,7 +2018,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Independent review 4 (2026-12-21), L1: publishing a request
+    // Independent review 4 (2026-12-21): the reviewer's own sequences
     // -----------------------------------------------------------------
 
     /// Run the publish policy against scripted relay answers; returns the
@@ -2086,4 +2086,129 @@ mod tests {
         let (out, _, _) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), None]).await;
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
     }
+
+    /// A second roster key: a superseder holding a higher governance role,
+    /// whose supersession reaches VisionClaw through the forum relay.
+    fn higher_role() -> Keys {
+        Keys::parse("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809").unwrap()
+    }
+
+    fn two_key_roster() -> ApproverRoster {
+        ApproverRoster::parse(&format!(
+            "{},{}",
+            approver().public_key().to_hex(),
+            higher_role().public_key().to_hex()
+        ))
+        .unwrap()
+    }
+
+    async fn status_of(f: &Fixture, case_id: &str) -> String {
+        f.repo.get(case_id).await.unwrap().unwrap().status
+    }
+
+    /// Review 4, H1, path 1, step by step as the reviewer replayed it: a
+    /// signed approval is recorded and claimed; the application fails ("no
+    /// GitHub token"); the forum relays a superseding reject from a higher
+    /// role; an admin presses Retry. Before, the case stayed `failed`, the
+    /// retry moved it back to `approved` because the original approval row
+    /// still existed, and the claim opened a pull request for a decision the
+    /// forum had overturned.
+    #[tokio::test]
+    async fn r4_h1_a_retry_after_a_failed_application_never_applies_an_overturned_approval() {
+        use crate::actors::case_application::{claim_for_application, fail, Claimed};
+        use crate::handlers::enrichment_proposals_handler::retry_application_body;
+        let f = Fixture::new().await;
+        let intake = f.intake_with(two_key_roster());
+        let r = f.open_with_draft("vc-elev-h1", 1_000, "# h1 draft").await;
+        let d = decide(&approver(), &r, "approve", 1_010);
+        assert!(intake.accept(&d).await.is_some());
+        // 1. claimed; 2. the application fails.
+        let claim = |repo: Arc<SqliteEnrichmentRepository>| {
+            let journal = f.journal.clone();
+            let authority = intake.authority_now();
+            async move {
+                claim_for_application(&repo, "vc-elev-h1", &authority, |id| read_journal(&journal, id), content_of).await
+            }
+        };
+        assert!(matches!(claim(f.repo.clone()).await, Claimed::Ready { .. }));
+        fail(&f.repo, "vc-elev-h1", "no GitHub token (PRIVATE_REPO_GITHUB_PAT)").await;
+        assert_eq!(status_of(&f, "vc-elev-h1").await, "failed");
+        // 3. the forum relays a superseding reject from a higher role.
+        let s = supersede(&higher_role(), "vc-elev-h1", &d.id.to_hex(), "reject", 1_020);
+        assert!(intake.accept(&s).await.is_none());
+        assert_eq!(f.repo.supersessions(Some("vc-elev-h1")).await.unwrap().len(), 1, "the supersession was not recorded");
+        // 5. an admin presses Retry: refused, and nothing is claimed.
+        let (code, body) = retry_application_body(&f.repo, "vc-elev-h1", "admin").await;
+        assert_eq!(code, actix_web::http::StatusCode::CONFLICT, "the retry was accepted: {body}");
+        assert!(matches!(claim(f.repo.clone()).await, Claimed::NotClaimable), "claimed after the retry");
+        assert_ne!(status_of(&f, "vc-elev-h1").await, "applying");
+        // The supersession took the failed case out (`failed → superseded`),
+        // so the route says the case is no longer a failed application; and
+        // a failed case whose approval is no longer in force is refused as
+        // `approval_superseded` (the store-level check, same statement).
+        assert_eq!(status_of(&f, "vc-elev-h1").await, "superseded");
+        assert_eq!(body["code"], "case_not_failed");
+        let f_in = f.repo.outcome_in_force("vc-elev-h1").await.unwrap().unwrap();
+        assert_eq!((f_in.outcome.as_str(), f_in.depth), ("reject", 1));
+        let t = f.repo.transitions_for("vc-elev-h1").await.unwrap().pop().unwrap();
+        assert_eq!((t.from_status.as_deref(), t.to_status.as_str(), t.cause.as_str()), (Some("failed"), "superseded", "supersession"));
+    }
+
+    /// Review 4, H1, path 2: a signed approval through the decide route is
+    /// recorded and written back (`writeback_committed = 1`, exactly the two
+    /// store calls `commit_decision` makes); a superseding reject from a
+    /// higher role is relayed before the owning actor claims the case. Before,
+    /// the write-back counted as "already applied", the effect was
+    /// `pending-review`, the case stayed `approved`, and the next claim opened
+    /// the pull request anyway.
+    #[tokio::test]
+    async fn r4_h1_a_decide_route_approval_superseded_before_its_claim_is_never_applied() {
+        use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
+        let f = Fixture::new().await;
+        let intake = f.intake_with(two_key_roster());
+        let r = f.open_with_draft("vc-elev-h1b", 1_000, "# h1b draft").await;
+        let d = decide(&approver(), &r, "approve", 1_010);
+        let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&d.as_json()).unwrap();
+        let stored = f.repo.get("vc-elev-h1b").await.unwrap();
+        let v = admit_signed_decision("vc-elev-h1b", &forum, None, stored.as_ref(), |id| read_journal(&f.journal, id), &intake.authority_now())
+            .unwrap();
+        let activity = "urn:visionclaw:execution:h1b";
+        f.repo
+            .record_signed_decision(&v, DecisionProvenance { activity_urn: activity.into(), ..Default::default() })
+            .await
+            .unwrap();
+        f.repo.mark_writeback_committed("vc-elev-h1b", activity, 1).await.unwrap();
+        assert_eq!(status_of(&f, "vc-elev-h1b").await, "approved");
+        // The forum relays a superseding reject before any claim.
+        let s = supersede(&higher_role(), "vc-elev-h1b", &d.id.to_hex(), "reject", 1_020);
+        assert!(intake.accept(&s).await.is_none());
+        assert!(
+            matches!(f.claim(&intake, "vc-elev-h1b").await, crate::actors::case_application::Claimed::NotClaimable),
+            "an overturned approval was claimed for application"
+        );
+        assert_eq!(status_of(&f, "vc-elev-h1b").await, "superseded");
+    }
+
+    /// Review 4, M1, the catch-up scenario: a decision signed while
+    /// VisionClaw was down is delivered at boot, recorded by the intake and
+    /// claimed by a drive before boot reconciliation has run. Reconciliation
+    /// must not fail that live application as "interrupted", and the pull
+    /// request it opens must be recorded. Before, `fail_interrupted` failed
+    /// every `applying` case of the prefix, `mark_elevating` then answered
+    /// "no longer applying", and the open pull request was never recorded.
+    #[tokio::test]
+    async fn r4_m1_reconciliation_after_a_boot_claim_leaves_the_live_application_alone() {
+        use crate::actors::case_application::{fail_interrupted, Claimed};
+        let f = Fixture::new().await;
+        let intake = f.intake();
+        let r = f.open_with_draft("vc-elev-m1", 1_000, "# m1 draft").await;
+        // Delivered at boot (catch-up), recorded and claimed by the first drive.
+        assert!(intake.accept(&decide(&approver(), &r, "approve", 1_010)).await.is_some());
+        assert!(matches!(f.claim(&intake, "vc-elev-m1").await, Claimed::Ready { .. }));
+        // Boot reconciliation runs next.
+        assert_eq!(fail_interrupted(&f.repo, "vc-elev-").await, 0, "a live application was failed as interrupted");
+        assert_eq!(status_of(&f, "vc-elev-m1").await, "applying");
+        assert!(f.repo.mark_elevating("vc-elev-m1", "https://github.com/o/r/pull/7").await.unwrap(), "the opened pull request was not recorded");
+    }
 }
+

@@ -26,20 +26,110 @@
 //! | `pending` | `publish_failed` | publish refused | [`SqliteEnrichmentRepository::mark_publish_failed`] |
 //! | `approved` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //! | `approved` | `applying` | claim | [`SqliteEnrichmentRepository::claim_application`] |
+//! | `approved` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot) |
+//! | `approved` | `elevating` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; the recorded URL is kept) |
 //! | `applying` | `elevating` | pull request opened | [`SqliteEnrichmentRepository::mark_elevating`] (the URL is kept) |
 //! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept) |
+//! | `applying` | `superseded` | supersession | [`SqliteEnrichmentRepository::confirm_in_force`], [`SqliteEnrichmentRepository::mark_application_failed`] |
 //! | `elevating` | `elevated`, `abandoned` | pull request resolved | [`SqliteEnrichmentRepository::resolve_pull_request`] |
+//! | `elevating` | `failed` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot) |
 //! | `failed` | `approved` | retry | [`SqliteEnrichmentRepository::retry_application`] |
+//! | `failed` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //!
 //! `rejected`, `reviewed`, `expired`, `publish_failed`, `superseded`,
 //! `elevated` and `abandoned` are terminal. `failed` is not: a deliberate
-//! retry moves it back to `approved`. A re-proposal never reopens a case; it
-//! opens the next generation (`<base>--<n>`).
+//! retry moves it back to `approved` while its approval is in force, and a
+//! supersession moves it to `superseded`. A re-proposal never reopens a case;
+//! it opens the next generation (`<base>--<n>`).
 //!
 //! What may move an elevation case (`vc-elev-…`, `vc-decelev-…`) out of
 //! `pending` towards application is only a decision row that is signed and
 //! attributed, built from the sealed [`VerifiedDecision`]; a claim needs that
 //! row too, and the application re-admits the stored signed event.
+//!
+//! ## The outcome in force
+//!
+//! A case's outcome in force is computed by ONE SQL statement
+//! ([`OUTCOME_IN_FORCE_SQL`], read through [`outcome_in_force_tx`]): start at
+//! the signed decision that decided the case and follow its supersession
+//! chain by its links (`superseded_event_id` → `superseding_event_id`). The
+//! forum accepts only one successor of a decision, so the chain is a line;
+//! should two successors of one link ever be recorded here, the EARLIER
+//! signed (then the lower event id) is followed, so dating a supersession
+//! ahead never wins (independent review 4, L2: before, the latest signed
+//! time across the whole case won, and a re-approval dated up to the future
+//! skew ahead could put an honest reject out of force). The supersession,
+//! the claim, the retry, the retry route and the application's own checks
+//! all read it from there.
+//!
+//! What a recorded supersession does, by the state it finds the case in, when
+//! it takes an approval out of force (independent review 4, H1):
+//!
+//! | state | effect |
+//! |---|---|
+//! | `pending`, `expired`, `publish_failed` | none possible: no decision is recorded to supersede, so it is parked and blocks nothing |
+//! | `approved` | `approved → superseded` (`application-stopped`); for a non-elevation case already written back, `pending-review` |
+//! | `applying` | recorded `pending-review`; the application stops at its next step ([`SqliteEnrichmentRepository::confirm_in_force`] before the pull request is requested, or [`SqliteEnrichmentRepository::mark_application_failed`]): `applying → superseded`, and the row becomes `application-stopped`. If the pull request was already requested it is recorded (`elevating`, with that reason) and stays `pending-review` |
+//! | `failed` | `failed → superseded` (`application-stopped`) |
+//! | `elevating`, `elevated` | `pending-review`: applied (a pull request is open or merged); never reversed here (owner decision) |
+//! | `abandoned`, `superseded`, `rejected`, `reviewed` | `recorded`: nothing was or will be applied |
+//!
+//! An approval coming INTO force through a supersession is never applied by
+//! it: `pending-review` in every state. For an elevation case "applied" is
+//! having entered `elevating`; the `:summary` write-back of a decide-route
+//! approval (`writeback_committed`) no longer counts (review 4, H1 path 2).
+//!
+//! ## Invariants
+//!
+//! The property test (`lifecycle_properties`) drives random sequences of
+//! events against the store and asserts these after every step.
+//!
+//! * **I1.** A case is claimed for application only if the outcome in force
+//!   for it is an approval, from a signed, attributed decision: the claim
+//!   ([`SqliteEnrichmentRepository::claim_application`]), and so every retry,
+//!   which must pass through a claim, read it from [`outcome_in_force_tx`]
+//!   in the claim's own transaction; the retry transition and the retry
+//!   route read it from the same statement. Hence a case in `approved` or
+//!   `failed` always has an approval in force.
+//! * **I2.** No pull request is requested for a case whose outcome in force
+//!   is not an approval, on any path: the claim checks it, the application
+//!   re-checks it in the store immediately before the pull request is
+//!   requested ([`SqliteEnrichmentRepository::confirm_in_force`]), and boot
+//!   only ever carries an existing pull request (never opens one). The only
+//!   window left is the external call itself, which no database transaction
+//!   can contain; a supersession landing inside it leaves the pull request
+//!   recorded (`elevating`) and the supersession `pending-review`.
+//! * **I3.** Each case's pull request is on a branch that belongs to that
+//!   case alone (`GitHubPRService` names it from the case id); a case never
+//!   adopts or overwrites another case's branch or pull request.
+//! * **I4.** Every state has an exit or is deliberately terminal. Every
+//!   terminal state permits a deliberate re-proposal of the subject except
+//!   `elevated` (merged into the corpus): that is a deliberate permanent
+//!   block, because a change to a merged page is a new subject.
+//! * **I5.** Nothing that runs at boot fails or alters an application this
+//!   same process started: each claim records the process that took it
+//!   ([`ProcessMarker`]), boot reconciliation fails only an `applying` case
+//!   claimed by another process before this one started, the legacy
+//!   reconciliation touches only rows this code never writes, and the
+//!   actors do not drive before their boot reconciliation has finished.
+//!
+//! ## Interactions of the review-4 additions
+//!
+//! * `failed → superseded`: taken by a supersession only; a retry is then
+//!   refused (not `failed`); re-proposal allowed (`superseded`); boot
+//!   ignores it; no expiry; the write-back route cannot reach it.
+//! * `applying → superseded`: taken only by the application's own next step
+//!   after a supersession, never by the supersession itself (so an
+//!   application in flight is never pulled from under the actor); boot's
+//!   interrupted-application step takes it instead of `failed` when the
+//!   approval is no longer in force.
+//! * The legacy transitions (`approved → expired`, `approved → elevating`,
+//!   `elevating → failed`, cause `legacy_reconciliation`) run at boot only,
+//!   before the actors drive, and only for rows this code never writes: an
+//!   `approved` elevation case with no applicable signed approval or with a
+//!   `pr_url` in its body, an `elevating` case with no pull request
+//!   recorded. A supersession, retry or re-proposal then sees an ordinary
+//!   `expired`, `elevating` or `failed` case.
 
 use std::sync::OnceLock;
 
@@ -151,7 +241,10 @@ impl CaseState {
     }
 
     /// A deliberate re-proposal of the same subject may open the next
-    /// generation after a case in this state. `pending` with no recorded
+    /// generation after a case in this state. Every terminal state permits
+    /// it except `elevated`, a deliberate permanent block (I4: merged into the
+    /// corpus; a change to the merged page is a new subject); `failed` permits
+    /// it too. `pending` with no recorded
     /// request (a case from before requests were recorded, or one whose
     /// publication never completed) is also re-proposable: see
     /// [`next_generation`].
@@ -208,6 +301,9 @@ pub enum Cause {
     PullRequestResolved,
     /// A deliberate retry of a failed application.
     Retry,
+    /// Boot: a row an earlier version left with no way out moved to a state
+    /// that has one (independent review 4, M2).
+    Legacy,
 }
 
 impl Cause {
@@ -223,13 +319,14 @@ impl Cause {
             Self::ApplicationFailed => "application_failed",
             Self::PullRequestResolved => "pull_request_resolved",
             Self::Retry => "retry",
+            Self::Legacy => "legacy_reconciliation",
         }
     }
 }
 
 /// THE transition table: every allowed `(from, to)` pair and its cause.
 /// Nothing else moves a case.
-pub const TRANSITIONS: [(CaseState, CaseState, Cause); 12] = [
+pub const TRANSITIONS: [(CaseState, CaseState, Cause); 17] = [
     (CaseState::Pending, CaseState::Approved, Cause::Decision),
     (CaseState::Pending, CaseState::Rejected, Cause::Decision),
     (CaseState::Pending, CaseState::Reviewed, Cause::Decision),
@@ -237,11 +334,16 @@ pub const TRANSITIONS: [(CaseState, CaseState, Cause); 12] = [
     (CaseState::Pending, CaseState::PublishFailed, Cause::PublishRefused),
     (CaseState::Approved, CaseState::Superseded, Cause::Supersession),
     (CaseState::Approved, CaseState::Applying, Cause::Claim),
+    (CaseState::Approved, CaseState::Expired, Cause::Legacy),
+    (CaseState::Approved, CaseState::Elevating, Cause::Legacy),
     (CaseState::Applying, CaseState::Elevating, Cause::PullRequestOpened),
     (CaseState::Applying, CaseState::Failed, Cause::ApplicationFailed),
+    (CaseState::Applying, CaseState::Superseded, Cause::Supersession),
     (CaseState::Elevating, CaseState::Elevated, Cause::PullRequestResolved),
     (CaseState::Elevating, CaseState::Abandoned, Cause::PullRequestResolved),
+    (CaseState::Elevating, CaseState::Failed, Cause::Legacy),
     (CaseState::Failed, CaseState::Approved, Cause::Retry),
+    (CaseState::Failed, CaseState::Superseded, Cause::Supersession),
 ];
 
 /// The cause under which `from → to` is allowed, or `None`.
@@ -414,11 +516,6 @@ pub const AWAITING_TARGET: &str = "awaiting-target";
 /// A parked supersession that was verified and refused.
 pub const REFUSED: &str = "refused";
 
-/// SQL predicate: the decision row's outcome is approval-class
-/// ([`status_for_outcome`] gives `approved`).
-const APPROVE_CLASS: &str =
-    "lower(trim(outcome)) IN ('approve', 'approved', 'accept', 'accepted', 'promote')";
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -468,17 +565,136 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
     .optional()
 }
 
-/// Whether the case records a signed, attributed approval-class decision.
-fn has_signed_approval(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
-    tx.query_row(
-        &format!(
-            "SELECT EXISTS(SELECT 1 FROM enrichment_decisions
-                           WHERE case_id = ?1 AND decision_event_id IS NOT NULL
-                             AND attributed = 1 AND {APPROVE_CLASS})"
-        ),
-        [case_id],
-        |r| r.get(0),
-    )
+// ---------------------------------------------------------------------------
+// The outcome in force (I1): ONE statement
+// ---------------------------------------------------------------------------
+
+/// The outcome in force for case `?1`: the signed decision that decided the
+/// case (the newest signed decision row; production records exactly one,
+/// since a second signed decision on a decided case is refused), then its
+/// supersession chain followed by its links. Where a link has more than one
+/// recorded successor, the earliest signed (then the lowest event id) is
+/// followed: the forum accepts only the first successor of a decision, and a
+/// supersession dated ahead must not win by its date (review 4, L2). The
+/// last row of the walk is the outcome in force.
+pub const OUTCOME_IN_FORCE_SQL: &str = "
+WITH RECURSIVE
+  root AS (
+    SELECT decision_event_id AS event_id, outcome, attributed
+      FROM enrichment_decisions
+     WHERE case_id = ?1 AND decision_event_id IS NOT NULL
+     ORDER BY decision_created_at_s DESC, id DESC
+     LIMIT 1),
+  chain(event_id, outcome, depth) AS (
+    SELECT event_id, outcome, 0 FROM root
+    UNION ALL
+    SELECT s.superseding_event_id, s.action, chain.depth + 1
+      FROM chain
+      JOIN enrichment_supersessions s
+        ON s.case_id = ?1 AND s.superseded_event_id = chain.event_id
+     WHERE chain.depth < 4096
+       AND s.superseding_event_id = (
+             SELECT s2.superseding_event_id FROM enrichment_supersessions s2
+              WHERE s2.case_id = ?1 AND s2.superseded_event_id = chain.event_id
+              ORDER BY s2.signed_at_s ASC, s2.superseding_event_id ASC
+              LIMIT 1))
+SELECT root.event_id, root.outcome, root.attributed,
+       chain.event_id, chain.outcome, chain.depth
+  FROM root, chain
+ ORDER BY chain.depth DESC
+ LIMIT 1";
+
+/// A case's outcome in force ([`OUTCOME_IN_FORCE_SQL`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutcomeInForce {
+    /// The signed decision that decided the case: where the chain starts.
+    pub decision_event_id: String,
+    pub decision_outcome: String,
+    /// Whether that decision is attributed (signed and verified here).
+    pub decision_attributed: bool,
+    /// The outcome in force: the decision itself (depth 0) or the last link
+    /// of its supersession chain.
+    pub event_id: String,
+    pub outcome: String,
+    /// How many supersession links were followed.
+    pub depth: i64,
+}
+
+impl OutcomeInForce {
+    /// The outcome in force is approval-class.
+    pub fn is_approval(&self) -> bool {
+        status_for_outcome(&self.outcome) == "approved"
+    }
+
+    /// The case may be applied: it was decided by a signed, attributed
+    /// approval, and an approval is still in force (I1). An approval that
+    /// came back into force through a supersession of a refusal does not
+    /// qualify: a supersession never applies anything.
+    pub fn permits_application(&self) -> bool {
+        self.decision_attributed
+            && status_for_outcome(&self.decision_outcome) == "approved"
+            && self.is_approval()
+    }
+}
+
+/// THE read of a case's outcome in force, inside the caller's transaction
+/// (or on a plain connection for a read). `None` when the case records no
+/// signed decision.
+pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<OutcomeInForce>> {
+    use rusqlite::OptionalExtension;
+    c.query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
+        Ok(OutcomeInForce {
+            decision_event_id: r.get(0)?,
+            decision_outcome: r.get(1)?,
+            decision_attributed: r.get::<_, i64>(2)? != 0,
+            event_id: r.get(3)?,
+            outcome: r.get(4)?,
+            depth: r.get(5)?,
+        })
+    })
+    .optional()
+}
+
+/// The case may be applied now ([`OutcomeInForce::permits_application`]).
+fn permits_application(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<bool> {
+    Ok(outcome_in_force_tx(c, case_id)?.is_some_and(|f| f.permits_application()))
+}
+
+// ---------------------------------------------------------------------------
+// This process (I5)
+// ---------------------------------------------------------------------------
+
+/// This process as a claim records it: a random id and the instant it first
+/// opened the store. Boot reconciliation fails an `applying` case only when
+/// another process claimed it before this one started (independent review 4,
+/// M1: before, it failed every `applying` case, including one this process
+/// had just claimed for a decision caught up at boot).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessMarker {
+    pub id: String,
+    pub started_at_ms: i64,
+}
+
+static PROCESS: OnceLock<ProcessMarker> = OnceLock::new();
+
+impl ProcessMarker {
+    /// This process. Fixed the first time the store is opened (or asked).
+    pub fn current() -> &'static ProcessMarker {
+        PROCESS.get_or_init(|| ProcessMarker::fresh(now_ms()))
+    }
+
+    /// A new marker: tests use one to stand for another process.
+    pub fn fresh(started_at_ms: i64) -> Self {
+        Self {
+            id: format!("{:016x}", rand::random::<u64>()),
+            started_at_ms,
+        }
+    }
+
+    /// What a claim by this process records as its detail.
+    pub fn claim_detail(&self) -> String {
+        format!("claimed by process {}", self.id)
+    }
 }
 
 /// A decision row to insert, with the signed event kept for re-admission.
@@ -576,6 +792,99 @@ fn insert_decision_tx(
         approved = to == CaseState::Approved;
     }
     Ok(Ok((id, true, approved)))
+}
+
+/// `applying → superseded` because the approval left force while the case
+/// was being applied, inside `tx`; the supersessions recorded against the
+/// application in flight (`pending-review` with case status `applying`)
+/// become `application-stopped`. True when it moved.
+fn stop_application_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, reason: &str) -> rusqlite::Result<bool> {
+    if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Superseded)? {
+        return Ok(false);
+    }
+    let in_force = outcome_in_force_tx(tx, case_id)?.map(|f| f.event_id);
+    log_transition(
+        tx,
+        case_id,
+        Some(CaseState::Applying.as_str()),
+        CaseState::Superseded.as_str(),
+        Cause::Supersession.as_str(),
+        Some(reason),
+        in_force.as_deref(),
+    )?;
+    tx.execute(
+        "UPDATE enrichment_supersessions SET effect = 'application-stopped', case_status = 'superseded'
+         WHERE case_id = ?1 AND effect = 'pending-review' AND case_status = 'applying'",
+        [case_id],
+    )?;
+    Ok(true)
+}
+
+/// The end of a failed application, inside `tx`: `applying → failed` with
+/// the reason while an approval is in force, else `applying → superseded`
+/// (I1: a `failed` case always has an approval in force to retry).
+fn finish_failed_application_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+    reason: &str,
+) -> rusqlite::Result<std::result::Result<bool, EnrichmentStoreError>> {
+    if current_status(tx, case_id)?.as_deref() != Some(CaseState::Applying.as_str()) {
+        return Ok(Ok(false));
+    }
+    if !permits_application(tx, case_id)? {
+        return Ok(Ok(stop_application_tx(
+            tx,
+            case_id,
+            &format!("the application ended ({reason}) after its approval was superseded"),
+        )?));
+    }
+    if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Failed)? {
+        return Ok(Ok(false));
+    }
+    log_transition(
+        tx,
+        case_id,
+        Some(CaseState::Applying.as_str()),
+        CaseState::Failed.as_str(),
+        Cause::ApplicationFailed.as_str(),
+        Some(reason),
+        None,
+    )?;
+    Ok(Ok(true))
+}
+
+/// The case can still be applied here: an approval in force from a signed,
+/// attributed decision whose signed event was kept (re-admission needs it).
+fn applicable_approval_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+    let Some(f) = outcome_in_force_tx(tx, case_id)? else {
+        return Ok(false);
+    };
+    if !f.permits_application() {
+        return Ok(false);
+    }
+    tx.query_row(
+        "SELECT decision_event_json IS NOT NULL FROM enrichment_decisions WHERE decision_event_id = ?1",
+        [&f.decision_event_id],
+        |r| r.get(0),
+    )
+}
+
+/// A pull request is recorded for the case: on its transition into
+/// `elevating`, or (`body_has_pr`) in its body.
+fn has_recorded_pull_request_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+    body_has_pr: bool,
+) -> rusqlite::Result<bool> {
+    if body_has_pr {
+        return Ok(true);
+    }
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM enrichment_case_transitions
+                       WHERE case_id = ?1 AND to_status = 'elevating' AND detail IS NOT NULL)",
+        [case_id],
+        |r| r.get(0),
+    )
 }
 
 impl SqliteEnrichmentRepository {
@@ -706,14 +1015,17 @@ impl SqliteEnrichmentRepository {
     /// Move `case_id` from `from` to `to` iff the pair is a plain transition
     /// of [`TRANSITIONS`] and the case is in `from`. True when it moved.
     ///
-    /// Decisions, supersessions and claims are not plain: they move a case
-    /// only through [`Self::record_signed_decision`] (or an unsigned
-    /// administrative write on a non-elevation case),
-    /// [`Self::record_supersession`] and [`Self::claim_application`], and are
-    /// refused here with [`EnrichmentStoreError::IllegalTransition`], as is
-    /// any pair not in the table. A pull request opened needs its URL
-    /// (`detail`), a failure or refusal its reason, and a retry a signed,
-    /// attributed approval on the case.
+    /// Decisions, supersessions, claims, a pull request opened, an
+    /// application failed and the legacy reconciliation are not plain: they
+    /// move a case only through [`Self::record_signed_decision`] (or an
+    /// unsigned administrative write on a non-elevation case),
+    /// [`Self::record_supersession`], [`Self::claim_application`],
+    /// [`Self::mark_elevating`], [`Self::mark_application_failed`] and
+    /// [`Self::reconcile_legacy_cases`], each of which reads the outcome in
+    /// force in its own transaction; they are refused here with
+    /// [`EnrichmentStoreError::IllegalTransition`], as is any pair not in the
+    /// table. A refusal needs its reason, and a retry an approval in force
+    /// from a signed, attributed decision (I1).
     pub async fn transition(
         &self,
         case_id: &str,
@@ -734,12 +1046,12 @@ impl SqliteEnrichmentRepository {
                 return Err(illegal("a supersession moves a case only when recorded"))
             }
             Cause::Claim => return Err(illegal("an application is claimed by claim_application")),
-            Cause::PullRequestOpened if detail.is_none() => {
-                return Err(illegal("the pull-request URL is required"))
+            Cause::PullRequestOpened => return Err(illegal("a pull request is recorded by mark_elevating")),
+            Cause::ApplicationFailed => {
+                return Err(illegal("a failed application is recorded by mark_application_failed"))
             }
-            Cause::ApplicationFailed | Cause::PublishRefused if reason.is_none() => {
-                return Err(illegal("the reason is required"))
-            }
+            Cause::Legacy => return Err(illegal("legacy rows are moved by reconcile_legacy_cases at boot")),
+            Cause::PublishRefused if reason.is_none() => return Err(illegal("the reason is required")),
             _ => {}
         }
         let case_id = case_id.to_string();
@@ -747,7 +1059,7 @@ impl SqliteEnrichmentRepository {
         let detail = detail.map(str::to_string);
         let moved = self
             .immediate(move |tx| {
-                if cause == Cause::Retry && !has_signed_approval(tx, &case_id)? {
+                if cause == Cause::Retry && !permits_application(tx, &case_id)? {
                     return Ok(Ok(false));
                 }
                 if !conditional_update(tx, &case_id, from, to)? {
@@ -790,22 +1102,107 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
-    /// `applying → elevating`, keeping the pull-request URL durably.
+    /// `applying → elevating`, keeping the pull-request URL durably. The pull
+    /// request exists, so it is always recorded; when a supersession took the
+    /// approval out of force while it was being opened (I2's residual window:
+    /// the external call), the transition says so, and that supersession
+    /// stays `pending-review`.
     pub async fn mark_elevating(&self, case_id: &str, pr_url: &str) -> Result<bool> {
-        self.transition(
-            case_id,
-            CaseState::Applying,
-            CaseState::Elevating,
-            None,
-            Some(pr_url),
-        )
+        let case_id = case_id.to_string();
+        let pr_url = pr_url.to_string();
+        self.immediate(move |tx| {
+            let reason = (!permits_application(tx, &case_id)?).then_some(
+                "the approval was superseded while the pull request was being opened; it stays \
+                 open for a person to close or review",
+            );
+            if !conditional_update(tx, &case_id, CaseState::Applying, CaseState::Elevating)? {
+                return Ok(Ok(false));
+            }
+            log_transition(
+                tx,
+                &case_id,
+                Some(CaseState::Applying.as_str()),
+                CaseState::Elevating.as_str(),
+                Cause::PullRequestOpened.as_str(),
+                reason,
+                Some(&pr_url),
+            )?;
+            Ok(Ok(true))
+        })
         .await
     }
 
-    /// `applying → failed`, keeping the reason.
+    /// `applying → failed`, keeping the reason; or, when the approval is no
+    /// longer in force (a supersession arrived while it was being applied),
+    /// `applying → superseded`, because a failed case must have an approval
+    /// in force for a retry to mean anything (I1). True when it moved.
     pub async fn mark_application_failed(&self, case_id: &str, reason: &str) -> Result<bool> {
-        self.transition(case_id, CaseState::Applying, CaseState::Failed, Some(reason), None)
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        self.immediate(move |tx| finish_failed_application_tx(tx, &case_id, &reason))
             .await
+    }
+
+    /// Immediately before the pull request is requested (I2): true iff the
+    /// case is still `applying` and an approval is still in force. When a
+    /// supersession has taken the approval out of force meanwhile, the
+    /// application stops here: `applying → superseded`, and the
+    /// supersession's effect becomes `application-stopped`.
+    pub async fn confirm_in_force(&self, case_id: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        self.immediate(move |tx| {
+            if current_status(tx, &case_id)?.as_deref() != Some(CaseState::Applying.as_str()) {
+                return Ok(Ok(false));
+            }
+            if permits_application(tx, &case_id)? {
+                return Ok(Ok(true));
+            }
+            stop_application_tx(
+                tx,
+                &case_id,
+                "the approval was superseded while it was being applied; no pull request was requested",
+            )?;
+            Ok(Ok(false))
+        })
+        .await
+    }
+
+    /// Boot (I5): fail `case_id` as interrupted iff it is `applying` under a
+    /// claim another process took before `marker`'s process started (or
+    /// under no logged claim at all: a row from before the transition log).
+    /// A claim this process took, or any claim taken after it started, is a
+    /// live application and is left alone. True when it moved.
+    pub async fn fail_if_interrupted(
+        &self,
+        case_id: &str,
+        marker: &ProcessMarker,
+        reason: &str,
+    ) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        let mine = marker.claim_detail();
+        let started = marker.started_at_ms;
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            if current_status(tx, &case_id)?.as_deref() != Some(CaseState::Applying.as_str()) {
+                return Ok(Ok(false));
+            }
+            let claim: Option<(Option<String>, i64)> = tx
+                .query_row(
+                    "SELECT detail, at_ms FROM enrichment_case_transitions
+                     WHERE case_id = ?1 AND cause = 'claim' AND to_status = 'applying'
+                     ORDER BY id DESC LIMIT 1",
+                    [&case_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let live = claim.is_some_and(|(detail, at)| detail.as_deref() == Some(mine.as_str()) || at >= started);
+            if live {
+                return Ok(Ok(false));
+            }
+            finish_failed_application_tx(tx, &case_id, &reason)
+        })
+        .await
     }
 
     /// `elevating → elevated` (merged) or `→ abandoned` (closed unmerged).
@@ -819,9 +1216,10 @@ impl SqliteEnrichmentRepository {
             .await
     }
 
-    /// A deliberate retry: `failed → approved`, only when the case records a
-    /// signed, attributed approval. The owning actor then applies it again,
-    /// re-admitting that decision.
+    /// A deliberate retry: `failed → approved`, only while an approval from a
+    /// signed, attributed decision is in force (I1). The owning actor then
+    /// applies it again, re-admitting that decision; the claim checks the
+    /// outcome in force once more. [`Self::retry_refusal`] says why not.
     pub async fn retry_application(&self, case_id: &str, by: &str) -> Result<bool> {
         self.transition(
             case_id,
@@ -833,15 +1231,23 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
-    /// Claim an approved case for application (`approved → applying`), iff it
-    /// records a signed, attributed approval and no parked supersession that
-    /// names one of its recorded decisions is waiting to be settled (so order
-    /// of arrival never lets an application slip past a supersession). False
-    /// otherwise.
+    /// Claim an approved case for application (`approved → applying`) for
+    /// this process, iff an approval from a signed, attributed decision is
+    /// in force (I1) and no parked supersession that names one of its
+    /// recorded decisions is waiting to be settled (so order of arrival never
+    /// lets an application slip past a supersession). The claim records this
+    /// process ([`ProcessMarker`], I5). False otherwise.
     pub async fn claim_application(&self, case_id: &str) -> Result<bool> {
+        self.claim_application_as(case_id, ProcessMarker::current()).await
+    }
+
+    /// [`Self::claim_application`] recording `marker` as the claiming
+    /// process (tests stand another process in with it).
+    pub async fn claim_application_as(&self, case_id: &str, marker: &ProcessMarker) -> Result<bool> {
         let case_id = case_id.to_string();
+        let detail = marker.claim_detail();
         self.immediate(move |tx| {
-            if !has_signed_approval(tx, &case_id)? {
+            if !permits_application(tx, &case_id)? {
                 return Ok(Ok(false));
             }
             let blocked: bool = tx.query_row(
@@ -860,10 +1266,183 @@ impl SqliteEnrichmentRepository {
             if blocked || !conditional_update(tx, &case_id, CaseState::Approved, CaseState::Applying)? {
                 return Ok(Ok(false));
             }
-            log_transition(tx, &case_id, Some("approved"), "applying", Cause::Claim.as_str(), None, None)?;
+            log_transition(tx, &case_id, Some("approved"), "applying", Cause::Claim.as_str(), None, Some(&detail))?;
             Ok(Ok(true))
         })
         .await
+    }
+
+    /// Why a retry of `case_id` would be refused, or `None` when it may be
+    /// retried: `(code, reason)` with code `case_not_failed`,
+    /// `no_signed_approval`, `approval_superseded` (the outcome in force is
+    /// not an approval, review 4 H1) or `case_reproposed` (a later
+    /// generation exists, so retrying would apply the same subject twice).
+    /// The retry route and the lifecycle views read this; the store
+    /// re-checks the outcome in force in the retry's own transaction.
+    pub async fn retry_refusal(&self, case_id: &str) -> Result<Option<(&'static str, String)>> {
+        let case = self.get(case_id).await?;
+        let Some(case) = case else {
+            return Ok(Some(("case_not_failed", format!("no case {case_id}"))));
+        };
+        if case.status != CaseState::Failed.as_str() {
+            return Ok(Some((
+                "case_not_failed",
+                format!("case {case_id} is '{}', not a failed application", case.status),
+            )));
+        }
+        match self.outcome_in_force(case_id).await? {
+            Some(f) if f.permits_application() => {}
+            Some(f) if f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved" => {
+                return Ok(Some((
+                    "approval_superseded",
+                    format!(
+                        "the forum superseded the approval {}: the outcome in force is '{}' ({}, after {} supersession(s)); \
+                         it cannot be applied, so it cannot be retried",
+                        f.decision_event_id, f.outcome, f.event_id, f.depth
+                    ),
+                )))
+            }
+            _ => {
+                return Ok(Some((
+                    "no_signed_approval",
+                    format!("case {case_id} records no signed, attributed approval"),
+                )))
+            }
+        }
+        let (base, mine) = generation_of(case_id);
+        let prefix = ELEVATION_CASE_PREFIXES
+            .iter()
+            .find(|p| case_id.starts_with(*p))
+            .copied()
+            .unwrap_or_default();
+        if let Some(later) = self
+            .cases_with_prefix(prefix)
+            .await?
+            .into_iter()
+            .find(|p| generation_of(&p.case_id).0 == base && generation_of(&p.case_id).1 > mine)
+        {
+            return Ok(Some((
+                "case_reproposed",
+                format!("case {case_id} was re-proposed as {}; retry that case instead", later.case_id),
+            )));
+        }
+        Ok(None)
+    }
+
+    /// The outcome in force for `case_id` ([`OUTCOME_IN_FORCE_SQL`]).
+    pub async fn outcome_in_force(&self, case_id: &str) -> Result<Option<OutcomeInForce>> {
+        let case_id = case_id.to_string();
+        self.conn
+            .call(move |c| outcome_in_force_tx(c, &case_id))
+            .await
+            .map_err(map_db_err)
+    }
+
+    // -- boot: legacy rows (independent review 4, M2) ------------------------
+
+    /// Boot, before any claim: give every row an earlier version left with no
+    /// way out one, under `prefix`. Returns the transitions taken.
+    ///
+    /// * `approved` with a `pr_url` in its body: an earlier version opened the
+    ///   pull request and left the case `approved`; it is carried into
+    ///   `elevating` with that URL, so the poll resolves it and a re-proposal
+    ///   cannot open a second one.
+    /// * `approved` with no applicable approval (no signed, attributed
+    ///   approval in force, or one recorded before signed events were kept
+    ///   with their decisions, so it can never be admitted again): `expired`
+    ///   with the reason, so a deliberate re-proposal may open the next
+    ///   generation. Before, such a row (the write-back route's approvals on
+    ///   `main`) blocked its subject for ever.
+    /// * `elevating` with no pull request recorded anywhere: `failed`, so a
+    ///   person checks the corpus repository and retries or re-proposes.
+    ///
+    /// Each move is one conditional transition re-checked in its own
+    /// transaction. This code never writes a `pr_url` into a body, never
+    /// records an approval without its event, and never enters `elevating`
+    /// without a URL, so no case this process applies is touched (I5).
+    pub async fn reconcile_legacy_cases(&self, prefix: &str) -> Result<Vec<CaseTransition>> {
+        let mut moved = Vec::new();
+        for case in self.cases_with_prefix(prefix).await? {
+            let state = CaseState::parse(&case.status);
+            if !matches!(state, Some(CaseState::Approved) | Some(CaseState::Elevating)) {
+                continue;
+            }
+            let case_id = case.case_id.clone();
+            let t = self
+                .immediate(move |tx| {
+                    use rusqlite::OptionalExtension;
+                    let row: Option<(String, String)> = tx
+                        .query_row(
+                            "SELECT status, proposal_json FROM enrichment_proposals WHERE case_id = ?1",
+                            [&case_id],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
+                    let Some((status, body)) = row else { return Ok(Ok(None)) };
+                    let body: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                    let body_pr = body
+                        .get("pr_url")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string);
+                    let (from, to, reason, detail) = match CaseState::parse(&status) {
+                        Some(CaseState::Approved) if body_pr.is_some() => (
+                            CaseState::Approved,
+                            CaseState::Elevating,
+                            "an earlier version opened this pull request and left the case \
+                             approved; it is tracked from here, and no second one is opened"
+                                .to_string(),
+                            body_pr,
+                        ),
+                        Some(CaseState::Approved) if !applicable_approval_tx(tx, &case_id)? => (
+                            CaseState::Approved,
+                            CaseState::Expired,
+                            "approved by an earlier version without a signed approval this server \
+                             kept (approved through the unsigned write-back route, or signed before \
+                             signed events were kept with their decisions), so it can never be \
+                             applied here. An earlier version may have opened a pull request for it \
+                             on a shared branch (ontology/elevation-elevatio or \
+                             ontology/decision-elevation-decision): check the corpus repository \
+                             before re-proposing; a deliberate re-proposal opens the next generation"
+                                .to_string(),
+                            None,
+                        ),
+                        Some(CaseState::Elevating) if !has_recorded_pull_request_tx(tx, &case_id, body_pr.is_some())? => (
+                            CaseState::Elevating,
+                            CaseState::Failed,
+                            "an earlier version left this case elevating with no pull request \
+                             recorded; check the corpus repository for one, then retry or re-propose"
+                                .to_string(),
+                            None,
+                        ),
+                        _ => return Ok(Ok(None)),
+                    };
+                    if !conditional_update(tx, &case_id, from, to)? {
+                        return Ok(Ok(None));
+                    }
+                    log_transition(
+                        tx,
+                        &case_id,
+                        Some(from.as_str()),
+                        to.as_str(),
+                        Cause::Legacy.as_str(),
+                        Some(&reason),
+                        detail.as_deref(),
+                    )?;
+                    Ok(Ok(Some(CaseTransition {
+                        case_id: case_id.clone(),
+                        from_status: Some(from.as_str().into()),
+                        to_status: to.as_str().into(),
+                        cause: Cause::Legacy.as_str().into(),
+                        reason: Some(reason),
+                        detail,
+                        at_ms: now_ms(),
+                    })))
+                })
+                .await?;
+            moved.extend(t);
+        }
+        Ok(moved)
     }
 
     // -- decisions ----------------------------------------------------------
@@ -1001,17 +1580,20 @@ impl SqliteEnrichmentRepository {
     ///
     /// The superseded event must be a signed decision recorded on the case or
     /// a supersession recorded on it (a chain, independent review 3, finding
-    /// 8). The case's outcome in force is the latest by signed time among
-    /// its signed decision and its recorded supersessions; the effect compares
-    /// the outcome in force before and after:
+    /// 8). The effect compares the outcome in force ([`OUTCOME_IN_FORCE_SQL`],
+    /// followed by the chain's links) before and after, and acts by the state
+    /// the case is in (the table in the module documentation):
     ///
     /// * the same class: [`SupersessionEffect::Recorded`];
-    /// * an approval no longer in force, on a case still `approved` with
-    ///   nothing written back: `approved → superseded`
-    ///   ([`SupersessionEffect::ApplicationStopped`]);
-    /// * any other change: [`SupersessionEffect::PendingReview`]; an applied
-    ///   change is never reversed here (owner decision), and an approval
-    ///   coming into force is not applied by a supersession.
+    /// * an approval no longer in force: `approved → superseded` or
+    ///   `failed → superseded` ([`SupersessionEffect::ApplicationStopped`]);
+    ///   `applying` is stopped at the application's next step; `elevating`
+    ///   and `elevated` are [`SupersessionEffect::PendingReview`] (applied;
+    ///   never reversed here, owner decision); a non-elevation `approved`
+    ///   case already written back is `PendingReview`; anything else is
+    ///   `Recorded`;
+    /// * an approval coming into force: `PendingReview`; a supersession never
+    ///   applies anything.
     ///
     /// A parked copy of the same event is removed in the same transaction.
     pub async fn record_supersession(&self, s: &StoredSupersession) -> Result<SupersessionOutcome> {
@@ -1062,72 +1644,15 @@ impl SqliteEnrichmentRepository {
                         s.superseded_event_id, s.case_id
                     ))));
                 }
-                // The outcomes in force: the signed decision and every
-                // recorded supersession, ordered by signed time then id.
-                let mut chain: Vec<(i64, String, String)> = Vec::new();
-                {
-                    let mut st = tx.prepare(
-                        "SELECT decision_created_at_s, decision_event_id, outcome
-                         FROM enrichment_decisions
-                         WHERE case_id = ?1 AND decision_event_id IS NOT NULL",
-                    )?;
-                    let rows = st.query_map([&s.case_id], |r| {
-                        Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get(1)?, r.get(2)?))
-                    })?;
-                    for r in rows {
-                        chain.push(r?);
-                    }
-                    let mut st = tx.prepare(
-                        "SELECT signed_at_s, superseding_event_id, action
-                         FROM enrichment_supersessions WHERE case_id = ?1",
-                    )?;
-                    let rows = st.query_map([&s.case_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-                    for r in rows {
-                        chain.push(r?);
-                    }
-                }
-                let in_force = |c: &[(i64, String, String)]| {
-                    c.iter()
-                        .max_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)))
-                        .map(|x| status_for_outcome(&x.2) == "approved")
-                };
-                let was_approval = in_force(&chain).unwrap_or(false);
-                chain.push((s.signed_at_s, s.superseding_event_id.clone(), s.action.clone()));
-                let is_approval = in_force(&chain).unwrap_or(false);
-                let written: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM enrichment_decisions
-                                   WHERE case_id = ?1 AND writeback_committed = 1)",
-                    [&s.case_id],
-                    |r| r.get(0),
-                )?;
+                // The outcome in force before and after, from THE statement
+                // (I1); the new row is inserted first so the "after" read
+                // follows the chain through it.
+                let was_approval = outcome_in_force_tx(tx, &s.case_id)?.is_some_and(|f| f.is_approval());
                 let status = current_status(tx, &s.case_id)?.unwrap_or_else(|| "missing".into());
-                let effect = if was_approval == is_approval {
-                    SupersessionEffect::Recorded
-                } else if was_approval
-                    && !written
-                    && conditional_update(tx, &s.case_id, CaseState::Approved, CaseState::Superseded)?
-                {
-                    log_transition(
-                        tx,
-                        &s.case_id,
-                        Some("approved"),
-                        "superseded",
-                        Cause::Supersession.as_str(),
-                        None,
-                        Some(&s.superseding_event_id),
-                    )?;
-                    SupersessionEffect::ApplicationStopped
-                } else {
-                    SupersessionEffect::PendingReview
-                };
                 s.superseded_outcome = target_outcome;
                 s.superseded_signer = target_signer;
-                s.effect = effect;
-                s.case_status = if effect == SupersessionEffect::ApplicationStopped {
-                    "superseded".into()
-                } else {
-                    status
-                };
+                s.effect = SupersessionEffect::Recorded;
+                s.case_status = status.clone();
                 tx.execute(
                     "INSERT INTO enrichment_supersessions
                          (superseding_event_id, case_id, superseded_event_id, superseded_outcome,
@@ -1150,6 +1675,71 @@ impl SqliteEnrichmentRepository {
                         s.effect.as_str(),
                         &s.case_status,
                     ],
+                )?;
+                let is_approval = outcome_in_force_tx(tx, &s.case_id)?.is_some_and(|f| f.is_approval());
+                let state = CaseState::parse(&status);
+                let stopped = |tx: &rusqlite::Transaction<'_>, from: CaseState| -> rusqlite::Result<bool> {
+                    if !conditional_update(tx, &s.case_id, from, CaseState::Superseded)? {
+                        return Ok(false);
+                    }
+                    log_transition(
+                        tx,
+                        &s.case_id,
+                        Some(from.as_str()),
+                        CaseState::Superseded.as_str(),
+                        Cause::Supersession.as_str(),
+                        None,
+                        Some(&s.superseding_event_id),
+                    )?;
+                    Ok(true)
+                };
+                let effect = if was_approval == is_approval {
+                    SupersessionEffect::Recorded
+                } else if !was_approval {
+                    // An approval coming into force is never applied by a
+                    // supersession (owner decision): a person reviews it.
+                    SupersessionEffect::PendingReview
+                } else {
+                    match state {
+                        Some(CaseState::Approved) => {
+                            // A non-elevation case is applied by its
+                            // write-back at the decision; an elevation case
+                            // only by entering `elevating` (review 4, H1).
+                            let written_back = !is_elevation_case_id(&s.case_id)
+                                && tx.query_row(
+                                    "SELECT EXISTS(SELECT 1 FROM enrichment_decisions
+                                                   WHERE case_id = ?1 AND writeback_committed = 1)",
+                                    [&s.case_id],
+                                    |r| r.get::<_, bool>(0),
+                                )?;
+                            if !written_back && stopped(tx, CaseState::Approved)? {
+                                SupersessionEffect::ApplicationStopped
+                            } else {
+                                SupersessionEffect::PendingReview
+                            }
+                        }
+                        Some(CaseState::Failed) if stopped(tx, CaseState::Failed)? => {
+                            SupersessionEffect::ApplicationStopped
+                        }
+                        // In flight: stopped at the application's next step
+                        // (confirm_in_force / mark_application_failed).
+                        Some(CaseState::Applying) => SupersessionEffect::PendingReview,
+                        // Applied: never reversed here (owner decision).
+                        Some(CaseState::Elevating) | Some(CaseState::Elevated) => {
+                            SupersessionEffect::PendingReview
+                        }
+                        // Nothing was or will be applied.
+                        _ => SupersessionEffect::Recorded,
+                    }
+                };
+                s.effect = effect;
+                if effect == SupersessionEffect::ApplicationStopped {
+                    s.case_status = CaseState::Superseded.as_str().into();
+                }
+                tx.execute(
+                    "UPDATE enrichment_supersessions SET effect = ?2, case_status = ?3
+                     WHERE superseding_event_id = ?1",
+                    rusqlite::params![&s.superseding_event_id, s.effect.as_str(), &s.case_status],
                 )?;
                 tx.execute(
                     "DELETE FROM enrichment_supersession_inbox WHERE superseding_event_id = ?1",
@@ -1277,26 +1867,28 @@ impl SqliteEnrichmentRepository {
         }))
     }
 
-    /// The signed event of the case's signed, attributed approval-class
-    /// decision, as stored when it was recorded: `(event id, event JSON)`.
-    /// `None` when the case records none, or recorded it before signed
-    /// events were kept.
+    /// The signed event of the decision that decided the case (the start of
+    /// [`OUTCOME_IN_FORCE_SQL`]'s chain) when it is a signed, attributed
+    /// approval, as stored when it was recorded: `(event id, event JSON)`;
+    /// the JSON is `None` when it was recorded before signed events were
+    /// kept. `None` when the case was decided otherwise. Whether that
+    /// approval is still in force is the claim's question, not this one's.
     pub async fn signed_approval_event(&self, case_id: &str) -> Result<Option<(String, Option<String>)>> {
         let case_id = case_id.to_string();
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
-                use rusqlite::OptionalExtension;
-                c.query_row(
-                    &format!(
-                        "SELECT decision_event_id, decision_event_json FROM enrichment_decisions
-                         WHERE case_id = ?1 AND decision_event_id IS NOT NULL
-                           AND attributed = 1 AND {APPROVE_CLASS}
-                         ORDER BY decision_created_at_s DESC, id DESC LIMIT 1"
-                    ),
-                    [&case_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
+                let Some(f) = outcome_in_force_tx(c, &case_id)? else {
+                    return Ok(None);
+                };
+                if !f.decision_attributed || status_for_outcome(&f.decision_outcome) != "approved" {
+                    return Ok(None);
+                }
+                let json: Option<String> = c.query_row(
+                    "SELECT decision_event_json FROM enrichment_decisions WHERE decision_event_id = ?1",
+                    [&f.decision_event_id],
+                    |r| r.get(0),
+                )?;
+                Ok(Some((f.decision_event_id, json)))
             })
             .await
             .map_err(map_db_err)
@@ -1496,6 +2088,25 @@ mod tests {
     }
 
     /// A signed, attributed approval row on `case_id`, recorded without
+    /// moving the case; `with_event` keeps a signed event with it (so it can
+    /// be applied here), as every approval this code records does.
+    async fn seed_approval(repo: &SqliteEnrichmentRepository, case_id: &str, event_id: &str, with_event: bool) {
+        let d = StoredDecision {
+            case_id: case_id.into(),
+            outcome: "approve".into(),
+            attributed: true,
+            activity_urn: format!("urn:visionclaw:execution:{event_id}"),
+            decision_event_id: Some(event_id.into()),
+            decision_created_at_s: Some(1),
+            ..Default::default()
+        };
+        let json = with_event.then(|| "{}".to_string());
+        repo.immediate(move |tx| insert_decision_tx(tx, &DecisionRow { d: &d, event_json: json }, false))
+            .await
+            .unwrap();
+    }
+
+    /// A signed, attributed approval row on `case_id`, recorded without
     /// moving the case (the state the claim and the retry require).
     async fn seed_signed_approval(repo: &SqliteEnrichmentRepository, case_id: &str, event_id: &str) {
         repo.record_unapplied_decision(&StoredDecision {
@@ -1532,8 +2143,11 @@ mod tests {
 
     /// The state machine, exhaustively: for every pair of states, every API
     /// that can change a status is tried on a case in the first state, aiming
-    /// at the second. Exactly the pairs in [`TRANSITIONS`] move; every other
-    /// attempt leaves the case where it was.
+    /// at the second: the plain API, a signed decision, a supersession (then
+    /// the application's own check), the claim, the pull request recorded,
+    /// the failed application and the boot legacy reconciliation. Exactly
+    /// the pairs in [`TRANSITIONS`] move, each under its own cause; every
+    /// other attempt leaves the case where it was.
     #[tokio::test]
     async fn every_pair_of_states_moves_exactly_as_the_table_allows() {
         let dir = tempfile::tempdir().unwrap();
@@ -1543,9 +2157,20 @@ mod tests {
         for from in CaseState::ALL {
             for to in CaseState::ALL {
                 n += 1;
-                let id = format!("vc-elev-pair-{n}");
-                repo.create_or_update(&case(&id, from)).await.unwrap();
-                seed_signed_approval(&repo, &id, &format!("{n:0>64}")).await;
+                // A terminator, so that the id is a prefix of no other.
+                let id = format!("vc-elev-pair-{n}-x");
+                // The legacy sweep picks its own destination, so shape the row
+                // so that the only legacy move it could make is `from → to`.
+                let legacy_target = matches!(to, CaseState::Expired | CaseState::Elevating | CaseState::Failed);
+                let with_pr = (from == CaseState::Approved && to == CaseState::Elevating)
+                    || (from == CaseState::Elevating && to != CaseState::Failed);
+                let applicable = !(from == CaseState::Approved && to == CaseState::Expired);
+                let mut row = case(&id, from);
+                if with_pr {
+                    row.proposal_json["pr_url"] = serde_json::json!("https://x/pull/0");
+                }
+                repo.create_or_update(&row).await.unwrap();
+                seed_approval(&repo, &id, &format!("{n:0>64}"), applicable).await;
                 let mut tried = Vec::new();
                 // The plain API, with a reason and a detail supplied.
                 tried.push(
@@ -1576,26 +2201,47 @@ mod tests {
                     let _ = repo
                         .record_supersession(&sup(&id, &target, &format!("s{n:0>63}"), "reject", 2))
                         .await;
+                    // An application in flight stops at its next step.
+                    let _ = repo.confirm_in_force(&id).await;
                     tried.push(false);
                 }
                 if to == CaseState::Applying {
                     tried.push(repo.claim_application(&id).await.unwrap());
                 }
+                if to == CaseState::Elevating {
+                    tried.push(repo.mark_elevating(&id, "https://x/pull/2").await.unwrap());
+                }
+                if to == CaseState::Failed {
+                    tried.push(repo.mark_application_failed(&id, "why").await.unwrap());
+                }
+                if legacy_target {
+                    tried.push(!repo.reconcile_legacy_cases(&id).await.unwrap().is_empty());
+                }
                 let now = repo.get(&id).await.unwrap().unwrap().status;
-                let allowed = transition_cause(from, to).is_some();
-                if allowed {
-                    assert_eq!(now, to.as_str(), "{from} -> {to} is allowed but did not happen");
-                } else {
-                    assert_eq!(now, from.as_str(), "{from} -> {to} is not allowed but happened");
-                    assert!(!tried.iter().any(|t| *t) || from == to, "{from} -> {to}: {tried:?}");
+                match transition_cause(from, to) {
+                    Some(cause) => {
+                        assert_eq!(now, to.as_str(), "{from} -> {to} is allowed but did not happen");
+                        let last = repo.transitions_for(&id).await.unwrap().pop().unwrap();
+                        assert_eq!(last.cause, cause.as_str(), "{from} -> {to} under the wrong cause");
+                    }
+                    None => {
+                        assert_eq!(now, from.as_str(), "{from} -> {to} is not allowed but happened");
+                        assert!(!tried.iter().any(|t| *t) || from == to, "{from} -> {to}: {tried:?}");
+                    }
                 }
             }
         }
         assert_eq!(n, 144);
-        // Every allowed transition is logged with its cause.
-        let logged = repo.transitions_for("vc-elev-pair-2").await.unwrap();
-        assert_eq!(logged.last().unwrap().to_status, "approved");
-        assert_eq!(logged.last().unwrap().cause, "decision");
+        // I4, statically: every state has an exit or is terminal, and every
+        // terminal state permits re-proposal except `elevated`.
+        for st in CaseState::ALL {
+            let exits = TRANSITIONS.iter().any(|(f, _, _)| *f == st);
+            assert!(exits || st.is_terminal(), "{st} has no exit and is not terminal");
+            assert_eq!(exits, !st.is_terminal(), "{st}: terminal yet has an exit");
+            if st.is_terminal() {
+                assert_eq!(st.may_repropose_after(), st != CaseState::Elevated, "{st}");
+            }
+        }
     }
 
     /// The plain API refuses the transitions that only a recorded decision,
@@ -1902,5 +2548,327 @@ mod tests {
     #[tokio::test]
     async fn a_database_from_628fd90ac_opens_and_its_cases_can_be_reproposed() {
         the_data_on_disk_is_kept_and_has_a_way_out(include_str!("testdata/schema_628fd90ac.sql")).await;
+    }
+
+    // -- independent review 4, H1: a supersession in every state ------------
+
+    /// What a reject superseding the approval does to a case in each state
+    /// (the table in the module documentation), and that afterwards nothing
+    /// can be claimed or retried.
+    #[tokio::test]
+    async fn r4_h1_a_supersession_acts_by_the_state_it_finds_the_case_in() {
+        use SupersessionEffect as E;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let cases = [
+            (CaseState::Pending, E::Recorded, CaseState::Pending),
+            (CaseState::Approved, E::ApplicationStopped, CaseState::Superseded),
+            (CaseState::Applying, E::PendingReview, CaseState::Applying),
+            (CaseState::Failed, E::ApplicationStopped, CaseState::Superseded),
+            (CaseState::Elevating, E::PendingReview, CaseState::Elevating),
+            (CaseState::Elevated, E::PendingReview, CaseState::Elevated),
+            (CaseState::Abandoned, E::Recorded, CaseState::Abandoned),
+            (CaseState::Expired, E::Recorded, CaseState::Expired),
+            (CaseState::PublishFailed, E::Recorded, CaseState::PublishFailed),
+            (CaseState::Superseded, E::Recorded, CaseState::Superseded),
+        ];
+        for (i, (state, effect, after)) in cases.into_iter().enumerate() {
+            let id = format!("vc-elev-h1-{i}");
+            repo.create_or_update(&case(&id, state)).await.unwrap();
+            let target = format!("{i:0>64}");
+            seed_signed_approval(&repo, &id, &target).await;
+            let SupersessionOutcome::Recorded(s) = repo
+                .record_supersession(&sup(&id, &target, &format!("f{i:0>63}"), "reject", 2))
+                .await
+                .unwrap()
+            else {
+                panic!("replay")
+            };
+            assert_eq!((s.effect, repo.get(&id).await.unwrap().unwrap().status), (effect, after.as_str().to_string()), "{state}");
+            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
+            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
+        }
+        // An application in flight stops at its next step, and the
+        // supersession it was waiting on is then `application-stopped`.
+        assert!(!repo.confirm_in_force("vc-elev-h1-2").await.unwrap());
+        assert_eq!(repo.get("vc-elev-h1-2").await.unwrap().unwrap().status, "superseded");
+        let rows = repo.supersessions(Some("vc-elev-h1-2")).await.unwrap();
+        assert_eq!((rows[0].effect, rows[0].case_status.as_str()), (E::ApplicationStopped, "superseded"));
+        // The same when the application fails instead: superseded, not a
+        // retryable `failed`.
+        repo.create_or_update(&case("vc-elev-h1-x", CaseState::Applying)).await.unwrap();
+        seed_signed_approval(&repo, "vc-elev-h1-x", &"7".repeat(64)).await;
+        repo.record_supersession(&sup("vc-elev-h1-x", &"7".repeat(64), &"8".repeat(64), "reject", 2)).await.unwrap();
+        assert!(repo.mark_application_failed("vc-elev-h1-x", "no GitHub token").await.unwrap());
+        assert_eq!(repo.get("vc-elev-h1-x").await.unwrap().unwrap().status, "superseded");
+        // And when the pull request was already requested: recorded, with why.
+        repo.create_or_update(&case("vc-elev-h1-y", CaseState::Applying)).await.unwrap();
+        seed_signed_approval(&repo, "vc-elev-h1-y", &"5".repeat(64)).await;
+        repo.record_supersession(&sup("vc-elev-h1-y", &"5".repeat(64), &"6".repeat(64), "reject", 2)).await.unwrap();
+        assert!(repo.mark_elevating("vc-elev-h1-y", "https://x/pull/5").await.unwrap());
+        let t = repo.latest_transition_into("vc-elev-h1-y", CaseState::Elevating).await.unwrap().unwrap();
+        assert!(t.reason.unwrap().contains("superseded"));
+        // A non-elevation case already written back: pending review, as before.
+        repo.create_or_update(&case("kanban-h1", CaseState::Approved)).await.unwrap();
+        repo.record_unapplied_decision(&StoredDecision {
+            case_id: "kanban-h1".into(),
+            outcome: "approve".into(),
+            attributed: true,
+            writeback_committed: true,
+            activity_urn: "urn:visionclaw:execution:k".into(),
+            decision_event_id: Some("4".repeat(64)),
+            decision_created_at_s: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let SupersessionOutcome::Recorded(s) = repo
+            .record_supersession(&sup("kanban-h1", &"4".repeat(64), &"3".repeat(64), "reject", 2))
+            .await
+            .unwrap()
+        else {
+            panic!("replay")
+        };
+        assert_eq!(s.effect, E::PendingReview);
+    }
+
+    /// H1, data 723b5d747 left: a `failed` case whose approval a recorded
+    /// supersession overturned (that version recorded it `pending-review`
+    /// and left the case `failed`). The retry route refuses it as
+    /// `approval_superseded`, the store refuses the transition, the views
+    /// say it is not retryable, and a re-proposal remains the way out.
+    #[tokio::test]
+    async fn r4_h1_the_retry_route_refuses_a_failed_case_whose_approval_is_not_in_force() {
+        use crate::handlers::enrichment_proposals_handler::{case_history_body, lifecycle_status_body, retry_application_body};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Approved)).await.unwrap();
+        seed_signed_approval(&repo, "vc-elev-old-failed", &"1".repeat(64)).await;
+        repo.record_supersession(&sup("vc-elev-old-failed", &"1".repeat(64), &"2".repeat(64), "reject", 2)).await.unwrap();
+        // As the old version left it.
+        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Failed)).await.unwrap();
+        let (code, body) = retry_application_body(&repo, "vc-elev-old-failed", "admin").await;
+        assert_eq!((code.as_u16(), body["code"].as_str()), (409, Some("approval_superseded")), "{body}");
+        assert!(!repo.retry_application("vc-elev-old-failed", "admin").await.unwrap());
+        assert_eq!(repo.get("vc-elev-old-failed").await.unwrap().unwrap().status, "failed");
+        let history = case_history_body(&repo, "vc-elev-old-failed").await.unwrap();
+        assert_eq!((history["retry"]["retryable"].as_bool(), history["retry"]["code"].as_str()), (Some(false), Some("approval_superseded")));
+        let status = lifecycle_status_body(&repo).await.unwrap();
+        let row = status["failed"].as_array().unwrap().iter().find(|r| r["case_id"] == "vc-elev-old-failed").unwrap().clone();
+        assert_eq!((row["retryable"].as_bool(), row["retry_refusal"]["code"].as_str()), (Some(false), Some("approval_superseded")));
+        let all = repo.list(None, 10, 0).await.unwrap();
+        assert_eq!(next_generation("vc-elev-old-failed", &all), Ok(2));
+    }
+
+    /// L2: the chain is followed by its links; signed time only breaks a tie
+    /// between two successors of one link, and the EARLIER wins, so a
+    /// supersession dated ahead never takes an honest one out of force.
+    #[tokio::test]
+    async fn r4_l2_the_outcome_in_force_follows_the_chain_not_the_latest_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-l2", CaseState::Approved)).await.unwrap();
+        seed_signed_approval(&repo, "vc-elev-l2", &"1".repeat(64)).await;
+        // A higher role rejects the approval (signed at 10)…
+        repo.record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"2".repeat(64), "reject", 10)).await.unwrap();
+        // …and the original signer's re-approval of the same decision,
+        // dated 600 s ahead, arrives afterwards: a sibling, off the chain.
+        let SupersessionOutcome::Recorded(s) = repo
+            .record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"3".repeat(64), "approve", 610))
+            .await
+            .unwrap()
+        else {
+            panic!("replay")
+        };
+        assert_eq!(s.effect, SupersessionEffect::Recorded);
+        let f = repo.outcome_in_force("vc-elev-l2").await.unwrap().unwrap();
+        assert_eq!((f.event_id.as_str(), f.outcome.as_str(), f.depth), ("2".repeat(64).as_str(), "reject", 1));
+        // A link deeper in the chain wins over an earlier-dated one higher up.
+        repo.record_supersession(&sup("vc-elev-l2", &"2".repeat(64), &"4".repeat(64), "approve", 5)).await.unwrap();
+        let f = repo.outcome_in_force("vc-elev-l2").await.unwrap().unwrap();
+        assert_eq!((f.event_id, f.depth), ("4".repeat(64), 2));
+    }
+
+    /// M1, safeguard two: boot reconciliation fails only an `applying` case
+    /// another process claimed before this one started; a claim of this
+    /// process, or one taken after it started, is a live application.
+    #[tokio::test]
+    async fn r4_m1_only_a_claim_from_before_this_process_started_is_interrupted() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let earlier = ProcessMarker::fresh(now_ms() - 60_000);
+        for id in ["vc-elev-m1-mine", "vc-elev-m1-old", "vc-elev-m1-legacy"] {
+            repo.create_or_update(&case(id, CaseState::Approved)).await.unwrap();
+            seed_signed_approval(&repo, id, &format!("{:0>64}", id.len() + id.chars().last().unwrap() as usize)).await;
+        }
+        assert!(repo.claim_application_as("vc-elev-m1-old", &earlier).await.unwrap());
+        assert!(repo.claim_application("vc-elev-m1-mine").await.unwrap());
+        // A row from before the transition log: `applying`, no claim logged.
+        repo.create_or_update(&case("vc-elev-m1-legacy", CaseState::Applying)).await.unwrap();
+        // This process boots after the earlier one's claim.
+        let me = ProcessMarker::fresh(now_ms() + 1);
+        // Seen from `me`, all three are interrupted: the old claim, the
+        // legacy row, and the claim this test's own process took, which
+        // carries another process id and predates `me`'s start.
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await;
+        assert_eq!(n, 3);
+        for id in ["vc-elev-m1-old", "vc-elev-m1-legacy", "vc-elev-m1-mine"] {
+            assert_eq!(repo.get(id).await.unwrap().unwrap().status, "failed", "{id}");
+        }
+        // …whereas the process itself never fails its own claim.
+        repo.create_or_update(&case("vc-elev-m1-live", CaseState::Approved)).await.unwrap();
+        seed_signed_approval(&repo, "vc-elev-m1-live", &"9".repeat(64)).await;
+        assert!(repo.claim_application_as("vc-elev-m1-live", &me).await.unwrap());
+        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await, 0);
+        assert_eq!(repo.get("vc-elev-m1-live").await.unwrap().unwrap().status, "applying");
+        let claim = repo.latest_transition_into("vc-elev-m1-live", CaseState::Applying).await.unwrap().unwrap();
+        assert_eq!(claim.detail, Some(me.claim_detail()));
+    }
+
+    /// M1, safeguard one: a drive is refused until boot reconciliation has
+    /// finished. The catch-up scenario with only this safeguard: the
+    /// decision is recorded at boot, the early drive claims nothing,
+    /// reconciliation then finds nothing applying, and the drive after it
+    /// claims the case.
+    #[tokio::test]
+    async fn r4_m1_no_drive_claims_before_boot_reconciliation_has_finished() {
+        use crate::actors::case_application::{reconcile_at_boot, DriveGate};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let mut gate = DriveGate::default();
+        repo.create_or_update(&case("vc-elev-gate", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-gate", &"6".repeat(64), true).await;
+        // The bell rings at boot: the drive asks the gate first.
+        let early = if gate.may_drive() { repo.claim_application("vc-elev-gate").await.unwrap() } else { false };
+        assert!(!early, "a drive claimed before reconciliation");
+        let report = reconcile_at_boot(&repo, "vc-elev-gate").await;
+        assert_eq!(report.interrupted, 0);
+        gate.open();
+        assert!(gate.may_drive());
+        assert!(repo.claim_application("vc-elev-gate").await.unwrap());
+    }
+
+    // -- independent review 4, M2: every old status has a way out ----------
+
+    /// The statuses `main` (and, with `superseded`, 7a5624582) wrote, each
+    /// under both prefixes, with the variants the reviewer replayed: with and
+    /// without a request id, a signed (pre-JSON) approval, an unsigned
+    /// approval, a recorded `pr_url`.
+    fn every_old_status_rows(with_superseded: bool) -> String {
+        let mut sql = String::new();
+        let signed = |case: &str, n: usize| {
+            format!(
+                "INSERT INTO enrichment_decisions (case_id, outcome, attributed, broker_pubkey, \
+                 writeback_triggered, writeback_committed, activity_urn, decided_at_ms, \
+                 decision_event_id, decision_created_at_s) VALUES ('{case}', 'approve', 1, '{}', 1, 0, \
+                 'urn:visionclaw:execution:legacy-{case}', 1, '{n:0>64}', 1);\n",
+                "b".repeat(64)
+            )
+        };
+        let unsigned = |case: &str| {
+            format!(
+                "INSERT INTO enrichment_decisions (case_id, outcome, attributed, broker_pubkey, \
+                 writeback_triggered, writeback_committed, activity_urn, decided_at_ms) VALUES \
+                 ('{case}', 'approve', 0, '{}', 1, 1, 'urn:visionclaw:execution:unsigned-{case}', 1);\n",
+                "c".repeat(64)
+            )
+        };
+        let mut n = 0;
+        for p in ELEVATION_CASE_PREFIXES {
+            let mut row = |name: &str, status: &str, body: serde_json::Value| {
+                sql.push_str(&format!(
+                    "INSERT INTO enrichment_proposals (case_id, category, source_iri, proposal_json, status) \
+                     VALUES ('{p}{name}', 'knowledge_enrichment', NULL, '{}', '{status}');\n",
+                    body.to_string().replace('\'', "''")
+                ));
+            };
+            let bound = serde_json::json!({ "request_event_id": "e".repeat(64), "content": "# d", "draft": "# d", "target_path": "pages/x.md", "file_path": "d/x.md" });
+            let unbound = serde_json::json!({ "content": "# d", "draft": "# d", "target_path": "pages/x.md", "file_path": "d/x.md" });
+            let with_pr = serde_json::json!({ "content": "# d", "draft": "# d", "file_path": "d/x.md", "pr_url": "https://github.com/o/r/pull/31" });
+            row("pending-bound", "pending", bound.clone());
+            row("pending-unbound", "pending", unbound.clone());
+            row("approved-unsigned", "approved", unbound.clone());
+            row("approved-signed", "approved", bound.clone());
+            row("approved-pr", "approved", with_pr.clone());
+            row("rejected", "rejected", bound.clone());
+            row("reviewed", "reviewed", bound.clone());
+            row("expired", "expired", unbound.clone());
+            row("published", "published", with_pr.clone());
+            row("elevating-pr", "elevating", with_pr.clone());
+            row("elevating-nopr", "elevating", bound.clone());
+            row("elevated", "elevated", bound.clone());
+            row("abandoned", "abandoned", bound.clone());
+            row("applying", "applying", bound.clone());
+            row("publish-failed", "publish_failed", unbound.clone());
+            if with_superseded {
+                row("superseded", "superseded", bound.clone());
+            }
+            sql.push_str(&unsigned(&format!("{p}approved-unsigned")));
+            for name in ["approved-signed", "approved-pr", "applying"] {
+                n += 1;
+                sql.push_str(&signed(&format!("{p}{name}"), n));
+            }
+        }
+        sql
+    }
+
+    /// Boot, as both actors run it for their prefix (the store part).
+    async fn boot(repo: &SqliteEnrichmentRepository) {
+        for p in ELEVATION_CASE_PREFIXES {
+            crate::actors::case_application::reconcile_at_boot(repo, p).await;
+        }
+    }
+
+    async fn every_old_row_can_leave_or_is_deliberately_terminal(schema: &str, with_superseded: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("enrichment.sqlite3");
+        {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.execute_batch(schema).unwrap();
+            c.execute_batch(&every_old_status_rows(with_superseded)).unwrap();
+        }
+        let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        boot(&repo).await;
+        let all = repo.list(None, 500, 0).await.unwrap();
+        assert_eq!(all.len(), if with_superseded { 32 } else { 30 });
+        let mut stuck = Vec::new();
+        for p in &all {
+            let state = CaseState::parse(&p.status).unwrap_or_else(|| panic!("{} has an unreadable status {}", p.case_id, p.status));
+            let base = generation_of(&p.case_id).0;
+            let way_out = match state {
+                // Deliberately terminal and permanent: merged into the corpus.
+                CaseState::Elevated => next_generation(base, &all).is_err(),
+                s if s.is_terminal() || s == CaseState::Failed => next_generation(base, &all).is_ok(),
+                CaseState::Pending => {
+                    // Bound: a decision or expiry; unbound: re-proposable now.
+                    recorded_request_id(p).is_some() || next_generation(base, &all).is_ok()
+                }
+                // A pull request the poll can resolve.
+                CaseState::Elevating => repo.pull_request_of(&p.case_id).await.unwrap().is_some(),
+                // An approval that can still be applied here: a signed,
+                // attributed approval whose event was kept.
+                CaseState::Approved => repo
+                    .signed_approval_event(&p.case_id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|(_, json)| json.is_some()),
+                CaseState::Applying => false,
+                _ => unreachable!(),
+            };
+            if !way_out {
+                stuck.push(format!("{} ({})", p.case_id, p.status));
+            }
+        }
+        assert!(stuck.is_empty(), "rows with no way out after boot: {stuck:?}");
+    }
+
+    #[tokio::test]
+    async fn r4_m2_every_row_a_main_database_holds_can_leave_or_is_deliberately_terminal() {
+        every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_main.sql"), false).await;
+    }
+
+    #[tokio::test]
+    async fn r4_m2_every_row_a_7a5624582_database_holds_can_leave_or_is_deliberately_terminal() {
+        every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_7a5624582.sql"), true).await;
     }
 }
