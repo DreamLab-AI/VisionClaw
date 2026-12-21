@@ -280,6 +280,12 @@ struct ApplyArgs {
     /// The 32-byte hex secret of the key that proposed the case.
     #[arg(long, env = "VAULT_NOSTR_SECRET")]
     secret: Option<String>,
+    /// Apply a decision signed by a custodial (agent-held) roster key, with no
+    /// human signer. Development vaults only: refused when a production
+    /// profile is declared, and never enabled by an environment variable.
+    /// The page's stamp and the case's record say "no human signer".
+    #[arg(long)]
+    allow_no_human_signer: bool,
 }
 
 #[derive(Debug, Args)]
@@ -418,7 +424,11 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         forum_api: args.forum_api.clone(),
         relay_url: args.relay.clone(),
         secret_hex: secret,
+        allow_no_human_signer: args.allow_no_human_signer,
     };
+    if args.allow_no_human_signer {
+        eprintln!("{}", visionclaw_server::services::vault_apply::NO_HUMAN_SIGNER_WARNING);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let outcome = runtime.block_on(apply_vault_case(&cfg, &args.case)).map_err(anyhow::Error::msg)?;
     emit(json_out, &serde_json::to_value(&outcome)?, || match &outcome {

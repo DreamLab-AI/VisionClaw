@@ -89,7 +89,39 @@ pub struct VaultApplyConfig {
     /// The 64-hex secret of the key that proposed the case (`vault propose`'s
     /// `VAULT_NOSTR_SECRET`).
     pub secret_hex: String,
+    /// The command line's `--allow-no-human-signer`: apply a decision whose
+    /// signer in force is a custodial (agent) roster key. Off by default, and
+    /// set only by that flag (no environment variable enables it); refused
+    /// when a production profile is declared ([`no_human_signer_policy`]).
+    pub allow_no_human_signer: bool,
 }
+
+/// The custodial policy of one `vault apply` run (independent review 19,
+/// B1). By default it is [`AgentOnlyPolicy::refused`], whatever the build and
+/// environment: a tool that writes shared facts applies only a human's
+/// decision. With the command line's `--allow-no-human-signer` a custodial
+/// approval is admitted, unless `production` (the process's
+/// [`crate::config::security_profile::production_determination`]) says a
+/// production profile is declared, in which case the run is refused.
+pub fn no_human_signer_policy(allow: bool, production: &crate::config::security_profile::ProductionDetermination) -> Result<AgentOnlyPolicy, String> {
+    if !allow {
+        return Ok(AgentOnlyPolicy::refused());
+    }
+    if production.production {
+        return Err(format!(
+            "--allow-no-human-signer is refused: a production profile is declared ({}); in production only a human's \
+             decision is applied",
+            production.from
+        ));
+    }
+    Ok(AgentOnlyPolicy { allowed: true, production: false, overridden: true })
+}
+
+/// The warning `vault apply --allow-no-human-signer` gives before it runs.
+pub const NO_HUMAN_SIGNER_WARNING: &str = "WARNING: --allow-no-human-signer is set: a decision signed by a custodial \
+     (agent-held) roster key will be applied with NO HUMAN SIGNER. The page's stamp and the case's record say \
+     'no human signer'. This breaks the estate's rule that a shared fact changes only on a human-signed decision; use \
+     it only on a development vault.";
 
 /// What `vault apply` came to, for the command line.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -144,6 +176,16 @@ fn rfc3339(seconds: u64) -> String {
 /// Apply vault case `case_id` (the module documentation's steps). `Err` only
 /// when the applier's own store, journal, lock or key cannot be used.
 pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<VaultApplyOutcome, String> {
+    let policy = match no_human_signer_policy(
+        cfg.allow_no_human_signer,
+        &crate::config::security_profile::production_determination(),
+    ) {
+        Ok(p) => p,
+        Err(why) => return Ok(refused(case_id, "NO_HUMAN_SIGNER_REFUSED", why)),
+    };
+    if cfg.allow_no_human_signer {
+        warn!("[vault apply] {NO_HUMAN_SIGNER_WARNING}");
+    }
     std::fs::create_dir_all(&cfg.data_dir).map_err(|e| format!("data directory {}: {e}", cfg.data_dir.display()))?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -183,10 +225,11 @@ pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<V
         authority: DecisionAuthority {
             roster: ApproverRoster::from_env(),
             agent_keys: [keys.public_key().to_hex()].into_iter().collect(),
-            policy: AgentOnlyPolicy::from_env(),
+            policy,
             now_s: crate::handlers::enrichment_proposals_handler::now_s(),
         },
         corpus_roster,
+        allow_no_human_signer: cfg.allow_no_human_signer,
     };
     let outcome = applier.apply(case_id).await;
     relay.disconnect().await;
@@ -206,6 +249,8 @@ pub(crate) struct VaultApplier<'a> {
     /// The corpus's principal roster (`ontology/attribution.yaml`): who is
     /// human for the promotion state machine.
     pub corpus_roster: vault_core::roster::Roster,
+    /// `--allow-no-human-signer` ([`VaultApplyConfig::allow_no_human_signer`]).
+    pub allow_no_human_signer: bool,
 }
 
 /// The draft a vault case holds, for the shared claim's draft check: the
@@ -335,6 +380,9 @@ impl VaultApplier<'_> {
             }
         };
         let citation = self.citation(case_id, &request, &decision).await?;
+        if let Some(outcome) = self.refuse_no_human_signer(case_id, &citation).await {
+            return Ok(outcome);
+        }
         if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
             case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
             return Ok(refused(case_id, r.code(), r.to_string()));
@@ -358,6 +406,21 @@ impl VaultApplier<'_> {
         // The confirmation may have recorded links that keep the approval in
         // force (a re-approval): cite the decision in force now.
         let citation = self.citation(case_id, &request, &decision).await?;
+        if let Some(outcome) = self.refuse_no_human_signer(case_id, &citation).await {
+            return Ok(outcome);
+        }
+        let note = if citation.human {
+            note
+        } else {
+            Some(
+                ["no human signer: applied under --allow-no-human-signer on a custodial key's decision"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .chain(note)
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        };
         let applied = match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
             Ok(a) => a,
             Err(r) => {
@@ -399,6 +462,23 @@ impl VaultApplier<'_> {
             }),
             other => Ok(other),
         }
+    }
+
+    /// A decision whose signer in force is not a human roster key is refused
+    /// unless `--allow-no-human-signer` was given (independent review 19, B1);
+    /// the case is failed with the reason.
+    async fn refuse_no_human_signer(&self, case_id: &str, citation: &Citation) -> Option<VaultApplyOutcome> {
+        if citation.human || self.allow_no_human_signer {
+            return None;
+        }
+        let why = format!(
+            "the decision in force on {case_id} ({}) is signed by {}, which is not a human roster key; vault apply \
+             applies only a human's decision (a development vault may name the exception with \
+             --allow-no-human-signer)",
+            citation.decision_event_id, citation.decider
+        );
+        case_application::fail(self.repo, case_id, &why).await;
+        Some(refused(case_id, "NO_HUMAN_SIGNER", why))
     }
 
     async fn last_reason(&self, case_id: &str) -> String {
@@ -715,6 +795,9 @@ mod tests {
     fn now() -> u64 {
         Timestamp::now().as_u64()
     }
+    fn development() -> crate::config::security_profile::ProductionDetermination {
+        crate::config::security_profile::ProductionDetermination { production: false, from: "a test".into() }
+    }
 
     struct World {
         _dir: tempfile::TempDir,
@@ -727,6 +810,7 @@ mod tests {
         live: LiveForum,
         policy: AgentOnlyPolicy,
         corpus_roster: vault_core::roster::Roster,
+        allow_no_human_signer: bool,
     }
 
     impl World {
@@ -767,8 +851,9 @@ mod tests {
                 relay,
                 proposer,
                 live,
-                policy: AgentOnlyPolicy::refused(),
+                policy: no_human_signer_policy(false, &development()).unwrap(),
                 corpus_roster,
+                allow_no_human_signer: false,
             }
         }
 
@@ -791,6 +876,7 @@ mod tests {
                     now_s: now() + 60,
                 },
                 corpus_roster: self.corpus_roster.clone(),
+                allow_no_human_signer: self.allow_no_human_signer,
             }
         }
 
@@ -1049,12 +1135,45 @@ mod tests {
         assert_eq!(w.page(), BEFORE);
     }
 
-    /// Development profile: a custodial approval applies the change without a
-    /// human's promotion, and the provenance says "no human signer".
+    /// Independent review 19, B1 (item 1a): the policy of a run is strict
+    /// whatever the build and environment; `--allow-no-human-signer` admits a
+    /// custodial approval only where no production profile is declared.
+    #[test]
+    fn the_custodial_policy_is_strict_unless_the_command_line_names_the_exception() {
+        let production = crate::config::security_profile::ProductionDetermination {
+            production: true,
+            from: "VISIONCLAW_SECURITY_PROFILE=public".into(),
+        };
+        assert_eq!(no_human_signer_policy(false, &development()).unwrap(), AgentOnlyPolicy::refused());
+        assert_eq!(no_human_signer_policy(false, &production).unwrap(), AgentOnlyPolicy::refused());
+        assert!(no_human_signer_policy(true, &development()).unwrap().allowed);
+        let refused = no_human_signer_policy(true, &production).unwrap_err();
+        assert!(refused.contains("--allow-no-human-signer is refused"), "{refused}");
+    }
+
+    /// Item 1a: in a development build with no flag, a custodial key's
+    /// approval changes nothing, and a custodial re-approval of a human's
+    /// approval does not carry the case either. Failed at 23a0e07b2 through
+    /// the command line (`apply_cli`), where the policy came from the build.
     #[tokio::test]
-    async fn a_custodial_approval_in_development_is_labelled_no_human_signer() {
+    async fn a_custodial_approval_is_refused_without_the_flag() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&custodian(), &request, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_ADMISSIBLE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
+    /// With `--allow-no-human-signer` (development only): the change is
+    /// applied without a human's promotion, the stamp and the case's record
+    /// say "no human signer".
+    #[tokio::test]
+    async fn a_custodial_approval_under_the_flag_is_labelled_no_human_signer() {
         let mut w = World::new().await;
-        w.policy = AgentOnlyPolicy::resolve(false, None, None).unwrap();
+        w.policy = no_human_signer_policy(true, &development()).unwrap();
+        w.allow_no_human_signer = true;
         let (request, case_id) = w.propose(&proposal());
         w.decide(&custodian(), &request, "approve");
         let o = w.apply(&case_id).await;
@@ -1062,6 +1181,11 @@ mod tests {
         assert_eq!(state, "machine-confirmed");
         let page = w.page();
         assert!(page.contains("quality: 0.55") && page.contains("no human signer") && !page.contains("status: stable"), "{page}");
+        let log = w.repo.transitions_for(&case_id).await.unwrap();
+        assert!(
+            log.iter().any(|t| t.to_status == "elevating" && t.reason.as_deref().is_some_and(|r| r.contains("no human signer"))),
+            "{log:?}"
+        );
     }
 
     /// The forum unreachable at the point of use: held, nothing written; the

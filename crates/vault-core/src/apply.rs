@@ -157,13 +157,21 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// A change that removes, alters or adds a `verified` stamp under a
+    /// decision that is not a human's.
+    #[error("case {case}: the change removes, alters or adds a `verified` (review) stamp, which only a human's decision may do; ask a roster human to decide it")]
+    ReviewStampChanged {
+        /// The case id.
+        case: String,
+    },
 }
 
 impl ApplyRefusal {
     /// The stable code of this refusal: `MALFORMED`, `DIGEST_MISMATCH`,
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
-    /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION` or `CUSTODIAL_OVER_REVIEW`.
+    /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW` or
+    /// `REVIEW_STAMP_CHANGED`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -181,6 +189,7 @@ impl ApplyRefusal {
             Self::IllegalTransition { .. } => "ILLEGAL_TRANSITION",
             Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
+            Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
         }
     }
 }
@@ -390,19 +399,42 @@ pub fn apply_promotion(
             PatchError::Malformed(detail) => malformed(format!("the diff is unreadable: {detail}")),
         })?;
 
-    // 3. The result, and where it stands.
+    // 3. The result, and where the page stood BEFORE the change. Every rule
+    // about reviews is decided on the stored page and its stamps, never on
+    // what the diff made of them (independent review 19, B1: a diff that
+    // deleted the human's stamp once let a custodial decision through).
     let mut page = parse_page(page_id, &text)
         .map_err(|e| malformed(format!("the page does not parse after the diff: {e}")))?;
-    let before_state = match current {
-        Some(old) => Some(PromotionState::of_with(
-            &parse_page(page_id, old)
-                .map_err(|e| malformed(format!("the page does not parse: {e}")))?
-                .okf(),
-            roster,
-        )),
+    let before_page = match current {
+        Some(old) => Some(
+            parse_page(page_id, old)
+                .map_err(|e| malformed(format!("the page does not parse: {e}")))?,
+        ),
         None => None,
     };
-    let mut state = PromotionState::of_with(&page.okf(), roster);
+    let before_state = before_page
+        .as_ref()
+        .map(|p| PromotionState::of_with(&p.okf(), roster));
+    let stamps_before = before_page.as_ref().map(verified_entries).unwrap_or_default();
+    let stamps_after = verified_entries(&page);
+    if !citation.human {
+        if proposal.level == Level::Demotion {
+            return Err(ApplyRefusal::CustodialDemotion { case });
+        }
+        if before_state == Some(PromotionState::HumanReviewed) {
+            return Err(ApplyRefusal::CustodialOverReview { case });
+        }
+        if stamps_after != stamps_before {
+            return Err(ApplyRefusal::ReviewStampChanged { case });
+        }
+        let status_of = |p: &Page| p.frontmatter.get("status").cloned();
+        if before_page.as_ref().and_then(status_of) != status_of(&page) {
+            return Err(ApplyRefusal::CustodialOverReview { case });
+        }
+    }
+    // A human's decision may remove or alter an existing stamp: the human was
+    // shown the diff that does it. Nothing else may (above).
+    let mut state = before_state.unwrap_or_else(|| PromotionState::of_with(&page.okf(), roster));
 
     let refuse = |e: PromotionError| match e {
         PromotionError::NotHuman { .. } => ApplyRefusal::NotHuman {
@@ -468,9 +500,6 @@ pub fn apply_promotion(
                 set_status(&mut page, outcome.status);
                 decision_stamp = outcome.stamp;
             } else {
-                if state == PromotionState::HumanReviewed {
-                    return Err(ApplyRefusal::CustodialOverReview { case });
-                }
                 let mut stamp = Stamp::new(decider, at);
                 stamp.extensions.insert(
                     "signer".to_owned(),
@@ -483,9 +512,8 @@ pub fn apply_promotion(
             if !citation.human {
                 return Err(ApplyRefusal::CustodialDemotion { case });
             }
-            let from = before_state.unwrap_or(state);
             promotion::apply_with(
-                from,
+                state,
                 &Transition::Demote {
                     by: decider.clone(),
                     at: at.clone(),
@@ -525,6 +553,15 @@ pub fn apply_promotion(
         .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
     let state = PromotionState::of_with(&page.okf(), roster);
     Ok(Applied::Written { text, state })
+}
+
+/// The page's `verified` entries as written (a single entry reads as one).
+fn verified_entries(page: &Page) -> Vec<Yaml> {
+    match page.frontmatter.get("verified") {
+        Some(Yaml::Sequence(items)) => items.clone(),
+        Some(Yaml::Null) | None => Vec::new(),
+        Some(other) => vec![other.clone()],
+    }
 }
 
 fn put(stamp: &mut Stamp, key: &str, value: &str) {
@@ -585,6 +622,22 @@ mod tests {
             } else {
                 out.push_str(&format!("-{o}+{n}"));
             }
+        }
+        out
+    }
+
+    /// A one-hunk diff replacing every line of `before` with `after`.
+    fn whole_diff(before: &str, after: &str) -> String {
+        let mut out = format!(
+            "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,{} +1,{} @@\n",
+            before.split_inclusive('\n').count(),
+            after.split_inclusive('\n').count()
+        );
+        for line in before.split_inclusive('\n') {
+            out.push_str(&format!("-{line}"));
+        }
+        for line in after.split_inclusive('\n') {
+            out.push_str(&format!("+{line}"));
         }
         out
     }
@@ -896,5 +949,47 @@ mod tests {
             code(apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster())),
             "CUSTODIAL_OVER_REVIEW"
         );
+    }
+
+    /// Independent review 19, B1 (probe 1): a custodial decision on a diff
+    /// that strips a human's stamp (and `status: stable`) from a reviewed page
+    /// is refused, judged on the page as stored. Failed at 23a0e07b2: the
+    /// page was written `machine-confirmed`, the human's stamp gone.
+    #[test]
+    fn a_custodial_diff_that_strips_the_human_stamp_is_refused() {
+        let before = stable_page();
+        let diff = format!(
+            "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,8 +1,5 @@\n ---\n-type: Class\n-status: stable\n-verified:\n-- by: did:nostr:{B41}\n-  at: 2026-01-01T00:00:00Z\n+type: Concept\n+status: draft\n ---\n body\n"
+        );
+        let p = proposal_with(Level::Content, diff);
+        let r = apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster());
+        assert_eq!(r.map_err(|e| e.code()).err(), Some("CUSTODIAL_OVER_REVIEW"));
+    }
+
+    /// A custodial decision may not remove, alter or add a `verified` stamp
+    /// or change `status`, even on a page no human reviewed; a human's
+    /// decision may (the human saw the diff).
+    #[test]
+    fn only_a_human_decision_may_change_review_stamps() {
+        let before = format!("---\ntype: Class\nverified:\n- by: process:vault/1.0\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
+        let without = "---\ntype: Class\n---\nbody\n".to_owned();
+        let forged = format!("---\ntype: Class\nverified:\n- by: did:nostr:{B41}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
+        for (from, to) in [(before.clone(), forged.clone()), (DRAFT.to_owned(), DRAFT.replace("type: Class", "type: Class\nstatus: stable"))] {
+            let diff = whole_diff(&from, &to);
+            let p = proposal_with(Level::Content, diff);
+            let r = apply_promotion(PAGE, Some(&from), &p, &citation(&p, STRANGER, false), &roster());
+            assert!(
+                matches!(r.as_ref().map_err(ApplyRefusal::code), Err("REVIEW_STAMP_CHANGED" | "CUSTODIAL_OVER_REVIEW")),
+                "{from:?} -> {to:?}: {r:?}"
+            );
+        }
+        let diff = whole_diff(&before, &without);
+        let p = proposal_with(Level::Content, diff);
+        assert_eq!(
+            apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster()).map_err(|e| e.code()).err(),
+            Some("REVIEW_STAMP_CHANGED")
+        );
+        let (text, _) = written(apply_promotion(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+        assert!(!text.contains("at: 2026-01-01T00:00:00Z"), "{text}");
     }
 }
