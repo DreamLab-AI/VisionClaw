@@ -174,6 +174,10 @@ pub enum SignerClass {
     Unlabelled,
     /// The reserved non-human gate (`system:whelk-gate`).
     System,
+    /// An unsigned administrative write through `POST /api/ingest/writeback`
+    /// (label `unsigned-administrative`): nobody signed a decision, whoever
+    /// the authenticated key belongs to. Never counted as a human review.
+    UnsignedAdministrative,
 }
 
 impl SignerClass {
@@ -184,6 +188,9 @@ impl SignerClass {
         use crate::services::signed_decision::ApproverLabel;
         if is_system_actor(decided_by) {
             return Self::System;
+        }
+        if approver_label == Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL) {
+            return Self::UnsignedAdministrative;
         }
         if no_human_signer {
             return Self::NoHumanSigner;
@@ -203,6 +210,7 @@ impl SignerClass {
             Self::NoHumanSigner => "no_human_signer",
             Self::Unlabelled => "unlabelled",
             Self::System => "system",
+            Self::UnsignedAdministrative => "unsigned_administrative",
         }
     }
 }
@@ -217,6 +225,8 @@ pub struct SignerCounts {
     pub no_human_signer: u64,
     pub unlabelled: u64,
     pub system: u64,
+    /// Unsigned administrative writes (ingest write-back).
+    pub unsigned_administrative: u64,
 }
 
 impl SignerCounts {
@@ -230,6 +240,7 @@ impl SignerCounts {
                 SignerClass::NoHumanSigner => c.no_human_signer += 1,
                 SignerClass::Unlabelled => c.unlabelled += 1,
                 SignerClass::System => c.system += 1,
+                SignerClass::UnsignedAdministrative => c.unsigned_administrative += 1,
             }
         }
         c
@@ -237,7 +248,12 @@ impl SignerCounts {
 
     /// Every counted decision, whoever signed it.
     pub fn total(&self) -> u64 {
-        self.human + self.custodial + self.no_human_signer + self.unlabelled + self.system
+        self.human
+            + self.custodial
+            + self.no_human_signer
+            + self.unlabelled
+            + self.system
+            + self.unsigned_administrative
     }
 
     /// One lineage row per class, so a persisted snapshot records the split.
@@ -248,6 +264,10 @@ impl SignerCounts {
             (SignerClass::NoHumanSigner, self.no_human_signer),
             (SignerClass::Unlabelled, self.unlabelled),
             (SignerClass::System, self.system),
+            (
+                SignerClass::UnsignedAdministrative,
+                self.unsigned_administrative,
+            ),
         ]
         .into_iter()
         .map(|(class, n)| ("signer_class".to_string(), class.as_str().to_string(), Some(n as f64)))
@@ -661,12 +681,14 @@ impl KpiComputeService {
             "KPI snapshots persisted: augmentation_ratio={ar_value:.3} (id={ar_id}, \
              agent_volume={agent_volume}, escalations={escalation_volume}), \
              trust_variance={tv_value:.3} (id={tv_id}, sample={tv_sample}); decisions by signer: \
-             human={} custodial={} no_human_signer={} unlabelled={} system={}",
+             human={} custodial={} no_human_signer={} unlabelled={} system={} \
+             unsigned_administrative={}",
             decision_signers.human,
             decision_signers.custodial,
             decision_signers.no_human_signer,
             decision_signers.unlabelled,
             decision_signers.system,
+            decision_signers.unsigned_administrative,
         );
         if let Err(e) = self.harness.observe(CANARY_REC4_KPI, &evidence).await {
             warn!("[kpi] failed to record {CANARY_REC4_KPI} fire: {e}");
@@ -974,6 +996,13 @@ mod tests {
             signed_by(decided("c2", "reject", "approve"), Some("custodial"), false),
             signed_by(decided("n1", "approve", "approve"), Some("custodial"), true),
             signed_by(decided("u1", "reject", "approve"), None, false),
+            // An ingest write-back: an unsigned administrative write, never a
+            // human review, whoever made it.
+            signed_by(
+                decided("w1", "reject", "approve"),
+                Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL),
+                false,
+            ),
         ];
         let p = hitl_precision(&cases);
         assert_eq!((p.warranted, p.decided), (1, 2), "two human cases, one warranted");
@@ -985,10 +1014,11 @@ mod tests {
                 custodial: 2,
                 no_human_signer: 1,
                 unlabelled: 1,
-                system: 0
+                system: 0,
+                unsigned_administrative: 1,
             }
         );
-        assert_eq!(p.signers.total(), 6);
+        assert_eq!(p.signers.total(), 7);
     }
 
     #[test]
@@ -1012,6 +1042,11 @@ mod tests {
         assert_eq!(SignerClass::of(Some("aa"), Some("human"), false), Human);
         assert_eq!(SignerClass::of(Some("aa"), None, false), Unlabelled);
         assert_eq!(SignerClass::of(None, Some("bogus"), false), Unlabelled);
+        // An ingest write-back is its own class, even from a roster key.
+        assert_eq!(
+            SignerClass::of(Some("aa"), Some("unsigned-administrative"), false),
+            UnsignedAdministrative
+        );
     }
 
     #[test]
@@ -1022,6 +1057,7 @@ mod tests {
             no_human_signer: 1,
             unlabelled: 0,
             system: 4,
+            unsigned_administrative: 5,
         }
         .lineage_rows();
         let names: Vec<_> = rows.iter().map(|r| (r.1.as_str(), r.2)).collect();
@@ -1033,6 +1069,7 @@ mod tests {
                 ("no_human_signer", Some(1.0)),
                 ("unlabelled", Some(0.0)),
                 ("system", Some(4.0)),
+                ("unsigned_administrative", Some(5.0)),
             ]
         );
         assert!(rows.iter().all(|r| r.0 == "signer_class"));

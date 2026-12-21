@@ -425,7 +425,16 @@ pub struct VerifiedDecision {
     pub no_human_signer: bool,
     /// The signed 31403 exactly as received, for forwarding to the forum.
     pub event: NostrEvent,
+    /// Only [`verify_signed_decision`] can build a `VerifiedDecision`: this
+    /// private field makes a struct literal elsewhere impossible, so holding
+    /// one is proof that the checks above ran. The decide core attributes a
+    /// decision only through one.
+    sealed: Sealed,
 }
+
+/// The private seal on [`VerifiedDecision`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sealed;
 
 /// Two verified decisions are equal when they are the same signed event
 /// answering the same request (the event id commits to every signed byte).
@@ -645,8 +654,14 @@ pub fn verify_signed_decision(
             .unwrap_or(ApproverLabel::Human),
         no_human_signer: false,
         event: decision.clone(),
+        sealed: Sealed,
     })
 }
+
+/// The `approver_label` recorded for a write through `POST /api/ingest/writeback`:
+/// an unsigned administrative write by the authenticated key that made it. It
+/// is not a roster label and never reads as a decision anybody signed.
+pub const UNSIGNED_ADMINISTRATIVE_LABEL: &str = "unsigned-administrative";
 
 /// Kind of the human's decision (the contract's `action-response`).
 pub const KIND_DECISION: u16 = 31403;

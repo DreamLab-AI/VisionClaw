@@ -46,6 +46,7 @@ use crate::services::broker_events;
 use crate::services::liveness_harness::CANARY_REC2_CASE;
 use crate::services::signed_decision::{
     self, AgentOnlyPolicy, ApproverRoster, DecisionRefusal, VerifiedDecision,
+    UNSIGNED_ADMINISTRATIVE_LABEL,
 };
 use crate::uri;
 use crate::AppState;
@@ -106,13 +107,48 @@ fn classify(outcome: &str) -> (bool, &'static str) {
     }
 }
 
+/// What a recorded decision's attribution rests on. Serialised as `signed`,
+/// `unsigned-administrative` or `none`, and shown as such wherever a decision
+/// appears.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AttributionKind {
+    /// A verified signed kind-31403 from a roster approver.
+    Signed,
+    /// An unsigned administrative write through `POST /api/ingest/writeback`
+    /// by the authenticated key that made it: no 31403, no roster, no
+    /// self-approval check, no custodial guard. Never attributed.
+    UnsignedAdministrative,
+    /// A decide-route recommendation with no signed event; never applied.
+    None,
+}
+
+impl AttributionKind {
+    /// The wire and history name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Signed => "signed",
+            Self::UnsignedAdministrative => UNSIGNED_ADMINISTRATIVE_LABEL,
+            Self::None => "none",
+        }
+    }
+
+    /// Whether a decision of this kind closes the case and may write back.
+    /// A recommendation does neither.
+    pub fn applies(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 /// A recorded governance decision (the durable audit record).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct RecordedDecision {
     pub case_id: String,
     pub outcome: String,
-    /// True iff a structurally-valid broker pubkey attributed the decision.
+    /// True only for a verified signed kind-31403 ([`AttributionKind::Signed`]).
     pub attributed: bool,
+    /// What the attribution rests on.
+    pub attribution: AttributionKind,
     pub broker_pubkey: Option<String>,
     pub reasoning: Option<String>,
     /// Whether this outcome triggers a KG write-back (approve + later gated on
@@ -125,11 +161,12 @@ pub struct RecordedDecision {
     /// Owner DID when attributed (`did:nostr:<pubkey>`).
     pub owner_did: Option<String>,
     pub decided_at_ms: u64,
-    /// The roster label of the deciding key, `human` or `custodial`; `None`
-    /// for an unattributed decision or a key the roster does not list.
+    /// The roster label of the deciding key, `human` or `custodial`, or
+    /// [`UNSIGNED_ADMINISTRATIVE_LABEL`] for an unsigned administrative write;
+    /// `None` for an unattributed recommendation.
     pub approver_label: Option<String>,
     /// True when no human signed anywhere: a custodial key approved a
-    /// proposal signed by a custodial key or this service's agent key.
+    /// proposal no human roster key signed.
     pub no_human_signer: bool,
     /// Hex public key that signed the proposal (kind 31402) the decision
     /// answers, when it arrived signed.
@@ -143,6 +180,8 @@ struct DecideResponse {
     success: bool,
     decision: String,
     attributed: bool,
+    /// `signed`, `unsigned-administrative` or `none`.
+    attribution: AttributionKind,
     writeback_triggered: bool,
     /// True only when the Oxigraph derived write actually landed.
     writeback_committed: bool,
@@ -217,8 +256,13 @@ pub(crate) fn record_decision(
     record_decision_signed(case_id, req, None)
 }
 
-/// [`record_decision`] for a decision that may carry a verified signed event:
-/// its event id joins the activity URN, so two distinct signed decisions with
+/// [`record_decision`] for a decision that may carry a verified signed event.
+///
+/// The decision is attributed if and only if `signed` is given, to its signer.
+/// [`VerifiedDecision`] can only be built by
+/// [`signed_decision::verify_signed_decision`], so nothing else can make this
+/// record attributed: `req.broker_pubkey` is never read here. The signed
+/// event's id joins the activity URN, so two distinct signed decisions with
 /// the same verb and signer never share an activity, and its roster label and
 /// no-human-signer mark travel into the record.
 pub(crate) fn record_decision_signed(
@@ -226,46 +270,29 @@ pub(crate) fn record_decision_signed(
     req: &BrokerDecisionRequest,
     signed: Option<&VerifiedDecision>,
 ) -> Result<RecordedDecision, &'static str> {
-    let decision_event_id = signed.map(|v| v.event_id.as_str());
-    let outcome = req.outcome.trim();
-    if case_id.trim().is_empty() {
-        return Err("empty case id");
-    }
-    if outcome.is_empty() {
-        return Err("empty decision outcome");
-    }
-
+    let outcome = checked_outcome(case_id, req)?;
     let (writeback_triggered, _status) = classify(outcome);
-
-    // Attribution: a structurally-valid 64-hex pubkey ⇒ attributed. A malformed
-    // or absent pubkey is recorded as unattributed rather than rejected.
-    let (attributed, owner_did, proposal_urn) = match req.broker_pubkey.as_deref() {
-        Some(pk) if uri::is_pubkey_hex(pk) => {
-            let did = uri::did_nostr(pk).ok();
-            let kg = uri::kg(pk, format!("enrichment-proposal:{case_id}")).ok();
-            (true, did, kg)
-        }
-        _ => (false, None, None),
-    };
-
+    let signer = signed.map(|v| v.signer.as_str());
+    let (owner_did, proposal_urn) = owner_scope(case_id, signer);
     // PROV-O activity: content-addressed over the full decision tuple so the
     // same decision is idempotent and the crossing round-trips via BC20.
-    let activity_urn = match decision_event_id {
-        None => uri::execution(format!(
-            "enrichment-decide:{case_id}:{outcome}:{}",
-            req.broker_pubkey.as_deref().unwrap_or("anon")
-        )),
-        Some(event_id) => uri::execution(format!(
-            "enrichment-decide:{case_id}:{outcome}:{}:{event_id}",
-            req.broker_pubkey.as_deref().unwrap_or("anon")
+    let activity_urn = match signed {
+        None => uri::execution(format!("enrichment-decide:{case_id}:{outcome}:anon")),
+        Some(v) => uri::execution(format!(
+            "enrichment-decide:{case_id}:{outcome}:{}:{}",
+            v.signer, v.event_id
         )),
     };
-
     Ok(RecordedDecision {
         case_id: case_id.to_string(),
         outcome: outcome.to_string(),
-        attributed,
-        broker_pubkey: req.broker_pubkey.clone(),
+        attributed: signed.is_some(),
+        attribution: if signed.is_some() {
+            AttributionKind::Signed
+        } else {
+            AttributionKind::None
+        },
+        broker_pubkey: signer.map(str::to_string),
         reasoning: req.reasoning.clone(),
         writeback_triggered,
         activity_urn,
@@ -276,6 +303,71 @@ pub(crate) fn record_decision_signed(
         no_human_signer: signed.is_some_and(|v| v.no_human_signer),
         request_signer: signed.map(|v| v.request_signer.clone()),
     })
+}
+
+/// The record of an unsigned administrative write through
+/// `POST /api/ingest/writeback` by the authenticated key `caller` (canonical
+/// 64-hex). It is NOT attributed: it carries
+/// [`UNSIGNED_ADMINISTRATIVE_LABEL`] as its label in the stored row, the API,
+/// the case history, the KPIs and the write-back provenance. The write is
+/// scoped to `caller` exactly as before (owner DID and proposal URN), so where
+/// it lands is unchanged; whether the route may write at all is the owner's
+/// open decision.
+pub(crate) fn record_administrative_write(
+    case_id: &str,
+    req: &BrokerDecisionRequest,
+    caller: &str,
+) -> Result<RecordedDecision, &'static str> {
+    let outcome = checked_outcome(case_id, req)?;
+    if !uri::is_pubkey_hex(caller) {
+        return Err("an administrative write needs the caller's canonical key");
+    }
+    let (writeback_triggered, _status) = classify(outcome);
+    let (owner_did, proposal_urn) = owner_scope(case_id, Some(caller));
+    Ok(RecordedDecision {
+        case_id: case_id.to_string(),
+        outcome: outcome.to_string(),
+        attributed: false,
+        attribution: AttributionKind::UnsignedAdministrative,
+        broker_pubkey: Some(caller.to_string()),
+        reasoning: req.reasoning.clone(),
+        writeback_triggered,
+        activity_urn: uri::execution(format!(
+            "enrichment-decide:{case_id}:{outcome}:{caller}:{UNSIGNED_ADMINISTRATIVE_LABEL}"
+        )),
+        proposal_urn,
+        owner_did,
+        decided_at_ms: now_ms(),
+        approver_label: Some(UNSIGNED_ADMINISTRATIVE_LABEL.to_string()),
+        no_human_signer: false,
+        request_signer: None,
+    })
+}
+
+/// The trimmed outcome, refusing an empty case id or outcome.
+fn checked_outcome<'a>(
+    case_id: &str,
+    req: &'a BrokerDecisionRequest,
+) -> Result<&'a str, &'static str> {
+    if case_id.trim().is_empty() {
+        return Err("empty case id");
+    }
+    let outcome = req.outcome.trim();
+    if outcome.is_empty() {
+        return Err("empty decision outcome");
+    }
+    Ok(outcome)
+}
+
+/// The owner DID and the owner-scoped proposal URN for a write by `key`.
+fn owner_scope(case_id: &str, key: Option<&str>) -> (Option<String>, Option<String>) {
+    match key {
+        Some(pk) if uri::is_pubkey_hex(pk) => (
+            uri::did_nostr(pk).ok(),
+            uri::kg(pk, format!("enrichment-proposal:{case_id}")).ok(),
+        ),
+        _ => (None, None),
+    }
 }
 
 /// Build the summary triples emitted into `:summary` on an approved + attributed
@@ -540,13 +632,24 @@ pub fn check_rationale(
 // This is the design held on `held/decider-attribution-86c6227f2` (which made
 // bridge decisions unattributed) completed with the signed path it lacked.
 
+/// What a decision's attribution rests on, as admission established it.
+#[derive(Debug, Clone)]
+pub(crate) enum Attribution {
+    /// No verified identity: an unattributed recommendation.
+    None,
+    /// A verified signed kind-31403.
+    Signed(VerifiedDecision),
+    /// An unsigned administrative write by this authenticated key (canonical
+    /// 64-hex), through the ingest write-back route only.
+    UnsignedAdministrative { caller: String },
+}
+
 /// A decision that passed admission: the body the decide core records, with
-/// the attribution the server established, and the verified signed event when
-/// there is one.
+/// the attribution the server established.
 #[derive(Debug, Clone)]
 pub(crate) struct AdmittedDecision {
     pub(crate) body: BrokerDecisionRequest,
-    pub(crate) signed: Option<VerifiedDecision>,
+    pub(crate) attribution: Attribution,
     /// Whether deciding may create the case when it is not stored. False on
     /// the decide routes: a decision answers a case that was proposed, so an
     /// unknown case id is refused rather than opened by the decision itself.
@@ -554,13 +657,18 @@ pub(crate) struct AdmittedDecision {
 }
 
 impl AdmittedDecision {
-    /// A decision whose attribution the server already established (or
-    /// deliberately left empty), with no signed event. Used by the ingest
-    /// write-back route, which may still open a case it has not seen.
-    pub(crate) fn unsigned(body: BrokerDecisionRequest) -> Self {
+    /// A write through `POST /api/ingest/writeback` by the authenticated
+    /// `caller`: an unsigned administrative write when the caller is a
+    /// canonical key, an unattributed recommendation otherwise (the
+    /// development sentinel). It may still open a case it has not seen.
+    pub(crate) fn administrative(body: BrokerDecisionRequest, caller: Option<String>) -> Self {
+        let attribution = match caller {
+            Some(c) if uri::is_pubkey_hex(&c) => Attribution::UnsignedAdministrative { caller: c },
+            _ => Attribution::None,
+        };
         Self {
             body,
-            signed: None,
+            attribution,
             may_open_case: true,
         }
     }
@@ -570,8 +678,16 @@ impl AdmittedDecision {
     pub(crate) fn recommendation(body: BrokerDecisionRequest) -> Self {
         Self {
             body,
-            signed: None,
+            attribution: Attribution::None,
             may_open_case: false,
+        }
+    }
+
+    /// The verified signed event, when the decision carries one.
+    pub(crate) fn signed(&self) -> Option<&VerifiedDecision> {
+        match &self.attribution {
+            Attribution::Signed(v) => Some(v),
+            _ => None,
         }
     }
 }
@@ -795,7 +911,7 @@ pub(crate) fn admit_decision(
     body.broker_pubkey = Some(verified.signer.clone());
     Ok(AdmittedDecision {
         body,
-        signed: Some(verified),
+        attribution: Attribution::Signed(verified),
         may_open_case: false,
     })
 }
@@ -885,10 +1001,11 @@ pub(crate) fn forum_forward(signed: Option<&VerifiedDecision>) -> Option<&NostrE
 }
 
 /// Whether a recorded decision writes back into `:summary`: an approval-class
-/// outcome AND an attributed decider. Unattributed approvals are recorded but
-/// never written (no owner DID to scope the KG node).
+/// outcome that applies (a verified signed decision, or an unsigned
+/// administrative write, labelled as such). A recommendation is recorded but
+/// never written.
 pub(crate) fn should_write_back(record: &RecordedDecision) -> bool {
-    record.writeback_triggered && record.attributed
+    record.writeback_triggered && record.attribution.applies()
 }
 
 /// What persisting a decision did.
@@ -931,9 +1048,9 @@ pub(crate) async fn commit_decision(
         no_human_signer: record.no_human_signer,
         request_signer: record.request_signer.clone(),
     };
-    // Only an attributed decision closes the case. An unattributed one is a
-    // recommendation: recorded, but the case stays open for a signed decision.
-    let persisted = if record.attributed {
+    // A signed decision, or an unsigned administrative write, closes the case.
+    // A recommendation is recorded, but the case stays open for a signed one.
+    let persisted = if record.attribution.applies() {
         repo.record_decision_once(&stored).await
     } else {
         repo.record_unapplied_decision(&stored).await
@@ -1086,6 +1203,7 @@ pub(crate) async fn apply_decision(
             success: true,
             decision: record.outcome.clone(),
             attributed: record.attributed,
+            attribution: record.attribution,
             writeback_triggered: record.writeback_triggered,
             writeback_committed: false,
             activity_urn: record.activity_urn.clone(),
@@ -1135,24 +1253,18 @@ pub(crate) async fn decide_core(
     let case_id = case_id.to_string();
     let AdmittedDecision {
         body,
-        signed,
+        attribution,
         may_open_case,
     } = admitted;
-    let record = match record_decision_signed(&case_id, &body, signed.as_ref()) {
-        Ok(mut r) => {
-            // A decision attributed without a signed event (the ingest
-            // write-back route attributes to its authenticated caller) still
-            // carries the caller's roster label, so a custodial key is never
-            // shown as a human's.
-            if r.attributed && r.approver_label.is_none() {
-                r.approver_label = r
-                    .broker_pubkey
-                    .as_deref()
-                    .and_then(|pk| ApproverRoster::from_env().label_of(pk))
-                    .map(|l| l.as_str().to_string());
-            }
-            r
+    let (recorded, signed) = match attribution {
+        Attribution::Signed(v) => (record_decision_signed(&case_id, &body, Some(&v)), Some(v)),
+        Attribution::None => (record_decision_signed(&case_id, &body, None), None),
+        Attribution::UnsignedAdministrative { caller } => {
+            (record_administrative_write(&case_id, &body, &caller), None)
         }
+    };
+    let record = match recorded {
+        Ok(r) => r,
         Err(e) => {
             warn!("[enrichment-decide] rejected case={case_id}: {e}");
             return Err(HttpResponse::BadRequest().json(serde_json::json!({
@@ -1281,9 +1393,9 @@ async fn finish_decision(
             "knowledge_enrichment",
         );
     }
-    // Only an attributed decision decides the case; an unattributed one leaves
+    // Only a decision that applies decides the case; a recommendation leaves
     // it open, so the queues must not be told it closed.
-    if record.attributed {
+    if record.attribution.applies() {
         broker_events::broadcast_case_decided(
             client_coordinator,
             &case_id,
@@ -1361,6 +1473,7 @@ async fn finish_decision(
         success: true,
         decision: record.outcome.clone(),
         attributed: record.attributed,
+        attribution: record.attribution,
         writeback_triggered: record.writeback_triggered,
         writeback_committed,
         activity_urn: record.activity_urn.clone(),
@@ -1382,7 +1495,12 @@ async fn finish_decision(
 #[derive(Debug, Serialize, PartialEq)]
 pub(crate) struct HistoryDecision {
     outcome: String,
+    /// True only for a decision that cites a verified signed kind-31403.
     attributed: bool,
+    /// `signed`, `unsigned-administrative`, `unverified` (recorded as
+    /// attributed before signed ingest, with no signed event to show for it)
+    /// or `none`.
+    attribution: &'static str,
     /// `human`, `custodial` (an agent-held backup key) or `null`.
     approver_label: Option<String>,
     no_human_signer: bool,
@@ -1398,9 +1516,11 @@ pub(crate) struct HistoryDecision {
 
 impl From<&StoredDecision> for HistoryDecision {
     fn from(d: &StoredDecision) -> Self {
+        let attribution = stored_attribution(d);
         Self {
             outcome: d.outcome.clone(),
-            attributed: d.attributed,
+            attributed: attribution == AttributionKind::Signed.as_str(),
+            attribution,
             approver_label: d.approver_label.clone(),
             no_human_signer: d.no_human_signer,
             decided_by: d.broker_pubkey.clone(),
@@ -1412,6 +1532,26 @@ impl From<&StoredDecision> for HistoryDecision {
             activity_urn: d.activity_urn.clone(),
             proposal_urn: d.proposal_urn.clone(),
         }
+    }
+}
+
+/// What a stored decision's attribution rests on, read from its columns. A
+/// row stored as attributed but with no signed event id predates signed
+/// ingest (or is an ingest write-back recorded before 2026-12-21): its
+/// attribution cannot be shown as verified, so it reads `unverified`.
+pub(crate) fn stored_attribution(d: &StoredDecision) -> &'static str {
+    let has_event = d
+        .decision_event_id
+        .as_deref()
+        .is_some_and(|e| !e.is_empty());
+    if d.approver_label.as_deref() == Some(UNSIGNED_ADMINISTRATIVE_LABEL) {
+        AttributionKind::UnsignedAdministrative.as_str()
+    } else if d.attributed && has_event {
+        AttributionKind::Signed.as_str()
+    } else if d.attributed {
+        "unverified"
+    } else {
+        AttributionKind::None.as_str()
     }
 }
 
@@ -1905,8 +2045,10 @@ mod tests {
         assert!(body.get("reasoning").is_none());
     }
 
+    /// A pubkey in the body never attributes, whatever function records it:
+    /// only a verified signed event can (independent review, finding 2).
     #[test]
-    fn attributed_approval_mints_provenance_and_triggers_writeback() {
+    fn a_body_pubkey_never_attributes_a_decision() {
         let req = BrokerDecisionRequest {
             outcome: "approve".into(),
             broker_pubkey: Some(PK.into()),
@@ -1915,12 +2057,34 @@ mod tests {
             ..Default::default()
         };
         let rec = record_decision("case-7", &req).expect("record");
-        assert!(rec.attributed);
-        assert!(rec.writeback_triggered);
+        assert!(!rec.attributed);
+        assert_eq!(rec.attribution, AttributionKind::None);
+        assert_eq!(rec.broker_pubkey, None);
+        assert_eq!(
+            (rec.owner_did.clone(), rec.proposal_urn.clone()),
+            (None, None)
+        );
+        assert!(rec.writeback_triggered && !should_write_back(&rec));
+    }
+
+    /// An ingest write-back keeps its write and its owner-scoped provenance,
+    /// labelled as an unsigned administrative write, never attributed.
+    #[test]
+    fn an_administrative_write_mints_provenance_and_writes_back_unattributed() {
+        let req = BrokerDecisionRequest {
+            outcome: "approve".into(),
+            reasoning: Some("looks good".into()),
+            ..Default::default()
+        };
+        let rec = record_administrative_write("case-7", &req, PK).expect("record");
+        assert!(!rec.attributed);
+        assert_eq!(rec.attribution, AttributionKind::UnsignedAdministrative);
+        assert_eq!(
+            rec.approver_label.as_deref(),
+            Some(UNSIGNED_ADMINISTRATIVE_LABEL)
+        );
+        assert!(rec.writeback_triggered && should_write_back(&rec));
         assert_eq!(rec.owner_did.as_deref(), Some(&*format!("did:nostr:{PK}")));
-        assert!(rec
-            .activity_urn
-            .starts_with("urn:visionclaw:execution:sha256-12-"));
         assert!(rec
             .proposal_urn
             .as_deref()
@@ -1928,6 +2092,13 @@ mod tests {
             .starts_with(&format!("urn:visionclaw:kg:{PK}:sha256-12-")));
         assert!(uri::parse(&rec.activity_urn).is_ok());
         assert!(uri::parse(rec.proposal_urn.as_deref().unwrap()).is_ok());
+        // A non-canonical caller cannot make an administrative write.
+        assert!(record_administrative_write("case-7", &req, "not-a-key").is_err());
+        // The provenance written back carries the label.
+        let triples = summary_triples_for(&rec);
+        assert!(triples
+            .iter()
+            .any(|(_, p, o)| p == P_APPROVER_LABEL && o == UNSIGNED_ADMINISTRATIVE_LABEL));
     }
 
     #[test]
@@ -2003,7 +2174,7 @@ mod tests {
 
     #[test]
     fn kernel_decision_yields_canonical_action() {
-        // An attributed approval routes through the kernel to the canonical
+        // An approval routes through the kernel to the canonical
         // "approve" action; KnowledgeEnrichment carries no share plan.
         let req = BrokerDecisionRequest {
             outcome: "accepted".into(),
@@ -2105,7 +2276,7 @@ mod signed_decision_tests {
             Some(signer.as_str())
         );
         assert_eq!(admitted.body.outcome, "approve");
-        assert_eq!(admitted.signed.as_ref().unwrap().event_id, dec.id);
+        assert_eq!(admitted.signed().unwrap().event_id, dec.id);
 
         // The request may instead come from this server's own journal.
         let journal = |id: &str| (id == req.id).then(|| req.clone());
@@ -2137,7 +2308,7 @@ mod signed_decision_tests {
         )
         .unwrap();
         // Forwarded byte for byte: same id and signature, the human's key.
-        let forwarded = forum_forward(admitted.signed.as_ref()).unwrap();
+        let forwarded = forum_forward(admitted.signed()).unwrap();
         assert_eq!(
             serde_json::to_value(forwarded).unwrap(),
             serde_json::to_value(&dec).unwrap()
@@ -2164,7 +2335,7 @@ mod signed_decision_tests {
         )
         .unwrap();
         assert_eq!(admitted.body.broker_pubkey, None);
-        assert!(admitted.signed.is_none());
+        assert!(admitted.signed().is_none());
         let rec = record_decision(CASE, &admitted.body).unwrap();
         assert!(rec.writeback_triggered && !rec.attributed);
         assert!(!should_write_back(&rec));
@@ -2299,7 +2470,7 @@ mod signed_decision_tests {
             &roster_of(&[&human]),
         )
         .unwrap();
-        let signed = admitted.signed.clone().unwrap();
+        let signed = admitted.signed().cloned().unwrap();
         let record = record_decision_signed(CASE, &admitted.body, Some(&signed)).unwrap();
         let signer = human.public_key().to_hex();
         assert_eq!(
@@ -2390,7 +2561,7 @@ mod signed_decision_tests {
 
         let roster = ApproverRoster::parse(&human).unwrap();
         let admitted = admit_decision(case_id, body, Some(&stored), journal, &roster).unwrap();
-        let signed = admitted.signed.clone().unwrap();
+        let signed = admitted.signed().cloned().unwrap();
         assert_eq!(signed.signer, human);
         assert_eq!(signed.request_event_id, request.id);
         // The high-tier rationale gate passes on the human's own words.
@@ -2470,7 +2641,7 @@ mod signed_decision_tests {
             no_journal,
             authority,
         )?;
-        let signed = admitted.signed.clone().unwrap();
+        let signed = admitted.signed().cloned().unwrap();
         let record = record_decision_signed(case_id, &admitted.body, Some(&signed)).unwrap();
         let outcome = commit_decision(enrich, onto, &record, Some(&signed))
             .await

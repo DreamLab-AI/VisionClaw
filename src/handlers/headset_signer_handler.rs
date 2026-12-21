@@ -656,7 +656,7 @@ mod tests {
         let admitted = run(&w, roster_authority(&[&w.human], &w.agent))
             .await
             .unwrap();
-        let signed = admitted.signed.clone().unwrap();
+        let signed = admitted.signed().cloned().unwrap();
         let human = w.human.public_key().to_hex();
         assert_eq!(signed.signer, human);
         assert_eq!(signed.request_event_id, w.request.id);

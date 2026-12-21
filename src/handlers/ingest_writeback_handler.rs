@@ -7,29 +7,38 @@
 //! NOT re-implement a git-push saga: it funnels the decision through
 //! [`apply_decision`](crate::handlers::enrichment_proposals_handler::apply_decision),
 //! which records the durable decision, performs the fenced Oxigraph `:summary`
-//! write-back on an attributed approval, emits `broker:case_decided`, and
-//! projects the decision back to the forum.
+//! write-back on an approval, emits `broker:case_decided`, and publishes
+//! nothing to the forum (there is no signed decision to forward).
 //!
-//! ## Who may decide, and who the decision is attributed to (2026-12-20)
+//! ## Who may write, and how the write is recorded
 //!
-//! An approval reaching this route changes shared knowledge, so it is
-//! attributed only to an identity the server has verified:
+//! An approval reaching this route changes shared knowledge with no signed
+//! decision. Whether the route may write at all is the owner's open decision;
+//! until it is made the write stays, and is recorded as exactly what it is:
 //!
 //! * the caller must be authenticated (NIP-98, verified by `RbacGate` or here)
 //!   and hold a role entitled to decide: [`DECIDE_LEVEL`], i.e. Admin or Owner
 //!   (or a legacy power user), the same level as the operator decide route.
 //!   An Editor or Viewer is refused with 403, an anonymous caller with 401;
-//! * the decision is attributed to that authenticated key, never to the body.
-//!   `decision.approvedBy` is accepted only when it names the same key (bare
+//! * the write is an **unsigned administrative write** by that authenticated
+//!   key (independent review, 2026-12-21): never attributed, never a
+//!   human-signed decision. It carries the label `unsigned-administrative`
+//!   (`signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL`) in the stored row,
+//!   the API response, the case history, the KPIs (its own signer class) and
+//!   the write-back provenance (`approverLabel`), and the middleware records
+//!   it in `unsigned_write_audit`. Before that review it was recorded as an
+//!   attributed decision, with the caller's roster label (so a human roster
+//!   key's write read as a human's signed approval);
+//! * `decision.approvedBy` is accepted only when it names the same key (bare
 //!   hex or `did:nostr:`); a value that disagrees is refused with 409, not
 //!   ignored, so a caller cannot believe it recorded someone else's approval;
 //! * a caller identity that is not a canonical key (the development-mode
-//!   sentinel) records the decision unattributed, which writes nothing back.
+//!   sentinel) records an unattributed recommendation, which writes nothing.
 //!
-//! Before this change the route had no handler gate (any Editor passed
+//! Before 2026-12-20 the route had no handler gate (any Editor passed
 //! `RbacGate`, and every unknown key was an Editor) and took the approver from
-//! `approvedBy`, so any signed-in key could write an attributed fact under
-//! someone else's name.
+//! `approvedBy`, so any signed-in key could write a fact under someone else's
+//! name.
 
 use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
 use serde::Deserialize;
@@ -141,14 +150,16 @@ pub async fn writeback(
         }));
     };
     let wb = body.into_inner();
-    let decision = wb.decision;
-    let attributed_to = match writeback_attribution(&caller, decision.approved_by.as_deref()) {
+    let case_id = wb.decision.case_id.clone();
+    log::info!(
+        "[ingest-writeback] case={case_id} decision={} remote={:?}",
+        wb.decision.decision,
+        wb.remote_id
+    );
+    let admitted = match writeback_admission(&caller, wb.decision) {
         Ok(a) => a,
         Err(reason) => {
-            log::warn!(
-                "[ingest-writeback] refused case={}: {reason}",
-                decision.case_id
-            );
+            log::warn!("[ingest-writeback] refused case={case_id}: {reason}");
             return HttpResponse::Conflict().json(serde_json::json!({
                 "success": false,
                 "code": "approver_mismatch",
@@ -156,29 +167,32 @@ pub async fn writeback(
             }));
         }
     };
-    log::info!(
-        "[ingest-writeback] case={} decision={} remote={:?} attributed={}",
-        decision.case_id,
-        decision.decision,
-        wb.remote_id,
-        attributed_to.is_some()
-    );
-    let req = BrokerDecisionRequest {
-        outcome: decision.decision,
-        broker_pubkey: attributed_to,
-        reasoning: decision.reasoning,
-        effective_tier: None,
-        ..Default::default()
-    };
-    // The attribution is the authenticated caller's (above); there is no
-    // signed kind-31403 on this route.
     apply_decision(
-        decision.case_id,
-        AdmittedDecision::unsigned(req),
+        case_id,
+        admitted,
         state.get_ref(),
         client_coordinator.get_ref(),
     )
     .await
+}
+
+/// The decision this route hands the decide core for an authenticated
+/// `caller`. `Err` (409) when the body's `approvedBy` names someone else.
+pub(crate) fn writeback_admission(
+    caller: &str,
+    decision: WritebackDecision,
+) -> Result<AdmittedDecision, String> {
+    let caller_key = writeback_attribution(caller, decision.approved_by.as_deref())?;
+    let req = BrokerDecisionRequest {
+        outcome: decision.decision,
+        reasoning: decision.reasoning,
+        effective_tier: None,
+        ..Default::default()
+    };
+    // No signed kind-31403 reaches this route: the write is recorded as an
+    // unsigned administrative write by the authenticated key, never as an
+    // attributed or human-signed decision.
+    Ok(AdmittedDecision::administrative(req, caller_key))
 }
 
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
@@ -252,6 +266,98 @@ mod tests {
         // Editor (Authenticated) and Viewer (ReadOnly) may not decide.
         assert!(!AccessLevel::Authenticated.has_permission(&DECIDE_LEVEL));
         assert!(!AccessLevel::ReadOnly.has_permission(&DECIDE_LEVEL));
+    }
+
+    /// Independent review, finding 2 (HIGH): a write through this route used
+    /// to be stored, shown, counted and exported as an ATTRIBUTED decision
+    /// (and, for a caller on the roster, as a human's), with no 31403, no
+    /// roster, no self-approval check and no custodial guard. The write stays
+    /// (whether this route may write is the owner's open decision); the record
+    /// must say what it is: an unsigned administrative write by that key.
+    #[tokio::test]
+    async fn attack_writeback_approval_is_recorded_as_an_attributed_decision() {
+        use crate::adapters::sqlite_enrichment_repository::{
+            EnrichmentProposal, SqliteEnrichmentRepository,
+        };
+        use crate::adapters::OxigraphOntologyRepository;
+        use crate::handlers::enrichment_proposals_handler::{case_history_body, decide_core};
+        use crate::services::kpi_compute::{SignerClass, SignerCounts};
+
+        let dir = tempfile::tempdir().unwrap();
+        let onto = OxigraphOntologyRepository::open(&dir.path().join("oxi"))
+            .await
+            .unwrap();
+        let enrich = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        let case_id = "vc-elev-wb";
+        enrich
+            .create_or_update(&EnrichmentProposal {
+                case_id: case_id.into(),
+                category: Some("knowledge_enrichment".into()),
+                source_iri: None,
+                proposal_json: serde_json::json!({}),
+                status: "pending".into(),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .await
+            .unwrap();
+
+        let admitted = writeback_admission(
+            PK,
+            WritebackDecision {
+                case_id: case_id.into(),
+                decision: "approve".into(),
+                approved_by: None,
+                reasoning: Some("merged upstream".into()),
+            },
+        )
+        .unwrap();
+        let done = decide_core(case_id, admitted, &enrich, &onto)
+            .await
+            .unwrap();
+
+        // The response and broadcast record.
+        assert!(!done.record.attributed, "the API reports it attributed");
+        let wire = serde_json::to_value(&done.record).unwrap();
+        assert_eq!(wire["attribution"], "unsigned-administrative");
+        assert_eq!(wire["approver_label"], "unsigned-administrative");
+        // The stored row.
+        let rows = enrich.decisions_for(case_id).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].attributed, "stored as attributed");
+        assert_eq!(rows[0].broker_pubkey.as_deref(), Some(PK));
+        assert_eq!(
+            rows[0].approver_label.as_deref(),
+            Some("unsigned-administrative")
+        );
+        assert_eq!(rows[0].decision_event_id, None);
+        // The write itself still happens, labelled in its provenance.
+        assert!(rows[0].writeback_committed, "the write was removed");
+        let summary = onto
+            .read_derived_graph("summary")
+            .await
+            .unwrap()
+            .to_string();
+        assert!(summary.contains("unsigned-administrative"), "{summary}");
+        // The case history.
+        let history = case_history_body(&enrich, case_id).await.unwrap();
+        assert_eq!(history["decisions"][0]["attributed"], false);
+        assert_eq!(
+            history["decisions"][0]["attribution"],
+            "unsigned-administrative"
+        );
+        // The KPIs: counted apart, never as a human's.
+        let kpi = enrich.decisions_since(0).await.unwrap();
+        assert_eq!(kpi[0].signer_class(), SignerClass::UnsignedAdministrative);
+        let counts = SignerCounts::tally(kpi.iter().map(|r| r.signer_class()));
+        assert_eq!((counts.human, counts.unsigned_administrative), (0, 1));
+        // The write closes the case, as it always did.
+        assert_eq!(
+            enrich.get(case_id).await.unwrap().unwrap().status,
+            "approved"
+        );
     }
 
     #[test]
