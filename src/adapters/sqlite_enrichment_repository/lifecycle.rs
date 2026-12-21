@@ -632,10 +632,12 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// last row of the walk is the outcome in force. `path` carries every
 /// outcome on the walk, root first, separated by U+001F, so the caller can
 /// tell whether the chain ever passed through a refusal (independent review
-/// 6, F2) with the one classification of outcomes ([`status_for_outcome`]).
-/// An action is signed text and may itself contain U+001F, so `path` is
-/// trusted only when it splits into exactly `depth + 1` outcomes (review 8,
-/// N4).
+/// 6, F2) with the one classification of outcomes ([`status_for_outcome`]);
+/// `ids` carries every event id on the walk the same way (hex, so the
+/// separator cannot occur in it), so the caller can find the refused
+/// siblings of any link (independent review 8, N2). An action is signed
+/// text and may itself contain U+001F, so `path` is trusted only when it
+/// splits into exactly `depth + 1` outcomes (review 8, N4).
 pub const OUTCOME_IN_FORCE_SQL: &str = "
 WITH RECURSIVE
   root AS (
@@ -644,11 +646,12 @@ WITH RECURSIVE
      WHERE case_id = ?1 AND decision_event_id IS NOT NULL
      ORDER BY decision_created_at_s DESC, id DESC
      LIMIT 1),
-  chain(event_id, outcome, depth, path) AS (
-    SELECT event_id, outcome, 0, outcome FROM root
+  chain(event_id, outcome, depth, path, ids) AS (
+    SELECT event_id, outcome, 0, outcome, event_id FROM root
     UNION ALL
     SELECT s.superseding_event_id, s.action, chain.depth + 1,
-           chain.path || char(31) || s.action
+           chain.path || char(31) || s.action,
+           chain.ids || char(31) || s.superseding_event_id
       FROM chain
       JOIN enrichment_supersessions s
         ON s.case_id = ?1 AND s.superseded_event_id = chain.event_id
@@ -659,7 +662,7 @@ WITH RECURSIVE
               ORDER BY s2.recorded_at_ms ASC, s2.superseding_event_id ASC
               LIMIT 1))
 SELECT root.event_id, root.outcome, root.attributed,
-       chain.event_id, chain.outcome, chain.depth, chain.path
+       chain.event_id, chain.outcome, chain.depth, chain.path, chain.ids
   FROM root, chain
  ORDER BY chain.depth DESC
  LIMIT 1";
@@ -684,6 +687,12 @@ pub struct OutcomeInForce {
     /// path does not split into exactly one outcome per link (an action
     /// containing the separator, independent review 8, N4).
     pub chain_all_approval: bool,
+    /// A supersession refused as a second successor of a link on this chain
+    /// whose action is not approval-class (its event id), when there is one
+    /// (independent review 8, N2): the forum relayed two successors of one
+    /// decision that disagree in class, and either side may have kept
+    /// either, so the case is never applied.
+    pub sibling_conflict: Option<String>,
 }
 
 impl OutcomeInForce {
@@ -705,7 +714,57 @@ impl OutcomeInForce {
             && status_for_outcome(&self.decision_outcome) == "approved"
             && self.is_approval()
             && self.chain_all_approval
+            && self.sibling_conflict.is_none()
     }
+
+    /// Why an application stops here, when it is the forum's conflicting
+    /// supersessions (review 8, N2), else `None`.
+    pub fn conflict_reason(&self) -> Option<String> {
+        self.sibling_conflict.as_ref().map(|refused| {
+            format!(
+                "the forum relayed conflicting supersessions: a link of this case's chain (outcome in force {}) has a \
+                 second successor {refused} that is not approval-class, refused here as a second successor; the two \
+                 disagree in class and either side may have kept either, so nothing is applied; re-propose the subject",
+                self.event_id
+            )
+        })
+    }
+}
+
+/// Reason prefix of a supersession refused because the decision it names
+/// already has a recorded successor (review 6, F3).
+const SECOND_SUCCESSOR: &str = "second_successor:";
+
+/// The action a stored signed event names (its content's `action`), or
+/// `None` when it cannot be read. Read leniently: the event was verified
+/// when it was refused.
+fn event_action(event_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(event_json).ok()?;
+    let content: serde_json::Value = serde_json::from_str(v.get("content")?.as_str()?).ok()?;
+    Some(content.get("action")?.as_str()?.trim().to_string())
+}
+
+/// The first supersession refused as a second successor of one of `ids`
+/// on `case_id` whose action is not approval-class (an unreadable action
+/// counts: fail safe), by when it was received.
+fn conflicting_sibling(c: &rusqlite::Connection, case_id: &str, ids: &[&str]) -> rusqlite::Result<Option<String>> {
+    let mut st = c.prepare_cached(
+        "SELECT superseding_event_id, superseded_event_id, event_json FROM enrichment_supersession_inbox
+         WHERE case_id = ?1 AND state = 'refused' AND substr(reason, 1, length(?2)) = ?2
+         ORDER BY received_at_ms, superseding_event_id",
+    )?;
+    let rows = st.query_map(rusqlite::params![case_id, SECOND_SUCCESSOR], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+    })?;
+    for row in rows {
+        let (id, target, json) = row?;
+        let on_chain = ids.iter().any(|link| link.eq_ignore_ascii_case(&target));
+        let approval = event_action(&json).is_some_and(|a| status_for_outcome(&a) == "approved");
+        if on_chain && !approval {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// THE read of a case's outcome in force, inside the caller's transaction
@@ -713,28 +772,59 @@ impl OutcomeInForce {
 /// signed decision.
 pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<OutcomeInForce>> {
     use rusqlite::OptionalExtension;
-    c.query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
-        let path: String = r.get(6)?;
-        let depth: i64 = r.get(5)?;
-        let outcomes: Vec<&str> = path.split('\u{1f}').collect();
-        Ok(OutcomeInForce {
-            decision_event_id: r.get(0)?,
-            decision_outcome: r.get(1)?,
-            decision_attributed: r.get::<_, i64>(2)? != 0,
-            event_id: r.get(3)?,
-            outcome: r.get(4)?,
-            depth,
-            // One outcome per link, or the path is not trusted (N4).
-            chain_all_approval: i64::try_from(outcomes.len()).ok() == Some(depth + 1)
-                && outcomes.iter().all(|o| status_for_outcome(o) == "approved"),
+    let row = c
+        .query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
+            let path: String = r.get(6)?;
+            let depth: i64 = r.get(5)?;
+            let outcomes: Vec<&str> = path.split('\u{1f}').collect();
+            Ok((
+                OutcomeInForce {
+                    decision_event_id: r.get(0)?,
+                    decision_outcome: r.get(1)?,
+                    decision_attributed: r.get::<_, i64>(2)? != 0,
+                    event_id: r.get(3)?,
+                    outcome: r.get(4)?,
+                    depth,
+                    // One outcome per link, or the path is not trusted (N4).
+                    chain_all_approval: i64::try_from(outcomes.len()).ok() == Some(depth + 1)
+                        && outcomes.iter().all(|o| status_for_outcome(o) == "approved"),
+                    sibling_conflict: None,
+                },
+                r.get::<_, String>(7)?,
+            ))
         })
-    })
-    .optional()
+        .optional()?;
+    let Some((mut f, ids)) = row else { return Ok(None) };
+    let ids: Vec<&str> = ids.split('\u{1f}').collect();
+    f.sibling_conflict = conflicting_sibling(c, case_id, &ids)?;
+    Ok(Some(f))
 }
 
 /// The case may be applied now ([`OutcomeInForce::permits_application`]).
 fn permits_application(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<bool> {
     Ok(outcome_in_force_tx(c, case_id)?.is_some_and(|f| f.permits_application()))
+}
+
+/// Why an application that may no longer proceed stops: the forum's
+/// conflicting supersessions when that is why (review 8, N2), else
+/// `fallback`.
+fn stop_reason(c: &rusqlite::Connection, case_id: &str, fallback: String) -> rusqlite::Result<String> {
+    Ok(outcome_in_force_tx(c, case_id)?
+        .and_then(|f| f.conflict_reason())
+        .unwrap_or(fallback))
+}
+
+/// The pull-request URL an earlier version wrote into the case body, if any
+/// (non-empty).
+fn body_pr_url_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    let body: Option<String> = c
+        .query_row("SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1", [case_id], |r| r.get(0))
+        .optional()?;
+    Ok(body
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+        .and_then(|b| b.get("pr_url").and_then(|v| v.as_str()).map(str::trim).map(str::to_string))
+        .filter(|u| !u.is_empty()))
 }
 
 // ---------------------------------------------------------------------------
@@ -952,11 +1042,12 @@ fn finish_failed_application_tx(
         return Ok(Ok(close_legacy_unsigned_applying_tx(tx, case_id)?));
     }
     if !permits_application(tx, case_id)? {
-        return Ok(Ok(stop_application_tx(
+        let why = stop_reason(
             tx,
             case_id,
-            &format!("the application ended ({reason}) after its approval was superseded"),
-        )?));
+            format!("the application ended ({reason}) after its approval was superseded"),
+        )?;
+        return Ok(Ok(stop_application_tx(tx, case_id, &why)?));
     }
     if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Failed)? {
         return Ok(Ok(false));
@@ -1367,11 +1458,12 @@ impl SqliteEnrichmentRepository {
                 close_legacy_unsigned_applying_tx(tx, &case_id)?;
                 return Ok(Ok(false));
             }
-            stop_application_tx(
+            let why = stop_reason(
                 tx,
                 &case_id,
-                "the approval was superseded while it was being applied; no pull request was requested",
+                "the approval was superseded while it was being applied; no pull request was requested".into(),
             )?;
+            stop_application_tx(tx, &case_id, &why)?;
             Ok(Ok(false))
         })
         .await
@@ -1508,7 +1600,9 @@ impl SqliteEnrichmentRepository {
         match self.outcome_in_force(case_id).await? {
             Some(f) if f.permits_application() => {}
             Some(f) if f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved" => {
-                let why = if f.is_approval() {
+                let why = if let Some(conflict) = f.conflict_reason() {
+                    conflict
+                } else if f.is_approval() {
                     format!(
                         "the forum superseded the approval {} with a refusal, and a later supersession \
                          ({}, after {} supersession(s)) brought an approval back into force; a reinstated \
@@ -2042,6 +2136,15 @@ impl SqliteEnrichmentRepository {
 
     /// Keep a supersession that was verified and refused, with the reason,
     /// so it is surfaced rather than only logged. Replaces a parked copy.
+    ///
+    /// A second successor (reason `second_successor:`) whose action is not
+    /// approval-class, of a link on the case's chain, means the forum relayed
+    /// two successors that disagree in class (independent review 8, N2): in
+    /// the same transaction an `approved` or `failed` elevation case moves
+    /// to `superseded` saying so (the table's supersession rows), and an
+    /// `applying` one stops at its next step, so neither order of arrival
+    /// can apply an approval the forum may have overturned. A legacy row
+    /// whose body names a pull request is left for boot to track (N3).
     pub async fn refuse_supersession(&self, p: &ParkedSupersession, reason: &str) -> Result<()> {
         let p = p.clone();
         let reason = reason.to_string();
@@ -2063,6 +2166,27 @@ impl SqliteEnrichmentRepository {
                     &reason,
                 ],
             )?;
+            if reason.starts_with(SECOND_SUCCESSOR)
+                && is_elevation_case_id(&p.case_id)
+                && body_pr_url_tx(tx, &p.case_id)?.is_none()
+            {
+                if let Some(why) = outcome_in_force_tx(tx, &p.case_id)?.and_then(|f| f.conflict_reason()) {
+                    for from in [CaseState::Approved, CaseState::Failed] {
+                        if conditional_update(tx, &p.case_id, from, CaseState::Superseded)? {
+                            log_transition(
+                                tx,
+                                &p.case_id,
+                                Some(from.as_str()),
+                                CaseState::Superseded.as_str(),
+                                Cause::Supersession.as_str(),
+                                Some(&why),
+                                Some(&p.superseding_event_id),
+                            )?;
+                            break;
+                        }
+                    }
+                }
+            }
             Ok(Ok(()))
         })
         .await
@@ -2189,8 +2313,10 @@ impl SqliteEnrichmentRepository {
     }
 
     /// Parked supersessions whose target is now recorded (as a signed
-    /// decision or a supersession on the same case), oldest signed first: the
-    /// ones to settle before any claim.
+    /// decision or a supersession on the same case), in the order they were
+    /// received (independent review 8, N2: before, oldest SIGNED first, so a
+    /// signer-chosen date decided which of two siblings was kept): the ones
+    /// to settle before any claim.
     pub async fn settleable_supersessions(&self) -> Result<Vec<ParkedSupersession>> {
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
@@ -2205,7 +2331,7 @@ impl SqliteEnrichmentRepository {
                             OR EXISTS(SELECT 1 FROM enrichment_supersessions s
                                       WHERE s.case_id = i.case_id
                                         AND s.superseding_event_id = i.superseded_event_id))
-                     ORDER BY i.signed_at_s, i.superseding_event_id",
+                     ORDER BY i.received_at_ms, i.superseding_event_id",
                 )?;
                 let rows = st.query_map([], |r| {
                     Ok(ParkedSupersession {
@@ -3368,5 +3494,114 @@ mod tests {
         let f = repo.outcome_in_force("vc-elev-n4").await.unwrap().unwrap();
         assert!(!f.chain_all_approval, "{f:?}");
         assert!(!repo.confirm_in_force("vc-elev-n4").await.unwrap(), "applied past a crafted middle link");
+    }
+
+    /// A refused supersession as the relay intake keeps it: the signed
+    /// event's content names the action.
+    fn refused_sibling(case_id: &str, target: &str, id: &str, action: &str, received_at_ms: i64) -> ParkedSupersession {
+        ParkedSupersession {
+            superseding_event_id: id.into(),
+            case_id: case_id.into(),
+            superseded_event_id: target.into(),
+            event_json: serde_json::json!({
+                "id": id,
+                "kind": 31403,
+                "content": serde_json::json!({ "action": action, "reasoning": "r" }).to_string(),
+            })
+            .to_string(),
+            signed_at_s: 5,
+            received_at_ms,
+            state: AWAITING_TARGET.into(),
+            reason: None,
+        }
+    }
+
+    /// Record `second` as a successor of `target` the way the relay intake
+    /// does: the store refuses it as a second successor, and the intake keeps
+    /// the refusal with its reason.
+    async fn refuse_as_second(repo: &SqliteEnrichmentRepository, case_id: &str, target: &str, second: &str, action: &str) {
+        let why = match repo.record_supersession(&sup(case_id, target, second, action, 7)).await {
+            Err(EnrichmentStoreError::SecondSuccessor(why)) => why,
+            other => panic!("{case_id}: {second} was not refused as a second successor: {other:?}"),
+        };
+        repo.refuse_supersession(&refused_sibling(case_id, target, second, action, now_ms()), &why)
+            .await
+            .unwrap();
+    }
+
+    /// Review 8, N2: two successors of one decision that disagree in class
+    /// never apply, whichever of them was recorded: the approval-class one
+    /// kept and the refusal refused as a second successor (the fail-open
+    /// direction the reviewer replayed) stops the case from `approved`,
+    /// `applying` and `failed`, and it ends `superseded`, saying the forum
+    /// relayed conflicting supersessions; two approval-class siblings still
+    /// apply.
+    #[tokio::test]
+    async fn r8_n2_siblings_that_disagree_in_class_never_apply_whichever_was_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        for (i, state) in [CaseState::Approved, CaseState::Applying, CaseState::Failed].into_iter().enumerate() {
+            let id = format!("vc-elev-n2-{i}");
+            repo.create_or_update(&case(&id, CaseState::Approved)).await.unwrap();
+            let a = format!("a{i:0>63}");
+            seed_approval(&repo, &id, &a, true).await;
+            if state != CaseState::Approved {
+                assert!(repo.claim_application(&id).await.unwrap());
+            }
+            if state == CaseState::Failed {
+                assert!(repo.mark_application_failed(&id, "no GitHub token").await.unwrap());
+            }
+            // P (approve) arrived first and is recorded; R (reject) second.
+            let (p, r) = (format!("b{i:0>63}"), format!("c{i:0>63}"));
+            repo.record_supersession(&sup(&id, &a, &p, "approve", 9)).await.unwrap();
+            refuse_as_second(&repo, &id, &a, &r, "reject").await;
+            let f = repo.outcome_in_force(&id).await.unwrap().unwrap();
+            assert!(!f.permits_application(), "{state}: siblings that disagree permit application: {f:?}");
+            assert!(!repo.confirm_in_force(&id).await.unwrap(), "{state}: the pull request would be requested");
+            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
+            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
+            assert_eq!(repo.get(&id).await.unwrap().unwrap().status, "superseded", "{state}");
+            let last = repo.transitions_for(&id).await.unwrap().pop().unwrap();
+            assert!(
+                last.reason.as_deref().is_some_and(|r| r.contains("conflicting supersessions")),
+                "{state}: {last:?}"
+            );
+            let all = repo.list(None, 50, 0).await.unwrap();
+            assert_eq!(next_generation(&id, &all), Ok(2), "{state}: not re-proposable");
+        }
+        // Control: two approval-class successors (the second refused) apply.
+        repo.create_or_update(&case("vc-elev-n2-ok", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-n2-ok", &"d".repeat(64), true).await;
+        repo.record_supersession(&sup("vc-elev-n2-ok", &"d".repeat(64), &"e".repeat(64), "approve", 9))
+            .await
+            .unwrap();
+        refuse_as_second(&repo, "vc-elev-n2-ok", &"d".repeat(64), &"f".repeat(64), "approve").await;
+        assert!(repo.claim_application("vc-elev-n2-ok").await.unwrap());
+        assert!(repo.confirm_in_force("vc-elev-n2-ok").await.unwrap());
+    }
+
+    /// Review 8, N2: parked supersessions are settled in the order they were
+    /// received, not by the date their signer chose. R (signed at 500)
+    /// arrived before P (backdated to 101).
+    #[tokio::test]
+    async fn r8_n2_parked_supersessions_settle_in_received_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-n2p", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-n2p", &"1".repeat(64), true).await;
+        let mut r = refused_sibling("vc-elev-n2p", &"1".repeat(64), &"2".repeat(64), "reject", 1_000);
+        r.signed_at_s = 500;
+        let mut p = refused_sibling("vc-elev-n2p", &"1".repeat(64), &"3".repeat(64), "approve", 2_000);
+        p.signed_at_s = 101;
+        assert!(repo.park_supersession(&r).await.unwrap());
+        assert!(repo.park_supersession(&p).await.unwrap());
+        let order: Vec<String> = repo
+            .settleable_supersessions()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.superseding_event_id)
+            .collect();
+        assert_eq!(order, vec!["2".repeat(64), "3".repeat(64)], "settled by signed date, not received order");
     }
 }
