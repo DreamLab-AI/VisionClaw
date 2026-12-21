@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{Result, VaultError};
 use crate::frontmatter::{self, Frontmatter, Wikilink};
 use crate::okf::OkfBlock;
+use crate::roster::Roster;
 use crate::slug::slugify;
 
 /// Namespace folders that are **not published**. These pages stay in the
@@ -209,19 +210,22 @@ impl Page {
         })
     }
 
-    /// Assess human review against the exact current source using Ontomark.
+    /// Assess human review against the exact current source using Ontomark. A
+    /// `verified` entry is a human's when `roster` says its `by` is
+    /// ([`Roster::is_human`]), the rule that certifies a page everywhere else.
     #[must_use]
-    pub fn review_assessment(&self) -> ontomark_parse::certification::Assessment {
-        ontomark_parse::certification::assess(
+    pub fn review_assessment(&self, roster: &Roster) -> ontomark_parse::certification::Assessment {
+        ontomark_parse::certification::assess_with(
             &ontomark_parse::Document::parse(&self.source),
             "verified",
+            &|by| by.parse().is_ok_and(|actor| roster.is_human(&actor)),
         )
     }
 
     /// Source review freshness, without inferring content authorship or authority.
     #[must_use]
-    pub fn review_summary(&self) -> ontomark_parse::provenance::ReviewSummary {
-        let assessment = self.review_assessment();
+    pub fn review_summary(&self, roster: &Roster) -> ontomark_parse::provenance::ReviewSummary {
+        let assessment = self.review_assessment(roster);
         ontomark_parse::provenance::ReviewSummary {
             current: assessment.current,
             stale: assessment.stale,

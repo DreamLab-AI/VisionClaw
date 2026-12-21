@@ -389,7 +389,7 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     for record in corpus.public_classes() {
         if let Some(page) = vault.get(&record.page_id) {
             scaffold["classes"][record.class_slug()]["review_binding"] =
-                serde_json::to_value(page.review_summary())?;
+                serde_json::to_value(page.review_summary(&principals))?;
         }
     }
     staged.add("data/scaffold-index.json", to_compact(&scaffold)?);
@@ -412,7 +412,7 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     for doc in &documents {
         let mut value = doc.value.clone();
         if let Some(page) = vault.get(&doc.page_id) {
-            value["reviewBinding"] = serde_json::to_value(page.review_summary())?;
+            value["reviewBinding"] = serde_json::to_value(page.review_summary(&principals))?;
         }
         staged.add_for(
             format!("api/v3/pages/{}.json", doc.slug),
@@ -695,10 +695,15 @@ scalars:
     fn build_fixture() -> (tempfile::TempDir, Report) {
         let dir = tempfile::tempdir().unwrap();
         fixture_vault(dir.path());
+        let report = build_in(dir.path());
+        (dir, report)
+    }
+
+    fn build_in(repo: &Path) -> Report {
         let options = Options {
-            vault_root: dir.path().join("knowledge"),
-            out: dir.path().join("www"),
-            repo_root: dir.path().to_path_buf(),
+            vault_root: repo.join("knowledge"),
+            out: repo.join("www"),
+            repo_root: repo.to_path_buf(),
             with_rvdb: false,
             with_markdown_mirror: false,
             with_working_publish: false,
@@ -706,8 +711,7 @@ scalars:
             embed_endpoint: rvdb::DEFAULT_ENDPOINT.to_owned(),
             stale_after: None,
         };
-        let report = run(&options, &vocab()).unwrap();
-        (dir, report)
+        run(&options, &vocab()).unwrap()
     }
 
     #[test]
@@ -728,6 +732,41 @@ scalars:
             ".generation.json",
         ] {
             assert!(out.join(name).is_file(), "missing {name}");
+        }
+    }
+
+    /// The published review counts follow the roster: a review by a principal of
+    /// kind human counts, an organisation's does not.
+    #[test]
+    fn a_published_page_counts_the_reviews_of_the_rosters_people() {
+        const REVIEWER: &str =
+            "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
+        for (kind, reviews) in [("human", 1), ("organisation", 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            fixture_vault(dir.path());
+            std::fs::create_dir_all(dir.path().join("ontology")).unwrap();
+            std::fs::write(
+                dir.path().join("ontology/attribution.yaml"),
+                format!(
+                    "principals:\n  - did: {REVIEWER}\n    label: reviewer\n    kind: {kind}\n"
+                ),
+            )
+            .unwrap();
+            let page = dir.path().join("knowledge/Root Concept.md");
+            let text = std::fs::read_to_string(&page).unwrap();
+            let verified = format!(
+                "status: stable\nverified: [{{ by: '{REVIEWER}', at: '2026-11-02T00:00:00Z' }}]\n"
+            );
+            std::fs::write(&page, text.replace("status: stable\n", &verified)).unwrap();
+
+            build_in(dir.path());
+            let out = dir.path().join("www");
+            let v3: Value = read_artifact(&out, "api/v3/pages/root-concept.json").unwrap();
+            // The stamp names no content digest, so the review is unbound.
+            assert_eq!(v3["reviewBinding"]["unbound"], reviews, "{kind}: {v3}");
+            let index: Value = read_artifact(&out, "data/scaffold-index.json").unwrap();
+            let entry = &index["classes"]["root-concept"]["review_binding"];
+            assert_eq!(entry["unbound"], reviews, "{kind}: {entry}");
         }
     }
 

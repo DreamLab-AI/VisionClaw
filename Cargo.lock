@@ -4027,9 +4027,9 @@ checksum = "2058af92365f7da7fba44c4e6cecee871899676e39b940653e4ffcb353e5baff"
 
 [[package]]
 name = "ontomark-parse"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85ae4ad2fbec1f522a515f06669500b2e8270d059dff812d9e7375ef8416f071"
+checksum = "3b36427b67bdffc4663a8da7f49c16d4ddfcd62edff142db57bfe54d2865845f"
 dependencies = [
  "indexmap 2.10.0",
  "serde",
