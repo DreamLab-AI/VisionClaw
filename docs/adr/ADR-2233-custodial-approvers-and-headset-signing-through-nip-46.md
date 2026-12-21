@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
-verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, xr-client/scripts/hud.gd]
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
 repo: visionclaw
@@ -175,3 +175,67 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - The changes in this range are the fixes described in the note of 2026-12-21 above (`d46365b1a`, `eec89ba15`, `6913b069b`, `f8c55fa0f`, `b6712da9d`, `c7a362f84`).
 
 The decision holds.
+
+## Note — 2026-12-21: a second independent review — one admission, no reopened cases, supersessions recorded, the profile stated
+
+A second independent reviewer read `fix/golden-thread-2026-12-20` at `628fd90ac` (estate-audit file `r2-review-2026-12-21.md`). Each VisionClaw finding below was first reproduced on `628fd90ac` by a test that performs the misbehaviour, then fixed (`0ee867a96`..`2d60c56ee`); the tests are named in the commits. The decision above is unchanged except where this note says it is amended.
+
+**One admission for every path (finding 1).** `admit_signed_decision` is the only admission of a signed kind-31403, used by the decide routes, the headset and the forum relay intake. The relay path used to take any panel-signed request still in the journal whose `d` matched; it now binds a decision to the request the **stored** case records, exactly as the decide route does.
+- *What an approval applies.* The signed 31402 now commits to the draft (`draft_sha256` in its fields). The case row writes the draft and the request id together once, and is never rewritten. Both elevation actors refuse an approval whose cited request is not the case's, or whose draft does not match. Before, an approval committed the case's current draft, whatever request it cited.
+- *Cases are never reopened in place.* Cases are opened insert-only. At boot the "already proposed" set is seeded from every stored row, in any status, so a closed case's subject is never proposed again on restart.
+- *Re-proposing on purpose.* The deliberate path is a spoken "elevate X" after a refusal, expiry, abandoned review or supersession. It opens a NEW case, `vc-elev-<slug>--<n>`, with a new request.
+- *What the forum sees.* A new case id. Its case upsert keeps the first request an id was opened with, so a re-proposal under the old id could never have been decided there. The old case stays closed with its history.
+- *Choice made: a new case, not a skip.* A rejected proposal can be proposed again later, deliberately, and never silently on restart.
+- *Request journal.* It is pruned by the rule that closes cases: a request and its dispatch claim are removed once their case is no longer pending, and a request no case references is removed after the 14-day open-case TTL.
+- *Older rows.* A case written by the old upsert keeps whatever request and draft it last held, which were written together, and is decided only by a decision citing that request.
+
+**Supersession (finding 3).** A superseding kind-31403 that the forum relays is now verified and recorded against its case (migration 0009). The record holds who signed it, when, which recorded decision it supersedes, and how its authority was established.
+- *Authority, as the contract states it* (`supersede_authority`, DDD §7a.1): the original signer, checked here; or a different roster key admitted by the forum relay. The relay's ingest gate refuses a superseder without a strictly higher governance role before storing the event. VisionClaw cannot read the forum's roles, so the decide routes refuse a supersession (409 `decision_supersession_via_forum`).
+- *Other checks.* The roster, the custodial guard, the forum's rationale rule and the future-skew bound apply to a supersession as to any decision.
+- *Not yet applied.* If the superseded approval has not been applied (case `approved`, nothing written back, no pull request), the case moves to `superseded` and the application is stopped. Both actors now claim the case (`approved` → `applying`) before opening a pull request, and that claim then fails.
+- **Limitation, deliberate: VisionClaw does not reverse an applied change.** If it had already written back or opened a pull request, nothing is undone. The supersession is marked *pending review* in `GET /api/broker/decisions/superseded`, in the case history (`superseded_pending_review`) and in the control centre's "Superseded" view, so a human sees that the forum overturned something VisionClaw had applied. How to reverse an applied change, and how a review is closed (no route clears the mark yet), is the owner's design question.
+- *Approval of something refused.* A supersession that approves what VisionClaw refused is also marked for review. It never reopens the case.
+- *Two smaller limits.* A supersession that arrives before the decision it names is recorded here is refused and logged, not retried. A decide-route approval writes back within its own request, so only an approval the elevation actors have not yet claimed can be stopped.
+
+**Findings 6 to 10.**
+- **6.** `POST /api/ontology/derived` now also refuses `prov:wasGeneratedBy` and `ownerDid`, and any quad whose subject is in `urn:visionclaw:kg:` or `urn:ngm:enrichment-proposal:`, the decide path's own subjects.
+- **7.** Wrong pairing-code guesses are counted per human. The guesser is locked out of the code; the device's code stays live for everyone else.
+- **8.** Boot expiry moves only a case that is still pending (`expire_if_pending`), and sends its receipt after that. A case decided in between keeps its status.
+- **9.** `regenerate` **keeps** unsigned administrative write-backs, and counts them apart (`replayed_administrative`). They were written and audited, so dropping them on regenerate loses data. They are replayed exactly as written, with their `unsigned-administrative` label.
+- **10.** A decision dated more than the kit's `nostr_bbs_core::FUTURE_SKEW_SECS` (600 s) ahead of this server is refused on every path, so its date cannot move the decision cursor past real decisions. The forum relay does not refuse such events: it accepts any event within `MAX_CREATED_AT_DRIFT_SECS` (seven days) of its clock. A refused decision is admitted by a later re-read, once the clock has caught up.
+
+**Attribution only from the sealed decision (informational item).** The relay's `CaseDecision` now wraps the sealed `VerifiedDecision` and has no public fields and no `Default`. Both actors build their records only from the verified event. The consistency gate's own rejection is a separate unattributed record. There is no second attribution path.
+
+**Amendment of fact to D4: what "production" means.** D4 said production is a production artefact or `APP_ENV`/`NODE_ENV=production`.
+- *The new determination.* There is now one determination (`security_profile::determine_production`), used by the forum gate, the agent-only default and both elevation actors' defaults. In order:
+  1. a production artefact;
+  2. `VISIONCLAW_SECURITY_PROFILE` set to a ratified deployment profile (`demo-open`, `single-tenant` or `multi-user-locked`; an unrecognised value counts as production);
+  3. `APP_ENV`/`NODE_ENV=production`;
+  4. otherwise development.
+- *Where it is shown.* Start-up logs one line, always, giving the profile, the input that decided it, and whether agent-only sign-off is ON or OFF and why. `GET /api/broker/decisions/agent-only` and the control centre's "Agent-only sign-offs" view show the effective state.
+
+Deployment paths in the repository, read at `628fd90ac` and not changed:
+- **`scripts/launch.sh` with no arguments (`up dev`).** It starts the compose `visionclaw` service: `Dockerfile.unified` target `development`. The server binary is built by `scripts/rust-backend-wrapper.sh` (`--profile dev-runtime` with debug assertions, features `gpu,ontology,dev-auth`), with `NODE_ENV` defaulting to `development`. `VISIONCLAW_SECURITY_PROFILE` is empty unless `.env.dev` or the environment sets it.
+  - *Profile.* Development, so **agent-only sign-off is ON by default**.
+  - *Exposure.* Ports bind to `127.0.0.1` unless `VISIONCLAW_BIND` is set. The cloudflared tunnel belongs to the production profile only.
+- **`scripts/launch.sh up prod`.** It starts `visionclaw-production`: `Dockerfile.production`, a `cargo build --release` without `dev-auth`, with `NODE_ENV=production`.
+  - *Profile.* Production, so agent-only sign-off is OFF unless both settings are given.
+- **`Dockerfile.unified` target `production`.** It builds with `cargo build --release --features gpu` and `NODE_ENV=production`, so it runs as production. The compose file does not use it.
+- **Not examined.** The `codescape` service, which also builds the development target, was not examined.
+
+So agent-only sign-off is on wherever the development container is the live deployment and declares no profile. Per the owner's ruling that is acceptable in development. Setting `VISIONCLAW_SECURITY_PROFILE` now turns it off, and the start-up line states it either way. `w13-visionclaw-dev-profile-warning.patch` (estate-audit directory; launch scripts are build configuration) makes `launch.sh` warn when the development container is published beyond loopback with no declared profile.
+
+**What a custodial backup can do in production, after these fixes: nothing.**
+- *Why.* Every case that can be decided was opened by this server's intake, which signs its requests with the ACSP panel key, an agent key. Since `d46365b1a`, only intake-stamped requests can be decided by signature.
+- *How the guard then applies.* The custodial guard treats the panel key, and every proposer that is not a human roster key, as an agent. So a custodial key's decision on any case is agent-only sign-off, and production refuses it. That covers every action, including a rejection and a supersession.
+- *The one exception.* Both `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF=1` and `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION=1` are set. The decision is then admitted, marked no-human-signer and listed.
+- *The unreachable branch.* The branch "a custodial key approving a human roster key's proposal" (D3) cannot be reached on any decide path, because no intake records a human-originated proposal.
+
+The owner's ruling "my key approves with stratum agent backup" therefore gives the backup no role in production today. There are two options, not chosen here:
+- (a) a trusted intake for human-originated proposals: a 31402 signed by a human roster key and recorded on a case through an authenticated route, which a custodial backup could then approve, as D3 envisages;
+- (b) the custodial backup is declared a development-only facility, and production keeps human-only approval, plus the acknowledged agent-only switch for exceptional use.
+
+Checks at `2d60c56ee`:
+- **Rust library.** 2070 passed, 35 failed. These are the same 35 as the baseline: 33 need a CUDA device, and 2 read a PTX older than the kernel change.
+- **Control centre.** vitest `src/features/control-center` 249/249; `tsc --noEmit` clean.
+- **Not run.** A live relay or forum, a real signer, a server start, the headset, the patch applied to a running launch.
