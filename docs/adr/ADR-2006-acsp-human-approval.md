@@ -139,3 +139,20 @@ Three surfaces still change shared facts without the human-signed kind-31403 thi
 - Every mutating `/api/ontology/*` route, and `POST /api/ontology/derived` and `/derived/regenerate`: power user (Admin or Owner).
 
 From now on every successful write through them leaves one row in the role store's `unsigned_write_audit` table, beside the role-change audit (ADR-2010): the caller, the surface, the method and path, the SHA-256 and size of the body, the status, and `signed_decision` empty (`src/middleware/unsigned_write_audit.rs`). `POST /api/ontology/query` and `/sparql` are reads and are not recorded. Whatever the owner rules, there is a record of what was written meanwhile. The decision is unchanged.
+
+## Note — 2026-12-21: `amend` and `delegate` are accepted, and apply nothing
+
+**Their meaning is undecided and waits for the owner.** Both are in the contract's list of verbs (`DECISION_ACTIONS`, `src/services/signed_decision.rs`), and no record says what either should do. This note states what the code does at present; it does not choose a meaning.
+
+| Path | What `amend` and `delegate` do |
+|---|---|
+| Admission (`check_contract_action`) | accepted, for a signed decision and for a supersession |
+| Case status (`status_for_outcome`, `classify`) | `reviewed`, which closes the case |
+| Write-back to the graph | none |
+| Application (`claim_application`; elevation, decision-elevation and vault cases) | refused: every path asks for `approved`. `vault apply` refuses a `reviewed` case |
+| Superseding an approval | the approval is stopped if it was not yet applied |
+| KPI | both count as warranted human work |
+
+So neither can act as an approval, and no refusal was added. **The cost of leaving it:** a person who chooses `amend` or `delegate` closes the case. Nothing is amended or handed on, and nothing tells them so.
+
+**Tests, which passed when written because they pin existing behaviour:** `amend_and_delegate_close_the_case_and_apply_nothing`, `an_amend_or_delegate_supersession_stops_the_approval`, `classify_matches_status_mapping`.
