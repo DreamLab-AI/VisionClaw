@@ -56,7 +56,7 @@ use crate::services::acsp::{
 use crate::services::decision_elevation::{
     decision_slug, draft_decision_page, DecisionElevationSink, ElevatedDecision,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrState};
+use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::types::ontology_tools::AgentContext;
 
@@ -725,7 +725,7 @@ async fn apply_case(
         decision.event_id
     );
     match GitHubPRService::new()
-        .create_ontology_pr(&file_path, &draft, &title, &pr_body, &agent_ctx)
+        .open_owned_pull_request(&PrOwner::Case(case_id.to_string()), &file_path, &draft, &title, &pr_body, &agent_ctx)
         .await
     {
         Ok(url) => {

@@ -21,7 +21,7 @@
 
 use crate::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use crate::services::file_service::MARKDOWN_DIR;
-use crate::services::github_pr_service::GitHubPRService;
+use crate::services::github_pr_service::{GitHubPRService, PrOwner};
 use crate::services::ontology_conflict_gate::{evaluate as evaluate_conflicts, ProposedCandidate};
 use crate::services::proposal_spine::{
     build_receipt, canonicalize, payload_hash, verify_envelope, EnvelopeError, EnvelopeSig,
@@ -351,7 +351,8 @@ impl OntologyMutationService {
         // W-E stage 5: governance projection (GitHub PR for human review).
         let pr_url = match self
             .github_pr
-            .create_ontology_pr(
+            .open_owned_pull_request(
+                &PrOwner::Proposal(proposal_id.clone()),
                 &file_path,
                 &markdown,
                 &format!(
@@ -634,7 +635,8 @@ impl OntologyMutationService {
 
         let pr_url = match self
             .github_pr
-            .create_ontology_pr(
+            .open_owned_pull_request(
+                &PrOwner::Proposal(proposal_id.clone()),
                 &file_path,
                 &new_markdown,
                 &format!(

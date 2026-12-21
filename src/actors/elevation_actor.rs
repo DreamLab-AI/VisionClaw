@@ -47,7 +47,7 @@ use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrState};
+use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
@@ -1697,7 +1697,8 @@ async fn apply_case(
         user_id: "acsp-governance".into(),
     };
     match pr
-        .create_ontology_pr(
+        .open_owned_pull_request(
+            &PrOwner::Case(case_id.to_string()),
             &file_path,
             &draft,
             &format!("feat(ontology): elevate '{label}' (draft)"),
