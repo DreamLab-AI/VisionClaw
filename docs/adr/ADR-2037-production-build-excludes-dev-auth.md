@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -247,5 +247,13 @@ The decision holds.
 Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+
+- `src/config/security_profile.rs` (`df0b05275`): a production artefact (release without `dev-auth`) is still production first in the new `determine_production`; `BuildIdentity` and the assertion are unchanged.
 
 The decision holds.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -403,5 +403,13 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/elevation_actor.rs` (`dfc130782`): no pull request when the approval is not recorded.
 - `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`e45ce38eb`): history rows show unsigned administrative writes and unverified rows as such.
 - Each makes the augmentation measures stricter; none changes what they measure.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `src/handlers/broker_inbox_handler.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`75ff68f60`, `2d60c56ee`): cases gain the status `superseded`, a supersession record and `GET /api/broker/decisions/superseded`, shown as the control centre's "Superseded" view; the agent-only view shows the effective policy. The judgment surfaces this record instruments still report the same signals.
 
 The decision holds.

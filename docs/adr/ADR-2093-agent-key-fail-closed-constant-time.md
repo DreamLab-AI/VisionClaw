@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -153,5 +153,13 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
 
 - `src/handlers/enrichment_proposals_handler.rs` (`d46365b1a`, `eec89ba15`, `6913b069b`, `c7a362f84`): admission, attribution and the decision store changed after an independent review (ADR-2233 note of 2026-12-21); the `X-Agent-Key` check (`require_agent_key`, constant-time, fail-closed) is unchanged.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+
+- `src/handlers/enrichment_proposals_handler.rs` (`df0b05275`, `75ff68f60`): the signed-decision admission is shared with the relay intake, and the production determination moves to `security_profile`; `require_agent_key` and its constant-time comparison are untouched.
 
 The decision holds.

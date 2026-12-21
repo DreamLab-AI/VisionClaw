@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -293,3 +293,11 @@ Re-verified at `7da4c1798` (`git diff 41fcccb6e..7da4c1798` over the governed pa
 ## Re-verification — 2026-12-04 (`462deb34b`)
 
 Re-verified at `462deb34b` (`git diff 7da4c1798..462deb34b` over the governed paths). The only governed change is one module-doc line in `provenance_emitter.rs`, which now points at `temporal_rewrite` instead of the deleted `temporal_refit`. The append-only claims are untouched; ADR-2219 (amended the same day) names the single contract rewrite as the operator-approved exception.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+
+- `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` (`6e71800be`): `P_PROV_GENERATED_BY` and `P_OWNER_DID` become public constants so the derived route can reserve them; what is written, and to which graph, is unchanged.
+
+The decision holds.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -470,5 +470,13 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
 
 - `src/actors/elevation_actor.rs` (`dfc130782`): the approve path no longer opens an ontology pull request when its decision record is refused by the store; no crate boundary or dependency changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`df0b05275`, `75ff68f60`): the actors open cases insert-only, bind approvals to the request they cite, and read the production profile from the one determination in `src/config/security_profile.rs`. They stay in the root crate; no crate boundary moves.
 
 The decision holds.
