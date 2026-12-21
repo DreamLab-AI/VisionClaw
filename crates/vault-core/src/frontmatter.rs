@@ -100,7 +100,8 @@ pub struct Split<'a> {
     pub body_line: usize,
 }
 
-/// Split `text` into its frontmatter block and body without parsing the YAML.
+/// Split `text` into its frontmatter block and body. The YAML is not
+/// interpreted here ([`Frontmatter::parse`] does that).
 ///
 /// The opening fence must be the very first line; this is Obsidian's rule and
 /// it is what keeps a `---` horizontal rule in the body from being mistaken
@@ -117,43 +118,15 @@ pub struct Split<'a> {
 /// ```
 #[must_use]
 pub fn split(text: &str) -> Split<'_> {
-    let stripped = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Some(rest) = stripped
-        .strip_prefix("---\n")
-        .or_else(|| stripped.strip_prefix("---\r\n"))
-    else {
-        return Split {
-            yaml: None,
-            body: stripped,
-            body_line: 1,
-        };
-    };
-    for (idx, line) in rest.match_indices('\n') {
-        let line_start = rest[..idx].rfind('\n').map_or(0, |p| p + 1);
-        let candidate = rest[line_start..idx].trim_end_matches('\r');
-        if candidate == "---" {
-            let _ = line;
-            return Split {
-                yaml: Some(&rest[..line_start]),
-                body: &rest[idx + 1..],
-                // The opening `---`, the YAML lines, and the closing `---`.
-                body_line: 2 + rest[..idx].matches('\n').count() + 1,
-            };
-        }
-    }
-    // A closing fence on the final line with no trailing newline.
-    let line_start = rest.rfind('\n').map_or(0, |p| p + 1);
-    if rest[line_start..].trim_end_matches('\r') == "---" {
-        return Split {
-            yaml: Some(&rest[..line_start]),
-            body: "",
-            body_line: 2 + rest[..line_start].matches('\n').count() + 1,
-        };
-    }
+    // The fence rule is ontomark-parse's (`Document::parse`): an optional BOM,
+    // an opening `---` on the first line, a closing line that is exactly `---`
+    // (a trailing `\r` allowed), and no frontmatter at all when the block is
+    // never closed. Its spans index `text` itself, so the slices borrow it.
+    let doc = ontomark_parse::Document::parse(text);
     Split {
-        yaml: None,
-        body: stripped,
-        body_line: 1,
+        yaml: doc.frontmatter().map(|f| f.content.slice(text)),
+        body: doc.body_span().slice(text),
+        body_line: doc.body_line(),
     }
 }
 
@@ -385,6 +358,40 @@ fn type_name(v: &Yaml) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// XR-12: [`split`] is ontomark-parse's fence rule, not a second copy of
+    /// it. For every edge of the rule (BOM, CRLF, an unterminated block, a
+    /// closing fence with no newline, look-alike fences) the YAML, the body and
+    /// the body's line are exactly what `ontomark_parse::Document` reports.
+    #[test]
+    fn split_is_ontomark_parse_fence_rule() {
+        let cases = [
+            "---\npublic: true\n---\n# Title\n",
+            "\u{feff}---\npublic: true\n---\nbody\n",
+            "\u{feff}# no frontmatter\n",
+            "---\r\npublic: true\r\n---\r\nbody\r\n",
+            "---\npublic: true\n# never closed\n",
+            "---\npublic: true\n---",
+            "---\npublic: true\n---\r",
+            "----\npublic: true\n---\nbody\n",
+            "---\npublic: true\n---  \nbody\n",
+            "---\n---\nbody\n",
+            "",
+            "---\n",
+            "body\n---\nnot: frontmatter\n---\n",
+        ];
+        for text in cases {
+            let ours = split(text);
+            let doc = ontomark_parse::Document::parse(text);
+            assert_eq!(
+                ours.yaml,
+                doc.frontmatter().map(|f| f.content.slice(text)),
+                "yaml of {text:?}"
+            );
+            assert_eq!(ours.body, doc.body(), "body of {text:?}");
+            assert_eq!(ours.body_line, doc.body_line(), "body line of {text:?}");
+        }
+    }
 
     #[test]
     fn splits_frontmatter_from_body() {
