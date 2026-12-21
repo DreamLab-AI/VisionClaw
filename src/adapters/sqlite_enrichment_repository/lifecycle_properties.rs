@@ -44,6 +44,11 @@
 //! * F8: a row an earlier version left `applying` with no signed approval
 //!   (`LegacyApplyingUnsigned`). Invariant: no transition is logged under the
 //!   supersession cause on a case with no recorded supersession.
+//! * F11: the GitHub call of an application times out (`OpenPrTimesOut`),
+//!   recorded as the actor records it. Invariant: the case is not left
+//!   `applying`, and a `failed` case carries the timeout as its reason. The
+//!   timeout itself is the HTTP client's (`github_pr_service`), tested there
+//!   against a server that never answers; this test cannot see it.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -102,6 +107,9 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
+    /// Independent review 6, F11: the application asks the store, then the
+    /// GitHub call times out.
+    OpenPrTimesOut(usize),
     /// Independent review 6, F8: a row an earlier version left `applying`
     /// with no signed approval, as the next generation of the subject.
     LegacyApplyingUnsigned(usize),
@@ -123,7 +131,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..28) {
+    match rng.gen_range(0..29) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -159,7 +167,8 @@ fn random_event(rng: &mut StdRng) -> Ev {
         23 | 24 => Ev::Recheck(if b { 3 } else { rng.gen_range(0..3) }),
         25 => Ev::CycleExpire,
         26 => Ev::ApproveLegacy(s),
-        _ => Ev::LegacyApplyingUnsigned(s),
+        27 => Ev::LegacyApplyingUnsigned(s),
+        _ => Ev::OpenPrTimesOut(s),
     }
 }
 
@@ -425,6 +434,26 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                     let url = format!("https://github.com/o/r/pull/{}", m.branches.len());
                     if !repo.mark_elevating(&c.case_id, &url).await.unwrap() {
                         return Err(format!("{}: the opened pull request was not recorded", c.case_id));
+                    }
+                }
+            }
+        }
+        Ev::OpenPrTimesOut(s) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if repo.confirm_in_force(&c.case_id).await.unwrap() {
+                    // What the actor records when the GitHub call gives up.
+                    let reason = "pull request creation failed: Failed to get ref: GitHub did not answer \
+                                  within 30 s (timed out); the outcome upstream may be unknown";
+                    repo.mark_application_failed(&c.case_id, reason).await.unwrap();
+                    let now = status(repo, &c.case_id).await;
+                    if now == "applying" {
+                        return Err(format!("F11: {} stayed applying after its GitHub call timed out", c.case_id));
+                    }
+                    if now == "failed" {
+                        let t = repo.latest_transition_into(&c.case_id, CaseState::Failed).await.unwrap().unwrap();
+                        if !t.reason.as_deref().is_some_and(|r| r.contains("timed out")) {
+                            return Err(format!("F11: {} failed without the timeout as its reason: {t:?}", c.case_id));
+                        }
                     }
                 }
             }
@@ -900,6 +929,8 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         // boot and on a failed application.
         vec![Ev::LegacyApplyingUnsigned(0), Ev::Restart, Ev::Repropose(0)],
         vec![Ev::LegacyApplyingUnsigned(1), Ev::FailApplication(1), Ev::Repropose(1)],
+        // Review 6, F11: a GitHub call times out; retry; the pull request opens.
+        vec![Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::OpenPrTimesOut(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2)],
         // L2: an off-chain sibling never overrides the chain.
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),

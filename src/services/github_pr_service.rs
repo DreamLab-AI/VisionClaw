@@ -21,6 +21,39 @@ use std::env;
 
 const DEFAULT_API_BASE: &str = "https://api.github.com";
 
+/// How long one GitHub call may take, end to end, before it is abandoned
+/// (independent review 6, F11: before, the client had no timeout, so a
+/// connection GitHub accepted and never answered kept the elevation actor's
+/// drive busy and the case `applying` until a restart). The same 30 s the
+/// repository's GitHub content client uses (`services::github::api`).
+pub const GITHUB_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long connecting to GitHub may take.
+pub const GITHUB_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The HTTP client every call of this service uses, with the timeouts above.
+fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(GITHUB_REQUEST_TIMEOUT)
+        .connect_timeout(GITHUB_CONNECT_TIMEOUT)
+        .build()
+        // Fails only where `reqwest::Client::new()` (used here before) panics
+        // too: the TLS backend cannot be initialised.
+        .expect("the GitHub HTTP client could not be built")
+}
+
+/// A failed GitHub call as the caller records it: a timeout says so, and
+/// the application that made the call fails with that reason.
+fn github_err(what: &str, e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        format!(
+            "{what}: GitHub did not answer within {} s (timed out)",
+            GITHUB_REQUEST_TIMEOUT.as_secs()
+        )
+    } else {
+        format!("{what}: {e}")
+    }
+}
+
 /// Who a pull request belongs to: its branch is derived from this alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrOwner {
@@ -297,7 +330,7 @@ impl GitHubPRService {
             repo,
             base_branch,
             api_base: DEFAULT_API_BASE.to_string(),
-            client: reqwest::Client::new(),
+            client: http_client(),
         }
     }
 
@@ -308,7 +341,7 @@ impl GitHubPRService {
             repo,
             base_branch,
             api_base: DEFAULT_API_BASE.to_string(),
-            client: reqwest::Client::new(),
+            client: http_client(),
         }
     }
 
@@ -377,7 +410,7 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Failed to get PR state: {}", e))?;
+            .map_err(|e| github_err("Failed to get PR state", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -388,7 +421,7 @@ impl GitHubPRService {
         let pr: PrStateResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse PR state response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse PR state response", e))?;
 
         Ok(Self::classify_pr_state(
             &pr.state,
@@ -524,7 +557,7 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Failed to get ref: {}", e))?;
+            .map_err(|e| github_err("Failed to get ref", e))?;
 
         if resp.status().as_u16() == 404 {
             return Ok(None);
@@ -538,7 +571,7 @@ impl GitHubPRService {
         let ref_resp: RefResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse ref response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse ref response", e))?;
 
         Ok(Some(ref_resp.object.sha))
     }
@@ -566,7 +599,7 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Failed to get commit: {}", e))?;
+            .map_err(|e| github_err("Failed to get commit", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
@@ -575,7 +608,7 @@ impl GitHubPRService {
         let commit: CommitInfo = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse commit response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse commit response", e))?;
 
         let mut tail = commit.message.lines().rev();
         let last = tail.next();
@@ -624,7 +657,7 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Failed to create blob: {}", e))?;
+            .map_err(|e| github_err("Failed to create blob", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -635,7 +668,7 @@ impl GitHubPRService {
         let blob: BlobResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse blob response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse blob response", e))?;
 
         Ok(blob.sha)
     }
@@ -664,7 +697,7 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Failed to create tree: {}", e))?;
+            .map_err(|e| github_err("Failed to create tree", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -675,7 +708,7 @@ impl GitHubPRService {
         let tree: TreeResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse tree response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse tree response", e))?;
 
         Ok(tree.sha)
     }
@@ -700,7 +733,7 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Failed to create commit: {}", e))?;
+            .map_err(|e| github_err("Failed to create commit", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -711,7 +744,7 @@ impl GitHubPRService {
         let commit: CommitResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse commit response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse commit response", e))?;
 
         Ok(commit.sha)
     }
@@ -731,7 +764,7 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Failed to create ref: {}", e))?;
+            .map_err(|e| github_err("Failed to create ref", e))?;
 
         if resp.status().is_success() {
             return Ok(true);
@@ -768,7 +801,7 @@ impl GitHubPRService {
             .json(&pr_body)
             .send()
             .await
-            .map_err(|e| format!("Failed to create PR: {}", e))?;
+            .map_err(|e| github_err("Failed to create PR", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -782,7 +815,7 @@ impl GitHubPRService {
         let pr: PRResponse = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse PR response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse PR response", e))?;
 
         Ok(Some(pr.html_url))
     }
@@ -806,7 +839,7 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Failed to fetch existing PRs: {}", e))?;
+            .map_err(|e| github_err("Failed to fetch existing PRs", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -817,7 +850,7 @@ impl GitHubPRService {
         let prs: Vec<PrListItem> = resp
             .json()
             .await
-            .map_err(|e| format!("Failed to parse PR list response: {}", e))?;
+            .map_err(|e| github_err("Failed to parse PR list response", e))?;
 
         if prs.is_empty() {
             return Ok(None);
@@ -1390,5 +1423,39 @@ mod tests {
         assert!(st.refs.contains_key("ontology/proposal/11111111-aaaa"));
         assert!(st.refs.contains_key("ontology/proposal/22222222-bbbb"));
         assert!(!st.log.iter().any(|l| l.starts_with("PATCH")));
+    }
+
+    /// Review 6, F11: a GitHub that accepts the connection and never answers
+    /// no longer hangs the caller (before, the elevation actor's drive stayed
+    /// `driving` and the case `applying` until a restart). Every call gives
+    /// up after the request timeout and says so; the caller records it as
+    /// the application's failure reason.
+    #[actix_rt::test]
+    async fn r6_f11_a_github_that_never_answers_fails_the_call_with_a_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Accept, hold every connection open, answer nothing.
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for s in listener.incoming() {
+                match s {
+                    Ok(s) => held.push(s),
+                    Err(_) => break,
+                }
+            }
+        });
+        let svc = GitHubPRService::with_config("tok".into(), "o".into(), "r".into(), "main".into())
+            .with_api_base(format!("http://{addr}"));
+        let bound = std::time::Duration::from_secs(45);
+        let (applied, polled) = tokio::join!(
+            tokio::time::timeout(bound, apply(&svc, "vc-elev-stall", "draft")),
+            tokio::time::timeout(bound, svc.pr_state("https://github.com/o/r/pull/7")),
+        );
+        let applied = applied.expect("opening the pull request hung");
+        let polled = polled.expect("polling the pull request hung");
+        for (what, r) in [("apply", applied.map(|_| ())), ("poll", polled.map(|_| ()))] {
+            let e = r.expect_err(what);
+            assert!(e.contains("did not answer within"), "{what}: {e}");
+        }
     }
 }
