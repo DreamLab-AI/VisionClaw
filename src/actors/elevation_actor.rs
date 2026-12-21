@@ -155,28 +155,14 @@ pub struct ElevationActor {
     last_pr_url: Option<String>,
 }
 
-/// Is this a production deployment? Production is signalled by `APP_ENV` or
-/// `NODE_ENV` set to `production` (the prod docker-compose profile sets
-/// `NODE_ENV=production`; `main.rs` reads `APP_ENV=production` for the same
-/// intent). Anything else — dev, staging, an unset env — is non-production.
+/// Is this a production deployment? The one determination
+/// ([`crate::config::security_profile::determine_production`]): a production
+/// artefact, a declared `VISIONCLAW_SECURITY_PROFILE`, or `APP_ENV`/`NODE_ENV`
+/// set to `production`.
 fn is_production_env() -> bool {
-    is_production_from(
-        std::env::var("APP_ENV").ok(),
-        std::env::var("NODE_ENV").ok(),
-    )
+    crate::handlers::enrichment_proposals_handler::is_production_profile()
 }
 
-/// Pure production check over the two environment signals, factored out so the
-/// dev-default-ON / prod-opt-in policy is unit-testable without mutating
-/// process-global env state.
-fn is_production_from(app_env: Option<String>, node_env: Option<String>) -> bool {
-    let is_prod = |v: &Option<String>| {
-        v.as_deref()
-            .map(|s| s.eq_ignore_ascii_case("production"))
-            .unwrap_or(false)
-    };
-    is_prod(&app_env) || is_prod(&node_env)
-}
 
 impl ElevationActor {
     pub fn new(
@@ -1952,25 +1938,6 @@ mod tests {
 
         let matched = cold.remove(case_id).expect("the late decision now applies");
         assert_eq!(matched.file_path, "pages/Finality Mechanism.md");
-    }
-
-    #[test]
-    fn production_gate_defaults_dev_on_prod_off() {
-        // Unset env → non-production → ElevationActor defaults ON.
-        assert!(!is_production_from(None, None));
-        // Either signal at `production` (any case) → production → opt-in only.
-        assert!(is_production_from(Some("production".into()), None));
-        assert!(is_production_from(None, Some("Production".into())));
-        assert!(is_production_from(
-            Some("PRODUCTION".into()),
-            Some("development".into())
-        ));
-        // Dev/staging values are not production.
-        assert!(!is_production_from(
-            Some("development".into()),
-            Some("development".into())
-        ));
-        assert!(!is_production_from(Some("staging".into()), None));
     }
 
     fn node(id: u32, label: &str, node_type: &str, authored: bool, domain: Option<&str>) -> Node {

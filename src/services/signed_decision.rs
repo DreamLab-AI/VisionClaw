@@ -371,12 +371,52 @@ pub fn startup_check(
     Ok(StartupCheck { roster, policy })
 }
 
+/// The start-up line naming the determined profile, its input and the
+/// effective agent-only sign-off state.
+pub fn profile_line(
+    determination: &crate::config::security_profile::ProductionDetermination,
+    policy: &AgentOnlyPolicy,
+) -> String {
+    format!(
+        "decision profile: {} (from {}); agent-only sign-off {}{}",
+        if determination.production {
+            "production"
+        } else {
+            "development"
+        },
+        determination.from,
+        if policy.allowed { "ON" } else { "OFF" },
+        if policy.overridden {
+            format!(" (set by {ALLOW_AGENT_ONLY_SIGNOFF_ENV})")
+        } else {
+            " (profile default)".to_string()
+        }
+    )
+}
+
+/// The effective agent-only sign-off state as the status route reports it.
+pub fn agent_only_status() -> serde_json::Value {
+    let determination = crate::config::security_profile::production_determination();
+    let policy = AgentOnlyPolicy::from_env();
+    serde_json::json!({
+        "allowed": policy.allowed,
+        "production": policy.production,
+        "overridden": policy.overridden,
+        "determined_from": determination.from,
+    })
+}
+
 /// [`startup_check`] against the process environment: logs the roster size
 /// and the agent-only notice, or prints the refusal and exits with status 2.
 pub fn startup_check_or_exit() -> StartupCheck {
-    let production = crate::handlers::enrichment_proposals_handler::is_production_profile();
+    let determination = crate::config::security_profile::production_determination();
+    let production = determination.production;
     match startup_check(production, |name| std::env::var(name).ok()) {
         Ok(check) => {
+            // One line, always: which profile the decision rules run under,
+            // from which input, and what that means for agent-only sign-off
+            // (independent review 2, 2026-12-21, item 5).
+            log::info!("{}", profile_line(&determination, &check.policy));
             log::info!(
                 "{DECISION_APPROVERS_ENV}: {} approver(s), {} of them custodial",
                 check.roster.len(),
@@ -1212,6 +1252,22 @@ mod tests {
         assert!(decision_template("c", "nope", "approve", "", None).is_err());
         assert!(decision_template("c", &"a".repeat(64), "rubber-stamp", "", None).is_err());
         assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
+    }
+
+    #[test]
+    fn the_startup_line_names_the_profile_its_input_and_the_agent_only_state() {
+        use crate::config::security_profile::ProductionDetermination;
+        let dev = ProductionDetermination { production: false, from: "build debug/dev-auth, NODE_ENV=development".into() };
+        let line = profile_line(&dev, &AgentOnlyPolicy::resolve(false, None, None).unwrap());
+        assert_eq!(
+            line,
+            "decision profile: development (from build debug/dev-auth, NODE_ENV=development); \
+             agent-only sign-off ON (profile default)"
+        );
+        let prod = ProductionDetermination { production: true, from: "VISIONCLAW_SECURITY_PROFILE=single-tenant".into() };
+        let line = profile_line(&prod, &AgentOnlyPolicy::resolve(true, None, None).unwrap());
+        assert!(line.starts_with("decision profile: production (from VISIONCLAW_SECURITY_PROFILE=single-tenant)"));
+        assert!(line.ends_with("agent-only sign-off OFF (profile default)"), "{line}");
     }
 
     #[test]

@@ -149,22 +149,10 @@ pub struct DecisionElevationActor {
     reconcile_attempts: u8,
 }
 
-/// Pure production check (mirrors `elevation_actor::is_production_from`) so the
-/// dev-default-ON / prod-opt-in gate is unit-testable without env mutation.
-fn is_production_from(app_env: Option<String>, node_env: Option<String>) -> bool {
-    let is_prod = |v: &Option<String>| {
-        v.as_deref()
-            .map(|s| s.eq_ignore_ascii_case("production"))
-            .unwrap_or(false)
-    };
-    is_prod(&app_env) || is_prod(&node_env)
-}
-
+/// Is this a production deployment? The one determination
+/// ([`crate::config::security_profile::determine_production`]).
 fn is_production_env() -> bool {
-    is_production_from(
-        std::env::var("APP_ENV").ok(),
-        std::env::var("NODE_ENV").ok(),
-    )
+    crate::handlers::enrichment_proposals_handler::is_production_profile()
 }
 
 impl DecisionElevationActor {
@@ -1102,13 +1090,6 @@ mod tests {
         assert!(plan_reconciliation(vec![c], NOW, TTL).is_empty());
     }
 
-    #[test]
-    fn production_gate_defaults_dev_on_prod_off() {
-        assert!(!is_production_from(None, None));
-        assert!(is_production_from(Some("production".into()), None));
-        assert!(is_production_from(None, Some("Production".into())));
-        assert!(!is_production_from(Some("staging".into()), None));
-    }
 
     #[test]
     fn terminal_pr_state_maps_merge_and_abandon() {

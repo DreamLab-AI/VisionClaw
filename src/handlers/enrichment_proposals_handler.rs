@@ -1148,19 +1148,13 @@ pub(crate) async fn commit_decision(
 /// than `0`/`false` counts as set.
 pub const ALLOW_DECIDE_WITHOUT_FORUM_ENV: &str = "ALLOW_DECIDE_WITHOUT_FORUM";
 
-/// Is this a production profile? True for a production artefact (no debug
-/// assertions and no `dev-auth`, per [`crate::config::security_profile::BuildIdentity`])
-/// or when `APP_ENV` / `NODE_ENV` is `production` (case-insensitive), the same
-/// runtime signal the elevation actors use for their opt-in defaults.
+/// Is this a production profile? The one determination
+/// ([`crate::config::security_profile::determine_production`]): a production
+/// artefact, a declared `VISIONCLAW_SECURITY_PROFILE`, or `APP_ENV` /
+/// `NODE_ENV` = `production`. Used by the forum gate, the agent-only sign-off
+/// default and the elevation actors' opt-in defaults.
 pub(crate) fn is_production_profile() -> bool {
-    let env_prod = |name: &str| {
-        std::env::var(name)
-            .map(|v| v.eq_ignore_ascii_case("production"))
-            .unwrap_or(false)
-    };
-    crate::config::security_profile::BuildIdentity::current().is_production_artefact()
-        || env_prod("APP_ENV")
-        || env_prod("NODE_ENV")
+    crate::config::security_profile::production_determination().production
 }
 
 /// Pure decision for [`forum_gate`]: `Some(message)` when a decision must be
@@ -1680,7 +1674,13 @@ pub(crate) async fn agent_only_body(
         .await
         .map_err(|e| e.to_string())?;
     let decisions: Vec<AgentOnlyRow> = rows.iter().map(AgentOnlyRow::from).collect();
-    Ok(serde_json::json!({ "total": decisions.len(), "decisions": decisions }))
+    // The effective state, always, so the view says whether agent-only
+    // sign-off is ON in this server and why (independent review 2, item 5).
+    Ok(serde_json::json!({
+        "total": decisions.len(),
+        "decisions": decisions,
+        "policy": crate::services::signed_decision::agent_only_status(),
+    }))
 }
 
 /// `GET /api/broker/cases/{id}/history` — the case's decisions, newest first,
