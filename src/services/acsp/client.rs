@@ -253,32 +253,101 @@ impl AcspClient {
             panel_pubkey: self.keys.public_key(),
             case_prefix,
             cursor,
-            roster: crate::services::signed_decision::ApproverRoster::from_env(),
-            policy: crate::services::signed_decision::AgentOnlyPolicy::from_env(),
+            authority: live_authority(),
         };
-        let mut notifications = self.client.notifications();
-        loop {
-            match notifications.recv().await {
-                Ok(RelayPoolNotification::Event { event, .. }) => {
-                    if let Some(decision) = intake.accept(&event).await {
-                        if sink.send(decision).is_err() {
-                            info!("[ACSP] decision sink closed; subscription ending");
-                            return;
-                        }
+        let client = self.client.clone();
+        let refetch = move |since: u64| {
+            let client = client.clone();
+            async move {
+                let filter = Filter::new()
+                    .kind(Kind::Custom(KIND_ACTION_RESPONSE))
+                    .since(Timestamp::from(since));
+                match client.fetch_events(filter, LAG_REFETCH_TIMEOUT).await {
+                    Ok(events) => events.into_iter().collect::<Vec<Event>>(),
+                    Err(e) => {
+                        warn!("[ACSP] re-reading decisions since {since} after a lag failed: {e}");
+                        Vec::new()
                     }
                 }
-                Ok(RelayPoolNotification::Shutdown) => {
-                    warn!("[ACSP] relay pool shut down; decision subscription ending");
+            }
+        };
+        pump_decisions(&intake, self.client.notifications(), &sink, since, refetch).await;
+    }
+}
+
+/// How long a lag recovery waits for the relay to return the re-read window.
+pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Feed relay notifications through `intake` into `sink` until the pool shuts
+/// down or the sink closes.
+///
+/// When the notification channel lags (a burst larger than its buffer), the
+/// skipped notifications are gone from the channel. Since 2026-12-21 they are
+/// not lost: the window from the cursor of what was processed before the lag
+/// (less [`CURSOR_OVERLAP_SECS`]), or from `since` when nothing was processed,
+/// is re-read from the relay with `refetch` and run through the same intake.
+/// The cursor only ever names a decision that was processed, so after a
+/// restart the subscription resumes before anything skipped; de-duplication by
+/// event id and the dispatch journal make every re-read harmless.
+pub(crate) async fn pump_decisions<F, Fut>(
+    intake: &DecisionIntake,
+    mut notifications: tokio::sync::broadcast::Receiver<RelayPoolNotification>,
+    sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
+    since: u64,
+    refetch: F,
+) where
+    F: Fn(u64) -> Fut,
+    Fut: std::future::Future<Output = Vec<Event>>,
+{
+    loop {
+        match notifications.recv().await {
+            Ok(RelayPoolNotification::Event { event, .. }) => {
+                if !intake.deliver(&event, sink).await {
                     return;
                 }
-                Ok(_) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    warn!("[ACSP] decision stream lagged, skipped {n} notifications");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
             }
+            Ok(RelayPoolNotification::Shutdown) => {
+                warn!("[ACSP] relay pool shut down; decision subscription ending");
+                return;
+            }
+            Ok(_) => {}
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                let from = intake.recovery_since(since).await;
+                warn!(
+                    "[ACSP] decision stream lagged, skipped {n} notifications; re-reading \
+                     decisions since {from}"
+                );
+                let mut events = refetch(from).await;
+                events.sort_by_key(|e| (e.created_at, e.id));
+                for event in &events {
+                    if !intake.deliver(event, sink).await {
+                        return;
+                    }
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         }
     }
+}
+
+/// The approver roster and agent-only policy, read from the environment each
+/// time it is called: a roster change applies to the next decision, not only
+/// to a new subscription.
+type AuthoritySource = Arc<
+    dyn Fn() -> (
+            crate::services::signed_decision::ApproverRoster,
+            crate::services::signed_decision::AgentOnlyPolicy,
+        ) + Send
+        + Sync,
+>;
+
+fn live_authority() -> AuthoritySource {
+    Arc::new(|| {
+        (
+            crate::services::signed_decision::ApproverRoster::from_env(),
+            crate::services::signed_decision::AgentOnlyPolicy::from_env(),
+        )
+    })
 }
 
 /// How far before the stored cursor a resumed subscription starts, in
@@ -290,24 +359,30 @@ pub const CURSOR_OVERLAP_SECS: u64 = 300;
 /// The `since` of a decision subscription: the stored cursor less the overlap,
 /// or `now` on a first start.
 pub fn subscription_since(cursor: Option<&DecisionCursor>, now: u64) -> u64 {
+    subscription_since_from(cursor, now)
+}
+
+/// The cursor less the overlap, or `fallback` when there is no cursor.
+fn subscription_since_from(cursor: Option<&DecisionCursor>, fallback: u64) -> u64 {
     cursor
         .map(|c| c.created_at_s.saturating_sub(CURSOR_OVERLAP_SECS))
-        .unwrap_or(now)
+        .unwrap_or(fallback)
 }
 
 /// Turns relay events into decisions for one subscription: binds each to the
 /// request this server signed, de-duplicates by event id and request, claims
 /// it once, and advances the cursor.
-struct DecisionIntake {
+pub(crate) struct DecisionIntake {
     request_dir: PathBuf,
     panel_pubkey: PublicKey,
     case_prefix: String,
     cursor: Option<Arc<SqliteEnrichmentRepository>>,
-    /// The approver roster (`VISIONCLAW_DECISION_APPROVERS`), read once per
-    /// subscription like the decide route reads it per request.
-    roster: crate::services::signed_decision::ApproverRoster,
-    /// Whether agent-only sign-off is allowed (owner ruling 2026-12-20).
-    policy: crate::services::signed_decision::AgentOnlyPolicy,
+    /// The approver roster (`VISIONCLAW_DECISION_APPROVERS`) and whether
+    /// agent-only sign-off is allowed, read for EACH decision, as the decide
+    /// route reads them per request. Until 2026-12-21 they were read once per
+    /// subscription, so a key removed from the roster could still approve
+    /// through the relay until the next restart.
+    authority: AuthoritySource,
 }
 
 /// Run a relay decision and the request it answers through the same check the
@@ -336,7 +411,34 @@ fn verify_relay_decision(
 }
 
 impl DecisionIntake {
+    /// Run `event` through [`Self::accept`] and send an accepted decision to
+    /// `sink`. False when the sink has closed (the subscription ends).
+    async fn deliver(
+        &self,
+        event: &Event,
+        sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
+    ) -> bool {
+        if let Some(decision) = self.accept(event).await {
+            if sink.send(decision).is_err() {
+                info!("[ACSP] decision sink closed; subscription ending");
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Where to re-read from after a lag: the processed cursor less the
+    /// overlap, or the subscription's own start when nothing was processed.
+    async fn recovery_since(&self, subscription_since: u64) -> u64 {
+        let stored = match &self.cursor {
+            Some(repo) => repo.decision_cursor(&self.case_prefix).await.ok().flatten(),
+            None => None,
+        };
+        subscription_since_from(stored.as_ref(), subscription_since)
+    }
+
     async fn accept(&self, event: &Event) -> Option<CaseDecision> {
+        let (roster, policy) = (self.authority)();
         let decision = decision_from_event(event, &self.case_prefix)?;
         let request_id = request_reference(event)?;
         let request = fs::read_to_string(self.request_dir.join(format!("{request_id}.json")))
@@ -349,7 +451,7 @@ impl DecisionIntake {
         // The decide route's check, so the decider's key is verified against
         // the roster before the decision can reach elevation (and with an
         // approval, an ontology pull request). Refused, the case stays open.
-        if let Err(why) = verify_relay_decision(&decision.case_id, event, &request, &self.roster) {
+        if let Err(why) = verify_relay_decision(&decision.case_id, event, &request, &roster) {
             warn!(
                 "[ACSP] refusing decision {} on case {}: {why}; the case stays open",
                 event.id, decision.case_id
@@ -362,8 +464,8 @@ impl DecisionIntake {
         let Some(decision) = label_relay_decision(
             decision,
             &request.pubkey.to_hex(),
-            &self.roster,
-            &self.policy,
+            &roster,
+            &policy,
         ) else {
             warn!(
                 "[ACSP] refusing decision {} on case {}: a custodial key may not approve \
@@ -616,6 +718,21 @@ mod tests {
         Keys::parse("7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeef").unwrap()
     }
 
+    /// An authority source that always returns `roster` with agent-only
+    /// sign-off refused.
+    fn fixed_authority(roster: crate::services::signed_decision::ApproverRoster) -> AuthoritySource {
+        Arc::new(move || {
+            (
+                roster.clone(),
+                crate::services::signed_decision::AgentOnlyPolicy {
+                    allowed: false,
+                    production: false,
+                    overridden: false,
+                },
+            )
+        })
+    }
+
     fn test_roster() -> crate::services::signed_decision::ApproverRoster {
         crate::services::signed_decision::ApproverRoster::parse(&approver().public_key().to_hex())
             .unwrap()
@@ -671,8 +788,7 @@ mod tests {
             panel_pubkey: panel.public_key(),
             case_prefix: "vc-elev-".into(),
             cursor: None,
-            roster: test_roster(),
-            policy: crate::services::signed_decision::AgentOnlyPolicy { allowed: false, production: false, overridden: false },
+            authority: fixed_authority(test_roster()),
         };
         let stranger = journaled_pair_by(&journal, &panel, &Keys::generate(), "vc-elev-s", 1_000);
         assert!(intake.accept(&stranger).await.is_none(), "an off-roster key decided");
@@ -682,6 +798,39 @@ mod tests {
         let got = intake.accept(&human).await.expect("a roster human's decision");
         assert_eq!(got.responder_pubkey, approver().public_key().to_hex());
         assert_eq!(got.approver_label.as_deref(), Some("human"));
+
+        // Each refusal is for the reason the test names, not another one.
+        let request_of = |decision: &Event| -> Event {
+            let id = request_reference(decision).unwrap();
+            Event::from_json(fs::read_to_string(journal.join(format!("{id}.json"))).unwrap())
+                .unwrap()
+        };
+        let why = verify_relay_decision("vc-elev-s", &stranger, &request_of(&stranger), &test_roster())
+            .unwrap_err();
+        assert!(why.starts_with("decision_signer_not_approver"), "{why}");
+        // Self-approval is refused even when the panel key IS on the roster
+        // (before 2026-12-21 the case above passed only because the panel key
+        // was off the roster, so it did not test self-approval at all).
+        let with_panel = crate::services::signed_decision::ApproverRoster::parse(&format!(
+            "{},{}",
+            approver().public_key().to_hex(),
+            panel.public_key().to_hex()
+        ))
+        .unwrap();
+        let why = verify_relay_decision("vc-elev-p", &own, &request_of(&own), &with_panel).unwrap_err();
+        assert!(why.starts_with("decision_self_approval"), "{why}");
+        let panel_on_roster = DecisionIntake {
+            request_dir: journal.clone(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: "vc-elev-".into(),
+            cursor: None,
+            authority: fixed_authority(with_panel),
+        };
+        let own_again = journaled_pair_by(&journal, &panel, &panel, "vc-elev-p2", 1_000);
+        assert!(
+            panel_on_roster.accept(&own_again).await.is_none(),
+            "the proposer approved itself with its key on the roster"
+        );
     }
 
     #[tokio::test]
@@ -700,8 +849,7 @@ mod tests {
             panel_pubkey: panel.public_key(),
             case_prefix: "vc-elev-".into(),
             cursor: Some(repo.clone()),
-            roster: test_roster(),
-            policy: crate::services::signed_decision::AgentOnlyPolicy { allowed: false, production: false, overridden: false },
+            authority: fixed_authority(test_roster()),
         };
 
         // Before the downtime: one decision processed, which sets the cursor.
@@ -781,6 +929,123 @@ mod tests {
         .await
         .unwrap();
         assert!(restarted.accept(&via_route).await.is_none());
+    }
+
+    /// Finding 6: a lagged notification stream. The channel holds two
+    /// notifications; five decisions arrive before the intake reads, so three
+    /// are skipped by the channel. They used to be logged and lost (the cursor
+    /// then moved past them); now the window from the processed cursor is
+    /// re-read and every decision is delivered exactly once.
+    #[tokio::test]
+    async fn a_lagged_stream_re_reads_the_skipped_decisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("acsp-requests");
+        fs::create_dir_all(&journal).unwrap();
+        let repo = Arc::new(
+            SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
+                .await
+                .unwrap(),
+        );
+        let panel = Keys::generate();
+        let intake = DecisionIntake {
+            request_dir: journal.clone(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: "vc-elev-".into(),
+            cursor: Some(repo.clone()),
+            authority: fixed_authority(test_roster()),
+        };
+        // One decision processed before the burst sets the cursor.
+        let before = journaled_pair(&journal, &panel, "vc-elev-l0", 9_000);
+        assert!(intake.accept(&before).await.is_some());
+
+        let burst: Vec<Event> = (1..=5)
+            .map(|i| journaled_pair(&journal, &panel, &format!("vc-elev-l{i}"), 10_000 + i))
+            .collect();
+        let (tx, rx) = tokio::sync::broadcast::channel(2);
+        let relay = RelayUrl::parse("wss://relay.example").unwrap();
+        for ev in &burst {
+            tx.send(RelayPoolNotification::Event {
+                relay_url: relay.clone(),
+                subscription_id: SubscriptionId::new("decisions"),
+                event: Box::new(ev.clone()),
+            })
+            .unwrap();
+        }
+        drop(tx);
+
+        let asked = std::sync::Mutex::new(Vec::new());
+        let relay_store = burst.clone();
+        let refetch = |since: u64| {
+            asked.lock().unwrap().push(since);
+            let found: Vec<Event> = relay_store
+                .iter()
+                .filter(|e| e.created_at.as_u64() >= since)
+                .cloned()
+                .collect();
+            async move { found }
+        };
+        let (sink, mut out) = tokio::sync::mpsc::unbounded_channel();
+        pump_decisions(&intake, rx, &sink, 8_000, refetch).await;
+        drop(sink);
+        let mut got = Vec::new();
+        while let Some(d) = out.recv().await {
+            got.push(d.case_id);
+        }
+        got.sort();
+        assert_eq!(
+            got,
+            (1..=5).map(|i| format!("vc-elev-l{i}")).collect::<Vec<_>>(),
+            "skipped decisions were lost or delivered twice"
+        );
+        // The re-read started from the processed cursor, less the overlap.
+        assert_eq!(*asked.lock().unwrap(), vec![9_000 - CURSOR_OVERLAP_SECS]);
+        // The cursor names the newest processed decision.
+        let cursor = repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
+        assert_eq!(cursor.created_at_s, 10_005);
+    }
+
+    /// Finding 6: the roster is read for each decision. A key added to the
+    /// roster mid-subscription may approve from the next decision on; a key
+    /// removed may not.
+    #[tokio::test]
+    async fn a_roster_change_mid_subscription_applies_to_the_next_decision() {
+        use crate::services::signed_decision::ApproverRoster;
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("acsp-requests");
+        fs::create_dir_all(&journal).unwrap();
+        let panel = Keys::generate();
+        let newcomer = Keys::generate();
+        let live = Arc::new(std::sync::Mutex::new(test_roster()));
+        let source = live.clone();
+        let intake = DecisionIntake {
+            request_dir: journal.clone(),
+            panel_pubkey: panel.public_key(),
+            case_prefix: "vc-elev-".into(),
+            cursor: None,
+            authority: Arc::new(move || {
+                (
+                    source.lock().unwrap().clone(),
+                    crate::services::signed_decision::AgentOnlyPolicy::refused(),
+                )
+            }),
+        };
+        let first = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r1", 1_000);
+        assert!(intake.accept(&first).await.is_none(), "off the roster, refused");
+
+        *live.lock().unwrap() = ApproverRoster::parse(&format!(
+            "{},{}",
+            approver().public_key().to_hex(),
+            newcomer.public_key().to_hex()
+        ))
+        .unwrap();
+        let second = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r2", 1_001);
+        assert!(intake.accept(&second).await.is_some(), "added, now accepted");
+
+        *live.lock().unwrap() = test_roster();
+        let third = journaled_pair_by(&journal, &panel, &newcomer, "vc-elev-r3", 1_002);
+        assert!(intake.accept(&third).await.is_none(), "removed, refused again");
+        let human = journaled_pair_by(&journal, &panel, &approver(), "vc-elev-r4", 1_003);
+        assert!(intake.accept(&human).await.is_some());
     }
 
     #[test]
