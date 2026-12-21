@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2205 — A browser binds an ephemeral session key with one real signature and signs requests with it
 
+> **Current state, 2026-12-21.** The code and its route tests exist. The header stays `proposed`: accepting the record is the owner's act, and activation waits for an observed deployment.
+
 Amends [ADR-2009](ADR-2009-dual-request-auth-realms.md).
 
 ## Context

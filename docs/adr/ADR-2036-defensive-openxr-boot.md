@@ -17,6 +17,8 @@ lineage: distils legacy ADR-071 (OpenXR runtime choice) and ADR-139 (immersive i
 
 # ADR-2036 — Defensive OpenXR boot: query eye-gaze capability and degrade, never blind-bind
 
+> **Current state, 2026-12-21.** Since the addendum of 2026-10-18 eye gaze is not bound on any headset, so "opt-in capability" in the Consequences overstates it: the boot query only reports support. Restoring gaze needs an action map chosen before OpenXR starts.
+
 ## Context
 
 Binding the `XR_EXT_eye_gaze_interaction` action-map entry on a device that lacks the

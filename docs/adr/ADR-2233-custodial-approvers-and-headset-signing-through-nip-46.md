@@ -22,6 +22,8 @@ acceptance_boundary: Source and unit tests on branch fix/golden-thread-2026-12-2
 
 # ADR-2233 — Approver keys are labelled human or custodial, and the headset signs through the human's own remote signer (NIP-46)
 
+> **Current state, 2026-12-21.** The decisions are built and tested in source. The header stays `partial`/`inactive`, because nothing has been run against a live relay, forum or signer, or on a headset.
+
 > **Accepted 2026-12-20 by the owner's rulings, quoted below. Built on branch `fix/golden-thread-2026-12-20` (`4c772288d`, `aafb185d2`); not running anywhere.** Activation needs the roster set in the operator's environment, a signer paired from the control centre, and a rebuild and restart.
 
 ## Context

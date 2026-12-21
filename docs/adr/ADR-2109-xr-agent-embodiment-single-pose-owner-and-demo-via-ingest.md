@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2109 — Embody registry agents in XR with a single pose owner; demo mode only via the real ingest path
 
+> **Current state, 2026-12-21.** Decision 5 and the Verification name `agent_demo_director.gd` and its test. Both were deleted: the demo is one server-side producer (ADR-2142, `src/actors/agent_demo_director.rs`). The single pose owner still holds.
+
 ## Context
 The XR client had an agent avatar (orb + gaze cone + DID badge, ADR-130 D4) that only the demo ever spawned; live swarm agents rendered as 1–3 cm spheres. The avatar spawner sat under `GraphRoot`, so avatars inherited the ~0.03 fit scale (0.15 m orb → ~5 mm). Three code paths wrote each avatar's position every frame (proxemics arc on head-pose change, a nudge lerp, an idle radial drift); demo targets were random coordinates, beams required the agent id in the node index, and the fade path needed 15 s idle against an 8 s demo idle. In the headset this read as "tiny dots fly in from behind, do nothing, retreat, repeat". ADR-140 D5 keeps a work layer (wire-id keyed) and a conversation layer (did:nostr keyed) deliberately separate.
 

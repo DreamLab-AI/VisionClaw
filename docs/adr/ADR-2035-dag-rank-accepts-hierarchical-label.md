@@ -18,6 +18,8 @@ lineage: distils legacy ADR-141 (constrained-layout engine) and ADR-138 (GPU for
 
 # ADR-2035 — DAG-rank detection ranks subClassOf provenance, not the collapsed 'hierarchical' label
 
+> **Current state, 2026-12-21.** Two statements below are superseded: the test conflict in Consequences is resolved (see the later notes), and domain spokes are written as `domain_member`, not `hierarchical` (`src/services/github_sync_service.rs`, `domain_membership_edge`).
+
 > **Amended 2026-10-02.** The Decision below is the current one. The original
 > 2026-08-31 decision (accept the bare `hierarchical` label) is kept under
 > *Superseded decision* for the record; see *Amendment — 2026-10-02* for why it

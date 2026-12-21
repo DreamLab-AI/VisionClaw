@@ -18,6 +18,8 @@ lineage: corrects the 2026-09-04 closeout narrative in XR-client against ADR-203
 
 # ADR-2079 — Correct the XR closeout narrative: the press-mode and DAG-label items are closed in code
 
+> **Current state, 2026-12-21.** The press-mode claim was narrower than it reads: `hud.gd` was right, but the radial menu and five buttons declared in `HUD.tscn` still fired on release until 2026-12-21 (ADR-2033). The predicate test cited for ADR-2035 was replaced when that record was amended on 2026-10-02.
+
 ## Context
 
 Two XR items were recorded as outstanding but are satisfied in the working tree.

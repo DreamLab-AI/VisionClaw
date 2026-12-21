@@ -18,6 +18,8 @@ lineage: extends ADR-06 §D1 (compile-time ALLOW_INSECURE_DEFAULTS gate); SECURI
 
 # ADR-2094 — Fail closed on the Management API credential and cache the MCP health verdict
 
+> **Current state, 2026-12-21.** The second reader of `MANAGEMENT_API_KEY` in `src/main.rs` was removed on 2026-12-21 with the briefing handler (ADR-2085), so every remaining reader validates the key through the one function in `src/app_state.rs`. With `MANAGEMENT_API_HOST` unset no key is required, because the integration is off.
+
 ## Context
 Two defects in the agent-integration plane, both recorded on diagram
 `docs/diagrams/visionclaw/27-agent-integration-mcp-relay.md`.

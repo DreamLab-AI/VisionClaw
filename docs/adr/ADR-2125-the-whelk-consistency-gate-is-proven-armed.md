@@ -17,6 +17,8 @@ domain: VAULT-corpus-format
 
 # ADR-2125 — The Whelk consistency gate must be provably armed
 
+> **Current state, 2026-12-21.** The review trigger has fired: `disjoint-with` is in the corpus vocabulary and three knowledge pages use it (visionGraph `29d6a86dc`). The status stays `staged`: I have not seen a build of the live corpus with the gate armed, and `ontomark`, not `crates/vault`, now builds the published corpus.
+
 ## Context
 
 Invariant 9 makes Whelk inconsistency a non-approvable blocker. Two write paths run it, and they disagree about disjointness. The **elevation actor** already reads a hand-added `disjoint-with` key into `DisjointWith` axioms (`src/actors/elevation_actor.rs:591-593,655-658`). It is tested end to end through draft parsing (`gate_blocks_draft_inconsistent_with_base`, `elevation_actor.rs:1910`), but not through `run_consistency_gate`. It also returns a free-text `Err`, not the `WHELK_INCONSISTENT` code (`elevation_actor.rs:693-698`). **`vault propose`** builds its graph with `turtle::build_graph` and reasons with `whelk::reason` (`crates/vault/src/propose.rs:107-108`). There, `disjoint-with` is not in `ontology/vocabulary.yaml`, the emitter writes no `owl:disjointWith`, and `vault::whelk` has no extraction for it (`crates/vault/src/whelk.rs:28-37`). Domain-root disjointness is deliberately off (`crates/vault/src/build/turtle.rs:15-18`: it once made 98.8% of classes unsatisfiable). On this path nothing can be unsatisfiable, so `WHELK_INCONSISTENT` (`propose.rs:117-122`) cannot fire, and no test drives it (the only fixture is hand-made, `crates/vault-core/src/proposal.rs:409`).
