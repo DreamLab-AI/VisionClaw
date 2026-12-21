@@ -80,6 +80,15 @@ enum Command {
     /// `applied` receipt (VisionClaw ADR-2234). Run it with the key that
     /// proposed the case. Needs the `apply` build feature.
     Apply(ApplyArgs),
+    /// Check every page stamped as reviewed (or the pages named): the stamp
+    /// is well-formed, the page is the page it attests, and its decider is a
+    /// human; with `--forum-api` or `--events` (the `apply` build), the cited
+    /// decision exists, verifies, is by a human roster key, is in force and is
+    /// bound to the cited proposal. Each page is VERIFIED, UNVERIFIABLE
+    /// OFFLINE (consistent, events not checked: still a claim) or INVALID;
+    /// exits 1 on any INVALID. Private pages are named only with
+    /// `--show-private` (VisionClaw ADR-2234).
+    Verify(VerifyArgs),
     /// Fix corpus defects in place.
     #[command(subcommand)]
     Repair(RepairCommand),
@@ -288,6 +297,32 @@ struct ApplyArgs {
     allow_no_human_signer: bool,
 }
 
+/// `vault verify` arguments.
+#[derive(Debug, Args)]
+struct VerifyArgs {
+    /// Page ids to check; every page stamped as reviewed when none.
+    pages: Vec<String>,
+    /// Check the cited events against the forum's API (https://, or http://
+    /// on a loopback host) and relay (`--relay`). Needs the `apply` build.
+    #[arg(long, env = "FORUM_API_URL")]
+    forum_api: Option<String>,
+    /// The forum relay, with `--forum-api`.
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    relay: String,
+    /// Check the cited events against a directory of signed events (`*.json`,
+    /// one event or an array each). Needs the `apply` build.
+    #[arg(long, conflicts_with = "forum_api")]
+    events: Option<PathBuf>,
+    /// A key to sign the forum API's NIP-98 tokens with (a fresh one if not
+    /// given).
+    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    secret: Option<String>,
+    /// Name private pages in the output (by default they are shown as
+    /// `private:<hash of the id>`).
+    #[arg(long)]
+    show_private: bool,
+}
+
 #[derive(Debug, Args)]
 struct GateArgs {
     #[command(flatten)]
@@ -443,6 +478,97 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         VaultApplyOutcome::Held { case_id, class, reason } => println!("HELD {case_id} [{class}]: {reason}"),
     })?;
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// `vault verify`: the offline checks here, the events through the server
+/// library when asked (the `apply` build).
+fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
+    let vault = load(root, &[VaultKind::Knowledge])?.into_iter().next().context("no knowledge vault")?;
+    let roster = vault_core::roster::Roster::load(root).map_err(anyhow::Error::msg)?;
+    let rules = vault.rules(Some(vocab.version));
+    let is_public = |p: &vault_core::page::Page| p.is_public(rules);
+    let reports = match (&args.forum_api, &args.events) {
+        (None, None) => vault::verify::verify_pages(&vault.pages, &args.pages, &roster, is_public, None),
+        _ => verify_with_events(&vault, &roster, is_public, args)?,
+    }
+    .map_err(anyhow::Error::msg)?;
+    let invalid = reports.iter().filter(|r| matches!(r.verdict, vault::verify::Verdict::Invalid(_))).count();
+    let verified = reports.iter().filter(|r| matches!(r.verdict, vault::verify::Verdict::Verified { .. })).count();
+    let offline = reports.len() - invalid - verified;
+    let rows: Vec<serde_json::Value> = reports
+        .iter()
+        .map(|r| {
+            json!({
+                "page": vault::verify::display_name(r, args.show_private),
+                "verdict": r.verdict.label(),
+                "reason": match &r.verdict { vault::verify::Verdict::Invalid(why) => Some(why.clone()), _ => None },
+                "events": match &r.verdict { vault::verify::Verdict::Verified { source } => Some(source.clone()), _ => None },
+            })
+        })
+        .collect();
+    let value = json!({ "pages": rows, "verified": verified, "unverifiable_offline": offline, "invalid": invalid });
+    emit(json_out, &value, || {
+        for r in &reports {
+            let name = vault::verify::display_name(r, args.show_private);
+            match &r.verdict {
+                vault::verify::Verdict::Verified { source } => println!("VERIFIED {name} (events: {source})"),
+                vault::verify::Verdict::UnverifiableOffline => println!(
+                    "UNVERIFIABLE OFFLINE {name}: the stamp is consistent with the page; its decision was not fetched \
+                     or verified, so it is still only a claim"
+                ),
+                vault::verify::Verdict::Invalid(why) => println!("INVALID {name}: {why}"),
+            }
+        }
+        println!("{verified} verified, {offline} unverifiable offline, {invalid} invalid");
+    })?;
+    Ok(if invalid > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
+}
+
+/// The events behind each stamp, through the server library's verifier.
+#[cfg(feature = "apply")]
+fn verify_with_events(
+    vault: &vault_core::page::Vault,
+    roster: &vault_core::roster::Roster,
+    is_public: impl Fn(&vault_core::page::Page) -> bool,
+    args: &VerifyArgs,
+) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+    use visionclaw_server::services::vault_verify::{EventSource, VaultVerifier};
+    struct Check<'a> {
+        runtime: &'a tokio::runtime::Runtime,
+        verifier: &'a VaultVerifier,
+    }
+    impl vault::verify::EventCheck for Check<'_> {
+        fn check(&mut self, page_id: &str, stamp: &vault_core::apply::DecisionStamp) -> Result<String, String> {
+            self.runtime.block_on(self.verifier.check(page_id, stamp))
+        }
+    }
+    let source = match &args.events {
+        Some(dir) => EventSource::Directory(dir.clone()),
+        None => EventSource::Forum { api: args.forum_api.clone(), relay_url: args.relay.clone(), secret_hex: args.secret.clone() },
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let verifier = runtime.block_on(VaultVerifier::connect(source)).map_err(anyhow::Error::msg)?;
+    let mut check = Check { runtime: &runtime, verifier: &verifier };
+    let reports = vault::verify::verify_pages(&vault.pages, &args.pages, roster, is_public, Some(&mut check));
+    drop(check);
+    runtime.block_on(verifier.close());
+    Ok(reports)
+}
+
+/// Without the `apply` build the events cannot be checked: the offline
+/// checks are this build's; the decision chain's verification and "in
+/// force" are the server library's.
+#[cfg(not(feature = "apply"))]
+fn verify_with_events(
+    _vault: &vault_core::page::Vault,
+    _roster: &vault_core::roster::Roster,
+    _is_public: impl Fn(&vault_core::page::Page) -> bool,
+    _args: &VerifyArgs,
+) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+    anyhow::bail!(
+        "vault verify --forum-api/--events needs a vault built with `--features apply` (the decision chain is verified \
+         and judged in force by the VisionClaw server library); without them this build checks the stamps offline"
+    )
 }
 
 /// `vault apply` in a build without the `apply` feature.
@@ -719,6 +845,7 @@ fn run() -> anyhow::Result<ExitCode> {
 
         Command::Panel(_) => unreachable!("handled before the repository is resolved"),
         Command::Apply(args) => apply_case(&root, args, cli.json),
+        Command::Verify(args) => verify_cmd(&root, &vocab, args, cli.json),
 
         Command::Gate(args) => {
             let tier = gate::Tier::parse(&args.tier);

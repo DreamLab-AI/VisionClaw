@@ -1139,6 +1139,22 @@ impl LiveForum {
             .transpose()
     }
 
+    /// The event `id` as the relay serves it, or `None` when it holds no
+    /// such event (`vault verify` fetching the proposal a stamp cites).
+    pub(crate) async fn event_by_id(&self, id: &str) -> Result<Option<NostrEvent>, String> {
+        use nostr_sdk::prelude::{EventId, Filter};
+        let id = EventId::from_hex(id).map_err(|e| format!("event id: {e}"))?;
+        let events = crate::services::acsp::client::fetch_filter(&self.relay, Filter::new().id(id).limit(1), FORUM_REQUEST_TIMEOUT).await?;
+        events
+            .into_iter()
+            .next()
+            .map(|e| {
+                serde_json::from_str::<NostrEvent>(&nostr_sdk::JsonUtil::as_json(&e))
+                    .map_err(|err| format!("relay event {} is not a forum event: {err}", e.id))
+            })
+            .transpose()
+    }
+
     /// Post one application stage of the receipt of decision
     /// `response_event_id` (`POST /api/governance/receipts/{id}/application`,
     /// NIP-98 over the body, under this forum's key, which must be the key

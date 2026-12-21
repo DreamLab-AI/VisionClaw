@@ -638,6 +638,139 @@ pub fn apply_promotion(
     })
 }
 
+/// A `verified` stamp that cites a decision, as `vault apply` writes one
+/// (read back by `vault apply` to tell whether a case is already applied, and
+/// by `vault verify`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecisionStamp {
+    /// Its position in the page's `verified` sequence.
+    pub index: usize,
+    /// The decider, `did:nostr:<hex>`.
+    pub by: String,
+    /// When the decision was signed.
+    pub at: String,
+    /// The decision's event id.
+    pub decision: String,
+    /// The proposal (kind 31402) the decision answered.
+    pub proposal: Option<String>,
+    /// The case id.
+    pub case: Option<String>,
+    /// The prior page's digest the proposal committed to.
+    pub base: Option<String>,
+    /// The whole page's digest when the stamp was written
+    /// ([`attested_page_digest`]).
+    pub page_digest: Option<String>,
+    /// Ontomark's review binding (`sha256-v1:`, VisionFlow ADR-2024).
+    pub content_digest: Option<String>,
+    /// Marked `signer: no human signer` (a custodial decision applied under
+    /// `--allow-no-human-signer`).
+    pub no_human_signer: bool,
+}
+
+/// Every `verified` stamp of the page that carries a `decision`, in order.
+///
+/// # Errors
+/// When the page does not parse.
+pub fn decision_stamps(text: &str) -> Result<Vec<DecisionStamp>, String> {
+    let page = parse_page("", text).map_err(|e| format!("the page does not parse: {e}"))?;
+    let ext = |stamp: &Stamp, key: &str| {
+        stamp
+            .extensions
+            .get(key)
+            .and_then(Yaml::as_str)
+            .map(str::to_owned)
+    };
+    Ok(page
+        .okf()
+        .verified
+        .iter()
+        .enumerate()
+        .filter_map(|(index, stamp)| {
+            Some(DecisionStamp {
+                index,
+                by: stamp.by.as_string(),
+                at: stamp.at.clone(),
+                decision: ext(stamp, "decision")?,
+                proposal: ext(stamp, "proposal"),
+                case: ext(stamp, "case"),
+                base: ext(stamp, "base"),
+                page_digest: ext(stamp, "page_digest"),
+                content_digest: ext(stamp, "content_digest"),
+                no_human_signer: ext(stamp, "signer").as_deref() == Some("no human signer"),
+            })
+        })
+        .collect())
+}
+
+impl DecisionStamp {
+    /// Whether the stamp carries everything `vault apply` writes, each in its
+    /// form: the decider `did:nostr:<64 hex>`, the decision and proposal ids
+    /// (64 hex), a vault case id, the base (`sha256:<hex>` or `absent`), the
+    /// page digest (`sha256:<hex>`) and ontomark's `sha256-v1:` binding.
+    ///
+    /// # Errors
+    /// The first thing missing or malformed.
+    pub fn well_formed(&self) -> Result<(), String> {
+        let hex_id = |name: &str, v: Option<&str>| match v {
+            Some(v) if is_hex64(v) => Ok(()),
+            Some(v) => Err(format!("its {name} `{v}` is not a 64-hex event id")),
+            None => Err(format!("it has no {name}")),
+        };
+        match self.by.strip_prefix("did:nostr:") {
+            Some(k) if is_hex64(k) => {}
+            _ => return Err(format!("its decider `{}` is not did:nostr:<64 hex>", self.by)),
+        }
+        hex_id("decision", Some(&self.decision))?;
+        hex_id("proposal", self.proposal.as_deref())?;
+        match self.case.as_deref() {
+            Some(c) => {
+                digest_of_case_id(c).map_err(|e| format!("its case: {e}"))?;
+            }
+            None => return Err("it has no case".to_owned()),
+        }
+        match self.base.as_deref() {
+            Some(b) if b == PAGE_ABSENT || is_sha256_digest(b) => {}
+            Some(b) => return Err(format!("its base `{b}` is not a page digest")),
+            None => return Err("it has no base (the page it was proposed against)".to_owned()),
+        }
+        match self.page_digest.as_deref() {
+            Some(d) if is_sha256_digest(d) => {}
+            Some(d) => return Err(format!("its page_digest `{d}` is not sha256:<64 hex>")),
+            None => return Err("it has no page_digest".to_owned()),
+        }
+        match self.content_digest.as_deref() {
+            Some(d) if d.starts_with("sha256-v1:") => Ok(()),
+            Some(d) => Err(format!("its content_digest `{d}` is not ontomark's sha256-v1 binding")),
+            None => Err("it has no content_digest".to_owned()),
+        }
+    }
+
+    /// Whether `text`, the page as it is now, is the page this stamp was
+    /// written into: its `page_digest` is the page's ([`attested_page_digest`])
+    /// and ontomark's binding is current.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn matches_page(&self, text: &str) -> Result<(), String> {
+        let claimed = self.page_digest.as_deref().unwrap_or_default();
+        if attested_page_digest(text, claimed).as_deref() != Some(claimed) {
+            return Err(format!(
+                "the page is not the page the stamp attests ({claimed}): it changed after the stamp was written"
+            ));
+        }
+        let fresh = ontomark_parse::certification::freshness(
+            &ontomark_parse::Document::parse(text),
+            "verified",
+            None,
+            self.content_digest.as_deref(),
+        );
+        if fresh != ontomark_parse::certification::Freshness::Current {
+            return Err(format!("ontomark's binding of the stamp is not current ({fresh:?})"));
+        }
+        Ok(())
+    }
+}
+
 /// The page's `verified` entries as written (a single entry reads as one).
 fn verified_entries(page: &Page) -> Vec<Yaml> {
     match page.frontmatter.get("verified") {
@@ -1137,5 +1270,29 @@ mod tests {
         );
         let (text, _) = written(apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
         assert!(!text.contains("at: 2026-01-01T00:00:00Z"), "{text}");
+    }
+
+    /// Item 4: the stamp `vault apply` writes reads back well-formed and
+    /// attesting its page; a page edited afterwards, or a hand-written stamp
+    /// naming the decision, does not.
+    #[test]
+    fn a_written_stamp_reads_back_and_a_forged_one_does_not() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let a = apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap();
+        let stamps = decision_stamps(&a.text).unwrap();
+        assert_eq!(stamps.len(), 1);
+        let s = &stamps[0];
+        assert_eq!(s.decision, c.decision_event_id);
+        s.well_formed().unwrap();
+        s.matches_page(&a.text).unwrap();
+        assert!(s.matches_page(&a.text.replace("body", "edited body")).is_err());
+        let forged = format!(
+            "---\ntype: Class\nverified:\n- by: did:nostr:{B41}\n  at: 2026-12-21T09:30:00Z\n  decision: {}\n---\nunrelated\n",
+            c.decision_event_id
+        );
+        let f = &decision_stamps(&forged).unwrap()[0];
+        assert!(f.well_formed().is_err());
+        assert!(f.matches_page(&forged).is_err());
     }
 }

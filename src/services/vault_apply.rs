@@ -52,7 +52,7 @@ use std::path::{Path, PathBuf};
 
 use log::{info, warn};
 use nostr_bbs_core::event::NostrEvent;
-use vault_core::apply::{apply_promotion, bind_request, cites_decision, digest_of_case_id, page_digest, Citation};
+use vault_core::apply::{apply_promotion, bind_request, cites_decision, decision_stamps, digest_of_case_id, Citation};
 use vault_core::proposal::PatchProposal;
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
@@ -67,6 +67,11 @@ pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
 
 /// The case-body key holding the receipt stages the forum has accepted.
 pub const RECEIPT_STAGES_KEY: &str = "forum_receipt_stages";
+
+/// The case-body key holding the whole-page digest of the page this applier
+/// was about to write, recorded before the write
+/// (`SqliteEnrichmentRepository::note_write_intent`).
+pub const WRITE_INTENT_KEY: &str = "vault_written_page_digest";
 
 /// What one `vault apply` needs.
 #[derive(Debug, Clone)]
@@ -382,8 +387,22 @@ impl VaultApplier<'_> {
         if let Some(outcome) = self.refuse_no_human_signer(case_id, &citation).await {
             return Ok(outcome);
         }
-        let already = current.as_deref().is_some_and(|t| cites_decision(t, &citation.decision_event_id));
-        if !already {
+        // A page that already cites the decision was written by this applier
+        // only if its own record says so and the stamp is the page's and the
+        // request's; anything else is an error for the operator, and nothing
+        // is posted (independent review 19, B4: a hand-written stamp once
+        // made this run post `applied` without writing).
+        let already = match current.as_deref().filter(|t| cites_decision(t, &citation.decision_event_id)) {
+            Some(text) => match self.written_by_this_applier(case_id, text, &request, &proposal, &citation).await? {
+                Ok(digest) => Some(digest),
+                Err(why) => {
+                    case_application::fail(self.repo, case_id, &why).await;
+                    return Ok(refused(case_id, "STAMP_MISMATCH", why));
+                }
+            },
+            None => None,
+        };
+        if already.is_none() {
             if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
                 case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
                 return Ok(refused(case_id, r.code(), r.to_string()));
@@ -424,13 +443,13 @@ impl VaultApplier<'_> {
             )
         };
         // 6. The write.
-        let (written_digest, state) = if already {
-            info!("[vault apply] case {case_id}: page {page} already cites decision {}", citation.decision_event_id);
+        let (written_digest, state) = if let Some(digest) = already {
+            info!("[vault apply] case {case_id}: page {page} was written by an earlier run, citing decision {}", citation.decision_event_id);
             let text = current.as_deref().unwrap_or_default();
             let state = vault_core::page::Page::parse("", "", "", text)
                 .map(|p| vault_core::promotion::PromotionState::of_with(&p.okf(), &self.corpus_roster))
                 .map_err(|e| e.to_string())?;
-            (page_digest(Some(text)), state)
+            (digest, state)
         } else {
             let applied = match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
                 Ok(a) => a,
@@ -439,6 +458,7 @@ impl VaultApplier<'_> {
                     return Ok(refused(case_id, r.code(), r.to_string()));
                 }
             };
+            self.repo.note_write_intent(case_id, &applied.page_digest).await.map_err(|e| e.to_string())?;
             if let Err(why) = write_page(&path, current.as_deref(), &applied.text) {
                 case_application::fail(self.repo, case_id, &why).await;
                 let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
@@ -485,6 +505,25 @@ impl VaultApplier<'_> {
         );
         case_application::fail(self.repo, case_id, &why).await;
         Some(refused(case_id, "NO_HUMAN_SIGNER", why))
+    }
+
+    /// Whether `text`, a page citing the decision, is the page this applier
+    /// wrote for `case_id`: its stamp for the case is well-formed, attests
+    /// the page as it is (whole-page digest and ontomark's binding), cites
+    /// this request and the base the request committed to, and this
+    /// applier's own record holds the digest it attests. `Ok(Ok(digest))`
+    /// when it is; `Ok(Err(why))` when it is not.
+    async fn written_by_this_applier(
+        &self,
+        case_id: &str,
+        text: &str,
+        request: &NostrEvent,
+        proposal: &PatchProposal,
+        citation: &Citation,
+    ) -> Result<Result<String, String>, String> {
+        let case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
+        let recorded = case.proposal_json.get(WRITE_INTENT_KEY).and_then(|v| v.as_str()).map(str::to_string);
+        Ok(check_written(text, case_id, request, proposal, &citation.decision_event_id, recorded.as_deref()))
     }
 
     async fn last_reason(&self, case_id: &str) -> String {
@@ -659,18 +698,22 @@ impl VaultApplier<'_> {
     async fn receipts(&self, case_id: &str, proposal: &PatchProposal, note: Option<String>) -> Result<VaultApplyOutcome, String> {
         let path = self.page_path(&proposal.page);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let Some(decision) = cited_decision(&text, case_id) else {
-            return Ok(refused(
-                case_id,
-                "PAGE_CHANGED",
-                format!(
-                    "case {case_id} is recorded as written, but the page {} no longer cites its decision; a person must \
-                     look at the corpus history",
-                    path.display()
-                ),
-            ));
-        };
         let case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
+        let recorded = case.proposal_json.get(WRITE_INTENT_KEY).and_then(|v| v.as_str()).map(str::to_string);
+        let decision = match written_stamp(&text, case_id, recorded.as_deref()) {
+            Ok(d) => d,
+            Err(why) => {
+                return Ok(refused(
+                    case_id,
+                    "PAGE_CHANGED",
+                    format!(
+                        "case {case_id} is recorded as written, but the page {} is not the page written: {why}; nothing \
+                         is posted; a person must look at the corpus history",
+                        path.display()
+                    ),
+                ))
+            }
+        };
         let done: Vec<String> = case
             .proposal_json
             .get(RECEIPT_STAGES_KEY)
@@ -719,13 +762,62 @@ impl VaultApplier<'_> {
     }
 }
 
-/// The decision the page's `verified` stamp for `case_id` cites.
-fn cited_decision(text: &str, case_id: &str) -> Option<String> {
-    let page = vault_core::page::Page::parse("", "", "", text).ok()?;
-    page.okf().verified.iter().rev().find_map(|s| {
-        let case = s.extensions.get("case").and_then(|v| v.as_str())?;
-        (case == case_id).then(|| s.extensions.get("decision").and_then(|v| v.as_str()).map(str::to_string)).flatten()
-    })
+/// The decision of the stamp for `case_id` in `text`, when that stamp is
+/// well-formed, attests the page as it is, and attests the digest this
+/// applier recorded writing (`recorded`); else why not.
+fn written_stamp(text: &str, case_id: &str, recorded: Option<&str>) -> Result<String, String> {
+    let stamp = decision_stamps(text)?
+        .into_iter()
+        .rev()
+        .find(|s| s.case.as_deref() == Some(case_id))
+        .ok_or_else(|| "the page carries no stamp for this case".to_string())?;
+    stamp.well_formed().map_err(|e| format!("its stamp is malformed: {e}"))?;
+    stamp.matches_page(text)?;
+    match recorded {
+        Some(r) if Some(r) == stamp.page_digest.as_deref() => Ok(stamp.decision),
+        Some(r) => Err(format!(
+            "its stamp attests {}, but this applier recorded writing {r}",
+            stamp.page_digest.unwrap_or_default()
+        )),
+        None => Err("this applier has no record of writing it (another checkout, data directory or hand)".into()),
+    }
+}
+
+/// [`written_stamp`] for the decision `decision`, also requiring the stamp
+/// to cite `request` and the base `proposal` committed to: the page's
+/// whole-page digest when this applier wrote it, else why not.
+fn check_written(
+    text: &str,
+    case_id: &str,
+    request: &NostrEvent,
+    proposal: &PatchProposal,
+    decision: &str,
+    recorded: Option<&str>,
+) -> Result<String, String> {
+    let stamp = decision_stamps(text)?
+        .into_iter()
+        .rev()
+        .find(|s| s.decision.eq_ignore_ascii_case(decision))
+        .ok_or_else(|| "no stamp cites the decision".to_string())?;
+    let why = |what: &str| {
+        Err(format!(
+            "the page carries a stamp naming decision {decision} that {what}; it was not written by this applier for \
+             this case, so nothing is posted; a person must look (run vault verify, and the corpus history)"
+        ))
+    };
+    if stamp.case.as_deref() != Some(case_id) {
+        return why("names another case");
+    }
+    if !stamp.proposal.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&request.id)) {
+        return why("cites another proposal");
+    }
+    if stamp.base != proposal.base {
+        return why("cites another prior page than the request committed to");
+    }
+    match written_stamp(text, case_id, recorded) {
+        Ok(_) => Ok(stamp.page_digest.unwrap_or_default()),
+        Err(e) => why(&format!("does not check: {e}")),
+    }
 }
 
 /// Write `text` over the page at `path` atomically: a temporary file beside
@@ -777,6 +869,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use nostr_sdk::prelude::*;
+    use vault_core::apply::page_digest;
     use vault_core::proposal::Level;
 
     use super::*;
@@ -1228,6 +1321,27 @@ mod tests {
         assert!(w.forum.lock().unwrap().accepted.is_empty());
     }
 
+    /// Item 4a (independent review 19, B4, probe 2): a page carrying a
+    /// hand-written stamp naming the decision is not taken as applied: the
+    /// run is refused `STAMP_MISMATCH`, writes nothing and posts nothing.
+    /// Failed at 23a0e07b2 (the run posted `applied` without writing).
+    #[tokio::test]
+    async fn a_hand_written_stamp_is_refused_and_nothing_is_posted() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        let decision = w.decide(&human(), &request, "approve");
+        let forged = format!(
+            "---\ntype: Other\nverified:\n- by: did:nostr:{}\n  at: 2026-12-21T09:30:00Z\n  decision: {}\n  case: {case_id}\n---\nunrelated\n",
+            human().public_key().to_hex(),
+            decision.id.to_hex()
+        );
+        std::fs::write(w.vault.join(format!("{PAGE}.md")), &forged).unwrap();
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "STAMP_MISMATCH", "{o:?}");
+        assert_eq!(w.page(), forged);
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
     /// Crash points (2) and (3): a run claimed the case and died, before or
     /// after writing the page. The next run fails the dead claim as
     /// interrupted, retries, and writes the page once (or finds it written),
@@ -1258,7 +1372,10 @@ mod tests {
                     decider: human().public_key().to_hex(),
                     human: true,
                 };
-                let text = apply_promotion(PAGE, Some(BEFORE), &proposal(), &citation, &w.corpus_roster).unwrap().text;
+                let applied = apply_promotion(PAGE, Some(BEFORE), &proposal(), &citation, &w.corpus_roster).unwrap();
+                // As the real run: its record of the page, then the write.
+                assert!(w.repo.note_write_intent(&case_id, &applied.page_digest).await.unwrap());
+                let text = applied.text;
                 std::fs::write(w.vault.join(format!("{PAGE}.md")), &text).unwrap();
             }
             let o = w.apply(&case_id).await;

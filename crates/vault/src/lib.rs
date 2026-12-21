@@ -75,6 +75,7 @@ pub mod projection;
 pub mod propose;
 pub mod repair;
 pub mod validate;
+pub mod verify;
 pub mod whelk;
 
 pub use model::{ClassRecord, Corpus};

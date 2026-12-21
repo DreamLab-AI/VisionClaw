@@ -542,3 +542,56 @@ fn the_no_human_signer_flag_is_loud_and_refused_in_production() {
     assert!(run.stderr.contains("NO HUMAN SIGNER"), "{}", run.stderr);
     assert!(w.page().contains("signer: no human signer"), "{}", w.page());
 }
+
+/// Item 4a (B4): a page that already carries a hand-written stamp naming the
+/// decision is not taken as applied, and nothing is posted to the forum.
+#[test]
+fn a_hand_written_stamp_naming_the_decision_is_not_receipted() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    let forged = format!(
+        "---\ntype: Class\npublic: true\nresource: urn:ngm:class:golden\nstatus: stable\nquality: 0.99\nverified:\n- by: did:nostr:{}\n  at: 2026-12-21T09:30:00Z\n  decision: {}\n  case: {case_id}\n---\nunrelated\n",
+        pk(HUMAN),
+        decision.id
+    );
+    std::fs::write(w.page_path(), &forged).unwrap();
+    let run = w.apply(&case_id, false, &[]);
+    assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(w.page(), forged);
+    assert!(w.forum.lock().unwrap().accepted.is_empty(), "the forum was told it was applied");
+}
+
+/// `vault verify` through the binary: after a real apply, the page is
+/// UNVERIFIABLE OFFLINE with no events, VERIFIED against the forum and
+/// against a directory of the signed events, and INVALID (exit 1) once the
+/// page is edited by hand.
+#[test]
+fn vault_verify_gives_each_verdict() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let verify = |extra: &[&str]| {
+        let mut cmd = w.command();
+        cmd.arg("verify").args(extra);
+        World::run(cmd)
+    };
+    let offline = verify(&[]);
+    assert_eq!(offline.code, 0, "{}{}", offline.stdout, offline.stderr);
+    assert!(offline.stdout.contains(&format!("UNVERIFIABLE OFFLINE {PAGE}")), "{}", offline.stdout);
+    let online = verify(&["--forum-api", &w.forum_url, "--relay", &w.relay_url]);
+    assert_eq!(online.code, 0, "{}{}", online.stdout, online.stderr);
+    assert!(online.stdout.contains(&format!("VERIFIED {PAGE}")), "{}", online.stdout);
+    let events = w.repo.parent().unwrap().join("events");
+    std::fs::create_dir_all(&events).unwrap();
+    std::fs::write(events.join("case.json"), json!([request, decision]).to_string()).unwrap();
+    let from_dir = verify(&["--events", events.to_str().unwrap()]);
+    assert_eq!(from_dir.code, 0, "{}{}", from_dir.stdout, from_dir.stderr);
+    assert!(from_dir.stdout.contains(&format!("VERIFIED {PAGE}")), "{}", from_dir.stdout);
+    std::fs::write(w.page_path(), w.page().replace("body", "body, edited by hand")).unwrap();
+    let edited = verify(&[]);
+    assert_eq!(edited.code, 1, "{}{}", edited.stdout, edited.stderr);
+    assert!(edited.stdout.contains(&format!("INVALID {PAGE}")), "{}", edited.stdout);
+}

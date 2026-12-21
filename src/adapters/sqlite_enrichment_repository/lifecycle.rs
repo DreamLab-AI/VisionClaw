@@ -1623,6 +1623,39 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
+    /// Note on an `applying` vault case, before its page is written, the
+    /// whole-page digest of the page `vault apply` is about to write
+    /// (ADR-2234; key [`crate::services::vault_apply::WRITE_INTENT_KEY`]). It
+    /// is the applier's own record of what it wrote: a page that already
+    /// cites the decision is taken as applied only when its stamp attests
+    /// this digest and the page still hashes to it (independent review 19,
+    /// B4). True when noted; false when the case is not `applying`.
+    pub async fn note_write_intent(&self, case_id: &str, page_digest: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let digest = page_digest.to_string();
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1 AND status = 'applying'",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(mut body) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else {
+                return Ok(Ok(false));
+            };
+            body[crate::services::vault_apply::WRITE_INTENT_KEY] = serde_json::Value::String(digest.clone());
+            tx.execute(
+                "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
+                 WHERE case_id = ?1 AND status = 'applying'",
+                rusqlite::params![&case_id, body.to_string()],
+            )?;
+            Ok(Ok(true))
+        })
+        .await
+    }
+
     /// [`Self::mark_elevating`] with `note` as the transition's reason when
     /// the approval is still in force (e.g. "confirmed by API only", after
     /// independent review 16, R16-2).
