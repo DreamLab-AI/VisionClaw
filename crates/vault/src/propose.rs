@@ -618,10 +618,17 @@ pub fn build_with_certificates(
     )?;
     let consequences =
         crate::certificate::consequence_delta(&before.certificate, &after.certificate);
-    let proposal = proposal
+    let mut proposal = proposal
         .with_kind(kind)
         .with_preexisting(preexisting)
         .with_consequences(consequences);
+    // A single-page proposal commits to the whole page it was made against
+    // (its bytes as read, or `absent` for a creation): `vault apply` refuses
+    // a page that differs in any byte (independent review 19, B3).
+    if !proposal.is_grouped() {
+        let base = vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
+        proposal = proposal.with_base(base);
+    }
     Ok(Built {
         proposal,
         base: before.certificate,
@@ -937,17 +944,22 @@ scalars:
             "different decisions, different cases"
         );
 
-        // And the single-page digest is the pre-grouping one.
+        // And the single-page digest is the pre-grouping one, with the base
+        // page's digest (a grouped proposal has none).
         assert_eq!(
             one.digest,
-            PatchProposal::compute_digest(
+            PatchProposal::compute_digest_full(
                 Level::Content,
+                one.kind,
                 &one.iri,
                 &one.page,
                 &one.hypothesis,
-                &one.diff
+                &one.diff,
+                &[],
+                one.base.as_deref()
             )
         );
+        assert!(many.base.is_none());
     }
 
     #[test]
@@ -1016,6 +1028,11 @@ scalars:
         assert!(p.diff.contains("-quality: 0.35"));
         assert!(p.diff.contains("+quality: 0.55"));
         assert_eq!(p.generation, "visionGraph@abc");
+        // Item 3 (independent review 19, B3): bound to the whole page it was
+        // made against, inside the digest (and so the case id).
+        assert_eq!(p.base.as_deref(), Some(vault_core::apply::page_digest(Some(GOOD)).as_str()));
+        assert_eq!(p.digest, p.recompute_digest());
+        assert_ne!(p.digest, p.clone().with_base("absent").digest);
     }
 
     #[test]
@@ -1394,9 +1411,11 @@ scalars:
         let vault = vault_of(vec![("A", GOOD)]);
         let p = propose_one(&vault, &GOOD.replace("0.35", "0.55"));
         assert_eq!(p.kind, ProposalKind::Amend);
+        // The digest over the old fields, plus the base page's digest.
+        let base = p.base.clone().unwrap();
         assert_eq!(
             p.digest,
-            PatchProposal::compute_digest(p.level, &p.iri, &p.page, &p.hypothesis, &p.diff)
+            PatchProposal::compute_digest_full(p.level, p.kind, &p.iri, &p.page, &p.hypothesis, &p.diff, &[], Some(&base))
         );
         assert_eq!(serde_json::to_value(&p).unwrap()["kind"], "amend");
     }

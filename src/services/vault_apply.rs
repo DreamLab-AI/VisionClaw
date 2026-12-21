@@ -52,8 +52,7 @@ use std::path::{Path, PathBuf};
 
 use log::{info, warn};
 use nostr_bbs_core::event::NostrEvent;
-use sha2::Digest as _;
-use vault_core::apply::{apply_promotion, bind_request, digest_of_case_id, Applied, Citation};
+use vault_core::apply::{apply_promotion, bind_request, cites_decision, digest_of_case_id, page_digest, Citation};
 use vault_core::proposal::PatchProposal;
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
@@ -383,9 +382,12 @@ impl VaultApplier<'_> {
         if let Some(outcome) = self.refuse_no_human_signer(case_id, &citation).await {
             return Ok(outcome);
         }
-        if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
-            case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
-            return Ok(refused(case_id, r.code(), r.to_string()));
+        let already = current.as_deref().is_some_and(|t| cites_decision(t, &citation.decision_event_id));
+        if !already {
+            if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+                case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+                return Ok(refused(case_id, r.code(), r.to_string()));
+            }
         }
         // 5. The confirmation with the forum, immediately before the write.
         let note = match case_application::confirm_at_point_of_use(
@@ -421,33 +423,37 @@ impl VaultApplier<'_> {
                     .join("; "),
             )
         };
-        let applied = match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
-            Ok(a) => a,
-            Err(r) => {
-                case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
-                return Ok(refused(case_id, r.code(), r.to_string()));
-            }
-        };
         // 6. The write.
-        let (bytes_sha, state) = match &applied {
-            Applied::AlreadyApplied { state } => {
-                info!("[vault apply] case {case_id}: page {page} already cites decision {}", citation.decision_event_id);
-                (sha256_hex(current.as_deref().unwrap_or_default().as_bytes()), *state)
-            }
-            Applied::Written { text, state } => {
-                if let Err(why) = write_page(&path, current.as_deref(), text) {
-                    case_application::fail(self.repo, case_id, &why).await;
-                    let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
-                    return Ok(refused(case_id, code, why));
+        let (written_digest, state) = if already {
+            info!("[vault apply] case {case_id}: page {page} already cites decision {}", citation.decision_event_id);
+            let text = current.as_deref().unwrap_or_default();
+            let state = vault_core::page::Page::parse("", "", "", text)
+                .map(|p| vault_core::promotion::PromotionState::of_with(&p.okf(), &self.corpus_roster))
+                .map_err(|e| e.to_string())?;
+            (page_digest(Some(text)), state)
+        } else {
+            let applied = match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+                Ok(a) => a,
+                Err(r) => {
+                    case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+                    return Ok(refused(case_id, r.code(), r.to_string()));
                 }
-                info!("[vault apply] case {case_id}: page {page} written, citing decision {} and proposal {}", citation.decision_event_id, citation.proposal_event_id);
-                (sha256_hex(text.as_bytes()), *state)
+            };
+            if let Err(why) = write_page(&path, current.as_deref(), &applied.text) {
+                case_application::fail(self.repo, case_id, &why).await;
+                let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
+                return Ok(refused(case_id, code, why));
             }
+            info!(
+                "[vault apply] case {case_id}: page {page} written, citing decision {} and proposal {}",
+                citation.decision_event_id, citation.proposal_event_id
+            );
+            (applied.page_digest, applied.state)
         };
         // 7. Recorded as written.
         let rel = path.strip_prefix(self.vault_dir).unwrap_or(&path).display().to_string();
         self.repo
-            .mark_elevating_noted(case_id, &format!("vault:{rel}#sha256={bytes_sha}"), note.as_deref())
+            .mark_elevating_noted(case_id, &format!("vault:{rel}#{written_digest}"), note.as_deref())
             .await
             .map_err(|e| e.to_string())?;
         // 8.-9. The forum's receipt, then receipted.
@@ -722,10 +728,6 @@ fn cited_decision(text: &str, case_id: &str) -> Option<String> {
     })
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(sha2::Sha256::digest(bytes))
-}
-
 /// Write `text` over the page at `path` atomically: a temporary file beside
 /// it, synced, then renamed over it, after the page is read again and found
 /// as it was when the change was computed (`STALE` otherwise: nothing is
@@ -960,6 +962,7 @@ mod tests {
             "visionGraph@abc1234",
             "2027-01-04T00:00:00Z",
         )
+        .with_base(page_digest(Some(BEFORE)))
     }
 
     fn code(o: &VaultApplyOutcome) -> String {
@@ -1018,7 +1021,7 @@ mod tests {
         assert_eq!(w.status(&case_id).await, "elevated");
         let log = w.repo.transitions_for(&case_id).await.unwrap();
         assert!(log.iter().any(|t| t.to_status == "elevating"
-            && t.detail.as_deref().is_some_and(|d| d.starts_with(&format!("vault:{PAGE}.md#sha256=")))));
+            && t.detail.as_deref().is_some_and(|d| d.starts_with(&format!("vault:{PAGE}.md#sha256:")))));
         // Again: nothing written, nothing posted.
         assert_eq!(w.apply(&case_id).await, VaultApplyOutcome::AlreadyApplied { case_id: case_id.clone() });
         assert_eq!(w.page(), page);
@@ -1208,6 +1211,23 @@ mod tests {
         assert_eq!(w.status(&case_id).await, "failed");
     }
 
+    /// Item 3 (independent review 19, B3): an edit made to the page after it
+    /// was proposed, below the diff's context, is refused `STALE` and nothing
+    /// is written or posted; the human's stamp never attests a line the human
+    /// did not see. Failed at 23a0e07b2 (reproduced by the reviewer, probe 3).
+    #[tokio::test]
+    async fn an_edit_after_proposing_is_refused_stale() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        let edited = format!("{BEFORE}INJECTED AFTER PROPOSAL\n");
+        std::fs::write(w.vault.join(format!("{PAGE}.md")), &edited).unwrap();
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "STALE", "{o:?}");
+        assert_eq!(w.page(), edited);
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
     /// Crash points (2) and (3): a run claimed the case and died, before or
     /// after writing the page. The next run fails the dead claim as
     /// interrupted, retries, and writes the page once (or finds it written),
@@ -1238,11 +1258,7 @@ mod tests {
                     decider: human().public_key().to_hex(),
                     human: true,
                 };
-                let Applied::Written { text, .. } =
-                    apply_promotion(PAGE, Some(BEFORE), &proposal(), &citation, &w.corpus_roster).unwrap()
-                else {
-                    panic!()
-                };
+                let text = apply_promotion(PAGE, Some(BEFORE), &proposal(), &citation, &w.corpus_roster).unwrap().text;
                 std::fs::write(w.vault.join(format!("{PAGE}.md")), &text).unwrap();
             }
             let o = w.apply(&case_id).await;

@@ -169,6 +169,13 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// The request does not commit to the page it was made against (a
+    /// proposal from before that binding, or a malformed `base`).
+    #[error("case {case}: the request does not commit to the page it was proposed against (no valid `base`), so what the human saw cannot be told from what would be written; re-propose with `vault propose`")]
+    NoBase {
+        /// The case id.
+        case: String,
+    },
     /// A change that removes, alters or adds a `verified` stamp under a
     /// decision that is not a human's.
     #[error("case {case}: the change removes, alters or adds a `verified` (review) stamp, which only a human's decision may do; ask a roster human to decide it")]
@@ -182,8 +189,8 @@ impl ApplyRefusal {
     /// The stable code of this refusal: `MALFORMED`, `DIGEST_MISMATCH`,
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
-    /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW` or
-    /// `REVIEW_STAMP_CHANGED`.
+    /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW`,
+    /// `REVIEW_STAMP_CHANGED` or `NO_BASE`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -202,6 +209,7 @@ impl ApplyRefusal {
             Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
             Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
+            Self::NoBase { .. } => "NO_BASE",
         }
     }
 }
@@ -226,27 +234,65 @@ pub struct Citation {
     pub human: bool,
 }
 
-/// What a governed apply produced.
+/// What a governed apply produced: the page to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Applied {
-    /// The page text to write, and the state it is now in.
-    Written {
-        /// The whole page, ready to write.
-        text: String,
-        /// The page's promotion state.
-        state: PromotionState,
-    },
-    /// The page already cites this decision; nothing is to be written.
-    AlreadyApplied {
-        /// The page's promotion state as it stands.
-        state: PromotionState,
-    },
+pub struct Applied {
+    /// The whole page, ready to write.
+    pub text: String,
+    /// The page's promotion state.
+    pub state: PromotionState,
+    /// [`page_digest`] attested by the decision stamp: the digest of the
+    /// whole page written, with the stamp's own value as the placeholder.
+    pub page_digest: String,
 }
 
 /// The case id of `proposal`: [`VAULT_CASE_PREFIX`] plus its digest in hex.
 #[must_use]
 pub fn case_id_for(proposal: &PatchProposal) -> String {
     format!("{VAULT_CASE_PREFIX}{}", proposal.digest_hex())
+}
+
+/// What [`page_digest`] says of a page that does not exist.
+pub const PAGE_ABSENT: &str = "absent";
+
+/// The placeholder a stamp's own `page_digest` stands as while the page's
+/// digest is taken (`sha256:` and 64 zeros): the stamp is part of the page it
+/// attests, so its own value cannot be inside what it hashes.
+pub const PAGE_DIGEST_PLACEHOLDER: &str =
+    "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+/// The one digest of a page's state, used by `vault propose` (the proposal's
+/// `base`), `vault apply` (the page it applies to, and the page it writes)
+/// and `vault verify`: `sha256:<64 hex>` over the page's bytes exactly as
+/// they are, or [`PAGE_ABSENT`] when there is no page. Any byte changed, the
+/// digest changes.
+#[must_use]
+pub fn page_digest(text: Option<&str>) -> String {
+    use sha2::Digest as _;
+    match text {
+        Some(t) => format!("sha256:{}", hex::encode(sha2::Sha256::digest(t.as_bytes()))),
+        None => PAGE_ABSENT.to_owned(),
+    }
+}
+
+/// The digest a stamp claiming `claimed` as its `page_digest` attests over
+/// `text`: [`page_digest`] of the page with that one value replaced by
+/// [`PAGE_DIGEST_PLACEHOLDER`]. `None` when `claimed` is not a digest, or
+/// does not occur in the page exactly once (so the replacement could be
+/// ambiguous). A stamp is consistent with the page iff this returns
+/// `Some(claimed)`.
+#[must_use]
+pub fn attested_page_digest(text: &str, claimed: &str) -> Option<String> {
+    if !is_sha256_digest(claimed) || claimed == PAGE_DIGEST_PLACEHOLDER || text.matches(claimed).count() != 1 {
+        return None;
+    }
+    Some(page_digest(Some(&text.replacen(claimed, PAGE_DIGEST_PLACEHOLDER, 1))))
+}
+
+/// `sha256:` followed by 64 lowercase hex characters.
+#[must_use]
+pub fn is_sha256_digest(s: &str) -> bool {
+    s.strip_prefix("sha256:").is_some_and(is_hex64)
 }
 
 /// The digest hex a case id names.
@@ -290,16 +336,7 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
             case: case.clone(),
             detail: format!("the request content is not a patch proposal: {e}"),
         })?;
-    let recomputed = PatchProposal::compute_digest_of_kind(
-        proposal.level,
-        proposal.kind,
-        &proposal.iri,
-        &proposal.page,
-        &proposal.hypothesis,
-        &proposal.diff,
-        &proposal.pages,
-    );
-    if recomputed != proposal.digest {
+    if proposal.recompute_digest() != proposal.digest {
         return Err(ApplyRefusal::DigestMismatch { case });
     }
     if proposal.digest_hex() != digest_of_case_id(case_id)? {
@@ -310,6 +347,14 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     }
     if !proposal.is_postable() {
         return Err(ApplyRefusal::Blocked { case });
+    }
+    let base_ok = match (proposal.kind, proposal.base.as_deref()) {
+        (ProposalKind::Create, Some(PAGE_ABSENT)) => true,
+        (ProposalKind::Amend, Some(b)) => is_sha256_digest(b),
+        _ => false,
+    };
+    if !base_ok {
+        return Err(ApplyRefusal::NoBase { case });
     }
     Ok(proposal)
 }
@@ -369,17 +414,6 @@ pub fn apply_promotion(
         detail,
     };
 
-    // 1. Applying twice changes nothing.
-    if let Some(text) = current {
-        if cites_decision(text, &citation.decision_event_id) {
-            let page = parse_page(page_id, text)
-                .map_err(|e| malformed(format!("the page does not parse: {e}")))?;
-            return Ok(Applied::AlreadyApplied {
-                state: PromotionState::of_with(&page.okf(), roster),
-            });
-        }
-    }
-
     // 2. The diff, exactly.
     match (proposal.kind, current) {
         (ProposalKind::Create, Some(_)) => {
@@ -395,6 +429,22 @@ pub fn apply_promotion(
             })
         }
         _ => {}
+    }
+    // The page must be, byte for byte, the one the proposal was made against
+    // (independent review 19, B3): an edit made after proposing, even away
+    // from the changed lines, would otherwise be carried in under the
+    // human's stamp.
+    let now = page_digest(current);
+    match proposal.base.as_deref() {
+        Some(base) if base == now => {}
+        Some(base) => {
+            return Err(ApplyRefusal::Stale {
+                case,
+                page: page_id.to_owned(),
+                detail: format!("the page's digest is {now}; the proposal was made against {base}"),
+            })
+        }
+        None => return Err(ApplyRefusal::NoBase { case }),
     }
     let mut files = patch::parse(&proposal.diff)
         .map_err(|e| malformed(format!("the diff is unreadable: {e}")))?;
@@ -561,15 +611,31 @@ pub fn apply_promotion(
         put(&mut stamp, "decision", &citation.decision_event_id);
         put(&mut stamp, "proposal", &citation.proposal_event_id);
         put(&mut stamp, "case", &case);
+        if let Some(base) = &proposal.base {
+            put(&mut stamp, "base", base);
+        }
+        put(&mut stamp, "page_digest", PAGE_DIGEST_PLACEHOLDER);
         append_stamps(&mut page, &[stamp]);
     }
 
-    // 5. The result.
-    let text = page
+    // 5. The result, its whole-page digest put in the stamp in place of the
+    // placeholder.
+    let rendered = page
         .render()
         .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
+    if rendered.matches(PAGE_DIGEST_PLACEHOLDER).count() != 1 {
+        return Err(malformed(
+            "the page would hold the stamp's digest placeholder more than once".to_owned(),
+        ));
+    }
+    let digest = page_digest(Some(&rendered));
+    let text = rendered.replacen(PAGE_DIGEST_PLACEHOLDER, &digest, 1);
     let state = PromotionState::of_with(&page.okf(), roster);
-    Ok(Applied::Written { text, state })
+    Ok(Applied {
+        text,
+        state,
+        page_digest: digest,
+    })
 }
 
 /// The page's `verified` entries as written (a single entry reads as one).
@@ -710,10 +776,20 @@ mod tests {
     }
 
     fn written(applied: Applied) -> (String, PromotionState) {
-        match applied {
-            Applied::Written { text, state } => (text, state),
-            other @ Applied::AlreadyApplied { .. } => panic!("{other:?}"),
-        }
+        (applied.text, applied.state)
+    }
+
+    /// [`apply_promotion`] with the proposal bound (`base`) to the page it is
+    /// applied to, as `vault propose` binds it to the page it read.
+    fn apply_bound(
+        page_id: &str,
+        current: Option<&str>,
+        proposal: &PatchProposal,
+        citation: &Citation,
+        roster: &Roster,
+    ) -> Result<Applied, ApplyRefusal> {
+        let bound = proposal.clone().with_base(page_digest(current));
+        apply_promotion(page_id, current, &bound, citation, roster)
     }
 
     fn code<T: std::fmt::Debug>(r: Result<T, ApplyRefusal>) -> &'static str {
@@ -722,7 +798,7 @@ mod tests {
 
     #[test]
     fn binding_accepts_a_genuine_proposal() {
-        let p = amend();
+        let p = amend().with_base(page_digest(Some(DRAFT)));
         let json = serde_json::to_string(&p).unwrap();
         assert_eq!(bind_request(&case_id_for(&p), &json).unwrap(), p);
     }
@@ -793,7 +869,7 @@ mod tests {
     fn a_human_decision_makes_a_draft_page_stable_with_both_citations() {
         let p = amend();
         let c = citation(&p, B41, true);
-        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        let (text, state) = written(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
         assert_eq!(state, PromotionState::HumanReviewed);
 
         let page = parse_page(PAGE, &text).unwrap();
@@ -846,7 +922,7 @@ mod tests {
         let p = amend();
         let c = citation(&p, STRANGER, true);
         assert_eq!(
-            code(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster())),
+            code(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster())),
             "NOT_HUMAN"
         );
     }
@@ -855,7 +931,7 @@ mod tests {
     fn a_custodial_decision_is_stamped_without_promoting() {
         let p = amend();
         let c = citation(&p, STRANGER, false);
-        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        let (text, state) = written(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
         assert_eq!(state, PromotionState::MachineConfirmed);
         let page = parse_page(PAGE, &text).unwrap();
         assert_ne!(page.frontmatter.text("status").as_deref(), Some("stable"));
@@ -876,7 +952,7 @@ mod tests {
         let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
         let c = citation(&p, B41, true);
         let (text, state) =
-            written(apply_promotion(PAGE, Some(&before), &p, &c, &roster()).unwrap());
+            written(apply_bound(PAGE, Some(&before), &p, &c, &roster()).unwrap());
         assert_eq!(state, PromotionState::Deprecated);
         let page = parse_page(PAGE, &text).unwrap();
         assert_eq!(
@@ -898,7 +974,7 @@ mod tests {
         let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
         let c = citation(&p, B41, false);
         assert_eq!(
-            code(apply_promotion(PAGE, Some(&before), &p, &c, &roster())),
+            code(apply_bound(PAGE, Some(&before), &p, &c, &roster())),
             "CUSTODIAL_DEMOTION"
         );
     }
@@ -907,11 +983,11 @@ mod tests {
     fn a_creation_applies_to_nothing_and_refuses_an_existing_page() {
         let p = proposal_with(Level::Content, create_diff(DRAFT)).with_kind(ProposalKind::Create);
         let c = citation(&p, B41, true);
-        let (text, state) = written(apply_promotion(PAGE, None, &p, &c, &roster()).unwrap());
+        let (text, state) = written(apply_bound(PAGE, None, &p, &c, &roster()).unwrap());
         assert_eq!(state, PromotionState::HumanReviewed);
         assert!(text.contains("quality: 0.35"));
         assert_eq!(
-            code(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster())),
+            code(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster())),
             "PAGE_EXISTS"
         );
     }
@@ -921,7 +997,7 @@ mod tests {
         let p = amend();
         let c = citation(&p, B41, true);
         assert_eq!(
-            code(apply_promotion(PAGE, None, &p, &c, &roster())),
+            code(apply_bound(PAGE, None, &p, &c, &roster())),
             "NO_PAGE"
         );
     }
@@ -932,25 +1008,65 @@ mod tests {
         let c = citation(&p, B41, true);
         let drifted = DRAFT.replace("body", "a different body");
         assert_eq!(
-            code(apply_promotion(PAGE, Some(&drifted), &p, &c, &roster())),
+            code(apply_bound(PAGE, Some(&drifted), &p, &c, &roster())),
             "STALE"
         );
     }
 
+    /// The proposal applied once cannot apply again: the page is no longer
+    /// the one it was made against.
     #[test]
-    fn applying_the_result_again_changes_nothing() {
+    fn applying_the_result_again_is_stale() {
+        let p = amend().with_base(page_digest(Some(DRAFT)));
+        let c = citation(&p, B41, true);
+        let (text, _) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        assert_eq!(code(apply_promotion(PAGE, Some(&text), &p, &c, &roster())), "STALE");
+    }
+
+    /// Independent review 19, B3 (probe 3): an edit made after proposing,
+    /// below the diff's context, is no longer carried in under the human's
+    /// stamp: the page's digest is not the proposal's `base`. Failed at
+    /// 23a0e07b2 (the injected line was written, `human-reviewed`).
+    #[test]
+    fn an_edit_after_proposing_outside_the_hunk_is_stale() {
+        let base = "---\ntype: Class\nquality: 0.35\n---\nl1\nl2\nl3\nl4\nl5\nl6\n";
+        let diff = format!(
+            "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,6 +1,6 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n l1\n l2\n"
+        );
+        let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(base)));
+        let c = citation(&p, B41, true);
+        assert!(apply_promotion(PAGE, Some(base), &p, &c, &roster()).is_ok());
+        let drifted = base.replace("l6\n", "l6\nINJECTED AFTER PROPOSAL\n");
+        let r = apply_promotion(PAGE, Some(&drifted), &p, &c, &roster());
+        assert_eq!(r.map_err(|e| e.code()).err(), Some("STALE"));
+        // A request without a base is refused at binding and at apply.
+        let unbound = proposal_with(Level::Content, swap_diff(DRAFT, DRAFT_AFTER));
+        let json = serde_json::to_string(&unbound).unwrap();
+        assert_eq!(code(bind_request(&case_id_for(&unbound), &json)), "NO_BASE");
+        assert_eq!(code(apply_promotion(PAGE, Some(DRAFT), &unbound, &c, &roster())), "NO_BASE");
+    }
+
+    /// The stamp attests the digest of the whole page written: the page with
+    /// the stamp's own value as the placeholder hashes to it, and any byte
+    /// changed afterwards breaks it.
+    #[test]
+    fn the_stamp_attests_the_whole_page() {
         let p = amend();
         let c = citation(&p, B41, true);
-        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
-        let again = apply_promotion(PAGE, Some(&text), &p, &c, &roster()).unwrap();
-        assert_eq!(again, Applied::AlreadyApplied { state });
+        let a = apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap();
+        assert!(is_sha256_digest(&a.page_digest));
+        assert_eq!(attested_page_digest(&a.text, &a.page_digest).as_deref(), Some(a.page_digest.as_str()));
+        assert!(a.text.contains(&format!("base: {}", page_digest(Some(DRAFT)))), "{}", a.text);
+        let edited = a.text.replace("body", "body!");
+        assert_ne!(attested_page_digest(&edited, &a.page_digest).as_deref(), Some(a.page_digest.as_str()));
+        assert_eq!(page_digest(None), PAGE_ABSENT);
     }
 
     #[test]
     fn cites_decision_matches_the_stamp_case_insensitively() {
         let p = amend();
         let c = citation(&p, B41, true);
-        let (text, _) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        let (text, _) = written(apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
         assert!(cites_decision(&text, &c.decision_event_id));
         assert!(cites_decision(&text, &c.decision_event_id.to_uppercase()));
         assert!(!cites_decision(&text, &"c".repeat(64)));
@@ -967,7 +1083,7 @@ mod tests {
         let after = before.replace("type: Class", "type: Concept");
         let p = proposal_with(Level::Content, swap_diff(&before, &after));
         let (text, state) =
-            written(apply_promotion(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+            written(apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
         assert_eq!(state, PromotionState::HumanReviewed);
         assert!(text.contains("type: Concept"), "{text}");
         assert!(cites_decision(&text, &"b".repeat(64)), "{text}");
@@ -976,7 +1092,7 @@ mod tests {
         // A custodial decision cannot amend it: the human's earlier stamp
         // would read as a review of content no human saw.
         assert_eq!(
-            code(apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster())),
+            code(apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster())),
             "CUSTODIAL_OVER_REVIEW"
         );
     }
@@ -992,7 +1108,7 @@ mod tests {
             "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,8 +1,5 @@\n ---\n-type: Class\n-status: stable\n-verified:\n-- by: did:nostr:{B41}\n-  at: 2026-01-01T00:00:00Z\n+type: Concept\n+status: draft\n ---\n body\n"
         );
         let p = proposal_with(Level::Content, diff);
-        let r = apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster());
+        let r = apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster());
         assert_eq!(r.map_err(|e| e.code()).err(), Some("CUSTODIAL_OVER_REVIEW"));
     }
 
@@ -1007,7 +1123,7 @@ mod tests {
         for (from, to) in [(before.clone(), forged.clone()), (DRAFT.to_owned(), DRAFT.replace("type: Class", "type: Class\nstatus: stable"))] {
             let diff = whole_diff(&from, &to);
             let p = proposal_with(Level::Content, diff);
-            let r = apply_promotion(PAGE, Some(&from), &p, &citation(&p, STRANGER, false), &roster());
+            let r = apply_bound(PAGE, Some(&from), &p, &citation(&p, STRANGER, false), &roster());
             assert!(
                 matches!(r.as_ref().map_err(ApplyRefusal::code), Err("REVIEW_STAMP_CHANGED" | "CUSTODIAL_OVER_REVIEW")),
                 "{from:?} -> {to:?}: {r:?}"
@@ -1016,10 +1132,10 @@ mod tests {
         let diff = whole_diff(&before, &without);
         let p = proposal_with(Level::Content, diff);
         assert_eq!(
-            apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster()).map_err(|e| e.code()).err(),
+            apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster()).map_err(|e| e.code()).err(),
             Some("REVIEW_STAMP_CHANGED")
         );
-        let (text, _) = written(apply_promotion(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+        let (text, _) = written(apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
         assert!(!text.contains("at: 2026-01-01T00:00:00Z"), "{text}");
     }
 }

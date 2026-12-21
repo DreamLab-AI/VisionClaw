@@ -207,7 +207,7 @@ fn visionclaw_publishes_exactly_what_the_bundle_expects() {
 /// does not read; this pins that.
 #[test]
 fn a_promotion_does_not_change_what_is_published() {
-    use vault_core::apply::{apply_promotion, case_id_for, Applied, Citation};
+    use vault_core::apply::{apply_promotion, case_id_for, page_digest, Citation};
     use vault_core::proposal::{Level, PatchProposal};
     use vault_core::roster::Roster;
 
@@ -238,7 +238,8 @@ fn a_promotion_does_not_change_what_is_published() {
             "process:vault/1.0",
             "g@1",
             "2027-01-04T00:00:00Z",
-        );
+        )
+        .with_base(page_digest(Some(&text)));
         let citation = Citation {
             case_id: case_id_for(&proposal),
             proposal_event_id: "a".repeat(64),
@@ -248,12 +249,9 @@ fn a_promotion_does_not_change_what_is_published() {
             decider: HUMAN.into(),
             human: true,
         };
-        let Applied::Written { text: promoted, .. } =
-            apply_promotion(page, Some(&text), &proposal, &citation, &roster)
-                .unwrap_or_else(|e| panic!("{}: {e}", case.id))
-        else {
-            panic!("{}: not written", case.id)
-        };
+        let promoted = apply_promotion(page, Some(&text), &proposal, &citation, &roster)
+            .unwrap_or_else(|e| panic!("{}: {e}", case.id))
+            .text;
         let fm = frontmatter::split(&promoted)
             .yaml
             .map(|y| Frontmatter::parse(y).unwrap())
