@@ -31,6 +31,7 @@
 //! | `applying` | `elevating` | pull request opened | [`SqliteEnrichmentRepository::mark_elevating`] (the URL is kept) |
 //! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept) |
 //! | `applying` | `superseded` | supersession | [`SqliteEnrichmentRepository::confirm_in_force`], [`SqliteEnrichmentRepository::mark_application_failed`] |
+//! | `applying` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; an earlier version's row with no signed approval, review 6 F8) |
 //! | `elevating` | `elevated`, `abandoned` | pull request resolved | [`SqliteEnrichmentRepository::resolve_pull_request`] |
 //! | `elevating` | `failed` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot) |
 //! | `failed` | `approved` | retry | [`SqliteEnrichmentRepository::retry_application`] |
@@ -138,11 +139,14 @@
 //!   interrupted-application step takes it instead of `failed` when the
 //!   approval is no longer in force.
 //! * The legacy transitions (`approved → expired`, `approved → elevating`,
-//!   `elevating → failed`, cause `legacy_reconciliation`) run at boot only,
+//!   `elevating → failed`, `applying → expired`, cause
+//!   `legacy_reconciliation`) run at boot only,
 //!   before the actors drive, and only for rows this code never writes: an
 //!   `approved` elevation case with no applicable signed approval or with a
 //!   `pr_url` in its body, an `elevating` case with no pull request
-//!   recorded. A supersession, retry or re-proposal then sees an ordinary
+//!   recorded, an `applying` case with no signed approval (the interrupted
+//!   application step takes the same move if it meets one). A
+//!   supersession, retry or re-proposal then sees an ordinary
 //!   `expired`, `elevating` or `failed` case.
 
 use std::sync::OnceLock;
@@ -340,7 +344,7 @@ impl Cause {
 
 /// THE transition table: every allowed `(from, to)` pair and its cause.
 /// Nothing else moves a case.
-pub const TRANSITIONS: [(CaseState, CaseState, Cause); 17] = [
+pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
     (CaseState::Pending, CaseState::Approved, Cause::Decision),
     (CaseState::Pending, CaseState::Rejected, Cause::Decision),
     (CaseState::Pending, CaseState::Reviewed, Cause::Decision),
@@ -353,6 +357,7 @@ pub const TRANSITIONS: [(CaseState, CaseState, Cause); 17] = [
     (CaseState::Applying, CaseState::Elevating, Cause::PullRequestOpened),
     (CaseState::Applying, CaseState::Failed, Cause::ApplicationFailed),
     (CaseState::Applying, CaseState::Superseded, Cause::Supersession),
+    (CaseState::Applying, CaseState::Expired, Cause::Legacy),
     (CaseState::Elevating, CaseState::Elevated, Cause::PullRequestResolved),
     (CaseState::Elevating, CaseState::Abandoned, Cause::PullRequestResolved),
     (CaseState::Elevating, CaseState::Failed, Cause::Legacy),
@@ -889,9 +894,45 @@ fn stop_application_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, reason: &s
     Ok(true)
 }
 
+/// Why an `applying` row with no signed approval is closed: only an earlier
+/// version could leave one (this code claims only on a signed, attributed
+/// approval), so it is moved by the legacy rule (independent review 6, F8:
+/// before, it was logged as superseded by a supersession that never
+/// happened).
+const LEGACY_UNSIGNED_APPLYING: &str = "an earlier version left this case applying with no signed approval \
+     recorded (an unsigned write-back approval, or none), so it can never be applied here. It may have \
+     opened a pull request: check the corpus repository, then re-propose";
+
+/// The case was decided by a signed, attributed approval (whatever is in
+/// force now).
+fn decided_by_signed_approval_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+    Ok(outcome_in_force_tx(tx, case_id)?
+        .is_some_and(|f| f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved"))
+}
+
+/// `applying → expired` under the legacy cause for a row with no signed
+/// approval, inside `tx`. True when it moved.
+fn close_legacy_unsigned_applying_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+    if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Expired)? {
+        return Ok(false);
+    }
+    log_transition(
+        tx,
+        case_id,
+        Some(CaseState::Applying.as_str()),
+        CaseState::Expired.as_str(),
+        Cause::Legacy.as_str(),
+        Some(LEGACY_UNSIGNED_APPLYING),
+        None,
+    )?;
+    Ok(true)
+}
+
 /// The end of a failed application, inside `tx`: `applying → failed` with
 /// the reason while an approval is in force, else `applying → superseded`
-/// (I1: a `failed` case always has an approval in force to retry).
+/// (I1: a `failed` case always has an approval in force to retry), or, for
+/// a legacy row with no signed approval at all, `applying → expired` under
+/// the legacy cause (review 6, F8).
 fn finish_failed_application_tx(
     tx: &rusqlite::Transaction<'_>,
     case_id: &str,
@@ -899,6 +940,9 @@ fn finish_failed_application_tx(
 ) -> rusqlite::Result<std::result::Result<bool, EnrichmentStoreError>> {
     if current_status(tx, case_id)?.as_deref() != Some(CaseState::Applying.as_str()) {
         return Ok(Ok(false));
+    }
+    if !decided_by_signed_approval_tx(tx, case_id)? {
+        return Ok(Ok(close_legacy_unsigned_applying_tx(tx, case_id)?));
     }
     if !permits_application(tx, case_id)? {
         return Ok(Ok(stop_application_tx(
@@ -1310,6 +1354,12 @@ impl SqliteEnrichmentRepository {
             if permits_application(tx, &case_id)? {
                 return Ok(Ok(true));
             }
+            // A legacy row with no signed approval at all: the legacy rule,
+            // not a supersession that never happened (review 6, F8).
+            if !decided_by_signed_approval_tx(tx, &case_id)? {
+                close_legacy_unsigned_applying_tx(tx, &case_id)?;
+                return Ok(Ok(false));
+            }
             stop_application_tx(
                 tx,
                 &case_id,
@@ -1530,6 +1580,11 @@ impl SqliteEnrichmentRepository {
     ///   `main`) blocked its subject for ever.
     /// * `elevating` with no pull request recorded anywhere: `failed`, so a
     ///   person checks the corpus repository and retries or re-proposes.
+    /// * `applying` with no signed, attributed approval (an earlier version's
+    ///   unsigned write-back approval, or none): `expired` under this cause,
+    ///   the same rule as the `approved` row above (independent review 6,
+    ///   F8: before, the interrupted-application step logged it as a
+    ///   supersession that never happened).
     ///
     /// Each move is one conditional transition re-checked in its own
     /// transaction. This code never writes a `pr_url` into a body, never
@@ -1539,7 +1594,7 @@ impl SqliteEnrichmentRepository {
         let mut moved = Vec::new();
         for case in self.cases_with_prefix(prefix).await? {
             let state = CaseState::parse(&case.status);
-            if !matches!(state, Some(CaseState::Approved) | Some(CaseState::Elevating)) {
+            if !matches!(state, Some(CaseState::Approved) | Some(CaseState::Elevating) | Some(CaseState::Applying)) {
                 continue;
             }
             let case_id = case.case_id.clone();
@@ -1580,6 +1635,12 @@ impl SqliteEnrichmentRepository {
                              ontology/decision-elevation-decision): check the corpus repository \
                              before re-proposing; a deliberate re-proposal opens the next generation"
                                 .to_string(),
+                            None,
+                        ),
+                        Some(CaseState::Applying) if !decided_by_signed_approval_tx(tx, &case_id)? => (
+                            CaseState::Applying,
+                            CaseState::Expired,
+                            LEGACY_UNSIGNED_APPLYING.to_string(),
                             None,
                         ),
                         Some(CaseState::Elevating) if !has_recorded_pull_request_tx(tx, &case_id, body_pr.is_some())? => (
@@ -2365,7 +2426,11 @@ mod tests {
                     row.proposal_json["pr_url"] = serde_json::json!("https://x/pull/0");
                 }
                 repo.create_or_update(&row).await.unwrap();
-                seed_approval(&repo, &id, &format!("{n:0>64}"), applicable).await;
+                // `applying → expired` is the legacy move of a row with no
+                // signed approval (review 6, F8): seed none for it.
+                if !(from == CaseState::Applying && to == CaseState::Expired) {
+                    seed_approval(&repo, &id, &format!("{n:0>64}"), applicable).await;
+                }
                 let mut tried = Vec::new();
                 // The plain API, with a reason and a detail supplied.
                 tried.push(
@@ -3204,5 +3269,39 @@ mod tests {
         assert_eq!(history["retry"]["retryable"].as_bool(), Some(false));
         let all = repo.list(None, 10, 0).await.unwrap();
         assert_eq!(next_generation("vc-elev-f7", &all), Ok(2));
+    }
+
+    /// F8: a legacy `applying` row with no signed approval (an earlier
+    /// version's unsigned write-back approval) is moved at boot by the
+    /// legacy rule and logged under the legacy cause, not as a supersession
+    /// that never happened.
+    #[tokio::test]
+    async fn r6_f8_a_legacy_applying_row_without_a_signed_approval_is_logged_as_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        for (id, unsigned) in [("vc-elev-f8-none", false), ("vc-elev-f8-unsigned", true)] {
+            repo.create_or_update(&case(id, CaseState::Applying)).await.unwrap();
+            if unsigned {
+                repo.record_unapplied_decision(&StoredDecision {
+                    case_id: id.into(),
+                    outcome: "approve".into(),
+                    attributed: false,
+                    activity_urn: format!("urn:visionclaw:execution:wb-{id}"),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            }
+        }
+        let _ = crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-f8-").await;
+        let all = repo.list(None, 10, 0).await.unwrap();
+        for id in ["vc-elev-f8-none", "vc-elev-f8-unsigned"] {
+            let last = repo.transitions_for(id).await.unwrap().pop().unwrap();
+            assert_eq!(last.from_status.as_deref(), Some("applying"), "{id}");
+            assert_eq!(last.cause, Cause::Legacy.as_str(), "{id}: logged as {last:?}");
+            assert!(last.reason.unwrap().contains("signed approval"), "{id}");
+            assert!(repo.supersessions(Some(id)).await.unwrap().is_empty());
+            assert_eq!(next_generation(id, &all), Ok(2), "{id}");
+        }
     }
 }

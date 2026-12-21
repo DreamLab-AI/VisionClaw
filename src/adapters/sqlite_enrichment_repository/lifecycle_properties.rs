@@ -41,6 +41,9 @@
 //!   version did (`ApproveLegacy`). Invariant: a retry is accepted only for
 //!   an approval whose signed event was kept; a refusal for that reason says
 //!   to re-propose.
+//! * F8: a row an earlier version left `applying` with no signed approval
+//!   (`LegacyApplyingUnsigned`). Invariant: no transition is logged under the
+//!   supersession cause on a case with no recorded supersession.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -99,6 +102,9 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
+    /// Independent review 6, F8: a row an earlier version left `applying`
+    /// with no signed approval, as the next generation of the subject.
+    LegacyApplyingUnsigned(usize),
     /// Independent review 6, F7: a signed, attributed approval recorded the
     /// way an earlier version did, without its signed event.
     ApproveLegacy(usize),
@@ -117,7 +123,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..27) {
+    match rng.gen_range(0..28) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -152,7 +158,8 @@ fn random_event(rng: &mut StdRng) -> Ev {
         // Unreachable twice as often, so the bound is reached.
         23 | 24 => Ev::Recheck(if b { 3 } else { rng.gen_range(0..3) }),
         25 => Ev::CycleExpire,
-        _ => Ev::ApproveLegacy(s),
+        26 => Ev::ApproveLegacy(s),
+        _ => Ev::LegacyApplyingUnsigned(s),
     }
 }
 
@@ -310,6 +317,26 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
             let stored = repo.cases_with_prefix(prefix).await.unwrap();
             if let Ok(g) = next_generation(base, &stored) {
                 open(repo, m, &case_id_for_generation(base, g)).await?;
+            }
+        }
+        Ev::LegacyApplyingUnsigned(s) => {
+            let base = subject(s);
+            let prefix = PREFIXES.iter().find(|p| base.starts_with(*p)).unwrap();
+            let stored = repo.cases_with_prefix(prefix).await.unwrap();
+            if let Ok(g) = next_generation(base, &stored) {
+                let mut body = body();
+                body["request_event_id"] = serde_json::json!(m.next_id());
+                repo.create_or_update(&EnrichmentProposal {
+                    case_id: case_id_for_generation(base, g),
+                    category: Some("knowledge_enrichment".into()),
+                    source_iri: None,
+                    proposal_json: body,
+                    status: "applying".into(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .unwrap();
             }
         }
         Ev::ApproveLegacy(s) => {
@@ -713,6 +740,16 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             return Err(format!("F1: {id} closed at the bound is {}", c.status));
         }
     }
+    // F8 (independent review 6): a transition logged under the supersession
+    // cause is backed by a recorded supersession of that case.
+    for c in &all {
+        let logged = repo.transitions_for(&c.case_id).await.unwrap();
+        if logged.iter().any(|t| t.cause == Cause::Supersession.as_str())
+            && repo.supersessions(Some(&c.case_id)).await.unwrap().is_empty()
+        {
+            return Err(format!("F8: {} logged a supersession that was never recorded", c.case_id));
+        }
+    }
     // F3 (independent review 6): no decision or supersession has two
     // recorded successors, whatever the signed dates.
     for c in &all {
@@ -859,6 +896,10 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartClockBack, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0)],
         // Review 6, F7: a legacy approval, claimed, failed, then retried.
         vec![Ev::Open(1), Ev::ApproveLegacy(1), Ev::Claim(1), Ev::FailApplication(1), Ev::Retry(1), Ev::Repropose(1)],
+        // Review 6, F8: a legacy `applying` row with no signed approval, at
+        // boot and on a failed application.
+        vec![Ev::LegacyApplyingUnsigned(0), Ev::Restart, Ev::Repropose(0)],
+        vec![Ev::LegacyApplyingUnsigned(1), Ev::FailApplication(1), Ev::Repropose(1)],
         // L2: an off-chain sibling never overrides the chain.
         vec![
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),
