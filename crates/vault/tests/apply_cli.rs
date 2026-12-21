@@ -635,3 +635,127 @@ fn the_libraries_warnings_and_the_api_only_note_are_shown() {
     assert!(run.stdout.contains("confirmed by API only"), "stdout: {}", run.stdout);
     assert!(run.stderr.contains("confirmed by the API only"), "stderr: {}", run.stderr);
 }
+
+/// Item 7: the command line end to end. Propose, decide with a human key,
+/// apply with `--json`: exit 0, the outcome named, the page holding the
+/// change and a stamp citing both events, exactly one `applied` posted by the
+/// key that raised the case; again: exit 0, nothing written or posted.
+#[test]
+fn propose_decide_apply_end_to_end_through_the_binary() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    assert!(case_id.starts_with("vault-"), "{case_id}");
+    let decision = w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, true, &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let out: Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(out["outcome"], "applied");
+    assert_eq!(out["decision_event_id"].as_str(), Some(decision.id.as_str()));
+    assert_eq!(out["proposal_event_id"].as_str(), Some(request.id.as_str()));
+    assert_eq!(out["state"], "human-reviewed");
+    let page = w.page();
+    assert!(page.contains("quality: 0.55") && page.contains(&format!("decision: {}", decision.id)), "{page}");
+    assert!(page.contains(&format!("proposal: {}", request.id)) && page.contains("page_digest: sha256:"), "{page}");
+    {
+        let f = w.forum.lock().unwrap();
+        assert_eq!(f.applied_count(&decision.id), 1);
+        assert!(f.accepted.iter().all(|(_, _, caller)| *caller == pk(PROPOSER)));
+    }
+    let again = w.apply(&case_id, true, &[]);
+    assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
+    assert_eq!(serde_json::from_str::<Value>(&again.stdout).unwrap()["outcome"], "already-applied");
+    assert_eq!(w.page(), page);
+    assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 1);
+}
+
+/// Item 7: the refusals and their exit codes through the binary: an old id
+/// form (2), a foreign id (2), no decision yet (2), a rejection (2), the
+/// forum down (3, held), a missing data directory argument (2, the parser)
+/// and a missing key (1).
+#[test]
+fn refusals_and_exit_codes_through_the_binary() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    let digest = case_id.strip_prefix("vault-").unwrap().to_string();
+    for (id, code) in [(format!("vc-vault-{digest}"), "LEGACY_CASE_ID"), (digest.clone(), "LEGACY_CASE_ID"), ("vc-elev-x".to_string(), "NOT_A_VAULT_CASE")] {
+        let run = w.apply(&id, false, &[]);
+        assert_eq!(run.code, 2, "{id}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains(&format!("[{code}]")), "{id}: {}", run.stdout);
+    }
+    let legacy = w.apply(&format!("vc-vault-{digest}"), false, &[]);
+    assert!(legacy.stdout.contains("vault-<digest>"), "{}", legacy.stdout);
+    let none = w.apply(&case_id, false, &[]);
+    assert_eq!(none.code, 2);
+    assert!(none.stdout.contains("[NO_DECISION]"), "{}", none.stdout);
+    w.forum.lock().unwrap().down = true;
+    w.decide(HUMAN, &request, "approve");
+    let down = w.apply(&case_id, false, &[]);
+    assert_eq!(down.code, 3, "{}{}", down.stdout, down.stderr);
+    assert!(down.stdout.starts_with("HELD"), "{}", down.stdout);
+    assert_eq!(w.page(), BEFORE);
+    let mut cmd = w.command();
+    cmd.args(["apply", &case_id]).env("VAULT_NOSTR_SECRET", PROPOSER);
+    assert_eq!(World::run(cmd).code, 2, "clap refuses a missing --data-dir");
+    let mut cmd = w.command();
+    cmd.args(["apply", &case_id, "--data-dir"]).arg(&w.data);
+    let nokey = World::run(cmd);
+    assert_eq!(nokey.code, 1, "{}{}", nokey.stdout, nokey.stderr);
+    assert!(nokey.stderr.contains("signing key is required"), "{}", nokey.stderr);
+
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    w.decide(HUMAN, &request, "reject");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 2);
+    assert!(run.stdout.contains("[NOT_APPROVED]"), "{}", run.stdout);
+}
+
+/// Item 7: the receipt endpoint's registered-agent rule. A vault key the
+/// forum has not registered as an agent writes the page but cannot post the
+/// receipt: held, not-configured (exit 3); once it is registered, the next run
+/// posts the receipt once and nothing is written again. A lost
+/// compare-and-swap is retried.
+#[test]
+fn the_receipt_needs_a_registered_agent_and_survives_a_lost_swap() {
+    let w = World::new();
+    w.forum.lock().unwrap().agents.clear();
+    let (case_id, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[not-configured]") && run.stdout.contains("registered agent"), "{}", run.stdout);
+    let written = w.page();
+    assert!(written.contains("quality: 0.55"));
+    {
+        let mut f = w.forum.lock().unwrap();
+        f.agents.insert(pk(PROPOSER));
+        f.lose_next_swap = true;
+    }
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(w.page(), written);
+    assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 1);
+}
+
+/// Item 5 through the binary: a request (signed by the vault key, as any
+/// 31402 could be) naming a page outside the vault is refused before
+/// anything is read or written.
+#[test]
+fn a_page_outside_the_vault_is_refused_through_the_binary() {
+    let w = World::new();
+    let diff = "--- a/../../outside\n+++ b/../../outside\n@@ -1,1 +1,1 @@\n-x\n+y\n";
+    let p = vault_core::proposal::PatchProposal::new(
+        vault_core::proposal::Level::Content, "urn:x", "../../outside", "h", diff, vec![], "process:vault/1.0", "g",
+        "2027-01-04T00:00:00Z",
+    )
+    .with_base(vault_core::apply::page_digest(Some("x\n")));
+    let case_id = vault_core::apply::case_id_for(&p);
+    let request = sign(PROPOSER, 31402, vec![tag(&["d", &case_id])], serde_json::to_string(&p).unwrap(), now() - 10);
+    w.relay.lock().unwrap().events.push(request.clone());
+    w.forum.lock().unwrap().raise(&request);
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[BAD_PAGE]"), "{}", run.stdout);
+    assert!(!w.repo.parent().unwrap().parent().unwrap().join("outside.md").exists());
+}
+

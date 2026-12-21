@@ -1247,6 +1247,8 @@ mod tests {
             let relay = Arc::new(Mutex::new(ForumRelay::default()));
             let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
             let proposer = Keys::generate();
+            // The vault key is a registered agent on the forum.
+            forum.lock().unwrap().agents.insert(proposer.public_key().to_hex());
             let client = Client::new(proposer.clone());
             client.add_relay(url.as_str()).await.unwrap();
             client.connect().await;
@@ -1493,9 +1495,18 @@ mod tests {
             w.live.relay.clone(),
             ForumHealth::default(),
         );
+        // Not a registered agent: 403, not-configured.
         let f = other.post_receipt_stage(&id, "consumer-received", "x").await.unwrap_err();
         assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
+        assert!(f.why.contains("only a registered agent or an admin"), "{f}");
+        // Registered, but not the agent that raised the case: 403.
+        let other_key = nostr_sdk::Keys::parse(&hex::encode(other.secret)).unwrap().public_key().to_hex();
+        w.forum.lock().unwrap().agents.insert(other_key);
+        let f = other.post_receipt_stage(&id, "consumer-received", "x").await.unwrap_err();
+        assert!(f.why.contains("only the agent that raised this case"), "{f}");
         assert!(w.forum.lock().unwrap().accepted.is_empty());
+        // A lost compare-and-swap is retried once, then taken.
+        w.forum.lock().unwrap().lose_next_swap = true;
         // `applied` before `consumer-received`: refused, and not taken as done.
         assert_eq!(w.live.post_receipt_stage(&id, "applied", "x").await.unwrap_err().class, FailureClass::Unreachable);
         assert!(w.forum.lock().unwrap().accepted.is_empty());

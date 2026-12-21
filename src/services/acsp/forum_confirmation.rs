@@ -1296,6 +1296,11 @@ pub(crate) mod test_forum {
         /// Every receipt stage the endpoint accepted: (decision, stage,
         /// caller).
         pub(crate) accepted: Vec<(String, String, String)>,
+        /// Active rows of the relay's `agent_registry`.
+        pub(crate) agents: HashSet<String>,
+        /// The next receipt write loses its compare-and-swap (another writer
+        /// moved the row between the read and the write).
+        pub(crate) lose_next_swap: bool,
     }
 
     impl Forum {
@@ -1377,24 +1382,40 @@ pub(crate) mod test_forum {
         fn receipt(&mut self, decision: &str, caller: &str, body: &[u8]) -> (u16, String) {
             use nostr_bbs_core::governance::{can_advance_stage, ReceiptStage};
             let err = |s: u16, m: &str| (s, serde_json::json!({ "error": m }).to_string());
-            let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return err(400, "bad body") };
-            let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else {
-                return err(400, "stage must be one of consumer-received, applied, not-applied, applied-manually");
-            };
+            let unknown = "stage must be one of consumer-received, applied, not-applied, applied-manually";
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return err(400, "bad body: not JSON") };
+            let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else { return err(400, unknown) };
             let Some((current, case_id)) = self.receipts.get(decision).cloned() else {
                 return err(404, "receipt not found");
             };
-            let admin = self.admins.contains(caller);
-            if !admin && self.cases.get(&case_id).map(String::as_str) != Some(caller) {
-                return err(403, "only the agent that raised this case, or an admin, may report its application stage");
-            }
             let current_stage = ReceiptStage::parse(&current).unwrap();
+            if !requested.is_application_stage() {
+                return err(400, unknown);
+            }
+            if !self.admins.contains(caller) {
+                if !self.agents.contains(caller) {
+                    return err(403, "only a registered agent or an admin may report an application stage");
+                }
+                if self.cases.get(&case_id).map(String::as_str) != Some(caller) {
+                    return err(403, "only the agent that raised this case, or an admin, may report its application stage");
+                }
+            }
             if let Err(e) = can_advance_stage(current_stage, requested) {
                 return err(409, &format!("receipt stage would not advance: {e}"));
             }
+            if std::mem::take(&mut self.lose_next_swap) {
+                return err(409, "receipt stage changed concurrently; re-read and retry");
+            }
             self.receipts.insert(decision.to_string(), (requested.as_str().to_string(), case_id.clone()));
             self.accepted.push((decision.to_string(), requested.as_str().to_string(), caller.to_string()));
-            (200, serde_json::json!({ "ok": true, "event_id": decision, "case_id": case_id, "stage": requested.as_str() }).to_string())
+            (
+                200,
+                serde_json::json!({
+                    "ok": true, "event_id": decision, "case_id": case_id, "stage": requested.as_str(),
+                    "previous_stage": current, "applied_at": 0, "applied_by": caller,
+                })
+                .to_string(),
+            )
         }
     }
 
