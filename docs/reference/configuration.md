@@ -236,14 +236,14 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `RAGFLOW_API_KEY` | string | `""` | RAGFlow API key. |
 | `RAGFLOW_API_BASE_URL` | string | `""` | RAGFlow base URL. |
 | `RAGFLOW_AGENT_ID` | string | `""` | RAGFlow agent identifier. |
-| `MCP_HOST` | string | `agentic-workstation` | MCP server host. |
+| `MCP_HOST` | string | unset | MCP server host. Unset (and `CLAUDE_FLOW_HOST` unset) turns every MCP integration off: agent monitor, agent-list poll, multi-MCP discovery, analytics agent data, voice commands, class index. Read only by `services::integration_config::mcp_target`. |
 | `MCP_TRANSPORT` | string | `tcp` | MCP transport: `tcp` or `stdio`. |
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
 | `ORCHESTRATOR_WS_URL` | string | `ws://mcp-orchestrator:9001/ws` | Orchestrator WebSocket URL. |
 | `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
-| `CLAUDE_FLOW_HOST` | string | `agentic-workstation` | Claude Flow coordination host. |
+| `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
 | `RUV_SWARM_HOST` / `RUV_SWARM_PORT` | string / integer | `agentic-workstation` / — | Swarm coordination endpoint. |
 | `DAA_HOST` / `DAA_PORT` | string / integer | — | Decentralised autonomous agent endpoint. |
 

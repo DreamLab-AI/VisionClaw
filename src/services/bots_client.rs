@@ -106,7 +106,10 @@ impl From<MultiMcpAgentStatus> for Agent {
 
 #[derive(Clone)]
 pub struct BotsClient {
-    mcp_client: McpTcpClient,
+    /// `None` when no MCP server is configured
+    /// ([`crate::services::integration_config::mcp_target`]): the client then
+    /// never connects or polls, and reports itself unconfigured.
+    mcp_client: Option<McpTcpClient>,
     graph_service_addr: Option<Addr<GraphServiceSupervisor>>,
     agents: Arc<RwLock<Vec<Agent>>>,
     /// Tracks the real MCP connection state (ADR-2088) — set true only after a
@@ -116,17 +119,17 @@ pub struct BotsClient {
 }
 
 impl BotsClient {
+    /// A client for the MCP server configured in the environment, if any.
     pub fn new() -> Self {
-        let host = std::env::var("CLAUDE_FLOW_HOST")
-            .or_else(|_| std::env::var("MCP_HOST"))
-            .unwrap_or_else(|_| "multi-agent-container".to_string());
-        let port = std::env::var("MCP_TCP_PORT")
-            .ok()
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(9500);
+        Self::for_target(crate::services::integration_config::mcp_target(
+            crate::services::integration_config::process_env,
+        ))
+    }
 
-        let mcp_client = create_mcp_client(&McpServerType::ClaudeFlow, &host, port);
-
+    /// A client for `target` (`None`: not configured).
+    pub fn for_target(target: Option<(String, u16)>) -> Self {
+        let mcp_client = target
+            .map(|(host, port)| create_mcp_client(&McpServerType::ClaudeFlow, &host, port));
         Self {
             mcp_client,
             graph_service_addr: None,
@@ -141,18 +144,30 @@ impl BotsClient {
         client
     }
 
+    /// Whether an MCP server is configured at all.
+    pub fn is_configured(&self) -> bool {
+        self.mcp_client.is_some()
+    }
+
+    fn client(&self) -> Result<&McpTcpClient> {
+        self.mcp_client.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("the MCP server is not configured (set MCP_HOST)")
+        })
+    }
+
     pub async fn connect(&self, _bots_url: &str) -> Result<()> {
+        let mcp_client = self.client()?;
         info!(
             "Initializing MCP connection to {}:{}",
-            self.mcp_client.host, self.mcp_client.port
+            mcp_client.host, mcp_client.port
         );
 
-        match self.mcp_client.test_connection().await {
+        match mcp_client.test_connection().await {
             Ok(true) => {
                 info!("MCP server is reachable");
                 self.connected.store(true, Ordering::SeqCst);
 
-                match self.mcp_client.initialize_session().await {
+                match mcp_client.initialize_session().await {
                     Ok(_) => {
                         info!("MCP session initialized successfully");
                     }
@@ -179,7 +194,9 @@ impl BotsClient {
     }
 
     async fn start_polling(&self) {
-        let mcp_client = self.mcp_client.clone();
+        let Some(mcp_client) = self.mcp_client.clone() else {
+            return;
+        };
         let graph_service_addr = self.graph_service_addr.clone();
         let agents = self.agents.clone();
 
@@ -241,8 +258,9 @@ impl BotsClient {
 
         Ok(serde_json::json!({
             "connected": connected,
-            "host": self.mcp_client.host,
-            "port": self.mcp_client.port,
+            "configured": self.mcp_client.is_some(),
+            "host": self.mcp_client.as_ref().map(|c| c.host.clone()),
+            "port": self.mcp_client.as_ref().map(|c| c.port),
             "agent_count": agents.len(),
             "agents": agents.iter().map(|a| {
                 serde_json::json!({
@@ -256,7 +274,10 @@ impl BotsClient {
     }
 
     pub async fn test_connection(&self) -> Result<bool> {
-        match self.mcp_client.test_connection().await {
+        let Some(mcp_client) = self.mcp_client.as_ref() else {
+            return Ok(false);
+        };
+        match mcp_client.test_connection().await {
             Ok(result) => Ok(result),
             Err(e) => Err(anyhow::anyhow!("Connection test failed: {}", e)),
         }
@@ -268,8 +289,9 @@ impl BotsClient {
             agent_type, swarm_id
         );
 
-        let port_str = self.mcp_client.port.to_string();
-        match call_agent_spawn(&self.mcp_client.host, &port_str, agent_type, swarm_id).await {
+        let mcp_client = self.client()?;
+        let port_str = mcp_client.port.to_string();
+        match call_agent_spawn(&mcp_client.host, &port_str, agent_type, swarm_id).await {
             Ok(response) => {
                 let agent_id = if let Some(content) = response.get("content") {
                     if let Some(agent_data) = content.get("agent_id") {
@@ -311,14 +333,15 @@ mod tests {
     /// never the old hardcoded "agentic-workstation":9090 literal.
     #[tokio::test]
     async fn get_status_reports_resolved_host_and_port_not_literals() {
-        let client = BotsClient::new();
+        let client = BotsClient::for_target(Some(("mcp.test".to_string(), 9600)));
         let status = client
             .get_status()
             .await
             .expect("get_status should not fail");
 
-        assert_eq!(status["host"], serde_json::json!(client.mcp_client.host));
-        assert_eq!(status["port"], serde_json::json!(client.mcp_client.port));
+        assert_eq!(status["configured"], serde_json::json!(true));
+        assert_eq!(status["host"], serde_json::json!("mcp.test"));
+        assert_eq!(status["port"], serde_json::json!(9600u16));
         assert_ne!(
             status["host"],
             serde_json::json!("agentic-workstation"),
@@ -336,7 +359,7 @@ mod tests {
     /// must report false; flipping the tracked flag must change the report.
     #[tokio::test]
     async fn get_status_reflects_actual_connection_state_not_a_constant() {
-        let client = BotsClient::new();
+        let client = BotsClient::for_target(Some(("mcp.test".to_string(), 9500)));
 
         let status = client
             .get_status()
@@ -350,5 +373,23 @@ mod tests {
             .await
             .expect("get_status should not fail");
         assert_eq!(status["connected"], serde_json::json!(true));
+    }
+
+    /// VCS-02: with no MCP server configured there is no default host; the
+    /// client says so and never dials anything.
+    #[tokio::test]
+    async fn unconfigured_client_reports_it_and_never_connects() {
+        let client = BotsClient::for_target(None);
+        assert!(!client.is_configured());
+        let status = client.get_status().await.unwrap();
+        assert_eq!(status["configured"], serde_json::json!(false));
+        assert_eq!(status["host"], serde_json::Value::Null);
+        assert!(!client.test_connection().await.unwrap());
+        let err = client.connect("").await.unwrap_err().to_string();
+        assert!(
+            err.contains(crate::services::integration_config::MCP_VARIABLES[0]),
+            "{err}"
+        );
+        assert!(client.spawn_agent_mcp("coder", "s").await.is_err());
     }
 }

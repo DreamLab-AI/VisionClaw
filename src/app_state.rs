@@ -1191,7 +1191,9 @@ impl AppState {
         // populates the agents cache behind /api/bots/agents — the beam and avatar
         // layers starve without it. Fail-open with backoff: an unreachable MCP server
         // must never block boot; CANARY-VC-D1-BEAM remains the proof that data flows.
-        {
+        if !bots_client.is_configured() {
+            info!("[AppState] BotsClient agent poll off: the MCP server is not configured (set MCP_HOST)");
+        } else {
             let bots_client_boot = bots_client.clone();
             tokio::spawn(async move {
                 let delays = [5u64, 15, 60, 300];

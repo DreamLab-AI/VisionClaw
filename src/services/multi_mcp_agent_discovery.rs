@@ -128,22 +128,30 @@ pub struct MultiMcpAgentDiscovery {
 /// True when any of the named environment variables is set to a non-empty value.
 ///
 /// Used so only the MCP servers an operator has actually configured are polled:
-/// `claude-flow` shares `CLAUDE_FLOW_HOST`/`MCP_TCP_PORT` with `BotsClient` and is
-/// always on, while `ruv-swarm` and `daa` stay off until their own variables
-/// exist, instead of logging a connection failure every few seconds.
+/// `ruv-swarm` and `daa` stay off until their own variables exist, instead of
+/// logging a connection failure every few seconds. `claude-flow` is resolved
+/// by [`claude_flow_server`].
 fn env_configured(vars: &[&str]) -> bool {
     vars.iter()
         .any(|v| std::env::var(v).map(|s| !s.is_empty()).unwrap_or(false))
 }
 
-/// Host of the claude-flow MCP server, resolved exactly as `BotsClient` does:
-/// `CLAUDE_FLOW_HOST`, then `MCP_HOST`, then the `multi-agent-container` service
-/// name. The two clients must agree or they poll different machines whenever
-/// the variable is unset.
-fn claude_flow_host(get: impl Fn(&str) -> Option<String>) -> String {
-    get("CLAUDE_FLOW_HOST")
-        .or_else(|| get("MCP_HOST"))
-        .unwrap_or_else(|| "multi-agent-container".to_string())
+/// The claude-flow MCP server, resolved by the one resolver every MCP client
+/// uses ([`crate::services::integration_config::mcp_target`]), so this poll and
+/// `BotsClient` always reach the same machine. `None` (not polled) when no
+/// MCP server is configured.
+fn claude_flow_server(get: impl Fn(&str) -> Option<String>) -> Option<McpServerConfig> {
+    let (host, port) = crate::services::integration_config::mcp_target(get)?;
+    Some(McpServerConfig {
+        server_id: "claude-flow".to_string(),
+        server_type: McpServerType::ClaudeFlow,
+        host,
+        port,
+        enabled: true,
+        discovery_interval_ms: 3000,
+        timeout_ms: 10000,
+        retry_attempts: 3,
+    })
 }
 
 impl MultiMcpAgentDiscovery {
@@ -212,22 +220,14 @@ impl MultiMcpAgentDiscovery {
     pub async fn initialize_default_servers(&self) {
         let mut servers = self.servers.write().await;
 
-        servers.insert(
-            "claude-flow".to_string(),
-            McpServerConfig {
-                server_id: "claude-flow".to_string(),
-                server_type: McpServerType::ClaudeFlow,
-                host: claude_flow_host(|k| std::env::var(k).ok()),
-                port: std::env::var("MCP_TCP_PORT")
-                    .unwrap_or_else(|_| "9500".to_string())
-                    .parse()
-                    .unwrap_or(9500),
-                enabled: true,
-                discovery_interval_ms: 3000,
-                timeout_ms: 10000,
-                retry_attempts: 3,
-            },
-        );
+        match claude_flow_server(crate::services::integration_config::process_env) {
+            Some(server) => {
+                servers.insert(server.server_id.clone(), server);
+            }
+            None => info!(
+                "[MultiMcpAgentDiscovery] claude-flow not polled: the MCP server is not configured (set MCP_HOST)"
+            ),
+        }
 
         servers.insert(
             "ruv-swarm".to_string(),
@@ -1063,8 +1063,10 @@ mod subscriber_tests {
         assert_eq!(statuses[0].server_id, "dead");
     }
 
+    /// VCS-02: claude-flow is polled only when the one resolver finds an MCP
+    /// server, and then at exactly the host and port `BotsClient` would use.
     #[test]
-    fn claude_flow_host_matches_the_bots_client_order() {
+    fn claude_flow_server_uses_the_shared_resolver() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |k: &str| {
                 pairs
@@ -1073,12 +1075,17 @@ mod subscriber_tests {
                     .map(|(_, v)| v.to_string())
             }
         };
-        assert_eq!(claude_flow_host(env(&[])), "multi-agent-container");
-        assert_eq!(claude_flow_host(env(&[("MCP_HOST", "mcp")])), "mcp");
+        assert!(claude_flow_server(env(&[])).is_none());
+        let both: &'static [(&str, &str)] = &[
+            (crate::services::integration_config::MCP_VARIABLES[0], "mcp"),
+            (crate::services::integration_config::MCP_VARIABLES[2], "9600"),
+        ];
+        let server = claude_flow_server(env(both)).unwrap();
         assert_eq!(
-            claude_flow_host(env(&[("MCP_HOST", "mcp"), ("CLAUDE_FLOW_HOST", "cf")])),
-            "cf"
+            (server.host.clone(), server.port),
+            crate::services::integration_config::mcp_target(env(both)).unwrap()
         );
+        assert_eq!((server.host.as_str(), server.port), ("mcp", 9600));
     }
 
     #[test]

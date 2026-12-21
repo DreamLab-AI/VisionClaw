@@ -1063,9 +1063,13 @@ impl SpeechService {
         voice_cmd: VoiceCommand,
         context_manager: Arc<VoiceContextManager>,
     ) -> String {
-        let mcp_host =
-            std::env::var("MCP_HOST").unwrap_or_else(|_| "multi-agent-container".to_string());
-        let mcp_port = std::env::var("MCP_TCP_PORT").unwrap_or_else(|_| "9500".to_string());
+        let Some((mcp_host, mcp_port)) = crate::services::integration_config::mcp_target(
+            crate::services::integration_config::process_env,
+        ) else {
+            info!("Voice command not executed: the MCP server is not configured (set MCP_HOST)");
+            return "Agent commands are not available: no agent runtime is configured.".to_string();
+        };
+        let mcp_port = mcp_port.to_string();
 
         let session_id = context_manager
             .get_or_create_session(Some(voice_cmd.session_id.clone()), None)

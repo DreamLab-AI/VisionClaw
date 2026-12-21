@@ -12,9 +12,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("Starting enhanced TCP connection test for Claude Flow MCP");
 
-    let host =
-        std::env::var("CLAUDE_FLOW_HOST").unwrap_or_else(|_| "multi-agent-container".to_string());
-    let port = std::env::var("MCP_TCP_PORT").unwrap_or_else(|_| "9500".to_string());
+    let Some((host, port)) = visionclaw_server::services::integration_config::mcp_target(
+        visionclaw_server::services::integration_config::process_env,
+    ) else {
+        error!("No MCP server is configured: set MCP_HOST (and MCP_TCP_PORT if not 9500)");
+        std::process::exit(2);
+    };
 
     info!("Connecting to {}:{}...", host, port);
 

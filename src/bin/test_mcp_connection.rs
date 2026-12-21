@@ -14,15 +14,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("Testing MCP TCP connectivity");
 
+    let Some((host, port)) = visionclaw_server::services::integration_config::mcp_target(
+        visionclaw_server::services::integration_config::process_env,
+    ) else {
+        error!("No MCP server is configured: set MCP_HOST (and MCP_TCP_PORT if not 9500)");
+        std::process::exit(2);
+    };
     let mut servers = HashMap::new();
-    servers.insert(
-        "localhost-9500".to_string(),
-        ("localhost".to_string(), 9500),
-    );
-    servers.insert(
-        "multi-agent-container-9500".to_string(),
-        ("multi-agent-container".to_string(), 9500),
-    );
+    servers.insert(format!("{host}-{port}"), (host, port));
 
     let connectivity_results = test_mcp_connectivity(&servers).await;
 
