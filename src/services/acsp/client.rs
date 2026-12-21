@@ -984,6 +984,9 @@ async fn admit_and_record_supersession(
         }
         Ok(SupersessionOutcome::Replay) => Ok(()),
         Err(EnrichmentStoreError::SupersessionTarget(why)) => Err(SupersessionFate::AwaitingTarget(why)),
+        // A second successor of one decision (review 6, F3): kept as refused,
+        // with the reason, on the lifecycle view; the first received stands.
+        Err(EnrichmentStoreError::SecondSuccessor(why)) => Err(SupersessionFate::Refused(why)),
         Err(e) => Err(SupersessionFate::Store(e.to_string())),
     }
 }
@@ -1572,16 +1575,26 @@ mod tests {
         assert!(intake.accept(&off).await.is_none());
         let elsewhere = supersede(&approver(), "vc-elev-s3", approval.correlation_id(), "reject", 3_030);
         assert!(intake.accept(&elsewhere).await.is_none());
-        // A second supersession of the same decision follows the forum's
-        // chain and is recorded (independent review 3, finding 8).
+        // A second supersession of the same decision (a sibling of `sup`) is
+        // refused and kept with its reason: one successor per decision, the
+        // first received (independent review 6, F3; before, it was recorded
+        // and the earliest-signed sibling was followed).
         let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
         assert!(intake.accept(&twice).await.is_none());
-        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 3);
+        assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 2);
         // The refused ones are kept with their reasons, not only logged; the
         // one naming a decision of another case waits for a target that is
         // not on this case.
         let inbox = f.repo.supersession_inbox(None).await.unwrap();
-        assert_eq!(inbox.len(), 2, "{inbox:?}");
+        assert_eq!(inbox.len(), 3, "{inbox:?}");
+        let second = inbox.iter().find(|p| p.superseding_event_id == twice.id.to_hex()).unwrap();
+        assert_eq!(second.state, "refused");
+        assert!(second.reason.as_deref().unwrap().starts_with("second_successor:"), "{second:?}");
+        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(&f.repo).await.unwrap();
+        assert!(
+            view["supersessions_refused"].as_array().unwrap().iter().any(|r| r["superseding_event_id"] == twice.id.to_hex()),
+            "the refusal is not on the lifecycle view: {view}"
+        );
         assert!(f.repo.claim_application("vc-elev-s3").await.unwrap());
     }
 

@@ -21,6 +21,9 @@
 //!   case's chain has passed through a refusal it never moves into
 //!   `applying` or `elevating`, reaches `elevated` only from an `elevating`
 //!   entered before the refusal, and is never `approved` or `failed`.
+//! * F3: a second successor of the decision signed BEFORE the first one
+//!   (`SupersedeSiblingBackdated`), beside the later-signed sibling.
+//!   Invariant: no decision or supersession has two recorded successors.
 //!
 //! The seed is fixed for reproducibility; `LIFECYCLE_PROPERTY_SEED` overrides
 //! it and `LIFECYCLE_PROPERTY_SEQUENCES` the number of sequences.
@@ -61,6 +64,9 @@ enum Ev {
     /// A re-approval superseding the refusal in force (independent review
     /// 6, F2): an approval brought back into force by a supersession.
     Reinstate(usize),
+    /// A second successor of the decision signed BEFORE the first one
+    /// (independent review 6, F3): a backdated sibling.
+    SupersedeSiblingBackdated(usize, bool),
     Claim(usize),
     /// The application asks the store, then requests the pull request.
     OpenPr(usize),
@@ -78,7 +84,7 @@ enum Ev {
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..21) {
+    match rng.gen_range(0..22) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -101,7 +107,8 @@ fn random_event(rng: &mut StdRng) -> Ev {
             }
         }
         19 => Ev::ResolvePr(s, b),
-        _ => Ev::Reinstate(s),
+        20 => Ev::Reinstate(s),
+        _ => Ev::SupersedeSiblingBackdated(s, b),
     }
 }
 
@@ -191,6 +198,20 @@ async fn supersede(
     signer: String,
     approve: bool,
 ) {
+    supersede_at(repo, m, case_id, target, signer, approve, false).await
+}
+
+/// [`supersede`], signed `backdated` well before every other supersession
+/// of the sequence (still after the decision it names).
+async fn supersede_at(
+    repo: &SqliteEnrichmentRepository,
+    m: &mut Model,
+    case_id: &str,
+    target: String,
+    signer: String,
+    approve: bool,
+    backdated: bool,
+) {
     m.counter += 1;
     let s = StoredSupersession {
         superseding_event_id: format!("{:064x}", m.counter),
@@ -202,7 +223,7 @@ async fn supersede(
         approver_label: Some("human".into()),
         action: if approve { "approve" } else { "reject" }.into(),
         reasoning: Some("second review".into()),
-        signed_at_s: now_s() + m.counter as i64,
+        signed_at_s: if backdated { now_s() - 100_000 + m.counter as i64 } else { now_s() + m.counter as i64 },
         recorded_at_ms: now_ms(),
         authority: "forum-higher-role".into(),
         effect: SupersessionEffect::Recorded,
@@ -263,11 +284,12 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
         }
-        Ev::SupersedeSibling(s, approve) => {
+        Ev::SupersedeSibling(s, approve) | Ev::SupersedeSiblingBackdated(s, approve) => {
             if let Some(c) = latest(repo, subject(s)).await {
                 if let Some(f) = repo.outcome_in_force(&c.case_id).await.unwrap() {
-                    let signer = m.higher.public_key().to_hex();
-                    supersede(repo, m, &c.case_id, f.decision_event_id, signer, approve).await;
+                    let signer = m.original.public_key().to_hex();
+                    let back = matches!(ev, Ev::SupersedeSiblingBackdated(..));
+                    supersede_at(repo, m, &c.case_id, f.decision_event_id, signer, approve, back).await;
                 }
             }
         }
@@ -392,8 +414,8 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
 /// walk from it is not approval-class, judged here from the raw rows and
 /// independently of [`super::lifecycle::OUTCOME_IN_FORCE_SQL`]: the root is
 /// the case's signed decision; each step follows the successor of the
-/// current link (of two, the earlier signed, then the lower id). `None`
-/// when no signed decision is recorded.
+/// current link (there is one: see [`invariants`], F3). `None` when no
+/// signed decision is recorded.
 async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> Option<bool> {
     use super::status_for_outcome;
     let decisions = repo.decisions_for(case_id).await.unwrap();
@@ -406,7 +428,7 @@ async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> 
             .iter()
             .filter(|s| s.superseded_event_id == current)
             .min_by(|a, b| {
-                (a.signed_at_s, &a.superseding_event_id).cmp(&(b.signed_at_s, &b.superseding_event_id))
+                (a.recorded_at_ms, &a.superseding_event_id).cmp(&(b.recorded_at_ms, &b.superseding_event_id))
             })
         else {
             break;
@@ -499,6 +521,20 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             let branch = PrOwner::Case(c.case_id.clone()).branch();
             if m.branches.get(&branch) != Some(&c.case_id) {
                 return Err(format!("I3: {} is {state} with no pull request on its own branch", c.case_id));
+            }
+        }
+    }
+    // F3 (independent review 6): no decision or supersession has two
+    // recorded successors, whatever the signed dates.
+    for c in &all {
+        let sups = repo.supersessions(Some(&c.case_id)).await.unwrap();
+        let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+        for s in &sups {
+            if let Some(first) = seen.insert(&s.superseded_event_id, &s.superseding_event_id) {
+                return Err(format!(
+                    "F3: {} has two successors of {} recorded: {first} and {}",
+                    c.case_id, s.superseded_event_id, s.superseding_event_id
+                ));
             }
         }
     }
@@ -605,6 +641,13 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
         vec![
             Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::FailApplication(2), Ev::SupersedeHigher(2, false),
             Ev::Reinstate(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2), Ev::Repropose(2),
+        ],
+        // Review 6, F3: a higher role's reject while `applying`, then the
+        // original approver's sibling approval of the same decision,
+        // backdated: refused, so the reject stays in force.
+        vec![
+            Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::SupersedeHigher(0, false),
+            Ev::SupersedeSiblingBackdated(0, true), Ev::OpenPr(0),
         ],
         // L2: an off-chain sibling never overrides the chain.
         vec![

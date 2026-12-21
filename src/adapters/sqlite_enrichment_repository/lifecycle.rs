@@ -53,12 +53,16 @@
 //! ([`OUTCOME_IN_FORCE_SQL`], read through [`outcome_in_force_tx`]): start at
 //! the signed decision that decided the case and follow its supersession
 //! chain by its links (`superseded_event_id` → `superseding_event_id`). The
-//! forum accepts only one successor of a decision, so the chain is a line;
-//! should two successors of one link ever be recorded here, the EARLIER
-//! signed (then the lower event id) is followed, so dating a supersession
-//! ahead never wins (independent review 4, L2: before, the latest signed
-//! time across the whole case won, and a re-approval dated up to the future
-//! skew ahead could put an honest reject out of force). The supersession,
+//! chain is a line: [`SqliteEnrichmentRepository::record_supersession`]
+//! refuses a second successor of a decision or supersession that already has
+//! one, whatever its signed date (independent review 6, F3: the forum can
+//! store and relay two successors of one decision when the first one's
+//! projection is refused, so this is not left to the forum), and the relay
+//! intake keeps the refusal with its reason. Two successors of one link
+//! recorded by an earlier version are ordered by when they were received
+//! (`recorded_at_ms`, then the lower event id), never by a signer-chosen date
+//! (review 4, L2 had dating ahead win; the earliest-signed rule that replaced
+//! it let a backdated sibling win). The supersession,
 //! the claim, the retry, the retry route and the application's own checks
 //! all read it from there.
 //!
@@ -581,10 +585,11 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// The outcome in force for case `?1`: the signed decision that decided the
 /// case (the newest signed decision row; production records exactly one,
 /// since a second signed decision on a decided case is refused), then its
-/// supersession chain followed by its links. Where a link has more than one
-/// recorded successor, the earliest signed (then the lowest event id) is
-/// followed: the forum accepts only the first successor of a decision, and a
-/// supersession dated ahead must not win by its date (review 4, L2). The
+/// supersession chain followed by its links. A link has one successor (a
+/// second is refused when recorded, review 6, F3); where an earlier version
+/// recorded more than one, the first received (then the lowest event id) is
+/// followed, so no signer-chosen date decides it (review 4, L2; review 6,
+/// F3). The
 /// last row of the walk is the outcome in force. `path` carries every
 /// outcome on the walk, root first, separated by U+001F, so the caller can
 /// tell whether the chain ever passed through a refusal (independent review
@@ -609,7 +614,7 @@ WITH RECURSIVE
        AND s.superseding_event_id = (
              SELECT s2.superseding_event_id FROM enrichment_supersessions s2
               WHERE s2.case_id = ?1 AND s2.superseded_event_id = chain.event_id
-              ORDER BY s2.signed_at_s ASC, s2.superseding_event_id ASC
+              ORDER BY s2.recorded_at_ms ASC, s2.superseding_event_id ASC
               LIMIT 1))
 SELECT root.event_id, root.outcome, root.attributed,
        chain.event_id, chain.outcome, chain.depth, chain.path
@@ -1677,6 +1682,26 @@ impl SqliteEnrichmentRepository {
                         s.superseded_event_id, s.case_id
                     ))));
                 }
+                // One successor per decision (review 6, F3): the first
+                // received stands; any later one, whatever its signed date,
+                // is refused and changes nothing.
+                let first: Option<String> = tx
+                    .query_row(
+                        "SELECT superseding_event_id FROM enrichment_supersessions
+                         WHERE case_id = ?1 AND superseded_event_id = ?2
+                         ORDER BY recorded_at_ms ASC, superseding_event_id ASC LIMIT 1",
+                        rusqlite::params![&s.case_id, &s.superseded_event_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(first) = first {
+                    return Ok(Err(EnrichmentStoreError::SecondSuccessor(format!(
+                        "second_successor: decision {} on case {} already has a recorded successor {first}; \
+                         a decision has one successor here, the first received, as on the forum, so {} is \
+                         not recorded and changes nothing",
+                        s.superseded_event_id, s.case_id, s.superseding_event_id
+                    ))));
+                }
                 // The outcome in force before and after, from THE statement
                 // (I1); the new row is inserted first so the "after" read
                 // follows the chain through it.
@@ -2415,14 +2440,17 @@ mod tests {
         let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"2".repeat(64), &"3".repeat(64), "reject", 3)).await.unwrap());
         assert_eq!(e, SupersessionEffect::ApplicationStopped);
         assert_eq!(repo.get("vc-elev-c").await.unwrap().unwrap().status, "superseded");
-        // An earlier-signed supersession arriving late is recorded but not in force.
-        let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"1".repeat(64), &"5".repeat(64), "reject", 2)).await.unwrap());
-        assert_eq!(e, SupersessionEffect::Recorded);
+        // A second successor of the decision arriving late is refused,
+        // whatever its date (review 6, F3).
+        assert!(matches!(
+            repo.record_supersession(&sup("vc-elev-c", &"1".repeat(64), &"5".repeat(64), "reject", 2)).await,
+            Err(EnrichmentStoreError::SecondSuccessor(_))
+        ));
         // The reject is itself superseded by an approval: pending review only.
         let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"3".repeat(64), &"4".repeat(64), "approve", 4)).await.unwrap());
         assert_eq!(e, SupersessionEffect::PendingReview);
         assert_eq!(repo.get("vc-elev-c").await.unwrap().unwrap().status, "superseded");
-        assert_eq!(repo.supersessions(Some("vc-elev-c")).await.unwrap().len(), 4);
+        assert_eq!(repo.supersessions(Some("vc-elev-c")).await.unwrap().len(), 3);
     }
 
     /// Finding 7: a failed application is a named state with its reason,
@@ -2693,9 +2721,9 @@ mod tests {
         assert_eq!(next_generation("vc-elev-old-failed", &all), Ok(2));
     }
 
-    /// L2: the chain is followed by its links; signed time only breaks a tie
-    /// between two successors of one link, and the EARLIER wins, so a
-    /// supersession dated ahead never takes an honest one out of force.
+    /// L2: the chain is followed by its links; a supersession dated ahead
+    /// never takes an honest one out of force. Since review 6, F3, the
+    /// sibling dated ahead is refused outright (one successor per link).
     #[tokio::test]
     async fn r4_l2_the_outcome_in_force_follows_the_chain_not_the_latest_date() {
         let dir = tempfile::tempdir().unwrap();
@@ -2705,15 +2733,11 @@ mod tests {
         // A higher role rejects the approval (signed at 10)…
         repo.record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"2".repeat(64), "reject", 10)).await.unwrap();
         // …and the original signer's re-approval of the same decision,
-        // dated 600 s ahead, arrives afterwards: a sibling, off the chain.
-        let SupersessionOutcome::Recorded(s) = repo
-            .record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"3".repeat(64), "approve", 610))
-            .await
-            .unwrap()
-        else {
-            panic!("replay")
-        };
-        assert_eq!(s.effect, SupersessionEffect::Recorded);
+        // dated 600 s ahead, arrives afterwards: a second successor, refused.
+        assert!(matches!(
+            repo.record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"3".repeat(64), "approve", 610)).await,
+            Err(EnrichmentStoreError::SecondSuccessor(_))
+        ));
         let f = repo.outcome_in_force("vc-elev-l2").await.unwrap().unwrap();
         assert_eq!((f.event_id.as_str(), f.outcome.as_str(), f.depth), ("2".repeat(64).as_str(), "reject", 1));
         // A link deeper in the chain wins over an earlier-dated one higher up.
@@ -2953,5 +2977,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// F3: a second successor of a decision that already has one is refused
+    /// at intake, whatever its signed date, so a BACKDATED sibling can no
+    /// longer take an honest later supersession out of force (before, the
+    /// earliest-signed sibling was followed). Nothing is recorded for it.
+    #[tokio::test]
+    async fn r6_f3_a_second_successor_of_one_decision_is_refused_whatever_its_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        repo.create_or_update(&case("vc-elev-f3", CaseState::Approved)).await.unwrap();
+        seed_approval(&repo, "vc-elev-f3", &"1".repeat(64), true).await;
+        assert!(repo.claim_application("vc-elev-f3").await.unwrap());
+        // A higher role's reject, signed at 500.
+        repo.record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"2".repeat(64), "reject", 500))
+            .await
+            .unwrap();
+        // The original approver's sibling approval of the same decision,
+        // backdated to 101 (valid: no earlier than the decision it names).
+        let r = repo
+            .record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"3".repeat(64), "approve", 101))
+            .await;
+        let e = r.expect_err("a second successor of one decision was recorded");
+        assert!(e.to_string().contains("successor"), "{e}");
+        assert_eq!(repo.supersessions(Some("vc-elev-f3")).await.unwrap().len(), 1);
+        let f = repo.outcome_in_force("vc-elev-f3").await.unwrap().unwrap();
+        assert_eq!((f.event_id, f.outcome.as_str()), ("2".repeat(64), "reject"));
+        // So the application stops at its next step.
+        assert!(!repo.confirm_in_force("vc-elev-f3").await.unwrap());
+        // Dated after the first successor: refused just the same.
+        assert!(repo
+            .record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"4".repeat(64), "approve", 900))
+            .await
+            .is_err());
+        // A successor of the successor (the chain) is still recorded.
+        assert!(repo
+            .record_supersession(&sup("vc-elev-f3", &"2".repeat(64), &"5".repeat(64), "approve", 600))
+            .await
+            .is_ok());
     }
 }

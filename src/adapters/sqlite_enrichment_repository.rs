@@ -244,6 +244,13 @@ pub enum EnrichmentStoreError {
     /// one that has already been superseded.
     #[error("supersession refused: {0}")]
     SupersessionTarget(String),
+    /// A supersession names a decision (or supersession) that already has a
+    /// recorded successor on its case. A decision has at most one successor
+    /// here, the first received, as on the forum, so ordering between
+    /// siblings never depends on a signer-chosen date (independent review 6,
+    /// F3). The refusal is kept with its reason by the relay intake.
+    #[error("supersession refused: {0}")]
+    SecondSuccessor(String),
     /// A status change the state machine does not allow
     /// ([`lifecycle::TRANSITIONS`]), or not through this call.
     #[error("transition {from} -> {to} refused: {why}")]
@@ -1531,10 +1538,16 @@ mod tests {
             repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap(),
             SupersessionOutcome::Replay
         );
-        // A second supersession of the same decision is recorded too (the
-        // forum's chain is followed, independent review 3, finding 8); the
-        // outcome in force is still not an approval, so nothing changes.
-        let o = repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await.unwrap();
+        // A second supersession of the same decision is refused: one
+        // successor per decision, the first received (independent review 6,
+        // F3); a supersession of the supersession (the chain, review 3,
+        // finding 8) is recorded, and the outcome in force is still not an
+        // approval, so nothing changes.
+        assert!(matches!(
+            repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await,
+            Err(EnrichmentStoreError::SecondSuccessor(_))
+        ));
+        let o = repo.record_supersession(&sup("c1", &"a".repeat(64), 'b', "amend")).await.unwrap();
         assert_eq!(effect(o).0, SupersessionEffect::Recorded);
         // A decision not recorded here is still refused.
         assert!(matches!(
