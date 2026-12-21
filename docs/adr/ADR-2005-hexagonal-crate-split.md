@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -494,5 +494,13 @@ The decision holds.
 Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
 
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`e673cf23c`), `src/services/github_pr_service.rs` (`b7b9efd49`): the boot reconciliation, drive gate and pre-request check stay in the root crate's actor layer, reading the store through the existing adapter; the pull-request service stays a root-crate service. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`1c2640eda`)
+
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
 The decision holds.

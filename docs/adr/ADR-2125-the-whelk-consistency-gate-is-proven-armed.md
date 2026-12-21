@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -153,5 +153,13 @@ The decision holds.
 Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`e673cf23c`, `b7b9efd49`): after the consistency gate passes, the actor asks the store once more that the approval is still in force before requesting the pull request, which is now on a branch of its own. The gate still runs on every claim, before any pull request, and still fails closed; a drive now waits for boot reconciliation.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`1c2640eda`)
+
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the cycle now expires stale pending cases and re-checks unconfirmed requests before it proposes. The drive (and the cycle) wait for a boot reconciliation that succeeded. The consistency gate is not touched: it still runs on every claim, before any pull request, and still fails closed.
 
 The decision holds.

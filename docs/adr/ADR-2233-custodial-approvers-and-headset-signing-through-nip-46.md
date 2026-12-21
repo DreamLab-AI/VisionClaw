@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: adc4ba2963d9340682c39e1931d5f90eee6b010b
+verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
 verified_paths: [src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -303,3 +303,42 @@ A fourth independent reviewer read the third round's redesign at `723b5d747` (es
 ## Re-verification — 2026-12-21 (`adc4ba296`)
 
 `adc4ba296` removes a needless `mut` from the single-writer scan (`writer_scan.rs`); behaviour is unchanged. The note above holds.
+
+## Note — 2026-12-21: a sixth independent review — unconfirmed requests, reinstated approvals, one successor per decision
+
+A sixth independent reviewer read the fourth round's answer at `ed5a5dcea` (estate-audit file `r6-review-2026-12-21.md`). It found the four earlier conditions met and would merge once two more were fixed: F1 (MEDIUM), introduced by the relay retry `841d050c2`, and F2 (LOW). Five rounds running, a fix in this area had opened something beside it, the last one (F1) through a retry added for another finding. This round therefore adds no case state and no route. Each commit message states its interaction with supersession, retry, re-proposal, boot reconciliation, expiry and the open-case budget, and the property test (`lifecycle_properties.rs`) generates each new behaviour and asserts its invariant. Each fix was broken on purpose and the property test failed, shrinking to the reviewer's own sequence where there was one.
+
+**The two conditions.**
+1. *F1* (`d3c1d94e5`). A case-opening request the relay could not confirm now leaves its case `pending` with a `request_unconfirmed` marker in the body (not a state). Such a case is bound, so a decision the relay delivers on it is admitted, but it does not count against the open-case budget. Every 600 s cycle (the class-elevation `RunCycle`; a decision-elevation `Maintain` tick) asks the relay for the request by id:
+   - "held" confirms it;
+   - "not held" re-sends the same signed event from the journal, and `duplicate:` or a store confirms it;
+   - a definite refusal closes the case `publish_failed` with the forum's reason;
+   - no answer counts one check.
+
+   After six checks (about an hour) the case closes `publish_failed`, saying the relay could not be reached, so the subject may be proposed again. A final transport failure is now unconfirmed even when the lookup said "not held", because the send may still be in flight. Pending cases expire in the running process on the cycle timer by the rule boot uses (`case_application::expire_stale_pending`, shared by both actors). The one mismatch left: a send lands at the relay after the bound closed the case. The forum then shows an open case VisionClaw no longer tracks; a decision on it is refused at VisionClaw's intake (`decision_case_closed`); the next deliberate proposal is a separate case (`<base>--2`).
+2. *F2* (`b3e617641`). A case is applied only while EVERY link of its supersession chain is approval-class (`OutcomeInForce::chain_all_approval`, read by `permits_application`). So a chain that passed through a refusal is never applied, from any state: the reviewer's sequence (approve, claim, a higher role's reject, a re-approval of the reject) stops at `confirm_in_force` (`applying → superseded`), as it already did from `approved` or `failed`. This is the rule this ADR and the module documentation already stated.
+
+**The smaller findings.**
+- F3 (`d1788cb06`): the forum CAN store and relay two supersessions of one decision. Its ingest gate reads `superseded_by`, which only the projection writes after the event is stored and broadcast, and a refused projection leaves it unset (nostr-rust-forum `3af16705`, `crates/nostr-bbs-relay-worker/src/relay_do/nip_handlers.rs:1581-1591`, `:824-842`, `:2056`, `:2104-2106`, `:2177`, `receipts.rs:242-243`). VisionClaw now refuses a second successor at intake, whatever its date. The refusal is kept with its reason and shown on the lifecycle view (`supersessions_refused`). Siblings an earlier version recorded are ordered by when they were received, never by signed date.
+- F5 (`b589485d9`): a live claim is judged by the random process id alone, never the clock.
+- F6 (`1c2640eda`): the drive gate opens only after a boot reconciliation that succeeded. A failed one is retried after 2 s, doubling to at most 5 minutes. Meanwhile the actor claims, applies and cycles nothing; the relay intake and the merge poll carry on.
+- F7 (`5a3044e0c`, client sentence): a failed case whose approval was recorded without its signed event is not retryable (`approval_not_readmittable`, "re-propose the subject"); the store's retry agrees.
+- F8 (`a598c6fbd`): a legacy `applying` row with no signed approval is moved `applying → expired` under `legacy_reconciliation`, not logged as a supersession. This is the one new transition-table row.
+- F11 (`a79725220`): every call of the GitHub pull-request service has a 30 s request and 10 s connect timeout, the repository's existing 30 s convention for GitHub. A timeout fails the application with that reason.
+
+## Open for the owner to accept or not — 2026-12-21
+
+The following are NOT changed by this round. They are written here so that a person accepts them knowingly, or asks for them to be changed. They restate the sixth review's "residual risks a human should accept knowingly", with the items it left informational.
+
+- **Two successors on the forum** (F3). VisionClaw no longer depends on the forum never relaying two successors of one decision: it keeps the first it receives. But the forum's projection keeps the first it commits. If the two orders differ, the two sides name different successors. The VisionClaw side is visible on its lifecycle view.
+- **`elevated` records a merge, not that the approved draft landed** (F4). The merge poll reads only `merged`/`merged_at`. Anyone with push access can change the pull request's head after VisionClaw records it, so the signed decision's record can name content the forum never saw. The reviewer's smallest fix: compare the merged head, or the file on the base branch, with the case's draft digest at merge time.
+- **The branch-ownership check trusts a commit-message trailer** (`Case:` and `Draft-SHA256:` on the branch tip), which anyone with push access could write over a different tree. Anyone with that access can already change the repository directly.
+- **A second process on one data directory is unsupported and undetected.** A later process fails the earlier one's in-flight claims at its boot (since F5, whatever their time), and the earlier one's `mark_elevating` then finds the case moved.
+- **A backwards clock.** Since F5 a backwards clock no longer leaves an interrupted case `applying`. Clock-based rules remain: the 14-day TTL and the age of a case.
+- **Squatting of case ids** (review 4, M3): any registered forum agent can open VisionClaw's predictable case ids first. This remains accepted and is only made visible (`publish_failed`, "held by another request").
+- **I2's window**: I5 and I2 still leave the external pull-request call as an unguarded window. A supersession inside it is recorded as `pending-review` against an open pull request.
+- **The write-back of an overturned elevation approval persists** (F9). A decide-route approval writes `:summary` triples at once. They stay in the graph after a supersession recorded as `application-stopped` ("nothing applied"), and that write-back is no longer flagged for review.
+- **The retry route checks for a later generation outside the retry transaction** (F10). A re-proposal landing in that milliseconds-wide window lets both generations proceed.
+- **An `elevating` case whose pull request or repository was deleted** stays `elevating` for ever (it predates this branch).
+
+**Nobody has run this against a live relay, forum, signer or GitHub, nor started the server with these actors.** Everything above rests on source reading, library unit tests and the property test, a SQL replay by the reviewer, and, for F3, a reading of the forum's committed source. The actors' timers and message order were not run under Actix.

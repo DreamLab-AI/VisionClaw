@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: 1c2640eda3c05a1658033d5464500028b0c0b2cd
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -430,3 +430,12 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`e673cf23c`, `7f7a147de`): the claim and the retry require the approval to be in force, boot reconciliation runs before any drive, and the control centre offers Retry only when the server allows it. The judgment surfaces this record instruments keep their columns and reads.
 
 The decision holds. Not run: the probe itself (it needs the dev container and a live server).
+
+## Re-verification — 2026-12-21 (`1c2640eda`)
+
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): boot reconciliation and the expiry receipt are kept and extended. A pending case past the TTL now also expires in the running process on the 600 s cycle, by the same rule and with the same `elevation_expired` receipt (one function shared with boot, `case_application::expire_stale_pending`). Boot reconciliation that cannot read the store is retried after a back-off (2 s doubling to 5 minutes), and the actor claims, applies and cycles nothing until one succeeds; before, the failure was logged and the actor drove anyway. A pending case whose request the relay has not confirmed no longer counts against the open-case budget and is re-checked each cycle.
+- `src/adapters/sqlite_enrichment_repository.rs` (`d1788cb06`): a new store error, `SecondSuccessor`, for a second supersession of one decision. The judgment surfaces this record instruments keep their columns and reads.
+
+The decision holds; the expiry commitment is now met while the server runs, not only at boot. Not run: the probe itself (it needs the dev container and a live server).
