@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
+verified_commit: 3fd54f7ddae3fbcb1ac11a64dabb6214e64427a1
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -450,3 +450,7 @@ Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`
 - `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`270daaa2d`): the case detail shows an unconfirmed request (reason, since, checks); the lifecycle view lists unconfirmed requests and unreadable rows.
 
 The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
+
+## Re-verification — 2026-12-21 (`3fd54f7dd`)
+
+Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (a tenth independent review, w27; ADR-2233 note of the same date): the boot `Reconcile` handler waits for the relay intake's catch-up of missed decisions before the drive gate opens, and the decision subscription is started there. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).

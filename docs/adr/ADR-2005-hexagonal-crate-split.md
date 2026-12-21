@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
+verified_commit: 3fd54f7ddae3fbcb1ac11a64dabb6214e64427a1
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -509,3 +509,7 @@ The decision holds.
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The unconfirmed-request bound is measured in time and checks, a closure at the bound publishes the existing expiry receipt, and each actor starts its decision subscription only after boot reconciliation has succeeded (`spawn_decision_subscription`, the existing spawning code moved, not new code). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`3fd54f7dd`)
+
+Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`, a tenth independent review, w27; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. Boot reconciliation now starts the relay intake and waits for its paged catch-up of missed decisions before the drive gate opens (`case_application::await_catch_up`; the intake in `src/services/acsp/client.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
