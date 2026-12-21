@@ -18,9 +18,6 @@ use visionclaw_server::{
         speech_socket_handler::speech_socket_handler,
         validation_handler, workspace_handler,
     },
-    services::briefing_service::BriefingService,
-    services::management_api_client::ManagementApiClient,
-    services::nostr_bead_publisher::NostrBeadPublisher,
     services::nostr_bridge::NostrBridge,
     services::speech_service::SpeechService,
     services::{
@@ -732,27 +729,6 @@ async fn main() -> std::io::Result<()> {
 
     info!("Skipping redundant StartSimulation message to GraphServiceSupervisor for debugging stack overflow. Simulation should already be running from supervisor's started() method.");
 
-    // --- Briefing + Nostr services ---
-    // No default host: unset MANAGEMENT_API_HOST means the Management API is
-    // not configured (logged once, in AppState::new) and briefing calls fail
-    // fast with an explicit "not configured" error.
-    let management_api_client =
-        match visionclaw_server::services::integration_config::management_api_target(
-            visionclaw_server::services::integration_config::process_env,
-        ) {
-            Some((host, port)) => ManagementApiClient::new(
-                host,
-                port,
-                std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
-            ),
-            None => ManagementApiClient::disabled(),
-        };
-    let briefing_service = web::Data::new(BriefingService::new(management_api_client));
-
-    // Oxigraph provenance for NostrBeadPublisher deferred to Phase 2 (ADR-11).
-    // todo!("Phase 2: wire OxigraphOntologyRepository into NostrBeadPublisher for provenance triples")
-    let nostr_publisher = web::Data::new(NostrBeadPublisher::from_env());
-
     // Spawn bridge as background task (no-op if FORUM_RELAY_URL is not set).
     if let Some(bridge) = NostrBridge::from_env() {
         tokio::spawn(bridge.run());
@@ -1125,8 +1101,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(ontology_mutation_service.clone()))
             .app_data(web::Data::new(decision_service.clone()))
             .app_data(settings_repo_data.clone())
-            .app_data(briefing_service.clone())
-            .app_data(nostr_publisher.clone())
             .app_data(validation_service.clone())
             .app_data(physics_service.clone())
             .app_data(semantic_service.clone())
@@ -1256,9 +1230,6 @@ async fn main() -> std::io::Result<()> {
 
                     // Image generation via ComfyUI (Flux2)
                     .configure(visionclaw_server::handlers::configure_image_gen_routes)
-
-                    // Briefing workflow (voice → brief → role agents → debrief)
-                    .configure(visionclaw_server::handlers::configure_briefing_routes)
 
                     // Memory flash events (RuVector access → WS broadcast to power users)
                     .configure(visionclaw_server::handlers::configure_memory_flash_routes)

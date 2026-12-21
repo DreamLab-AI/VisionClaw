@@ -296,12 +296,10 @@ COMPRESSION-ENABLED=true
 
 ### Nostr Bead Provenance
 
-VisionClaw publishes a signed Nostr event (kind 30001, NIP-33) to the JSS relay for each
-completed brief → debrief cycle, providing cryptographic provenance. The
-`BeadLifecycleOrchestrator` coordinates the full
-lifecycle with retry, outcome classification, and learning capture (see
-[ADR-034](../../archive/adr/ADR-034-needle-bead-provenance.md) and
-[PRD](../../archive/prd/prd-bead-provenance-upgrade.md)).
+VisionClaw no longer publishes bead events. The briefing workflow that signed them
+(kind 30001) was deleted on 21 December 2026
+([ADR-2085](../../adr/ADR-2085-briefing-workflow-server-route-gap.md)). The bridge below
+still forwards kind 30001 events that another service puts on the source relay.
 
 VisionClaw mints its own signing key; never copy one from another service.
 Mint it inside the container, onto the persistent `visionclaw-data` volume:
@@ -323,7 +321,7 @@ printed. Register that public key in the forum relay's `agent_registry`.
 ACSP_PANEL_NOSTR_KEY_FILE=/app/data/keys/k_broker.key
 
 # Bead-provenance bridge key (64-char hex), read inline only by
-# nostr_bridge.rs / nostr_bead_publisher.rs. Also the last-resort fallback for
+# nostr_bridge.rs. Also the last-resort fallback for
 # the panel key when no key file and no ACSP_PANEL_NOSTR_PRIVKEY is set.
 VISIONCLAW_NOSTR_PRIVKEY=<64-char hex secret key>
 

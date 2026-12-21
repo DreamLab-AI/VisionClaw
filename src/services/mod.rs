@@ -80,10 +80,8 @@ pub mod provenance_writer;
 pub mod decision_service;
 // ADR-050 — decision elevation (the inverse corpus path): pure page draft/parse,
 // significance predicate, and the fire-and-forget sink the write door calls.
-pub mod briefing_service;
 pub mod decision_elevation;
 pub mod github_pr_service;
-pub mod nostr_bead_publisher;
 pub mod nostr_bridge;
 // PRD-008 §5.3 — Schnorr identity verifier for the XR presence handshake
 pub mod nostr_identity_verifier;

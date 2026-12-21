@@ -284,21 +284,6 @@ const bot = await apiCall('/bots/register', 'POST', {
   description: 'Automated knowledge graph curation agent',
   pubkey:      publicKey,
 })
-
-// Submit a brief and spawn role agents
-const brief = await apiCall('/briefs', 'POST', {
-  briefing: {
-    content: 'Analyse the design patterns subgraph for clustering opportunities',
-    roles:   ['analyst', 'curator', 'reviewer'],
-  },
-  user_context: { display_name: 'John', pubkey: publicKey },
-}) as { brief_id: string; bead_id: string; role_tasks: object[] }
-
-// Retrieve the consolidated debrief
-await apiCall(`/briefs/${brief.brief_id}/debrief`, 'POST', {
-  role_tasks:   brief.role_tasks,
-  user_context: { display_name: 'John', pubkey: publicKey },
-})
 ```
 
 ### 3f. GPU analytics

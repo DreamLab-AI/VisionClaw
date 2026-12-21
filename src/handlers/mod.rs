@@ -58,10 +58,6 @@ pub mod semantic_pathfinding_handler;
 pub mod tests;
 pub use semantic_pathfinding_handler::configure_pathfinding_routes;
 
-// Briefing workflow handler
-pub mod briefing_handler;
-pub use briefing_handler::configure_routes as configure_briefing_routes;
-
 // Memory flash handler (RuVector access → WS broadcast)
 pub mod memory_flash_handler;
 pub use memory_flash_handler::configure_routes as configure_memory_flash_routes;
