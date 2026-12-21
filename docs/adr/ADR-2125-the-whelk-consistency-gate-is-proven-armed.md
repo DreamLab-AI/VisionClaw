@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3fd54f7ddae3fbcb1ac11a64dabb6214e64427a1
+verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -172,3 +172,7 @@ Governed change in `1c2640eda..937e89d51` to `src/actors/elevation_actor.rs` (br
 ## Re-verification — 2026-12-21 (`3fd54f7dd`)
 
 Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (a tenth independent review, w27; ADR-2233 note of the same date): boot ordering only (the gate opens after the catch-up of missed decisions). `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`9c55d0fc4`)
+
+Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the forum confirmation runs after the gate, immediately before the pull request; boot ordering and the merge poll change. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.

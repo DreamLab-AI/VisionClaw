@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3fd54f7ddae3fbcb1ac11a64dabb6214e64427a1
+verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -513,3 +513,7 @@ Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`
 ## Re-verification — 2026-12-21 (`3fd54f7dd`)
 
 Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`, a tenth independent review, w27; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. Boot reconciliation now starts the relay intake and waits for its paged catch-up of missed decisions before the drive gate opens (`case_application::await_catch_up`; the intake in `src/services/acsp/client.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`9c55d0fc4`)
+
+Governed change in `3fd54f7dd..9c55d0fc4` (a twelfth independent review, w30; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The boot gate no longer waits for the relay intake; each case is confirmed with the forum immediately before it is applied (`case_application::confirm_at_point_of_use`, over the new root-crate module `src/services/acsp/forum_confirmation.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.

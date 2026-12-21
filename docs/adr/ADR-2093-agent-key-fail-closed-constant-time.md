@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 937e89d5150d8ad87cf4bbdde4a37acb430bf952
+verified_commit: 9c55d0fc4ac5b79b47dd335a74fbc53767590773
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -184,3 +184,7 @@ The decision holds.
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_handler.rs` (branch `fix/golden-thread-2026-12-20`; ADR-2233 notes of the sixth and eighth independent reviews): the case history gains `request_unconfirmed` and the lifecycle view `pending_unconfirmed` and `unreadable_cases`, plus their tests; earlier commits in the range changed the decision admission, the lifecycle views and the retry route, each recorded in ADR-2233's notes. The agent-key check this record governs (`src/utils/agent_key.rs`, the fail-closed, constant-time comparison, and the enrichment decision route with no bypass in any profile) is untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`9c55d0fc4`)
+
+Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_handler.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the lifecycle view's failed cases gain `forum_unconfirmed`. The agent-key check this record governs is untouched. The decision holds.
