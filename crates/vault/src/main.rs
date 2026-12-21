@@ -383,6 +383,13 @@ struct BuildArgs {
 }
 
 fn main() -> ExitCode {
+    // The server library logs through `log`; without a logger its warnings
+    // and errors were lost (independent review 19, B8). Warnings and above
+    // by default, `RUST_LOG` to change it; always to stderr.
+    #[cfg(feature = "apply")]
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
+        .target(env_logger::Target::Stderr)
+        .init();
     match run() {
         Ok(code) => code,
         Err(e) => {
@@ -465,19 +472,27 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         eprintln!("{}", visionclaw_server::services::vault_apply::NO_HUMAN_SIGNER_WARNING);
     }
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let outcome = runtime.block_on(apply_vault_case(&cfg, &args.case)).map_err(anyhow::Error::msg)?;
-    emit(json_out, &serde_json::to_value(&outcome)?, || match &outcome {
-        VaultApplyOutcome::Applied { case_id, page, decision_event_id, proposal_event_id, state, note } => {
-            println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum holds the applied receipt");
-            if let Some(n) = note {
-                println!("  {n}");
+    let report = runtime.block_on(apply_vault_case(&cfg, &args.case)).map_err(anyhow::Error::msg)?;
+    emit(json_out, &serde_json::to_value(&report)?, || {
+        match &report.outcome {
+            VaultApplyOutcome::Applied { case_id, page, decision_event_id, proposal_event_id, state, note } => {
+                println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum accepted the applied receipt from this key");
+                if let Some(n) = note {
+                    println!("  note: {n}");
+                }
             }
+            VaultApplyOutcome::AlreadyApplied { case_id } => println!("{case_id} was already applied; nothing written or posted"),
+            VaultApplyOutcome::Refused { case_id, code, reason } => println!("REFUSED {case_id} [{code}]: {reason}"),
+            VaultApplyOutcome::Held { case_id, class, reason } => println!("HELD {case_id} [{class}]: {reason}"),
         }
-        VaultApplyOutcome::AlreadyApplied { case_id } => println!("{case_id} was already applied; nothing written or posted"),
-        VaultApplyOutcome::Refused { case_id, code, reason } => println!("REFUSED {case_id} [{code}]: {reason}"),
-        VaultApplyOutcome::Held { case_id, class, reason } => println!("HELD {case_id} [{class}]: {reason}"),
+        for n in &report.needs_person {
+            println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
+        }
+        for f in &report.removed_temporary_files {
+            println!("removed {f}, a temporary file left by a run that stopped");
+        }
     })?;
-    Ok(ExitCode::from(outcome.exit_code()))
+    Ok(ExitCode::from(report.exit_code()))
 }
 
 /// `vault verify`: the offline checks here, the events through the server

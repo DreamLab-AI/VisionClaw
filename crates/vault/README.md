@@ -172,8 +172,55 @@ non-empty `blockers` list is emitted (so the refusal is auditable) and exits 1
 **without** being posted. A `--level schema` proposal declares
 `Stakes::Critical`, which floors the panel's risk tier at High.
 
-Landing a promoted proposal — the amend (`apply`) and the creation (`create`)
-— is `ontomark`'s job now; `vault` only builds, blocks and posts the proposal.
+Each single-page proposal is filed as case `vault-<digest>` and commits, in its
+`base` field and so in its digest, to the whole page it was made against
+(`sha256:<hex>` of its bytes, or `absent` for a creation). The forum's operator
+must assign the case prefix `vault-` to the key `vault propose` signs with (and
+`vc-` to VisionClaw's panel key) before the forum's `GOVERNANCE_CASE_NAMESPACE`
+is set to `enforce`.
+
+The ungoverned verbs (`edit`, `create`, and `apply <proposal.json>`) are
+`ontomark`'s. The governed `vault apply <case>` below applies a case only once a
+human has decided it on the forum.
+
+### `vault apply` and `vault verify` (VisionClaw ADR-2234, proposed)
+
+```bash
+# Apply a decided case, with the key that proposed it (it alone may post the
+# forum's receipt). Exit 0 applied, 2 refused, 3 held (re-run), 4 applied but
+# another written case needs a person.
+VAULT_NOSTR_SECRET=… VISIONCLAW_DECISION_APPROVERS=<hex>,<hex>:custodial \
+  vault apply vault-<digest> --data-dir ~/.vault-apply \
+  --forum-api https://forum-api.example --relay wss://relay.example
+
+# Check every page stamped as reviewed: offline (VERIFIED is impossible
+# offline; a consistent stamp is UNVERIFIABLE OFFLINE), or against the forum,
+# or against a directory of signed events. Exit 1 on any INVALID.
+vault verify
+vault verify --forum-api https://forum-api.example --relay wss://relay.example
+vault verify --events ./saved-events "Knowledge Graph"
+```
+
+`vault apply` refuses any decision whose signer in force is not a human
+roster key. `--allow-no-human-signer` (a flag, never an environment variable)
+admits a custodial key's approval on a development vault only: it is refused
+when a production profile is declared, warns loudly, and the page's stamp and
+the case's record say "no human signer". Warnings and errors from the
+library go to stderr (`RUST_LOG` to change the level, default `warn`).
+
+**Building it.** `vault apply` and `vault verify --forum-api/--events` need
+`cargo build -p vault --features apply`, which links the whole VisionClaw
+server library. The server depends unconditionally on its GPU crates
+(`visionclaw-gpu`, `cust`, `cudarc`), so the build needs what the server's
+build needs: the CUDA toolkit headers and libraries (`CUDA_PATH`, with the
+stub `libcuda` enough to link), `nvcc` or the prebuilt PTX files, OpenSSL and
+libclang. A cargo feature that drops the GPU parts for this tool is not small
+(the dependencies are not optional anywhere in the server), so it is not
+offered. At **run** time the binary needs no CUDA library: its dynamic
+dependencies are `libstdc++`, `libssl`, `libcrypto`, `libgcc_s` and glibc
+(`readelf -d` on a debug build, 2026-12-21; no `libcuda` or `libcudart`
+entry). The default build (`vault verify` offline, and everything else here)
+needs none of this.
 
 ### `vault gate` / `vault conflicts`
 

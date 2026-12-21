@@ -1623,6 +1623,44 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
+    /// Bind a `pending` vault case to `request_event_id`, a newer request for
+    /// the same case (the same change: its content hashes to the case id)
+    /// that the forum's decision cites, re-posted while the case was
+    /// undecided (`vault apply`, ADR-2234; independent review 19, B6). The
+    /// request it replaces is kept in the body (`rebound_from_requests`).
+    /// True when rebound; false when the case is not `pending`.
+    pub async fn rebind_pending_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let request_event_id = request_event_id.to_ascii_lowercase();
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1 AND status = 'pending'",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(mut body) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else {
+                return Ok(Ok(false));
+            };
+            let mut from: Vec<serde_json::Value> =
+                body.get("rebound_from_requests").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            if let Some(old) = body.get("request_event_id").filter(|v| !v.is_null()).cloned() {
+                from.push(old);
+            }
+            body["rebound_from_requests"] = serde_json::Value::Array(from);
+            body["request_event_id"] = serde_json::json!(request_event_id);
+            tx.execute(
+                "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
+                 WHERE case_id = ?1 AND status = 'pending'",
+                rusqlite::params![&case_id, body.to_string()],
+            )?;
+            Ok(Ok(true))
+        })
+        .await
+    }
+
     /// Note on an `applying` vault case, before its page is written, the
     /// whole-page digest of the page `vault apply` is about to write
     /// (ADR-2234; key [`crate::services::vault_apply::WRITE_INTENT_KEY`]). It

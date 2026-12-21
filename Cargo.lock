@@ -7221,6 +7221,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "env_logger 0.11.8",
  "hex",
  "horned-owl",
  "indexmap 2.10.0",

@@ -1158,17 +1158,29 @@ impl LiveForum {
     /// Post one application stage of the receipt of decision
     /// `response_event_id` (`POST /api/governance/receipts/{id}/application`,
     /// NIP-98 over the body, under this forum's key, which must be the key
-    /// that raised the case). `Ok` when the forum took it, or already holds
-    /// it or a later stage (its compare-and-swap answers 409 "would regress or
-    /// repeat"); any other answer is `Err` with its class.
+    /// that raised the case, registered as an agent).
+    ///
+    /// Read against the forum's endpoint (`governance_api.rs`
+    /// `handle_receipt_application`, branch `fix/estate-audit-2026-12-20` at
+    /// `d4702f65`), independent review 19, B7: only a `200` whose body names
+    /// this receipt and this stage is [`ReceiptAnswer::Accepted`]. A `409`
+    /// "stage would regress or repeat" says the forum holds this stage or a
+    /// later one, but not which, nor who recorded it (an admin's
+    /// `not-applied` reads the same as this key's own earlier `applied`), so
+    /// it is [`ReceiptAnswer::NotAdvanced`], never success. The other `409`s
+    /// ("has not reached projection-committed", "requires consumer-received
+    /// first") are not yet, and a lost compare-and-swap ("changed
+    /// concurrently") is retried once: both `unreachable`. `403` (not a
+    /// registered agent, not the case's owner) is `not-configured`.
     pub(crate) async fn post_receipt_stage(
         &self,
         response_event_id: &str,
         stage: &str,
         acknowledgement: &str,
-    ) -> Result<(), ForumFailure> {
+    ) -> Result<ReceiptAnswer, ForumFailure> {
         let api = self.api.as_deref().map_err(|why| ForumFailure::not_configured(why.clone()))?;
-        let url = format!("{api}/api/governance/receipts/{}/application", response_event_id.to_ascii_lowercase());
+        let id = response_event_id.to_ascii_lowercase();
+        let url = format!("{api}/api/governance/receipts/{id}/application");
         let body = serde_json::to_vec(&serde_json::json!({ "stage": stage, "acknowledgement": acknowledgement }))
             .map_err(|e| ForumFailure::invalid(e.to_string()))?;
         for attempt in 0..2 {
@@ -1185,13 +1197,22 @@ impl LiveForum {
                 .await
                 .map_err(|e| ForumFailure::unreachable(format!("POST {url}: {e}")))?;
             let status = resp.status().as_u16();
-            let answer = bounded_body(resp).await.map(|b| quoted(&String::from_utf8_lossy(&b), 300))?;
+            let raw = bounded_body(resp).await?;
+            let answer = quoted(&String::from_utf8_lossy(&raw), 300);
             match status {
                 200..=299 => {
+                    let v: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
+                    let names_it = v.get("stage").and_then(|s| s.as_str()) == Some(stage)
+                        && v.get("event_id").and_then(|s| s.as_str()).is_some_and(|e| e.eq_ignore_ascii_case(&id));
+                    if !names_it {
+                        return Err(ForumFailure::invalid(format!(
+                            "POST {url} answered {status} without naming receipt {id} at stage '{stage}': {answer}"
+                        )));
+                    }
                     self.health.note_ok();
-                    return Ok(());
+                    return Ok(ReceiptAnswer::Accepted);
                 }
-                409 if answer.contains("would regress or repeat") => return Ok(()),
+                409 if answer.contains("would regress or repeat") => return Ok(ReceiptAnswer::NotAdvanced(answer)),
                 409 if answer.contains("changed concurrently") && attempt == 0 => continue,
                 401 | 403 => {
                     return Err(ForumFailure::not_configured(format!(
@@ -1204,6 +1225,16 @@ impl LiveForum {
         }
         Err(ForumFailure::unreachable(format!("POST {url}: the receipt kept changing concurrently")))
     }
+}
+
+/// What the forum's receipt endpoint said to one stage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReceiptAnswer {
+    /// It recorded this stage now (a `200` naming the receipt and the stage).
+    Accepted,
+    /// It refused the stage as a regression or repeat: it holds this stage
+    /// or a later one, it does not say which or whose. The forum's text.
+    NotAdvanced(String),
 }
 
 #[cfg(test)]

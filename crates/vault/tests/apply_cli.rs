@@ -595,3 +595,43 @@ fn vault_verify_gives_each_verdict() {
     assert_eq!(edited.code, 1, "{}{}", edited.stdout, edited.stderr);
     assert!(edited.stdout.contains(&format!("INVALID {PAGE}")), "{}", edited.stdout);
 }
+
+/// Item 6b (B7): when the forum already holds a different terminal stage
+/// (an admin recorded `not-applied`), its 409 is not read as "the forum
+/// holds the applied receipt".
+#[test]
+fn a_receipt_the_forum_holds_at_another_stage_is_not_claimed() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), ("not-applied".into(), case_id.clone()));
+    let run = w.apply(&case_id, false, &[]);
+    assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(!run.stdout.contains("the forum holds the applied receipt"), "{}", run.stdout);
+    assert!(run.stdout.contains("receipt state unknown"), "{}", run.stdout);
+    assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 0);
+}
+
+/// Item 6c (B8): the library's warnings reach stderr, and the command's own
+/// output carries "confirmed by API only" when the relay was not consulted.
+#[test]
+fn the_libraries_warnings_and_the_api_only_note_are_shown() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    // A first run opens the case from the relay (no decision yet).
+    let first = w.apply(&case_id, false, &[]);
+    assert_eq!(first.code, 2, "{}{}", first.stdout, first.stderr);
+    w.decide(HUMAN, &request, "approve");
+    // Then the relay is gone: the case is confirmed by the API alone.
+    let mut cmd = w.command();
+    cmd.arg("apply")
+        .arg(&case_id)
+        .arg("--data-dir")
+        .arg(&w.data)
+        .args(["--forum-api", &w.forum_url, "--relay", "ws://127.0.0.1:9"])
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("confirmed by API only"), "stdout: {}", run.stdout);
+    assert!(run.stderr.contains("confirmed by the API only"), "stderr: {}", run.stderr);
+}

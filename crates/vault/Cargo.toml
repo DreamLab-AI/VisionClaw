@@ -27,13 +27,16 @@ jev = ["dep:visionclaw-jev", "dep:tokio"]
 # vault case. Off by default: it links the VisionClaw server library (its
 # admission, case lifecycle store and confirmation with the forum, the one
 # implementation of each), so it needs the server's build environment.
-apply = ["dep:visionclaw-server", "dep:tokio"]
+apply = ["dep:visionclaw-server", "dep:tokio", "dep:env_logger"]
 
 [dependencies]
 ontomark-compile = { version = "0.6.3", default-features = false, optional = true }
 visionclaw-jev = { path = "../visionclaw-jev", optional = true }
 tokio = { version = "1.47.1", features = ["rt", "time"], optional = true }
 visionclaw-server = { path = "../..", optional = true }
+# The `apply` build's logger: the server library's warnings and errors
+# ("confirmed by API only", possible tampering, receipt refusals) on stderr.
+env_logger = { version = "0.11.8", optional = true }
 # RDFS derivation certificates in the oo-cert/1 format (ADR-2147).
 rdfs-certificate = "0.1.0"
 vault-core = { path = "../vault-core" }
