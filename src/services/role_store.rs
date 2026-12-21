@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use log::{error, info, warn};
 use once_cell::sync::OnceCell;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 use tokio_rusqlite::Connection;
 
 use crate::models::rbac::UserRole;
@@ -386,9 +386,13 @@ impl RoleStore {
     pub async fn new(conn: Arc<Connection>) -> Result<Self, tokio_rusqlite::Error> {
         let (migrated, kept, total) = conn
             .call(|c| -> rusqlite::Result<_> {
-                c.execute_batch(AUDIT_TABLE_DDL)?;
-                c.execute_batch(UNSIGNED_WRITE_AUDIT_DDL)?;
-                let existing_sql: Option<String> = c
+                // One write transaction over look-then-create: a second
+                // process starting on the same file waits, then finds the
+                // tables made.
+                let tx = write_tx(c)?;
+                tx.execute_batch(AUDIT_TABLE_DDL)?;
+                tx.execute_batch(UNSIGNED_WRITE_AUDIT_DDL)?;
+                let existing_sql: Option<String> = tx
                     .query_row(
                         "SELECT sql FROM sqlite_master WHERE type='table' AND name='user_roles'",
                         [],
@@ -396,19 +400,18 @@ impl RoleStore {
                     )
                     .optional()?;
 
-                match existing_sql {
+                let outcome = match existing_sql {
                     // Fresh database — create the constrained table.
                     None => {
-                        c.execute_batch(&format!("CREATE TABLE user_roles {TABLE_COLUMNS};"))?;
-                        Ok((false, 0i64, 0i64))
+                        tx.execute_batch(&format!("CREATE TABLE user_roles {TABLE_COLUMNS};"))?;
+                        (false, 0i64, 0i64)
                     }
                     // Already constrained — nothing to do.
-                    Some(sql) if sql.contains("CHECK") => Ok((false, 0i64, 0i64)),
-                    // Legacy unconstrained table — rebuild inside a transaction,
-                    // validating existing rows (invalid ones are dropped and the
+                    Some(sql) if sql.contains("CHECK") => (false, 0i64, 0i64),
+                    // Legacy unconstrained table — rebuild, validating
+                    // existing rows (invalid ones are dropped and the
                     // user reverts to the default role — fail closed).
                     Some(_) => {
-                        let tx = c.transaction()?;
                         let total: i64 =
                             tx.query_row("SELECT COUNT(*) FROM user_roles", [], |r| r.get(0))?;
                         tx.execute_batch(&format!("CREATE TABLE user_roles_new {TABLE_COLUMNS};"))?;
@@ -425,10 +428,11 @@ impl RoleStore {
                             "DROP TABLE user_roles;
                              ALTER TABLE user_roles_new RENAME TO user_roles;",
                         )?;
-                        tx.commit()?;
-                        Ok((true, kept, total))
+                        (true, kept, total)
                     }
-                }
+                };
+                tx.commit()?;
+                Ok(outcome)
             })
             .await?;
 
@@ -533,7 +537,7 @@ impl RoleStore {
         let actor = assigned_by.clone().unwrap_or_else(|| "system".to_string());
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
+                let tx = write_tx(c)?;
                 let old = read_role(&tx, &key)?.into_option();
                 tx.execute(
                     "INSERT INTO user_roles (pubkey, role, assigned_by, updated_at)
@@ -572,7 +576,7 @@ impl RoleStore {
         let outcome: TxOutcome = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
+                let tx = write_tx(c)?;
 
                 // ADR-2010: re-resolve the CALLER's authority inside the same
                 // transaction that reads the target, so a concurrent demotion
@@ -664,7 +668,7 @@ impl RoleStore {
         let outcome: TxRemoval = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
+                let tx = write_tx(c)?;
 
                 // ADR-2010: caller authority is re-read inside the transaction.
                 let current = resolve_caller_role_in_tx(&tx, &caller, default_role)?;
@@ -893,6 +897,43 @@ impl RoleStore {
         Ok(assignments)
     }
 
+    /// Give `key` (canonical hex) `role` only if it has no explicit role, with
+    /// its audit record, in one transaction; `true` when it did. A role another
+    /// process assigned first stands.
+    async fn assign_if_unassigned(
+        &self,
+        key: &str,
+        role: UserRole,
+        assigned_by: &'static str,
+    ) -> Result<bool, RoleStoreError> {
+        let target = key.to_string();
+        let existing = self
+            .conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = write_tx(c)?;
+                let existing = read_role(&tx, &target)?;
+                if matches!(existing, ExistingRole::None) {
+                    tx.execute(
+                        "INSERT INTO user_roles (pubkey, role, assigned_by, updated_at)
+                         VALUES (?1, ?2, ?3, strftime('%s','now'))",
+                        rusqlite::params![target, role.as_str(), assigned_by],
+                    )?;
+                    record_audit(&tx, assigned_by, &target, None, Some(role))?;
+                    tx.commit()?;
+                }
+                Ok(existing)
+            })
+            .await?;
+        match existing {
+            ExistingRole::None => Ok(true),
+            ExistingRole::Some(_) => Ok(false),
+            ExistingRole::Invalid(role) => Err(RoleStoreError::InvalidRole {
+                pubkey: key.to_string(),
+                role,
+            }),
+        }
+    }
+
     /// Grant `Owner` to the pubkey named by [`RBAC_OWNER_PUBKEY_ENV`] if it has
     /// no explicit role yet. Idempotent; a no-op when the env var is unset.
     pub async fn bootstrap_owner_from_env(&self) -> Result<(), RoleStoreError> {
@@ -904,9 +945,10 @@ impl RoleStore {
         }
         match validate_pubkey(&owner) {
             Ok(key) => {
-                if self.get(&key).await?.is_none() {
-                    self.set(&key, UserRole::Owner, Some("bootstrap:env"))
-                        .await?;
+                if self
+                    .assign_if_unassigned(&key, UserRole::Owner, "bootstrap:env")
+                    .await?
+                {
                     info!("RBAC: bootstrapped Owner role for {key} from {RBAC_OWNER_PUBKEY_ENV}");
                 }
                 Ok(())
@@ -925,7 +967,18 @@ impl RoleStore {
 // Transaction helpers
 // ---------------------------------------------------------------------------
 
-/// The current role of a target row as read inside a transaction.
+/// Open a transaction that will write, taking SQLite's write lock at once.
+///
+/// Another process may hold the same file open (a second server, or a
+/// deployment overlapping its predecessor). A deferred transaction that reads
+/// and then writes fails at once with `SQLITE_BUSY` when another process
+/// commits in between, whatever the busy timeout, because its snapshot is
+/// stale. Taking the lock first makes the second writer wait for the first (up
+/// to the connection's busy timeout) and read what it committed.
+fn write_tx(c: &mut rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    c.transaction_with_behavior(TransactionBehavior::Immediate)
+}
+
 /// Append a role-change record inside the caller's open transaction, so the
 /// role update and its audit row commit or roll back together. No row is
 /// written when the role is unchanged (`old == new`).
@@ -952,6 +1005,7 @@ fn record_audit(
     Ok(())
 }
 
+/// The current role of a target row as read inside a transaction.
 enum ExistingRole {
     None,
     Some(UserRole),
@@ -1803,5 +1857,354 @@ mod tests {
         assert_eq!(log[0].old_role, None);
         assert_eq!(log[1].old_role, log[0].new_role, "records must chain");
         assert_eq!(store.get(PK_A).await.unwrap(), log[1].new_role);
+    }
+
+    // -----------------------------------------------------------------------
+    // Two processes, one database file (ADR-2010)
+    // -----------------------------------------------------------------------
+    //
+    // Inside one process every mutation runs on the single `tokio_rusqlite`
+    // connection thread, so nothing there tests SQLite's own locking. These
+    // tests start two more copies of this test binary, each with its own
+    // `RoleStore` on the same file, and release them together round by round.
+
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    const RACE_DIR: &str = "ROLE_STORE_RACE_DIR";
+    const RACE_SCENARIO: &str = "ROLE_STORE_RACE_SCENARIO";
+    const RACE_SIDE: &str = "ROLE_STORE_RACE_SIDE";
+    const PK_C: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
+    /// How long one side waits for the other. Generous: a loaded machine is
+    /// slow, and a dead process is noticed at once ([`Race::wait`]).
+    const PATIENCE: Duration = Duration::from_secs(240);
+
+    /// An empty database in WAL mode, as the settings repository leaves it
+    /// before a `RoleStore` is made on it. Switching to WAL is not under test.
+    fn wal_database(path: &Path) {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute_batch("PRAGMA journal_mode = WAL;")
+            .unwrap();
+    }
+
+    /// A store on the existing database at `path`, on its own connection with
+    /// rusqlite's default busy timeout, as in production.
+    async fn file_store(path: &Path) -> Result<RoleStore, String> {
+        let conn = Connection::open(path).await.map_err(|e| e.to_string())?;
+        RoleStore::new_with_default(Arc::new(conn), UserRole::Viewer)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// Pause between two looks at a marker file: short enough that both sides
+    /// start a round together.
+    fn pause() {
+        std::thread::sleep(Duration::from_micros(50));
+    }
+
+    /// Write `text` so that a waiter never sees a partial file.
+    fn publish(path: &Path, text: &str) {
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, text).unwrap();
+        std::fs::rename(tmp, path).unwrap();
+    }
+
+    fn label<T>(r: Result<T, RoleStoreError>) -> String {
+        match r {
+            Ok(_) => "ok".into(),
+            Err(RoleStoreError::CallerAuthorityChanged { .. }) => "caller-changed".into(),
+            Err(RoleStoreError::LastOwner) => "last-owner".into(),
+            Err(e) => format!("error: {e}"),
+        }
+    }
+
+    /// The body of a racing process; an ordinary test run returns at once.
+    #[tokio::test]
+    async fn race_process_body() {
+        let Ok(dir) = std::env::var(RACE_DIR) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        let scenario = std::env::var(RACE_SCENARIO).unwrap();
+        let side: usize = std::env::var(RACE_SIDE).unwrap().parse().unwrap();
+        let store = if scenario == "create" {
+            None
+        } else {
+            Some(file_store(&dir.join("roles.sqlite3")).await.unwrap())
+        };
+        publish(&dir.join(format!("ready-{side}")), "");
+        for round in 0.. {
+            let go = dir.join(format!("go-{round}"));
+            let stop = dir.join("stop");
+            let deadline = Instant::now() + PATIENCE;
+            while !go.exists() {
+                if stop.exists() {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "no round {round}");
+                pause();
+            }
+            let result = match (scenario.as_str(), &store) {
+                ("create", _) => file_store(&dir.join(format!("fresh-{round}.sqlite3")))
+                    .await
+                    .map_or_else(|e| format!("error: {e}"), |_| "ok".into()),
+                // Each Owner removes the other.
+                ("owners", Some(store)) => {
+                    let (me, other) = [(PK_A, PK_B), (PK_B, PK_A)][side];
+                    let me = CallerAuthority::new(me, false, UserRole::Owner);
+                    label(store.remove_checked(other, false, &me).await)
+                }
+                // The Owner demotes an Admin while that Admin grants a role.
+                ("demotion", Some(store)) if side == 0 => {
+                    let owner = CallerAuthority::new(PK_B, false, UserRole::Owner);
+                    label(store.assign_checked(PK_A, UserRole::Viewer, &owner).await)
+                }
+                ("demotion", Some(store)) => {
+                    let admin = CallerAuthority::new(PK_A, false, UserRole::Admin);
+                    label(store.assign_checked(PK_C, UserRole::Editor, &admin).await)
+                }
+                // One server bootstraps the Owner named in its environment
+                // while the other gives that key an explicit role.
+                ("bootstrap", Some(store)) if side == 0 => {
+                    label(store.bootstrap_owner_from_env().await)
+                }
+                ("bootstrap", Some(store)) => label(store.set(PK_A, UserRole::Viewer, None).await),
+                // Both sides change one target's role, 25 times each.
+                ("chain", Some(store)) => {
+                    let owner = CallerAuthority::new(PK_B, false, UserRole::Owner);
+                    let mut result = "ok".to_string();
+                    for i in 0..25 {
+                        let role =
+                            [UserRole::Viewer, UserRole::Editor, UserRole::Admin][(i + side) % 3];
+                        let r = label(store.assign_checked(PK_A, role, &owner).await);
+                        if r != "ok" {
+                            result = r;
+                        }
+                    }
+                    result
+                }
+                other => panic!("unknown scenario {:?}", other.0),
+            };
+            publish(&dir.join(format!("result-{round}-{side}")), &result);
+        }
+    }
+
+    struct Race {
+        dir: tempfile::TempDir,
+        children: Vec<std::process::Child>,
+    }
+
+    impl Race {
+        fn start(scenario: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            wal_database(&dir.path().join("roles.sqlite3"));
+            let children = (0..2)
+                .map(|side| {
+                    std::process::Command::new(std::env::current_exe().unwrap())
+                        .args(["services::role_store::tests::race_process_body", "--exact"])
+                        .env(RACE_DIR, dir.path())
+                        .env(RACE_SCENARIO, scenario)
+                        .env(RACE_SIDE, side.to_string())
+                        .env(RBAC_OWNER_PUBKEY_ENV, PK_A)
+                        .stdout(std::process::Stdio::null())
+                        .spawn()
+                        .unwrap()
+                })
+                .collect();
+            let mut race = Self { dir, children };
+            for side in 0..2 {
+                race.wait(side, &format!("ready-{side}"));
+            }
+            race
+        }
+
+        /// Wait for the marker file `name` that process `side` writes.
+        fn wait(&mut self, side: usize, name: &str) -> PathBuf {
+            let path = self.dir.path().join(name);
+            let deadline = Instant::now() + PATIENCE;
+            while !path.exists() {
+                let ended = self.children[side].try_wait().unwrap();
+                // It may have written the file and ended since the last look.
+                if let (Some(status), false) = (ended, path.exists()) {
+                    panic!("process {side} ended before {name}: {status}");
+                }
+                assert!(Instant::now() < deadline, "process {side}: no {name}");
+                pause();
+            }
+            path
+        }
+
+        fn db(&self) -> PathBuf {
+            self.dir.path().join("roles.sqlite3")
+        }
+
+        /// Release both processes into `round` and return what each reported.
+        fn round(&mut self, round: usize) -> [String; 2] {
+            publish(&self.dir.path().join(format!("go-{round}")), "");
+            [0, 1].map(|side| {
+                let path = self.wait(side, &format!("result-{round}-{side}"));
+                std::fs::read_to_string(path).unwrap()
+            })
+        }
+    }
+
+    impl Drop for Race {
+        fn drop(&mut self) {
+            let _ = std::fs::write(self.dir.path().join("stop"), "");
+            for child in &mut self.children {
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// Two servers starting on one new database both get a store: the schema
+    /// set-up must not fail because the other process created the table first
+    /// (`main.rs` refuses to start when it does).
+    #[test]
+    fn two_processes_can_create_the_store_at_once() {
+        let mut race = Race::start("create");
+        let failed: Vec<_> = (0..200)
+            .map(|i| {
+                wal_database(&race.dir.path().join(format!("fresh-{i}.sqlite3")));
+                race.round(i)
+            })
+            .filter(|r| r.iter().any(|s| s != "ok"))
+            .collect();
+        assert!(
+            failed.is_empty(),
+            "{} of 200 rounds: {failed:?}",
+            failed.len()
+        );
+    }
+
+    /// Both writers are authorised, so both must succeed every time, and the
+    /// audit must chain: each record's old role is the previous record's new
+    /// role, whichever process wrote it.
+    #[tokio::test]
+    async fn two_processes_changing_one_target_both_succeed_and_the_audit_chains() {
+        let mut race = Race::start("chain");
+        let store = file_store(&race.db()).await.unwrap();
+        store.set(PK_B, UserRole::Owner, None).await.unwrap();
+        let failed: Vec<_> = (0..8)
+            .map(|i| race.round(i))
+            .filter(|r| r.iter().any(|s| s != "ok"))
+            .collect();
+        let log = store.audit_for(PK_A).await.unwrap();
+        let mut previous = None;
+        for record in &log {
+            assert_eq!(
+                record.old_role, previous,
+                "record {} breaks the chain",
+                record.id
+            );
+            previous = record.new_role;
+        }
+        assert_eq!(store.get(PK_A).await.unwrap(), previous);
+        assert!(
+            failed.is_empty(),
+            "{} of 8 rounds: {failed:?}",
+            failed.len()
+        );
+    }
+
+    /// Two Owners removing each other from two processes: exactly one succeeds,
+    /// one Owner is always left, and the loser is told why.
+    #[tokio::test]
+    async fn two_processes_never_remove_the_last_owner() {
+        let mut race = Race::start("owners");
+        let store = file_store(&race.db()).await.unwrap();
+        let mut unexplained = Vec::new();
+        for i in 0..40 {
+            store.set(PK_A, UserRole::Owner, None).await.unwrap();
+            store.set(PK_B, UserRole::Owner, None).await.unwrap();
+            let results = race.round(i);
+            let owners = store
+                .list()
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|a| a.role == UserRole::Owner)
+                .count();
+            assert_eq!(owners, 1, "round {i}: {results:?}");
+            assert_eq!(
+                results.iter().filter(|r| *r == "ok").count(),
+                1,
+                "{results:?}"
+            );
+            if !results.iter().any(|r| r == "caller-changed") {
+                unexplained.push(results);
+            }
+        }
+        assert!(
+            unexplained.is_empty(),
+            "{} of 40: {unexplained:?}",
+            unexplained.len()
+        );
+    }
+
+    /// Bootstrapping the Owner never replaces a role another process has just
+    /// assigned: whichever commits first, the explicit role is what remains.
+    #[tokio::test]
+    async fn two_processes_the_bootstrap_never_overwrites_an_assigned_role() {
+        let mut race = Race::start("bootstrap");
+        let store = file_store(&race.db()).await.unwrap();
+        let mut wrong = Vec::new();
+        for i in 0..200 {
+            store
+                .conn
+                .call(|c| c.execute("DELETE FROM user_roles", []))
+                .await
+                .unwrap();
+            let results = race.round(i);
+            let role = store.get(PK_A).await.unwrap();
+            if role != Some(UserRole::Viewer) || results.iter().any(|r| r != "ok") {
+                wrong.push((role, results));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 200: {wrong:?}", wrong.len());
+    }
+
+    /// An Admin demoted by another process grants nothing afterwards: either
+    /// the grant is recorded before the demotion, or it is refused and absent.
+    #[tokio::test]
+    async fn two_processes_a_demoted_admin_grants_nothing_afterwards() {
+        let mut race = Race::start("demotion");
+        let store = file_store(&race.db()).await.unwrap();
+        store.set(PK_B, UserRole::Owner, None).await.unwrap();
+        let mut unexplained = Vec::new();
+        for i in 0..40 {
+            store.set(PK_A, UserRole::Admin, None).await.unwrap();
+            store.set(PK_C, UserRole::Viewer, None).await.unwrap();
+            let results = race.round(i);
+            assert_eq!(
+                store.get(PK_A).await.unwrap(),
+                Some(UserRole::Viewer),
+                "{results:?}"
+            );
+            let granted = store.get(PK_C).await.unwrap() == Some(UserRole::Editor);
+            let last = |log: Vec<RoleAuditRecord>| log.last().map(|r| r.id).unwrap();
+            let demoted_at = last(store.audit_for(PK_A).await.unwrap());
+            match results[1].as_str() {
+                "ok" => {
+                    assert!(granted, "round {i}");
+                    let granted_at = last(store.audit_for(PK_C).await.unwrap());
+                    assert!(
+                        granted_at < demoted_at,
+                        "round {i}: granted after the demotion"
+                    );
+                }
+                _ => assert!(!granted, "round {i}: a refused grant was written"),
+            }
+            if results.iter().any(|r| r.starts_with("error")) {
+                unexplained.push(results);
+            }
+        }
+        assert!(
+            unexplained.is_empty(),
+            "{} of 40: {unexplained:?}",
+            unexplained.len()
+        );
     }
 }
