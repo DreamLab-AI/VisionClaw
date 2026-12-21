@@ -1118,6 +1118,78 @@ pub(crate) async fn roster_coverage(
 }
 
 
+impl LiveForum {
+    /// The newest kind-31402 on the relay with `d` = `case_id` signed by
+    /// `author` (hex), or `None` when the relay holds none (`vault apply`).
+    pub(crate) async fn case_request(&self, case_id: &str, author: &str) -> Result<Option<NostrEvent>, String> {
+        use nostr_sdk::prelude::{Filter, Kind, PublicKey};
+        let author = PublicKey::from_hex(author).map_err(|e| format!("author key: {e}"))?;
+        let filter = Filter::new()
+            .kind(Kind::Custom(nostr_bbs_core::governance::KIND_ACTION_REQUEST as u16))
+            .identifier(case_id)
+            .author(author)
+            .limit(10);
+        let events = crate::services::acsp::client::fetch_filter(&self.relay, filter, FORUM_REQUEST_TIMEOUT).await?;
+        let newest = events.into_iter().max_by_key(|e| e.created_at);
+        newest
+            .map(|e| {
+                serde_json::from_str::<NostrEvent>(&nostr_sdk::JsonUtil::as_json(&e))
+                    .map_err(|err| format!("relay event {} is not a forum event: {err}", e.id))
+            })
+            .transpose()
+    }
+
+    /// Post one application stage of the receipt of decision
+    /// `response_event_id` (`POST /api/governance/receipts/{id}/application`,
+    /// NIP-98 over the body, under this forum's key, which must be the key
+    /// that raised the case). `Ok` when the forum took it, or already holds
+    /// it or a later stage (its compare-and-swap answers 409 "would regress or
+    /// repeat"); any other answer is `Err` with its class.
+    pub(crate) async fn post_receipt_stage(
+        &self,
+        response_event_id: &str,
+        stage: &str,
+        acknowledgement: &str,
+    ) -> Result<(), ForumFailure> {
+        let api = self.api.as_deref().map_err(|why| ForumFailure::not_configured(why.clone()))?;
+        let url = format!("{api}/api/governance/receipts/{}/application", response_event_id.to_ascii_lowercase());
+        let body = serde_json::to_vec(&serde_json::json!({ "stage": stage, "acknowledgement": acknowledgement }))
+            .map_err(|e| ForumFailure::invalid(e.to_string()))?;
+        for attempt in 0..2 {
+            let auth = nostr_bbs_core::nip98::sign_request_header(&self.secret, &url, "POST", Some(&body))
+                .map_err(|e| ForumFailure::not_configured(format!("the NIP-98 token could not be signed: {e}")))?;
+            let resp = self
+                .http
+                .post(&url)
+                .header(reqwest::header::AUTHORIZATION, auth)
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.clone())
+                .timeout(FORUM_REQUEST_TIMEOUT)
+                .send()
+                .await
+                .map_err(|e| ForumFailure::unreachable(format!("POST {url}: {e}")))?;
+            let status = resp.status().as_u16();
+            let answer = bounded_body(resp).await.map(|b| quoted(&String::from_utf8_lossy(&b), 300))?;
+            match status {
+                200..=299 => {
+                    self.health.note_ok();
+                    return Ok(());
+                }
+                409 if answer.contains("would regress or repeat") => return Ok(()),
+                409 if answer.contains("changed concurrently") && attempt == 0 => continue,
+                401 | 403 => {
+                    return Err(ForumFailure::not_configured(format!(
+                        "POST {url} answered {status}: {answer} (the receipt may be posted only by the key that raised \
+                         the case, registered as an agent on the forum, or by an admin)"
+                    )))
+                }
+                _ => return Err(ForumFailure::unreachable(format!("POST {url} answered {status}: {answer}"))),
+            }
+        }
+        Err(ForumFailure::unreachable(format!("POST {url}: the receipt kept changing concurrently")))
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod test_forum {
     //! A fake forum for tests here and in `services::vault_apply`: its

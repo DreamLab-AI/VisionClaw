@@ -10,10 +10,14 @@
 //!
 //! | tag | value |
 //! |---|---|
-//! | `d` | the proposal digest — the replaceable-event address, and the case id |
+//! | `d` | the case id, `vc-vault-<digest hex>` ([`vault_core::apply::case_id_for`]) — the replaceable-event address |
 //! | `context_url` | the subject IRI |
 //! | `level` | `content`, `schema` or `demotion` |
 //! | `tp-verifiability` / `tp-reversibility` / `tp-stakes` | the operator's task properties |
+//!
+//! There is deliberately **no NIP-40 `expiration` tag**: it would let a relay
+//! delete the signed request that an applied change cites. The content keeps
+//! `stale_after`, which the forum's own expiry honours.
 //!
 //! A schema-level proposal declares `Stakes::Critical`, which floors the
 //! panel's risk tier at High (decision Q7).
@@ -95,6 +99,11 @@ pub fn task_properties(level: Level) -> TaskProperties {
 
 /// Build the unsigned 31402 for `proposal`.
 ///
+/// The `d` tag is the case id (`vc-vault-<digest hex>`). The request carries no
+/// NIP-40 `expiration` tag, so a relay cannot delete the signed request an
+/// applied change cites; `stale_after` stays in the content and must be
+/// RFC 3339.
+///
 /// # Errors
 /// When the proposal carries blockers: a blocked proposal is never posted.
 pub fn action_request(
@@ -112,11 +121,10 @@ pub fn action_request(
             proposal.blockers[0]
         ));
     }
-    // NIP-40 `expiration` is unix seconds. The proposal keeps `stale_after` as
-    // RFC 3339 for humans; the tag must not, or a relay that sweeps with
-    // `CAST(value AS INTEGER) < now` reads "2026-…" as 2026 and deletes the
-    // case on its next cron run (it did: a429e066, 2026-10-05).
-    let expiration = time::OffsetDateTime::parse(
+    // `stale_after` stays in the content, where the forum's own expiry reads
+    // it, but it must still be a real RFC 3339 instant: a request whose expiry
+    // cannot be read is refused before it is signed.
+    time::OffsetDateTime::parse(
         &proposal.stale_after,
         &time::format_description::well_known::Rfc3339,
     )
@@ -125,15 +133,13 @@ pub fn action_request(
             "stale_after `{}` is not RFC 3339: {e}",
             proposal.stale_after
         )
-    })?
-    .unix_timestamp();
+    })?;
     let mut tags: Vec<Vec<String>> = vec![
-        vec!["d".into(), proposal.digest_hex().to_owned()],
+        vec!["d".into(), vault_core::apply::case_id_for(proposal)],
         vec!["context_url".into(), proposal.iri.clone()],
         vec!["level".into(), proposal.level.as_str().to_owned()],
         vec!["panel".into(), PANEL_IDENTIFIER.to_owned()],
         vec!["generation".into(), proposal.generation.clone()],
-        vec!["expiration".into(), expiration.to_string()],
     ];
     tags.extend(task_properties(proposal.level).to_tags());
 
@@ -368,7 +374,8 @@ mod tests {
         let p = proposal(Level::Content, vec![]);
         let e = action_request(&p, PUBKEY, 1_790_000_000).unwrap();
         assert_eq!(e.kind, 31402);
-        assert_eq!(tag(&e, "d"), Some(p.digest_hex()));
+        let case = format!("vc-vault-{}", p.digest_hex());
+        assert_eq!(tag(&e, "d"), Some(case.as_str()));
         assert_eq!(
             tag(&e, "context_url"),
             Some("urn:ngm:class:knowledge-graph")
@@ -376,8 +383,8 @@ mod tests {
         assert_eq!(tag(&e, "level"), Some("content"));
         assert_eq!(tag(&e, "panel"), Some("ontology-governance"));
         assert_eq!(tag(&e, "generation"), Some("visionGraph@abc1234"));
-        // 2026-10-06T00:00:00Z as NIP-40 unix seconds, not the RFC 3339 text.
-        assert_eq!(tag(&e, "expiration"), Some("1791244800"));
+        // The request an applied change cites must outlive any relay sweep.
+        assert_eq!(tag(&e, "expiration"), None);
     }
 
     #[test]

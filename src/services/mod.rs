@@ -22,6 +22,7 @@ pub mod natural_language_query_service;
 pub mod nostr_service;
 pub mod session_keys;
 pub mod signed_decision;
+pub mod vault_apply;
 // ADR-2064: wired into `src/bin/load_ontology.rs` so the real corpus ingest
 // path runs horned-owl extraction over classes' `markdown_content` after
 // `OntologyParser`/`save_ontology` persist them — this module previously

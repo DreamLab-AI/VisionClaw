@@ -383,10 +383,15 @@ pub fn transition_cause(from: CaseState, to: CaseState) -> Option<Cause> {
 pub const ELEVATION_CASE_PREFIXES: [&str; 2] = ["vc-elev-", "vc-decelev-"];
 
 /// Whether `case_id` is an elevation case, any generation.
+///
+/// A vault case (`vc-vault-`, applied by `vault apply`, ADR-2234) takes the
+/// same strict rules: it moves towards application only on a signed,
+/// attributed decision.
 pub fn is_elevation_case_id(case_id: &str) -> bool {
     ELEVATION_CASE_PREFIXES
         .iter()
         .any(|p| case_id.starts_with(p))
+        || case_id.starts_with(vault_core::apply::VAULT_CASE_PREFIX)
 }
 
 /// Split a case id into its base id and generation: `<base>--<n>` with
@@ -1581,6 +1586,41 @@ impl SqliteEnrichmentRepository {
     /// stays `pending-review`.
     pub async fn mark_elevating(&self, case_id: &str, pr_url: &str) -> Result<bool> {
         self.mark_elevating_noted(case_id, pr_url, None).await
+    }
+
+    /// Note on an `elevating` case's body that the forum accepted receipt
+    /// `stage` for it (`vault apply`, ADR-2234), so a later run does not post
+    /// it again. True when noted (or already noted); false when the case is
+    /// not `elevating`.
+    pub async fn note_receipt_stage(&self, case_id: &str, stage: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let stage = stage.to_string();
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1 AND status = 'elevating'",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(mut body) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else {
+                return Ok(Ok(false));
+            };
+            let key = crate::services::vault_apply::RECEIPT_STAGES_KEY;
+            let mut stages: Vec<serde_json::Value> = body.get(key).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            if !stages.iter().any(|s| s.as_str() == Some(stage.as_str())) {
+                stages.push(serde_json::Value::String(stage.clone()));
+            }
+            body[key] = serde_json::Value::Array(stages);
+            tx.execute(
+                "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
+                 WHERE case_id = ?1 AND status = 'elevating'",
+                rusqlite::params![&case_id, body.to_string()],
+            )?;
+            Ok(Ok(true))
+        })
+        .await
     }
 
     /// [`Self::mark_elevating`] with `note` as the transition's reason when

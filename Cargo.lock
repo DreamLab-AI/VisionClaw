@@ -7244,6 +7244,7 @@ dependencies = [
  "ureq",
  "vault-core",
  "visionclaw-jev",
+ "visionclaw-server",
  "walkdir",
  "whelk",
 ]

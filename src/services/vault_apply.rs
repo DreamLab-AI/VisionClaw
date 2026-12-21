@@ -1,0 +1,1160 @@
+//! `vault apply`: the governed application of a vault case (VisionClaw
+//! ADR-2234, proposed 2026-12-21).
+//!
+//! A vault case is one `PatchProposal` that `vault propose` signed as a
+//! kind-31402 under the case id `vc-vault-<digest>` and that a human decided
+//! on the forum with a kind-31403. Applying it changes one shared fact: the
+//! page in the corpus checkout, written with a `verified` stamp that cites the
+//! decision and the proposal ([`vault_core::apply::apply_promotion`]). This
+//! module is the one implementation that decides whether that may happen and
+//! records that it did; the `vault` command line (`vault apply <case>`, cargo
+//! feature `apply`) calls [`apply_vault_case`], and nothing else applies a
+//! vault case.
+//!
+//! It uses the server's own parts, never a second copy of them: the request
+//! journal and the case lifecycle store (its single writer), the claim and
+//! re-admission the elevation actors use
+//! ([`case_application::claim_for_application`], whose admission is
+//! [`crate::handlers::enrichment_proposals_handler::admit_signed_decision`]),
+//! and the confirmation with the forum at the point of use
+//! ([`case_application::confirm_at_point_of_use`]).
+//!
+//! ## In order
+//!
+//! 1. The case id must be `vc-vault-<64 hex>`; the request is read from the
+//!    applier's journal, or fetched from the relay (kind 31402, `d` = the case,
+//!    signed by the applier's own key, which raised the case and is the only
+//!    agent the forum lets post its receipt), verified, and bound to the case
+//!    ([`vault_core::apply::bind_request`]); the case is opened `pending`.
+//! 2. The forum's first-order decision is verified, admitted and recorded
+//!    (`pending → approved`, or `rejected`/`reviewed`).
+//! 3. The claim (`approved → applying`) and the re-admission.
+//! 4. The page is read and the change computed against it (binding the
+//!    request to the bytes about to be written).
+//! 5. The confirmation with the forum, immediately before the write.
+//! 6. The page is written atomically (a temporary file renamed over it, after
+//!    the page is read again and found unchanged).
+//! 7. `applying → elevating` ("written"), with the page and the SHA-256 of
+//!    the bytes written.
+//! 8. The forum's receipt stages `consumer-received` then `applied`, each
+//!    noted on the case.
+//! 9. `elevating → elevated` ("receipted").
+//!
+//! A run that stops anywhere is recovered by running again: an `applying`
+//! case left by a run that died (only one run holds the data directory's
+//! lock) is failed as interrupted and retried, and the page itself says
+//! whether it was written (it cites the decision or not), so nothing is
+//! applied twice; an `elevating` case posts what the forum has not
+//! accepted; an `elevated` case is answered "already applied" and nothing is
+//! posted.
+
+use std::path::{Path, PathBuf};
+
+use log::{info, warn};
+use nostr_bbs_core::event::NostrEvent;
+use sha2::Digest as _;
+use vault_core::apply::{apply_promotion, bind_request, digest_of_case_id, Applied, Citation};
+use vault_core::proposal::PatchProposal;
+
+use crate::actors::case_application::{self, Claimed, PointOfUse};
+use crate::adapters::sqlite_enrichment_repository::lifecycle::{recorded_request_id, CaseState, DecisionProvenance, ProcessMarker};
+use crate::adapters::sqlite_enrichment_repository::{EnrichmentProposal, SqliteEnrichmentRepository};
+use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
+use crate::services::acsp::forum_confirmation::{self, FailureClass, ForumFailure, ForumHealth, LiveForum};
+use crate::services::signed_decision::{AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision};
+
+/// The category a vault case is stored under.
+pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
+
+/// The case-body key holding the receipt stages the forum has accepted.
+pub const RECEIPT_STAGES_KEY: &str = "forum_receipt_stages";
+
+/// What one `vault apply` needs.
+#[derive(Debug, Clone)]
+pub struct VaultApplyConfig {
+    /// The applier's own data directory: its lifecycle store
+    /// (`enrichment.sqlite3`), its request journal (`acsp-requests/`) and the
+    /// lock that lets one run at a time use them. Not the server's data
+    /// directory: a second process on one store is unsupported.
+    pub data_dir: PathBuf,
+    /// The corpus checkout's root (it holds `ontology/attribution.yaml`).
+    pub repo_root: PathBuf,
+    /// The knowledge vault's page directory (`<id>.md` pages).
+    pub vault_dir: PathBuf,
+    /// The forum's API origin (`FORUM_API_URL`), validated as the server
+    /// validates it.
+    pub forum_api: Option<String>,
+    /// The forum relay's websocket URL.
+    pub relay_url: String,
+    /// The 64-hex secret of the key that proposed the case (`vault propose`'s
+    /// `VAULT_NOSTR_SECRET`).
+    pub secret_hex: String,
+}
+
+/// What `vault apply` came to, for the command line.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum VaultApplyOutcome {
+    /// The page was written (or found written) and the forum holds the
+    /// `applied` receipt.
+    Applied {
+        case_id: String,
+        page: String,
+        decision_event_id: String,
+        proposal_event_id: String,
+        /// The page's promotion state now.
+        state: String,
+        /// "confirmed by API only", when the relay could not be consulted.
+        note: Option<String>,
+    },
+    /// Applied by an earlier run; nothing was written or posted.
+    AlreadyApplied { case_id: String },
+    /// Not applied, for a reason a run again will not change by itself.
+    Refused { case_id: String, code: String, reason: String },
+    /// Not applied (or written but not yet receipted) for a reason that can
+    /// clear: the forum unreachable, misconfigured, or disagreeing for now.
+    Held { case_id: String, class: String, reason: String },
+}
+
+impl VaultApplyOutcome {
+    /// The command line's exit status: 0 applied, 2 refused, 3 held.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Applied { .. } | Self::AlreadyApplied { .. } => 0,
+            Self::Refused { .. } => 2,
+            Self::Held { .. } => 3,
+        }
+    }
+}
+
+fn refused(case_id: &str, code: &str, reason: impl Into<String>) -> VaultApplyOutcome {
+    VaultApplyOutcome::Refused { case_id: case_id.to_string(), code: code.to_string(), reason: reason.into() }
+}
+
+fn held(case_id: &str, f: &ForumFailure) -> VaultApplyOutcome {
+    VaultApplyOutcome::Held { case_id: case_id.to_string(), class: f.class.as_str().to_string(), reason: f.why.clone() }
+}
+
+fn rfc3339(seconds: u64) -> String {
+    chrono::DateTime::from_timestamp(seconds.min(i64::MAX as u64) as i64, 0)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Apply vault case `case_id` (the module documentation's steps). `Err` only
+/// when the applier's own store, journal, lock or key cannot be used.
+pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<VaultApplyOutcome, String> {
+    std::fs::create_dir_all(&cfg.data_dir).map_err(|e| format!("data directory {}: {e}", cfg.data_dir.display()))?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cfg.data_dir.join("vault-apply.lock"))
+        .map_err(|e| format!("lock file: {e}"))?;
+    lock.try_lock().map_err(|_| {
+        format!("another vault apply holds {}; one run at a time", cfg.data_dir.join("vault-apply.lock").display())
+    })?;
+    let journal_dir = cfg.data_dir.join("acsp-requests");
+    std::fs::create_dir_all(&journal_dir).map_err(|e| format!("request journal: {e}"))?;
+    let repo = SqliteEnrichmentRepository::open(&cfg.data_dir.join("enrichment.sqlite3"))
+        .await
+        .map_err(|e| format!("lifecycle store: {e}"))?;
+    let keys = nostr_sdk::Keys::parse(cfg.secret_hex.trim()).map_err(|e| format!("signing key: {e}"))?;
+    let relay = nostr_sdk::Client::new(keys.clone());
+    relay.add_relay(cfg.relay_url.as_str()).await.map_err(|e| format!("relay {}: {e}", cfg.relay_url))?;
+    relay.connect().await;
+    relay.wait_for_connection(forum_confirmation::FORUM_REQUEST_TIMEOUT).await;
+    let health = ForumHealth::default();
+    if let Err(why) = forum_confirmation::forum_api_url(cfg.forum_api.as_deref()) {
+        health.set_permanent_fault(&why);
+    }
+    let http = reqwest::Client::builder()
+        .timeout(forum_confirmation::FORUM_REQUEST_TIMEOUT)
+        .build()
+        .map_err(|e| format!("HTTP client: {e}"))?;
+    let forum = LiveForum::new(cfg.forum_api.as_deref(), http, keys.secret_key().to_secret_bytes(), relay.clone(), health);
+    let corpus_roster = vault_core::roster::Roster::load(&cfg.repo_root)?;
+    let applier = VaultApplier {
+        repo: &repo,
+        forum: &forum,
+        journal_dir: &journal_dir,
+        vault_dir: &cfg.vault_dir,
+        own_pubkey: keys.public_key().to_hex(),
+        authority: DecisionAuthority {
+            roster: ApproverRoster::from_env(),
+            agent_keys: [keys.public_key().to_hex()].into_iter().collect(),
+            policy: AgentOnlyPolicy::from_env(),
+            now_s: crate::handlers::enrichment_proposals_handler::now_s(),
+        },
+        corpus_roster,
+    };
+    let outcome = applier.apply(case_id).await;
+    relay.disconnect().await;
+    outcome
+}
+
+/// The parts one application uses; [`apply_vault_case`] builds it from the
+/// environment, tests from fakes.
+pub(crate) struct VaultApplier<'a> {
+    pub repo: &'a SqliteEnrichmentRepository,
+    pub forum: &'a LiveForum,
+    pub journal_dir: &'a Path,
+    pub vault_dir: &'a Path,
+    /// The key that raised the case (lowercase hex).
+    pub own_pubkey: String,
+    pub authority: DecisionAuthority,
+    /// The corpus's principal roster (`ontology/attribution.yaml`): who is
+    /// human for the promotion state machine.
+    pub corpus_roster: vault_core::roster::Roster,
+}
+
+/// The draft a vault case holds, for the shared claim's draft check: the
+/// proposal's diff (a `PatchProposal` request commits to no draft digest
+/// field, so that check is the request id's; the binding that matters is
+/// [`bind_request`] against the bytes written).
+fn vault_draft(p: &EnrichmentProposal) -> Option<String> {
+    p.proposal_json.get("proposal").and_then(|v| v.get("diff")).and_then(|v| v.as_str()).map(str::to_string)
+}
+
+impl VaultApplier<'_> {
+    fn journal(&self, id: &str) -> Option<NostrEvent> {
+        crate::services::acsp::client::read_journal(self.journal_dir, id)
+            .filter(|r| r.pubkey.eq_ignore_ascii_case(&self.own_pubkey))
+    }
+
+    fn page_path(&self, page: &str) -> PathBuf {
+        self.vault_dir.join(format!("{page}.md"))
+    }
+
+    /// The module documentation's steps, for one case.
+    pub(crate) async fn apply(&self, case_id: &str) -> Result<VaultApplyOutcome, String> {
+        if let Err(r) = digest_of_case_id(case_id) {
+            return Ok(refused(case_id, r.code(), r.to_string()));
+        }
+        // 1. The request, bound to the case; the case opened.
+        let (request, proposal) = match self.request(case_id).await? {
+            Ok(rp) => rp,
+            Err(outcome) => return Ok(outcome),
+        };
+        let mut case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
+        // 2.-3. Where the case stands decides what is left to do.
+        loop {
+            match CaseState::parse(&case.status) {
+                Some(CaseState::Pending) => {
+                    if let Some(outcome) = self.record_forum_decision(case_id, &case).await? {
+                        return Ok(outcome);
+                    }
+                }
+                Some(CaseState::Approved) => break,
+                Some(CaseState::Failed) => {
+                    // Running `vault apply` again is a person's deliberate
+                    // retry, under the same rules as the retry route.
+                    match self.repo.retry_refusal(case_id).await.map_err(|e| e.to_string())? {
+                        None => {
+                            self.repo
+                                .retry_application(case_id, &format!("vault-apply:{}", self.own_pubkey))
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        }
+                        Some((code, why)) => return Ok(refused(case_id, &code.to_ascii_uppercase(), why)),
+                    }
+                }
+                Some(CaseState::Applying) => {
+                    // This run holds the lock, so the claim is a dead run's.
+                    self.repo
+                        .fail_if_interrupted(
+                            case_id,
+                            ProcessMarker::current(),
+                            "a vault apply run stopped before recording the page as written; the next run checks the \
+                             page (it cites the decision or not) and applies or records it",
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                Some(CaseState::Elevating) => return self.receipts(case_id, &proposal, None).await,
+                Some(CaseState::Elevated) => {
+                    info!("[vault apply] case {case_id} was applied by an earlier run; nothing to do");
+                    return Ok(VaultApplyOutcome::AlreadyApplied { case_id: case_id.to_string() });
+                }
+                Some(CaseState::Rejected) | Some(CaseState::Reviewed) => {
+                    let outcome = self.repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())?;
+                    return Ok(refused(
+                        case_id,
+                        "NOT_APPROVED",
+                        format!(
+                            "the forum's decision on {case_id} is '{}', not an approval",
+                            outcome.map(|o| o.outcome).unwrap_or_default()
+                        ),
+                    ));
+                }
+                Some(CaseState::Superseded) => {
+                    return Ok(refused(case_id, "NOT_IN_FORCE", self.last_reason(case_id).await));
+                }
+                _ => {
+                    return Ok(refused(
+                        case_id,
+                        "CLOSED",
+                        format!("case {case_id} is '{}' and is never applied", case.status),
+                    ))
+                }
+            }
+            case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
+        }
+        // 3. The claim and the re-admission, as the actors make them.
+        let (case, decision) = match case_application::claim_for_application(
+            self.repo,
+            case_id,
+            &self.authority,
+            |id| self.journal(id),
+            vault_draft,
+        )
+        .await
+        {
+            Claimed::Ready { case, decision } => (case, decision),
+            Claimed::NotClaimable => {
+                let why = match self.repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())? {
+                    Some(f) => f.conflict_reason().unwrap_or_else(|| {
+                        format!("the outcome in force is '{}' ({}); nothing is applied", f.outcome, f.event_id)
+                    }),
+                    None => "no signed approval is recorded".to_string(),
+                };
+                return Ok(refused(case_id, "NOT_IN_FORCE", why));
+            }
+            Claimed::Failed => return Ok(refused(case_id, "NOT_ADMISSIBLE", self.last_reason(case_id).await)),
+        };
+        // 4. The change, computed against the page as it is now.
+        let page = proposal.page.clone();
+        let path = self.page_path(&page);
+        let current = match std::fs::read_to_string(&path) {
+            Ok(t) => Some(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                let why = format!("the page {} could not be read: {e}", path.display());
+                case_application::fail(self.repo, case_id, &why).await;
+                return Ok(refused(case_id, "PAGE_UNREADABLE", why));
+            }
+        };
+        let citation = self.citation(case_id, &request, &decision).await?;
+        if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+            case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+            return Ok(refused(case_id, r.code(), r.to_string()));
+        }
+        // 5. The confirmation with the forum, immediately before the write.
+        let note = match case_application::confirm_at_point_of_use(
+            self.repo,
+            case_id,
+            &case,
+            self.forum,
+            &self.authority,
+            |id| self.journal(id),
+        )
+        .await
+        {
+            PointOfUse::Stopped => return Ok(refused(case_id, "NOT_IN_FORCE", self.last_reason(case_id).await)),
+            PointOfUse::Held(f) => return Ok(held(case_id, &f)),
+            PointOfUse::Failed => return Err(self.last_reason(case_id).await),
+            proceed => proceed.note().map(str::to_string),
+        };
+        // The confirmation may have recorded links that keep the approval in
+        // force (a re-approval): cite the decision in force now.
+        let citation = self.citation(case_id, &request, &decision).await?;
+        let applied = match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+            Ok(a) => a,
+            Err(r) => {
+                case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+                return Ok(refused(case_id, r.code(), r.to_string()));
+            }
+        };
+        // 6. The write.
+        let (bytes_sha, state) = match &applied {
+            Applied::AlreadyApplied { state } => {
+                info!("[vault apply] case {case_id}: page {page} already cites decision {}", citation.decision_event_id);
+                (sha256_hex(current.as_deref().unwrap_or_default().as_bytes()), *state)
+            }
+            Applied::Written { text, state } => {
+                if let Err(why) = write_page(&path, current.as_deref(), text) {
+                    case_application::fail(self.repo, case_id, &why).await;
+                    let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
+                    return Ok(refused(case_id, code, why));
+                }
+                info!("[vault apply] case {case_id}: page {page} written, citing decision {} and proposal {}", citation.decision_event_id, citation.proposal_event_id);
+                (sha256_hex(text.as_bytes()), *state)
+            }
+        };
+        // 7. Recorded as written.
+        let rel = path.strip_prefix(self.vault_dir).unwrap_or(&path).display().to_string();
+        self.repo
+            .mark_elevating_noted(case_id, &format!("vault:{rel}#sha256={bytes_sha}"), note.as_deref())
+            .await
+            .map_err(|e| e.to_string())?;
+        // 8.-9. The forum's receipt, then receipted.
+        match self.receipts(case_id, &proposal, note).await? {
+            VaultApplyOutcome::Applied { .. } => Ok(VaultApplyOutcome::Applied {
+                case_id: case_id.to_string(),
+                page,
+                decision_event_id: citation.decision_event_id,
+                proposal_event_id: citation.proposal_event_id,
+                state: state.to_string(),
+                note: None,
+            }),
+            other => Ok(other),
+        }
+    }
+
+    async fn last_reason(&self, case_id: &str) -> String {
+        self.repo
+            .transitions_for(case_id)
+            .await
+            .ok()
+            .and_then(|t| t.into_iter().rev().find_map(|t| t.reason))
+            .unwrap_or_else(|| format!("case {case_id} cannot be applied"))
+    }
+
+    /// The case's signed request and its proposal; opens the case when this
+    /// applier has not seen it. `Ok(Err(outcome))` when it cannot be applied.
+    async fn request(&self, case_id: &str) -> Result<Result<(NostrEvent, PatchProposal), VaultApplyOutcome>, String> {
+        let stored = self.repo.get(case_id).await.map_err(|e| e.to_string())?;
+        let request = match stored.as_ref().and_then(recorded_request_id) {
+            Some(id) => match self.journal(&id) {
+                Some(r) => r,
+                None => {
+                    return Ok(Err(refused(
+                        case_id,
+                        "REQUEST_MISSING",
+                        format!("case {case_id} records request {id}, which is not in this applier's journal"),
+                    )))
+                }
+            },
+            None => match self.forum.case_request(case_id, &self.own_pubkey).await {
+                Ok(Some(r)) => r,
+                Ok(None) => {
+                    return Ok(Err(refused(
+                        case_id,
+                        "NO_REQUEST",
+                        format!(
+                            "the relay holds no request (kind 31402) for {case_id} signed by this key ({}); only the \
+                             key that proposed a case applies it",
+                            self.own_pubkey
+                        ),
+                    )))
+                }
+                Err(why) => return Ok(Err(held(case_id, &ForumFailure::unreachable(why)))),
+            },
+        };
+        let tag_d = nostr_bbs_core::governance::extract_d_tag(&request.tags);
+        if nostr_bbs_core::event::verify_event_strict(&request).is_err()
+            || request.kind != nostr_bbs_core::governance::KIND_ACTION_REQUEST
+            || !request.pubkey.eq_ignore_ascii_case(&self.own_pubkey)
+            || tag_d != Some(case_id)
+        {
+            return Ok(Err(refused(
+                case_id,
+                "INVALID_REQUEST",
+                format!("request {} is not a verifying kind-31402 for {case_id} signed by this key", request.id),
+            )));
+        }
+        let proposal = match bind_request(case_id, &request.content) {
+            Ok(p) => p,
+            Err(r) => return Ok(Err(refused(case_id, r.code(), r.to_string()))),
+        };
+        if stored.is_none() {
+            crate::services::acsp::client::persist_once(
+                &self.journal_dir.join(format!("{}.json", request.id.to_ascii_lowercase())),
+                serde_json::to_string(&request).map_err(|e| e.to_string())?.as_bytes(),
+            )
+            .or_else(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })
+            .map_err(|e| format!("request journal: {e}"))?;
+            self.repo
+                .open_case(&EnrichmentProposal {
+                    case_id: case_id.to_string(),
+                    category: Some(VAULT_CASE_CATEGORY.to_string()),
+                    source_iri: Some(proposal.iri.clone()),
+                    proposal_json: serde_json::json!({ "proposal": proposal, "page": proposal.page }),
+                    status: CaseState::Pending.as_str().to_string(),
+                    created_at: 0,
+                    updated_at: 0,
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            self.repo.stamp_request(case_id, &request.id).await.map_err(|e| e.to_string())?;
+            info!("[vault apply] case {case_id} opened from request {}", request.id);
+        }
+        Ok(Ok((request, proposal)))
+    }
+
+    /// `pending`: the forum's first-order decision, verified, admitted
+    /// through the one admission and recorded. `Some` when the case cannot
+    /// move on now.
+    async fn record_forum_decision(&self, case_id: &str, case: &EnrichmentProposal) -> Result<Option<VaultApplyOutcome>, String> {
+        let view = match forum_confirmation::read_forum_view(self.forum, case_id).await {
+            Ok(v) => v,
+            Err(f) => return Ok(Some(held(case_id, &f))),
+        };
+        let admitted: std::cell::RefCell<Option<VerifiedDecision>> = std::cell::RefCell::new(None);
+        let admit_root = |ev: &NostrEvent| {
+            let v = admit_signed_decision(case_id, ev, None, Some(case), |id| self.journal(id), &self.authority)
+                .map_err(|r| format!("the forum's decision {} is not admissible here: {} {}", ev.id, r.code, r.error))?;
+            let root = forum_confirmation::AdmittedRoot {
+                action: v.action.clone(),
+                signer: v.signer.clone(),
+                created_at: v.created_at,
+                request_signer: v.request_signer.clone(),
+            };
+            *admitted.borrow_mut() = Some(v);
+            Ok(root)
+        };
+        match forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &self.authority, case) {
+            Ok(_) => {}
+            Err(f) if f.why.starts_with("the forum holds no decision") => {
+                return Ok(Some(refused(case_id, "NO_DECISION", format!("{}: nothing to apply yet", f.why))))
+            }
+            Err(f) if f.class == FailureClass::Disagreement => {
+                return Ok(Some(refused(case_id, "NOT_ADMISSIBLE", f.why)))
+            }
+            Err(f) => return Ok(Some(held(case_id, &f))),
+        }
+        let Some(v) = admitted.into_inner() else {
+            return Ok(Some(refused(case_id, "NO_DECISION", "the forum's chain has no first-order decision")));
+        };
+        let provenance = DecisionProvenance {
+            activity_urn: crate::uri::execution(&format!("vault-decide:{case_id}:{}", v.event_id)),
+            proposal_urn: None,
+            owner_did: crate::uri::did_nostr(&v.signer).ok(),
+            decided_at_ms: forum_confirmation::wall_ms(),
+        };
+        self.repo.record_signed_decision(&v, provenance).await.map_err(|e| e.to_string())?;
+        info!("[vault apply] case {case_id}: decision {} ('{}') by {} recorded", v.event_id, v.action, v.signer);
+        Ok(None)
+    }
+
+    /// What the page's stamp cites: the request, and the decision in force
+    /// (the first-order approval, or the last approval-class link of its
+    /// chain) with its signer and whether a human signed it.
+    async fn citation(&self, case_id: &str, request: &NostrEvent, root: &VerifiedDecision) -> Result<Citation, String> {
+        let in_force = self.repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())?;
+        let link = match &in_force {
+            Some(f) if f.depth > 0 => self
+                .repo
+                .supersessions(Some(case_id))
+                .await
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|s| s.superseding_event_id.eq_ignore_ascii_case(&f.event_id)),
+            _ => None,
+        };
+        let (decision_event_id, decider, signed_at, human) = match link {
+            Some(s) => (
+                s.superseding_event_id.clone(),
+                s.signer.clone(),
+                s.signed_at_s.max(0) as u64,
+                s.approver_label.as_deref() == Some(ApproverLabel::Human.as_str()),
+            ),
+            None => (
+                root.event_id.clone(),
+                root.signer.clone(),
+                root.created_at,
+                root.approver_label == ApproverLabel::Human && !root.no_human_signer,
+            ),
+        };
+        Ok(Citation {
+            case_id: case_id.to_string(),
+            proposal_event_id: request.id.to_ascii_lowercase(),
+            proposal_signed_at: rfc3339(request.created_at),
+            decision_event_id: decision_event_id.to_ascii_lowercase(),
+            decision_signed_at: rfc3339(signed_at),
+            decider: decider.to_ascii_lowercase(),
+            human,
+        })
+    }
+
+    /// `elevating`: post the receipt stages the forum has not accepted, note
+    /// each, then `elevating → elevated`. The decision the receipt is about
+    /// is the one the page cites.
+    async fn receipts(&self, case_id: &str, proposal: &PatchProposal, note: Option<String>) -> Result<VaultApplyOutcome, String> {
+        let path = self.page_path(&proposal.page);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let Some(decision) = cited_decision(&text, case_id) else {
+            return Ok(refused(
+                case_id,
+                "PAGE_CHANGED",
+                format!(
+                    "case {case_id} is recorded as written, but the page {} no longer cites its decision; a person must \
+                     look at the corpus history",
+                    path.display()
+                ),
+            ));
+        };
+        let case = self.repo.get(case_id).await.map_err(|e| e.to_string())?.ok_or("case vanished")?;
+        let done: Vec<String> = case
+            .proposal_json
+            .get(RECEIPT_STAGES_KEY)
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        for stage in ["consumer-received", "applied"] {
+            if done.iter().any(|s| s == stage) {
+                continue;
+            }
+            let acknowledgement = format!(
+                "vault apply wrote page {} for case {case_id}, citing decision {decision} and proposal request {}",
+                proposal.page,
+                recorded_request_id(&case).unwrap_or_default()
+            );
+            match self.forum.post_receipt_stage(&decision, stage, &acknowledgement).await {
+                Ok(()) => {
+                    self.repo.note_receipt_stage(case_id, stage).await.map_err(|e| e.to_string())?;
+                }
+                Err(f) => {
+                    warn!("[vault apply] case {case_id}: receipt stage {stage} not accepted: {f}");
+                    return Ok(VaultApplyOutcome::Held {
+                        case_id: case_id.to_string(),
+                        class: f.class.as_str().to_string(),
+                        reason: format!(
+                            "the page is written and recorded; the forum has not accepted the '{stage}' receipt: {}; run \
+                             vault apply again to post it",
+                            f.why
+                        ),
+                    });
+                }
+            }
+        }
+        self.repo.resolve_pull_request(case_id, true).await.map_err(|e| e.to_string())?;
+        let state = vault_core::page::Page::parse("", "", "", &text)
+            .map(|p| vault_core::promotion::PromotionState::of_with(&p.okf(), &self.corpus_roster).to_string())
+            .unwrap_or_default();
+        Ok(VaultApplyOutcome::Applied {
+            case_id: case_id.to_string(),
+            page: proposal.page.clone(),
+            decision_event_id: decision,
+            proposal_event_id: recorded_request_id(&case).unwrap_or_default(),
+            state,
+            note,
+        })
+    }
+}
+
+/// The decision the page's `verified` stamp for `case_id` cites.
+fn cited_decision(text: &str, case_id: &str) -> Option<String> {
+    let page = vault_core::page::Page::parse("", "", "", text).ok()?;
+    page.okf().verified.iter().rev().find_map(|s| {
+        let case = s.extensions.get("case").and_then(|v| v.as_str())?;
+        (case == case_id).then(|| s.extensions.get("decision").and_then(|v| v.as_str()).map(str::to_string)).flatten()
+    })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+/// Write `text` over the page at `path` atomically: a temporary file beside
+/// it, synced, then renamed over it, after the page is read again and found
+/// as it was when the change was computed (`STALE` otherwise: nothing is
+/// written). A creation must still find no page.
+fn write_page(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    let dir = path.parent().ok_or_else(|| format!("the page {} has no directory", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("the page directory {}: {e}", dir.display()))?;
+    let tmp = dir.join(format!(
+        ".{}.vault-apply.{}",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("page"),
+        std::process::id()
+    ));
+    let mut f = std::fs::File::create(&tmp).map_err(|e| format!("the page could not be written: {e}"))?;
+    f.write_all(text.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("the page could not be written: {e}")
+    })?;
+    let now = match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("the page could not be read again before the write: {e}"));
+        }
+    };
+    if now.as_deref() != expected {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "STALE: the page {} changed while it was being applied; nothing was written",
+            path.display()
+        ));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("the page could not be written: {e}")
+    })?;
+    std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("the page directory could not be synced: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    //! `vault apply` against the fake forum (its decisions API and receipt
+    //! endpoint over real HTTP with NIP-98, `forum_confirmation::test_forum`)
+    //! and the fake relay over a real websocket, through the production
+    //! [`LiveForum`], a real store, journal and page directory.
+    use std::sync::{Arc, Mutex};
+
+    use nostr_sdk::prelude::*;
+    use vault_core::proposal::Level;
+
+    use super::*;
+    use crate::services::acsp::client::test_support::{ws_relay_shared, ForumRelay};
+    use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum};
+
+    const PAGE: &str = "Golden";
+    const BEFORE: &str = "---\ntype: Class\nquality: 0.35\n---\nbody\n";
+    const DIFF: &str =
+        "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
+
+    fn human() -> Keys {
+        Keys::parse("7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeef").unwrap()
+    }
+    fn custodian() -> Keys {
+        Keys::parse("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809").unwrap()
+    }
+    fn now() -> u64 {
+        Timestamp::now().as_u64()
+    }
+
+    struct World {
+        _dir: tempfile::TempDir,
+        journal: PathBuf,
+        vault: PathBuf,
+        repo: SqliteEnrichmentRepository,
+        forum: Arc<Mutex<Forum>>,
+        relay: Arc<Mutex<ForumRelay>>,
+        proposer: Keys,
+        live: LiveForum,
+        policy: AgentOnlyPolicy,
+        corpus_roster: vault_core::roster::Roster,
+    }
+
+    impl World {
+        async fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let journal = dir.path().join("acsp-requests");
+            let vault = dir.path().join("knowledge");
+            std::fs::create_dir_all(&journal).unwrap();
+            std::fs::create_dir_all(&vault).unwrap();
+            std::fs::write(vault.join(format!("{PAGE}.md")), BEFORE).unwrap();
+            let repo = SqliteEnrichmentRepository::open(&dir.path().join("enrichment.sqlite3")).await.unwrap();
+            let forum = Arc::new(Mutex::new(Forum::default()));
+            let base = serve_api(forum.clone()).await;
+            let relay = Arc::new(Mutex::new(ForumRelay::default()));
+            let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
+            let proposer = Keys::generate();
+            let client = Client::new(proposer.clone());
+            client.add_relay(url.as_str()).await.unwrap();
+            client.connect().await;
+            client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+            let live = LiveForum::new(
+                Some(&base),
+                reqwest::Client::builder().no_proxy().build().unwrap(),
+                proposer.secret_key().to_secret_bytes(),
+                client,
+                ForumHealth::default(),
+            );
+            let corpus_roster = vault_core::roster::Roster::from_yaml_str(&format!(
+                "principals:\n  - did: did:nostr:{}\n    label: owner\n    kind: human\n",
+                human().public_key().to_hex()
+            ));
+            Self {
+                _dir: dir,
+                journal,
+                vault,
+                repo,
+                forum,
+                relay,
+                proposer,
+                live,
+                policy: AgentOnlyPolicy::refused(),
+                corpus_roster,
+            }
+        }
+
+        fn applier(&self) -> VaultApplier<'_> {
+            VaultApplier {
+                repo: &self.repo,
+                forum: &self.live,
+                journal_dir: &self.journal,
+                vault_dir: &self.vault,
+                own_pubkey: self.proposer.public_key().to_hex(),
+                authority: DecisionAuthority {
+                    roster: ApproverRoster::parse(&format!(
+                        "{},{}:custodial",
+                        human().public_key().to_hex(),
+                        custodian().public_key().to_hex()
+                    ))
+                    .unwrap(),
+                    agent_keys: [self.proposer.public_key().to_hex()].into_iter().collect(),
+                    policy: self.policy,
+                    now_s: now() + 60,
+                },
+                corpus_roster: self.corpus_roster.clone(),
+            }
+        }
+
+        async fn apply(&self, case_id: &str) -> VaultApplyOutcome {
+            self.applier().apply(case_id).await.unwrap()
+        }
+
+        /// `vault propose`: the signed 31402 the relay takes, raising the
+        /// case on the forum. Returns the request and the case id.
+        fn propose(&self, proposal: &PatchProposal) -> (Event, String) {
+            let case_id = vault_core::apply::case_id_for(proposal);
+            self.propose_as(&self.proposer, proposal, &case_id, &serde_json::to_string(proposal).unwrap())
+        }
+
+        fn propose_as(&self, keys: &Keys, proposal: &PatchProposal, case_id: &str, content: &str) -> (Event, String) {
+            let request = EventBuilder::new(Kind::Custom(31402), content)
+                .tags([
+                    Tag::identifier(case_id),
+                    Tag::parse(["context_url", &proposal.iri]).unwrap(),
+                    Tag::parse(["level", proposal.level.as_str()]).unwrap(),
+                    Tag::parse(["panel", "ontology-governance"]).unwrap(),
+                ])
+                .custom_created_at(Timestamp::from(now() - 100))
+                .sign_with_keys(keys)
+                .unwrap();
+            self.relay.lock().unwrap().store(request.clone());
+            self.forum.lock().unwrap().raise(&request);
+            (request, case_id.to_string())
+        }
+
+        /// A decision the forum takes (its row and receipt, and the relay).
+        fn decide(&self, decider: &Keys, request: &Event, action: &str) -> Event {
+            let d = EventBuilder::new(
+                Kind::Custom(31403),
+                serde_json::json!({ "action": action, "reasoning": "Checked against the cited source." }).to_string(),
+            )
+            .tags([Tag::identifier(request.tags.identifier().unwrap()), Tag::event(request.id)])
+            .custom_created_at(Timestamp::from(now() - 50))
+            .sign_with_keys(decider)
+            .unwrap();
+            self.publish(&d);
+            d
+        }
+
+        fn supersede(&self, decider: &Keys, case_id: &str, of: &Event, action: &str) -> Event {
+            let s = EventBuilder::new(
+                Kind::Custom(31403),
+                serde_json::json!({ "action": action, "reasoning": "Withdrawn after a second review." }).to_string(),
+            )
+            .tags([Tag::identifier(case_id), Tag::parse(["e", &of.id.to_hex(), "", "supersedes"]).unwrap()])
+            .custom_created_at(Timestamp::from(now() - 40))
+            .sign_with_keys(decider)
+            .unwrap();
+            self.publish(&s);
+            s
+        }
+
+        fn publish(&self, e: &Event) {
+            self.forum.lock().unwrap().project(e);
+            self.relay.lock().unwrap().store(e.clone());
+        }
+
+        fn page(&self) -> String {
+            std::fs::read_to_string(self.vault.join(format!("{PAGE}.md"))).unwrap()
+        }
+
+        async fn status(&self, case_id: &str) -> String {
+            self.repo.get(case_id).await.unwrap().map(|c| c.status).unwrap_or_default()
+        }
+    }
+
+    fn proposal() -> PatchProposal {
+        PatchProposal::new(
+            Level::Content,
+            "urn:ngm:class:golden",
+            PAGE,
+            "quality is understated",
+            DIFF,
+            vec![],
+            "process:vault/1.0",
+            "visionGraph@abc1234",
+            "2027-01-04T00:00:00Z",
+        )
+    }
+
+    fn code(o: &VaultApplyOutcome) -> String {
+        match o {
+            VaultApplyOutcome::Refused { code, .. } => code.clone(),
+            VaultApplyOutcome::Held { class, .. } => format!("held:{class}"),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// End to end: proposed, decided by a test human key on the forum,
+    /// applied; the page holds the changed fact and its provenance cites
+    /// both signed events; the forum holds exactly one `applied` receipt,
+    /// posted by the key that raised the case after `consumer-received`.
+    /// Applying again changes nothing and posts nothing (idempotence). And
+    /// census item 17's first case: before the decision exists, nothing
+    /// changes.
+    #[tokio::test]
+    async fn end_to_end_propose_decide_apply_and_inspect() {
+        let w = World::new().await;
+        let p = proposal();
+        let (request, case_id) = w.propose(&p);
+        assert!(case_id.starts_with("vc-vault-"));
+        // No decision yet: refused, nothing written.
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        assert_eq!(w.page(), BEFORE);
+        let decision = w.decide(&human(), &request, "approve");
+        let outcome = w.apply(&case_id).await;
+        let VaultApplyOutcome::Applied { decision_event_id, proposal_event_id, state, .. } = &outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(decision_event_id, &decision.id.to_hex());
+        assert_eq!(proposal_event_id, &request.id.to_hex());
+        assert_eq!(state, "human-reviewed");
+        // The vault: the changed fact and its provenance.
+        let page = w.page();
+        assert!(page.contains("quality: 0.55") && page.contains("status: stable"), "{page}");
+        let parsed = vault_core::page::Page::parse("", "", PAGE, &page).unwrap();
+        let stamp = parsed.okf().verified.last().cloned().unwrap();
+        assert_eq!(stamp.by.as_string(), format!("did:nostr:{}", human().public_key().to_hex()));
+        assert_eq!(stamp.extensions["decision"].as_str(), Some(decision.id.to_hex().as_str()));
+        assert_eq!(stamp.extensions["proposal"].as_str(), Some(request.id.to_hex().as_str()));
+        assert_eq!(stamp.extensions["case"].as_str(), Some(case_id.as_str()));
+        assert!(stamp.extensions["content_digest"].as_str().unwrap().starts_with("sha256-v1:"));
+        // The forum: exactly one `applied`, after `consumer-received`, by the
+        // key that raised the case.
+        let accepted = w.forum.lock().unwrap().accepted.clone();
+        let proposer = w.proposer.public_key().to_hex();
+        assert_eq!(
+            accepted,
+            vec![
+                (decision.id.to_hex(), "consumer-received".to_string(), proposer.clone()),
+                (decision.id.to_hex(), "applied".to_string(), proposer),
+            ]
+        );
+        assert_eq!(w.status(&case_id).await, "elevated");
+        let log = w.repo.transitions_for(&case_id).await.unwrap();
+        assert!(log.iter().any(|t| t.to_status == "elevating"
+            && t.detail.as_deref().is_some_and(|d| d.starts_with(&format!("vault:{PAGE}.md#sha256=")))));
+        // Again: nothing written, nothing posted.
+        assert_eq!(w.apply(&case_id).await, VaultApplyOutcome::AlreadyApplied { case_id: case_id.clone() });
+        assert_eq!(w.page(), page);
+        assert_eq!(w.forum.lock().unwrap().accepted.len(), 2);
+    }
+
+    /// Census item 17: the responder's authority is checked. A decision by a
+    /// key off VisionClaw's roster is not admitted; a roster key the corpus
+    /// roster does not call human cannot promote. Neither changes the page.
+    #[tokio::test]
+    async fn the_deciders_authority_is_checked_before_any_page_changes() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&Keys::generate(), &request, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_ADMISSIBLE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+
+        // On VisionClaw's roster as a human, but not a human principal in the
+        // corpus's attribution roster.
+        let mut w = World::new().await;
+        w.corpus_roster = vault_core::roster::Roster::default();
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_HUMAN", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+        assert_eq!(w.status(&case_id).await, "failed");
+    }
+
+    /// Census item 17: `applied` is accepted only under the endpoint's own
+    /// rules. The fake follows them (case owner or admin; the ladder; the
+    /// compare-and-swap): another key is refused, a skipped
+    /// `consumer-received` is refused, a repeat is refused as a regression.
+    #[tokio::test]
+    async fn the_receipt_follows_the_endpoints_rules() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        let decision = w.decide(&human(), &request, "approve");
+        let id = decision.id.to_hex();
+        let other = LiveForum::new(
+            Some(w.live.api.as_deref().unwrap()),
+            w.live.http.clone(),
+            Keys::generate().secret_key().to_secret_bytes(),
+            w.live.relay.clone(),
+            ForumHealth::default(),
+        );
+        let f = other.post_receipt_stage(&id, "consumer-received", "x").await.unwrap_err();
+        assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+        // `applied` before `consumer-received`: refused, and not taken as done.
+        assert_eq!(w.live.post_receipt_stage(&id, "applied", "x").await.unwrap_err().class, FailureClass::Unreachable);
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+        w.live.post_receipt_stage(&id, "consumer-received", "x").await.unwrap();
+        w.live.post_receipt_stage(&id, "applied", "x").await.unwrap();
+        // A repeat: the forum refuses it as a regression; taken as accepted.
+        w.live.post_receipt_stage(&id, "applied", "x").await.unwrap();
+        assert_eq!(w.forum.lock().unwrap().applied_count(&id), 1);
+        let _ = case_id;
+    }
+
+    /// The refusals of the request and the decision.
+    #[tokio::test]
+    async fn refusals_of_the_request_and_the_decision() {
+        let w = World::new().await;
+        let p = proposal();
+        // The old id form, and a foreign id.
+        assert_eq!(code(&w.apply(p.digest_hex()).await), "LEGACY_CASE_ID");
+        assert_eq!(code(&w.apply("vc-elev-golden").await), "NOT_A_VAULT_CASE");
+        // No request signed by this key.
+        assert_eq!(code(&w.apply(&vault_core::apply::case_id_for(&p)).await), "NO_REQUEST");
+        // A request signed by another key is not this applier's to apply.
+        let stranger = Keys::generate();
+        let mut other = p.clone();
+        other.hypothesis = "another hypothesis".into();
+        let other = PatchProposal::new(other.level, other.iri, other.page, other.hypothesis, other.diff, vec![], other.proposer, other.generation, other.stale_after);
+        let (_, foreign) = w.propose_as(&stranger, &other, &vault_core::apply::case_id_for(&other), &serde_json::to_string(&other).unwrap());
+        assert_eq!(code(&w.apply(&foreign).await), "NO_REQUEST");
+        // Content that does not hash to its digest (altered after proposing).
+        let mut altered = PatchProposal::new(p.level, p.iri.clone(), p.page.clone(), "third", p.diff.clone(), vec![], p.proposer.clone(), p.generation.clone(), p.stale_after.clone());
+        let altered_case = vault_core::apply::case_id_for(&altered);
+        altered.diff = altered.diff.replace("0.55", "0.99");
+        w.propose_as(&w.proposer, &altered, &altered_case, &serde_json::to_string(&altered).unwrap());
+        assert_eq!(code(&w.apply(&altered_case).await), "DIGEST_MISMATCH");
+        // A rejection.
+        let (request, case_id) = w.propose(&p);
+        w.decide(&human(), &request, "reject");
+        assert_eq!(code(&w.apply(&case_id).await), "NOT_APPROVED");
+        assert_eq!(w.page(), BEFORE);
+    }
+
+    /// Not in force: an approval the forum's chain overturned, recorded at
+    /// the point of use; and a custodial approval in production.
+    #[tokio::test]
+    async fn an_approval_not_in_force_or_custodial_in_production_is_not_applied() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        let approval = w.decide(&human(), &request, "approve");
+        // Recorded locally first (pending → approved), then overturned.
+        let a = w.applier();
+        a.request(&case_id).await.unwrap().unwrap();
+        assert!(a.record_forum_decision(&case_id, &w.repo.get(&case_id).await.unwrap().unwrap()).await.unwrap().is_none());
+        assert_eq!(w.status(&case_id).await, "approved");
+        w.supersede(&human(), &case_id, &approval, "reject");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_IN_FORCE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&custodian(), &request, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_ADMISSIBLE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+    }
+
+    /// Development profile: a custodial approval applies the change without a
+    /// human's promotion, and the provenance says "no human signer".
+    #[tokio::test]
+    async fn a_custodial_approval_in_development_is_labelled_no_human_signer() {
+        let mut w = World::new().await;
+        w.policy = AgentOnlyPolicy::resolve(false, None, None).unwrap();
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&custodian(), &request, "approve");
+        let o = w.apply(&case_id).await;
+        let VaultApplyOutcome::Applied { state, .. } = &o else { panic!("{o:?}") };
+        assert_eq!(state, "machine-confirmed");
+        let page = w.page();
+        assert!(page.contains("quality: 0.55") && page.contains("no human signer") && !page.contains("status: stable"), "{page}");
+    }
+
+    /// The forum unreachable at the point of use: held, nothing written; the
+    /// page changed under the proposal: `STALE`, nothing written.
+    #[tokio::test]
+    async fn an_unreachable_forum_or_a_stale_page_writes_nothing() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        w.forum.lock().unwrap().down = true;
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "held:unreachable", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+        w.forum.lock().unwrap().down = false;
+        std::fs::write(w.vault.join(format!("{PAGE}.md")), "---\ntype: Class\nquality: 0.40\n---\nbody\n").unwrap();
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "STALE", "{o:?}");
+        assert!(w.page().contains("quality: 0.40"));
+        assert_eq!(w.status(&case_id).await, "failed");
+    }
+
+    /// Crash points (2) and (3): a run claimed the case and died, before or
+    /// after writing the page. The next run fails the dead claim as
+    /// interrupted, retries, and writes the page once (or finds it written),
+    /// then posts one `applied`.
+    #[tokio::test]
+    async fn a_run_that_died_after_the_claim_is_recovered_without_applying_twice() {
+        for written_before_crash in [false, true] {
+            let w = World::new().await;
+            let (request, case_id) = w.propose(&proposal());
+            let decision = w.decide(&human(), &request, "approve");
+            let a = w.applier();
+            let stored = w.repo.get(&case_id).await;
+            assert!(stored.unwrap().is_none());
+            // The dead run: request journaled, case opened, decision
+            // recorded, claimed under another process.
+            a.request(&case_id).await.unwrap().unwrap();
+            assert!(a.record_forum_decision(&case_id, &w.repo.get(&case_id).await.unwrap().unwrap()).await.unwrap().is_none());
+            assert!(w.repo.claim_application_as(&case_id, &ProcessMarker::fresh(1)).await.unwrap());
+            if written_before_crash {
+                let v = w.repo.signed_approval_event(&case_id).await.unwrap().unwrap();
+                assert_eq!(v.0, decision.id.to_hex());
+                let citation = Citation {
+                    case_id: case_id.clone(),
+                    proposal_event_id: request.id.to_hex(),
+                    proposal_signed_at: rfc3339(request.created_at.as_u64()),
+                    decision_event_id: decision.id.to_hex(),
+                    decision_signed_at: rfc3339(decision.created_at.as_u64()),
+                    decider: human().public_key().to_hex(),
+                    human: true,
+                };
+                let Applied::Written { text, .. } =
+                    apply_promotion(PAGE, Some(BEFORE), &proposal(), &citation, &w.corpus_roster).unwrap()
+                else {
+                    panic!()
+                };
+                std::fs::write(w.vault.join(format!("{PAGE}.md")), &text).unwrap();
+            }
+            let o = w.apply(&case_id).await;
+            assert!(matches!(o, VaultApplyOutcome::Applied { .. }), "{o:?}");
+            let page = w.page();
+            assert_eq!(page.matches(&decision.id.to_hex()).count(), 1, "{page}");
+            assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id.to_hex()), 1);
+            assert_eq!(w.status(&case_id).await, "elevated");
+        }
+    }
+
+    /// Crash point (4): written and recorded, but the receipt was not
+    /// accepted (the forum had no receipt row yet), or the forum accepted
+    /// `consumer-received` and the run died before noting it. The next run
+    /// posts only what is missing; one `applied`.
+    #[tokio::test]
+    async fn a_receipt_not_yet_accepted_is_posted_by_the_next_run_once() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        let decision = w.decide(&human(), &request, "approve");
+        let id = decision.id.to_hex();
+        let row = w.forum.lock().unwrap().receipts.remove(&id).unwrap();
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "held:unreachable", "{o:?}");
+        assert_eq!(w.status(&case_id).await, "elevating");
+        assert!(w.page().contains("quality: 0.55"));
+        // The forum's receipt row appears; a dead run had posted
+        // `consumer-received` without noting it.
+        w.forum.lock().unwrap().receipts.insert(id.clone(), row);
+        w.live.post_receipt_stage(&id, "consumer-received", "x").await.unwrap();
+        let o = w.apply(&case_id).await;
+        assert!(matches!(o, VaultApplyOutcome::Applied { .. }), "{o:?}");
+        assert_eq!(w.forum.lock().unwrap().applied_count(&id), 1);
+        assert_eq!(
+            w.forum.lock().unwrap().accepted.iter().filter(|(_, s, _)| s == "consumer-received").count(),
+            1
+        );
+        assert_eq!(w.status(&case_id).await, "elevated");
+    }
+}

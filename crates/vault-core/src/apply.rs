@@ -1,0 +1,900 @@
+//! The pure page transformation of a governed `vault apply`.
+//!
+//! A governed apply is: a forum case (`vc-vault-<digest>`) carries a
+//! [`PatchProposal`]; a decision on that case is signed; the page changes, and
+//! the change cites both signed events. This module is the middle of that
+//! pipeline and nothing else: it takes the proposal, the page as it is now, the
+//! decision's citation and the principal roster, and returns the page text as it
+//! should be written. It performs **no I/O, reads no clock and touches no
+//! network**; every instant comes from the [`Citation`], so the same inputs
+//! always give the same bytes.
+//!
+//! * [`case_id_for`] and [`digest_of_case_id`] map a proposal to its case id and
+//!   back. The id form is `vc-vault-` followed by the proposal digest's 64
+//!   lowercase hex characters ([`VAULT_CASE_PREFIX`]); the bare-hex form that
+//!   `vault propose` used to file is refused as [`ApplyRefusal::LegacyCaseId`].
+//! * [`bind_request`] binds a 31402 request's content to its case id: the
+//!   proposal must hash to its own `digest`, and that digest must be the case's.
+//! * [`apply_promotion`] applies the diff with the strict [`crate::patch`]
+//!   applier, then drives the promotion state machine through
+//!   [`crate::promotion::apply_with`] (never around it), so only a decider the
+//!   roster calls human can make a page `stable`.
+//! * [`cites_decision`] is the idempotence test: a page whose `verified` already
+//!   carries the decision is not changed again.
+//!
+//! ```
+//! use vault_core::apply::{case_id_for, digest_of_case_id, ApplyRefusal};
+//! use vault_core::proposal::{Level, PatchProposal};
+//!
+//! let proposal = PatchProposal::new(
+//!     Level::Content, "urn:ngm:class:x", "X", "why", "-a\n+b\n",
+//!     vec![], "process:vault/1.0", "g@1", "2026-12-01T00:00:00Z",
+//! );
+//! let case = case_id_for(&proposal);
+//! assert!(case.starts_with("vc-vault-"));
+//! assert_eq!(digest_of_case_id(&case).unwrap(), proposal.digest_hex());
+//! // The bare digest is the old id form.
+//! let legacy = digest_of_case_id(proposal.digest_hex()).unwrap_err();
+//! assert!(matches!(legacy, ApplyRefusal::LegacyCaseId { .. }));
+//! assert_eq!(legacy.code(), "LEGACY_CASE_ID");
+//! ```
+
+use serde_yaml::Value as Yaml;
+
+use crate::okf::{Actor, Stamp, Status};
+use crate::page::Page;
+use crate::patch::{self, PatchError};
+use crate::principal::is_hex64;
+use crate::promotion::{self, PromotionError, PromotionState, Transition};
+use crate::proposal::{Level, PatchProposal, ProposalKind};
+use crate::roster::Roster;
+
+/// The prefix of a vault case id: `vc-vault-<64 lowercase hex>`.
+pub const VAULT_CASE_PREFIX: &str = "vc-vault-";
+
+/// Why a governed apply was refused. Each variant has a stable
+/// [`ApplyRefusal::code`]; each message is one plain sentence naming the case
+/// and what to do.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ApplyRefusal {
+    /// The content is not a proposal, the diff is unreadable or the page text
+    /// does not parse.
+    #[error("case {case}: {detail}; re-propose with `vault propose`")]
+    Malformed {
+        /// The case id.
+        case: String,
+        /// What could not be read.
+        detail: String,
+    },
+    /// The proposal's `digest` field is not the hash of its own content.
+    #[error("case {case}: the request's digest is not the hash of its content, so it was altered after it was proposed; re-propose with `vault propose`")]
+    DigestMismatch {
+        /// The case id.
+        case: String,
+    },
+    /// The proposal hashes correctly but to a different case.
+    #[error("case {case}: the request's content belongs to a different case; apply the request filed under its own case id")]
+    CaseMismatch {
+        /// The case id.
+        case: String,
+    },
+    /// A bare 64-hex case id, the form `vault propose` used to file.
+    #[error("case {case}: proposed under the old id form, which no forum case prefix can cover; re-propose with `vault propose`, which files the same change as {VAULT_CASE_PREFIX}<same digest>; the old case lapses on the forum at its stale_after")]
+    LegacyCaseId {
+        /// The case id as given.
+        case: String,
+    },
+    /// Not `vc-vault-` plus 64 lowercase hex.
+    #[error("case {case}: not a vault case id (expected {VAULT_CASE_PREFIX} followed by 64 lowercase hex characters); apply only cases filed by `vault propose`")]
+    NotAVaultCase {
+        /// The case id as given.
+        case: String,
+    },
+    /// A proposal over several pages.
+    #[error("case {case}: a grouped proposal is not applied; propose the pages one by one")]
+    Grouped {
+        /// The case id.
+        case: String,
+    },
+    /// The proposal carries blockers.
+    #[error("case {case}: the proposal carries blockers and is never applied; clear them and re-propose")]
+    Blocked {
+        /// The case id.
+        case: String,
+    },
+    /// An amendment of a page that does not exist.
+    #[error("case {case}: the page `{page}` does not exist, so an amendment cannot apply; re-propose it as a creation")]
+    NoPage {
+        /// The case id.
+        case: String,
+        /// The page id.
+        page: String,
+    },
+    /// A creation of a page that already exists.
+    #[error("case {case}: the page `{page}` already exists, so it cannot be created again; re-propose it as an amendment")]
+    PageExists {
+        /// The case id.
+        case: String,
+        /// The page id.
+        page: String,
+    },
+    /// The diff does not apply exactly to the page as it is now.
+    #[error("case {case}: the page `{page}` has changed since it was proposed ({detail}); re-propose against the current page")]
+    Stale {
+        /// The case id.
+        case: String,
+        /// The page id.
+        page: String,
+        /// The applier's reason.
+        detail: String,
+    },
+    /// The decider is not a human under the roster.
+    #[error("case {case}: the decider is not a human under the roster ({detail}); only a human can decide this case")]
+    NotHuman {
+        /// The case id.
+        case: String,
+        /// The state machine's reason.
+        detail: String,
+    },
+    /// The promotion state machine has no such edge.
+    #[error("case {case}: the promotion state machine refuses it ({detail}); inspect the page's `verified` stamps")]
+    IllegalTransition {
+        /// The case id.
+        case: String,
+        /// The state machine's reason.
+        detail: String,
+    },
+    /// A demotion decided by a non-human.
+    #[error("case {case}: a demotion needs a human decision, and this one was custodial; ask a roster human to decide it")]
+    CustodialDemotion {
+        /// The case id.
+        case: String,
+    },
+    /// A custodial decision amending a page a human reviewed: the earlier
+    /// human stamp would go on reading as a review of content no human saw.
+    #[error("case {case}: a custodial decision cannot amend a page a human has reviewed (the human's stamp would read as a review of content they never saw); ask a roster human to decide it")]
+    CustodialOverReview {
+        /// The case id.
+        case: String,
+    },
+}
+
+impl ApplyRefusal {
+    /// The stable code of this refusal: `MALFORMED`, `DIGEST_MISMATCH`,
+    /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
+    /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
+    /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION` or `CUSTODIAL_OVER_REVIEW`.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Malformed { .. } => "MALFORMED",
+            Self::DigestMismatch { .. } => "DIGEST_MISMATCH",
+            Self::CaseMismatch { .. } => "CASE_MISMATCH",
+            Self::LegacyCaseId { .. } => "LEGACY_CASE_ID",
+            Self::NotAVaultCase { .. } => "NOT_A_VAULT_CASE",
+            Self::Grouped { .. } => "GROUPED",
+            Self::Blocked { .. } => "BLOCKED",
+            Self::NoPage { .. } => "NO_PAGE",
+            Self::PageExists { .. } => "PAGE_EXISTS",
+            Self::Stale { .. } => "STALE",
+            Self::NotHuman { .. } => "NOT_HUMAN",
+            Self::IllegalTransition { .. } => "ILLEGAL_TRANSITION",
+            Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
+            Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
+        }
+    }
+}
+
+/// The signed events a governed apply cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    /// The case id, `vc-vault-<digest>`.
+    pub case_id: String,
+    /// The id of the signed 31402 request.
+    pub proposal_event_id: String,
+    /// When the request was signed, RFC 3339.
+    pub proposal_signed_at: String,
+    /// The id of the signed decision.
+    pub decision_event_id: String,
+    /// When the decision was signed, RFC 3339.
+    pub decision_signed_at: String,
+    /// The decider's key: 64 lowercase hex characters.
+    pub decider: String,
+    /// Whether the caller admits the decision as a human's. `false` is a
+    /// custodial decision, admitted only under the development profile.
+    pub human: bool,
+}
+
+/// What a governed apply produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Applied {
+    /// The page text to write, and the state it is now in.
+    Written {
+        /// The whole page, ready to write.
+        text: String,
+        /// The page's promotion state.
+        state: PromotionState,
+    },
+    /// The page already cites this decision; nothing is to be written.
+    AlreadyApplied {
+        /// The page's promotion state as it stands.
+        state: PromotionState,
+    },
+}
+
+/// The case id of `proposal`: [`VAULT_CASE_PREFIX`] plus its digest in hex.
+#[must_use]
+pub fn case_id_for(proposal: &PatchProposal) -> String {
+    format!("{VAULT_CASE_PREFIX}{}", proposal.digest_hex())
+}
+
+/// The digest hex a case id names.
+///
+/// # Errors
+/// [`ApplyRefusal::LegacyCaseId`] for a bare 64-hex id, and
+/// [`ApplyRefusal::NotAVaultCase`] for anything that is not the prefix plus
+/// exactly 64 lowercase hex characters.
+pub fn digest_of_case_id(case_id: &str) -> Result<&str, ApplyRefusal> {
+    if let Some(hex) = case_id.strip_prefix(VAULT_CASE_PREFIX) {
+        if is_hex64(hex) {
+            return Ok(hex);
+        }
+    } else if is_hex64(case_id) {
+        return Err(ApplyRefusal::LegacyCaseId {
+            case: case_id.to_owned(),
+        });
+    }
+    Err(ApplyRefusal::NotAVaultCase {
+        case: case_id.to_owned(),
+    })
+}
+
+/// Bind a 31402 request's content to the case it was filed under.
+///
+/// The content must be a [`PatchProposal`] whose `digest` is the hash of its
+/// own fields, whose digest is the case id's, and which is neither grouped nor
+/// blocked.
+///
+/// # Errors
+/// [`ApplyRefusal`] with the code of the first check that fails.
+pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposal, ApplyRefusal> {
+    let case = case_id.to_owned();
+    let proposal: PatchProposal =
+        serde_json::from_str(request_content).map_err(|e| ApplyRefusal::Malformed {
+            case: case.clone(),
+            detail: format!("the request content is not a patch proposal: {e}"),
+        })?;
+    let recomputed = PatchProposal::compute_digest_of_kind(
+        proposal.level,
+        proposal.kind,
+        &proposal.iri,
+        &proposal.page,
+        &proposal.hypothesis,
+        &proposal.diff,
+        &proposal.pages,
+    );
+    if recomputed != proposal.digest {
+        return Err(ApplyRefusal::DigestMismatch { case });
+    }
+    if proposal.digest_hex() != digest_of_case_id(case_id)? {
+        return Err(ApplyRefusal::CaseMismatch { case });
+    }
+    if proposal.is_grouped() {
+        return Err(ApplyRefusal::Grouped { case });
+    }
+    if !proposal.is_postable() {
+        return Err(ApplyRefusal::Blocked { case });
+    }
+    Ok(proposal)
+}
+
+/// Whether the page's `verified` carries a stamp whose `decision` extension is
+/// `decision_event_id` (compared case-insensitively). Text that does not parse
+/// as a page cites nothing.
+#[must_use]
+pub fn cites_decision(text: &str, decision_event_id: &str) -> bool {
+    parse_page("", text).is_ok_and(|page| {
+        page.okf().verified.iter().any(|stamp| {
+            stamp
+                .extensions
+                .get("decision")
+                .and_then(Yaml::as_str)
+                .is_some_and(|id| id.eq_ignore_ascii_case(decision_event_id))
+        })
+    })
+}
+
+fn parse_page(page_id: &str, text: &str) -> crate::error::Result<Page> {
+    Page::parse(
+        format!("{page_id}.md"),
+        format!("{page_id}.md"),
+        page_id,
+        text,
+    )
+}
+
+/// Apply a decided proposal to the page.
+///
+/// `current` is the page text as it stands (`None` when the page does not
+/// exist). In order: a page that already cites the decision is
+/// [`Applied::AlreadyApplied`] and nothing else is checked; the diff is applied
+/// strictly; the result is parsed; and the promotion state machine is driven
+/// through [`promotion::apply_with`] under `roster`. A page still in `Draft`
+/// first receives the proposer's `Propose` stamp. A content or schema decision
+/// by a human `Approve`s the page (`status: stable`); a custodial one adds a
+/// stamp marked `signer: no human signer` and leaves the status alone. A
+/// demotion needs a human and sets `status: deprecated`. The decision stamp
+/// carries `content_digest` (a whole-page binding over the final text),
+/// `decision`, `proposal` and `case`.
+///
+/// # Errors
+/// [`ApplyRefusal`] with the code naming what was wrong.
+#[allow(clippy::too_many_lines)]
+pub fn apply_promotion(
+    page_id: &str,
+    current: Option<&str>,
+    proposal: &PatchProposal,
+    citation: &Citation,
+    roster: &Roster,
+) -> Result<Applied, ApplyRefusal> {
+    let case = citation.case_id.clone();
+    let malformed = |detail: String| ApplyRefusal::Malformed {
+        case: case.clone(),
+        detail,
+    };
+
+    // 1. Applying twice changes nothing.
+    if let Some(text) = current {
+        if cites_decision(text, &citation.decision_event_id) {
+            let page = parse_page(page_id, text)
+                .map_err(|e| malformed(format!("the page does not parse: {e}")))?;
+            return Ok(Applied::AlreadyApplied {
+                state: PromotionState::of_with(&page.okf(), roster),
+            });
+        }
+    }
+
+    // 2. The diff, exactly.
+    match (proposal.kind, current) {
+        (ProposalKind::Create, Some(_)) => {
+            return Err(ApplyRefusal::PageExists {
+                case,
+                page: page_id.to_owned(),
+            })
+        }
+        (ProposalKind::Amend, None) => {
+            return Err(ApplyRefusal::NoPage {
+                case,
+                page: page_id.to_owned(),
+            })
+        }
+        _ => {}
+    }
+    let mut files = patch::parse(&proposal.diff)
+        .map_err(|e| malformed(format!("the diff is unreadable: {e}")))?;
+    if files.len() != 1 {
+        return Err(malformed(format!(
+            "the diff names {} files, not one",
+            files.len()
+        )));
+    }
+    let text = files
+        .remove(0)
+        .apply(current.unwrap_or(""))
+        .map_err(|e| match e {
+            PatchError::Stale(detail) => ApplyRefusal::Stale {
+                case: case.clone(),
+                page: page_id.to_owned(),
+                detail,
+            },
+            PatchError::Malformed(detail) => malformed(format!("the diff is unreadable: {detail}")),
+        })?;
+
+    // 3. The result, and where it stands.
+    let mut page = parse_page(page_id, &text)
+        .map_err(|e| malformed(format!("the page does not parse after the diff: {e}")))?;
+    let before_state = match current {
+        Some(old) => Some(PromotionState::of_with(
+            &parse_page(page_id, old)
+                .map_err(|e| malformed(format!("the page does not parse: {e}")))?
+                .okf(),
+            roster,
+        )),
+        None => None,
+    };
+    let mut state = PromotionState::of_with(&page.okf(), roster);
+
+    let refuse = |e: PromotionError| match e {
+        PromotionError::NotHuman { .. } => ApplyRefusal::NotHuman {
+            case: case.clone(),
+            detail: e.to_string(),
+        },
+        other => ApplyRefusal::IllegalTransition {
+            case: case.clone(),
+            detail: other.to_string(),
+        },
+    };
+    let decider = Actor::Did(citation.decider.clone());
+    let at = citation.decision_signed_at.clone();
+
+    // 4. Transitions.
+    let mut stamps: Vec<Stamp> = Vec::new();
+    if state == PromotionState::Draft {
+        let by: Actor = proposal
+            .proposer
+            .parse()
+            .map_err(|e: String| malformed(format!("the proposer is unreadable: {e}")))?;
+        let outcome = promotion::apply_with(
+            state,
+            &Transition::Propose {
+                by,
+                at: citation.proposal_signed_at.clone(),
+            },
+            &[],
+            roster,
+        )
+        .map_err(refuse)?;
+        state = outcome.state;
+        if let Some(mut stamp) = outcome.stamp {
+            put(&mut stamp, "proposal", &citation.proposal_event_id);
+            put(&mut stamp, "case", &case);
+            stamps.push(stamp);
+        }
+    }
+
+    // The decision stamp's extensions come after the final text is known, so
+    // the page is rendered once here with the status and the earlier stamps.
+    let decision_stamp: Option<Stamp>;
+    match proposal.level {
+        Level::Content | Level::Schema => {
+            if citation.human {
+                // An amendment of a page a human already reviewed changes the
+                // content those stamps attested (their content bindings go
+                // stale), so the new decision approves the new content from
+                // `machine-confirmed`: the agent-signed proposal is its
+                // machine attestation, and the human approves it again.
+                let from = if state == PromotionState::HumanReviewed {
+                    PromotionState::MachineConfirmed
+                } else {
+                    state
+                };
+                let outcome = promotion::apply_with(
+                    from,
+                    &Transition::Approve { by: decider, at },
+                    &[],
+                    roster,
+                )
+                .map_err(refuse)?;
+                set_status(&mut page, outcome.status);
+                decision_stamp = outcome.stamp;
+            } else {
+                if state == PromotionState::HumanReviewed {
+                    return Err(ApplyRefusal::CustodialOverReview { case });
+                }
+                let mut stamp = Stamp::new(decider, at);
+                stamp.extensions.insert(
+                    "signer".to_owned(),
+                    Yaml::String("no human signer".to_owned()),
+                );
+                decision_stamp = Some(stamp);
+            }
+        }
+        Level::Demotion => {
+            if !citation.human {
+                return Err(ApplyRefusal::CustodialDemotion { case });
+            }
+            let from = before_state.unwrap_or(state);
+            promotion::apply_with(
+                from,
+                &Transition::Demote {
+                    by: decider.clone(),
+                    at: at.clone(),
+                },
+                &[],
+                roster,
+            )
+            .map_err(refuse)?;
+            set_status(&mut page, Status::Deprecated);
+            decision_stamp = Some(Stamp::new(decider, at));
+        }
+    }
+
+    append_stamps(&mut page, &stamps);
+    if let Some(mut stamp) = decision_stamp {
+        // `verified` is excluded from the binding, so the digest taken now stays
+        // valid once the stamp is appended.
+        let rendered = page
+            .render()
+            .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
+        let digest = ontomark_parse::certification::content_digest(
+            &ontomark_parse::Document::parse(&rendered),
+            "verified",
+            None,
+        )
+        .ok_or_else(|| malformed("the page's frontmatter cannot be bound".to_owned()))?;
+        put(&mut stamp, "content_digest", &digest);
+        put(&mut stamp, "decision", &citation.decision_event_id);
+        put(&mut stamp, "proposal", &citation.proposal_event_id);
+        put(&mut stamp, "case", &case);
+        append_stamps(&mut page, &[stamp]);
+    }
+
+    // 5. The result.
+    let text = page
+        .render()
+        .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
+    let state = PromotionState::of_with(&page.okf(), roster);
+    Ok(Applied::Written { text, state })
+}
+
+fn put(stamp: &mut Stamp, key: &str, value: &str) {
+    stamp
+        .extensions
+        .insert(key.to_owned(), Yaml::String(value.to_owned()));
+}
+
+fn set_status(page: &mut Page, status: Status) {
+    page.frontmatter
+        .set("status", Yaml::String(status.as_str().to_owned()));
+}
+
+/// Append `stamps` to the page's `verified` sequence.
+fn append_stamps(page: &mut Page, stamps: &[Stamp]) {
+    if stamps.is_empty() {
+        return;
+    }
+    let mut seq = match page.frontmatter.get("verified") {
+        Some(Yaml::Sequence(items)) => items.clone(),
+        Some(Yaml::Null) | None => Vec::new(),
+        Some(other) => vec![other.clone()],
+    };
+    seq.extend(stamps.iter().map(Stamp::to_yaml));
+    page.frontmatter.set("verified", Yaml::Sequence(seq));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ontomark_parse::certification::{freshness, Freshness};
+
+    const B41: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
+    const STRANGER: &str = "94773a699927da1ef879b90843890b1fe0e671ae898163f4337dcbe5f96992c0";
+    const PAGE: &str = "Knowledge Graph";
+
+    fn roster() -> Roster {
+        Roster::from_yaml_str(&format!(
+            "principals:\n  - did: did:nostr:{B41}\n    label: jjohare\n    kind: human\n"
+        ))
+    }
+
+    /// A one-file diff over texts with the same number of lines: every line is
+    /// context unless it differs, in the shape `similar` renders.
+    fn swap_diff(before: &str, after: &str) -> String {
+        let (old, new): (Vec<&str>, Vec<&str>) = (
+            before.split_inclusive('\n').collect(),
+            after.split_inclusive('\n').collect(),
+        );
+        assert_eq!(old.len(), new.len());
+        let mut out = format!(
+            "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,{n} +1,{n} @@\n",
+            n = old.len()
+        );
+        for (o, n) in old.iter().zip(&new) {
+            if o == n {
+                out.push_str(&format!(" {o}"));
+            } else {
+                out.push_str(&format!("-{o}+{n}"));
+            }
+        }
+        out
+    }
+
+    fn create_diff(after: &str) -> String {
+        let mut out = format!(
+            "--- /dev/null\n+++ b/{PAGE}\n@@ -0,0 +1,{} @@\n",
+            after.lines().count()
+        );
+        for line in after.split_inclusive('\n') {
+            out.push_str(&format!("+{line}"));
+        }
+        out
+    }
+
+    const DRAFT: &str = "---\ntype: Class\nquality: 0.35\n---\nbody\n";
+    const DRAFT_AFTER: &str = "---\ntype: Class\nquality: 0.55\n---\nbody\n";
+
+    fn stable_page() -> String {
+        format!(
+            "---\ntype: Class\nstatus: stable\nverified:\n- by: did:nostr:{B41}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n"
+        )
+    }
+
+    fn proposal_with(level: Level, diff: String) -> PatchProposal {
+        PatchProposal::new(
+            level,
+            "urn:ngm:class:knowledge-graph",
+            PAGE,
+            "quality is understated",
+            diff,
+            vec![],
+            "process:vault/1.0",
+            "visionGraph@abc1234",
+            "2026-12-30T00:00:00Z",
+        )
+    }
+
+    fn amend() -> PatchProposal {
+        proposal_with(Level::Content, swap_diff(DRAFT, DRAFT_AFTER))
+    }
+
+    fn citation(proposal: &PatchProposal, decider: &str, human: bool) -> Citation {
+        Citation {
+            case_id: case_id_for(proposal),
+            proposal_event_id: "a".repeat(64),
+            proposal_signed_at: "2026-12-20T10:00:00Z".into(),
+            decision_event_id: "b".repeat(64),
+            decision_signed_at: "2026-12-21T09:30:00Z".into(),
+            decider: decider.into(),
+            human,
+        }
+    }
+
+    fn written(applied: Applied) -> (String, PromotionState) {
+        match applied {
+            Applied::Written { text, state } => (text, state),
+            other @ Applied::AlreadyApplied { .. } => panic!("{other:?}"),
+        }
+    }
+
+    fn code<T: std::fmt::Debug>(r: Result<T, ApplyRefusal>) -> &'static str {
+        r.unwrap_err().code()
+    }
+
+    #[test]
+    fn binding_accepts_a_genuine_proposal() {
+        let p = amend();
+        let json = serde_json::to_string(&p).unwrap();
+        assert_eq!(bind_request(&case_id_for(&p), &json).unwrap(), p);
+    }
+
+    #[test]
+    fn binding_refuses_altered_content() {
+        let p = amend();
+        let json = serde_json::to_string(&p).unwrap().replace("0.55", "9.99");
+        assert_eq!(
+            code(bind_request(&case_id_for(&p), &json)),
+            "DIGEST_MISMATCH"
+        );
+        assert_eq!(code(bind_request(&case_id_for(&p), "{}")), "MALFORMED");
+    }
+
+    #[test]
+    fn binding_refuses_another_cases_content() {
+        let p = amend();
+        let other = proposal_with(
+            Level::Content,
+            swap_diff(DRAFT, "---\ntype: Class\nquality: 0.9\n---\nbody\n"),
+        );
+        let json = serde_json::to_string(&p).unwrap();
+        assert_eq!(
+            code(bind_request(&case_id_for(&other), &json)),
+            "CASE_MISMATCH"
+        );
+    }
+
+    #[test]
+    fn binding_refuses_the_old_and_foreign_case_ids() {
+        let p = amend();
+        let json = serde_json::to_string(&p).unwrap();
+        assert_eq!(code(bind_request(p.digest_hex(), &json)), "LEGACY_CASE_ID");
+        assert_eq!(code(bind_request("some-case", &json)), "NOT_A_VAULT_CASE");
+        let upper = format!("{VAULT_CASE_PREFIX}{}", p.digest_hex().to_uppercase());
+        assert_eq!(code(bind_request(&upper, &json)), "NOT_A_VAULT_CASE");
+        let short = format!("{VAULT_CASE_PREFIX}abc");
+        assert_eq!(code(bind_request(&short, &json)), "NOT_A_VAULT_CASE");
+    }
+
+    #[test]
+    fn binding_refuses_grouped_and_blocked() {
+        let grouped = amend().with_pages(["Other".to_owned()]);
+        let json = serde_json::to_string(&grouped).unwrap();
+        assert_eq!(code(bind_request(&case_id_for(&grouped), &json)), "GROUPED");
+
+        let mut blocked = amend();
+        blocked.blockers = vec![crate::promotion::Blocker::new("CONFLICT", "x")];
+        let json = serde_json::to_string(&blocked).unwrap();
+        assert_eq!(code(bind_request(&case_id_for(&blocked), &json)), "BLOCKED");
+    }
+
+    #[test]
+    fn a_human_decision_makes_a_draft_page_stable_with_both_citations() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        assert_eq!(state, PromotionState::HumanReviewed);
+
+        let page = parse_page(PAGE, &text).unwrap();
+        assert_eq!(page.frontmatter.text("status").as_deref(), Some("stable"));
+        assert_eq!(page.frontmatter.text("quality").as_deref(), Some("0.55"));
+        let verified = page.okf().verified;
+        assert_eq!(verified.len(), 2, "Propose stamp first, then the decision");
+        assert_eq!(verified[0].by.as_string(), "process:vault/1.0");
+        assert_eq!(verified[0].at, c.proposal_signed_at);
+        assert_eq!(
+            verified[0]
+                .extensions
+                .get("proposal")
+                .and_then(Yaml::as_str),
+            Some(c.proposal_event_id.as_str())
+        );
+        let decision = &verified[1];
+        assert_eq!(decision.by.as_string(), format!("did:nostr:{B41}"));
+        assert_eq!(decision.at, c.decision_signed_at);
+        for (key, want) in [
+            ("decision", &c.decision_event_id),
+            ("proposal", &c.proposal_event_id),
+            ("case", &c.case_id),
+        ] {
+            assert_eq!(
+                decision.extensions.get(key).and_then(Yaml::as_str),
+                Some(want.as_str()),
+                "{key}"
+            );
+        }
+        let digest = decision
+            .extensions
+            .get("content_digest")
+            .and_then(Yaml::as_str)
+            .unwrap();
+        assert_eq!(
+            freshness(
+                &ontomark_parse::Document::parse(&text),
+                "verified",
+                None,
+                Some(digest)
+            ),
+            Freshness::Current
+        );
+        assert!(cites_decision(&text, &c.decision_event_id));
+    }
+
+    #[test]
+    fn a_decider_the_roster_does_not_call_human_is_refused() {
+        let p = amend();
+        let c = citation(&p, STRANGER, true);
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster())),
+            "NOT_HUMAN"
+        );
+    }
+
+    #[test]
+    fn a_custodial_decision_is_stamped_without_promoting() {
+        let p = amend();
+        let c = citation(&p, STRANGER, false);
+        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        assert_eq!(state, PromotionState::MachineConfirmed);
+        let page = parse_page(PAGE, &text).unwrap();
+        assert_ne!(page.frontmatter.text("status").as_deref(), Some("stable"));
+        let last = page.okf().verified.pop().unwrap();
+        assert_eq!(last.by.as_string(), format!("did:nostr:{STRANGER}"));
+        assert_eq!(
+            last.extensions.get("signer").and_then(Yaml::as_str),
+            Some("no human signer")
+        );
+        assert!(last.extensions.contains_key("content_digest"));
+        assert!(cites_decision(&text, &c.decision_event_id));
+    }
+
+    #[test]
+    fn a_human_demotion_deprecates_the_page() {
+        let before = stable_page();
+        let after = before.replace("status: stable", "status: deprecated");
+        let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
+        let c = citation(&p, B41, true);
+        let (text, state) =
+            written(apply_promotion(PAGE, Some(&before), &p, &c, &roster()).unwrap());
+        assert_eq!(state, PromotionState::Deprecated);
+        let page = parse_page(PAGE, &text).unwrap();
+        assert_eq!(
+            page.frontmatter.text("status").as_deref(),
+            Some("deprecated")
+        );
+        let last = page.okf().verified.pop().unwrap();
+        assert_eq!(last.by.as_string(), format!("did:nostr:{B41}"));
+        assert_eq!(
+            last.extensions.get("case").and_then(Yaml::as_str),
+            Some(c.case_id.as_str())
+        );
+    }
+
+    #[test]
+    fn a_custodial_demotion_is_refused() {
+        let before = stable_page();
+        let after = before.replace("status: stable", "status: deprecated");
+        let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
+        let c = citation(&p, B41, false);
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(&before), &p, &c, &roster())),
+            "CUSTODIAL_DEMOTION"
+        );
+    }
+
+    #[test]
+    fn a_creation_applies_to_nothing_and_refuses_an_existing_page() {
+        let p = proposal_with(Level::Content, create_diff(DRAFT)).with_kind(ProposalKind::Create);
+        let c = citation(&p, B41, true);
+        let (text, state) = written(apply_promotion(PAGE, None, &p, &c, &roster()).unwrap());
+        assert_eq!(state, PromotionState::HumanReviewed);
+        assert!(text.contains("quality: 0.35"));
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster())),
+            "PAGE_EXISTS"
+        );
+    }
+
+    #[test]
+    fn an_amendment_needs_the_page() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        assert_eq!(
+            code(apply_promotion(PAGE, None, &p, &c, &roster())),
+            "NO_PAGE"
+        );
+    }
+
+    #[test]
+    fn a_page_that_drifted_inside_a_hunk_is_stale() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let drifted = DRAFT.replace("body", "a different body");
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(&drifted), &p, &c, &roster())),
+            "STALE"
+        );
+    }
+
+    #[test]
+    fn applying_the_result_again_changes_nothing() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let (text, state) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        let again = apply_promotion(PAGE, Some(&text), &p, &c, &roster()).unwrap();
+        assert_eq!(again, Applied::AlreadyApplied { state });
+    }
+
+    #[test]
+    fn cites_decision_matches_the_stamp_case_insensitively() {
+        let p = amend();
+        let c = citation(&p, B41, true);
+        let (text, _) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
+        assert!(cites_decision(&text, &c.decision_event_id));
+        assert!(cites_decision(&text, &c.decision_event_id.to_uppercase()));
+        assert!(!cites_decision(&text, &"c".repeat(64)));
+        assert!(!cites_decision(DRAFT, &c.decision_event_id));
+        assert!(!cites_decision(
+            "---\n: [unclosed\n---\n",
+            &c.decision_event_id
+        ));
+    }
+
+    #[test]
+    fn an_amendment_of_a_stable_page_is_approved_again_by_the_human() {
+        let before = stable_page();
+        let after = before.replace("type: Class", "type: Concept");
+        let p = proposal_with(Level::Content, swap_diff(&before, &after));
+        let (text, state) =
+            written(apply_promotion(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+        assert_eq!(state, PromotionState::HumanReviewed);
+        assert!(text.contains("type: Concept"), "{text}");
+        assert!(cites_decision(&text, &"b".repeat(64)), "{text}");
+        let page = parse_page(PAGE, &text).unwrap();
+        assert_eq!(page.okf().verified.len(), 2, "{text}");
+        // A custodial decision cannot amend it: the human's earlier stamp
+        // would read as a review of content no human saw.
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster())),
+            "CUSTODIAL_OVER_REVIEW"
+        );
+    }
+}

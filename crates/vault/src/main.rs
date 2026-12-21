@@ -74,6 +74,12 @@ enum Command {
     /// from its premises with no engine and no network. The report also
     /// states whether the certified named closure equals Whelk's.
     Certify(CertifyArgs),
+    /// Apply a decided vault case (`vc-vault-<digest>`): verify and admit the
+    /// forum's decision, confirm it with the forum, write the page with a
+    /// stamp citing the decision and the proposal, and post the forum's
+    /// `applied` receipt (VisionClaw ADR-2234). Run it with the key that
+    /// proposed the case. Needs the `apply` build feature.
+    Apply(ApplyArgs),
     /// Fix corpus defects in place.
     #[command(subcommand)]
     Repair(RepairCommand),
@@ -256,6 +262,26 @@ struct ProposeArgs {
     secret: Option<String>,
 }
 
+/// `vault apply` arguments.
+#[derive(Debug, Args)]
+struct ApplyArgs {
+    /// The case id, `vc-vault-<64 hex>` (what `vault propose` printed).
+    case: String,
+    /// The applier's own data directory: its case store, request journal and
+    /// lock. Not the server's.
+    #[arg(long, env = "VAULT_APPLY_DATA_DIR")]
+    data_dir: PathBuf,
+    /// The forum's API origin (https://, or http:// on a loopback host).
+    #[arg(long, env = "FORUM_API_URL")]
+    forum_api: Option<String>,
+    /// The forum relay.
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    relay: String,
+    /// The 32-byte hex secret of the key that proposed the case.
+    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    secret: Option<String>,
+}
+
 #[derive(Debug, Args)]
 struct GateArgs {
     #[command(flatten)]
@@ -374,6 +400,49 @@ fn load(root: &Path, kinds: &[VaultKind]) -> anyhow::Result<Vec<Vault>> {
             load_vault(&dir).with_context(|| format!("loading {}", dir.display()))
         })
         .collect()
+}
+
+/// `vault apply`: the one implementation lives in the VisionClaw server
+/// library (`services::vault_apply`); this is its command line.
+#[cfg(feature = "apply")]
+fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
+    use visionclaw_server::services::vault_apply::{apply_vault_case, VaultApplyConfig, VaultApplyOutcome};
+    let secret = args
+        .secret
+        .clone()
+        .context("a signing key is required: --secret or VAULT_NOSTR_SECRET (the key that proposed the case)")?;
+    let cfg = VaultApplyConfig {
+        data_dir: args.data_dir.clone(),
+        repo_root: root.to_path_buf(),
+        vault_dir: root.join(VaultKind::Knowledge.dir_name()),
+        forum_api: args.forum_api.clone(),
+        relay_url: args.relay.clone(),
+        secret_hex: secret,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let outcome = runtime.block_on(apply_vault_case(&cfg, &args.case)).map_err(anyhow::Error::msg)?;
+    emit(json_out, &serde_json::to_value(&outcome)?, || match &outcome {
+        VaultApplyOutcome::Applied { case_id, page, decision_event_id, proposal_event_id, state, note } => {
+            println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum holds the applied receipt");
+            if let Some(n) = note {
+                println!("  {n}");
+            }
+        }
+        VaultApplyOutcome::AlreadyApplied { case_id } => println!("{case_id} was already applied; nothing written or posted"),
+        VaultApplyOutcome::Refused { case_id, code, reason } => println!("REFUSED {case_id} [{code}]: {reason}"),
+        VaultApplyOutcome::Held { case_id, class, reason } => println!("HELD {case_id} [{class}]: {reason}"),
+    })?;
+    Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// `vault apply` in a build without the `apply` feature.
+#[cfg(not(feature = "apply"))]
+fn apply_case(_root: &Path, args: &ApplyArgs, _json_out: bool) -> anyhow::Result<ExitCode> {
+    anyhow::bail!(
+        "vault apply {} needs a vault built with `--features apply` (it links the VisionClaw server library); this \
+         build does not include it",
+        args.case
+    )
 }
 
 fn emit(json: bool, value: &serde_json::Value, prose: impl FnOnce()) -> anyhow::Result<()> {
@@ -522,7 +591,7 @@ fn run() -> anyhow::Result<ExitCode> {
             // grouped-signing refusal points at. `signed: false` and no `event`
             // say plainly that nothing here could be posted.
             if args.dry_run && proposal.is_grouped() {
-                let value = json!({ "proposal": proposal, "signed": false });
+                let value = json!({ "proposal": proposal, "case_id": vault_core::apply::case_id_for(&proposal), "signed": false });
                 emit(cli.json, &value, || {
                     println!(
                         "{}",
@@ -540,9 +609,10 @@ fn run() -> anyhow::Result<ExitCode> {
             let unsigned = nostr::action_request(&proposal, &pubkey, created_at)
                 .map_err(anyhow::Error::msg)?;
             let signed = nostr::sign(unsigned, &key).map_err(anyhow::Error::msg)?;
+            let case_id = vault_core::apply::case_id_for(&proposal);
 
             if args.dry_run {
-                let value = json!({ "proposal": proposal, "event": signed });
+                let value = json!({ "proposal": proposal, "case_id": case_id, "event": signed });
                 emit(cli.json, &value, || {
                     println!(
                         "{}",
@@ -553,9 +623,10 @@ fn run() -> anyhow::Result<ExitCode> {
             }
 
             let id = nostr::publish(&signed, &args.relay, Some(&key))?;
-            let value = json!({ "proposal": proposal, "event_id": id, "relay": args.relay });
+            let value = json!({ "proposal": proposal, "case_id": case_id, "event_id": id, "relay": args.relay });
             emit(cli.json, &value, || {
                 println!("posted 31402 {id} to {}", args.relay);
+                println!("case {case_id}");
             })?;
             Ok(ExitCode::SUCCESS)
         }
@@ -637,6 +708,7 @@ fn run() -> anyhow::Result<ExitCode> {
         }
 
         Command::Panel(_) => unreachable!("handled before the repository is resolved"),
+        Command::Apply(args) => apply_case(&root, args, cli.json),
 
         Command::Gate(args) => {
             let tier = gate::Tier::parse(&args.tier);

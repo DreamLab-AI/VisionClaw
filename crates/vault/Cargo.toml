@@ -23,11 +23,17 @@ shared-layout = ["dep:ontomark-compile"]
 # VC-20-S1-01: the opt-in Jev option (`vault rank`). Off by default, so the
 # default build carries no HTTP client and no network code path.
 jev = ["dep:visionclaw-jev", "dep:tokio"]
+# `vault apply` (VisionClaw ADR-2234): the governed application of a decided
+# vault case. Off by default: it links the VisionClaw server library (its
+# admission, case lifecycle store and confirmation with the forum, the one
+# implementation of each), so it needs the server's build environment.
+apply = ["dep:visionclaw-server", "dep:tokio"]
 
 [dependencies]
 ontomark-compile = { version = "0.6.3", default-features = false, optional = true }
 visionclaw-jev = { path = "../visionclaw-jev", optional = true }
 tokio = { version = "1.47.1", features = ["rt", "time"], optional = true }
+visionclaw-server = { path = "../..", optional = true }
 # RDFS derivation certificates in the oo-cert/1 format (ADR-2147).
 rdfs-certificate = "0.1.0"
 vault-core = { path = "../vault-core" }
