@@ -105,7 +105,7 @@ fails fast rather than fall back to an insecure default.
 | `CORS_ALLOWED_ORIGINS` | string (CSV) | dev origins | Allowed CORS origins. Production must include the public domain so nginx can forward the real `Origin`. |
 | `VISIONCLAW_PUBLIC_ORIGINS` | string (CSV) | `""` | The addresses clients dial, e.g. `https://kg.example,http://desk.lan:3001`. A signed request or a login counts only for one of these, for a `CORS_ALLOWED_ORIGINS` entry, for `VISIONCLAW_INTERNAL_URL`, or for loopback. Signing in from any other address fails with `401`. |
 | `VISIONCLAW_INTERNAL_URL` | string | `http://visionclaw_container:4000` | The address other containers use. |
-| `VISIONCLAW_TRUSTED_PROXIES` | string (CSV) | `""` | IP addresses of proxies, besides loopback, whose `X-Real-IP` or `X-Forwarded-For` names the client for rate limits. |
+| `VISIONCLAW_TRUSTED_PROXIES` | string (CSV) | `""` | Addresses or networks (`172.18.0.0/16`) of proxies, besides loopback, that `X-Forwarded-For` is looked through to find the client for rate limits. Behind the Cloudflare tunnel, name `cloudflared` here, or all its visitors share one limit. |
 | `MANAGEMENT_API_KEY` | string | *required in prod* | Bearer key for the management API. |
 | `POWER_USER_PUBKEYS` | string (CSV) | `""` | Nostr pubkeys granted elevated control-surface rights. |
 | `MOCK_AGENTS` | boolean | `false` | Dev-only: serve synthetic agents. Never enable in production. |
