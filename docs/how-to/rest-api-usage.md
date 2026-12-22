@@ -141,7 +141,6 @@ async function apiCall(
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Nostr-Pubkey': publicKey,
   }
 
   if (sessionToken) {
@@ -677,7 +676,6 @@ AUTH=$(node -e "
 
 curl -s \
   -H "Authorization: Nostr $AUTH" \
-  -H "X-Nostr-Pubkey: $(node -e "const {getPublicKey}=require('nostr-tools');console.log(getPublicKey('$SK'))")" \
   "$TARGET_URL" | jq .
 ```
 

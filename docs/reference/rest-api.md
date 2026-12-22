@@ -257,16 +257,9 @@ const authHeader = `Nostr ${btoa(JSON.stringify(authEvent))}`;
 
 ### Session Token (Bearer)
 
-After initial NIP-98 authentication, the server issues a session token (stored in `localStorage` as `nostr_session_token`). Subsequent requests may use:
+Legacy sessions are off unless the server runs with `VISIONCLAW_LEGACY_SESSIONS=1`. Then the login answer carries a session token, which later requests send as `X-Nostr-Token: <token>` (or, on the settings routes, `Authorization: Bearer <token>`). The token alone says whose session it is; the server looks up its owner. Expiry is controlled by `AUTH_TOKEN_EXPIRY` (default: 3600 seconds). New integrations sign each request.
 
-```http
-Authorization: Bearer <nostr_session_token>
-X-Nostr-Pubkey: <hex_pubkey>
-```
-
-Session validated via `nostr_service.validate_session(&pubkey, &token)`. Expiry controlled by `AUTH_TOKEN_EXPIRY` env var (default: 3600 seconds).
-
-**Legacy session path**: `X-Nostr-Pubkey + X-Nostr-Token` headers are gated behind `APP_ENV != production` (returns 401 in production unless explicitly enabled via feature flag). Use NIP-98 + Bearer for production integrations.
+**No header names the caller.** `X-Nostr-Pubkey` is not read anywhere: identity comes only from a signature or a live session. `GET /api/auth/nostr/power-user-status`, `/features` and `/features/{feature}` answer 401 without one.
 
 ### 401 Error Response
 
@@ -676,8 +669,7 @@ Update the authenticated user's personal filter settings.
 
 ```http
 PUT /api/settings/user/filter
-Authorization: Bearer <token>
-X-Nostr-Pubkey: <pubkey>
+Authorization: Nostr <base64-event>
 Content-Type: application/json
 
 {
@@ -1671,10 +1663,19 @@ Configured in `api_handler/quest3/mod.rs`.
 
 ```http
 POST /api/client-logs
+Authorization: Nostr <base64-event>
 Content-Type: application/json
 
-{ "level": "error", "message": "...", "stack": "...", "timestamp": 1712678400000 }
+{
+  "sessionId": "...",
+  "timestamp": "2026-12-22T10:00:00.000Z",
+  "logs": [
+    { "level": "error", "namespace": "ui", "message": "...", "timestamp": "...", "stack": "..." }
+  ]
+}
 ```
+
+Any signed-in user may send their browser's log lines, whatever their role; an unsigned request gets 401. Line ends, control characters and text-reordering characters become spaces, names are cut at 1,024 bytes and messages, data and stack traces at 4,096. A batch holds at most 1,000 entries (413), and a user may add 1,000 lines in a burst and 600 a minute after that: further lines are dropped (`written` in the answer says how many were kept), and a batch of which nothing was kept gets 429.
 
 ### OpenAPI Documentation
 

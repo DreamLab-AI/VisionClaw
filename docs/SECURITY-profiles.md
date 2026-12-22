@@ -73,8 +73,8 @@ optionality are governed structurally, not by these named vars (see divergences)
 - Any error in role lookup **fails closed to `Viewer`**, never up
   (`src/services/role_store.rs:204-208`).
 - `/api` gate policy (`rbac_gate.rs:144-190`): public allowlist
-  (`/api/auth/*`, `/api/client-logs`, health probes); `/api/admin/*` needs `Admin`
-  for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
+  (`/api/auth/*`, health probes); `/api/client-logs` needs any signed-in user;
+  `/api/admin/*` needs `Admin` for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
   `WriteSettings` under `/api/settings`, else `WriteGraph` (denies Viewer writes).
 
 ### Who may approve a change to shared knowledge (2026-12-20)

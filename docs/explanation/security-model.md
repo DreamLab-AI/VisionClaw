@@ -130,7 +130,7 @@ sequenceDiagram
     V-->>S: pubkey valid, single-use
     S->>S: Issue session bearer token
     S-->>C: 200 + bearer token
-    C->>S: Later requests with bearer + X-Nostr-Pubkey
+    C->>S: Later requests with the bearer token
 ```
 
 ### Session bearer tokens
@@ -138,15 +138,13 @@ sequenceDiagram
 A full NIP-98 signature on every request is wasteful for high-frequency calls.
 After the first successful validation the server issues a session bearer token:
 
-- Bound to the validated `pubkey`; rejected if presented with a mismatched
-  `X-Nostr-Pubkey` header (ADR-011 rule 5 — the header is validated against the
-  active session, never trusted raw).
+- Bound to the validated `pubkey`: the server looks up the token's owner. No
+  header names the caller; `X-Nostr-Pubkey` is not read (since 2026-12-22).
 - Lifetime from `AUTH_TOKEN_EXPIRY` (default 3600 s); no auto-refresh.
 - Stored client-side; the client re-authenticates via NIP-98 after expiry.
 
 ```http
 Authorization: Bearer <session_token>
-X-Nostr-Pubkey: <hex_pubkey>
 ```
 
 ### DID resolution

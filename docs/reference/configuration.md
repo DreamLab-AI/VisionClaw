@@ -240,7 +240,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
-| `ORCHESTRATOR_WS_URL` | string | `ws://mcp-orchestrator:9001/ws` | Orchestrator WebSocket URL. |
+| `ORCHESTRATOR_WS_URL` | string | *(none)* | Where `/ws/mcp-relay` connects, a `ws://` or `wss://` address. Without one the relay answers 503. |
 | `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
 | `RUV_SWARM_HOST` / `RUV_SWARM_PORT` | string / integer | `agentic-workstation` / — | Swarm coordination endpoint. |

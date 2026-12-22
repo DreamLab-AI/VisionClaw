@@ -353,7 +353,7 @@ socket (on the upgrade request where the server negotiates it, otherwise as the 
 Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 <b64>` header minted for the exact URL+method (`_auth_headers`,
 `graph_scene.gd:1055-1073`); the HUD decide POST uses the same path
-(`hud.gd:1176-1188`). A legacy dev bearer (+ `X-Nostr-Pubkey`) is the fallback
+(`hud.gd:1176-1188`). A legacy dev bearer is the fallback
 only when no real secret is present; `_nostr_secret_present` gates this and the
 dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 
@@ -1058,7 +1058,7 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   query form for other clients — that remains an open divergence owned by the
   wire/core domains (`docs/BASELINE-architecture.md:217`).
 - **Dev bearer fallback.** Still open as a code path. `_auth_headers`
-  (`graph_scene.gd`) falls back to `PHYSICS_BEARER` + `X-Nostr-Pubkey` when no
+  (`graph_scene.gd`) falls back to `PHYSICS_BEARER` when no
   real secret is present; the server refuses it for any non-loopback peer (the
   HP is never loopback), so on the headset every server-routed HUD write
   (View 3D/Flat, Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset)
