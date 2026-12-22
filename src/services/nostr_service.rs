@@ -1017,6 +1017,17 @@ impl NostrService {
         }
     }
 
+    /// The user the browser session key `session_pubkey` acts for now, if any.
+    pub fn session_key_principal(&self, session_pubkey: &str) -> Option<String> {
+        match self
+            .session_keys
+            .lookup(session_pubkey, time::timestamp_seconds())
+        {
+            SessionLookup::Live(binding) => Some(binding.principal),
+            SessionLookup::Unbound => None,
+        }
+    }
+
     /// Number of session-key bindings held (live or not yet swept).
     pub fn session_key_count(&self) -> usize {
         self.session_keys.len()

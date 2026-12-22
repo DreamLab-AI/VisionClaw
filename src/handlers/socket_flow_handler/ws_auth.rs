@@ -32,9 +32,9 @@
 //!   leaves the existing identity in place.
 //! * A session token on the upgrade names no pubkey (the token alone is the
 //!   credential, as on REST); the frame carries `pubkey` and must match.
-//! * The role is resolved when the identity is established, not per frame: a
-//!   role change reaches an open socket on its next authentication or
-//!   reconnect. REST resolves per request.
+//! * The identity is established once, but it does not outlive what it rests on:
+//!   [`super::ws_upgrade`] closes a socket whose session key, session or role
+//!   is gone. REST resolves per request.
 //! * No carrier reads the URL: addresses end up in access logs.
 //! * Development-only carriers (`dev-session-token`,
 //!   `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) stay behind
@@ -69,6 +69,45 @@ pub(crate) enum WsCarrier {
     AuthenticateToken,
 }
 
+/// What an identity rests on, and so what the server can end.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Proof {
+    /// A signature by the user's own key. The server issued nothing it could
+    /// take back; only the user's role can change.
+    OwnKey,
+    /// A bound browser session key (ADR-2205), by its public key.
+    SessionKey(String),
+    /// A legacy session token.
+    SessionToken(String),
+    /// A development build's stand-in user.
+    Development,
+}
+
+impl std::fmt::Debug for Proof {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::OwnKey => "OwnKey",
+            Self::SessionKey(_) => "SessionKey",
+            Self::SessionToken(_) => "SessionToken",
+            Self::Development => "Development",
+        })
+    }
+}
+
+impl Proof {
+    /// Whether this still proves `pubkey`: not revoked, logged out or expired.
+    pub(crate) async fn still_proves(&self, pubkey: &str, nostr: &NostrService) -> bool {
+        match self {
+            Self::OwnKey | Self::Development => true,
+            Self::SessionKey(key) => nostr.session_key_principal(key).as_deref() == Some(pubkey),
+            Self::SessionToken(token) => nostr
+                .get_session(token)
+                .await
+                .is_some_and(|user| user.pubkey == pubkey),
+        }
+    }
+}
+
 /// A verified `/wss` identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WsIdentity {
@@ -77,6 +116,7 @@ pub(crate) struct WsIdentity {
     pub is_power_user: bool,
     /// The caller's role-store access level, resolved as REST resolves it.
     pub access: AccessLevel,
+    pub proof: Proof,
 }
 
 /// Why a credential was refused.
@@ -117,11 +157,17 @@ pub(crate) async fn verify_with_roles(
     roles: Option<&crate::services::role_store::RoleStore>,
 ) -> Result<WsIdentity, WsAuthError> {
     let nostr = nostr.ok_or(WsAuthError::Unavailable)?;
-    let user = match credential {
-        WsCredential::Nip98(header) => nostr
-            .verify_nip98_auth(header, connection_url, "GET", None)
-            .await
-            .map_err(|e| WsAuthError::Rejected(e.to_string()))?,
+    let (user, proof) = match credential {
+        WsCredential::Nip98(header) => {
+            let verified = nostr
+                .verify_nip98_identity(header, connection_url, "GET", None)
+                .await
+                .map_err(|e| WsAuthError::Rejected(e.to_string()))?;
+            let proof = verified
+                .via_session_key
+                .map_or(Proof::OwnKey, Proof::SessionKey);
+            (verified.user, proof)
+        }
         WsCredential::Session {
             token,
             claimed_pubkey,
@@ -137,7 +183,7 @@ pub(crate) async fn verify_with_roles(
                     ));
                 }
             }
-            user
+            (user, Proof::SessionToken(token.clone()))
         }
     };
     // REST's rule (`utils::auth::effective_access_level`): the stored role,
@@ -148,6 +194,7 @@ pub(crate) async fn verify_with_roles(
         pubkey: user.pubkey,
         is_power_user: user.is_power_user,
         access,
+        proof,
     })
 }
 
@@ -164,7 +211,10 @@ pub(crate) fn upgrade_credential(
         .unwrap_or("");
     match crate::utils::nip98::websocket_auth_header(protocols) {
         Ok(Some(header)) => {
-            return Ok(Some((WsCarrier::SignedSubprotocol, WsCredential::Nip98(header))))
+            return Ok(Some((
+                WsCarrier::SignedSubprotocol,
+                WsCredential::Nip98(header),
+            )))
         }
         Ok(None) => {}
         Err(_) => {
@@ -326,7 +376,8 @@ mod tests {
             .custom_created_at(Timestamp::from(Timestamp::now().as_u64() - 600))
             .sign_with_keys(keys)
             .unwrap();
-        let b64 = base64::engine::general_purpose::STANDARD.encode(serde_json::to_string(&event).unwrap());
+        let b64 = base64::engine::general_purpose::STANDARD
+            .encode(serde_json::to_string(&event).unwrap());
         format!("Nostr {b64}")
     }
 
@@ -334,7 +385,9 @@ mod tests {
     fn nip98_wrong_key(signer: &Keys, claimed: &Keys) -> String {
         let good = nip98(signer);
         let b64 = good.strip_prefix("Nostr ").unwrap();
-        let raw = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
         let mut v: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         v["pubkey"] = serde_json::json!(claimed.public_key().to_hex());
         format!(
@@ -408,7 +461,9 @@ mod tests {
             Case::Expired => {
                 // A real session token, aged past AUTH_TOKEN_EXPIRY.
                 let lifetime = w.nostr.token_expiry_for_test();
-                w.nostr.age_session_for_test(&pk(&w.power), lifetime + 60).await;
+                w.nostr
+                    .age_session_for_test(&pk(&w.power), lifetime + 60)
+                    .await;
                 (
                     Some(nip98_expired(&w.power)),
                     Some(w.power_token.clone()),
@@ -429,9 +484,14 @@ mod tests {
             ),
             Case::Replayed => {
                 let once = nip98(&w.power);
-                verify_with_roles(Some(&w.nostr), &WsCredential::Nip98(once.clone()), URL, Some(&w.roles))
-                    .await
-                    .expect("first use is admitted");
+                verify_with_roles(
+                    Some(&w.nostr),
+                    &WsCredential::Nip98(once.clone()),
+                    URL,
+                    Some(&w.roles),
+                )
+                .await
+                .expect("first use is admitted");
                 // A session token is a bearer credential with no nonce: the
                 // replay case for it is the token presented after logout.
                 w.nostr.logout(&pk(&w.power)).await.unwrap();
@@ -467,11 +527,15 @@ mod tests {
                 upgrade_credential(&req.to_http_request()).expect("well-formed")
             }
             WsCarrier::AuthenticateEvent => frame_credential(&match &nip98_value {
-                Some(h) => serde_json::json!({"type": "authenticate", "event": h.strip_prefix("Nostr ").unwrap()}),
+                Some(h) => {
+                    serde_json::json!({"type": "authenticate", "event": h.strip_prefix("Nostr ").unwrap()})
+                }
                 None => serde_json::json!({"type": "authenticate"}),
             }),
             WsCarrier::AuthenticateToken => frame_credential(&match (&token, &claimed) {
-                (Some(t), Some(p)) => serde_json::json!({"type": "authenticate", "token": t, "pubkey": p}),
+                (Some(t), Some(p)) => {
+                    serde_json::json!({"type": "authenticate", "token": t, "pubkey": p})
+                }
                 _ => serde_json::json!({"type": "authenticate"}),
             }),
         };
@@ -493,7 +557,11 @@ mod tests {
         for (case, expected) in CASES {
             // A fresh world per case: the replay and logout cases spend state.
             let w = world().await;
-            assert_eq!(run(&w, carrier, case).await, expected, "{carrier:?} / {case:?}");
+            assert_eq!(
+                run(&w, carrier, case).await,
+                expected,
+                "{carrier:?} / {case:?}"
+            );
         }
     }
 

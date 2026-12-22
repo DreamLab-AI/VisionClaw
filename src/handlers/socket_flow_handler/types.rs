@@ -59,6 +59,8 @@ pub struct SocketFlowServer {
     /// The identity came from the development token, which asserts a public key
     /// without proving it.
     pub(crate) dev_asserted: bool,
+    /// Where a sign-in by frame is recorded, so that the socket ends with it.
+    pub(crate) standing: super::ws_upgrade::Standing,
     /// Whether the dev-session-token bypass is permitted for THIS connection —
     /// computed once at the WS handshake from the peer address + env opt-in via
     /// `crate::utils::auth::dev_bypass_permitted_for_addr`, so the WS auth path
@@ -139,6 +141,7 @@ impl SocketFlowServer {
             is_power_user: false,
             access: crate::utils::auth::AccessLevel::ReadOnly,
             dev_asserted: false,
+            standing: Default::default(),
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok: false,
             connection_url: String::new(),

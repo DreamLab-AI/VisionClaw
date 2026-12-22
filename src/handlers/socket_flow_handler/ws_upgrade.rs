@@ -6,15 +6,25 @@
 //! an [`Admission`], can start a socket. A handler for a route missing from the
 //! table is refused, and the tests below fail if a socket is started anywhere
 //! else.
+//!
+//! A socket does not outlive the standing it was opened with: [`Standing`] is
+//! looked at before every piece of data the client sends and every
+//! [`STANDING_CHECK`], and when the caller has lost it the connection ends.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use actix::{Actor, StreamHandler};
-use actix_web::{web, HttpRequest, HttpResponse};
+use actix_web::error::PayloadError;
+use actix_web::web::Bytes;
+use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
+use futures_util::{Stream, StreamExt};
 use log::{debug, info, warn};
 
 use super::http_handler::is_insecure_defaults_allowed;
 use super::types::WEBSOCKET_RATE_LIMITER;
-use super::ws_auth::{self, WsCredential, WsIdentity};
+use super::ws_auth::{self, Proof, WsCredential, WsIdentity};
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{effective_access_level, nip98_request_url, AccessLevel};
 use crate::utils::public_origin::OwnOrigins;
@@ -142,6 +152,90 @@ pub const SOCKET_ROUTES: &[SocketRoute] = &[
     ),
 ];
 
+/// How long a caller who sends nothing can keep a socket after losing the
+/// standing it needs.
+const STANDING_CHECK: Duration = Duration::from_secs(5);
+
+/// Who an open socket acts for. A handler that lets its caller sign in with a
+/// frame records the new identity here.
+#[derive(Clone, Default)]
+pub(crate) struct Standing(Arc<Mutex<Option<WsIdentity>>>);
+
+impl Standing {
+    /// From now on the socket acts for `identity`; `None` is a development
+    /// build's user, who has nothing to lose.
+    pub fn set(&self, identity: Option<WsIdentity>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = identity;
+    }
+
+    /// Whether the caller could still open this socket.
+    async fn holds(&self, route: &SocketRoute, nostr: &NostrService) -> bool {
+        let identity = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(identity) = identity else {
+            return true;
+        };
+        let pubkey = &identity.pubkey;
+        if !identity.proof.still_proves(pubkey, nostr).await {
+            info!(
+                "{}: the {:?} of {pubkey} has ended",
+                route.path, identity.proof
+            );
+            return false;
+        }
+        // Some handlers send more to a power user, as decided at the sign-in,
+        // so whoever had that level must keep it.
+        let needed = if route.sign_in == SignIn::OnUpgradeOrFrame {
+            // Speech reads the role for each frame, and says so when it refuses.
+            return true;
+        } else if identity.access.has_permission(&AccessLevel::PowerUser) {
+            AccessLevel::PowerUser
+        } else {
+            route.level.clone()
+        };
+        if needed == AccessLevel::ReadOnly {
+            return true;
+        }
+        let access = effective_access_level(pubkey, nostr).await;
+        let holds = access.has_permission(&needed);
+        if !holds {
+            info!(
+                "{}: {pubkey} now has {access:?}, not {needed:?}",
+                route.path
+            );
+        }
+        holds
+    }
+}
+
+/// `stream`, for as long as `standing` holds. Its end stops the socket's actor.
+fn while_standing(
+    stream: web::Payload,
+    standing: Standing,
+    route: &'static SocketRoute,
+    nostr: Option<NostrService>,
+) -> impl Stream<Item = Result<Bytes, PayloadError>> {
+    let check = tokio::time::interval(STANDING_CHECK);
+    futures_util::stream::unfold(
+        (stream, check, standing, nostr),
+        move |(mut stream, mut check, standing, nostr)| async move {
+            loop {
+                let data = tokio::select! {
+                    data = stream.next() => Some(data?),
+                    _ = check.tick() => None,
+                };
+                if let Some(nostr) = &nostr {
+                    if !standing.holds(route, nostr).await {
+                        return None;
+                    }
+                }
+                if let Some(data) = data {
+                    return Some((data, (stream, check, standing, nostr)));
+                }
+            }
+        },
+    )
+}
+
 /// An upgrade that passed its route's checks.
 pub(crate) struct Admission {
     route: &'static SocketRoute,
@@ -149,9 +243,16 @@ pub(crate) struct Admission {
     /// lets them sign in afterwards, or in a development build with
     /// `ALLOW_INSECURE_DEFAULTS`.
     pub identity: Option<WsIdentity>,
+    standing: Standing,
+    nostr: Option<NostrService>,
 }
 
 impl Admission {
+    /// Where a handler records a later sign-in on this socket.
+    pub fn standing(&self) -> Standing {
+        self.standing.clone()
+    }
+
     /// Open the socket.
     pub fn start<A>(
         self,
@@ -163,6 +264,7 @@ impl Admission {
         A: Actor<Context = ws::WebsocketContext<A>>
             + StreamHandler<Result<ws::Message, ws::ProtocolError>>,
     {
+        let stream = while_standing(stream, self.standing, self.route, self.nostr);
         let builder =
             ws::WsResponseBuilder::new(actor, req, stream).protocols(self.route.protocols);
         match self.route.max_frame {
@@ -214,7 +316,14 @@ pub(crate) async fn admit(
         }
         info!("WebSocket {pattern} opened by {}", identity.pubkey);
     }
-    Ok(Admission { route, identity })
+    let standing = Standing::default();
+    standing.set(identity.clone());
+    Ok(Admission {
+        route,
+        identity,
+        standing,
+        nostr: nostr.cloned(),
+    })
 }
 
 /// Refuse an upgrade whose Origin is not ours, or that names none where one is
@@ -284,6 +393,7 @@ async fn upgrade_identity(
         return Ok(Some(WsIdentity {
             access: effective_access_level(&user.pubkey, nostr).await,
             is_power_user: nostr.is_power_user(&user.pubkey).await,
+            proof: gate_proof(req, credential.map(|(_, c)| c), &user.pubkey),
             pubkey: user.pubkey,
         }));
     }
@@ -306,6 +416,28 @@ async fn upgrade_identity(
             Ok(None)
         }
         Err(e) => Err(refused(format!("{carrier:?} {e}"))),
+    }
+}
+
+/// What the central gate accepted as proof of `pubkey`.
+fn gate_proof(req: &HttpRequest, credential: Option<WsCredential>, pubkey: &str) -> Proof {
+    // A real user is a 64-digit key; the development users are plain names.
+    if pubkey.len() != 64 {
+        return Proof::Development;
+    }
+    match credential {
+        Some(WsCredential::Nip98(_)) => req
+            .extensions()
+            .get::<crate::middleware::auth::SessionKeyIdentity>()
+            .map_or(Proof::OwnKey, |k| {
+                Proof::SessionKey(k.session_pubkey.clone())
+            }),
+        Some(WsCredential::Session { token, .. }) => Proof::SessionToken(token),
+        None => {
+            let token = req.headers().get("X-Nostr-Token");
+            let token = token.and_then(|t| t.to_str().ok()).unwrap_or_default();
+            Proof::SessionToken(token.to_string())
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::actors::messages::GetSettings;
 use crate::app_state::AppState;
 use crate::handlers::socket_flow_handler::ws_auth;
+use crate::handlers::socket_flow_handler::ws_upgrade::Standing;
 use crate::services::nostr_service::NostrService;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
@@ -159,6 +160,8 @@ pub struct SpeechSocket {
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
+    /// Where a sign-in by frame is recorded, so that the socket ends with it.
+    standing: Standing,
     /// True only when `DEV_AUTH_LOOPBACK=1` and the peer is loopback. Gates the
     /// literal `dev-session-token`, never accepted ungated. Dev/dev-auth builds only.
     #[cfg(any(debug_assertions, feature = "dev-auth"))]
@@ -167,11 +170,12 @@ pub struct SpeechSocket {
 
 impl SpeechSocket {
     /// `pubkey` is the identity the upgrade proved, if it carried one.
-    pub fn new(
+    pub(crate) fn new(
         id: String,
         app_state: Arc<AppState>,
         pubkey: Option<String>,
         connection_url: String,
+        standing: Standing,
         #[cfg(any(debug_assertions, feature = "dev-auth"))] dev_bypass_ok: bool,
     ) -> Self {
         Self {
@@ -185,6 +189,7 @@ impl SpeechSocket {
             listening: false,
             budget: FrameBudget::new(Instant::now()),
             connection_url,
+            standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok,
         }
@@ -648,6 +653,7 @@ impl SpeechSocket {
             if crate::utils::auth::dev_full_bypass_active() {
                 let pubkey = crate::utils::auth::DEV_MODE_PUBKEY.to_string();
                 info!("[SpeechSocket] dev-mode: VISIONCLAW_DEV_MODE full bypass");
+                self.standing.set(None);
                 self.sign_in(
                     SocketUser {
                         pubkey,
@@ -679,6 +685,7 @@ impl SpeechSocket {
                     .and_then(|p| p.as_str())
                     .unwrap_or(crate::utils::auth::DEV_MODE_PUBKEY)
                     .to_string();
+                self.standing.set(None);
                 self.sign_in(
                     SocketUser {
                         pubkey,
@@ -718,13 +725,14 @@ impl SpeechSocket {
                         .to_string(),
                     );
                 }
-                Ok(identity) => act.sign_in(
-                    SocketUser {
+                Ok(identity) => {
+                    act.standing.set(Some(identity.clone()));
+                    let user = SocketUser {
                         pubkey: identity.pubkey,
                         dev_admin: false,
-                    },
-                    ctx,
-                ),
+                    };
+                    act.sign_in(user, ctx);
+                }
                 Err(e) => {
                     warn!("[SpeechSocket] {carrier:?} {e}");
                     ctx.text(
@@ -1178,6 +1186,7 @@ pub async fn speech_socket_handler(
         app_state.into_inner(),
         pubkey,
         crate::utils::auth::nip98_request_url(&req),
+        admission.standing(),
         #[cfg(any(debug_assertions, feature = "dev-auth"))]
         dev_bypass_ok,
     );

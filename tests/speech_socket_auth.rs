@@ -57,6 +57,26 @@ const PATIENT: Duration = Duration::from_secs(45);
 const AGENT_DID: &str =
     "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+/// What the server logged, and the test output it is also written to.
+struct Log;
+static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+impl log::Log for Log {
+    fn enabled(&self, meta: &log::Metadata) -> bool {
+        meta.target().starts_with("visionclaw_server")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            let line = format!("{} {} {}", record.level(), record.target(), record.args());
+            println!("{line}");
+            LOGGED.lock().unwrap().push(line);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// The tests share process-wide settings (environment, role store), so they
 /// run one at a time.
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -74,6 +94,8 @@ struct Seen {
     intents: Mutex<Vec<Value>>,
     /// `tools/call` parameters the agent runtime got.
     tool_calls: Mutex<Vec<Value>>,
+    /// What the agent runtime says its one agent is called, if not agent-one.
+    agent: Mutex<Option<String>>,
     /// Text the MCP relay passed on.
     relayed: Mutex<Vec<String>>,
 }
@@ -159,7 +181,9 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
 
 impl World {
     async fn start() -> World {
-        let _ = env_logger::builder().is_test(true).try_init();
+        let _ = log::set_logger(&Log);
+        log::set_max_level(log::LevelFilter::Debug);
+        LOGGED.lock().unwrap().clear();
         let data = tempfile::tempdir().unwrap();
         let seen = Arc::new(Seen::default());
 
@@ -192,9 +216,12 @@ impl World {
                         if v["method"] == "tools/call" {
                             s.tool_calls.lock().unwrap().push(v["params"].clone());
                         }
+                        let name = s.agent.lock().unwrap().clone();
+                        let name = name.unwrap_or_else(|| "agent-one".into());
+                        let agents = json!({"agents": [{"name": name}]}).to_string();
                         let reply = json!({"jsonrpc": "2.0", "id": v["id"], "result": {
                             "swarmId": "stub-swarm", "taskId": "stub-task",
-                            "content": [{"text": "{\"agents\":[{\"name\":\"agent-one\"}]}"}]}});
+                            "content": [{"text": agents}]}});
                         let _ = w.write_all(format!("{reply}\n").as_bytes()).await;
                     }
                 });
@@ -476,6 +503,112 @@ impl World {
         self.login(&self.login_event(keys))
             .await
             .expect("a session")
+    }
+}
+
+impl World {
+    /// `method path` signed by the bound key `session`, for `principal`.
+    fn signed_by_session_key(
+        &self,
+        session: &Keys,
+        principal: &Keys,
+        method: &str,
+        path: &str,
+    ) -> String {
+        let tag = |name: &str, value: String| Tag::custom(TagKind::Custom(name.into()), [value]);
+        EventBuilder::new(Kind::HttpAuth, "")
+            .tags([
+                tag("u", format!("{}{path}", self.own_origin())),
+                tag("method", method.into()),
+                tag("nonce", uuid::Uuid::new_v4().to_string()),
+                tag("session", principal.public_key().to_hex()),
+            ])
+            .sign_with_keys(session)
+            .unwrap()
+            .as_json()
+    }
+
+    /// Bind a new browser session key to `principal` for `seconds`.
+    async fn bind_session_key(&self, principal: &Keys, seconds: u64) -> Keys {
+        use sha2::Digest;
+        let session = Keys::generate();
+        let url = format!("{}{SESSION_KEY}", self.own_origin());
+        let tag = |name: &str, value: String| Tag::custom(TagKind::Custom(name.into()), [value]);
+        let nonce = || tag("nonce", uuid::Uuid::new_v4().to_string());
+        let proof = EventBuilder::new(Kind::Custom(27236), "")
+            .tags([
+                tag("principal", principal.public_key().to_hex()),
+                tag("u", url.clone()),
+                tag("expires", seconds.to_string()),
+                nonce(),
+            ])
+            .sign_with_keys(&session)
+            .unwrap()
+            .as_json();
+        let body = json!({
+            "sessionPubkey": session.public_key().to_hex(),
+            "expiresIn": seconds,
+            "proof": proof,
+        })
+        .to_string();
+        let event = EventBuilder::new(Kind::HttpAuth, "")
+            .tags([
+                tag("u", url.clone()),
+                tag("method", "POST".into()),
+                tag(
+                    "payload",
+                    hex::encode(sha2::Sha256::digest(body.as_bytes())),
+                ),
+                nonce(),
+            ])
+            .sign_with_keys(principal)
+            .unwrap()
+            .as_json();
+        let reply = reqwest::Client::new()
+            .post(&url)
+            .header("Authorization", as_header(&event))
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status().as_u16(), 200, "bind");
+        session
+    }
+
+    async fn log_out(&self, keys: &Keys, token: &str) {
+        let reply = reqwest::Client::new()
+            .delete(format!("{}/api/auth/nostr", self.own_origin()))
+            .json(&json!({"pubkey": keys.public_key().to_hex(), "token": token}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status().as_u16(), 200, "logout");
+    }
+
+    /// Open `path` from our own page with one more header.
+    async fn open(&self, path: &str, credential: (&'static str, String)) -> Result<Ws, u16> {
+        self.dial(path, &[("Origin", self.own_origin()), credential])
+            .await
+    }
+}
+
+const SESSION_KEY: &str = "/api/auth/nostr/session-key";
+
+fn as_header(event: &str) -> String {
+    let b64 = base64::engine::general_purpose::STANDARD.encode(event);
+    format!("Nostr {b64}")
+}
+
+/// Whether the server ends this connection within `wait`.
+async fn ends(ws: &mut Ws, wait: Duration) -> bool {
+    let end = tokio::time::Instant::now() + wait;
+    loop {
+        match tokio::time::timeout_at(end, ws.next()).await {
+            Ok(Some(Ok(_))) => {}
+            Ok(_) => return true,
+            Err(_) => return false,
+        }
     }
 }
 
@@ -1287,7 +1420,176 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
     v.done();
 }
 
-// ---- 6. Limits -------------------------------------------------------------
+// ---- 6. An open socket follows its caller's standing ------------------------
+
+/// How soon an idle socket must notice: the server looks every five seconds.
+const NOTICED: Duration = Duration::from_secs(15);
+
+#[actix_web::test]
+async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let hex = w.editor.public_key().to_hex();
+    let mut wrong = Vec::new();
+    for path in ["/ws/mcp-relay", "/wss/agent-events", "/ws/client-messages"] {
+        for speaks in [true, false] {
+            w.roles.set(&hex, UserRole::Editor, None).await.unwrap();
+            let signed = w.signed_protocol(&w.editor, path);
+            let mut ws = w.open(path, signed).await.expect("an Editor may open it");
+            let relay = path == "/ws/mcp-relay";
+            if relay && speaks {
+                // Text sent before the orchestrator answers is not passed on.
+                let end = tokio::time::Instant::now() + PATIENT;
+                while w.seen.relayed.lock().unwrap().is_empty() {
+                    assert!(tokio::time::Instant::now() < end, "nothing is relayed");
+                    ws.send(M::Text("while an Editor".into())).await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }
+            w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+            if speaks {
+                let _ = ws.send(M::Text("after the demotion".into())).await;
+            }
+            // A frame is judged when it arrives, silence at the next look.
+            let wait = if speaks {
+                Duration::from_secs(3)
+            } else {
+                NOTICED
+            };
+            if !ends(&mut ws, wait).await {
+                wrong.push(format!("{path} stays open, speaks: {speaks}"));
+            }
+        }
+    }
+    let relayed = w.seen.relayed.lock().unwrap().clone();
+    if relayed.iter().any(|t| t.contains("after the demotion")) {
+        wrong.push("text from a Viewer was relayed".into());
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// `/wss` is open to every role, but sends restricted data only to those who
+/// may read it, which it decides at the sign-in.
+#[actix_web::test]
+async fn the_graph_socket_closes_when_its_caller_may_no_longer_read_restricted_data() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut was_admin = w
+        .open("/wss", w.signed_protocol(&w.admin, "/wss"))
+        .await
+        .unwrap();
+    let mut was_editor = w
+        .open("/wss", w.signed_protocol(&w.editor, "/wss"))
+        .await
+        .unwrap();
+    for keys in [&w.admin, &w.editor] {
+        let hex = keys.public_key().to_hex();
+        w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    }
+    assert!(ends(&mut was_admin, NOTICED).await, "it was an Admin's");
+    assert!(!ends(&mut was_editor, QUIET).await, "a Viewer may have it");
+}
+
+#[actix_web::test]
+async fn sockets_close_when_the_session_key_that_opened_them_is_revoked_or_expires() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut wrong = Vec::new();
+    for revoked in [true, false] {
+        let seconds = if revoked { 600 } else { 20 };
+        let key = w.bind_session_key(&w.editor, seconds).await;
+        let mut open = Vec::new();
+        for r in ROUTES.iter().filter(|r| r.path != "/ws/presence") {
+            let event = w.signed_by_session_key(&key, &w.editor, "GET", r.path);
+            match w.open(r.path, World::as_protocol(&event)).await {
+                Ok(ws) => open.push((r.path, ws)),
+                // The ontology feature flag.
+                Err(503) => {}
+                Err(code) => wrong.push(format!("{} answers {code}", r.path)),
+            }
+        }
+        // Signed by the user's own key, which nothing here ends.
+        let own = w.signed_protocol(&w.editor, "/wss");
+        let mut own = w.open("/wss", own).await.unwrap();
+        if revoked {
+            let event = w.signed_by_session_key(&key, &w.editor, "DELETE", SESSION_KEY);
+            let reply = reqwest::Client::new()
+                .delete(format!("{}{SESSION_KEY}", w.own_origin()))
+                .header("Authorization", as_header(&event))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(reply.status().as_u16(), 200, "revoke");
+        }
+        let wait = NOTICED + Duration::from_secs(if revoked { 0 } else { seconds });
+        let ended = open
+            .iter_mut()
+            .map(|(path, ws)| async move { (*path, ends(ws, wait).await) });
+        for (path, ended) in futures_util::future::join_all(ended).await {
+            if !ended {
+                wrong.push(format!("{path} stays open, revoked: {revoked}"));
+            }
+        }
+        if ends(&mut own, Duration::from_secs(1)).await {
+            wrong.push("the socket of the user's own key closed".into());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[actix_web::test]
+async fn sockets_close_when_the_session_that_opened_them_logs_out() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let token = w.session_token(&w.editor).await;
+    let hex = w.editor.public_key().to_hex();
+    let frame = json!({"type": "authenticate", "token": token, "pubkey": hex}).to_string();
+    let mut wrong = Vec::new();
+    let mut open = Vec::new();
+    for r in ROUTES
+        .iter()
+        .filter(|r| r.sessions && r.path != "/ws/presence")
+    {
+        let bearer = ("Authorization", format!("Bearer {token}"));
+        match w.open(r.path, bearer).await {
+            Ok(ws) => open.push((r.path.to_string(), ws)),
+            Err(503) => {}
+            Err(code) => wrong.push(format!("{} answers {code}", r.path)),
+        }
+    }
+    // Signed in by a frame: speech for the first time, the graph socket in
+    // place of the signature that opened it.
+    let mut speech = w.unsigned_speech().await;
+    speech.send(M::Text(frame.clone())).await.unwrap();
+    wait_text(&mut speech, "authenticate_success").await;
+    open.push(("/ws/speech by frame".into(), speech));
+    let mut graph = w
+        .open("/wss", w.signed_protocol(&w.editor, "/wss"))
+        .await
+        .unwrap();
+    graph.send(M::Text(frame)).await.unwrap();
+    wait_text(&mut graph, "authenticate_success").await;
+    open.push(("/wss by frame".into(), graph));
+
+    // The session is live, so they stay.
+    for (path, ws) in &mut open {
+        if ends(ws, Duration::from_secs(1)).await {
+            wrong.push(format!("{path} closed early"));
+        }
+    }
+    w.log_out(&w.editor, &token).await;
+    let ended = open
+        .iter_mut()
+        .map(|(path, ws)| async move { (path.clone(), ends(ws, NOTICED).await) });
+    for (path, ended) in futures_util::future::join_all(ended).await {
+        if !ended {
+            wrong.push(format!("{path} stays open"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// ---- 7. Limits -------------------------------------------------------------
 
 #[actix_web::test]
 async fn a_flood_of_frames_closes_the_socket() {

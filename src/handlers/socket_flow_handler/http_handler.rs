@@ -120,6 +120,7 @@ pub async fn socket_flow_handler(
         .map(|t| t.closer());
 
     ws_server.is_reconnection = is_reconnection;
+    ws_server.standing = admission.standing();
     if let Some(id) = admission.identity.clone() {
         ws_server.pubkey = Some(id.pubkey);
         ws_server.is_power_user = id.is_power_user;
