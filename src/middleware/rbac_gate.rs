@@ -54,7 +54,6 @@ use crate::utils::auth::{verify_access, AccessLevel};
 /// full request path, which includes the `/api` scope prefix).
 const PUBLIC_SEGMENT_PREFIXES: &[&[&str]] = &[
     &["api", "auth"], // login / verify / refresh / logout — self-authenticating
-    &["api", "client-logs"],
     &["api", "health"],
     &["api", "healthz"],
     &["api", "readyz"],
@@ -162,6 +161,10 @@ pub(crate) fn required_level(
     // Without this the Admin rule below refused it to everyone but admins,
     // and the client could never learn a power user's status (ER-26).
     if *method == actix_web::http::Method::GET && segs == ["api", "admin", "rbac", "whoami"] {
+        return Some(AccessLevel::Authenticated);
+    }
+    // The browser's own log lines, whatever the user's role.
+    if segs == ["api", "client-logs"] {
         return Some(AccessLevel::Authenticated);
     }
     // The admin surface is sensitive for reads and writes alike.
@@ -326,7 +329,11 @@ mod tests {
         assert_eq!(lvl(Method::POST, "/api/auth/nostr"), None);
         assert_eq!(lvl(Method::POST, "/api/auth/nostr/verify"), None);
         assert_eq!(lvl(Method::DELETE, "/api/auth/nostr"), None);
-        assert_eq!(lvl(Method::POST, "/api/client-logs"), None);
+        // Any signed-in user may send their own browser's log lines.
+        assert_eq!(
+            lvl(Method::POST, "/api/client-logs"),
+            Some(AccessLevel::Authenticated)
+        );
         assert_eq!(lvl(Method::GET, "/api/healthz"), None);
     }
 

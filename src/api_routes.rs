@@ -178,6 +178,7 @@ pub fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handlers::socket_flow_handler::ws_upgrade::SOCKET_ROUTES;
     use crate::middleware::rbac_gate::required_level;
     use actix_web::http::Method;
     use actix_web::introspection::IntrospectionTree;
@@ -223,11 +224,6 @@ mod tests {
             "/api/auth/nostr/session-key",
             "the handler verifies a NIP-98 signature",
         ),
-        (
-            "POST",
-            "/api/client-logs",
-            "browser errors before sign-in; appends at most 1000 entries to the client log",
-        ),
     ];
 
     /// Every GET an unsigned caller can reach under a public prefix. Each was read for side
@@ -265,8 +261,39 @@ mod tests {
             .body(tree.report_as_json())
     }
 
-    /// `(path, methods)` for every route the server mounts under `/api`. No methods means the
-    /// route answers all of them.
+    /// Every route outside `/api` that is not a socket and that an unsigned caller can use. The
+    /// RBAC gate does not reach these. As above, the text says what the handler does.
+    const OPEN_ROOT: &[(&str, &str, &str)] = &[
+        (
+            "GET",
+            "/healthz",
+            "constant answer, for the container probe",
+        ),
+        (
+            "GET",
+            "/readyz",
+            "reads the degraded flag, for the container probe",
+        ),
+        ("GET", "/swagger-ui/{_:.*}", "static API documentation"),
+        ("GET", "/api-docs/openapi.json", "static API documentation"),
+        #[cfg(feature = "solid-pod-embed")]
+        (
+            "GET",
+            "/pay/.info",
+            "whether payments are on, and the currency",
+        ),
+        #[cfg(feature = "solid-pod-embed")]
+        ("GET", "/pay/.costs", "the price list"),
+        #[cfg(feature = "solid-pod-embed")]
+        (
+            "POST",
+            "/pay/.deposit",
+            "changes nothing: always answers 403 or 501",
+        ),
+    ];
+
+    /// `(path, methods)` for every route the server mounts. No methods means the route answers
+    /// all of them.
     async fn mounted_routes() -> Vec<(String, Vec<String>)> {
         let dir = tempfile::tempdir().unwrap();
         let shares = Arc::new(
@@ -281,6 +308,7 @@ mod tests {
         let limit = handlers::memory_cloud_query_rate_limit(60);
         let app = test::init_service(
             App::new()
+                .configure(configure_root)
                 .service(
                     web::scope("/api").configure(|cfg| configure(cfg, graph_export.clone(), limit)),
                 )
@@ -308,24 +336,34 @@ mod tests {
             .collect()
     }
 
-    /// Routes the RBAC gate waves through with anonymous reads switched OFF, i.e. those that are
-    /// open because of their prefix alone.
-    async fn open_routes() -> BTreeSet<(String, String)> {
-        let mut open = BTreeSet::new();
+    /// Mounted `(method, path)` pairs, inside or outside `/api`. A route that names no method
+    /// answers `ANY`.
+    async fn mounted(in_api: bool) -> BTreeSet<(String, String)> {
+        let mut found = BTreeSet::new();
         for (path, methods) in mounted_routes().await {
-            let methods = if methods.is_empty() {
-                vec!["ANY".to_owned()]
+            if path == "/routes" || path.starts_with("/api/") != in_api {
+                continue;
+            }
+            if methods.is_empty() {
+                found.insert(("ANY".to_owned(), path));
             } else {
-                methods
-            };
-            for method in methods {
-                let probe = Method::from_bytes(method.as_bytes()).unwrap();
-                if required_level(&probe, &path, false).is_none() {
-                    open.insert((method, path.clone()));
-                }
+                found.extend(methods.into_iter().map(|m| (m, path.clone())));
             }
         }
-        open
+        found
+    }
+
+    /// Routes under `/api` the RBAC gate waves through with anonymous reads switched OFF, i.e. those that are
+    /// open because of their prefix alone.
+    async fn open_routes() -> BTreeSet<(String, String)> {
+        mounted(true)
+            .await
+            .into_iter()
+            .filter(|(method, path)| {
+                let probe = Method::from_bytes(method.as_bytes()).unwrap();
+                required_level(&probe, path, false).is_none()
+            })
+            .collect()
     }
 
     #[actix_web::test]
@@ -367,6 +405,127 @@ mod tests {
         assert_eq!(
             found, listed,
             "read the handler for side effects, then state them in OPEN_READS"
+        );
+    }
+
+    fn socket_paths() -> BTreeSet<String> {
+        SOCKET_ROUTES.iter().map(|r| r.path.to_owned()).collect()
+    }
+
+    /// A handler asks `ws_upgrade::admit`, which refuses a path that is not in `SOCKET_ROUTES`,
+    /// and nothing else can start a socket (`ws_upgrade::tests`). So the table and the mounted
+    /// routes must be the same set.
+    #[actix_web::test]
+    async fn the_mounted_sockets_are_the_ones_in_the_shared_table() {
+        let mut mounted_gets: BTreeSet<String> = BTreeSet::new();
+        for in_api in [false, true] {
+            for (method, path) in mounted(in_api).await {
+                if method == "GET" || method == "ANY" {
+                    mounted_gets.insert(path);
+                }
+            }
+        }
+        let table = socket_paths();
+        let missing: Vec<_> = table.difference(&mounted_gets).collect();
+        assert!(missing.is_empty(), "in the table, not mounted: {missing:?}");
+
+        let named_like_a_socket = |path: &str| {
+            path.split('/')
+                .any(|s| matches!(s, "ws" | "wss" | "websocket" | ".notifications"))
+        };
+        let strays: Vec<_> = mounted_gets
+            .iter()
+            .filter(|p| named_like_a_socket(p) && !table.contains(*p))
+            .collect();
+        assert!(strays.is_empty(), "mounted, not in the table: {strays:?}");
+    }
+
+    #[cfg(feature = "solid-pod-embed")]
+    const PAY_BODIES: &[(&str, &str)] = &[
+        (
+            "/pay/.sell",
+            r#"{"sell_currency":"a","sell_amount":1,"buy_currency":"b","price":1}"#,
+        ),
+        ("/pay/.swap", r#"{"order_id":"x"}"#),
+        ("/pay/.pool/swap", r#"{"from_currency":"a","amount":1}"#),
+        (
+            "/pay/.pool/liquidity",
+            r#"{"currency_a":"a","currency_b":"b","amount_a":1,"amount_b":1}"#,
+        ),
+        ("/pay/.estimate", r#"{"endpoint":"/api/inference/run"}"#),
+    ];
+
+    /// Outside `/api` a route is a socket of the shared table, or listed as open, or refuses an
+    /// unsigned caller when payments are on. A new route that is none of these fails here.
+    #[actix_web::test]
+    async fn every_route_outside_api_is_a_socket_or_open_for_a_reason_or_signed() {
+        let sockets = socket_paths();
+        let open: BTreeSet<_> = OPEN_ROOT
+            .iter()
+            .map(|(m, p, _)| (m.to_string(), p.to_string()))
+            .collect();
+        let mounted = mounted(false).await;
+        let gone: Vec<_> = open.difference(&mounted).collect();
+        assert!(gone.is_empty(), "in OPEN_ROOT, not mounted: {gone:?}");
+        let rest: Vec<_> = mounted
+            .into_iter()
+            .filter(|r| !open.contains(r) && !(r.0 == "GET" && sockets.contains(&r.1)))
+            .collect();
+
+        #[cfg(not(feature = "solid-pod-embed"))]
+        assert!(rest.is_empty(), "unclassified: {rest:?}");
+        #[cfg(feature = "solid-pod-embed")]
+        {
+            use crate::handlers::pay_handler::{FsExchangeStore, FsPaymentStore, VcPayConfig};
+            let dir = tempfile::tempdir().unwrap();
+            let config = VcPayConfig {
+                enabled: true,
+                ledger_dir: dir.path().to_path_buf(),
+                ..Default::default()
+            };
+            let app = test::init_service(
+                App::new()
+                    .app_data(web::Data::new(config))
+                    .app_data(web::Data::new(Arc::new(
+                        FsPaymentStore::new(dir.path()).unwrap(),
+                    )))
+                    .app_data(web::Data::new(Arc::new(
+                        FsExchangeStore::new(dir.path()).unwrap(),
+                    )))
+                    .configure(configure_root),
+            )
+            .await;
+            for (method, path) in rest {
+                let body = PAY_BODIES.iter().find(|(p, _)| *p == path).map(|b| b.1);
+                let request =
+                    test::TestRequest::with_uri(&path.replace("{resource_path:.*}", "a/resource"))
+                        .method(Method::from_bytes(method.as_bytes()).unwrap())
+                        .insert_header(("Content-Type", "application/json"))
+                        .set_payload(body.unwrap_or_default());
+                let got = test::call_service(&app, request.to_request())
+                    .await
+                    .status();
+                assert_eq!(
+                    got, 401,
+                    "{method} {path} answers an unsigned caller: check the caller, or list it in \
+                     OPEN_ROOT with a reason"
+                );
+            }
+        }
+    }
+
+    /// The tests above see only what the two tables mount.
+    #[::core::prelude::v1::test]
+    fn main_mounts_no_route_of_its_own() {
+        let main = include_str!("main.rs");
+        let app = main.split("App::new()").nth(1).unwrap();
+        let app = app.split(".bind(").next().unwrap();
+        assert!(!app.contains(".route("), "add it to api_routes");
+        assert_eq!(app.matches(".service(").count(), 1, "only the /api scope");
+        assert_eq!(
+            app.matches(".configure(").count(),
+            2,
+            "only configure_root and configure"
         );
     }
 
