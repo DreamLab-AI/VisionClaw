@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
-use vault_core::apply::{decision_stamps, page_digest, DecisionStamp};
+use crate::apply::{decision_stamps, page_digest, DecisionStamp};
 
 /// What `git <args>` prints in `path`'s directory, when it succeeds.
 fn git(path: &Path, args: &[&str]) -> Option<Vec<u8>> {

@@ -13,7 +13,7 @@
 //!   proposal, case, base, whole-page digest and ontomark's binding, each in
 //!   its form;
 //! * **the page's** ([`DecisionStamp::matches_page`]): the page's bytes are
-//!   the bytes the stamp attests ([`vault_core::apply::page_digest`], the one
+//!   the bytes the stamp attests ([`crate::apply::page_digest`], the one
 //!   digest `vault propose`, `vault apply` and this check share), so nothing
 //!   changed after the stamp was written;
 //! * **a human's**: the decider is a human principal of the corpus roster
@@ -46,13 +46,13 @@
 
 use std::path::Path;
 
-use vault_core::apply::{apply_promotion, Citation, PAGE_ABSENT};
-use vault_core::proposal::PatchProposal;
-use vault_core::apply::{decision_stamps, DecisionStamp};
-use vault_core::okf::Actor;
-use vault_core::page::Page;
-use vault_core::promotion::PromotionState;
-use vault_core::roster::Roster;
+use crate::apply::{apply_promotion, Citation, PAGE_ABSENT};
+use crate::proposal::PatchProposal;
+use crate::apply::{decision_stamps, DecisionStamp};
+use crate::okf::Actor;
+use crate::page::Page;
+use crate::promotion::PromotionState;
+use crate::roster::Roster;
 
 /// What `vault verify` concluded about one page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,7 +212,7 @@ pub trait EventCheck {
     /// Why the events do not back the stamp.
     fn check(&mut self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked>;
 
-    /// The text `page` had when its [`vault_core::apply::page_digest`] was
+    /// The text `page` had when its [`crate::apply::page_digest`] was
     /// `base`, if it can be found ([`crate::history::page_with_digest`]).
     fn prior(&mut self, page: &Page, base: &str) -> Option<String>;
 
@@ -240,7 +240,7 @@ pub struct Unreadable {
 /// # Errors
 /// When `dir` cannot be walked.
 pub fn load_pages(dir: &Path) -> Result<(Vec<Page>, Vec<Unreadable>), String> {
-    let walk = vault_core::page::walk_vault_root(dir).map_err(|e| format!("the vault cannot be walked: {e}"))?;
+    let walk = crate::page::walk_vault_root(dir).map_err(|e| format!("the vault cannot be walked: {e}"))?;
     let (mut pages, mut unreadable) = (Vec::new(), Vec::new());
     for path in walk.files {
         let rel = path.strip_prefix(dir).unwrap_or(&path).to_path_buf();
@@ -301,7 +301,7 @@ pub fn verify_page(page: &Page, roster: &Roster, events: Option<&mut (dyn EventC
             String::new(),
         );
     }
-    let decider = stamp.by.strip_prefix(vault_core::principal::DID_NOSTR).unwrap_or(&stamp.by);
+    let decider = stamp.by.strip_prefix(crate::principal::DID_NOSTR).unwrap_or(&stamp.by);
     if !roster.is_human(&Actor::Did(decider.to_owned())) {
         return invalid("its decider is not a human principal of the corpus roster", stamp.by.clone());
     }
@@ -409,8 +409,8 @@ pub fn display_name(report: &PageReport, show_private: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vault_core::apply::{case_id_for, page_digest};
-    use vault_core::proposal::Level;
+    use crate::apply::{case_id_for, page_digest};
+    use crate::proposal::Level;
 
     const HUMAN: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
     const BEFORE: &str = "---\ntype: Class\nquality: 0.35\n---\nbody\n";
