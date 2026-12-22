@@ -307,3 +307,9 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 **One process, now enforced.** The deployment runs one server process with four worker threads, which share the cache. Start-up takes a lock on the data directory (`src/utils/sole_process.rs`) before any store is opened, and exits if another server holds it, so the single-process assumption is a condition of starting. The lock covers containers that mount one volume on one machine; it cannot see a server with a data directory of its own or on another machine. Running several still needs a shared store first. The `redis` build feature holds legacy sessions only, is off in every shipped build, and no Redis service is deployed.
 
 The window, the cache, its limits and the order of the checks are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+**A verified request keeps its signer.** The gate in front of `/api` uses the signature up. The pod handlers used to verify it again and met their own replay cache, so every signed pod write was refused; they now act for the signer the gate recorded in the request's extensions, which no caller can write to, and verify only where the gate did not. A signature still counts once.
+
+**What the process lock cannot see.** It is a lock on one file in `DATA_DIR`. A server with another `DATA_DIR`, even one that links to the same files, takes a lock of its own, and so does one started after the lock file was deleted under a running server. `docs/SECURITY-profiles.md` says so and says never to delete the file. The decision holds.

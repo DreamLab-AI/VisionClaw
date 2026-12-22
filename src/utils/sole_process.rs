@@ -6,6 +6,11 @@
 //! second process would accept a signature the first has already accepted. The
 //! deployment runs one, and [`claim`] makes that a condition of starting.
 //! Running several needs a shared store for all of these first.
+//!
+//! The lock is on one file, so it does not see a server whose data directory is
+//! another one, even if it links to the same files, nor one started after the
+//! lock file was deleted: the first keeps its lock on the deleted file. Do not
+//! delete it; a server that has stopped leaves no lock behind.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;

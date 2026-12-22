@@ -141,6 +141,17 @@ the same process. The deployment runs one server process (four worker threads,
 one cache), and start-up holds it to that: the server locks its data directory
 (`src/utils/sole_process.rs`) and a second one that finds it locked exits.
 
+The lock is on the file `visionclaw-server.lock` in `DATA_DIR`, so it cannot see:
+
+- a server whose `DATA_DIR` is another directory, even one whose files are links to
+  the first one's, or a copy of it, or one on another machine;
+- a server that started before the lock file was deleted. The first keeps its lock on
+  the deleted file and the second makes a new one. Never delete it: it is empty, and a
+  stopped server leaves no lock behind.
+
+In both cases a signature could be used once on each server. Run one server for each
+public address.
+
 ### Pubkey visibility filter (landing 2026-08-31)
 
 Default **ON**: `parse_visibility_flag` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:34`) is the single reader, consulted through `filter_enabled()` (`:46`) by every position path (the live stream and a client's catch-up chunk, `client_coordinator_actor.rs:513`, `:539`) and by the agent-action fan-out (`:471`). The
