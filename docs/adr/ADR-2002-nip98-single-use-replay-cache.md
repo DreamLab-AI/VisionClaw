@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -234,3 +234,31 @@ Governed change in `aafb185d2..f397dbcfd` (branch `fix/golden-thread-2026-12-20`
 Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/SECURITY-profiles.md` 0.1.9: the dev bypass default, the unassigned-signer role and the query-string token items were brought to the code.
 
 The replay cache and its description are untouched. The decision holds.
+
+## Conformance corpus — 2026-12-21
+
+The forum's NIP-98 corpus (`contracts/nip98/v1`, nostr-rust-forum `8ee00aaf`, 17 signed vectors) is
+vendored at `tests/fixtures/nip98/v1/` and run by `src/utils/nip98/conformance.rs` through
+`validate_nip98_token_at`, the function every entry point now ends in, with the vector's clock and
+the production admission code.
+
+- **A route that declares its binding** (`/pay`, the session-key bind) agrees with all 17.
+- **`validate_nip98_token` given a body** accepted `payload-tag-missing`, a signed request whose
+  token does not cover its body. The verifier was wrong. The policy is now
+  `BodyBinding::RequiredWhenSupplied` (was `RequiredWhenTagged`): a supplied body must be bound.
+  It now agrees with all 17. No production caller supplied a body, so no route changes.
+- **`validate_nip98_token` given no body** still accepts `payload-tag-missing` and
+  `payload-mismatch`. This is a live gap, recorded in the test as a known difference: the REST gate
+  (`src/utils/auth.rs`), the settings extractor and the Solid proxy authenticate before the body is
+  read, so on those mutating routes a signature does not cover the body even when the client tagged
+  it. Within the freshness window, whoever can alter a request in transit can change its body.
+  Closing it means buffering the body before authentication, and refusing untagged clients is a
+  choice for the owner.
+
+The corpus does not cover `urls_match`, which is looser than the corpus's equality rule: it ignores
+the scheme, accepts an origin-form `u`, and drops an `/api` prefix and trailing slashes. The
+decision (two replay layers, one single-use cache per process) is unchanged.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits described in the section above. Both layers hold. The freshness window is still symmetric at 60 s, now against a clock passed in by the entry point; the claim is still the last step, after the signature, and goes through `admit_signed_in` under one lock. The corpus's `replay` vectors run that code. `cargo test --lib nip98`: 48 passed.

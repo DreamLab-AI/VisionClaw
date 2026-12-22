@@ -3,7 +3,7 @@ id: ADR-2111
 title: Re-sequence ADR-124/128 for the bridged-asset case only, delete FsPaymentStore and /pay/* in favour of a proxy to agentbox /v1/wallet, implement AnchorConfirmer against sidestr-node, delete the empty extraction/solid-pod-rs mirror, and disambiguate visionclaw-contracts
 date: 2026-09-21
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
@@ -269,3 +269,14 @@ running `sidestr-node`, with no test double in the path.
 - **Priority:** P3 — parked (review trigger: agentbox ADR-2099 reopens, or a `sidestr-node` exists for `AnchorConfirmer` to query)
 - **Why:** The intent stands: one fewer unsynced ledger, and an honest `AnchorConfirmer`. Nothing is built. `FsPaymentStore` is still at `src/handlers/pay_handler.rs:198`, the deposit is still a 501 (`:487`), and `AnchorConfirmer` is still a trait (`src/web_contract/ritual.rs:144`), all at `0a9abd3f9` (TODO N-3). Three statements are overtaken. D5 says P21 "is now implemented"; agentbox ADR-2103 records its CI receipt check and `pin:` as unbuilt. D8 says `extraction/solid-pod-rs` holds only a `.git` entry; it is now a populated, gitignored checkout at solid-pod-rs `045c24e` (`.gitignore:255`). D3's RGB re-sequencing follows agentbox ADR-2102, whose RGB route has given way to an origin-neutral reserve (sidestr-rs ADR-0003). D1's proxy target, agentbox `/v1/wallet/*`, does not exist (agentbox ADR-2098 D5 unbuilt).
 - **Next:** On reopening, split the record. D1's deletion of the never-funded store and D9's naming fix need no chain and can land on their own. D2 and D3 wait for `sidestr-node` and a successor to agentbox ADR-2102. D5 and D8 are restated against current fact.
+
+## Header correction — 2026-12-21 (implementation is partial, not none)
+
+`implementation_status` moves from `none` to `partial`. Parts of this decision are in the tree at
+`57e2960d6`: half of D9 (`src/web_contract/mod.rs` says it is not `crates/visionclaw-contracts`;
+that crate's own header does not yet say the reverse), and the restated D2's trail walker and
+three-method `AnchorConfirmer` (`src/web_contract/ritual.rs:182`), whose only implementations are
+still test doubles (`:527`, `:688`). D8's pin has moved on: `Cargo.toml` asks for `0.5.0-alpha.26`,
+although the comment above it still says `=0.5.0-alpha.17`. D1 is untouched: `FsPaymentStore` and
+`/pay/*` remain, and whether they go is the owner's open choice. `decision_status` stays
+`proposed` and `activation_status` `inactive`. Checked by reading; no test was run for this note.

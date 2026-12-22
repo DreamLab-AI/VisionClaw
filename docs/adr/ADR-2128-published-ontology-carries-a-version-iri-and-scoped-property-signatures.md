@@ -89,3 +89,24 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
 `crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
+
+## Note — 2026-12-21 (the Loom reports the version IRI)
+
+The Loom's half of decision 2 is written. Loom commit "Serve ontomark's adversarial bundle in
+a test, and report the ontology version on /health" (20 December 2026, `629610d`, branch
+`fix/estate-audit-2026-12-20`, not on its default branch or deployed as far as this repository
+can show) adds two fields to `/health`: `graph.version_iri`, the `owl:versionIRI` read from the
+loaded ontology's header (absent when several headers disagree), and
+`generation.ontology_digest`, read from the build marker. The digest is asserted
+through `/health` against a built fixture
+(`crates/loom-facade/tests/ontomark_adversarial_bundle.rs`). The version IRI is asserted only on
+the graph store's status (`crates/loom-graph-oxigraph/src/lib.rs`): the matching `/health` test
+is ignored in that commit, because the ontomark release the Loom pins (0.16.0) writes Turtle
+that the store refuses for that fixture. A later commit on the same branch ("graph: leave out a
+statement with an invalid IRI, not the whole graph", 21 December 2026, `96d6786`) runs that test.
+
+`implementation_status` stays `partial`. Still open: this repository reports the generation in
+its ontology answers (`AnswerScope.generation`), not on a status endpoint; no check compares
+the two services' version IRIs (EXP-V08); and the build does not report the classes a new
+domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
+run here.

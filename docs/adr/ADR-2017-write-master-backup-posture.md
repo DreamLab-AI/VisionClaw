@@ -304,3 +304,13 @@ Re-verified 2026-11-20 at b188b0397: `git diff e1e9f9891..b188b0397 -- src/servi
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). `src/services/github_sync_service.rs`: the §V4 gate takes the page's `Rules` (`SyncScope::rules_for`, from the corpus vocabulary's version and the page path), and a corpus vocabulary that exists but will not load now stops the sync before anything is cleared or written (it used to record an error and continue). No other line of the file changed. Nothing this record decides (one write-master per data class, derived projections, SQLite-only online backup, `clear_graph` on a full sync only) depends on it: a failing vocabulary now fails the sync earlier, before `clear_graph`. Read the diff; not run.
+
+## Correction — 2026-12-21 (Oxigraph is backed up)
+
+The title, the Consequences and the re-verifications that say Oxigraph has no backup, and the
+2026-11-16 update that says the backup tool is not merged, are out of date. Merge `4f02b817c`
+(2026-11-16) put `crates/visionclaw-backup` and the server's periodic checkpoint on `main`. A run
+dumps every Oxigraph graph as N-Quads beside the SQLite snapshots, and ADR-2103 owns that half.
+What this record decides is unchanged: one write-master per data class, no cross-store
+transaction, and the SQLite online backup API for the SQLite databases (five, not four).
+Point-in-time recovery between checkpoints still does not exist. Checked by reading.

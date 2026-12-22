@@ -7,14 +7,14 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7c1437959f65e8fe9e45e2a29d568b38d5a4e4a
+verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
 repo: visionclaw
 domain: DATA-authority-erasure
 evidence_class: deployment+runtime
-acceptance_boundary: "Establishes that on the deployed dev host the server writes a six-hourly Oxigraph checkpoint (two complete checkpoints observed 2026-11-23, 03:17 and 09:17 UTC) and that on 2026-11-16 the nightly user timer was enabled, its service backed up a live checkpoint, and a cold backup restored into an empty directory in 19.512 s. Does not establish that the nightly timer has run since 2026-11-16, a per-graph GRAPH_PROVENANCE count or append_only_verified check after restore, the per-graph restore policy (Decision item 4), declared RPO/RTO figures, cross-store consistency, or owner acceptance of this record."
+acceptance_boundary: "Establishes that on the deployed dev host the server writes a six-hourly Oxigraph checkpoint (two complete checkpoints observed 2026-11-23, 03:17 and 09:17 UTC) and that on 2026-11-16 the nightly user timer was enabled, its service backed up a live checkpoint, and a cold backup restored into an empty directory in 19.512 s. Does not establish that the nightly timer has run since 2026-11-16, an append-only check on a restored copy of the live store (tested on synthetic stores only), ratified RPO/RTO figures (measured on synthetic data on a busy host, 2026-12-22), cross-store consistency, or owner acceptance of this record."
 lineage: extends ADR-2017 (SQLite-only online backup, no PITR for Oxigraph); ADR-2069 (required/optional backup membership contract); DATA-authority-erasure "Backup coverage is partial — Oxigraph only"
 ---
 
@@ -235,3 +235,28 @@ item 2's `GRAPH_PROVENANCE` count and `append_only_verified` check after restore
 declared RPO/RTO figures in `docs/DATA-authority-erasure.md`, and item 5's per-graph
 restore policy are not done. `decision_status` stays `proposed`: accepting the record is
 the owner's call.
+
+## Append-only check, measured figures and restore policy — 2026-12-22
+
+- **The artefact is N-Quads, not RocksDB.** Decision item 1 allowed either. What a run stores is
+  `oxigraph.nq`, every graph as N-Quads (`crates/visionclaw-backup/src/oxigraph_dump.rs`), and a
+  restore loads that file into a new store. RocksDB remains Oxigraph's own storage and the format of
+  the server's intermediate checkpoint (`checkpoint.rs`), which the run reads and never copies.
+- **Acceptance item 2, on synthetic stores.** `provenance_stays_append_only_after_a_restore`
+  (`tests/restore_roundtrip.rs`) fills the provenance graph with the server's writer, backs up and
+  restores. The graph is identical, a replayed record changes nothing, a new one only adds, and all of
+  that survives a second backup and restore. With a `load` altered to rewrite one provenance
+  statement and keep the count, this test fails and the other 13 pass, so the tool's own quad-count
+  check would not notice that fault. No defect was found in the tool.
+- **Acceptance item 3, measured.** `tests/recovery_objectives.rs` is the drill. At 3,561,085 quads the
+  tool-only recovery time was 28 s (27.9 to 32.8 s) and the schedule's worst-case recovery point is
+  about 30 h 5 min. `docs/DATA-authority-erasure.md` has the method and the limits, which are
+  large: synthetic data, tmpfs, a busy machine. It is not a cold start on the deployed host.
+- **Acceptance item 5.** The same document now states the restore policy for each graph.
+
+`implementation_status` stays `partial`: a timed cold restore of live data on the deployed host with this
+check, and figures the owner accepts, are still open. `decision_status` stays `proposed`.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `c7c143795`: `tests/restore_roundtrip.rs` gained the append-only test and `docs/how-to/store-backup-restore.md` two links, both described in the section above. `run.rs`, `checkpoint.rs`, `src/services/ontology_checkpoint.rs` and `src/services/data_reconciliation.rs` are unchanged. The live state recorded on 2026-11-23 was not looked at again.

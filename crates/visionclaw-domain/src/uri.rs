@@ -16,6 +16,8 @@
 pub const NS: &str = "urn:visionclaw";
 /// Content-address prefix (`sha256-12-<12 hex>`).
 pub const CONTENT_ADDR_PREFIX: &str = "sha256-12-";
+/// Lowercase hex characters after the prefix: the first 6 digest bytes.
+pub const CONTENT_ADDR_HEX_LEN: usize = 12;
 
 /// `sha256-12-<12 lowercase hex>` content address over `input` bytes: the first
 /// 6 bytes of the SHA-256 digest. Matches the agentbox `sha12()` helper
@@ -25,6 +27,21 @@ pub fn content_address(input: impl AsRef<[u8]>) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(input.as_ref());
     format!("{CONTENT_ADDR_PREFIX}{}", hex::encode(&digest[..6]))
+}
+
+/// Is `s` a well-formed content address, `^sha256-12-[0-9a-f]{12}$`: the prefix,
+/// exactly [`CONTENT_ADDR_HEX_LEN`] lowercase hex characters and nothing else?
+///
+/// Emitting a correct address and admitting an incoming one are separate
+/// guarantees (ADR-2023). A prefix check alone would admit `sha256-12-`, an
+/// upper-case digest and a longer body.
+pub fn is_content_address(s: &str) -> bool {
+    s.strip_prefix(CONTENT_ADDR_PREFIX).is_some_and(|body| {
+        body.len() == CONTENT_ADDR_HEX_LEN
+            && body
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 /// Mint `urn:visionclaw:execution:<sha256-12>` (unscoped; owner in `owner_did`).
@@ -101,7 +118,66 @@ pub mod ngm {
 
 #[cfg(test)]
 mod tests {
-    use super::ngm;
+    use super::{content_address, is_content_address, ngm};
+
+    /// The five `sha12` golden vectors of the cross-repo identifier contract,
+    /// ported from agentbox `tests/fixtures/federation-identity.v1.json`
+    /// (`content_address`, frozen 2026-09-05, agentbox ADR-2025). Inputs are
+    /// UTF-8 bytes with no Unicode normalisation: the composed and decomposed
+    /// spellings of one grapheme have different addresses by contract.
+    const SHA12_GOLDENS: [(&str, &str, &str); 5] = [
+        ("empty", "", "sha256-12-e3b0c44298fc"),
+        ("ascii", "hello", "sha256-12-2cf24dba5fb0"),
+        (
+            "json-text",
+            r#"{"a":1,"b":[2,3]}"#,
+            "sha256-12-efbd0040190f",
+        ),
+        ("unicode-nfc", "caf\u{e9}", "sha256-12-850f7dc43910"),
+        ("unicode-nfd", "cafe\u{301}", "sha256-12-81ef060bcd98"),
+    ];
+
+    /// If this test changes, every stored content address, and every join with
+    /// an address another repository computed, has been invalidated.
+    #[test]
+    fn content_address_reproduces_the_sha12_goldens() {
+        for (name, input, expected) in SHA12_GOLDENS {
+            assert_eq!(content_address(input), expected, "{name}");
+        }
+    }
+
+    /// The contract's grammar, `^sha256-12-[0-9a-f]{12}$`, checked against the
+    /// pattern itself. The rows are the fixture's `precomputed_address_admission`
+    /// table plus the shapes a prefix or length check alone would admit.
+    #[test]
+    fn is_content_address_is_exactly_the_contract_grammar() {
+        let grammar = regex::Regex::new("^sha256-12-[0-9a-f]{12}$").expect("pattern");
+        let rows = [
+            ("sha256-12-0123456789ab", true),
+            ("sha256-12-ffffffffffff", true),
+            ("sha256-12-", false),
+            ("sha256-12-zzzzzzzzzzzz", false),
+            ("sha256-12-0123456789AB", false),
+            ("sha256-12-0123456789abcdef", false),
+            ("sha256-12-0123456789a", false),
+            ("sha256-16-0123456789ab", false),
+            ("SHA256-12-0123456789ab", false),
+            ("sha256-12-0123456789ab\n", false),
+            (" sha256-12-0123456789ab", false),
+            ("sha256-12-01234567\u{e9}ab", false),
+            ("0123456789ab", false),
+            ("", false),
+        ];
+        for (address, accept) in rows {
+            assert_eq!(grammar.is_match(address), accept, "pattern: {address:?}");
+            assert_eq!(is_content_address(address), accept, "{address:?}");
+        }
+        for (name, input, _) in SHA12_GOLDENS {
+            let address = content_address(input);
+            assert!(grammar.is_match(&address), "{name}: {address}");
+            assert!(is_content_address(&address), "{name}: {address}");
+        }
+    }
 
     /// The frozen wire form. If this test changes, every persisted class IRI
     /// in every Oxigraph store and every elevated corpus page has been
