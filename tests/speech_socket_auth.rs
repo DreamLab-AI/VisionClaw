@@ -959,6 +959,20 @@ async fn a_spoken_settings_change_needs_the_settings_role() {
     eventually("an admin's request is taken up", || accepted(&w)).await;
 }
 
+/// The server's own replies are on the stream the user's words are on. One
+/// that reads like a request, here because of an agent's name, is not one.
+#[actix_web::test]
+async fn the_servers_reply_is_not_a_spoken_request() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    *w.seen.agent.lock().unwrap() = Some("hide the nodes".into());
+    let reply = w.say(&w.admin, "list agents").await.unwrap();
+    assert!(reply.contains("hide the nodes"), "{reply}");
+    tokio::time::sleep(QUIET).await;
+    let said = w.seen.tts_inputs.lock().unwrap().clone();
+    assert!(!said.iter().any(|t| t.contains("Adjusting")), "{said:?}");
+}
+
 #[actix_web::test]
 async fn addressing_an_agent_names_the_speaker() {
     let _one = SERIAL.lock().await;
