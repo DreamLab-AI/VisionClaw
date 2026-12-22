@@ -18,7 +18,9 @@ lineage: ADR-2044 (request-credential realm fails closed, vc-core — the sessio
 
 # ADR-2090 — WebSocket upgrades resolve the token through the session realm and fail closed
 
-> **Current state, 2026-12-21.** **Correction: the header-only rule does not cover every upgrade path.** `/wss/agent-events` still accepts `?token=` in a release build. The token is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. The two MCP sockets governed here are header-only and fail closed, as stated.
+> **Current state, 2026-12-22.** No socket reads `?token=` in any build, and the note of 2026-12-21 below no longer holds. The two MCP sockets governed here, `/ws/mcp-relay` and `/api/multi-mcp/ws`, no longer resolve a session token either: they take a signed event only, as do `/wss/agent-events` and `/ws/client-messages` (ADR-2058, Amendment of 2026-12-22). They still fail closed.
+
+> **Earlier state, 2026-12-21 (replaced by the note above).** **Correction: the header-only rule does not cover every upgrade path.** `/wss/agent-events` still accepts `?token=` in a release build. The token is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. The two MCP sockets governed here are header-only and fail closed, as stated.
 
 ## Context
 

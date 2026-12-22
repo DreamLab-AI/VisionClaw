@@ -18,7 +18,9 @@ lineage: "legacy ADR-011, ADR-142; corrects the aspiration that NIP-98 is the so
 
 # ADR-2009 — Two request-auth realms coexist — NIP-98 signatures and login-derived session bearers
 
-> **Current state, 2026-12-21.** **Correction to the Decision.** Legacy sessions are off by default since the amendment of 2026-10-19, so they are not "accepted on REST" unless `VISIONCLAW_LEGACY_SESSIONS` is on. NIP-98 is also not the only realm agents use: the agent-events, client-messages, MCP relay and multi-MCP sockets check only a legacy session, so by default a release build refuses every client there. Whether those sockets move to NIP-98 or are retired is open.
+> **Current state, 2026-12-22.** The agent-events, client-messages, MCP relay and multi-MCP sockets take a signed event only, and a legacy session does not open them. The question the note of 2026-12-21 below leaves open is settled: those sockets moved to NIP-98 (ADR-2058, Amendment of 2026-12-22). What that note says of legacy sessions on REST still holds.
+
+> **Earlier state, 2026-12-21 (its part on the four sockets is replaced by the note above).** **Correction to the Decision.** Legacy sessions are off by default since the amendment of 2026-10-19, so they are not "accepted on REST" unless `VISIONCLAW_LEGACY_SESSIONS` is on. NIP-98 is also not the only realm agents use: the agent-events, client-messages, MCP relay and multi-MCP sockets check only a legacy session, so by default a release build refuses every client there. Whether those sockets move to NIP-98 or are retired is open.
 
 ## Context
 
