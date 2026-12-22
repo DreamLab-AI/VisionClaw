@@ -7,7 +7,6 @@
 //! - src/utils/mcp_tcp_client.rs (898 lines)
 //! - src/client/mcp_tcp_client.rs (370 lines)
 //! - src/utils/mcp_connection.rs (449 lines)
-//! - src/services/mcp_relay_manager.rs (311 lines)
 
 use log::{debug, error, info, warn};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};

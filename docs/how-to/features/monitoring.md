@@ -1,14 +1,14 @@
 ---
 title: System Health Monitoring
-description: Use the HealthDashboard to monitor component health, physics simulation status, and MCP relay
+description: Use the HealthDashboard to monitor component health and physics simulation status
 category: how-to
-tags: [monitoring, health, mcp, physics]
-updated-date: 2026-04-18
+tags: [monitoring, health, physics]
+updated-date: 2026-12-21
 ---
 
 # System Health Monitoring
 
-This guide covers reading and acting on the System Health Monitor, including component status, physics simulation metrics, and MCP relay controls.
+This guide covers reading and acting on the System Health Monitor, including component status and physics simulation metrics.
 
 ---
 
@@ -110,25 +110,6 @@ const { overallHealth, refreshHealth } = useHealthService({ pollHealth: false })
 ```
 
 `pollHealth` defaults to `true`. `pollInterval` defaults to `5000` ms.
-
----
-
-## MCP Relay Controls
-
-The **MCP Relay** section provides two actions:
-
-| Button | Action | API call |
-|--------|--------|---------|
-| **Start Relay** | Starts the MCP relay process | `POST /health/mcp/start` |
-| **View Logs** | Loads recent relay log output | `GET /health/mcp/logs` |
-
-### Start the relay
-
-Click **Start Relay**. On success a toast reads "MCP Relay Started". On failure the toast shows the error message from the server.
-
-### View relay logs
-
-Click **View Logs**. Logs appear in a monospace scrollable panel below the buttons (max height 12rem). Logs persist in local component state until the panel unmounts — clicking again replaces them with a fresh fetch.
 
 ---
 

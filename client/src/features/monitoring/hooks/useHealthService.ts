@@ -42,7 +42,6 @@ export interface UseHealthServiceOptions {
  * Provides:
  * - Overall system health monitoring
  * - Physics simulation health
- * - MCP relay control
  * - Real-time health updates
  */
 export function useHealthService(options: UseHealthServiceOptions = {}) {
@@ -94,64 +93,11 @@ export function useHealthService(options: UseHealthServiceOptions = {}) {
   }, [pollHealth, pollInterval]);
 
   /**
-   * Start MCP relay
-   */
-  const startMCPRelay = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await unifiedApiClient.post<{ success: boolean; message: string }>(
-        '/health/mcp/start',
-        {}
-      );
-
-      if (isMountedRef.current) {
-        setLoading(false);
-        logger.info('MCP relay started:', response.data);
-      }
-
-      return response.data;
-    } catch (err: any) {
-      if (isMountedRef.current) {
-        const errorMsg = err.message || 'Failed to start MCP relay';
-        setError(errorMsg);
-        setLoading(false);
-        logger.error('Failed to start MCP relay:', err);
-      }
-      throw err;
-    }
-  }, []);
-
-  /**
-   * Get MCP logs
-   */
-  const getMCPLogs = useCallback(async (): Promise<string> => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await unifiedApiClient.get<{ logs: string }>('/health/mcp/logs');
-
-      if (isMountedRef.current) {
-        setLoading(false);
-        logger.info('Retrieved MCP logs');
-      }
-
-      return response.data.logs;
-    } catch (err: any) {
-      if (isMountedRef.current) {
-        const errorMsg = err.message || 'Failed to get MCP logs';
-        setError(errorMsg);
-        setLoading(false);
-        logger.error('Failed to get MCP logs:', err);
-      }
-      throw err;
-    }
-  }, []);
-
-  /**
    * Manually refresh health status
    */
   const refreshHealth = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [overallResponse, physicsResponse] = await Promise.all([
         unifiedApiClient.get<HealthStatus>('/health'),
@@ -165,6 +111,11 @@ export function useHealthService(options: UseHealthServiceOptions = {}) {
     } catch (err: any) {
       if (isMountedRef.current) {
         logger.warn('Failed to refresh health:', err);
+        setError(err.message || 'Failed to refresh health');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoading(false);
       }
     }
   }, []);
@@ -177,8 +128,6 @@ export function useHealthService(options: UseHealthServiceOptions = {}) {
     error,
 
     // Actions
-    startMCPRelay,
-    getMCPLogs,
     refreshHealth,
   };
 }

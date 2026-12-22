@@ -1,0 +1,113 @@
+//! Every place this workspace starts another process, with what starts it and who can.
+//!
+//! `/api/health/mcp/*` once ran `docker exec` for a caller who had not signed in, and nobody had
+//! a list to notice it on. This scan fails when a file gains or loses a process spawn, so a new
+//! one is a decision written down here, not a line in a diff.
+//!
+//! It reads source text only: no build, no network.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// `(file, number of spawns, what runs, when, and who can cause it)`. None is reachable from an
+/// HTTP request that has not been authorised, and none takes an argument from one.
+const SPAWNS: &[(&str, usize, &str)] = &[
+    // The server.
+    (
+        "crates/visionclaw-gpu/src/ptx_loader.rs",
+        4,
+        "nvidia-smi and nvcc when the GPU actors start and load their kernels; fixed arguments",
+    ),
+    (
+        "src/services/corpus_source/history.rs",
+        1,
+        "git log over the operator's own vault in a corpus sync, run at start-up or by an \
+         administrator (/api/admin/sync); its paths come from the environment",
+    ),
+    // Command-line tools, run by the person at the terminal.
+    (
+        "crates/vault/src/build/generation.rs",
+        3,
+        "git revision of the vault being built (two), and a test fixture (one)",
+    ),
+    (
+        "crates/visionclaw-splat/src/bin/splat_admit.rs",
+        1,
+        "the converter the operator names with --tool",
+    ),
+    (
+        "src/bin/test_tcp_connection_fixed.rs",
+        1,
+        "lsof, in a developer's connection probe",
+    ),
+    // Builds.
+    ("build.rs", 1, "git revision stamped into the binary"),
+    (
+        "crates/visionclaw-gpu/build.rs",
+        7,
+        "nvidia-smi, nvcc, ar and cc to compile the kernels",
+    ),
+    // Test code inside a source file.
+    (
+        "src/services/github_pr_service.rs",
+        2,
+        "git hash-object, to check our blob hash in a unit test",
+    ),
+];
+
+const SPAWN_CALLS: &[&str] = &["Command::new(", "libc::fork(", "libc::exec", ".exec()"];
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the crate sits two levels below the root")
+        .to_path_buf()
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            // `tests/` never ships; `vendor/` is third-party source.
+            if !matches!(name.as_str(), "tests" | "target" | "vendor" | "fuzz") {
+                rust_files(&path, out);
+            }
+        } else if name.ends_with(".rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_process_spawn_is_listed_with_its_reason() {
+    let root = repo_root();
+    let mut files = vec![root.join("build.rs")];
+    rust_files(&root.join("src"), &mut files);
+    rust_files(&root.join("crates"), &mut files);
+    assert!(files.len() > 300, "only {} files scanned", files.len());
+
+    let mut found = BTreeMap::new();
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        let count: usize = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .map(|line| SPAWN_CALLS.iter().filter(|c| line.contains(*c)).count())
+            .sum();
+        if count > 0 {
+            let name = file.strip_prefix(&root).unwrap().to_str().unwrap();
+            found.insert(name.to_owned(), count);
+        }
+    }
+    let listed: BTreeMap<String, usize> = SPAWNS
+        .iter()
+        .map(|(file, count, _)| (file.to_string(), *count))
+        .collect();
+    assert_eq!(
+        found, listed,
+        "a process spawn was added or removed: say here what it runs and who can cause it"
+    );
+}

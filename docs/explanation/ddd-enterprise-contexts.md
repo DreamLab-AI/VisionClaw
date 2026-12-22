@@ -891,13 +891,13 @@ The following are cross-cutting infrastructure concerns consumed by all 17 bound
 
 **Domain**: operational health signals for the running VisionClaw platform instance.
 
-**Components monitored**: database connectivity, graph service, physics simulation (running state, step count, energy level, GPU memory), WebSocket service, MCP relay.
+**Components monitored**: database connectivity, graph service, physics simulation (running state, step count, energy level, GPU memory), WebSocket service.
 
 **Key types**:
 - `HealthStatus` — top-level status with a `components` map keyed by component name
 - `PhysicsHealth` — physics-specific detail: running, steps, energy, GPU memory used/total
 
-**Runtime**: `useHealthService` React hook polls `GET /health` (HealthStatus) and `GET /health/physics` (PhysicsHealth). MCP relay controls: `POST /health/mcp/start`, `GET /health/mcp/logs`.
+**Runtime**: `useHealthService` React hook polls `GET /health` (HealthStatus) and `GET /health/physics` (PhysicsHealth).
 
 **Relationship to enterprise BCs**: BC15 KPI Observability consumes health signals as one input to the platform's operational KPIs (e.g. physics simulation uptime feeds augmentation ratio calculations). Monitoring is **not** itself a BC — it is the infrastructure layer that BC15 observes. The `HealthStatus.components` map covers: `database`, `graph`, `physics`, `websocket`. No enterprise domain logic or provenance requirements apply here.
 
