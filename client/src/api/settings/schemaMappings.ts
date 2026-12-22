@@ -56,7 +56,7 @@ export function transformApiToClientSettings(
   const v = (apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
   const vGraphs = (v.graphs || {}) as Record<string, Record<string, unknown> | undefined>;
   // Paths under visual.graphs the client writes (toVisualKey keeps the graph segment for
-  // anything outside nodes/edges/labels). The stale pre-ADR-2041 `logseq` subtree is not read.
+  // anything outside nodes/edges/labels). The stale `logseq` subtree is not read.
   const extraGraphs: Record<string, unknown> = {};
   if (vGraphs.visionclaw && typeof vGraphs.visionclaw === 'object') extraGraphs.visionclaw = vGraphs.visionclaw;
   const knowledgeTweening = vGraphs.knowledge?.tweening;
@@ -186,14 +186,14 @@ export function isVisualSettingsPath(path: string): boolean {
  * Convert a client settings path to its key within the visual blob stored on the server.
  *
  * Mappings:
- *   visualisation.graphs.knowledge.nodes.X  → nodes.X   (pre-ADR-2041 `logseq` mapped on receive)
+ *   visualisation.graphs.knowledge.nodes.X  → nodes.X   (retired `logseq` mapped on receive)
  *   visualisation.graphs.knowledge.edges.X  → edges.X
  *   visualisation.graphs.knowledge.labels.X → labels.X
  *   visualisation.<category>.X           → <category>.X
  */
 export function toVisualKey(path: string): string {
   // Receive-side shim: a path built from persisted browser state may still use
-  // the pre-ADR-2041 `logseq` segment; map it onto `knowledge`. The server has
+  // the retired `logseq` segment; map it onto `knowledge`. The server has
   // rejected `logseq` since ADR-2115, and the mapped path is what gets sent.
   const p = path.startsWith('visualisation.graphs.logseq.')
     ? path.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.')

@@ -67,4 +67,10 @@ pub enum RoomError {
 
     #[error("invalid DID: {did}")]
     InvalidDid { did: String },
+
+    #[error("room is full: it holds {max} members")]
+    RoomFull { max: usize },
+
+    #[error("not admitted to {room}")]
+    NotAdmitted { room: String },
 }

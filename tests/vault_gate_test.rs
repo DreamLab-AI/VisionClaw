@@ -11,8 +11,8 @@
 //! is exercised through the real `KnowledgeGraphParser` the sync calls.
 //!
 //! The fixtures in `tests/fixtures/vault/` are read from disk rather than
-//! inlined so that the same corpus can be replayed by `vault-migrate`
-//! (ADR-2042) and by the domain-crate twin of this test.
+//! inlined so that the same corpus can be replayed by the domain-crate
+//! twin of this test.
 
 use std::path::PathBuf;
 

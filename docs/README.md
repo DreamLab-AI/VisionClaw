@@ -26,7 +26,7 @@ cd VisionClaw && cp env.example .env
 | Solid pod | <http://localhost:3001/solid/> | per-user pod storage; embedded, no separate port |
 | Codescape (dev nginx) | <http://localhost:3001/codescape/> | opt-in, `./scripts/launch.sh up dev --sidecars=codescape` (or the launch menu); code-graph section, separate workspace ([ADR-2143](adr/ADR-2143-codescape-section-separate-workspace-and-port.md)) |
 | Codescape (direct) | <http://localhost:4100> | loopback by default; hook ingest `:4101` stays on `visionclaw_network`, never published |
-| MCP TCP (external agent host) | `MCP_HOST`:`MCP_TCP_PORT` (port 9500). Compose always supplies a host, `agentic-workstation`, even when the variable is empty; outside Compose an unset host turns it off | outbound poll by `bots_client.rs` for agent-state snapshots; WebSocket cutover planned — see [ADR-2084](adr/ADR-2084-9500-load-bearing-doc-correct-plan-ws-cutover.md) |
+| MCP TCP (external agent host) | `MCP_HOST`:`MCP_TCP_PORT` (port 9500). Compose always supplies a host, `agentic-workstation`, even when the variable is empty; outside Compose an unset host turns it off | outbound poll by `bots_client.rs` for agent-state snapshots; no WebSocket replacement is planned; configuration in [ADR-2088](adr/ADR-2088-bots-client-status-resolved-values.md) |
 
 The graph store is the embedded Oxigraph triple store backed by SQLite ([ADR-2004](adr/ADR-2004-oxigraph-sqlite-persistence.md)). Neo4j is fully removed ([ADR-132](archive/adr/ADR-132-neo4j-removal-oxigraph-adoption.md)) and there is no separate database browser UI.
 

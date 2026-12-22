@@ -1617,32 +1617,29 @@ WHERE { <#me> foaf:name ?old }
 
 ### Health and Monitoring
 
-Configured in `consolidated_health_handler.rs` (mounted under the `/api` scope).
+Configured in `consolidated_health_handler.rs` and `api_handler/mod.rs` (mounted under the `/api`
+scope). All are open to a caller who has not signed in, so none may start a process or change state;
+`src/api_routes.rs` tests that every open route has been reviewed.
 
 | Method | Path | Kind | Description |
 |--------|------|------|-------------|
 | GET | `/api/healthz` | Liveness | Returns `200 {"status":"alive"}` immediately with no subsystem checks. Use for the container/orchestrator liveness probe |
 | GET | `/api/readyz` | Readiness | Returns `200 {"status":"ready"}` when the app can serve traffic; returns `503 {"status":"not_ready","reason":...}` while the app is in a DEGRADED state (e.g. the embedded Oxigraph store failed to populate). Use for the readiness/healthcheck probe |
-| GET | `/api/health` | Diagnostics | Consolidated diagnostic health (graph store, GPU, actors) |
+| GET | `/api/health` | Liveness | Status and server version, with no subsystem checks |
 | GET | `/api/health/physics` | Diagnostics | Physics-simulation health and parameter sanity |
-| GET | `/api/health/metrics` | Diagnostics | Prometheus-compatible metrics |
 
 > **Probe vs diagnostic**: `/api/healthz` and `/api/readyz` are the cheap probes for orchestration —
-> `healthz` never fails while the process is up; `readyz` reflects DEGRADED startup state. `/api/health`
-> is the richer diagnostic endpoint and may do work, so it is not suitable as a high-frequency probe.
+> `healthz` never fails while the process is up; `readyz` reflects DEGRADED startup state.
+> `/api/health/physics` asks the graph, GPU and settings actors, so it is not suitable as a
+> high-frequency probe.
 
 **`/api/health` response** (200 OK):
 
 ```json
 {
-  "status": "healthy",
-  "graph_store": "connected",
-  "gpu": "available",
-  "actors": {
-    "physics_orchestrator": "running",
-    "broadcast_optimizer": "running"
-  },
-  "uptime_seconds": 3600
+  "status": "ok",
+  "version": "0.1.0",
+  "timestamp": "2026-12-21T12:00:00+00:00"
 }
 ```
 

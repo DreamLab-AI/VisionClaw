@@ -104,9 +104,6 @@ All JSON responses use the `StandardResponse<T>` envelope:
             StandardResponseUnit,
             ErrorResponse,
             HealthResponse,
-            SystemMetrics,
-            ServiceMetrics,
-            McpMetrics,
             GraphDataResponse,
             NodeWithPosition,
             Vec3Data,
@@ -144,8 +141,8 @@ pub struct ApiDoc;
     get,
     path = "/health",
     tag = "health",
-    summary = "Unified health check",
-    description = "Returns system health including CPU, memory, disk, GPU, and service metrics.",
+    summary = "Health check",
+    description = "Says that the server is answering, and which version it is.",
     responses(
         (status = 200, description = "Health status", body = StandardResponseHealth),
     )
@@ -375,62 +372,15 @@ pub struct ErrorResponse {
     pub trace_id: String,
 }
 
-/// Health check response - matches consolidated_health_handler::HealthResponse
+/// Health check response - matches api_handler::health_check
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct HealthResponse {
-    /// Service status: "healthy", "degraded", or "unhealthy"
+    /// "ok" whenever the server answers
     pub status: String,
-    /// ISO-8601 timestamp
+    /// Server version
+    pub version: String,
+    /// RFC 3339 timestamp
     pub timestamp: String,
-    /// List of detected issues
-    pub issues: Vec<String>,
-    /// System resource metrics
-    pub system: SystemMetrics,
-    /// Service-level metrics
-    pub services: ServiceMetrics,
-    /// MCP relay metrics (if available)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mcp: Option<McpMetrics>,
-}
-
-/// System resource metrics
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct SystemMetrics {
-    /// CPU usage percentage
-    pub cpu_usage: f64,
-    /// Memory usage percentage
-    pub memory_usage: f64,
-    /// Disk usage percentage
-    pub disk_usage: f64,
-    /// GPU status description
-    pub gpu_status: String,
-}
-
-/// Service-level metrics
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct ServiceMetrics {
-    /// Number of metadata entries loaded
-    pub metadata_count: usize,
-    /// Number of graph nodes
-    pub nodes_count: usize,
-    /// Number of graph edges
-    pub edges_count: usize,
-    /// MCP relay status
-    pub mcp_status: String,
-}
-
-/// MCP relay metrics
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct McpMetrics {
-    /// Whether the MCP container is running
-    pub container_running: bool,
-    /// Whether the MCP relay process is running
-    pub mcp_relay_running: bool,
-    /// Recent log output
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_logs: Option<String>,
-    /// Status message
-    pub message: String,
 }
 
 /// Graph data response - matches graph handler GraphResponseWithPositions

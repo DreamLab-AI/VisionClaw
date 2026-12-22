@@ -264,3 +264,7 @@ Re-verified at `66326c866` (`git diff 67318384f..66326c866` over the governed pa
 Governed change in `66326c866..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
 
 No settings key or graph-type value is involved. The decision holds.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2115, which removed the `logseq` read alias this record introduced; the key is `knowledge`. The truth now lives in: [ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

@@ -263,3 +263,7 @@ The migration rules are untouched. The decision holds.
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
 Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is done. The truth now lives in: [ADR-2113](../../adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

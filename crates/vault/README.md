@@ -226,6 +226,19 @@ dependencies are `libstdc++`, `libssl`, `libcrypto`, `libgcc_s` and glibc
 entry). The default build (`vault verify` offline, and everything else here)
 needs none of this.
 
+### `vault gaps`
+
+```bash
+vault gaps                     # knowledge/; --vault working or all for the rest
+vault gaps --limit 100 --json
+```
+
+Three lists of where the corpus is thin: pages others link to that name no source (most linked
+first), pages nothing links to, and pages past `stale_after` (longest overdue first). A fourth
+counts review dates that cannot be read. Links are counted within one vault. It reads only and
+always exits 0. Public pages are named; private pages are counted, and named only with
+`--show-private`.
+
 ### `vault gate` / `vault conflicts`
 
 ```bash

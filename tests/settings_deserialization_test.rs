@@ -390,7 +390,7 @@ fn test_serialization_uses_bloom_name() {
 */
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ADR-2115 (supersedes ADR-2041) — the knowledge-graph settings key is
+// ADR-2115 — the knowledge-graph settings key is
 // `knowledge` and nothing else. The bounded `logseq` read alias is gone: a
 // persisted document still using the old key no longer loads, and the old
 // dotted path segment no longer resolves.
@@ -412,7 +412,7 @@ mod adr2115_graph_settings_key {
     }
 
     /// Serialise, then rewrite the canonical key back to the retired one —
-    /// exactly the shape of a settings document persisted before ADR-2041.
+    /// exactly the shape of a settings document persisted before the rename to `knowledge`.
     fn as_retired_document(settings: &AppFullSettings) -> serde_json::Value {
         let mut v = serde_json::to_value(settings).expect("settings should serialise");
         let graphs = v["visualisation"]["graphs"]

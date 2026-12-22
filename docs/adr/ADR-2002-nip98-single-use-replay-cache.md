@@ -262,3 +262,7 @@ Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits de
 Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/SECURITY-profiles.md` 0.1.9: the dev bypass default, the unassigned-signer role and the query-string token items were brought to the code.
 
 The replay cache and its description are untouched. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

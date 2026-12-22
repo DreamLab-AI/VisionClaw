@@ -112,3 +112,7 @@ Every finding of review 19 that blocked use (B1 to B6, B8) has a fix and a test 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
 Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `crates/vault-core/src/page.rs` adds `is_publishable_path` and makes `Page::is_public` stricter (below, ADR-2221). `vault apply` is unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. `apply`, `verify` and the pages they read or write are untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

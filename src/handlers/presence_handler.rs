@@ -25,7 +25,7 @@ use crate::actors::presence_actor::{
     RoomEventEnvelope,
 };
 use visionclaw_xr_presence::{
-    ports::{IdentityVerifier, SignedChallenge},
+    ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
     AvatarId, AvatarMetadata, Did, RoomId,
 };
 
@@ -35,6 +35,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
+/// The room is private and this key is not on its list, or the list could not be read.
+const CLOSE_CODE_NOT_ADMITTED: u16 = 4403;
+/// The room holds as many members as it may.
+const CLOSE_CODE_ROOM_FULL: u16 = 4409;
 const CLOSE_CODE_RATE_LIMIT: u16 = 4429;
 const CLOSE_CODE_VALIDATION: u16 = 4400;
 
@@ -71,6 +75,18 @@ pub struct PresenceHandlerState {
     pub registry: PresenceRoomRegistry,
     pub identity_verifier: Arc<dyn IdentityVerifier>,
     pub seen_nonces: SeenNonces,
+    /// Cap given to each room as it is created.
+    pub max_members_per_room: usize,
+    /// Asked before a verified key enters a room.
+    pub admission: Arc<dyn RoomAdmission>,
+}
+
+impl PresenceHandlerState {
+    fn new_room(&self, room: &RoomId) -> actix::Addr<PresenceActor> {
+        PresenceActor::new(room.clone())
+            .with_max_members(self.max_members_per_room)
+            .start()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -278,17 +294,34 @@ impl PresenceSession {
             }
         };
 
+        // One key is one member: hex has two cases, and a second spelling of a DID must not count
+        // as a second person.
+        let verified = match Did::parse(verified.as_str().to_ascii_lowercase()) {
+            Ok(d) => d,
+            Err(e) => {
+                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &format!("auth: {e}"));
+                return;
+            }
+        };
+
+        // Before the room exists: a refused key must not be able to create one. The client learns
+        // only that it was refused; the reason is in the log.
+        if self.state.admission.admit(&room, &verified).is_err() {
+            close_with(ctx, CLOSE_CODE_NOT_ADMITTED, "not admitted to this room");
+            return;
+        }
+
         let registry = self.state.registry.clone();
         let room_addr = {
             let mut entry = registry
                 .entry(room.as_str().to_owned())
-                .or_insert_with(|| PresenceActor::new(room.clone()).start());
+                .or_insert_with(|| self.state.new_room(&room));
             // A PresenceActor self-stops once its room empties, but its Addr
             // lingers here. Reusing that dead Addr makes every rejoin fail with
             // "Mailbox has closed", silently poisoning the room. Replace any
             // disconnected entry with a fresh actor before the joiner gets it.
             if !entry.connected() {
-                *entry = PresenceActor::new(room.clone()).start();
+                *entry = self.state.new_room(&room);
             }
             entry.clone()
         };
@@ -340,6 +373,9 @@ impl PresenceSession {
                     }
                     Ok(Err(JoinRejection::DuplicateMember)) => {
                         close_with(inner_ctx, CLOSE_CODE_VALIDATION, "duplicate member");
+                    }
+                    Ok(Err(JoinRejection::RoomFull)) => {
+                        close_with(inner_ctx, CLOSE_CODE_ROOM_FULL, "room is full");
                     }
                     Ok(Err(other)) => {
                         close_with(inner_ctx, CLOSE_CODE_VALIDATION, &other.to_string());

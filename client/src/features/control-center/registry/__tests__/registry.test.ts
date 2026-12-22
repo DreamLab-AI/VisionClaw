@@ -242,7 +242,7 @@ const AGENT_GROUP_PATHS: string[] = [
 
 /** The frozen `path` strings captured from the legacy unifiedSettingsConfig. */
 function legacyPaths(): string[] {
-  // ADR-2041 renamed the knowledge-graph settings key `logseq` → `knowledge`
+  // The knowledge-graph settings key was renamed `logseq` → `knowledge` (ADR-2115)
   // (server alias retired by ADR-2115). The fixture stays byte-frozen as the
   // true WP5 historical record; the one sanctioned rename is applied here so
   // the zero-drift comparison still holds.

@@ -425,3 +425,7 @@ Governed-path change since `b188b0397`: `docs/PROTOCOL-registry.md` 0.1.24 → 0
 Governed change in `cbb50b941..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/PROTOCOL-registry.md` 0.1.26 records who receives each broadcast (ADR-2136).
 
 The Codescape section, its port and its workspace are untouched. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/PROTOCOL-registry.md` changes only its `/ws/presence` row (room admission, member cap, close codes 4403 and 4409). The Codescape section and submodule are untouched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

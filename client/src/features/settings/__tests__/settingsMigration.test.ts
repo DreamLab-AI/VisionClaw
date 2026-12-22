@@ -1,9 +1,9 @@
 /**
- * ADR-2041 / EXP-V06 — the knowledge-graph settings key is `knowledge`; a
+ * ADR-2115 / EXP-V06 — the knowledge-graph settings key is `knowledge`; a
  * persisted `visualisation.graphs.logseq` object migrates onto it without loss
  * and the legacy key is dropped so the next save emits only `knowledge`.
  *
- * The server alias was retired by ADR-2115 (superseding ADR-2041); this
+ * The server alias was retired by ADR-2115; this
  * receive-side migration stays so existing users' localStorage keeps loading.
  */
 import { describe, it, expect } from 'vitest';
@@ -28,7 +28,7 @@ const legacyPersisted = (): Persisted => ({
   },
 });
 
-describe('ADR-2041 settings migration: graphs.logseq → graphs.knowledge', () => {
+describe('settings migration: graphs.logseq → graphs.knowledge', () => {
   it('moves the whole legacy object onto `knowledge` without loss', () => {
     const before = legacyPersisted();
     const after = migrateGraphSettingsKey(before);
@@ -83,7 +83,7 @@ describe('ADR-2041 settings migration: graphs.logseq → graphs.knowledge', () =
   });
 });
 
-describe('receive-side mapping of persisted pre-ADR-2041 settings paths', () => {
+describe('receive-side mapping of persisted `logseq` settings paths', () => {
   it('maps a legacy settings path to the same visual key as the new one', () => {
     expect(toVisualKey('visualisation.graphs.logseq.nodes.baseColor')).toBe('nodes.baseColor');
     expect(toVisualKey('visualisation.graphs.knowledge.nodes.baseColor')).toBe('nodes.baseColor');

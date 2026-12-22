@@ -41,10 +41,9 @@ VAULT_BASE_PATHS=knowledge,working
 ```
 
 Set up graph-specific visualisation in `data/settings.yaml`. The graph key is `knowledge`
-(`GraphsSettings::knowledge`, `crates/visionclaw-domain/src/config/visualisation.rs`;
-[ADR-2041](../../adr/ADR-2041-graph-settings-key-knowledge.md)). The former `logseq` key is
-rejected like any other unknown key since
-[ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md) retired the read alias:
+(`GraphsSettings::knowledge`, `crates/visionclaw-domain/src/config/visualisation.rs`). The
+former `logseq` key is rejected like any other unknown key
+([ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md)):
 ```yaml
 visualisation:
   graphs:
@@ -72,7 +71,7 @@ visualisation:
 
 VisionClaw no longer publishes bead events. The briefing workflow that signed them
 (kind 30001) was deleted on 21 December 2026
-([ADR-2085](../../adr/ADR-2085-briefing-workflow-server-route-gap.md)). The bridge below
+([ADR-2085](../../archive/adr/ADR-2085-briefing-workflow-server-route-gap.md)). The bridge below
 still forwards kind 30001 events that another service puts on the source relay.
 
 VisionClaw mints its own signing key; never copy one from another service.

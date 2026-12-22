@@ -66,6 +66,7 @@ pub mod certificate;
 pub mod closure;
 pub mod conflicts;
 mod diff;
+pub mod gaps;
 pub mod gate;
 #[cfg(feature = "jev")]
 pub mod jev_rank;
