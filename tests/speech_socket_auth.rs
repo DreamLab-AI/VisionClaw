@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use actix_web::introspection::IntrospectionTree;
 use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
@@ -38,7 +39,6 @@ use visionclaw_server::handlers;
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
 };
-use visionclaw_server::middleware::RbacGate;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
@@ -179,8 +179,25 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
     HttpResponse::Ok().body(format!("audio of: {input}"))
 }
 
+/// An address nobody else in the tests has.
+fn own_address() -> String {
+    std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string()
+}
+
+async fn list_routes(tree: web::Data<IntrospectionTree>) -> HttpResponse {
+    HttpResponse::Ok()
+        .content_type("application/json")
+        .body(tree.report_as_json())
+}
+
 impl World {
     async fn start() -> World {
+        Self::start_with("1").await
+    }
+
+    /// `public_reads` is `RBAC_PUBLIC_READS`, whether `/api` answers a read
+    /// from someone who has not signed in.
+    async fn start_with(public_reads: &str) -> World {
         let _ = log::set_logger(&Log);
         log::set_max_level(log::LevelFilter::Debug);
         LOGGED.lock().unwrap().clear();
@@ -249,7 +266,7 @@ impl World {
 
         for (k, v) in [
             ("DATA_DIR", data.path().display().to_string()),
-            ("RBAC_PUBLIC_READS", "1".into()),
+            ("RBAC_PUBLIC_READS", public_reads.into()),
             ("MCP_HOST", "127.0.0.1".into()),
             ("MCP_TCP_PORT", mcp_port.to_string()),
             ("VOICE_INTENT_URL", format!("{stub_url}/v1/voice-intent")),
@@ -330,6 +347,11 @@ impl World {
             admission: Arc::new(ConfiguredRoomAdmission::new(rooms)),
         });
         let solid = handlers::init_solid_state().await;
+        let graph_export = web::Data::new(handlers::graph_export_handler::GraphExportHandler::new(
+            state.data_dir.clone(),
+            state.share_repository.clone(),
+        ));
+        let limit = handlers::memory_cloud_query_rate_limit(60);
         let state = web::Data::new(state);
         let server = HttpServer::new(move || {
             App::new()
@@ -338,24 +360,8 @@ impl World {
                 .app_data(features.clone())
                 .app_data(presence.clone())
                 .app_data(solid.clone())
-                .configure(api_routes::configure_root)
-                .service(
-                    web::scope("/api")
-                        .wrap(RbacGate::from_env())
-                        .configure(
-                            handlers::multi_mcp_websocket_handler::configure_multi_mcp_routes,
-                        )
-                        .route(
-                            "/analytics/ws",
-                            web::get().to(
-                                handlers::api_handler::analytics::websocket_integration::gpu_analytics_websocket,
-                            ),
-                        )
-                        .configure(handlers::api_handler::ontology::config)
-                        .configure(handlers::bots_visualization_handler::configure_routes)
-                        .configure(handlers::nostr_handler::config)
-                        .configure(handlers::solid_proxy_handler::configure_routes),
-                )
+                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
+                .route("/routes", web::get().to(list_routes))
         })
         .workers(1)
         .bind("127.0.0.1:0")
@@ -418,8 +424,7 @@ impl World {
         let mut req = format!("ws://127.0.0.1:{}{path}", self.port)
             .into_client_request()
             .unwrap();
-        let own = uuid::Uuid::new_v4().into_bytes();
-        let own = ("X-Real-IP", std::net::Ipv6Addr::from(own).to_string());
+        let own = ("X-Real-IP", own_address());
         for (k, v) in std::iter::once(&own).chain(headers) {
             req.headers_mut().insert(
                 HeaderName::from_bytes(k.as_bytes()).unwrap(),
@@ -431,6 +436,24 @@ impl World {
             Err(WsError::Http(resp)) => Err(resp.status().as_u16()),
             Err(e) => panic!("dial {path}: {e}"),
         }
+    }
+
+    /// The status with which `path` answers a plain HTTP request to upgrade,
+    /// signed by `keys` if given. `None` when it does not answer.
+    async fn upgrade(&self, path: &str, keys: Option<&Keys>) -> Option<u16> {
+        let mut request = reqwest::Client::new()
+            .get(format!("{}{path}", self.own_origin()))
+            .timeout(Duration::from_secs(20))
+            .header("X-Real-IP", own_address())
+            .header("Origin", self.own_origin())
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
+            .header("Sec-WebSocket-Version", "13")
+            .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+        if let Some(keys) = keys {
+            request = request.header("Authorization", as_header(&self.signed_event(keys, path)));
+        }
+        Some(request.send().await.ok()?.status().as_u16())
     }
 
     async fn status(&self, path: &str, headers: &[(&str, String)]) -> u16 {
@@ -1045,6 +1068,76 @@ async fn every_socket_refuses_a_foreign_or_missing_origin() {
     v.done();
 }
 
+/// Whatever a handler is called and however it opens its socket: every route
+/// the running server lists is asked for an upgrade, and what answers is a
+/// socket of `ROUTES`, closed to a caller who proves nothing.
+#[actix_web::test]
+async fn no_other_route_opens_a_socket() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let list = reqwest::get(format!("{}/routes", w.own_origin()));
+    let list: Vec<Value> =
+        serde_json::from_str(&list.await.unwrap().text().await.unwrap()).unwrap();
+    let parameter = regex::Regex::new(r"\{[^}]*\}").unwrap();
+    let mut paths = std::collections::BTreeSet::new();
+    for item in list.iter().filter(|i| i["resource_type"] == "resource") {
+        let methods = item["methods"].as_array().unwrap();
+        if methods.is_empty() || methods.iter().any(|m| m == "GET") {
+            paths.insert(item["full_path"].as_str().unwrap().to_string());
+        }
+    }
+    assert!(paths.len() > 80, "only {} routes listed", paths.len());
+
+    let answers = paths.iter().map(|path| {
+        let (w, dialled) = (&w, parameter.replace_all(path, "1").into_owned());
+        async move {
+            let unsigned = w.upgrade(&dialled, None).await;
+            // As a caller who may do anything, to see which routes are sockets.
+            let signed = w.upgrade(&dialled, Some(&w.admin)).await;
+            (path.as_str(), unsigned, signed)
+        }
+    });
+    let answers: Vec<_> = futures_util::stream::iter(answers)
+        .buffer_unordered(16)
+        .collect()
+        .await;
+    let (mut wrong, mut opened, mut unwired) = (Vec::new(), Vec::new(), Vec::new());
+    for (path, unsigned, signed) in answers {
+        let known = ROUTES.iter().find(|r| r.path == path);
+        if unsigned == Some(101) && !known.is_some_and(|r| r.signs_in_later) {
+            wrong.push(format!("{path} opens to a caller who proves nothing"));
+        }
+        match signed {
+            Some(101) if known.is_none() => wrong.push(format!("{path} is a socket not in ROUTES")),
+            Some(101) => opened.push(path),
+            None | Some(429 | 500) => unwired.push(path),
+            _ => {}
+        }
+    }
+    unwired.sort_unstable();
+    // Behind its feature flag, which is off.
+    let flagged = "/api/ontology/ws";
+    for r in ROUTES.iter().filter(|r| r.path != flagged) {
+        if !opened.contains(&r.path) {
+            wrong.push(format!("{} did not open", r.path));
+        }
+    }
+    // These say nothing about sockets by answering, so they must be known.
+    if unwired != UNWIRED {
+        wrong.push(format!("no answer, or 429 or 500: {unwired:#?}"));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Reads that here answer 500 or nothing, because they need state only `main.rs`
+/// sets up or a service the tests do not have. By reading, none is a socket.
+const UNWIRED: &[&str] = &[
+    "/api/analytics/stress-majorization/config",
+    "/api/analytics/stress-majorization/stats",
+    "/api/canary/status",
+    "/api/decisions/{urn}/trace",
+];
+
 /// Without `ORCHESTRATOR_WS_URL` the relay connects nowhere and says so, after
 /// the sign-in, which still comes first.
 #[actix_web::test]
@@ -1115,7 +1208,13 @@ async fn every_socket_refuses_a_caller_who_proves_nothing() {
 #[actix_web::test]
 async fn every_socket_opens_to_its_role_and_a_signature_opens_one() {
     let _one = SERIAL.lock().await;
-    let w = World::start().await;
+    // The rules are the same where every read needs a sign-in.
+    for public_reads in ["1", "0"] {
+        opens_to_its_role(World::start_with(public_reads).await).await;
+    }
+}
+
+async fn opens_to_its_role(w: World) {
     let (viewer, editor) = (
         w.session_token(&w.viewer).await,
         w.session_token(&w.editor).await,
@@ -1420,6 +1519,19 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
     v.done();
 }
 
+/// A browser session key signs requests for its owner; it may not trade itself
+/// for a session, neither the owner's nor one of its own.
+#[actix_web::test]
+async fn a_session_key_cannot_log_in() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let key = w.bind_session_key(&w.editor, 600).await;
+    let marked = w.signed_by_session_key(&key, &w.editor, "POST", "/api/auth/nostr");
+    assert_eq!(w.login(&marked).await, None, "for its owner");
+    assert_eq!(w.login(&w.login_event(&key)).await, None, "for itself");
+    assert!(w.login(&w.login_event(&w.editor)).await.is_some());
+}
+
 #[actix_web::test]
 async fn pod_subscriptions_leave_no_client_text_in_the_log() {
     let _one = SERIAL.lock().await;
@@ -1452,19 +1564,6 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
         .iter()
         .filter(|l| l.contains("subscri") && l.contains(&user));
     assert!(named.count() >= 2, "the log says who subscribed");
-}
-
-/// A browser session key signs requests for its owner; it may not trade itself
-/// for a session, neither the owner's nor one of its own.
-#[actix_web::test]
-async fn a_session_key_cannot_log_in() {
-    let _one = SERIAL.lock().await;
-    let w = World::start().await;
-    let key = w.bind_session_key(&w.editor, 600).await;
-    let marked = w.signed_by_session_key(&key, &w.editor, "POST", "/api/auth/nostr");
-    assert_eq!(w.login(&marked).await, None, "for its owner");
-    assert_eq!(w.login(&w.login_event(&key)).await, None, "for itself");
-    assert!(w.login(&w.login_event(&w.editor)).await.is_some());
 }
 
 // ---- 6. An open socket follows its caller's standing ------------------------

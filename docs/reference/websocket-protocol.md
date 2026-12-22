@@ -53,7 +53,8 @@ same checks to each before the socket opens, in order:
 
 1. **Rate limit**, per client address (`WEBSOCKET_RATE_LIMITER`): `429`. The address
    is the TCP peer's, unless the peer is this server's proxy (loopback, or in
-   `VISIONCLAW_TRUSTED_PROXIES`), which may name the client.
+   `VISIONCLAW_TRUSTED_PROXIES`); then it is the last entry of `X-Forwarded-For`
+   that is not such a proxy.
 2. **Origin**: `403` for a page that is not ours, `400` for none where one is required.
 3. **Sign-in**: `401`. See [Authentication](#authentication).
 4. **Role**: `403` below the level the route needs.
@@ -311,6 +312,15 @@ server is configured to have: `VISIONCLAW_PUBLIC_ORIGINS`, `CORS_ALLOWED_ORIGINS
 `VISIONCLAW_INTERNAL_URL`, or loopback. The comparison is exact: scheme, host and
 port. The `Host` and `X-Forwarded-Host` of a request never add an address. A program
 sends no Origin, so the routes programs use refuse only a foreign one.
+
+**While a socket is open.** The server looks again at what the caller signed in with,
+and at their role, before each piece of data the client sends and every five seconds.
+The connection ends, without a close frame, when the browser session key is revoked
+or expired, when the session is logged out or expired, when the role falls below the
+route's level, and when a caller who signed in with power-user rights loses them. The
+client reconnects with a new signature if it may. A caller who signed with their own
+key keeps the socket while the role holds: the server issued them nothing it could
+withdraw. `/ws/presence` is not watched: its challenge proves only the key.
 
 **Speech (`/ws/speech`).** Without a credential the socket opens, but accepts nothing
 except `authenticate`, is sent nothing but the greeting, and is closed with code

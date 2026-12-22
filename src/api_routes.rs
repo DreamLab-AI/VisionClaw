@@ -1,9 +1,9 @@
 //! The route table: every route the server mounts, in registration order.
 //!
-//! `main.rs` calls [`configure_root`] for the routes outside `/api`, then wraps the `/api` scope
-//! in the public-demo guard and the RBAC gate and calls [`configure`]. The table lives in the library, not in the binary, so that the tests below can
-//! enumerate the very tree the server mounts and refuse a route that would be open to an unsigned
-//! caller by accident of its prefix.
+//! `main.rs` calls [`mount`] and adds no route of its own. The table lives in the library, not in
+//! the binary, so that the tests below, and `tests/speech_socket_auth.rs` over real connections,
+//! can enumerate the very tree the server mounts and refuse a route that would be open to an
+//! unsigned caller by accident.
 
 use actix_web::web;
 use utoipa::OpenApi;
@@ -14,7 +14,24 @@ use crate::handlers::{
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
     multi_mcp_websocket_handler, pages_handler, validation_handler, workspace_handler,
 };
-use crate::middleware::RateLimit;
+use crate::middleware::{PublicDemoGuard, RateLimit, RbacGate};
+
+/// Mount every route of the server: [`configure_root`], and [`configure`] under `/api` behind the
+/// two guards of that scope.
+pub fn mount(
+    cfg: &mut web::ServiceConfig,
+    graph_export: web::Data<graph_export_handler::GraphExportHandler>,
+    memory_cloud_query_limit: RateLimit,
+) {
+    cfg.configure(configure_root).service(
+        web::scope("/api")
+            // With PUBLIC_DEMO=read-only every mutating method answers 403. Off by default.
+            .wrap(PublicDemoGuard::from_env())
+            // The central gate (ADR-142): who may call what, `rbac_gate::required_level`.
+            .wrap(RbacGate::from_env())
+            .configure(|cfg| configure(cfg, graph_export, memory_cloud_query_limit)),
+    );
+}
 
 /// Mount every route outside `/api` on `cfg`. The RBAC gate does not cover these: a socket is
 /// admitted by `ws_upgrade::admit`, a payment route checks its caller itself, and the rest are
@@ -231,6 +248,26 @@ mod tests {
     /// changes state or starts a process does not belong under a public prefix.
     const OPEN_READS: &[(&str, &str)] = &[
         (
+            "/api/analytics/ws",
+            "a socket: signs its caller in before it opens",
+        ),
+        (
+            "/api/multi-mcp/ws",
+            "a socket: signs its caller in before it opens",
+        ),
+        (
+            "/api/ontology/ws",
+            "a socket: signs its caller in before it opens",
+        ),
+        (
+            "/api/solid/.notifications",
+            "a socket: signs its caller in before it opens",
+        ),
+        (
+            "/api/visualization/agents/ws",
+            "a socket: signs its caller in before it opens",
+        ),
+        (
             "/api/auth/nostr/api-keys",
             "carries its own RequireAuth; reads the caller's record",
         ),
@@ -292,26 +329,28 @@ mod tests {
         ),
     ];
 
-    /// `(path, methods)` for every route the server mounts. No methods means the route answers
-    /// all of them.
-    async fn mounted_routes() -> Vec<(String, Vec<String>)> {
-        let dir = tempfile::tempdir().unwrap();
+    /// Everything the server mounts, with nothing behind it.
+    async fn mount_all(cfg_dir: &std::path::Path) -> impl FnOnce(&mut web::ServiceConfig) {
         let shares = Arc::new(
-            crate::adapters::SqliteShareRepository::open(&dir.path().join("shares.sqlite3"))
+            crate::adapters::SqliteShareRepository::open(&cfg_dir.join("shares.sqlite3"))
                 .await
                 .unwrap(),
         );
         let graph_export = web::Data::new(graph_export_handler::GraphExportHandler::new(
-            dir.path().to_path_buf(),
+            cfg_dir.to_path_buf(),
             shares,
         ));
         let limit = handlers::memory_cloud_query_rate_limit(60);
+        move |cfg| mount(cfg, graph_export, limit)
+    }
+
+    /// `(path, methods)` for every route the server mounts. No methods means the route answers
+    /// all of them.
+    async fn mounted_routes() -> Vec<(String, Vec<String>)> {
+        let dir = tempfile::tempdir().unwrap();
         let app = test::init_service(
             App::new()
-                .configure(configure_root)
-                .service(
-                    web::scope("/api").configure(|cfg| configure(cfg, graph_export.clone(), limit)),
-                )
+                .configure(mount_all(dir.path()).await)
                 .route("/routes", web::get().to(list_routes)),
         )
         .await;
@@ -391,6 +430,47 @@ mod tests {
             "a non-GET route under a public prefix needs a reason in OPEN_WRITES, or a prefix \
              the gate protects"
         );
+    }
+
+    /// The gate is in front of the tree the server mounts, whatever the handler behind it does.
+    #[actix_web::test]
+    async fn an_unsigned_write_is_refused_by_the_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        let nostr = crate::services::nostr_service::NostrService::new();
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(nostr))
+                .configure(mount_all(dir.path()).await),
+        )
+        .await;
+        let open = open_routes().await;
+        let (mut tried, mut wrong) = (0, Vec::new());
+        for (method, path) in mounted(true).await {
+            if method == "GET" || method == "ANY" || open.contains(&(method.clone(), path.clone()))
+            {
+                continue;
+            }
+            tried += 1;
+            let request = test::TestRequest::with_uri(&with_values(&path))
+                .method(Method::from_bytes(method.as_bytes()).unwrap());
+            let status = match test::try_call_service(&app, request.to_request()).await {
+                Ok(reply) => reply.status(),
+                Err(e) => e.as_response_error().status_code(),
+            };
+            if status != 401 {
+                wrong.push(format!("{method} {path}: {status}"));
+            }
+        }
+        assert!(tried > 80, "only {tried} routes tried");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// `path` with a value for each parameter.
+    fn with_values(path: &str) -> String {
+        regex::Regex::new(r"\{[^}]*\}")
+            .unwrap()
+            .replace_all(path, "1")
+            .into_owned()
     }
 
     #[actix_web::test]
@@ -514,19 +594,17 @@ mod tests {
         }
     }
 
-    /// The tests above see only what the two tables mount.
+    /// The tests above see only what `mount` mounts, gate included.
     #[::core::prelude::v1::test]
-    fn main_mounts_no_route_of_its_own() {
+    fn main_mounts_everything_with_one_call() {
         let main = include_str!("main.rs");
         let app = main.split("App::new()").nth(1).unwrap();
         let app = app.split(".bind(").next().unwrap();
-        assert!(!app.contains(".route("), "add it to api_routes");
-        assert_eq!(app.matches(".service(").count(), 1, "only the /api scope");
-        assert_eq!(
-            app.matches(".configure(").count(),
-            2,
-            "only configure_root and configure"
-        );
+        for own in [".route(", ".service(", ".default_service(", "web::scope("] {
+            assert!(!app.contains(own), "{own}: add it to api_routes");
+        }
+        assert_eq!(app.matches(".configure(").count(), 1, "only `mount`");
+        assert_eq!(app.matches("api_routes::mount(").count(), 1);
     }
 
     /// The relay routes ran `docker exec` for any caller. They are gone, not merely guarded.

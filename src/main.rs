@@ -1130,31 +1130,11 @@ async fn main() -> std::io::Result<()> {
                 .app_data(pay_exchange_data.clone());
 
             app
-            // Every route outside `/api`: probes, sockets, payments, API docs.
-            .configure(api_routes::configure_root)
-            .service(
-                web::scope("/api")
-                    // Pre-demo security fix #1 (audit 2026-08-21): when
-                    // PUBLIC_DEMO=read-only, reject every mutating method on the
-                    // whole /api scope with 403. Inert (passthrough) by default.
-                    .wrap(visionclaw_server::middleware::PublicDemoGuard::from_env())
-                    // ADR-142 multi-user RBAC: central gate over the whole /api
-                    // scope. Public reads pass through; mutations require an
-                    // authenticated Editor+, /api/settings writes require
-                    // WriteSettings, and /api/admin/* requires Admin. Auth
-                    // endpoints (/api/auth/*) and client-logs are allowlisted.
-                    // Mode via RBAC_GATE_MODE (enforce|report; default enforce).
-                    .wrap(visionclaw_server::middleware::RbacGate::from_env())
-                    // Every `/api` route, in `api_routes` so that tests enumerate the same
-                    // tree the server mounts (`api_routes::tests`).
-                    .configure(|cfg| {
-                        api_routes::configure(
-                            cfg,
-                            graph_export_data.clone(),
-                            memory_cloud_query_limit.clone(),
-                        )
-                    }),
-            )
+            // Every route, with the gate in front of `/api`: `api_routes`, so that the
+            // tests drive the very tree the server mounts.
+            .configure(|cfg| {
+                api_routes::mount(cfg, graph_export_data.clone(), memory_cloud_query_limit.clone())
+            })
         })
         // Keep a dup of each connection's fd so a /wss client that never reads
         // can be closed from outside its stalled session actor.

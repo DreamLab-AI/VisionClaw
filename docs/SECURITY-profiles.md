@@ -75,7 +75,7 @@ optionality are governed structurally, not by these named vars (see divergences)
 - `/api` gate policy (`rbac_gate.rs:144-190`): public allowlist
   (`/api/auth/*`, health probes); `/api/client-logs` needs any signed-in user;
   `/api/admin/*` needs `Admin` for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
-  `WriteSettings` under `/api/settings`, else `WriteGraph` (denies Viewer writes).
+  `WriteSettings` under `/api/settings` and for `/api/bots/settings-command`, else `WriteGraph` (denies Viewer writes).
 
 ### Who may approve a change to shared knowledge (2026-12-20)
 
@@ -133,7 +133,9 @@ has no such tag is still accepted, with its body unbound (ADR-2002, open).
 **Process-local scope:** the cache lives in one process's memory. Replay
 protection does **not** span replicas; horizontal scaling requires shared
 storage (e.g. Redis) or sticky routing so every presentation of a token lands on
-the same process.
+the same process. The deployment runs one server process (four worker threads,
+one cache), and start-up holds it to that: the server locks its data directory
+(`src/utils/sole_process.rs`) and a second one that finds it locked exits.
 
 ### Pubkey visibility filter (landing 2026-08-31)
 

@@ -79,8 +79,6 @@ pub(crate) enum Proof {
     SessionKey(String),
     /// A legacy session token.
     SessionToken(String),
-    /// A development build's stand-in user.
-    Development,
 }
 
 impl std::fmt::Debug for Proof {
@@ -89,7 +87,6 @@ impl std::fmt::Debug for Proof {
             Self::OwnKey => "OwnKey",
             Self::SessionKey(_) => "SessionKey",
             Self::SessionToken(_) => "SessionToken",
-            Self::Development => "Development",
         })
     }
 }
@@ -98,7 +95,7 @@ impl Proof {
     /// Whether this still proves `pubkey`: not revoked, logged out or expired.
     pub(crate) async fn still_proves(&self, pubkey: &str, nostr: &NostrService) -> bool {
         match self {
-            Self::OwnKey | Self::Development => true,
+            Self::OwnKey => true,
             Self::SessionKey(key) => nostr.session_key_principal(key).as_deref() == Some(pubkey),
             Self::SessionToken(token) => nostr
                 .get_session(token)

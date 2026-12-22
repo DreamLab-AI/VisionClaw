@@ -16,6 +16,8 @@
 //! - **Public allowlist** (any method, no auth): the auth endpoints themselves
 //!   (`/api/auth/*`) — you cannot require a session to *create* one — plus
 //!   `/api/client-logs` and the liveness/health probes.
+//! - **Socket upgrades** (`ws_upgrade::SOCKET_ROUTES`): left to the check every
+//!   socket makes before it opens.
 //! - **`/api/admin/*`** → `Admin` for *every* method.
 //! - **Safe methods** (GET/HEAD/OPTIONS) elsewhere → gated at `ReadOnly`
 //!   (any authenticated user) by default. Because the current single-operator
@@ -48,6 +50,7 @@ use std::rc::Rc;
 use crate::config::security_profile::{
     report_mode_acknowledged, report_mode_requested, BuildIdentity, EnvSnapshot,
 };
+use crate::handlers::socket_flow_handler::ws_upgrade::SOCKET_ROUTES;
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{verify_access, AccessLevel};
 
@@ -154,6 +157,13 @@ pub(crate) fn required_level(
     if PUBLIC_SEGMENT_PREFIXES
         .iter()
         .any(|p| has_segment_prefix(&segs, p))
+    {
+        return None;
+    }
+    // A socket route admits its own callers (`ws_upgrade::admit`): a browser
+    // signs an upgrade in the subprotocol, which only that check reads.
+    if *method == actix_web::http::Method::GET
+        && SOCKET_ROUTES.iter().any(|r| segments(r.path) == segs)
     {
         return None;
     }

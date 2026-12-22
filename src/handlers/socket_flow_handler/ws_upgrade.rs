@@ -17,14 +17,14 @@ use std::time::Duration;
 use actix::{Actor, StreamHandler};
 use actix_web::error::PayloadError;
 use actix_web::web::Bytes;
-use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
+use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
 use futures_util::{Stream, StreamExt};
 use log::{debug, info, warn};
 
 use super::http_handler::is_insecure_defaults_allowed;
 use super::types::WEBSOCKET_RATE_LIMITER;
-use super::ws_auth::{self, Proof, WsCredential, WsIdentity};
+use super::ws_auth::{self, WsCredential, WsIdentity};
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{effective_access_level, nip98_request_url, AccessLevel};
 use crate::utils::public_origin::OwnOrigins;
@@ -365,9 +365,6 @@ fn check_origin(req: &HttpRequest, rule: OriginRule) -> Result<(), HttpResponse>
 
 /// The identity an upgrade proves: `Ok(None)` when it carries no credential, a
 /// refusal when it carries one that does not verify.
-///
-/// Under `/api` the central gate may already have verified the caller and spent
-/// their single-use signature; that identity is reused.
 async fn upgrade_identity(
     req: &HttpRequest,
     route: &SocketRoute,
@@ -388,15 +385,6 @@ async fn upgrade_identity(
             None => return Ok(None),
         }
     }
-    if let (Some(user), Some(nostr)) = (crate::middleware::auth::get_authenticated_user(req), nostr)
-    {
-        return Ok(Some(WsIdentity {
-            access: effective_access_level(&user.pubkey, nostr).await,
-            is_power_user: nostr.is_power_user(&user.pubkey).await,
-            proof: gate_proof(req, credential.map(|(_, c)| c), &user.pubkey),
-            pubkey: user.pubkey,
-        }));
-    }
     let Some((carrier, credential)) = credential else {
         return Ok(None);
     };
@@ -416,28 +404,6 @@ async fn upgrade_identity(
             Ok(None)
         }
         Err(e) => Err(refused(format!("{carrier:?} {e}"))),
-    }
-}
-
-/// What the central gate accepted as proof of `pubkey`.
-fn gate_proof(req: &HttpRequest, credential: Option<WsCredential>, pubkey: &str) -> Proof {
-    // A real user is a 64-digit key; the development users are plain names.
-    if pubkey.len() != 64 {
-        return Proof::Development;
-    }
-    match credential {
-        Some(WsCredential::Nip98(_)) => req
-            .extensions()
-            .get::<crate::middleware::auth::SessionKeyIdentity>()
-            .map_or(Proof::OwnKey, |k| {
-                Proof::SessionKey(k.session_pubkey.clone())
-            }),
-        Some(WsCredential::Session { token, .. }) => Proof::SessionToken(token),
-        None => {
-            let token = req.headers().get("X-Nostr-Token");
-            let token = token.and_then(|t| t.to_str().ok()).unwrap_or_default();
-            Proof::SessionToken(token.to_string())
-        }
     }
 }
 
