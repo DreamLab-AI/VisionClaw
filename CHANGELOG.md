@@ -19,8 +19,11 @@ made. It holds for everything that has no nearer rule. This release writes none,
 remove one that is there: it logs an error at each start. `root-access-rule` shows the rule and
 every other rule that gives Control to somebody outside their own pod, and with `--apply` removes the root rule.
 `fold-respelt-keys` does the same service for settings, profiles and pod rules stored under a key in capitals.
-Both only print unless told to apply. Steps, backup and undo:
-[`docs/reference/cli.md`](docs/reference/cli.md#commands-of-the-server-binary).
+Both only print unless told to apply. **Run them from the new image in a one-off container, never with
+`docker exec` in the running one**: an earlier release ignores the word and starts a second server. Rules
+that let an outsider only write are not listed and have to be searched for. Steps, the search, backup, undo
+and the way back for a locked-out owner:
+[`docs/reference/cli.md`](docs/reference/cli.md#running-them-on-a-deployment).
 
 #### Pods
 
@@ -29,6 +32,10 @@ Both only print unless told to apply. Steps, backup and undo:
 - Reading or writing an access document (`.acl`) needs Control. One that holds no rule is refused with
   `422`, because nobody could read or repair what it governs.
 - Adding to a folder never replaces what is there unless the caller may write to it; the new resource gets another name.
+- A folder's own rule holds with and without the trailing `/` in the address. `POST` to a file answers `405`.
+- A rule that is there and cannot be read lets nobody in; the one above it does not take its place.
+- `PATCH` changes N-Triples only. Any other stored document, the server's own `.acl` and `profile/card`
+  included, answers `409` and stays as it is; it used to be replaced by what the patch added.
 - The notification socket announces changes, to those who may read what changed.
 
 #### Sockets and rooms
