@@ -3,6 +3,7 @@
  *
  * Manages the WebSocket connection to a Solid/JSS server for the
  * solid-0.1 notification protocol:
+ * - Connect as the signed-in user: each upgrade is signed, reconnects included
  * - Connect / disconnect with exponential-backoff reconnect
  * - Subscribe / unsubscribe to resource URLs
  * - Route incoming pub/ack messages to registered callbacks
@@ -12,6 +13,8 @@
 import { createLogger } from '../../utils/loggerConfig';
 import { webSocketRegistry } from '../WebSocketRegistry';
 import { webSocketEventBus } from '../WebSocketEventBus';
+import { nostrAuth } from '../nostrAuthService';
+import { signedWebSocketProtocols } from '../signedWebSocketProtocols';
 
 const logger = createLogger('SolidPodService:ws');
 
@@ -64,9 +67,26 @@ export class PodNotificationManager {
   private readonly reconnectDelay = SOLID_RECONNECT_DELAY_MS;
   private reconnectTimerId: ReturnType<typeof setTimeout> | null = null;
   private isDisconnecting = false;
+  /** The connection attempt in progress, shared by callers that overlap. */
+  private connecting: Promise<void> | null = null;
+  /** Raised by `disconnect`, so an attempt still being signed is abandoned. */
+  private generation = 0;
 
-  /** Connect to JSS WebSocket for real-time notifications. */
-  connect(): void {
+  /**
+   * Connect to JSS WebSocket for real-time notifications, as the signed-in
+   * user. Settles once the socket has been created, or not (see the log).
+   */
+  connect(): Promise<void> {
+    if (!this.connecting) {
+      const attempt: Promise<void> = this.open().finally(() => {
+        if (this.connecting === attempt) this.connecting = null;
+      });
+      this.connecting = attempt;
+    }
+    return this.connecting;
+  }
+
+  private async open(): Promise<void> {
     if (!JSS_WS_URL) {
       logger.warn('JSS WebSocket URL not configured');
       return;
@@ -77,6 +97,12 @@ export class PodNotificationManager {
       return;
     }
 
+    if (!nostrAuth.isAuthenticated()) {
+      logger.info('Pod notifications need a signed-in user');
+      return;
+    }
+
+    const generation = this.generation;
     try {
       const validatedUrl = new URL(JSS_WS_URL);
       if (validatedUrl.protocol !== 'ws:' && validatedUrl.protocol !== 'wss:') {
@@ -84,7 +110,13 @@ export class PodNotificationManager {
         return;
       }
 
-      this.wsConnection = new WebSocket(validatedUrl.href);
+      // A development session has no key to sign with.
+      const protocols = nostrAuth.isDevMode()
+        ? []
+        : await signedWebSocketProtocols(validatedUrl.href, nostrAuth);
+      if (generation !== this.generation) return;
+
+      this.wsConnection = new WebSocket(validatedUrl.href, protocols);
 
       this.wsConnection.onopen = () => {
         logger.info('JSS WebSocket connected');
@@ -154,7 +186,9 @@ export class PodNotificationManager {
       clearTimeout(this.reconnectTimerId);
       this.reconnectTimerId = null;
     }
-    this.isDisconnecting = true;
+    this.generation++;
+    this.connecting = null;
+    this.isDisconnecting = this.wsConnection !== null;
     webSocketRegistry.unregister(REGISTRY_NAME);
     if (this.wsConnection) {
       this.wsConnection.close();
@@ -284,7 +318,7 @@ export class PodNotificationManager {
 
     this.reconnectTimerId = setTimeout(() => {
       this.reconnectTimerId = null;
-      this.connect();
+      void this.connect();
     }, delay);
   }
 }
