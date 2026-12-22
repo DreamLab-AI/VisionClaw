@@ -61,9 +61,8 @@ impl Drill {
 }
 
 /// Appends one record, in one transaction, with the six statements the server's
-/// writer makes for an activity that names no source or output. The server's own
-/// writer is tested against a restored store in the server package's
-/// `tests/backup_provenance.rs`; this crate links no other member (ADR-2005).
+/// writer makes for an activity that names no source or output. This crate
+/// links no other member (ADR-2005).
 fn append(store: &Store, n: u64) {
     let iri = |s: &str| NamedNode::new(s).expect("valid IRI");
     let prov = |s: &str| iri(&format!("http://www.w3.org/ns/prov#{s}"));

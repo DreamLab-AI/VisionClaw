@@ -338,7 +338,7 @@ Every record committed before the checkpoint began was recovered, with no gap in
 
 - These runs appended with the server's own provenance writer. The drill now writes records of the
   same six statements itself, because the backup crate may not depend on the adapters crate (ADR-2005).
-  It has not been timed again since.
+  **These timings need retaking** with the drill as it is now, on a quiet machine and a real disk.
 
 Run it again when the store's size class changes; the command is at the top of that file.
 
@@ -356,6 +356,6 @@ usable run exists, or when a run is older than the corpus:
 | `urn:ngm:graph:agent`, `urn:ngm:graph:migrations` and any graph not named here | Restore. Whether they can be rebuilt has not been traced. |
 
 After a restore, the provenance graph is still append-only: `provenance_stays_append_only_after_a_restore`
-(`tests/backup_provenance.rs`) restores a store written by the server's own writer,
+(`crates/visionclaw-backup/tests/restore_roundtrip.rs`) restores a store that holds the server writer's records,
 checks the graph is identical, replays an old record without effect, and appends a new one. That is a test
 on a small synthetic store, not a check the tool makes on the live one; the tool compares the total quad count.

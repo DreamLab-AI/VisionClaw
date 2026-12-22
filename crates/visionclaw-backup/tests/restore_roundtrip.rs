@@ -18,6 +18,13 @@ use visionclaw_backup::{
 };
 
 const PROVENANCE: &str = "urn:graph:provenance";
+/// The server's provenance graph.
+const SERVER_PROVENANCE: &str = "urn:ngm:graph:provenance";
+/// Four records as the server's writer makes them, one block each. The writer's
+/// own crate tests that this file is its output (`tests/provenance_records.rs`
+/// there); this crate may not link it (ADR-2005).
+const SERVER_RECORDS: &str =
+    include_str!("../../visionclaw-adapters/tests/fixtures/provenance_records.nq");
 const PROV_USED: &str = "http://www.w3.org/ns/prov#used";
 
 fn iri(s: &str) -> NamedNode {
@@ -464,4 +471,87 @@ fn a_direct_dump_leaves_no_checkpoint_record() {
     let f = fixture(true, None);
     let outcome = backup(&request(&f, 14)).expect("backup");
     assert!(outcome.manifest.oxigraph_checkpoint.is_none());
+}
+
+/// Every statement of the server's provenance graph. The writer mints only IRIs
+/// and literals there, so the statements compare exactly, with no blank nodes.
+fn provenance_statements(store: &Store) -> BTreeSet<String> {
+    store
+        .quads_for_pattern(
+            None,
+            None,
+            None,
+            Some(iri(SERVER_PROVENANCE).as_ref().into()),
+        )
+        .map(|quad| quad.expect("quad").to_string())
+        .collect()
+}
+
+/// Writes record `n` in one transaction, as the server does.
+fn write_record(store: &Store, n: usize) {
+    let block = SERVER_RECORDS.split("\n\n").nth(n).expect("a record");
+    store
+        .load_from_reader(RdfFormat::NQuads, block.as_bytes())
+        .expect("write a record");
+}
+
+/// ADR-2103 acceptance item 2: the provenance graph is append-only, and stays so
+/// across a restore. The server's records fill the graph, a run is restored, and
+/// more are written to the restored store. Nothing recorded before the
+/// backup may be missing or altered at any later point, including after a second
+/// backup and restore, and replaying an old record must not add a variant of it.
+#[test]
+fn provenance_stays_append_only_after_a_restore() {
+    let f = fixture(true, None);
+    let recorded = {
+        let store = Store::open(f.data.join("oxigraph")).expect("open live store");
+        for n in 0..3 {
+            write_record(&store, n);
+        }
+        provenance_statements(&store)
+    };
+    assert!(recorded.len() > 30, "three full records: {recorded:?}");
+
+    let first = backup(&request(&f, 14)).expect("first backup");
+    let target = f.dest.join("restored");
+    restore(&first.run_dir, &target).expect("first restore");
+
+    let grown = {
+        let store = Store::open(target.join("oxigraph")).expect("open restored store");
+        assert_eq!(
+            provenance_statements(&store),
+            recorded,
+            "the restore must reproduce the provenance graph exactly"
+        );
+        write_record(&store, 0);
+        assert_eq!(
+            provenance_statements(&store),
+            recorded,
+            "replaying a restored record must change nothing"
+        );
+        write_record(&store, 3);
+        provenance_statements(&store)
+    };
+    assert!(
+        grown.is_superset(&recorded),
+        "an append after the restore must keep every earlier statement"
+    );
+    let added: Vec<&String> = grown.difference(&recorded).collect();
+    assert!(!added.is_empty(), "the append must be stored");
+    assert!(
+        added
+            .iter()
+            .all(|s| s.contains("00000000003") || s.contains("-3>")),
+        "only the new record may be added: {added:?}"
+    );
+
+    // The recovered store is itself backed up and restored.
+    let mut again = request(&f, 14);
+    again.oxigraph = OxigraphSource::Store(Some(target.join("oxigraph")));
+    again.dest_root = f.dest.join("second");
+    let second = backup(&again).expect("second backup");
+    let target = f.dest.join("restored-again");
+    restore(&second.run_dir, &target).expect("second restore");
+    let store = Store::open(target.join("oxigraph")).expect("open second restore");
+    assert_eq!(provenance_statements(&store), grown);
 }
