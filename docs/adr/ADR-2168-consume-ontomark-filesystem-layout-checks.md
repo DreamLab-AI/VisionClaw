@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
+verified_commit: 2eceab3540e5342aec634ebec82e2f7af79e5eb7
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -139,3 +139,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
 Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.lock` drops the unused `reqwest` of `visionclaw-ontology`. The ontomark crates are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` and `Cargo.lock` name `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. The ontomark crates are unchanged. **The decision holds.**

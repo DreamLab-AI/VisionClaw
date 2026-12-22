@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
+verified_commit: 2eceab3540e5342aec634ebec82e2f7af79e5eb7
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -267,3 +267,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 - `src/services/github_sync_service.rs`: an incremental sync left the node and class of a page that was edited to be held back, or deleted, until the next full sync. It now removes them; a public page of the same name under the other base path takes the node over. The class goes with the node because the ontology routes hide a class through its hidden node. A changed publication rule (`PUBLICATION_RULE`) or vocabulary version re-reads every page without clearing the store, since a clear also drops governed classes and agent nodes.
 
 **The decision holds.** `cargo test --test sync_withdraws_held_back_pages`: 7 passed (6 failed before the change). Not run: a sync of the real corpus, or against GitHub.
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github/content_enhanced.rs`: the request for a page's content carried the GitHub token to whatever address `download_url` named. The address must now be https on `api.github.com` or `raw.githubusercontent.com` (default port, no user information), or nothing is sent; a redirect is an error and is not followed. **The decision holds**: which pages are read and published is unchanged.

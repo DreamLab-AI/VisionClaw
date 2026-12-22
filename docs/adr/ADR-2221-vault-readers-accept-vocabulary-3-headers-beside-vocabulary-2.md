@@ -104,3 +104,7 @@ At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark
 Beyond the table, 200,000 generated pages were compared with ontomark's compiler under vocabularies 3, 2 and none (600,000 answers per reader): the page build published what ontomark holds back 44,826 times before and 0 times after; the domain reader 50,894 times before and 0 after. The domain reader still holds back a public page that begins with a byte-order mark (6,312 answers), because it sees no header there. 600 of the pages are committed with ontomark's answers and the recipe (`ORACLE.md`).
 
 **The decision holds**; decision 2 (which key publishes a page) is unchanged.
+
+## Note — 2026-12-22: the byte-order-mark difference
+
+**Known difference, accepted.** The domain reader (`visionclaw-domain`) holds back a page that begins with a byte-order mark even when ontomark publishes it, because it sees no header there. The page build agrees with ontomark. The difference is in the safe direction: a public page can be missing from the graph, and no held-back page is shown. It stays as it is; saving the page without the mark removes it. It is recorded with the generated pages too (`crates/vault-core/tests/fixtures/ontomark-visibility/ORACLE.md`).
