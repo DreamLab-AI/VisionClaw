@@ -223,11 +223,16 @@ async fn check_feature_access(
 }
 
 async fn login(
+    req: HttpRequest,
     event: web::Json<AuthEvent>,
     nostr_service: web::Data<NostrService>,
     feature_access: web::Data<FeatureAccess>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    match nostr_service.verify_auth_event(event.into_inner()).await {
+    let url = crate::utils::auth::nip98_request_url(&req);
+    match nostr_service
+        .verify_auth_event(event.into_inner(), &url)
+        .await
+    {
         Ok(user) => {
             let token = user.session_token.clone().unwrap_or_default();
             let expires_at = user.last_seen
@@ -251,9 +256,12 @@ async fn login(
                 features,
             })
         }
-        Err(NostrError::InvalidSignature) => Ok(HttpResponse::Unauthorized().json(json!({
-            "error": "Invalid signature"
-        }))),
+        Err(NostrError::InvalidEvent(why)) => {
+            log::warn!("login refused: {why}");
+            Ok(HttpResponse::Unauthorized().json(json!({
+                "error": "Invalid login event"
+            })))
+        }
         Err(e) => error_json!("Authentication error: {}", e),
     }
 }

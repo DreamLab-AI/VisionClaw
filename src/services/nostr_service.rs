@@ -11,7 +11,8 @@ use crate::utils::nip98::{
     Nip98ValidationResult,
 };
 use crate::utils::time;
-use log::{debug, error, info, warn};
+use base64::Engine as _;
+use log::{debug, info, warn};
 use nostr_sdk::{event::Error as EventError, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -493,52 +494,29 @@ impl NostrService {
         false
     }
 
-    pub async fn verify_auth_event(&self, event: AuthEvent) -> Result<NostrUser, NostrError> {
-        debug!(
-            "Verifying auth event with id: {} and pubkey: {}",
-            event.id, event.pubkey
-        );
-
-        let json_str = match to_json(&event) {
-            Ok(s) => s,
-            Err(e) => {
-                error!("Failed to serialize auth event with id {}: {}", event.id, e);
-                return Err(NostrError::JsonError(serde_json::Error::io(
-                    std::io::Error::other(e.to_string()),
-                )));
-            }
-        };
-
-        debug!(
-            "Event JSON for verification (truncated): {}...",
-            if json_str.len() > 100 {
-                &json_str[0..100]
-            } else {
-                &json_str
-            }
-        );
-
-        let nostr_event = match Event::from_json(&json_str) {
-            Ok(e) => e,
-            Err(e) => {
-                error!(
-                    "Failed to parse Nostr event for pubkey {}: {}",
-                    event.pubkey, e
-                );
-                return Err(NostrError::InvalidEvent(format!(
-                    "Parse error for event {}: {}",
-                    event.id, e
-                )));
-            }
-        };
-
-        if let Err(e) = nostr_event.verify() {
-            error!(
-                "Signature verification failed for pubkey {}: {}",
-                event.pubkey, e
-            );
-            return Err(NostrError::InvalidSignature);
+    /// Check a login event and, where legacy sessions are on, issue a session.
+    ///
+    /// The event is a NIP-98 event for `POST login_url`, checked by the
+    /// validator every signed request goes through: kind, 60-second window,
+    /// address, method, signature, single use. A browser session key
+    /// (ADR-2205) may not log in for its owner.
+    pub async fn verify_auth_event(
+        &self,
+        event: AuthEvent,
+        login_url: &str,
+    ) -> Result<NostrUser, NostrError> {
+        let json_str = to_json(&event)
+            .map_err(|e| NostrError::InvalidEvent(format!("cannot serialise the event: {e}")))?;
+        let token = base64::engine::general_purpose::STANDARD.encode(json_str);
+        let checked = validate_nip98_token(&token, login_url, "POST", None)
+            .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
+        if checked.session_principal.is_some() {
+            return Err(NostrError::InvalidEvent(
+                "a session key cannot log in".to_string(),
+            ));
         }
+        let pubkey = PublicKey::from_hex(&checked.pubkey)
+            .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
 
         let mut feature_access = self.feature_access.write().await;
         if feature_access.register_new_user(&event.pubkey) {
@@ -552,8 +530,7 @@ impl NostrService {
 
         let user = NostrUser {
             pubkey: event.pubkey.clone(),
-            npub: nostr_event
-                .pubkey
+            npub: pubkey
                 .to_bech32()
                 .map_err(|_| NostrError::NostrError(EventError::InvalidId))?,
             is_power_user,

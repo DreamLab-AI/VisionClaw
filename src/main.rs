@@ -1054,6 +1054,9 @@ async fn main() -> std::io::Result<()> {
             };
 
             let app = App::new()
+            // Innermost, so it runs before every check of a signature and
+            // inside the timeout.
+            .wrap(visionclaw_server::middleware::SignedBody)
             .wrap(middleware::Logger::default())
             .wrap(cors)
             .wrap(middleware::Compress::default())
