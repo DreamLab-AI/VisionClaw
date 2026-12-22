@@ -1019,6 +1019,7 @@ mod forum_contract {
         let ev = crate::services::voice_intent_client::build_voice_action_request(
             "restart the crawler",
             "did:nostr:abcd",
+            "did:nostr:ef01",
         );
         assert_tags_strictly_in_contract(&ev);
     }
@@ -1028,6 +1029,7 @@ mod forum_contract {
         let ev = crate::services::voice_intent_client::build_voice_action_request(
             "restart the crawler",
             "did:nostr:abcd",
+            "did:nostr:ef01",
         );
         let forum_ev = assert_forum_accepts(&ev);
         assert_eq!(forum_ev.kind, 31402);

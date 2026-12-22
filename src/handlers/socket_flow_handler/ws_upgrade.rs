@@ -1,0 +1,447 @@
+//! The one way a WebSocket opens on this server.
+//!
+//! [`SOCKET_ROUTES`] says, for every socket route, which Origin it needs, how
+//! its callers sign in and the least access level they need. [`admit`] applies
+//! that, using the credential rules of [`super::ws_auth`], and only its result,
+//! an [`Admission`], can start a socket. A handler for a route missing from the
+//! table is refused, and the tests below fail if a socket is started anywhere
+//! else.
+
+use actix::{Actor, StreamHandler};
+use actix_web::{web, HttpRequest, HttpResponse};
+use actix_web_actors::ws;
+use log::{debug, info, warn};
+
+use super::http_handler::is_insecure_defaults_allowed;
+use super::types::WEBSOCKET_RATE_LIMITER;
+use super::ws_auth::{self, WsCredential, WsIdentity};
+use crate::services::nostr_service::NostrService;
+use crate::utils::auth::{effective_access_level, nip98_request_url, AccessLevel};
+use crate::utils::public_origin::OwnOrigins;
+use crate::utils::validation::rate_limit::{create_rate_limit_response, extract_client_id};
+
+/// Which `Origin` an upgrade needs. A browser always sends one and a page
+/// cannot change it; a program may send none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginRule {
+    /// One of ours, always.
+    Required,
+    /// One of ours when there is one: programs use this route too.
+    IfSent,
+}
+
+/// When a caller proves who they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    /// On the upgrade, or it is refused.
+    OnUpgrade,
+    /// On the upgrade, or with an `authenticate` frame soon after. Until then
+    /// the handler accepts and sends nothing.
+    OnUpgradeOrFrame,
+    /// By signing a challenge the handler sends (`/ws/presence`).
+    Challenge,
+}
+
+/// One socket route.
+#[derive(Debug)]
+pub struct SocketRoute {
+    /// The full route pattern, as registered.
+    pub path: &'static str,
+    pub origin: OriginRule,
+    pub sign_in: SignIn,
+    /// Whether a legacy session token signs in here, as it does on `/wss` while
+    /// `VISIONCLAW_LEGACY_SESSIONS` is on. Where not, only a signed event does.
+    pub sessions: bool,
+    /// The level a caller needs, which is what the HTTP request that does the
+    /// same thing needs.
+    pub level: AccessLevel,
+    /// Subprotocols the server may select. Never a credential.
+    protocols: &'static [&'static str],
+    /// The largest frame, if not the library's 64 KiB.
+    max_frame: Option<usize>,
+}
+
+const fn signed_in(path: &'static str, origin: OriginRule, level: AccessLevel) -> SocketRoute {
+    SocketRoute {
+        path,
+        origin,
+        sign_in: SignIn::OnUpgrade,
+        sessions: true,
+        level,
+        protocols: &["visionclaw"],
+        max_frame: None,
+    }
+}
+
+const fn signed_only(path: &'static str, origin: OriginRule, level: AccessLevel) -> SocketRoute {
+    SocketRoute {
+        sessions: false,
+        ..signed_in(path, origin, level)
+    }
+}
+
+/// Every socket route of the server.
+pub const SOCKET_ROUTES: &[SocketRoute] = &[
+    SocketRoute {
+        // Echoing `permessage-deflate`, an extension and not a subprotocol,
+        // keeps connections through cloudflared and nginx working.
+        protocols: &["visionclaw", "permessage-deflate"],
+        ..signed_in("/wss", OriginRule::Required, AccessLevel::ReadOnly)
+    },
+    SocketRoute {
+        // Speech uses the transcription and synthesis services and can command
+        // agents: over HTTP, a write.
+        sign_in: SignIn::OnUpgradeOrFrame,
+        max_frame: Some(crate::handlers::speech_socket_handler::MAX_FRAME_BYTES),
+        ..signed_in("/ws/speech", OriginRule::Required, AccessLevel::WriteGraph)
+    },
+    SocketRoute {
+        protocols: &[crate::agent_events::ingest::SUBPROTOCOL],
+        ..signed_only(
+            "/wss/agent-events",
+            OriginRule::IfSent,
+            AccessLevel::WriteGraph,
+        )
+    },
+    // Passes text to the orchestrator, as submitting a task does.
+    signed_only("/ws/mcp-relay", OriginRule::IfSent, AccessLevel::WriteGraph),
+    // Hands over messages agents wrote for the operator, whole.
+    signed_only(
+        "/ws/client-messages",
+        OriginRule::IfSent,
+        AccessLevel::WriteGraph,
+    ),
+    SocketRoute {
+        sign_in: SignIn::Challenge,
+        ..signed_in("/ws/presence", OriginRule::IfSent, AccessLevel::ReadOnly)
+    },
+    signed_only(
+        "/api/multi-mcp/ws",
+        OriginRule::IfSent,
+        AccessLevel::ReadOnly,
+    ),
+    signed_in(
+        "/api/analytics/ws",
+        OriginRule::Required,
+        AccessLevel::ReadOnly,
+    ),
+    signed_in(
+        "/api/ontology/ws",
+        OriginRule::Required,
+        AccessLevel::ReadOnly,
+    ),
+    signed_in(
+        "/api/visualization/agents/ws",
+        OriginRule::Required,
+        AccessLevel::ReadOnly,
+    ),
+    signed_in(
+        "/api/solid/.notifications",
+        OriginRule::IfSent,
+        AccessLevel::ReadOnly,
+    ),
+];
+
+/// An upgrade that passed its route's checks.
+pub(crate) struct Admission {
+    route: &'static SocketRoute,
+    /// Who the upgrade proved the caller to be. `None` only where the route
+    /// lets them sign in afterwards, or in a development build with
+    /// `ALLOW_INSECURE_DEFAULTS`.
+    pub identity: Option<WsIdentity>,
+}
+
+impl Admission {
+    /// Open the socket.
+    pub fn start<A>(
+        self,
+        actor: A,
+        req: &HttpRequest,
+        stream: web::Payload,
+    ) -> Result<HttpResponse, actix_web::Error>
+    where
+        A: Actor<Context = ws::WebsocketContext<A>>
+            + StreamHandler<Result<ws::Message, ws::ProtocolError>>,
+    {
+        let builder =
+            ws::WsResponseBuilder::new(actor, req, stream).protocols(self.route.protocols);
+        match self.route.max_frame {
+            Some(bytes) => builder.frame_size(bytes).start(),
+            None => builder.start(),
+        }
+    }
+}
+
+/// Apply the route's rules to an upgrade. `Err` is the response to send.
+pub(crate) async fn admit(
+    req: &HttpRequest,
+    nostr: Option<&NostrService>,
+) -> Result<Admission, HttpResponse> {
+    let pattern = req.match_pattern().unwrap_or_default();
+    let Some(route) = SOCKET_ROUTES.iter().find(|r| r.path == pattern) else {
+        log::error!("socket route {pattern:?} is not in SOCKET_ROUTES, so it stays closed");
+        return Err(HttpResponse::NotFound().finish());
+    };
+    let client = extract_client_id(req);
+    if !WEBSOCKET_RATE_LIMITER.is_allowed(&client) {
+        warn!("WebSocket rate limit exceeded on {pattern} for client: {client}");
+        return Err(create_rate_limit_response(&client, &WEBSOCKET_RATE_LIMITER)
+            .unwrap_or_else(|_| HttpResponse::TooManyRequests().finish()));
+    }
+    check_origin(req, route.origin)?;
+
+    let identity = match route.sign_in {
+        SignIn::Challenge => None,
+        when => {
+            let found = upgrade_identity(req, route, nostr).await?;
+            if found.is_none() && when == SignIn::OnUpgrade && !is_insecure_defaults_allowed() {
+                warn!("SECURITY: unsigned WebSocket upgrade on {pattern} from {client} refused");
+                return Err(HttpResponse::Unauthorized()
+                    .json(serde_json::json!({"error": "Authentication required"})));
+            }
+            found
+        }
+    };
+    if let Some(identity) = &identity {
+        if !identity.access.has_permission(&route.level) {
+            warn!(
+                "WebSocket upgrade on {pattern} by {} refused: {:?} lacks {:?}",
+                identity.pubkey, identity.access, route.level
+            );
+            return Err(
+                HttpResponse::Forbidden().body("Insufficient permissions for this operation")
+            );
+        }
+        info!("WebSocket {pattern} opened by {}", identity.pubkey);
+    }
+    Ok(Admission { route, identity })
+}
+
+/// Refuse an upgrade whose Origin is not ours, or that names none where one is
+/// required.
+fn check_origin(req: &HttpRequest, rule: OriginRule) -> Result<(), HttpResponse> {
+    let insecure = is_insecure_defaults_allowed();
+    let Some(header) = req.headers().get("Origin") else {
+        if rule == OriginRule::IfSent || insecure {
+            return Ok(());
+        }
+        warn!("WebSocket upgrade on {} refused: no Origin", req.path());
+        return Err(
+            HttpResponse::BadRequest().body("Origin header required for WebSocket connections")
+        );
+    };
+    let origin = header.to_str().unwrap_or("");
+    // Development builds with ALLOW_INSECURE_DEFAULTS also accept the usual
+    // local development servers.
+    const DEV_PAGES: [&str; 7] = [
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "https://localhost:3001",
+        "http://127.0.0.1:3000",
+        "https://127.0.0.1:3001",
+        "http://localhost:5173",
+        "https://localhost:5173",
+    ];
+    if OwnOrigins::from_env().allows_page(origin, req) || (insecure && DEV_PAGES.contains(&origin))
+    {
+        return Ok(());
+    }
+    warn!(
+        "WebSocket upgrade on {} refused: origin {origin:?} is not in \
+         CORS_ALLOWED_ORIGINS or VISIONCLAW_PUBLIC_ORIGINS",
+        req.path()
+    );
+    Err(HttpResponse::Forbidden().body("Origin not allowed for WebSocket connections"))
+}
+
+/// The identity an upgrade proves: `Ok(None)` when it carries no credential, a
+/// refusal when it carries one that does not verify.
+///
+/// Under `/api` the central gate may already have verified the caller and spent
+/// their single-use signature; that identity is reused.
+async fn upgrade_identity(
+    req: &HttpRequest,
+    route: &SocketRoute,
+    nostr: Option<&NostrService>,
+) -> Result<Option<WsIdentity>, HttpResponse> {
+    let refused = |why: String| {
+        warn!(
+            "SECURITY: WebSocket upgrade on {} refused: {why}",
+            req.path()
+        );
+        HttpResponse::Unauthorized().body("Invalid or expired WebSocket credential")
+    };
+    let credential = ws_auth::upgrade_credential(req).map_err(|e| refused(e.to_string()))?;
+    if !route.sessions {
+        match credential {
+            Some((_, WsCredential::Nip98(_))) => {}
+            Some(_) => return Err(refused("this route takes a signed event only".into())),
+            None => return Ok(None),
+        }
+    }
+    if let (Some(user), Some(nostr)) = (crate::middleware::auth::get_authenticated_user(req), nostr)
+    {
+        return Ok(Some(WsIdentity {
+            access: effective_access_level(&user.pubkey, nostr).await,
+            is_power_user: nostr.is_power_user(&user.pubkey).await,
+            pubkey: user.pubkey,
+        }));
+    }
+    let Some((carrier, credential)) = credential else {
+        return Ok(None);
+    };
+    match ws_auth::verify(nostr, &credential, &nip98_request_url(req)).await {
+        Ok(identity) => {
+            debug!("WebSocket {carrier:?} credential verified");
+            Ok(Some(identity))
+        }
+        // A failed session token may fall back to an anonymous socket only in a
+        // development build with ALLOW_INSECURE_DEFAULTS; a failed signature
+        // never does.
+        Err(e)
+            if matches!(credential, WsCredential::Session { .. })
+                && is_insecure_defaults_allowed() =>
+        {
+            warn!("SECURITY: {carrier:?} {e}, allowed as anonymous (dev build)");
+            Ok(None)
+        }
+        Err(e) => Err(refused(format!("{carrier:?} {e}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! No socket outside the table. What each route then refuses is tested over
+    //! real connections in `tests/speech_socket_auth.rs`.
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    /// Each source file of the server with its test module cut off.
+    fn code() -> Vec<(String, String)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&root.join("src"), &mut files);
+        files
+            .into_iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(&p).unwrap();
+                let code = text.split("#[cfg(test)]\nmod ").next().unwrap().to_string();
+                (p.strip_prefix(root).unwrap().display().to_string(), code)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_socket_starts_only_from_an_admission() {
+        // Every call that answers an upgrade.
+        let starts = [
+            "ws::start",
+            "WsResponseBuilder",
+            "ws::handshake",
+            "handshake_with_protocols",
+            "WebsocketContext::create",
+            "WebsocketContext::with",
+            "actix_ws::",
+            "SWITCHING_PROTOCOLS",
+            "SwitchingProtocols",
+        ];
+        for (file, code) in code() {
+            if file.ends_with("socket_flow_handler/ws_upgrade.rs") {
+                continue;
+            }
+            for (n, line) in code.lines().enumerate() {
+                let line = line.split("//").next().unwrap();
+                for call in starts {
+                    assert!(!line.contains(call), "{file}:{}: {call}", n + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_registered_socket_route_is_in_the_table() {
+        // The handlers that ask for admission are the socket handlers. Each must
+        // be registered, and only under a path of the table.
+        let code = code();
+        let handler = regex::Regex::new(r"(?s)pub async fn (\w+)\([^{]*\{(.*?)\n\}").unwrap();
+        let handlers: Vec<String> = code
+            .iter()
+            .flat_map(|(_, c)| handler.captures_iter(c))
+            .filter(|c| c[2].contains("ws_upgrade::admit("))
+            .map(|c| c[1].to_string())
+            .collect();
+        assert_eq!(handlers.len(), SOCKET_ROUTES.len(), "{handlers:?}");
+
+        let route =
+            regex::Regex::new(
+                r#"(?s)(?:\.route\(\s*"([^"]+)",\s*|web::resource\(\s*"([^"]+)"\s*\)(?:\s*\.wrap\([\w:]+\(\)\))?\s*\.route\(\s*)web::get\(\)\s*\.to\(\s*([\w:]+)"#,
+            )
+            .unwrap();
+        let mut registered = Vec::new();
+        for (file, c) in &code {
+            for m in route.captures_iter(c) {
+                let path = m.get(1).or(m.get(2)).unwrap().as_str();
+                let name = m[3].rsplit("::").next().unwrap().to_string();
+                if handlers.contains(&name) {
+                    assert!(
+                        SOCKET_ROUTES.iter().any(|r| r.path.ends_with(path)),
+                        "{file}: {path} is not in SOCKET_ROUTES"
+                    );
+                    registered.push(name);
+                }
+            }
+        }
+        for name in &handlers {
+            assert!(registered.contains(name), "{name} is not registered");
+        }
+    }
+
+    #[test]
+    fn every_route_is_tried_over_real_connections() {
+        let tests = include_str!("../../../tests/speech_socket_auth.rs");
+        let tried = tests.split("const ROUTES").nth(1).unwrap();
+        let tried = tried.split("];").next().unwrap();
+        for route in SOCKET_ROUTES {
+            assert!(tried.contains(&format!("\"{}\"", route.path)), "{route:?}");
+        }
+    }
+
+    #[test]
+    fn the_program_sockets_take_no_session_token() {
+        let signed: Vec<_> = SOCKET_ROUTES
+            .iter()
+            .filter(|r| !r.sessions)
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(
+            signed,
+            [
+                "/wss/agent-events",
+                "/ws/mcp-relay",
+                "/ws/client-messages",
+                "/api/multi-mcp/ws"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_challenge_or_a_frame_replaces_signing_the_upgrade() {
+        let later: Vec<_> = SOCKET_ROUTES
+            .iter()
+            .filter(|r| r.sign_in != SignIn::OnUpgrade)
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(later, ["/ws/speech", "/ws/presence"]);
+    }
+}

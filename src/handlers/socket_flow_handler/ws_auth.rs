@@ -1,11 +1,12 @@
 //! One credential check for every `/wss` carrier (estate register VCX-01).
 //!
-//! A `/wss` client can present its identity three ways:
+//! A `/wss` client can present its identity four ways:
 //!
 //! | carrier | where | who uses it |
 //! |---|---|---|
 //! | signed subprotocol (`Sec-WebSocket-Protocol: nostr.<base64url event>`) | HTTP upgrade | the web client and the Godot headset (release) |
-//! | session token (`Authorization: Bearer <token>`, and `?token=` in dev builds only) | HTTP upgrade | legacy session clients |
+//! | signed header (`Authorization: Nostr <base64 event>`) | HTTP upgrade | programs, which can set headers |
+//! | session token (`Authorization: Bearer <token>`) | HTTP upgrade | legacy session clients |
 //! | `authenticate` frame (`event` = NIP-98, or `token` + `pubkey`) | after the upgrade | the web client re-authenticating, Codescape-style first-message clients |
 //!
 //! Every carrier only *extracts* a [`WsCredential`] from its transport and then
@@ -34,7 +35,8 @@
 //! * The role is resolved when the identity is established, not per frame: a
 //!   role change reaches an open socket on its next authentication or
 //!   reconnect. REST resolves per request.
-//! * Development-only carriers (`?token=`, `dev-session-token`,
+//! * No carrier reads the URL: addresses end up in access logs.
+//! * Development-only carriers (`dev-session-token`,
 //!   `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) stay behind
 //!   `#[cfg(any(debug_assertions, feature = "dev-auth"))]` in the carriers and
 //!   are absent from a release binary.
@@ -62,8 +64,7 @@ pub(crate) enum WsCredential {
 pub(crate) enum WsCarrier {
     SignedSubprotocol,
     BearerHeader,
-    /// `?token=` on the upgrade URL. Development builds only.
-    QueryToken,
+    SignedHeader,
     AuthenticateEvent,
     AuthenticateToken,
 }
@@ -151,8 +152,7 @@ pub(crate) async fn verify_with_roles(
 }
 
 /// The credential an HTTP upgrade carries, if any: the signed subprotocol
-/// first, then `Authorization: Bearer`, then (development builds only)
-/// `?token=`. A malformed signed subprotocol is an error, never ignored.
+/// first, then `Authorization` (`Nostr` or `Bearer`). A malformed signed subprotocol is an error, never ignored.
 pub(crate) fn upgrade_credential(
     req: &HttpRequest,
 ) -> Result<Option<(WsCarrier, WsCredential)>, WsAuthError> {
@@ -172,10 +172,17 @@ pub(crate) fn upgrade_credential(
             ))
         }
     }
-    let bearer = req
+    let authorization = req
         .headers()
         .get("Authorization")
-        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.to_str().ok());
+    if let Some(signed) = authorization.filter(|h| h.starts_with("Nostr ")) {
+        return Ok(Some((
+            WsCarrier::SignedHeader,
+            WsCredential::Nip98(signed.to_string()),
+        )));
+    }
+    let bearer = authorization
         .and_then(|s| s.strip_prefix("Bearer "))
         .map(str::trim)
         .filter(|t| !t.is_empty());
@@ -187,22 +194,6 @@ pub(crate) fn upgrade_credential(
                 claimed_pubkey: None,
             },
         )));
-    }
-    #[cfg(any(debug_assertions, feature = "dev-auth"))]
-    {
-        let query = url::form_urlencoded::parse(req.query_string().as_bytes())
-            .find(|(k, _)| k == "token")
-            .map(|(_, v)| v.to_string())
-            .filter(|t| !t.is_empty());
-        if let Some(token) = query {
-            return Ok(Some((
-                WsCarrier::QueryToken,
-                WsCredential::Session {
-                    token,
-                    claimed_pubkey: None,
-                },
-            )));
-        }
     }
     Ok(None)
 }
@@ -458,7 +449,7 @@ mod tests {
         };
 
         let extracted = match carrier {
-            WsCarrier::SignedSubprotocol | WsCarrier::BearerHeader | WsCarrier::QueryToken => {
+            WsCarrier::SignedSubprotocol | WsCarrier::BearerHeader | WsCarrier::SignedHeader => {
                 let mut req = actix_web::test::TestRequest::get().uri("/wss");
                 match (carrier, &nip98_value, &token) {
                     (WsCarrier::SignedSubprotocol, Some(h), _) => {
@@ -467,8 +458,8 @@ mod tests {
                     (WsCarrier::BearerHeader, _, Some(t)) => {
                         req = req.insert_header(("Authorization", format!("Bearer {t}")));
                     }
-                    (WsCarrier::QueryToken, _, Some(t)) => {
-                        req = req.uri(&format!("/wss?token={t}"));
+                    (WsCarrier::SignedHeader, Some(h), _) => {
+                        req = req.insert_header(("Authorization", h.clone()));
                     }
                     _ => {}
                 }
@@ -515,10 +506,9 @@ mod tests {
         check_carrier(WsCarrier::BearerHeader).await;
     }
 
-    #[cfg(any(debug_assertions, feature = "dev-auth"))]
     #[actix_web::test]
-    async fn dev_query_token_carrier_follows_the_table() {
-        check_carrier(WsCarrier::QueryToken).await;
+    async fn signed_header_carrier_follows_the_table() {
+        check_carrier(WsCarrier::SignedHeader).await;
     }
 
     #[actix_web::test]

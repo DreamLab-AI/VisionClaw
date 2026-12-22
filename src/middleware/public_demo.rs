@@ -24,7 +24,7 @@ use std::future::{ready, Ready};
 const PUBLIC_DEMO_ENV: &str = "PUBLIC_DEMO";
 
 /// True when the deployment is in public read-only demo mode.
-fn public_demo_read_only() -> bool {
+pub(crate) fn public_demo_read_only() -> bool {
     std::env::var(PUBLIC_DEMO_ENV)
         .map(|v| {
             let v = v.trim().to_ascii_lowercase();

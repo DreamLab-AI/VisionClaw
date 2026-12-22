@@ -16,9 +16,9 @@
 //!   "formalise X") that jump the queue entirely.
 //!
 //! Transcriptions arrive from `SpeechService::subscribe_to_transcriptions`.
-//! Today that stream is unattributed (a plain text line per utterance);
-//! per-user/per-room attribution lands with the XR voice path (LiveKit) and
-//! slots into [`VoiceDemandLedger::note`]'s `speaker` argument.
+//! Each line names its speaker. Whether speech may open or rank a case is
+//! decided by [`crate::services::voice_authority`], which refuses both until a
+//! permission rule exists for them.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

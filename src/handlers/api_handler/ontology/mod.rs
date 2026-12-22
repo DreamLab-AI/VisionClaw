@@ -1407,6 +1407,16 @@ pub async fn websocket_handler(
 ) -> Result<HttpResponse, ActixError> {
     info!("WebSocket upgrade request for ontology updates");
 
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+
     if let Err(error) = check_feature_enabled().await {
         return Ok::<HttpResponse, actix_web::Error>(
             HttpResponse::ServiceUnavailable().json(error),
@@ -1428,7 +1438,7 @@ pub async fn websocket_handler(
 
     let websocket = OntologyWebSocket::new(client_id);
 
-    ws::start(websocket, &req, stream)
+    admission.start(websocket, &req, stream)
 }
 
 // ============================================================================

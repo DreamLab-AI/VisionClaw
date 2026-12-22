@@ -206,7 +206,16 @@ pub async fn agent_visualization_ws(
     stream: web::Payload,
     app_state: web::Data<AppState>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    ws::start(AgentVisualizationWs::new(app_state), &req, stream)
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        app_state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+    admission.start(AgentVisualizationWs::new(app_state), &req, stream)
 }
 
 pub async fn get_agent_visualization_snapshot(app_state: web::Data<AppState>) -> impl Responder {

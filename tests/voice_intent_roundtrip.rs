@@ -28,6 +28,7 @@ use visionclaw_server::services::voice_intent_client::{
 };
 
 const DID: &str = "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const USER: &str = "did:nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 #[derive(Debug, Clone)]
 struct CapturedReq {
@@ -128,7 +129,7 @@ async fn dispatch_signs_targets_and_is_accepted() {
     let client = VoiceIntentClient::new(endpoint, Keys::generate(), Some("desktop".to_string()));
 
     let accepted = client
-        .dispatch("find the budget node", DID, 200)
+        .dispatch("find the budget node", DID, USER, 200)
         .await
         .expect("the fake producer accepts a well-formed governed dispatch");
     assert!(accepted.success);
@@ -193,7 +194,7 @@ async fn non_did_target_is_refused_before_http() {
     let client = VoiceIntentClient::new(endpoint, Keys::generate(), None);
 
     let err = client
-        .dispatch("do a thing", "researcher-7", 200)
+        .dispatch("do a thing", "researcher-7", USER, 200)
         .await
         .expect_err("a non-did target must be refused");
     assert!(matches!(err, VoiceIntentError::NotADid(_)), "got {err:?}");
@@ -255,7 +256,7 @@ async fn producer_rejection_surfaces_as_error() {
         None,
     );
     let err = client
-        .dispatch("find the budget node", DID, 200)
+        .dispatch("find the budget node", DID, USER, 200)
         .await
         .expect_err("a 503 from the gated producer must surface as an error");
     assert!(matches!(err, VoiceIntentError::Rejected(_)), "got {err:?}");

@@ -8,10 +8,14 @@ import { createLogger } from '../utils/loggerConfig';
 import { webSocketRegistry } from './WebSocketRegistry';
 import { webSocketEventBus } from './WebSocketEventBus';
 import { nostrAuth } from './nostrAuthService';
+import { signedWebSocketProtocols } from './signedWebSocketProtocols';
 
 const logger = createLogger('VoiceWebSocketService');
 
 const REGISTRY_NAME = 'voice';
+
+/** The server's frame limit; a recording is sent as one frame. */
+const MAX_RECORDING_BYTES = 1024 * 1024;
 
 export interface VoiceMessage {
   type: 'tts' | 'stt' | 'audio_chunk' | 'transcription' | 'error' | 'connected' | 'authenticate_success' | 'authenticate_error';
@@ -35,6 +39,12 @@ export interface TranscriptionResult {
 export class VoiceWebSocketService {
   private static instance: VoiceWebSocketService;
   private socket: WebSocket | null = null;
+  /** The connection attempt in progress, shared by callers that overlap. */
+  private connecting: Promise<void> | null = null;
+  /** Set once the server has confirmed who this socket speaks for. */
+  private signedIn = false;
+  /** Raised by `disconnect`, so an attempt still being signed is abandoned. */
+  private generation = 0;
   private audioOutput: AudioOutputService;
   private audioInput: AudioInputService;
   private isStreamingAudio = false;
@@ -67,95 +77,82 @@ export class VoiceWebSocketService {
   }
 
   
-  async connect(url: string): Promise<void> {
-    
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
-      return;
+  /**
+   * Open the speech socket as the signed-in user, by the graph socket's
+   * mechanism: the upgrade itself is signed. Resolves when the server confirms
+   * the sign-in, since it accepts no speech before that.
+   */
+  connect(url: string): Promise<void> {
+    if (this.isConnected()) return Promise.resolve();
+    if (!this.connecting) {
+      const attempt: Promise<void> = this.open(url).finally(() => {
+        if (this.connecting === attempt) this.connecting = null;
+      });
+      this.connecting = attempt;
     }
-
-    
-    if (this.socket) {
-      this.socket.close();
-      this.socket = null;
-    }
-
-    return new Promise((resolve, reject) => {
-      try {
-        this.socket = new WebSocket(url);
-
-        this.socket.onopen = () => {
-          gatedConsole.voice.log('Voice WebSocket connected');
-          this.reconnectAttempts = 0;
-          webSocketRegistry.register(REGISTRY_NAME, url, this.socket!);
-          webSocketEventBus.emit('connection:open', { name: REGISTRY_NAME, url });
-          void this.sendAuthenticate(url);
-          this.emit('connected');
-          resolve();
-        };
-
-        this.socket.onmessage = (event) => {
-          this.handleMessage(event);
-        };
-
-        this.socket.onclose = (event) => {
-          gatedConsole.voice.log('Voice WebSocket disconnected');
-          webSocketRegistry.unregister(REGISTRY_NAME);
-          webSocketEventBus.emit('connection:close', {
-            name: REGISTRY_NAME,
-            code: event.code,
-            reason: event.reason,
-          });
-          this.emit('disconnected', event);
-          if (event.code !== 1000) {
-            this.attemptReconnect(url);
-          }
-        };
-
-        this.socket.onerror = (error) => {
-          gatedConsole.voice.error('Voice WebSocket error:', error);
-          webSocketEventBus.emit('connection:error', { name: REGISTRY_NAME, error });
-          this.emit('error', error);
-          reject(error);
-        };
-      } catch (error) {
-        reject(error);
-      }
-    });
+    return this.connecting;
   }
 
-  
-  /**
-   * ADR-2075: `/ws/speech` authenticates AFTER the upgrade, because browsers
-   * cannot set WebSocket request headers. The server refuses every
-   * command-bearing frame until this arrives and closes the socket if it does
-   * not. Same frame shape as the graph socket and `analyticsApi`.
-   */
-  private async sendAuthenticate(wsUrl: string): Promise<void> {
-    if (!this.isConnected()) return;
-    if (!nostrAuth.isAuthenticated()) {
-      logger.warn('Voice socket: not authenticated — /ws/speech will refuse commands');
-      return;
-    }
-    try {
-      if (nostrAuth.isDevMode()) {
-        const user = nostrAuth.getCurrentUser();
-        this.send(
-          JSON.stringify({
-            type: 'authenticate',
-            token: nostrAuth.getDevSessionToken(),
-            pubkey: user?.pubkey,
-          })
-        );
-        return;
-      }
-      // The server validates the NIP-98 `u` tag against the HTTP-equivalent of
-      // this socket's own URL, so sign exactly that.
-      const httpUrl = wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
-      const event = await nostrAuth.signRequest(httpUrl, 'GET');
-      this.send(JSON.stringify({ type: 'authenticate', event }));
-    } catch (e) {
-      logger.warn('Voice socket NIP-98 authenticate failed:', e);
-    }
+  private async open(url: string): Promise<void> {
+    const generation = this.generation;
+    if (!nostrAuth.isAuthenticated()) throw new Error('Sign in to use voice');
+    // A development session has no key to sign with, so it sends its token in
+    // an `authenticate` frame once the socket is open.
+    const devMode = nostrAuth.isDevMode();
+    const protocols = devMode ? [] : await signedWebSocketProtocols(url, nostrAuth);
+    if (generation !== this.generation) throw new Error('Voice connection cancelled');
+
+    this.socket?.close();
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(url, protocols);
+      this.socket = socket;
+      this.signedIn = false;
+
+      socket.onopen = () => {
+        gatedConsole.voice.log('Voice WebSocket open');
+        webSocketRegistry.register(REGISTRY_NAME, url, socket);
+        webSocketEventBus.emit('connection:open', { name: REGISTRY_NAME, url });
+        if (devMode) {
+          socket.send(
+            JSON.stringify({
+              type: 'authenticate',
+              token: nostrAuth.getDevSessionToken(),
+              pubkey: nostrAuth.getCurrentUser()?.pubkey,
+            })
+          );
+        }
+      };
+
+      socket.onmessage = (event) => {
+        this.handleMessage(event);
+        if (this.signedIn) resolve();
+      };
+
+      socket.onclose = (event) => {
+        gatedConsole.voice.log('Voice WebSocket disconnected');
+        reject(new Error(event.reason || 'Voice connection closed before sign-in'));
+        // A socket already replaced by a newer one has nothing left to report.
+        if (this.socket !== null && this.socket !== socket) return;
+        this.signedIn = false;
+        webSocketRegistry.unregister(REGISTRY_NAME);
+        webSocketEventBus.emit('connection:close', {
+          name: REGISTRY_NAME,
+          code: event.code,
+          reason: event.reason,
+        });
+        this.emit('disconnected', event);
+        if (event.code !== 1000) {
+          this.attemptReconnect(url);
+        }
+      };
+
+      socket.onerror = (error) => {
+        gatedConsole.voice.error('Voice WebSocket error:', error);
+        webSocketEventBus.emit('connection:error', { name: REGISTRY_NAME, error });
+        this.emit('error', error);
+        reject(error);
+      };
+    });
   }
 
   private handleMessage(event: MessageEvent): void {
@@ -193,13 +190,16 @@ export class VoiceWebSocketService {
           this.emit('voiceError', errorMsg);
           break;
 
-        // ADR-2075 post-upgrade auth outcome.
+        // The server has confirmed the sign-in: speech may be sent from here.
         case 'authenticate_success':
+          this.signedIn = true;
+          this.reconnectAttempts = 0;
           gatedConsole.voice.log(
             'Voice socket authenticated:',
             (message as VoiceMessage & { pubkey?: string }).pubkey
           );
           this.emit('voiceAuthenticated', message);
+          this.emit('connected');
           break;
 
         case 'authenticate_error':
@@ -398,6 +398,10 @@ export class VoiceWebSocketService {
     
     this.audioInput.on('recordingComplete', async (completeAudio: Blob) => {
       logger.debug('Recording complete event received', { blobSize: completeAudio.size });
+      if (completeAudio.size > MAX_RECORDING_BYTES) {
+        this.emit('audioInputError', new Error('Recording too long: keep it under a minute'));
+        return;
+      }
       if (this.isStreamingAudio && this.isConnected()) {
         
         try {
@@ -440,7 +444,7 @@ export class VoiceWebSocketService {
 
   
   private isConnected(): boolean {
-    return this.socket?.readyState === WebSocket.OPEN;
+    return this.signedIn && this.socket?.readyState === WebSocket.OPEN;
   }
 
   
@@ -461,7 +465,9 @@ export class VoiceWebSocketService {
   private attemptReconnect(url: string) {
     if (this.reconnectAttempts < this.maxReconnectAttempts) {
       this.reconnectAttempts++;
+      const generation = this.generation;
       setTimeout(() => {
+        if (generation !== this.generation) return;
         gatedConsole.voice.log(`Attempting to reconnect voice WebSocket (${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
         this.connect(url).catch((error) => gatedConsole.voice.error('Reconnect failed:', error));
       }, this.reconnectDelay);
@@ -504,6 +510,9 @@ export class VoiceWebSocketService {
   
   async disconnect(): Promise<void> {
     this.stopAllAudio();
+    this.generation++;
+    this.connecting = null;
+    this.signedIn = false;
     webSocketRegistry.unregister(REGISTRY_NAME);
     if (this.socket) {
       this.socket.close(1000, 'Normal closure');

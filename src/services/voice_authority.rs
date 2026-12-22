@@ -1,0 +1,205 @@
+//! What a spoken command may do.
+//!
+//! Speech is one more way of asking for an action the HTTP API already offers,
+//! so it is allowed exactly when the speaker could make the equivalent request:
+//! the level comes from the central gate's own policy
+//! ([`crate::middleware::rbac_gate::required_level`]), not from a second table,
+//! and read-only demo mode refuses spoken changes as it refuses HTTP ones.
+//!
+//! An action with no equivalent route has no permission check to borrow. It is
+//! refused until one is decided.
+
+use actix_web::http::Method;
+
+use crate::actors::voice_commands::SwarmIntent;
+use crate::middleware::{public_demo::public_demo_read_only, rbac_gate::required_level};
+use crate::types::speech::SpeechCaller;
+
+/// An action speech can ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceAction {
+    /// Start an agent (and the swarm that holds it).
+    SpawnAgent,
+    /// Hand the agent runtime a task in the speaker's words.
+    SubmitTask,
+    /// Count or name the running agents.
+    ListAgents,
+    /// Send a command to the agent selected in the graph.
+    AddressAgent,
+    /// Ask the settings assistant to change the interface.
+    ChangeSettings,
+    /// Open a knowledge-elevation case by name.
+    OpenElevationCase,
+    /// Let conversation rank which concepts are proposed next.
+    RankElevation,
+}
+
+impl VoiceAction {
+    /// The action a parsed command would take. `None` for the intents that
+    /// change nothing and disclose nothing: help, and the ones answered "not
+    /// yet implemented".
+    pub fn for_intent(intent: &SwarmIntent) -> Option<Self> {
+        match intent {
+            SwarmIntent::SpawnAgent { .. } => Some(Self::SpawnAgent),
+            SwarmIntent::ExecuteTask { .. } => Some(Self::SubmitTask),
+            SwarmIntent::QueryStatus { .. } | SwarmIntent::ListAgents => Some(Self::ListAgents),
+            SwarmIntent::UpdateGraph { .. } | SwarmIntent::StopAgent { .. } | SwarmIntent::Help => {
+                None
+            }
+        }
+    }
+
+    /// The HTTP requests that do the same thing. The speaker must be allowed
+    /// to make every one of them.
+    fn equivalent_requests(self) -> Vec<(Method, &'static str)> {
+        match self {
+            Self::SpawnAgent => vec![
+                (Method::POST, "/api/bots/initialize-swarm"),
+                (Method::POST, "/api/bots/spawn-agent-hybrid"),
+            ],
+            Self::SubmitTask | Self::AddressAgent => vec![(Method::POST, "/api/bots/submit-task")],
+            Self::ListAgents => vec![(Method::GET, "/api/bots/agents")],
+            // The assistant answers with settings writes, so the speaker needs
+            // the authority to make those writes as well.
+            Self::ChangeSettings => vec![
+                (Method::POST, "/api/bots/settings-command"),
+                (Method::PUT, "/api/settings"),
+            ],
+            // No route opens an elevation case or feeds its ranking.
+            Self::OpenElevationCase | Self::RankElevation => vec![],
+        }
+    }
+}
+
+/// Why a spoken action was refused. The text is safe to speak back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceRefusal {
+    /// The speaker's role does not allow it.
+    Role,
+    /// The deployment is a read-only demo.
+    ReadOnlyDemo,
+    /// No permission rule exists for this action.
+    NotOffered,
+}
+
+impl std::fmt::Display for VoiceRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Role => "That is not permitted for your account.",
+            Self::ReadOnlyDemo => "That is not permitted: this is a read-only demo.",
+            Self::NotOffered => "That is not permitted by voice.",
+        })
+    }
+}
+
+/// May `caller` take `action` by voice?
+pub fn authorise(caller: &SpeechCaller, action: VoiceAction) -> Result<(), VoiceRefusal> {
+    let verdict = decide(caller, action, public_demo_read_only());
+    if let Err(why) = verdict {
+        log::warn!(
+            "[voice] {action:?} refused for {} ({:?}): {why:?}",
+            caller.pubkey,
+            caller.access
+        );
+    }
+    verdict
+}
+
+fn decide(
+    caller: &SpeechCaller,
+    action: VoiceAction,
+    read_only_demo: bool,
+) -> Result<(), VoiceRefusal> {
+    let requests = action.equivalent_requests();
+    if requests.is_empty() {
+        return Err(VoiceRefusal::NotOffered);
+    }
+    for (method, path) in requests {
+        if read_only_demo && !method.is_safe() {
+            return Err(VoiceRefusal::ReadOnlyDemo);
+        }
+        // `public_reads` is about anonymous callers; a speaker is signed in.
+        if let Some(level) = required_level(&method, path, false) {
+            if !caller.access.has_permission(&level) {
+                return Err(VoiceRefusal::Role);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::voice_commands::VoiceCommand;
+    use crate::models::rbac::UserRole;
+    use VoiceAction::*;
+
+    const ALL: [VoiceAction; 7] = [
+        SpawnAgent,
+        SubmitTask,
+        ListAgents,
+        AddressAgent,
+        ChangeSettings,
+        OpenElevationCase,
+        RankElevation,
+    ];
+
+    fn caller(role: UserRole) -> SpeechCaller {
+        SpeechCaller {
+            pubkey: "aa".repeat(32),
+            access: role.to_access_level(),
+        }
+    }
+
+    fn allowed(role: UserRole, demo: bool) -> Vec<VoiceAction> {
+        ALL.into_iter()
+            .filter(|a| decide(&caller(role), *a, demo).is_ok())
+            .collect()
+    }
+
+    #[test]
+    fn each_role_may_do_by_voice_what_it_may_do_over_http() {
+        assert_eq!(allowed(UserRole::Viewer, false), [ListAgents]);
+        let editor = [SpawnAgent, SubmitTask, ListAgents, AddressAgent];
+        assert_eq!(allowed(UserRole::Editor, false), editor);
+        let admin = [
+            SpawnAgent,
+            SubmitTask,
+            ListAgents,
+            AddressAgent,
+            ChangeSettings,
+        ];
+        assert_eq!(allowed(UserRole::Admin, false), admin);
+        assert_eq!(allowed(UserRole::Owner, false), admin);
+    }
+
+    #[test]
+    fn a_read_only_demo_leaves_reading() {
+        assert_eq!(allowed(UserRole::Owner, true), [ListAgents]);
+    }
+
+    #[test]
+    fn an_action_without_a_route_is_refused_to_everyone() {
+        for action in [OpenElevationCase, RankElevation] {
+            assert_eq!(
+                decide(&caller(UserRole::Owner), action, false),
+                Err(VoiceRefusal::NotOffered)
+            );
+        }
+    }
+
+    #[test]
+    fn free_text_is_a_task_and_so_needs_the_task_level() {
+        for (words, want) in [
+            ("spawn a coder agent", Some(SpawnAgent)),
+            ("run the weekly report", Some(SubmitTask)),
+            ("what is the status", Some(ListAgents)),
+            ("list agents", Some(ListAgents)),
+            ("help", None),
+        ] {
+            let cmd = VoiceCommand::parse(words, "s".into()).unwrap();
+            assert_eq!(VoiceAction::for_intent(&cmd.parsed_intent), want, "{words}");
+        }
+    }
+}

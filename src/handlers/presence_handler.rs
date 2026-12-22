@@ -503,8 +503,14 @@ pub async fn ws_presence(
     stream: web::Payload,
     state: web::Data<PresenceHandlerState>,
 ) -> Result<HttpResponse, actix_web::Error> {
+    // Who joins is proved by the challenge this session sends.
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(&req, None).await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
     let session = PresenceSession::new(Arc::new((**state).clone()));
-    ws::start(session, &req, stream)
+    admission.start(session, &req, stream)
 }
 
 pub fn allow_unused_did(_did: &Did) {}

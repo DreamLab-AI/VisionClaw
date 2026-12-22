@@ -50,7 +50,7 @@ impl ResponseError for RAGFlowError {
 }
 
 pub async fn send_message(
-    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    auth: crate::settings::auth_extractor::AuthenticatedUser,
     state: web::Data<AppState>,
     request: web::Json<SendMessageRequest>,
 ) -> Result<HttpResponse, actix_web::Error> {
@@ -82,12 +82,13 @@ pub async fn send_message(
                     let speech_service = speech_service.clone();
 
                     let question = request.question.clone();
+                    let listener = auth.pubkey.clone();
 
                     actix_web::rt::spawn(async move {
                         let speech_options = SpeechOptions::default();
 
                         if let Err(e) = speech_service
-                            .text_to_speech(question, speech_options)
+                            .text_to_speech(question, speech_options, &listener)
                             .await
                         {
                             error!("Error processing TTS: {:?}", e);
@@ -108,9 +109,10 @@ pub async fn send_message(
                                 let speech_service = speech_service.clone();
                                 let speech_options = SpeechOptions::default();
                                 let answer_clone = answer.clone();
+                                let listener = auth.pubkey.clone();
                                 actix_web::rt::spawn(async move {
                                     if let Err(e) = speech_service
-                                        .text_to_speech(answer_clone, speech_options)
+                                        .text_to_speech(answer_clone, speech_options, &listener)
                                         .await
                                     {
                                         error!("Error processing TTS for answer: {:?}", e);
@@ -368,7 +370,7 @@ impl EnhancedRagFlowHandler {
         };
 
         if enable_tts {
-            self.process_tts_request(&state, question).await;
+            self.process_tts_request(&state, question, &pubkey).await;
         }
 
         match ragflow_service
@@ -385,7 +387,7 @@ impl EnhancedRagFlowHandler {
                 );
 
                 if enable_tts {
-                    self.process_tts_request(&state, &answer).await;
+                    self.process_tts_request(&state, &answer, &pubkey).await;
                 }
 
                 ok_json!(RagflowChatResponse {
@@ -597,14 +599,16 @@ impl EnhancedRagFlowHandler {
             .any(|&count| count as f64 / total_words as f64 > 0.3)
     }
 
-    async fn process_tts_request(&self, state: &web::Data<AppState>, text: &str) {
+    /// Speak `text` to the user whose chat it is.
+    async fn process_tts_request(&self, state: &web::Data<AppState>, text: &str, listener: &str) {
         if let Some(speech_service) = &state.speech_service {
             let speech_service = speech_service.clone();
             let text = text.to_string();
+            let listener = listener.to_string();
 
             tokio::spawn(async move {
                 if let Err(e) = speech_service
-                    .text_to_speech(text, Default::default())
+                    .text_to_speech(text, Default::default(), &listener)
                     .await
                 {
                     error!("TTS processing failed: {}", e);

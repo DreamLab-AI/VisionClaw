@@ -1,0 +1,1189 @@
+//! `/ws/speech` and its sibling sockets, driven over real connections against
+//! the real handlers, with local stand-ins for speech-to-text, speech
+//! synthesis, the agent runtime and the voice-intent receiver.
+//!
+//! The rules under test:
+//!
+//! * only a signed-in connection may send audio or commands, or be sent
+//!   transcripts or speech; the sign-in is the one `/wss` uses;
+//! * the upgrade is refused for a foreign Origin;
+//! * a user is sent their own transcripts and speech and nobody else's;
+//! * a spoken action needs the role its HTTP route needs, read when it is
+//!   spoken;
+//! * every socket route (`ROUTES`) refuses an upgrade by the same rules;
+//! * a signature counts only for this server's own address, and a login only
+//!   for a fresh event made for it.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use nostr_sdk::prelude::*;
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio_tungstenite::tungstenite::{
+    client::IntoClientRequest,
+    http::{HeaderName, HeaderValue},
+    protocol::CloseFrame,
+    Error as WsError, Message as M,
+};
+
+use visionclaw_server::app_state::AppState;
+use visionclaw_server::config::AppFullSettings;
+use visionclaw_server::handlers;
+use visionclaw_server::handlers::presence_handler::{
+    new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+};
+use visionclaw_server::middleware::RbacGate;
+use visionclaw_server::models::rbac::UserRole;
+use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
+use visionclaw_server::services::nostr_service::NostrService;
+use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
+use visionclaw_server::services::speech_service::SpeechService;
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// How long to listen before concluding that nothing arrives.
+const QUIET: Duration = Duration::from_secs(4);
+/// How long to wait for something that must arrive (a loaded machine is slow).
+const PATIENT: Duration = Duration::from_secs(45);
+
+const AGENT_DID: &str =
+    "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// The tests share process-wide settings (environment, role store), so they
+/// run one at a time.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static ROLES: tokio::sync::OnceCell<Arc<RoleStore>> = tokio::sync::OnceCell::const_new();
+
+#[derive(Default)]
+struct Seen {
+    /// Uploads the speech-to-text stand-in received.
+    stt_posts: AtomicUsize,
+    /// The words of each upload, by position.
+    spoken: Mutex<Vec<String>>,
+    /// Texts the speech synthesis stand-in was asked to speak.
+    tts_inputs: Mutex<Vec<String>>,
+    /// Bodies the voice-intent receiver got.
+    intents: Mutex<Vec<Value>>,
+    /// `tools/call` parameters the agent runtime got.
+    tool_calls: Mutex<Vec<Value>>,
+    /// Text the MCP relay passed on.
+    relayed: Mutex<Vec<String>>,
+}
+
+impl Seen {
+    /// The tools called, without `agent_list`, which the server's own monitor
+    /// calls at intervals.
+    fn tools(&self) -> Vec<String> {
+        self.tool_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap_or("").to_string())
+            .filter(|name| name != "agent_list")
+            .collect()
+    }
+}
+
+struct World {
+    port: u16,
+    seen: Arc<Seen>,
+    roles: Arc<RoleStore>,
+    viewer: Keys,
+    editor: Keys,
+    other_editor: Keys,
+    admin: Keys,
+    _data: tempfile::TempDir,
+}
+
+/// An audio frame whose "speech" the stand-in transcribes as `words`.
+fn audio(words: &str) -> M {
+    let mut b = vec![0x1A, 0x45, 0xDF, 0xA3];
+    b.extend_from_slice(format!("SAY:{words}:YAS").as_bytes());
+    M::Binary(b)
+}
+
+async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpResponse {
+    let path = req.path().to_string();
+    if path.contains("/transcription") {
+        seen.stt_posts.fetch_add(1, Ordering::SeqCst);
+        let text = String::from_utf8_lossy(&body).into_owned();
+        let words = text
+            .split("SAY:")
+            .nth(1)
+            .and_then(|t| t.split(":YAS").next())
+            .unwrap_or("")
+            .to_string();
+        let mut all = seen.spoken.lock().unwrap();
+        all.push(words);
+        return HttpResponse::Ok().json(json!({"identifier": format!("{}", all.len() - 1)}));
+    }
+    if let Some(id) = path.split("/task/").nth(1) {
+        let words = seen.spoken.lock().unwrap()[id.parse::<usize>().unwrap()].clone();
+        return HttpResponse::Ok()
+            .json(json!({"status": "completed", "result": [{"text": words}]}));
+    }
+    if path.contains("/voice-intent") {
+        seen.intents
+            .lock()
+            .unwrap()
+            .push(serde_json::from_slice(&body).unwrap());
+        return HttpResponse::Ok().json(json!({"success": true, "event_id": 1}));
+    }
+    // Speech synthesis.
+    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let input = v["input"].as_str().unwrap_or("").to_string();
+    seen.tts_inputs.lock().unwrap().push(input.clone());
+    if input.contains("in two parts") {
+        let parts = futures_util::stream::unfold(0u8, |n| async move {
+            match n {
+                0 => Some((Ok::<_, actix_web::Error>(web::Bytes::from("part-one")), 1)),
+                1 => {
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    Some((Ok(web::Bytes::from("part-two")), 2))
+                }
+                _ => None,
+            }
+        });
+        return HttpResponse::Ok().streaming(parts);
+    }
+    HttpResponse::Ok().body(format!("audio of: {input}"))
+}
+
+impl World {
+    async fn start() -> World {
+        let _ = env_logger::builder().is_test(true).try_init();
+        let data = tempfile::tempdir().unwrap();
+        let seen = Arc::new(Seen::default());
+
+        // Speech-to-text, speech synthesis and the voice-intent receiver.
+        let s = seen.clone();
+        let stub = HttpServer::new(move || {
+            let s = s.clone();
+            App::new().default_service(web::to(move |r: HttpRequest, b: web::Bytes| {
+                backend(s.clone(), r, b)
+            }))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let stub_url = format!("http://127.0.0.1:{}", stub.addrs()[0].port());
+        actix_web::rt::spawn(stub.run());
+
+        // The agent runtime: newline-delimited JSON-RPC.
+        let mcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mcp_port = mcp.local_addr().unwrap().port();
+        let s = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = mcp.accept().await {
+                let s = s.clone();
+                tokio::spawn(async move {
+                    let (r, mut w) = sock.into_split();
+                    let mut lines = tokio::io::BufReader::new(r).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let v: Value = serde_json::from_str(&line).unwrap_or_default();
+                        if v["method"] == "tools/call" {
+                            s.tool_calls.lock().unwrap().push(v["params"].clone());
+                        }
+                        let reply = json!({"jsonrpc": "2.0", "id": v["id"], "result": {
+                            "swarmId": "stub-swarm", "taskId": "stub-task",
+                            "content": [{"text": "{\"agents\":[{\"name\":\"agent-one\"}]}"}]}});
+                        let _ = w.write_all(format!("{reply}\n").as_bytes()).await;
+                    }
+                });
+            }
+        });
+
+        // The orchestrator behind the MCP relay.
+        let orch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let orch_port = orch.local_addr().unwrap().port();
+        let s = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = orch.accept().await {
+                let s = s.clone();
+                tokio::spawn(async move {
+                    if let Ok(mut w) = tokio_tungstenite::accept_async(sock).await {
+                        while let Some(Ok(m)) = w.next().await {
+                            if let M::Text(t) = m {
+                                s.relayed.lock().unwrap().push(t);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        for (k, v) in [
+            ("DATA_DIR", data.path().display().to_string()),
+            ("RBAC_PUBLIC_READS", "1".into()),
+            ("MCP_HOST", "127.0.0.1".into()),
+            ("MCP_TCP_PORT", mcp_port.to_string()),
+            ("VOICE_INTENT_URL", format!("{stub_url}/v1/voice-intent")),
+            (
+                "ACSP_PANEL_NOSTR_PRIVKEY",
+                Keys::generate().secret_key().to_secret_hex(),
+            ),
+            ("ELEVATION_ACTOR_ENABLED", "0".into()),
+            (
+                "ORCHESTRATOR_WS_URL",
+                format!("ws://127.0.0.1:{orch_port}/ws"),
+            ),
+            ("VISIONCLAW_LEGACY_SESSIONS", "1".into()),
+            // An empty local corpus, so that nothing is fetched.
+            ("CORPUS_SOURCE", "local".into()),
+            ("VAULT_ROOT", data.path().display().to_string()),
+            (
+                "SOLID_DATA_ROOT",
+                data.path().join("solid").display().to_string(),
+            ),
+        ] {
+            std::env::set_var(k, v);
+        }
+
+        let mut settings = AppFullSettings::default();
+        settings.whisper = Some(serde_json::from_value(json!({"apiUrl": stub_url})).unwrap());
+        settings.pocket_tts = Some(serde_json::from_value(json!({"apiUrl": stub_url})).unwrap());
+        let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
+        let github = Arc::new(
+            GitHubClient::new(GitHubConfig::disabled(), shared.clone())
+                .await
+                .unwrap(),
+        );
+        let content = Arc::new(ContentAPI::new(github.clone()));
+        let speech = Arc::new(SpeechService::new(shared));
+        let mut state = AppState::new(
+            settings,
+            github,
+            content,
+            None,
+            None,
+            Some(speech),
+            "session".into(),
+        )
+        .await
+        .expect("application state");
+
+        let roles = ROLES
+            .get_or_init(|| async {
+                let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+                let store = Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap());
+                let _ = set_global_role_store(store.clone());
+                store
+            })
+            .await
+            .clone();
+        let [viewer, editor, other_editor, admin] = std::array::from_fn(|_| Keys::generate());
+        for (k, r) in [
+            (&viewer, UserRole::Viewer),
+            (&editor, UserRole::Editor),
+            (&other_editor, UserRole::Editor),
+            (&admin, UserRole::Admin),
+        ] {
+            roles.set(&k.public_key().to_hex(), r, None).await.unwrap();
+        }
+
+        let nostr_data = web::Data::new(NostrService::new());
+        state.nostr_service = Some(nostr_data.clone());
+        let features = state.feature_access.clone();
+        let presence = web::Data::new(PresenceHandlerState {
+            registry: new_room_registry(),
+            identity_verifier: Arc::new(
+                visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier::new(),
+            ),
+            seen_nonces: new_seen_nonce_cache(),
+        });
+        let solid = handlers::init_solid_state().await;
+        let state = web::Data::new(state);
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(state.clone())
+                .app_data(nostr_data.clone())
+                .app_data(features.clone())
+                .app_data(presence.clone())
+                .app_data(solid.clone())
+                .route(
+                    "/wss",
+                    web::get().to(handlers::socket_flow_handler::socket_flow_handler),
+                )
+                .route(
+                    "/wss/agent-events",
+                    web::get().to(visionclaw_server::agent_events::agent_events_ws),
+                )
+                .route("/ws/presence", web::get().to(ws_presence))
+                .route(
+                    "/ws/speech",
+                    web::get().to(handlers::speech_socket_handler::speech_socket_handler),
+                )
+                .route(
+                    "/ws/mcp-relay",
+                    web::get().to(handlers::mcp_relay_handler::mcp_relay_handler),
+                )
+                .route(
+                    "/ws/client-messages",
+                    web::get().to(handlers::client_messages_handler::websocket_client_messages),
+                )
+                .service(
+                    web::scope("/api")
+                        .wrap(RbacGate::from_env())
+                        .configure(
+                            handlers::multi_mcp_websocket_handler::configure_multi_mcp_routes,
+                        )
+                        .route(
+                            "/analytics/ws",
+                            web::get().to(
+                                handlers::api_handler::analytics::websocket_integration::gpu_analytics_websocket,
+                            ),
+                        )
+                        .configure(handlers::api_handler::ontology::config)
+                        .configure(handlers::bots_visualization_handler::configure_routes)
+                        .configure(handlers::nostr_handler::config)
+                        .configure(handlers::solid_proxy_handler::configure_routes),
+                )
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let port = server.addrs()[0].port();
+        actix_web::rt::spawn(server.run());
+
+        World {
+            port,
+            seen,
+            roles,
+            viewer,
+            editor,
+            other_editor,
+            admin,
+            _data: data,
+        }
+    }
+
+    fn own_origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// A signed request for `method url`, made `age` seconds ago.
+    fn event(keys: &Keys, kind: Kind, method: &str, url: &str, age: u64) -> String {
+        EventBuilder::new(kind, "")
+            .tags([
+                Tag::custom(TagKind::Custom("u".into()), [url]),
+                Tag::custom(TagKind::Custom("method".into()), [method]),
+                Tag::custom(
+                    TagKind::Custom("nonce".into()),
+                    [uuid::Uuid::new_v4().to_string()],
+                ),
+            ])
+            .custom_created_at(Timestamp::from(Timestamp::now().as_u64() - age))
+            .sign_with_keys(keys)
+            .unwrap()
+            .as_json()
+    }
+
+    fn signed_event(&self, keys: &Keys, path: &str) -> String {
+        let url = format!("{}{path}", self.own_origin());
+        Self::event(keys, Kind::HttpAuth, "GET", &url, 0)
+    }
+
+    /// The signed subprotocol the web client puts on an upgrade.
+    fn signed_protocol(&self, keys: &Keys, path: &str) -> (&'static str, String) {
+        Self::as_protocol(&self.signed_event(keys, path))
+    }
+
+    fn as_protocol(event: &str) -> (&'static str, String) {
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(event);
+        ("Sec-WebSocket-Protocol", format!("visionclaw, nostr.{b64}"))
+    }
+
+    /// Dial with these headers, as a caller with an address of its own (so that
+    /// the upgrade rate limit is not shared between dials) unless one is given.
+    /// `Err` is the refusal's HTTP status.
+    async fn dial(&self, path: &str, headers: &[(&str, String)]) -> Result<Ws, u16> {
+        let mut req = format!("ws://127.0.0.1:{}{path}", self.port)
+            .into_client_request()
+            .unwrap();
+        let own = uuid::Uuid::new_v4().into_bytes();
+        let own = ("X-Real-IP", std::net::Ipv6Addr::from(own).to_string());
+        for (k, v) in std::iter::once(&own).chain(headers) {
+            req.headers_mut().insert(
+                HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                HeaderValue::from_str(v).unwrap(),
+            );
+        }
+        match tokio_tungstenite::connect_async(req).await {
+            Ok((ws, _)) => Ok(ws),
+            Err(WsError::Http(resp)) => Err(resp.status().as_u16()),
+            Err(e) => panic!("dial {path}: {e}"),
+        }
+    }
+
+    async fn status(&self, path: &str, headers: &[(&str, String)]) -> u16 {
+        match self.dial(path, headers).await {
+            Ok(_) => 101,
+            Err(code) => code,
+        }
+    }
+
+    /// An open speech socket that has not signed in.
+    async fn unsigned_speech(&self) -> Ws {
+        self.dial("/ws/speech", &[("Origin", self.own_origin())])
+            .await
+            .expect("an upgrade from our own origin opens")
+    }
+
+    /// Sign in on an open speech socket with the `authenticate` frame.
+    async fn sign_in(&self, ws: &mut Ws, keys: &Keys) {
+        let event =
+            base64::engine::general_purpose::STANDARD.encode(self.signed_event(keys, "/ws/speech"));
+        ws.send(M::Text(
+            json!({"type": "authenticate", "event": event}).to_string(),
+        ))
+        .await
+        .unwrap();
+        wait_text(ws, "authenticate_success").await;
+    }
+
+    async fn speech_as(&self, keys: &Keys) -> Ws {
+        let mut ws = self.unsigned_speech().await;
+        self.sign_in(&mut ws, keys).await;
+        ws
+    }
+
+    /// Say `words` as `keys` and return the server's `Response:` line, if any.
+    async fn say(&self, keys: &Keys, words: &str) -> Option<String> {
+        let mut ws = self.speech_as(keys).await;
+        ws.send(audio(words)).await.unwrap();
+        response_line(&mut ws).await
+    }
+
+    /// Log in with `event`; the token issued, if any.
+    async fn login(&self, event: &str) -> Option<String> {
+        let reply = reqwest::Client::new()
+            .post(format!("{}/api/auth/nostr", self.own_origin()))
+            .header("Content-Type", "application/json")
+            .body(event.to_string())
+            .send()
+            .await
+            .unwrap();
+        if !reply.status().is_success() {
+            return None;
+        }
+        let body = reply.text().await.unwrap();
+        let v: Value = serde_json::from_str(&body).unwrap();
+        let token = v["token"].as_str().or_else(|| v["data"]["token"].as_str());
+        Some(
+            token
+                .unwrap_or_else(|| panic!("no token in {body}"))
+                .to_string(),
+        )
+    }
+
+    fn login_event(&self, keys: &Keys) -> String {
+        let url = format!("{}/api/auth/nostr", self.own_origin());
+        Self::event(keys, Kind::HttpAuth, "POST", &url, 0)
+    }
+
+    async fn session_token(&self, keys: &Keys) -> String {
+        self.login(&self.login_event(keys))
+            .await
+            .expect("a session")
+    }
+}
+
+async fn next_frame(ws: &mut Ws, end: tokio::time::Instant) -> Option<M> {
+    match tokio::time::timeout_at(end, ws.next()).await {
+        Ok(Some(Ok(m))) => Some(m),
+        _ => None,
+    }
+}
+
+async fn wait_text(ws: &mut Ws, want: &str) -> String {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(ws, end).await {
+        if let M::Text(t) = m {
+            if t.contains(want) {
+                return t;
+            }
+        }
+    }
+    panic!("no frame containing {want:?} arrived");
+}
+
+async fn response_line(ws: &mut Ws) -> Option<String> {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(ws, end).await {
+        if let M::Text(t) = m {
+            let v: Value = serde_json::from_str(&t).unwrap_or_default();
+            if let Some(line) = v["data"]["text"].as_str() {
+                if line.starts_with("Response:") {
+                    return Some(line.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Everything of substance the socket is sent within `wait`: transcripts and
+/// other data-bearing text, and binary audio as text.
+async fn overheard(ws: &mut Ws, wait: Duration) -> Vec<String> {
+    let end = tokio::time::Instant::now() + wait;
+    let mut got = Vec::new();
+    while let Some(m) = next_frame(ws, end).await {
+        match m {
+            M::Text(t) if t.contains("transcription") => got.push(t),
+            M::Binary(b) => got.push(String::from_utf8_lossy(&b).into_owned()),
+            _ => {}
+        }
+    }
+    got
+}
+
+async fn closed_with(ws: &mut Ws, within: Duration) -> Option<CloseFrame<'static>> {
+    let end = tokio::time::Instant::now() + within;
+    while let Some(m) = next_frame(ws, end).await {
+        if let M::Close(frame) = m {
+            return frame;
+        }
+    }
+    None
+}
+
+async fn eventually(what: &str, mut ready: impl FnMut() -> bool) {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while !ready() {
+        assert!(tokio::time::Instant::now() < end, "never happened: {what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+// ---- 1. Nothing before sign-in ---------------------------------------------
+
+#[actix_web::test]
+async fn audio_sent_before_sign_in_is_discarded_for_good() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.unsigned_speech().await;
+    ws.send(audio("list agents")).await.unwrap();
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0, "before sign-in");
+    // Signing in afterwards does not bring it back.
+    w.sign_in(&mut ws, &w.editor).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0, "after sign-in");
+    assert!(w.seen.tools().is_empty());
+}
+
+#[actix_web::test]
+async fn an_unsigned_socket_is_sent_no_transcript_and_no_speech() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut speaker = w.speech_as(&w.editor).await;
+    let mut unsigned = w.unsigned_speech().await;
+    speaker.send(audio("good morning")).await.unwrap();
+    speaker
+        .send(M::Text(
+            json!({"type": "tts", "text": "a reply"}).to_string(),
+        ))
+        .await
+        .unwrap();
+    wait_text(&mut speaker, "good morning").await;
+    assert_eq!(overheard(&mut unsigned, QUIET).await, Vec::<String>::new());
+}
+
+#[actix_web::test]
+async fn a_command_before_sign_in_is_refused() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.unsigned_speech().await;
+    for frame in [
+        json!({"type": "tts", "text": "hello"}),
+        json!({"type": "voice_command", "text": "spawn a coder agent"}),
+    ] {
+        ws.send(M::Text(frame.to_string())).await.unwrap();
+        wait_text(&mut ws, "authentication required").await;
+    }
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+    assert!(w.seen.tools().is_empty());
+}
+
+#[actix_web::test]
+async fn a_socket_that_does_not_sign_in_is_closed_with_a_reason() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.unsigned_speech().await;
+    let frame = closed_with(&mut ws, Duration::from_secs(20))
+        .await
+        .expect("closed with a close frame inside the wait");
+    assert_eq!(u16::from(frame.code), 1008);
+    assert!(frame.reason.contains("sign in"), "{}", frame.reason);
+}
+
+#[actix_web::test]
+async fn a_signed_upgrade_signs_the_socket_in() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let origin = ("Origin", w.own_origin());
+    let signed = w.signed_protocol(&w.editor, "/ws/speech");
+    let mut ws = w
+        .dial("/ws/speech", &[origin.clone(), signed.clone()])
+        .await
+        .unwrap();
+    wait_text(&mut ws, "authenticate_success").await;
+    // The same event again, and one signed for another address, are refused.
+    assert_eq!(w.status("/ws/speech", &[origin.clone(), signed]).await, 401);
+    let elsewhere = w.signed_protocol(&w.editor, "/wss");
+    assert_eq!(w.status("/ws/speech", &[origin, elsewhere]).await, 401);
+}
+
+// ---- 2. Origin -------------------------------------------------------------
+
+#[actix_web::test]
+async fn the_upgrade_needs_an_allowed_origin() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let signed = || w.signed_protocol(&w.editor, "/ws/speech");
+    let foreign = ("Origin", "https://elsewhere.example".to_string());
+    assert_eq!(w.status("/ws/speech", &[foreign.clone()]).await, 403);
+    assert_eq!(w.status("/ws/speech", &[foreign, signed()]).await, 403);
+    assert_eq!(w.status("/ws/speech", &[signed()]).await, 400);
+}
+
+// ---- 3. Each user hears only their own ------------------------------------
+
+#[actix_web::test]
+async fn transcripts_and_speech_reach_only_the_user_they_belong_to() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut a = w.speech_as(&w.editor).await;
+    let mut a_second_window = w.speech_as(&w.editor).await;
+    let mut b = w.speech_as(&w.other_editor).await;
+    a.send(audio("good morning")).await.unwrap();
+    a.send(M::Text(
+        json!({"type": "tts", "text": "for one user"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    wait_text(&mut a, "good morning").await;
+    let same_user = overheard(&mut a_second_window, QUIET).await;
+    assert!(same_user.iter().any(|t| t.contains("good morning")));
+    assert!(same_user
+        .iter()
+        .any(|t| t.contains("audio of: for one user")));
+    assert_eq!(overheard(&mut b, QUIET).await, Vec::<String>::new());
+}
+
+#[actix_web::test]
+async fn one_user_cannot_stop_anothers_speech() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut a = w.speech_as(&w.editor).await;
+    let mut b = w.speech_as(&w.other_editor).await;
+    a.send(M::Text(
+        json!({"type": "tts", "text": "said in two parts"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    let end = tokio::time::Instant::now() + PATIENT;
+    let mut heard = String::new();
+    while let Some(m) = next_frame(&mut a, end).await {
+        if let M::Binary(chunk) = m {
+            heard.push_str(&String::from_utf8_lossy(&chunk));
+            if heard == "part-one" {
+                b.send(M::Text(json!({"type": "cancel_tts"}).to_string()))
+                    .await
+                    .unwrap();
+                b.send(M::Text(json!({"type": "tts", "text": "other"}).to_string()))
+                    .await
+                    .unwrap();
+            }
+            if heard.ends_with("part-two") {
+                break;
+            }
+        }
+    }
+    assert_eq!(heard, "part-onepart-two");
+}
+
+// ---- 4. A spoken action has the speaker's authority ------------------------
+
+#[actix_web::test]
+async fn speech_needs_a_role_that_may_write() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    // A Viewer, and a key nobody has given a role.
+    for keys in [&w.viewer, &Keys::generate()] {
+        let headers = [
+            ("Origin", w.own_origin()),
+            w.signed_protocol(keys, "/ws/speech"),
+        ];
+        assert_eq!(w.status("/ws/speech", &headers).await, 403);
+        let mut ws = w.unsigned_speech().await;
+        let event =
+            base64::engine::general_purpose::STANDARD.encode(w.signed_event(keys, "/ws/speech"));
+        let frame = json!({"type": "authenticate", "event": event}).to_string();
+        ws.send(M::Text(frame)).await.unwrap();
+        wait_text(&mut ws, "authenticate_error").await;
+        ws.send(audio("list agents")).await.unwrap();
+        wait_text(&mut ws, "authentication required").await;
+    }
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+}
+
+#[actix_web::test]
+async fn an_editor_can_spawn_submit_and_list() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    w.say(&w.editor, "spawn a researcher agent").await.unwrap();
+    w.say(&w.editor, "run the weekly report").await.unwrap();
+    let listed = w.say(&w.editor, "list agents").await.unwrap();
+    assert!(listed.contains("agent-one"), "{listed}");
+    assert_eq!(
+        w.seen.tools(),
+        ["swarm_init", "agent_spawn", "task_orchestrate"]
+    );
+}
+
+#[actix_web::test]
+async fn the_role_is_read_when_the_words_are_spoken() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    w.roles
+        .set(&w.editor.public_key().to_hex(), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    for frame in [
+        audio("spawn a researcher agent"),
+        M::Text(json!({"type": "tts", "text": "hello"}).to_string()),
+        M::Text(
+            json!({"type": "voice_command", "text": "run it", "actorDid": AGENT_DID}).to_string(),
+        ),
+    ] {
+        ws.send(frame).await.unwrap();
+        wait_text(&mut ws, "not permitted").await;
+    }
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+}
+
+#[actix_web::test]
+async fn a_spoken_settings_change_needs_the_settings_role() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let accepted = |w: &World| {
+        let said = w.seen.tts_inputs.lock().unwrap();
+        said.iter().any(|t| t.contains("Adjusting the interface"))
+    };
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(audio("dim the hologram")).await.unwrap();
+    wait_text(&mut ws, "dim the hologram").await;
+    tokio::time::sleep(QUIET).await;
+    assert!(!accepted(&w));
+    let mut ws = w.speech_as(&w.admin).await;
+    ws.send(audio("dim the hologram")).await.unwrap();
+    eventually("an admin's request is taken up", || accepted(&w)).await;
+}
+
+#[actix_web::test]
+async fn addressing_an_agent_names_the_speaker() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let command = M::Text(
+        json!({"type": "voice_command", "text": "summarise the ontology for me",
+               "actorDid": AGENT_DID})
+        .to_string(),
+    );
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(command).await.unwrap();
+    wait_text(&mut ws, "voice_response").await;
+    let sent = w.seen.intents.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0]["requested_by"],
+        format!("did:nostr:{}", w.editor.public_key().to_hex())
+    );
+}
+
+// ---- 5. Every socket route -------------------------------------------------
+
+struct Route {
+    path: &'static str,
+    /// Refuses an upgrade that names no Origin.
+    needs_origin: bool,
+    /// The least role that opens it.
+    role: UserRole,
+    /// Opens without a credential; the handler then waits for one.
+    signs_in_later: bool,
+    /// Whether a legacy session token opens it.
+    sessions: bool,
+}
+
+const fn route(path: &'static str, needs_origin: bool, role: UserRole) -> Route {
+    Route {
+        path,
+        needs_origin,
+        role,
+        signs_in_later: false,
+        sessions: true,
+    }
+}
+
+const fn signed_only(path: &'static str, role: UserRole) -> Route {
+    Route {
+        sessions: false,
+        ..route(path, false, role)
+    }
+}
+
+/// All of them. `ws_upgrade::tests` fails if the server has one more.
+const ROUTES: [Route; 11] = [
+    route("/wss", true, UserRole::Viewer),
+    Route {
+        signs_in_later: true,
+        ..route("/ws/speech", true, UserRole::Editor)
+    },
+    signed_only("/wss/agent-events", UserRole::Editor),
+    signed_only("/ws/mcp-relay", UserRole::Editor),
+    signed_only("/ws/client-messages", UserRole::Editor),
+    // Signs a challenge instead: see the presence test below.
+    Route {
+        signs_in_later: true,
+        ..route("/ws/presence", false, UserRole::Viewer)
+    },
+    signed_only("/api/multi-mcp/ws", UserRole::Viewer),
+    route("/api/analytics/ws", true, UserRole::Viewer),
+    route("/api/ontology/ws", true, UserRole::Viewer),
+    route("/api/visualization/agents/ws", true, UserRole::Viewer),
+    route("/api/solid/.notifications", false, UserRole::Viewer),
+];
+
+/// Collects every wrong answer, so one run shows them all.
+#[derive(Default)]
+struct Verdicts(Vec<String>);
+
+impl Verdicts {
+    fn expect(&mut self, path: &str, case: &str, got: u16, want: u16) {
+        // 503 is the ontology feature flag, answered after the sign-in.
+        if got != want && !(want == 101 && got == 503) {
+            self.0.push(format!("{path}: {case}: {got}, not {want}"));
+        }
+    }
+
+    fn done(self) {
+        assert!(self.0.is_empty(), "\n{}", self.0.join("\n"));
+    }
+}
+
+#[actix_web::test]
+async fn every_socket_refuses_a_foreign_or_missing_origin() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    for r in &ROUTES {
+        let signed = || w.signed_protocol(&w.editor, r.path);
+        for foreign in ["https://elsewhere.example", "http://127.0.0.1:1", "null"] {
+            let headers = [("Origin", foreign.to_string()), signed()];
+            let got = w.status(r.path, &headers).await;
+            v.expect(r.path, &format!("origin {foreign}"), got, 403);
+        }
+        let want = if r.needs_origin { 400 } else { 101 };
+        let got = w.status(r.path, &[signed()]).await;
+        v.expect(r.path, "no origin", got, want);
+    }
+    v.done();
+}
+
+#[actix_web::test]
+async fn every_socket_refuses_a_caller_who_proves_nothing() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let live = w.session_token(&w.editor).await;
+    let mut v = Verdicts::default();
+    for r in &ROUTES {
+        let own = ("Origin", w.own_origin());
+        let unsigned = if r.signs_in_later { 101 } else { 401 };
+        let got = w.status(r.path, &[own.clone()]).await;
+        v.expect(r.path, "no credential", got, unsigned);
+        // A token in the address is not read, live or not.
+        let with_token = format!("{}?token={live}", r.path);
+        let got = w.status(&with_token, &[own.clone()]).await;
+        v.expect(r.path, "a live token in the address", got, unsigned);
+        if r.path == "/ws/presence" {
+            continue;
+        }
+        let junk = ("Authorization", "Bearer junk".to_string());
+        let got = w.status(r.path, &[own.clone(), junk]).await;
+        v.expect(r.path, "an unknown token", got, 401);
+        let url = format!("{}{}", w.own_origin(), r.path);
+        for (case, event) in [
+            (
+                "another kind of event",
+                World::event(&w.editor, Kind::TextNote, "GET", &url, 0),
+            ),
+            (
+                "a stale signature",
+                World::event(&w.editor, Kind::HttpAuth, "GET", &url, 600),
+            ),
+            (
+                "another method",
+                World::event(&w.editor, Kind::HttpAuth, "POST", &url, 0),
+            ),
+            (
+                "another route",
+                World::event(&w.editor, Kind::HttpAuth, "GET", &format!("{url}x"), 0),
+            ),
+            (
+                "an address without a host",
+                World::event(&w.editor, Kind::HttpAuth, "GET", r.path, 0),
+            ),
+        ] {
+            let got = w
+                .status(r.path, &[own.clone(), World::as_protocol(&event)])
+                .await;
+            v.expect(r.path, case, got, 401);
+        }
+    }
+    v.done();
+}
+
+#[actix_web::test]
+async fn every_socket_opens_to_its_role_and_a_signature_opens_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let (viewer, editor) = (
+        w.session_token(&w.viewer).await,
+        w.session_token(&w.editor).await,
+    );
+    let mut v = Verdicts::default();
+    for r in ROUTES.iter().filter(|r| r.path != "/ws/presence") {
+        let own = ("Origin", w.own_origin());
+        let bearer = |t: &str| ("Authorization", format!("Bearer {t}"));
+        let as_viewer = if r.role == UserRole::Viewer { 101 } else { 403 };
+        let got = w
+            .status(r.path, &[own.clone(), w.signed_protocol(&w.viewer, r.path)])
+            .await;
+        v.expect(r.path, "a Viewer's signature", got, as_viewer);
+        let got = w.status(r.path, &[own.clone(), bearer(&viewer)]).await;
+        let want = if r.sessions { as_viewer } else { 401 };
+        v.expect(r.path, "a Viewer's session", got, want);
+        let got = w.status(r.path, &[own.clone(), bearer(&editor)]).await;
+        let want = if r.sessions { 101 } else { 401 };
+        v.expect(r.path, "an Editor's session", got, want);
+        let once = w.signed_protocol(&w.editor, r.path);
+        let got = w.status(r.path, &[own.clone(), once.clone()]).await;
+        v.expect(r.path, "an Editor's signature", got, 101);
+        let got = w.status(r.path, &[own.clone(), once]).await;
+        v.expect(r.path, "the same signature again", got, 401);
+        let b64 =
+            base64::engine::general_purpose::STANDARD.encode(w.signed_event(&w.editor, r.path));
+        let header = ("Authorization", format!("Nostr {b64}"));
+        let got = w.status(r.path, &[own, header]).await;
+        v.expect(r.path, "an Editor's signed header", got, 101);
+    }
+    v.done();
+}
+
+#[actix_web::test]
+async fn a_signature_for_another_site_opens_nothing_whatever_host_is_named() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    for r in ROUTES.iter().filter(|r| r.path != "/ws/presence") {
+        let url = format!("https://elsewhere.example{}", r.path);
+        for name in ["Host", "X-Forwarded-Host"] {
+            let event = World::event(&w.editor, Kind::HttpAuth, "GET", &url, 0);
+            let headers = [
+                // The default page, allowed whatever the Host.
+                ("Origin", "http://localhost:3000".to_string()),
+                (name, "elsewhere.example".to_string()),
+                World::as_protocol(&event),
+            ];
+            let got = w.status(r.path, &headers).await;
+            v.expect(r.path, &format!("signed for the named {name}"), got, 401);
+        }
+    }
+    // The same over HTTP.
+    let event = World::event(
+        &w.editor,
+        Kind::HttpAuth,
+        "GET",
+        "https://elsewhere.example/api/auth/nostr/features",
+        0,
+    );
+    let b64 = base64::engine::general_purpose::STANDARD.encode(event);
+    let reply = reqwest::Client::new()
+        .get(format!("{}/api/auth/nostr/features", w.own_origin()))
+        .header("X-Forwarded-Host", "elsewhere.example")
+        .header("Authorization", format!("Nostr {b64}"))
+        .send()
+        .await
+        .unwrap();
+    v.expect(
+        "/api/auth/nostr/features",
+        "HTTP",
+        reply.status().as_u16(),
+        401,
+    );
+    v.done();
+}
+
+#[actix_web::test]
+async fn upgrades_are_limited_per_caller() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    for path in ["/wss", "/ws/speech"] {
+        let one = std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string();
+        let mut limited = false;
+        for _ in 0..200 {
+            let headers = [("Origin", w.own_origin()), ("X-Real-IP", one.clone())];
+            limited |= w.status(path, &headers).await == 429;
+        }
+        assert!(limited, "{path}");
+    }
+}
+
+#[actix_web::test]
+async fn a_failed_authenticate_frame_on_the_graph_socket_proves_nothing() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let headers = [
+        ("Origin", w.own_origin()),
+        w.signed_protocol(&w.viewer, "/wss"),
+    ];
+    let mut ws = w.dial("/wss", &headers).await.unwrap();
+    let elsewhere =
+        base64::engine::general_purpose::STANDARD.encode(w.signed_event(&w.editor, "/ws/speech"));
+    ws.send(M::Text(
+        json!({"type": "authenticate", "event": elsewhere}).to_string(),
+    ))
+    .await
+    .unwrap();
+    let reply = wait_text(&mut ws, "uthenticat").await;
+    assert!(reply.contains("authentication failed"), "{reply}");
+}
+
+#[actix_web::test]
+async fn the_graph_socket_moves_and_pins_nodes_only_for_those_who_may() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut accepted = Vec::new();
+    // Pinning needs a power user as well, as over HTTP.
+    for (name, keys, kind) in [
+        ("viewer", &w.viewer, "nodeDragStart"),
+        ("viewer", &w.viewer, "nodePin"),
+        ("editor", &w.editor, "nodeDragStart"),
+        ("editor", &w.editor, "nodePin"),
+    ] {
+        let headers = [("Origin", w.own_origin()), w.signed_protocol(keys, "/wss")];
+        let mut ws = w.dial("/wss", &headers).await.unwrap();
+        let data = json!({"nodeId": 1, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
+        ws.send(M::Text(json!({"type": kind, "data": data}).to_string()))
+            .await
+            .unwrap();
+        let ack = format!("{kind}Ack");
+        let until = tokio::time::Instant::now() + QUIET;
+        while let Some(frame) = next_frame(&mut ws, until).await {
+            if matches!(&frame, M::Text(t) if t.contains(&ack)) {
+                accepted.push((name, kind));
+                break;
+            }
+        }
+    }
+    assert_eq!(accepted, [("editor", "nodeDragStart")]);
+}
+
+#[actix_web::test]
+async fn presence_refuses_an_old_answer_to_its_challenge() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let answer = |age_us: u64| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        json!({"type": "auth", "did": AGENT_DID, "signature": "00", "room_id": "r",
+               "metadata": {"display_name": "x", "model_uri": null},
+               "ts": now.as_micros() as u64 - age_us})
+        .to_string()
+    };
+    for (age, stale) in [(120_000_000, true), (0, false)] {
+        let mut ws = w
+            .dial("/ws/presence", &[("Origin", w.own_origin())])
+            .await
+            .unwrap();
+        wait_text(&mut ws, "nonce").await;
+        ws.send(M::Text(answer(age))).await.unwrap();
+        let frame = closed_with(&mut ws, PATIENT).await.expect("closed");
+        assert_eq!(frame.reason.contains("stale"), stale, "{}", frame.reason);
+    }
+}
+
+#[actix_web::test]
+async fn a_login_needs_a_fresh_event_made_for_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let url = format!("{}/api/auth/nostr", w.own_origin());
+    let elsewhere = "https://elsewhere.example/api/auth/nostr";
+    let mut accepted = Vec::new();
+    for (case, event) in [
+        (
+            "a public note",
+            World::event(&w.editor, Kind::TextNote, "POST", &url, 0),
+        ),
+        (
+            "an old event",
+            World::event(&w.editor, Kind::HttpAuth, "POST", &url, 600),
+        ),
+        (
+            "another site's",
+            World::event(&w.editor, Kind::HttpAuth, "POST", elsewhere, 0),
+        ),
+        (
+            "another method's",
+            World::event(&w.editor, Kind::HttpAuth, "GET", &url, 0),
+        ),
+    ] {
+        if w.login(&event).await.is_some() {
+            accepted.push(case);
+        }
+    }
+    let once = w.login_event(&w.editor);
+    assert!(w.login(&once).await.is_some(), "a fresh login event works");
+    if w.login(&once).await.is_some() {
+        accepted.push("a used event");
+    }
+    assert!(accepted.is_empty(), "accepted: {accepted:?}");
+}
+
+// ---- 6. Limits -------------------------------------------------------------
+
+#[actix_web::test]
+async fn a_flood_of_frames_closes_the_socket() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for _ in 0..400 {
+        // An unknown type: answered, and otherwise without effect.
+        if ws.send(M::Text(r#"{"type":"noop"}"#.into())).await.is_err() {
+            break;
+        }
+    }
+    let frame = closed_with(&mut ws, PATIENT).await.expect("a close frame");
+    assert_eq!(u16::from(frame.code), 1008);
+}
+
+#[actix_web::test]
+async fn an_oversized_frame_closes_the_socket() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let _ = ws.send(M::Binary(vec![0; 2 * 1024 * 1024])).await;
+    let frame = closed_with(&mut ws, PATIENT).await.expect("a close frame");
+    assert_eq!(u16::from(frame.code), 1009);
+}
