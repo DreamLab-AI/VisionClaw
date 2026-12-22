@@ -73,19 +73,19 @@ relations:
 
     // Four working-graph pages, one of them private (it must not ingest).
     for i in 0..4 {
-        let public = if i == 3 { "false" } else { "true" };
+        let visibility = if i == 3 { "private" } else { "public" };
         write(
             &format!("working/Note {:02}.md", i),
             format!(
-                "---\npublic: {}\n---\n\n# Note {:02}\n\nSee [[Page 00]].\n",
-                public, i
+                "---\nvisibility: {}\n---\n\n# Note {:02}\n\nSee [[Page 00]].\n",
+                visibility, i
             ),
         );
     }
 
     // Excluded by the walk: app config, a non-markdown asset, and the
     // Obsidian furniture that sits beside the pages at a flat vault root
-    // (owner decision 2026-10-16). Each carries `public: true` so that, were
+    // (owner decision 2026-10-16). Each says it is public so that, were
     // it ingested, it would show up as an extra node.
     write("knowledge/.obsidian/workspace.json", "{}".to_string());
     write("knowledge/diagram.png", "binary".to_string());
@@ -99,11 +99,11 @@ relations:
     );
     write(
         "working/assets/diagram.md",
-        "---\npublic: true\n---\n\nnot a page\n".to_string(),
+        "---\nvisibility: public\n---\n\nnot a page\n".to_string(),
     );
     write(
         "working/journals/2026-09-22.md",
-        "---\npublic: true\n---\n\nSee [[Page 00]].\n".to_string(),
+        "---\nvisibility: public\n---\n\nSee [[Page 00]].\n".to_string(),
     );
 }
 
@@ -538,7 +538,7 @@ async fn frontmatter_relations_are_typed_edges_and_a_class_wins_its_working_twin
     // over the class node.
     std::fs::write(
         h.vault.path().join("working/Alpha.md"),
-        "---\ntype: Note\npublic: true\n---\n\n# Alpha\n\nA working note.\n",
+        "---\ntype: Note\nvisibility: public\n---\n\n# Alpha\n\nA working note.\n",
     )
     .unwrap();
 
