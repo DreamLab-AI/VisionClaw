@@ -60,3 +60,7 @@ RF − B0 = −0.018; majority-outcome McNemar 236 gains, 286 losses, p = 0.032 
 ## Exploratory recipe sweep (appended 7 November 2026; not part of the keep rule)
 
 To separate the mechanism from its training recipe, RF was rerun on the same window with `--rf-*` overrides (summaries in `results/pilot-d3-explore/`; the unmodified run reproduced the result above exactly). RF − B0: lr_pos 0.01, −0.042; lr_pos 0.01 with lr_par 0.002, −0.017; 20 negatives, −0.008; started from B0's layout, +0.007 (p 0.84; best validation epoch 0 in every seed, so training never improved on the physics layout); B0 start with lr_pos 0.01, +0.003. The best RF-sim was +0.023. No variant approaches the +0.05 effect size. On this window the per-relation law adds no forecasting signal beyond the uniform layout, and all arms sit near 0.6, so the later typed links are only weakly predictable from structure. Any change to H1 prompted by this is recorded as a further deviation before G1.
+
+## Note on page titles (appended 22 December 2026; nothing above was changed)
+
+The per-case files in `results/pilot-d3/` name pages by title. Titles of pages that are not published were replaced by fixed labels, `private-page-01` to `private-page-21`, the same label for the same page in all five files. The margins, case numbers, relations and every other title are unchanged, and each arm's AUC per seed, recomputed from the files, still equals `summary.json`. A new run on the original corpus would write the titles again.

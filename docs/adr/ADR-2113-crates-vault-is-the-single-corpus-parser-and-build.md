@@ -155,7 +155,7 @@ pages were never written to, and `ontology/vocabulary.yaml` was not edited.
 | `--vault all` runs **both** vaults, and `journals/` is reachable | **10,458** files examined where the old `--vault all` silently examined 8,457: `knowledge` 8,457 + **125** journals, `working` 771 + **1,105** journals. Per-vault counts are in `--report` and on stdout |
 | `UNPUBLISHED_DIRS` moved out of enumeration into publish scope; every skip reported | `_misc/` pages are loaded, validated and migrated, and still never published. The **28** `pages/.deleted/` files are reported as skips with a reason — matching `migration.excluded_paths` exactly |
 | a `.deleted/` tombstone is no longer treated as a held page | the build had refused the whole bundle over `public/private identity collision on recurrent-neural-network`: the live public page and its own tombstone slugify alike. Deletion is not a publication hold |
-| `SECRET_DETECTED` (`vault_core::secrets`) | one **genuine** live `sk-proj-…` OpenAI key found at `working/pages/2026 links.md:1854`. Reported as `file:line` + credential *type*, never the value; `$ENV_VAR` never matches. `vault build` exits **2** and writes nothing if a page selected for publication matches |
+| `SECRET_DETECTED` (`vault_core::secrets`) | credentials were found; see the private register detail. Reported as `file:line` + credential *type*, never the value; `$ENV_VAR` never matches. `vault build` exits **2** and writes nothing if a page selected for publication matches |
 | `vault repair fences` | **462** pages repaired (461 stray markers removed, 1 closer inserted) and **52 reported as ambiguous and left untouched**; a second run reports `0 repaired`. `UNTERMINATED_FENCE` falls to the 52 ambiguous pages, not to 0 — see the correction below |
 
 After `migrate --vault all` then `repair fences --vault all` on the scratch copy,
@@ -259,7 +259,7 @@ Also added, unblocking ws-d2's steps 5 and 6: `migrate --only pages|journals|all
 (so the journals can take a first pass without touching `pages/`) and
 `build --publish-out <dir>` (promote the markdown separately from the C3 bundle;
 the credential gate applies either way). The credential check earned itself on
-day one — ws-d2 confirms it caught the live `sk-proj-` key that a manual
+day one — ws-d2 confirms it caught a credential that a manual
 redaction pass had declared clean.
 
 ### Fourth pass: the `migrate` "silent no-op", and what `whelk::reason` actually is
