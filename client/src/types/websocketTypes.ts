@@ -425,6 +425,19 @@ export interface NodeDragEndAckMessage extends BaseWebSocketMessage {
   };
 }
 
+/** The server refused to move or pin a node: the caller's role is too low (ADR-2010). */
+export interface LayoutWriteRefusedMessage extends BaseWebSocketMessage {
+  type: 'layoutWriteRefused';
+  data: {
+    action: 'nodeDragStart' | 'nodeDragUpdate' | 'nodeDragEnd' | 'nodePin' | 'nodeUnpin';
+    nodeId: number | null;
+    role: 'none' | 'viewer' | 'editor' | 'admin';
+    requires: 'editor' | 'power_user';
+    /** The reason, written for the user. */
+    message: string;
+  };
+}
+
 // Connection and protocol messages
 export interface ConnectionEstablishedMessage extends BaseWebSocketMessage {
   type: 'connection_established';
@@ -556,6 +569,7 @@ export type WebSocketMessage =
   | NodeDragEndMessage
   | NodeDragStartAckMessage
   | NodeDragEndAckMessage
+  | LayoutWriteRefusedMessage
   | ConnectionEstablishedMessage
   | ErrorMessage
   | FilterConfirmedMessage

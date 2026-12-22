@@ -769,3 +769,13 @@ func test_resume_redials_a_down_connection_at_once() -> void:
 	assert_eq(fake.of_kind("dial").size(), 1, "dialled on resume, not after the 60 s backoff")
 	assert_eq(vc.reconnect_attempts(), 0)
 	await _free(scene)
+
+
+# --- a refused drag (ADR-2010) -----------------------------------------------------
+
+func test_a_refused_drag_tells_the_operator_why() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._on_graph_text('{"type":"layoutWriteRefused","data":{"action":"nodeDragStart","nodeId":7,"role":"viewer","requires":"editor","message":"Your role is Viewer. Moving nodes needs the Editor role."}}')
+	assert_true(scene.hud._notice_active(), "the refusal is on screen")
+	assert_string_contains(scene.hud._notice_text, "needs the Editor role")
+	await _free(scene)

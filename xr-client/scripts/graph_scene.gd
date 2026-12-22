@@ -4569,6 +4569,11 @@ func _on_graph_text(json: String) -> void:
 			var p: Variant = msg.get("payload", {})
 			if typeof(p) == TYPE_DICTIONARY:
 				_handle_broker_new_case(p)
+		"layoutWriteRefused":
+			# The operator's role does not allow the drag or pin (ADR-2010): say why.
+			var refused: Variant = msg.get("data", {})
+			if typeof(refused) == TYPE_DICTIONARY and hud != null and hud.has_method("flash_notice"):
+				hud.flash_notice(str(refused.get("message", "Your role does not allow this.")))
 		"memoryRoute":
 			# Desktop query route relayed per session (WP7); the layer gates it.
 			if _memory_cloud != null:

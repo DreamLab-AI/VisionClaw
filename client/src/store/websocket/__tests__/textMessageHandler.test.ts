@@ -270,3 +270,18 @@ describe('handleTextMessage — initialGraphLoad defers to an in-flight REST loa
     expect(mockOfferServerGraphLoad).not.toHaveBeenCalled();
   });
 });
+
+describe('handleTextMessage — layoutWriteRefused (ADR-2010)', () => {
+  it('passes the refusal on to the interface', () => {
+    vi.clearAllMocks();
+    const data = {
+      action: 'nodeDragStart',
+      nodeId: 42,
+      role: 'viewer',
+      requires: 'editor',
+      message: 'Your role is Viewer. Moving nodes needs the Editor role.',
+    };
+    dispatch({ type: 'layoutWriteRefused', data, timestamp: 1 });
+    expect(mockEmit).toHaveBeenCalledWith('layoutWriteRefused', data);
+  });
+});

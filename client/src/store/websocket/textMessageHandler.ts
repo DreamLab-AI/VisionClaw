@@ -105,6 +105,11 @@ export function handleTextMessage(
     return;
   }
 
+  if (message.type === 'layoutWriteRefused') {
+    // ADR-2010: the user's role does not allow the drag or pin. LayoutRefusalNotice shows why.
+    emit('layoutWriteRefused', message.data);
+  }
+
   if (message.type === 'filter_update_error') {
     // ADR-2192: the server could not read the graph for this client's recompute.
     const reason = typeof message.data?.error === 'string' ? message.data.error : 'unknown error';

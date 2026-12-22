@@ -16,6 +16,7 @@ import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
 import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
+import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotifications';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
@@ -178,6 +179,7 @@ function App() {
                 {initializationState === 'initialized' && (
                   <>
                     <ConnectionWarning />
+                    <LayoutRefusalNotice />
                     <CommandPalette />
                     <DebugControlPanel />
                     <WorkerErrorModal />
