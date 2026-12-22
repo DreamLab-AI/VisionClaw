@@ -53,6 +53,10 @@ pub struct Options {
     pub proposer: String,
     /// `now`, ISO-8601, so the whole thing stays deterministic under test.
     pub now: time::OffsetDateTime,
+    /// Show the whole of each page in the diff, not only the lines around the
+    /// change: for a page that `vault verify` cannot verify, so that its signer
+    /// is shown everything the new review stamp will cover.
+    pub whole_page: bool,
     /// The corpus's principal roster (`ontology/attribution.yaml`).
     pub roster: vault_core::roster::Roster,
 }
@@ -234,9 +238,9 @@ impl PageChange {
 
     /// This page's part of the unified diff. A creation is diffed against
     /// `/dev/null`, the form `git apply` and every reviewer already read.
-    fn diff(&self) -> String {
+    fn diff(&self, whole: bool) -> String {
         match &self.before {
-            Some(before) => unified_diff(&self.id, before, &self.after),
+            Some(before) => unified_diff(&self.id, before, &self.after, whole),
             None => similar::TextDiff::from_lines("", self.after.as_str())
                 .unified_diff()
                 .header("/dev/null", &format!("b/{}", self.id))
@@ -532,7 +536,7 @@ pub fn build_with_certificates(
     let mut diff = String::new();
     let mut effective = Vec::with_capacity(changes.len());
     for change in changes {
-        let part = change.diff();
+        let part = change.diff(options.whole_page);
         if part.trim().is_empty() {
             continue;
         }
@@ -571,8 +575,9 @@ pub fn build_with_certificates(
     }
 
     // An edit made since the page's last reviewed change is not in the diff,
-    // so nobody would be shown it, and the new stamp would cover it. And no diff
-    // writes, or takes away, the record of a review.
+    // so nobody would be shown it, and the new stamp would cover it; unless the
+    // diff shows the whole page. And no diff writes, or takes away, the record
+    // of a review.
     for change in &effective {
         let before = change.before.as_deref();
         if let Some(Err(e)) = before.map(vault_core::apply::decision_stamps) {
@@ -585,10 +590,11 @@ pub fn build_with_certificates(
                 format!("the proposed `{}` cannot be reviewed: {e}", change.id),
             ));
         }
-        if let Some(Err(e)) = before.map(vault_core::apply::check_own_stamp) {
+        let unseen = before.filter(|_| !options.whole_page);
+        if let Some(Err(e)) = unseen.map(vault_core::apply::check_own_stamp) {
             push_unique(&mut blockers, Blocker::new(
                 "EDITED_AFTER_REVIEW",
-                format!("`{}` was edited after its last reviewed change ({e}); put the page back as it was reviewed (`git log` has it) and propose the edit itself", change.id),
+                format!("`{}` was edited after its last reviewed change ({e}); put the page back as it was reviewed (`git log` has it) and propose the edit itself, or show its reviewer everything with --whole-page", change.id),
             ));
         }
     }
@@ -849,6 +855,7 @@ scalars:
             diff_source,
             proposer: "process:vault/1.0".into(),
             now: time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap(),
+            whole_page: false,
             roster: vault_core::roster::Roster::default(),
         }
     }

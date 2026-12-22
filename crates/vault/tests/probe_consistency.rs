@@ -96,6 +96,7 @@ fn propose_second_parent(vault: &Vault) -> PatchProposal {
         diff_source: Some(path),
         proposer: "process:vault/probe".into(),
         now: time::OffsetDateTime::from_unix_timestamp(1_790_000_000).expect("timestamp"),
+        whole_page: false,
         roster: vault_core::roster::Roster::default(),
     };
     propose::build(vault, &corpus, &vocab, "g", &options).expect("the proposal builds")

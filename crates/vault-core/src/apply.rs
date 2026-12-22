@@ -445,6 +445,15 @@ pub fn check_own_stamp(text: &str) -> Result<(), String> {
     }
 }
 
+/// Whether the diff `proposal` carries shows every line of `before`, the page
+/// it is made against ([`patch::FilePatch::shows_all_of`]): its signer saw the
+/// whole page, so nothing in it passes unseen.
+#[must_use]
+pub fn shows_whole_page(before: &str, proposal: &PatchProposal) -> bool {
+    patch::parse(&proposal.diff)
+        .is_ok_and(|files| matches!(&files[..], [f] if f.shows_all_of(before)))
+}
+
 /// The `verified` entries of `page` that say a person reviewed it: each that
 /// cites a decision, and each that may be a human's.
 fn review_entries(page: &Page, roster: &Roster) -> Vec<Yaml> {
@@ -609,8 +618,10 @@ pub fn apply_promotion(
         return Err(malformed(e));
     }
     // `base` commits to the page's bytes, but the human is shown only the
-    // diff: an edit already in the page must not pass under this signature.
-    if let Some(Err(detail)) = current.map(check_own_stamp) {
+    // diff: an edit already in the page must not pass under this signature,
+    // unless the diff shows the whole page.
+    let unseen = current.filter(|text| !shows_whole_page(text, proposal));
+    if let Some(Err(detail)) = unseen.map(check_own_stamp) {
         return Err(ApplyRefusal::EditedAfterReview {
             case,
             page: page_id.to_owned(),
@@ -837,7 +848,7 @@ pub fn apply_promotion(
 /// A `verified` stamp that cites a decision, as `vault apply` writes one
 /// (read back by `vault apply` to tell whether a case is already applied, and
 /// by `vault verify`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DecisionStamp {
     /// Its position in the page's `verified` sequence.
     pub index: usize,
@@ -1569,7 +1580,13 @@ mod tests {
         assert!(carries(&after));
         assert!(carries(&after.replace("first claim", "another claim")));
         assert!(carries(&after.replace("second claim\n", "")));
-        assert!(!carries(&after.replace("first claim", "x").replace("second claim", "y")));
+        let altered = |t: &str| t.replace("first claim", "x").replace("second claim", "y");
+        assert!(!carries(&altered(&after)));
+        // The page still says its last change was this one.
+        let stamped = apply_promotion(PAGE, Some(DRAFT), &p, &citation(&p, B41, true), &roster())
+            .unwrap()
+            .text;
+        assert!(!change_is_left(&altered(&stamped), &p) && carries(&altered(&stamped)));
         // A change that only removed a line is taken out by putting it back.
         let shorter = DRAFT.replace("body\n", "");
         let p = proposal_with(Level::Content, whole_diff(DRAFT, &shorter))
@@ -1580,7 +1597,8 @@ mod tests {
     }
 
     /// A page edited after its last decision stamp takes no further change,
-    /// though the proposal commits to the page as edited.
+    /// though the proposal commits to the page as edited, unless its diff
+    /// shows the whole page.
     #[test]
     fn a_page_edited_after_its_stamp_takes_no_further_change() {
         let p = amend().with_base(page_digest(Some(DRAFT)));
@@ -1592,13 +1610,19 @@ mod tests {
             (format!("{page}an edit by hand\n"), Some("EDITED_AFTER_REVIEW")),
         ] {
             let after = format!("{current}the change proposed\n");
-            let p = proposal_with(Level::Content, whole_diff(&current, &after))
-                .with_base(page_digest(Some(&current)));
-            let refused =
-                apply_promotion(PAGE, Some(&current), &p, &citation(&p, B41, true), &roster())
-                    .err()
-                    .map(|e| e.code());
-            assert_eq!(refused, expected);
+            let last = current.lines().count();
+            let line = current.lines().last().unwrap();
+            let part = format!(
+                "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{last},1 +{last},2 @@\n {line}\n+the change proposed\n"
+            );
+            for (diff, expected) in [(part, expected), (whole_diff(&current, &after), None)] {
+                let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(&current)));
+                let refused =
+                    apply_promotion(PAGE, Some(&current), &p, &citation(&p, B41, true), &roster())
+                        .err()
+                        .map(|e| e.code());
+                assert_eq!(refused, expected);
+            }
         }
     }
 

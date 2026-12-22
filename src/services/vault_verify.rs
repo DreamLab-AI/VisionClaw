@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 
 use nostr_bbs_core::event::NostrEvent;
 use vault_core::apply::{bind_request, Citation, DecisionStamp};
-use vault_core::proposal::PatchProposal;
+use vault_core::verify::{Backing, NotBacked, Reason};
 
 use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal;
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
@@ -48,63 +48,57 @@ use crate::services::acsp::forum_confirmation::{
 use crate::services::vault_apply::rfc3339;
 use crate::services::signed_decision::{supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster};
 
-/// The signed events behind a stamp, checked.
-#[derive(Debug, Clone)]
-pub struct Backing {
-    /// Where the events came from.
-    pub source: String,
-    /// The proposal the human was shown.
-    pub proposal: PatchProposal,
-    /// What `vault apply` cites for it.
-    pub citation: Citation,
+/// What a stamp that is not backed by the signed events says to a reader.
+const REFUTED: &str = "the signed events do not back its stamp";
+const UNANSWERED: &str = "the forum could not be asked; run it again later";
+const MISSING: &str = "the signed events its stamp cites are not held there";
+const SIGNER_UNKNOWN: &str = "a signer is not on the list of approvers (VISIONCLAW_DECISION_APPROVERS)";
+
+fn refuted(why: impl Into<String>) -> NotBacked {
+    NotBacked::Refuted(Reason::new(REFUTED, why))
 }
 
-/// Why the signed events do not back a stamp.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotBacked {
-    /// The reason, naming no other page.
-    pub why: String,
-    /// The other page the events name, when that is the reason.
-    pub other_page: Option<String>,
-    /// The forum could not be asked, or has not settled: this says nothing
-    /// about the page.
-    pub unanswered: bool,
+fn unanswered(why: impl Into<String>) -> NotBacked {
+    NotBacked::Unanswered(Reason::new(UNANSWERED, why))
 }
 
-impl NotBacked {
-    fn unanswered(why: String) -> Self {
-        Self {
-            unanswered: true,
-            ..why.into()
-        }
-    }
+fn missing(why: impl Into<String>) -> NotBacked {
+    NotBacked::Missing(Reason::new(MISSING, why))
+}
 
-    /// What `f` says of the stamp: nothing, when the forum was not heard.
-    fn of(f: &ForumFailure, why: String) -> Self {
-        match f.class {
-            FailureClass::Unreachable
-            | FailureClass::NotConfigured
-            | FailureClass::NotYetConsistent => Self::unanswered(why),
-            FailureClass::Disagreement | FailureClass::NotHeld | FailureClass::InvalidResponse => {
-                why.into()
-            }
+/// What `f`, the reason the decisions on a case do not verify, says of a
+/// stamp.
+fn of_failure(f: &ForumFailure, why: String) -> NotBacked {
+    match f.class {
+        FailureClass::Unreachable | FailureClass::NotConfigured | FailureClass::NotYetConsistent => {
+            unanswered(why)
         }
+        FailureClass::NotHeld => missing(why),
+        _ if f.why.starts_with("the forum holds no decision")
+            || f.why.contains("without the first-order decision") =>
+        {
+            missing(why)
+        }
+        FailureClass::Disagreement | FailureClass::InvalidResponse => refuted(why),
     }
 }
 
-impl From<String> for NotBacked {
-    fn from(why: String) -> Self {
-        Self {
-            why,
-            other_page: None,
-            unanswered: false,
-        }
+/// A forum, or what stands for one, that also serves the request a stamp
+/// cites.
+pub(crate) trait EventReader: ForumReader {
+    /// The signed event `id`, or `None` when it is not held.
+    async fn signed_event(&self, id: &str) -> Result<Option<NostrEvent>, String>;
+}
+
+impl EventReader for LiveForum {
+    async fn signed_event(&self, id: &str) -> Result<Option<NostrEvent>, String> {
+        self.event_by_id(id).await
     }
 }
 
-impl From<&str> for NotBacked {
-    fn from(why: &str) -> Self {
-        why.to_string().into()
+impl EventReader for DirectoryForum {
+    async fn signed_event(&self, id: &str) -> Result<Option<NostrEvent>, String> {
+        Ok(self.by_id(id))
     }
 }
 
@@ -280,153 +274,166 @@ impl VaultVerifier {
         }
     }
 
-    async fn request(&self, id: &str) -> Result<Option<NostrEvent>, String> {
-        match &self.reader {
-            Reader::Directory(d) => Ok(d.by_id(id)),
-            Reader::Live { forum, .. } => forum.event_by_id(id).await,
-        }
-    }
-
     /// Check `stamp`, a decision stamp of page `page_id`. `Ok` is
-    /// what the page must have been made from; `Err` is why the stamp is
-    /// invalid.
+    /// what the page must have been made from.
     ///
     /// # Errors
-    /// Why the signed events do not back the stamp; or that the forum could not
-    /// be read ([`NotBacked::unanswered`]).
+    /// Why the signed events do not back the stamp.
     pub async fn check(&self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
-        let case_id = stamp.case.as_deref().ok_or("the stamp names no case")?;
-        let request_id = stamp.proposal.as_deref().ok_or("the stamp names no proposal")?;
-        // The proposal.
-        let request = self
-            .request(request_id)
-            .await
-            .map_err(|e| NotBacked::unanswered(format!("the proposal {request_id} could not be fetched: {e}")))?
-            .ok_or_else(|| format!("the proposal {request_id} the stamp cites is not found"))?;
-        nostr_bbs_core::event::verify_event_strict(&request)
-            .map_err(|e| format!("the proposal {request_id} does not verify: {e}"))?;
-        if request.kind != nostr_bbs_core::governance::KIND_ACTION_REQUEST
-            || nostr_bbs_core::governance::extract_d_tag(&request.tags) != Some(case_id)
-        {
-            return Err(format!(
-                "the proposal {request_id} is not a kind-31402 for case {case_id}"
-            )
-            .into());
+        match &self.reader {
+            Reader::Directory(d) => check_stamp(d, &self.roster, &self.source, page_id, stamp).await,
+            Reader::Live { forum, .. } => check_stamp(forum, &self.roster, &self.source, page_id, stamp).await,
         }
-        let proposal = bind_request(case_id, &request.content).map_err(|r| format!("the proposal does not bind: {r}"))?;
-        if proposal.page != page_id {
-            return Err(NotBacked {
-                why: "the proposal is for another page, not this page".into(),
-                other_page: Some(proposal.page),
-                unanswered: false,
-            });
-        }
-        if proposal.base != stamp.base {
-            return Err("the stamp's base is not the prior page the proposal committed to".into());
-        }
-        // The decision chain, admitted as `vault apply` admits it.
-        let view = match &self.reader {
-            Reader::Directory(d) => forum_confirmation::read_forum_view(d, case_id).await,
-            Reader::Live { forum, .. } => forum_confirmation::read_forum_view(forum, case_id).await,
-        }
-        .map_err(|f| NotBacked::of(&f, format!("the forum's decisions on {case_id} could not be read: {f}")))?;
-        let authority = DecisionAuthority {
-            roster: self.roster.clone(),
-            agent_keys: [request.pubkey.to_ascii_lowercase()].into_iter().collect(),
-            policy: AgentOnlyPolicy::refused(),
-            now_s: crate::handlers::enrichment_proposals_handler::now_s(),
-        };
-        let stored = EnrichmentProposal {
-            case_id: case_id.to_string(),
-            category: Some(crate::services::vault_apply::VAULT_CASE_CATEGORY.to_string()),
-            source_iri: Some(proposal.iri.clone()),
-            proposal_json: serde_json::json!({
-                "proposal": proposal,
-                "request_event_id": request.id.to_ascii_lowercase(),
-            }),
-            status: "approved".to_string(),
-            created_at: 0,
-            updated_at: 0,
-        };
-        let admit_root = |ev: &NostrEvent| {
-            admit_signed_decision(case_id, ev, Some(request.clone()), Some(&stored), |_| None, &authority)
-                .map(|v| forum_confirmation::AdmittedRoot {
-                    action: v.action,
-                    signer: v.signer,
-                    created_at: v.created_at,
-                    request_signer: v.request_signer,
-                })
-                .map_err(|r| format!("the decision {} is not admissible: {} {}", ev.id, r.code, r.error))
-        };
-        let chain = forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &authority, &stored)
-            .map_err(|f| NotBacked::of(&f, format!("the decisions on {case_id} do not verify: {f}")))?;
-        let f = &chain.in_force;
-        if !f.permits_application() {
-            return Err(format!(
-                "the outcome in force on {case_id} is '{}' ({}, after {} supersession(s)), not an approval in force",
-                f.outcome, f.event_id, f.depth
-            )
-            .into());
-        }
-        // Every link is an approval, so a page applied under one that a later
-        // approval superseded still stands.
-        if !chain
-            .links
-            .iter()
-            .any(|l| l.event_id.eq_ignore_ascii_case(&stamp.decision))
-        {
-            return Err(format!(
-                "the decision in force on {case_id} is {}, and the stamp's {} is not on its chain",
-                f.event_id, stamp.decision
-            )
-            .into());
-        }
-        let served: Vec<NostrEvent> = view
-            .rows
-            .iter()
-            .filter_map(|r| r.signed_event.clone())
-            .filter_map(|v| serde_json::from_value(v).ok())
-            .chain(view.relay.clone().unwrap_or_default())
-            .collect();
-        let event = |id: &str| {
-            served
-                .iter()
-                .chain(chain.supersessions.iter())
-                .find(|e| e.id.eq_ignore_ascii_case(id))
-                .ok_or_else(|| format!("the decision {id} was not among the events read"))
-        };
-        for id in [&f.event_id, &stamp.decision] {
-            let signer = &event(id)?.pubkey;
-            if self.roster.label_of(&signer.to_ascii_lowercase()) != Some(ApproverLabel::Human) {
-                return Err(format!(
-                    "the decision {id} is signed by {signer}, which is not a human roster key"
-                )
-                .into());
-            }
-        }
-        let decision = event(&stamp.decision)?;
-        let decider = decision.pubkey.to_ascii_lowercase();
-        if stamp.by != format!("{}{decider}", vault_core::principal::DID_NOSTR) {
-            return Err(format!(
-                "the stamp names decider {}, but the decision is signed by {decider}",
-                stamp.by
-            )
-            .into());
-        }
-        Ok(Backing {
-            source: self.source.clone(),
-            citation: Citation {
-                case_id: case_id.to_string(),
-                proposal_event_id: request.id.to_ascii_lowercase(),
-                proposal_signed_at: rfc3339(request.created_at),
-                decision_event_id: decision.id.to_ascii_lowercase(),
-                decision_signed_at: rfc3339(decision.created_at),
-                decider,
-                human: true,
-            },
-            proposal,
-        })
     }
+}
+
+/// [`VaultVerifier::check`] against `reader`, under the approvers `roster`;
+/// `vault apply` asks its own forum with it before it writes.
+pub(crate) async fn check_stamp(
+    reader: &impl EventReader,
+    roster: &ApproverRoster,
+    source: &str,
+    page_id: &str,
+    stamp: &DecisionStamp,
+) -> Result<Backing, NotBacked> {
+    let case_id = stamp.case.as_deref().ok_or_else(|| refuted("the stamp names no case"))?;
+    let request_id = stamp.proposal.as_deref().ok_or_else(|| refuted("the stamp names no proposal"))?;
+    // The proposal.
+    let request = reader
+        .signed_event(request_id)
+        .await
+        .map_err(|e| unanswered(format!("the proposal {request_id} could not be fetched: {e}")))?
+        .ok_or_else(|| missing(format!("the proposal {request_id} the stamp cites is not found")))?;
+    nostr_bbs_core::event::verify_event_strict(&request)
+        .map_err(|e| refuted(format!("the proposal {request_id} does not verify: {e}")))?;
+    if request.kind != nostr_bbs_core::governance::KIND_ACTION_REQUEST
+        || nostr_bbs_core::governance::extract_d_tag(&request.tags) != Some(case_id)
+    {
+        return Err(refuted(format!("the proposal {request_id} is not a kind-31402 for case {case_id}")));
+    }
+    let proposal = bind_request(case_id, &request.content).map_err(|r| refuted(format!("the proposal does not bind: {r}")))?;
+    if proposal.page != page_id {
+        return Err(NotBacked::Refuted(Reason {
+            other_page: Some(proposal.page),
+            ..Reason::new(REFUTED, "the proposal is for another page, not this page")
+        }));
+    }
+    if proposal.base != stamp.base {
+        return Err(refuted("the stamp's base is not the prior page the proposal committed to"));
+    }
+    // The decision chain, admitted as `vault apply` admits it.
+    let view = forum_confirmation::read_forum_view(reader, case_id)
+        .await
+        .map_err(|f| of_failure(&f, format!("the forum's decisions on {case_id} could not be read: {f}")))?;
+    let authority = DecisionAuthority {
+        roster: roster.clone(),
+        agent_keys: [request.pubkey.to_ascii_lowercase()].into_iter().collect(),
+        policy: AgentOnlyPolicy::refused(),
+        now_s: crate::handlers::enrichment_proposals_handler::now_s(),
+    };
+    let stored = EnrichmentProposal {
+        case_id: case_id.to_string(),
+        category: Some(crate::services::vault_apply::VAULT_CASE_CATEGORY.to_string()),
+        source_iri: Some(proposal.iri.clone()),
+        proposal_json: serde_json::json!({
+            "proposal": proposal,
+            "request_event_id": request.id.to_ascii_lowercase(),
+        }),
+        status: "approved".to_string(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    // The decisions the forum itself holds.
+    let served: Vec<NostrEvent> = view
+        .rows
+        .iter()
+        .filter_map(|r| r.signed_event.clone())
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect();
+    let label = |e: &NostrEvent| roster.label_of(&e.pubkey.to_ascii_lowercase());
+    let admit_root = |ev: &NostrEvent| {
+        admit_signed_decision(case_id, ev, Some(request.clone()), Some(&stored), |_| None, &authority)
+            .map(|v| forum_confirmation::AdmittedRoot {
+                action: v.action,
+                signer: v.signer,
+                created_at: v.created_at,
+                request_signer: v.request_signer,
+            })
+            .map_err(|r| format!("the decision {} is not admissible: {} {}", ev.id, r.code, r.error))
+    };
+    let chain = forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &authority, &stored)
+        .map_err(|f| {
+            let why = format!("the decisions on {case_id} do not verify: {f}");
+            // A signer who has left the list (or a list that is wrong) is not
+            // a forgery: it is not known who that was.
+            match (of_failure(&f, why.clone()), served.iter().find(|e| label(e).is_none())) {
+                (NotBacked::Refuted(_), Some(e)) => NotBacked::SignerUnknown(Reason::new(
+                    SIGNER_UNKNOWN,
+                    format!("the decision {} is signed by {}: {why}", e.id, e.pubkey),
+                )),
+                (other, _) => other,
+            }
+        })?;
+    let f = &chain.in_force;
+    let Some(link) = chain.links.iter().find(|l| l.event_id.eq_ignore_ascii_case(&stamp.decision)) else {
+        return Err(refuted(format!(
+            "the decision in force on {case_id} is {}, and the stamp's {} is not on its chain",
+            f.event_id, stamp.decision
+        )));
+    };
+    let relayed = view.relay.clone().unwrap_or_default();
+    let event = |id: &str| {
+        served
+            .iter()
+            .chain(&relayed)
+            .chain(&chain.supersessions)
+            .find(|e| e.id.eq_ignore_ascii_case(id))
+            .ok_or_else(|| missing(format!("the decision {id} was not among the events read")))
+    };
+    for id in [&f.event_id, &stamp.decision] {
+        let e = event(id)?;
+        if label(e) != Some(ApproverLabel::Human) {
+            return Err(refuted(format!(
+                "the decision {id} is signed by {}, which is not a human roster key",
+                e.pubkey
+            )));
+        }
+    }
+    let decision = event(&stamp.decision)?;
+    let decider = decision.pubkey.to_ascii_lowercase();
+    if stamp.by != format!("{}{decider}", vault_core::principal::DID_NOSTR) {
+        return Err(refuted(format!(
+            "the stamp names decider {}, but the decision is signed by {decider}",
+            stamp.by
+        )));
+    }
+    let backing = Backing {
+        source: source.to_string(),
+        citation: Citation {
+            case_id: case_id.to_string(),
+            proposal_event_id: request.id.to_ascii_lowercase(),
+            proposal_signed_at: rfc3339(request.created_at),
+            decision_event_id: decision.id.to_ascii_lowercase(),
+            decision_signed_at: rfc3339(decision.created_at),
+            decider,
+            human: true,
+        },
+        proposal,
+    };
+    // When every link is an approval, a page applied under one that a later
+    // approval superseded still stands.
+    if f.permits_application() {
+        return Ok(backing);
+    }
+    let why = format!(
+        "the outcome in force on {case_id} is '{}' ({}, after {} supersession(s)), not an approval in force",
+        f.outcome, f.event_id, f.depth
+    );
+    Err(if f.rule.approves(&link.action) {
+        NotBacked::Overturned(Reason::new(REFUTED, why), Box::new(backing))
+    } else {
+        refuted(why)
+    })
 }
 
 #[cfg(test)]
@@ -499,9 +506,9 @@ mod tests {
             backing.source
         );
         assert_eq!((&backing.proposal, &backing.citation), (&p, &citation));
-        let other = v.check("Other", &stamp).await.unwrap_err();
+        let Err(NotBacked::Refuted(other)) = v.check("Other", &stamp).await else { panic!() };
         assert!(
-            other.why.contains("another page") && !other.why.contains("Golden"),
+            other.detail.contains("another page") && !other.detail.contains("Golden"),
             "{other:?}"
         );
         assert_eq!(other.other_page.as_deref(), Some("Golden"));
@@ -513,14 +520,23 @@ mod tests {
             .sign_with_keys(&human())
             .unwrap();
         std::fs::write(dir.path().join("later.json"), json(&reject).to_string()).unwrap();
-        let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers).await.unwrap();
-        let why = v.check("Golden", &stamp).await.unwrap_err();
-        assert!(why.why.contains("not an approval in force"), "{why:?}");
+        let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers.clone()).await.unwrap();
+        let Err(NotBacked::Overturned(why, was)) = v.check("Golden", &stamp).await else { panic!() };
+        assert!(why.detail.contains("not an approval in force"), "{why:?}");
+        assert_eq!((&was.proposal, &was.citation), (&p, &citation));
 
-        // A decider VisionClaw's roster does not hold: not admitted.
+        // A decider VisionClaw's roster does not hold: who it was is unknown.
         std::fs::remove_file(dir.path().join("later.json")).unwrap();
         let other = ApproverRoster::parse(&Keys::generate().public_key().to_hex()).unwrap();
         let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), other).await.unwrap();
-        assert!(v.check("Golden", &stamp).await.is_err());
+        assert!(matches!(v.check("Golden", &stamp).await, Err(NotBacked::SignerUnknown(_))));
+
+        // The decision is lost, and then every event.
+        let connect = || VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers.clone());
+        for left in [serde_json::json!([json(&request)]), serde_json::json!([])] {
+            std::fs::write(dir.path().join("events.json"), left.to_string()).unwrap();
+            let got = connect().await.unwrap().check("Golden", &stamp).await;
+            assert!(matches!(got, Err(NotBacked::Missing(_))), "{got:?}");
+        }
     }
 }
