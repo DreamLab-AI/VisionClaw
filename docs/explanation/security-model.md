@@ -255,15 +255,24 @@ cross-user settings leakage.
 
 ### Web Access Control
 
-Each pod is provisioned with a `.acl` resource at its root following WAC (Web
-Access Control) semantics. The default grant is:
+Each pod (`/<npub>/`) is made with a `.acl` resource of its own, following WAC (Web
+Access Control) semantics. It grants:
 
-- **Owner** (the `npub` WebID): read, write, append, control.
-- **VisionClaw server WebID**: read, write, scoped to `agent-memory/`.
-- **Public**: no access.
+- **Owner** (the pod's `npub`): read, write, append and control, in the whole pod.
+- **Public**: reading the listing of the pod's top folder, and nothing in it. A caller
+  who has not signed in is refused even that unless `SOLID_ALLOW_ANONYMOUS` is on.
 
 The pod is embedded (`solid-pod-rs`, served at `/api/solid`) and applies the WAC
-rule on every request.
+rule on every request. Three rules are the server's own:
+
+- Making a pod writes nothing outside it. There is no access rule at the root of the
+  store, so what has no rule above it is closed. Earlier releases wrote one there:
+  [`root-access-rule`](../reference/cli.md#commands-of-the-server-binary) finds it.
+- Reading or writing an access document (`.acl`) or metadata document (`.meta`) takes
+  Control of what it describes, by any method and however its name is spelt. An access
+  document that holds no rule is refused (422).
+- Adding to a folder needs Append. Replacing what is there needs Write: a `Slug` that is
+  taken is otherwise given another name.
 
 ### NIP-26 delegation
 

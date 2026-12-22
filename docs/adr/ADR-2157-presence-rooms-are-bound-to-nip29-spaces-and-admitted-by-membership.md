@@ -106,3 +106,7 @@ A room id and a DID are parsed to lower case, so a room has one member limit how
 ## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
 
 A live session in a private room is asked about again every second, and closed with 4403 when its key is no longer on the operator's list or the list cannot be read. This corrects "no re-check of a live session" above for the configured implementation. The signed 39002 list, and with it D = 90 s, is still not implemented.
+
+## Note — 2026-12-22 (`9a2ee64bc`)
+
+Not being able to read the operator's list is now told apart from not being on it (`RoomError::AdmissionUnknown`). New entries are refused in both cases. A member inside is put out at the next look, a second later at most, when the list does not name them, and after five failed looks in a row, about five seconds, when it cannot be read. A list half-written for a moment therefore no longer empties a room.

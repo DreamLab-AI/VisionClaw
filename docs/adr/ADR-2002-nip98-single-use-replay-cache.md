@@ -313,3 +313,7 @@ The window, the cache, its limits and the order of the checks are unchanged. The
 **A verified request keeps its signer.** The gate in front of `/api` uses the signature up. The pod handlers used to verify it again and met their own replay cache, so every signed pod write was refused; they now act for the signer the gate recorded in the request's extensions, which no caller can write to, and verify only where the gate did not. A signature still counts once.
 
 **What the process lock cannot see.** It is a lock on one file in `DATA_DIR`. A server with another `DATA_DIR`, even one that links to the same files, takes a lock of its own, and so does one started after the lock file was deleted under a running server. `docs/SECURITY-profiles.md` says so and says never to delete the file. The decision holds.
+
+## Note — 2026-12-22 (`6deedff78`)
+
+**The pod store is claimed as well.** Start-up now also takes a lock in `SOLID_DATA_ROOT`, so a second server or a command with another `DATA_DIR` but the same pods is refused. A server for which both directories are others is still not seen. The replay cache and its window are unchanged. The decision holds.
