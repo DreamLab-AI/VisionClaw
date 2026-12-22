@@ -178,7 +178,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 

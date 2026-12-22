@@ -98,8 +98,8 @@ not recorded, so legacy support cannot be retired on this evidence.
 
 The header now says `superseded`, which its own `superseded_by: [ADR-2040]` already meant. The record is not archived, because the code still applies the rule it states.
 
-At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault/mod.rs`) still returns `public || owl_class.is_some()`: a page with a valid `owl-class` enters the graph whatever its publication flag says. Branch `feat/visibility-conformance-2026-12-21` (w45) did not change that. It changed what is shown: such a page's node is no longer marked public, so an anonymous reader does not see it.
+At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault/mod.rs`) still returns `public || owl_class.is_some()`: a page with a valid `owl-class` enters the graph whatever its publication flag says. Branch `feat/visibility-conformance-2026-12-21` did not change that. It changed what is shown: such a page's node is no longer marked public, so an anonymous reader does not see it.
 
 Read this record for graph inclusion only. On publication, ontomark's rule is ADR-2112 decision 8: the page's own publication key decides, and a class marker never publishes. ADR-2112's note of this date says what is still to be settled.
 
-**Who decided.** This is the coordinator's recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
+**Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.

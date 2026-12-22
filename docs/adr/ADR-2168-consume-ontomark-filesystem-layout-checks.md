@@ -122,7 +122,7 @@ Re-verified at `66326c866` (`git diff 1f9e79db7..66326c866` over the governed pa
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml`, `crates/vault/Cargo.toml` and `Cargo.lock` bump `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (the lock changes that crate only). `ontomark-compile` and the `shared-corpus-layout` feature are unchanged. The decision holds; `cargo test -p vault` passes (351 unit tests plus the integration suites).
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml`, `crates/vault/Cargo.toml` and `Cargo.lock` bump `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (the lock changes that crate only). `ontomark-compile` and the `shared-corpus-layout` feature are unchanged. The decision holds; `cargo test -p vault` passes (351 unit tests plus the integration suites).
 
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
@@ -130,11 +130,11 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `Cargo.lock` and `crates/vault/Cargo.toml` change only by the optional `visionclaw-server` dependency of the new `apply` feature (no new external crate); `crates/vault/src/main.rs` gains the `apply` subcommand. The `shared-layout` feature and its Ontomark layout checks are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `Cargo.lock` and `crates/vault/Cargo.toml` change only by the optional `visionclaw-server` dependency of the new `apply` feature (no new external crate); `crates/vault/src/main.rs` gains the `apply` subcommand. The `shared-layout` feature and its Ontomark layout checks are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `Cargo.lock` and `crates/vault/Cargo.toml` add `env_logger` (already locked) as an optional dependency of the `apply` build; `crates/vault/src/main.rs` adds `vault verify`, which resolves the repository through the same `resolve_repo`, so the ontomark layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `Cargo.lock` and `crates/vault/Cargo.toml` add `env_logger` (already locked) as an optional dependency of the `apply` build; `crates/vault/src/main.rs` adds `vault verify`, which resolves the repository through the same `resolve_repo`, so the ontomark layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
@@ -142,11 +142,11 @@ Governed change since `90bac7b14`: `Cargo.lock` gained one line, `visionclaw-ada
 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.lock` drops the unused `reqwest` of `visionclaw-ontology`. The ontomark crates are unchanged. **The decision holds.**
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.lock` drops the unused `reqwest` of `visionclaw-ontology`. The ontomark crates are unchanged. **The decision holds.**
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` and `Cargo.lock` name `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. The ontomark crates are unchanged. **The decision holds.**
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` and `Cargo.lock` name `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. The ontomark crates are unchanged. **The decision holds.**
 
 ## Re-verification — 2026-12-22
 
@@ -154,7 +154,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `Cargo.lock` moves `ontomark-parse` 0.1.4 to 0.1.5 and drops `vault-core`'s `bech32` edge; `crates/vault/src/main.rs` changed one argument and `crates/vault/tests/shared_layout.rs` its fixture's vocabulary version (`1b98e6c6b`, `6cca64519`). The layout checks still come from ontomark's crate; `shared_layout` passes.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `Cargo.lock` moves `ontomark-parse` 0.1.4 to 0.1.5 and drops `vault-core`'s `bech32` edge; `crates/vault/src/main.rs` changed one argument and `crates/vault/tests/shared_layout.rs` its fixture's vocabulary version (`1b98e6c6b`, `6cca64519`). The layout checks still come from ontomark's crate; `shared_layout` passes.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

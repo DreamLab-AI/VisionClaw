@@ -1,14 +1,14 @@
 //! The single-writer rule of the case tables, enforced by scanning the
-//! repository's sources (independent review 3, made whole by independent
-//! review 4, L3).
+//! repository's sources, as whole statements
+//! and in every language used here.
 //!
 //! No source outside `lifecycle.rs` may insert into, update, delete from or
 //! replace into the case, decision, supersession, supersession-inbox or
 //! transition tables, nor create a trigger or view over them. The scan:
 //!
 //! * covers `src/`, `tests/`, `scripts/`, `crates/` and `migrations/`, in
-//!   Rust, Python, SQL, shell and JavaScript/TypeScript sources (before
-//!   review 4 it read only `*.rs` under `src/` and `tests/`, so the probe in
+//!   Rust, Python, SQL, shell and JavaScript/TypeScript sources (an
+//!   earlier version read only `*.rs` under `src/` and `tests/`, so the probe in
 //!   `scripts/activation/adr-2110-check.py` wrote the live tables unseen);
 //! * matches whole statements, not lines: whitespace (newlines included),
 //!   Rust `\` line continuations and adjacent string-literal joins are
@@ -144,7 +144,7 @@ fn no_source_outside_the_lifecycle_module_writes_the_case_tables() {
     assert!(offenders.is_empty(), "writes to the case tables outside the state machine:\n{}", offenders.join("\n"));
 }
 
-/// The pattern sees what the line-by-line scan of review 3 missed, and
+/// The pattern sees what the line-by-line scan before it missed, and
 /// nothing that only reads or names a table.
 #[test]
 fn the_scan_matches_whole_statements_qualified_and_quoted_names_and_triggers() {

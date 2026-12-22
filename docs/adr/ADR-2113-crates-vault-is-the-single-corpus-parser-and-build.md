@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2113 — `crates/vault` is the single corpus parser and build
 
-> **Current state, 2026-12-21.** **`crates/vault` is no longer the single corpus parser and build.** `ontomark` (its own repository) builds the published corpus; `crates/vault` remains for the governed verbs (`propose`, `apply`) and `vault-core` for ingest. Also: `build --with-rvdb` sends page text to a fixed LAN address when no endpoint is given (`crates/vault/src/build/rvdb.rs`, `DEFAULT_ENDPOINT`; `ontomark` has the same default), so name the endpoint explicitly. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **`crates/vault` is no longer the single corpus parser and build.** `ontomark` (its own repository) builds the published corpus; `crates/vault` remains for the governed verbs (`propose`, `apply`) and `vault-core` for ingest. Also: `build --with-rvdb` sends page text to a fixed LAN address when no endpoint is given (`crates/vault/src/build/rvdb.rs`, `DEFAULT_ENDPOINT`; `ontomark` has the same default), so name the endpoint explicitly. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 > Current amendment: [ADR-2117](ADR-2117-retire-corpus-format-migration.md)
 > removes the completed one-shot converter and core fence reader. Migration
@@ -484,14 +484,14 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `crates/vault/src/nostr.rs`: `vault propose` files requests under `vc-vault-<digest>` and no longer adds a NIP-40 `expiration` tag (ADR-2234). `vault` is still the single corpus parser and build; the governed `vault apply` writes pages through `vault-core`'s parser and renderer. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault/src/nostr.rs`: `vault propose` files requests under `vc-vault-<digest>` and no longer adds a NIP-40 `expiration` tag (ADR-2234). `vault` is still the single corpus parser and build; the governed `vault apply` writes pages through `vault-core`'s parser and renderer. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`. Pages are still parsed by the one parser. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`. Pages are still parsed by the one parser. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

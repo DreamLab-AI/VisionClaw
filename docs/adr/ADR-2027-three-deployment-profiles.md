@@ -411,7 +411,7 @@ Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose changes are: removal of the dev service's `agentbox/schema` bind mount (ten lines, which shifts every later anchor up by ten), the `loom` port now bound to `${LOOM_BIND:-127.0.0.1}`, and the `codescape` estate scene repointed from `agentbox` to `stratum-extensions`. No security-profile flag or default moved. Anchors at `a33927b16`: demo-open inversions `RBAC_PUBLIC_READS:-1` `docker-compose.unified.yml:150`, `RBAC_ALLOW_OWNERLESS:-1` `:151`, `RBAC_OWNER_PUBKEY` `:152`, `RBAC_DEFAULT_ROLE:-editor` `:158`, `PUBKEY_VISIBILITY_FILTER:-1` `:164`; `VISIONCLAW_SECURITY_PROFILE` is still defaulted empty in the common block (`:15`), so the shipped compose still declares no profile and `implementation_status: partial` stands. The other governed paths (`src/config/security_profile.rs`, `src/middleware/rbac_gate.rs`, `src/main.rs`, `src/services/role_store.rs`, `socket_flow_handler/position_updates.rs`) are unchanged in the range. The decision (three profiles, six flags, compose booting demo-open) holds. Read from the diff and source only; nothing was run. In `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20), `src/services/role_store.rs` changes the code default for an unset or empty `RBAC_DEFAULT_ROLE` from `editor` to `viewer` (`UserRole::default_authenticated()`, `src/models/rbac.rs`). The profile table is unchanged: demo-open and single-tenant still require `RBAC_DEFAULT_ROLE=editor` exactly and multi-user-locked `viewer` (`src/config/security_profile.rs` `expected_flags`), and the development compose service still sets `${RBAC_DEFAULT_ROLE:-editor}`. What changes is a deployment that declares no default, such as the production service: unknown signers now read only. `implementation_status: partial` stands for the reason the audit gives (no template or launcher declares `VISIONCLAW_SECURITY_PROFILE`); that fix was not made here, because the owner's standing rule keeps launch scripts and build configuration out of this sprint, and is handed to the owner as a patch. The multi-person default profile remains the owner's choice. Checked by `cargo test --lib -- rbac role_store auth security_profile admin` (127 passed; two GPU tests that match the filter fail here for want of a CUDA device).
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose changes are: removal of the dev service's `agentbox/schema` bind mount (ten lines, which shifts every later anchor up by ten), the `loom` port now bound to `${LOOM_BIND:-127.0.0.1}`, and the `codescape` estate scene repointed from `agentbox` to `stratum-extensions`. No security-profile flag or default moved. Anchors at `a33927b16`: demo-open inversions `RBAC_PUBLIC_READS:-1` `docker-compose.unified.yml:150`, `RBAC_ALLOW_OWNERLESS:-1` `:151`, `RBAC_OWNER_PUBKEY` `:152`, `RBAC_DEFAULT_ROLE:-editor` `:158`, `PUBKEY_VISIBILITY_FILTER:-1` `:164`; `VISIONCLAW_SECURITY_PROFILE` is still defaulted empty in the common block (`:15`), so the shipped compose still declares no profile and `implementation_status: partial` stands. The other governed paths (`src/config/security_profile.rs`, `src/middleware/rbac_gate.rs`, `src/main.rs`, `src/services/role_store.rs`, `socket_flow_handler/position_updates.rs`) are unchanged in the range. The decision (three profiles, six flags, compose booting demo-open) holds. Read from the diff and source only; nothing was run. In `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20), `src/services/role_store.rs` changes the code default for an unset or empty `RBAC_DEFAULT_ROLE` from `editor` to `viewer` (`UserRole::default_authenticated()`, `src/models/rbac.rs`). The profile table is unchanged: demo-open and single-tenant still require `RBAC_DEFAULT_ROLE=editor` exactly and multi-user-locked `viewer` (`src/config/security_profile.rs` `expected_flags`), and the development compose service still sets `${RBAC_DEFAULT_ROLE:-editor}`. What changes is a deployment that declares no default, such as the production service: unknown signers now read only. `implementation_status: partial` stands for the reason the audit gives (no template or launcher declares `VISIONCLAW_SECURITY_PROFILE`); that fix was not made here, because the owner's standing rule keeps launch scripts and build configuration out of this sprint, and is handed to the owner as a patch. The multi-person default profile remains the owner's choice. Checked by `cargo test --lib -- rbac role_store auth security_profile admin` (127 passed; two GPU tests that match the filter fail here for want of a CUDA device).
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -423,7 +423,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed.
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
@@ -432,7 +432,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 - `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
@@ -441,15 +441,15 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
-- `src/services/role_store.rs` (`cea314a60`): the start-up log names the effective default role and where it came from, so the profile actually in force is visible; profile values are unchanged. Compose defaults: see `w11-visionclaw-rbac-compose-defaults.patch` (not applied; build configuration).
+- `src/services/role_store.rs` (`cea314a60`): the start-up log names the effective default role and where it came from, so the profile actually in force is visible; profile values are unchanged. Compose defaults: see the patch for the owner (not applied; build configuration).
 
 The decision holds.
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `src/config/security_profile.rs` (`df0b05275`): `determine_production` adds a separate reading of `VISIONCLAW_SECURITY_PROFILE`: a declared ratified profile makes governance decisions run under production rules (agent-only sign-off off by default, the forum gate, the elevation actors opt-in). The three profiles, their flag table and the boot assertion are unchanged.
 
@@ -467,7 +467,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. `position_updates.rs` (`33aeaec2a`) reads the role for each drag and pin message and tells a refused client why. The profiles and the default role each one sets are unchanged.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. `position_updates.rs` (`33aeaec2a`) reads the role for each drag and pin message and tells a refused client why. The profiles and the default role each one sets are unchanged.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

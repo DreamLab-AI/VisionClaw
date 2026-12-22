@@ -157,7 +157,7 @@ pub struct PatchProposal {
     /// the WHOLE prior page ([`crate::apply::page_digest`]: `sha256:<hex>`
     /// over its bytes, or `absent` for a creation). Inside the digest, so the
     /// case id commits to it; `vault apply` refuses (`STALE`) a page whose
-    /// digest differs in any byte (independent review 19, B3). Absent in a
+    /// digest differs in any byte. Absent in a
     /// grouped proposal, and in one made before the binding existed (which
     /// `vault apply` refuses).
     #[serde(default, skip_serializing_if = "Option::is_none")]

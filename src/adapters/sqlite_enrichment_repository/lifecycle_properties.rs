@@ -1,4 +1,4 @@
-//! Property test of the case state machine (independent review 4).
+//! Property test of the case state machine.
 //!
 //! Random sequences of events are driven against the real store, through the
 //! same calls the actors, the relay intake, the retry route and boot
@@ -13,7 +13,7 @@
 //! is in the table under its cause). A failing sequence is shrunk by removing
 //! events while it still fails, and the shortest is printed.
 //!
-//! Independent review 6 added:
+//! Added on 2026-12-21:
 //!
 //! * F2: a re-approval superseding the refusal in force (`Reinstate`), in any
 //!   state, including the reviewer's sequence while `applying`. Invariant,
@@ -56,7 +56,7 @@
 //!   timeout itself is the HTTP client's (`github_pr_service`), tested there
 //!   against a server that never answers; this test cannot see it.
 //!
-//! Independent review 8 added (and replaced the oracles it named as
+//! Added later that day (and replaced the oracles it named as
 //! self-fulfilling with ones computed from the raw rows):
 //!
 //! * I1 is judged by [`independent_permits`] (the signed decision and every
@@ -87,14 +87,14 @@
 //! * Item 5: a row with an unreadable body (`MalformedRow`); every boot must
 //!   still succeed.
 //!
-//! Point-of-use confirmation (after independent review 12) added a FORUM VIEW
+//! Point-of-use confirmation added a FORUM VIEW
 //! beside the local store: the forum's own chain of each case, which may
 //! differ from the local one. Every decision and supersession the sequence
 //! publishes reaches the forum by its rules (one first-order decision per
 //! case, one successor per decision); `ForumOnlySupersede` is one the
 //! subscription never delivered (missed at boot, after a reconnect, past a
 //! page limit, in a lag, lost to a store error); `ApproveNotForwarded` is a
-//! decide-route approval the forum refused to store (review 10's
+//! decide-route approval the forum refused to store (a
 //! divergence). `OpenPr` runs the actor's sequence: the forum's chain is
 //! judged by the production rule ([`crate::services::acsp::forum_confirmation::judge`]
 //! over [`super::lifecycle::outcome_in_force_of_chain`]), its links are
@@ -146,8 +146,8 @@ enum Ev {
     /// A re-approval superseding the refusal in force (independent review
     /// 6, F2): an approval brought back into force by a supersession.
     Reinstate(usize),
-    /// A second successor of the decision signed BEFORE the first one
-    /// (independent review 6, F3): a backdated sibling.
+    /// A second successor of the decision signed BEFORE the first one:
+    /// a backdated sibling.
     SupersedeSiblingBackdated(usize, bool),
     Claim(usize),
     /// The application asks the store, then requests the pull request.
@@ -155,7 +155,7 @@ enum Ev {
     FailApplication(usize),
     Retry(usize),
     Restart,
-    /// Independent review 6, F5: a restart under a clock 60 s behind every
+    /// A restart under a clock 60 s behind every
     /// claim taken so far.
     RestartClockBack,
     LateReconcile,
@@ -164,25 +164,25 @@ enum Ev {
     WriteBackUnsigned(usize),
     WriteBackCommitted(usize),
     ResolvePr(usize, bool),
-    /// Independent review 6, F6: a restart whose boot reconciliation cannot
+    /// A restart whose boot reconciliation cannot
     /// read the store (the case table is unreadable while it runs).
     RestartBootFails,
-    /// Independent review 6, F6: the actor tries boot reconciliation again
+    /// The actor tries boot reconciliation again
     /// after its back-off.
     ReconcileRetry,
-    /// Independent review 6, F11: the application asks the store, then the
+    /// The application asks the store, then the
     /// GitHub call times out.
     OpenPrTimesOut(usize),
-    /// Independent review 6, F8: a row an earlier version left `applying`
+    /// A row an earlier version left `applying`
     /// with no signed approval, as the next generation of the subject.
     LegacyApplyingUnsigned(usize),
-    /// Independent review 6, F7: a signed, attributed approval recorded the
+    /// A signed, attributed approval recorded the
     /// way an earlier version did, without its signed event.
     ApproveLegacy(usize),
-    /// Independent review 6, F1: a case opened while the relay could not
+    /// A case opened while the relay could not
     /// confirm it holds the request (first proposal, or a re-proposal).
     OpenUnconfirmed(usize),
-    /// One cycle's re-check of every unconfirmed request (review 8, N1),
+    /// One cycle's re-check of every unconfirmed request,
     /// after the virtual clock moved on `advance` × 10 min. The relay's
     /// answer, by `seed`: 0-63 unreachable for every request; 64-95 every
     /// request not re-sendable from this server; 96-127 held for every
@@ -190,39 +190,39 @@ enum Ev {
     /// not held then stored on re-send, refused, unreachable, not
     /// re-sendable).
     Recheck(u8, u8),
-    /// Review 8, N4: a supersession of the outcome in force whose signed
+    /// A supersession of the outcome in force whose signed
     /// action contains U+001F (`approve\u{1f}approve`), recorded as the store
     /// would record one the intake let through.
     SupersedeCrafted(usize),
-    /// Review 8, N2: a supersession of the case's decision parked as the
+    /// A supersession of the case's decision parked as the
     /// intake parks one received before its target (approve or reject;
     /// backdated or not). Received in the order the events run.
     ParkSibling(usize, bool, bool),
-    /// Review 8, N2: the intake settles the parked supersessions.
+    /// The intake settles the parked supersessions.
     Settle,
-    /// Review 8, N3: a legacy `approved` row an earlier version left with
+    /// A legacy `approved` row an earlier version left with
     /// the pull request it opened in its body, and a signed approval kept
     /// without its event; a new process starts (the gate shut until boot).
     LegacyApprovedWithPr(usize),
-    /// Review 8, N3: a legacy `elevating` row with no pull request recorded,
+    /// A legacy `elevating` row with no pull request recorded,
     /// and a signed approval; a new process starts (the gate shut).
     LegacyElevatingNoPr(usize),
-    /// Review 8, item 5: a row whose body cannot be read.
+    /// A row whose body cannot be read.
     MalformedRow,
     /// One cycle's expiry in the running process, the clock past the TTL of
     /// every case open now.
     CycleExpire,
-    /// Review 12 redesign: a higher role supersedes the outcome in force ON
+    /// A higher role supersedes the outcome in force ON
     /// THE FORUM (`true` = approve); the subscription never delivers it.
     ForumOnlySupersede(usize, bool),
-    /// Review 12 redesign (review 10's divergence): a signed approval
+    /// A signed approval
     /// recorded here through the decide route whose forward the forum
     /// refused; the forum never holds it.
     ApproveNotForwarded(usize),
-    /// Review 12 redesign: the drive's automatic retry of every case the
+    /// The drive's automatic retry of every case the
     /// forum did not confirm, its back-off run out.
     AutoRelease,
-    /// Review 12 redesign: as `OpenPr`, but recording the forum's links here
+    /// As `OpenPr`, but recording the forum's links here
     /// fails (a store error), so only the forum's verdict stands between the
     /// case and its pull request.
     OpenPrUnrecorded(usize),
@@ -334,7 +334,7 @@ struct Model {
     gate_open: bool,
     /// The store's file, for making it unreadable during a boot (F6).
     db: std::path::PathBuf,
-    /// Review 12 redesign: the forum's own chain of each case, as the forum
+    /// The forum's own chain of each case, as the forum
     /// stored it: (event id, the link it supersedes or `None` for the
     /// first-order decision, action), in the order stored.
     forum: HashMap<String, Vec<(String, Option<String>, String)>>,
@@ -514,8 +514,8 @@ async fn settle(repo: &SqliteEnrichmentRepository, m: &mut Model) {
     }
 }
 
-/// The actor's sequence immediately before the pull request (review 12
-/// redesign, `case_application::confirm_at_point_of_use`), over the model's
+/// The actor's sequence immediately before the pull request (the
+/// redesign of 2026-12-21, `case_application::confirm_at_point_of_use`), over the model's
 /// forum view: the forum's chain judged by the production rule; its links
 /// that the store lacks recorded as the actor records them; the store's own
 /// check; a case the forum did not confirm held. True when the pull request
@@ -1228,9 +1228,9 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
 /// independently of [`super::lifecycle::OUTCOME_IN_FORCE_SQL`]: the root is
 /// the case's signed decision; each step follows the successor of the
 /// current link (there is one: see [`invariants`], F3); each action is
-/// classified whole, as signed (review 8, N4). A link with a sibling refused
+/// classified whole, as signed. A link with a sibling refused
 /// as a second successor whose kept action is not approval-class counts as a
-/// refusal too (review 8, N2: the forum may have kept that one). `None` when
+/// refusal too (the forum may have kept that one). `None` when
 /// no signed decision is recorded.
 async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> Option<bool> {
     use super::status_for_outcome;
@@ -1266,8 +1266,8 @@ async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> 
     Some(refused)
 }
 
-/// Whether `case_id` may be applied, judged from the raw rows (review 8,
-/// replacing the store's own `permits_application` as the I1 oracle): its
+/// Whether `case_id` may be applied, judged from the raw rows
+/// (replacing the store's own `permits_application` as the I1 oracle): its
 /// signed decision is an attributed approval, and nothing on its chain, nor
 /// a refused sibling of a link, is anything else.
 async fn independent_permits(repo: &SqliteEnrichmentRepository, case_id: &str) -> bool {
@@ -1279,7 +1279,7 @@ async fn independent_permits(repo: &SqliteEnrichmentRepository, case_id: &str) -
     root.attributed && status_for_outcome(&root.outcome) == "approved" && chain_has_refusal(repo, case_id).await == Some(false)
 }
 
-/// F2 (independent review 6): once a case's chain has passed through a
+/// F2: once a case's chain has passed through a
 /// refusal it never moves into `applying` or `elevating`, and it reaches
 /// `elevated` only from an `elevating` it entered before the refusal was
 /// recorded; nor is it ever `approved` or `failed` (claimable or
@@ -1378,7 +1378,7 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             }
         }
     }
-    // N1 (independent review 8, replacing review 6's oracle): a pending
+    // N1 (replacing an earlier oracle): a pending
     // case counts against the open-case budget exactly when the model bound
     // it to a request, confirmed or not; an unconfirmed one records the
     // checks the model counted from its own answers.
@@ -1421,7 +1421,7 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             }
         }
     }
-    // F8 (independent review 6): a transition logged under the supersession
+    // F8: a transition logged under the supersession
     // cause is backed by a recorded supersession of that case.
     for c in &all {
         let logged = repo.transitions_for(&c.case_id).await.unwrap();
@@ -1431,7 +1431,7 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             return Err(format!("F8: {} logged a supersession that was never recorded", c.case_id));
         }
     }
-    // F3 (independent review 6): no decision or supersession has two
+    // F3: no decision or supersession has two
     // recorded successors, whatever the signed dates.
     for c in &all {
         let sups = repo.supersessions(Some(&c.case_id)).await.unwrap();
@@ -1547,7 +1547,7 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::Restart, Ev::Retry(0), Ev::Claim(0),
             Ev::OpenPr(0), Ev::ResolvePr(0, false), Ev::Repropose(0), Ev::Approve(0),
         ],
-        // Review 6, F2: approve, claim, a higher role's reject, a
+        // Approve, claim, a higher role's reject, a
         // re-approval superseding that reject while `applying`, then the
         // application's next step: never applied.
         vec![
@@ -1560,14 +1560,14 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::FailApplication(2), Ev::SupersedeHigher(2, false),
             Ev::Reinstate(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2), Ev::Repropose(2),
         ],
-        // Review 6, F3: a higher role's reject while `applying`, then the
+        // A higher role's reject while `applying`, then the
         // original approver's sibling approval of the same decision,
         // backdated: refused, so the reject stays in force.
         vec![
             Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::SupersedeHigher(0, false),
             Ev::SupersedeSiblingBackdated(0, true), Ev::OpenPr(0),
         ],
-        // Review 6, F1: a relay outage while proposing. Five unconfirmed
+        // A relay outage while proposing. Five unconfirmed
         // cases hold no budget; the relay stays unreachable for the bound;
         // each closes `publish_failed` and may be proposed again.
         vec![
@@ -1581,7 +1581,7 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::OpenUnconfirmed(0), Ev::Approve(0), Ev::OpenUnconfirmed(1), Ev::Recheck(0, 0), Ev::Recheck(100, 0),
             Ev::OpenUnconfirmed(2), Ev::Recheck(130, 0), Ev::Repropose(2), Ev::CycleExpire, Ev::Repropose(1),
         ],
-        // Review 8, N1: a burst of extra cycles within minutes never closes
+        // A burst of extra cycles within minutes never closes
         // an unconfirmed case; once the window has passed, the next check
         // does; a request this server cannot re-send closes only at the
         // bound too.
@@ -1591,7 +1591,7 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::OpenUnconfirmed(1), Ev::Recheck(70, 0), Ev::Recheck(70, 0), Ev::Recheck(70, 0), Ev::Recheck(70, 0),
             Ev::Recheck(70, 0), Ev::Recheck(70, 6), Ev::Repropose(1),
         ],
-        // Review 8, N2: siblings that disagree in class, live (the approval
+        // Siblings that disagree in class, live (the approval
         // first) and through the parked path (the refusal received first,
         // the approval backdated): never applied.
         vec![Ev::Open(1), Ev::Approve(1), Ev::SupersedeSibling(1, true), Ev::SupersedeSibling(1, false), Ev::Claim(1), Ev::OpenPr(1)],
@@ -1603,29 +1603,29 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::ParkSibling(2, true, true), Ev::ParkSibling(2, false, false),
             Ev::Settle, Ev::OpenPr(2), Ev::Retry(2),
         ],
-        // Review 8, N3: a supersession of a legacy approved row with a pull
+        // A supersession of a legacy approved row with a pull
         // request, before boot; and of a legacy elevating row with none.
         vec![
             Ev::Open(0), Ev::Reject(0), Ev::LegacyApprovedWithPr(0), Ev::SupersedeHigher(0, false),
             Ev::Restart, Ev::ResolvePr(0, true),
         ],
         vec![Ev::LegacyElevatingNoPr(1), Ev::SupersedeHigher(1, false), Ev::Restart, Ev::Retry(1), Ev::Repropose(1)],
-        // Review 8, N4: a crafted middle link, then an approval, while applying.
+        // A crafted middle link, then an approval, while applying.
         vec![Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::SupersedeCrafted(2), Ev::SupersedeHigher(2, true), Ev::OpenPr(2)],
-        // Review 8, item 5: an unreadable row; boot still succeeds.
+        // An unreadable row; boot still succeeds.
         vec![Ev::MalformedRow, Ev::Restart, Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::OpenPr(0)],
-        // Review 6, F5: a claim, then a restart under a clock that stepped
+        // A claim, then a restart under a clock that stepped
         // back; the interrupted case is failed and can be retried.
         vec![Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartClockBack, Ev::Retry(0), Ev::Claim(0), Ev::OpenPr(0)],
-        // Review 6, F7: a legacy approval, claimed, failed, then retried.
+        // A legacy approval, claimed, failed, then retried.
         vec![Ev::Open(1), Ev::ApproveLegacy(1), Ev::Claim(1), Ev::FailApplication(1), Ev::Retry(1), Ev::Repropose(1)],
-        // Review 6, F8: a legacy `applying` row with no signed approval, at
+        // A legacy `applying` row with no signed approval, at
         // boot and on a failed application.
         vec![Ev::LegacyApplyingUnsigned(0), Ev::Restart, Ev::Repropose(0)],
         vec![Ev::LegacyApplyingUnsigned(1), Ev::FailApplication(1), Ev::Repropose(1)],
-        // Review 6, F11: a GitHub call times out; retry; the pull request opens.
+        // A GitHub call times out; retry; the pull request opens.
         vec![Ev::Open(2), Ev::Approve(2), Ev::Claim(2), Ev::OpenPrTimesOut(2), Ev::Retry(2), Ev::Claim(2), Ev::OpenPr(2)],
-        // Review 6, F6: a claim, a restart whose boot cannot read the store
+        // A claim, a restart whose boot cannot read the store
         // (nothing is claimed meanwhile), then the retried boot.
         vec![
             Ev::Open(0), Ev::Approve(0), Ev::Claim(0), Ev::RestartBootFails, Ev::Claim(0), Ev::OpenPr(0),
@@ -1636,7 +1636,7 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::Open(1), Ev::Approve(1), Ev::SupersedeOriginal(1, true), Ev::SupersedeSibling(1, false),
             Ev::Claim(1), Ev::OpenPr(1),
         ],
-        // Review 12 redesign: a rejection the subscription never delivered,
+        // A rejection the subscription never delivered,
         // then the claim and the pull request; the forum's view decides.
         vec![Ev::Open(0), Ev::Approve(0), Ev::ForumOnlySupersede(0, false), Ev::Claim(0), Ev::OpenPr(0), Ev::AutoRelease],
         // The same when the forum's rejection cannot be recorded here: only

@@ -1,6 +1,6 @@
 //! `vault verify`: whether each page stamped as reviewed carries a stamp the
-//! estate's rule can stand on (VisionClaw ADR-2234; independent review 19,
-//! B4).
+//! estate's rule can stand on
+//! (VisionClaw ADR-2234).
 //!
 //! The rule: a shared fact changes only when an applied change cites a
 //! human-signed decision (kind 31403) bound to an agent-signed proposal (kind

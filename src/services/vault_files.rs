@@ -112,8 +112,8 @@ pub(crate) struct Swept {
 }
 
 /// Deal with every `.*.vault-apply.tmp` under `vault_dir` (not following
-/// links): what a run that stopped while writing a page left (independent
-/// review 19, B10). One that holds this tool's text or the page's earlier one
+/// links): what a run that stopped while writing a page left.
+/// One that holds this tool's text or the page's earlier one
 /// is removed. One that holds anything else is an editor's save that the
 /// exchange took out of the page before the run stopped: it is kept. The
 /// caller holds the vault's lock, so none is another run's.

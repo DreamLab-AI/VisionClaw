@@ -403,7 +403,7 @@ struct BuildArgs {
 
 fn main() -> ExitCode {
     // The server library logs through `log`; without a logger its warnings
-    // and errors were lost (independent review 19, B8). Warnings and above
+    // and errors were lost. Warnings and above
     // by default, `RUST_LOG` to change it; always to stderr.
     #[cfg(feature = "apply")]
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))

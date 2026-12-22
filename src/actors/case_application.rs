@@ -1,8 +1,8 @@
 //! Applying an approved elevation case from the durable state.
 //!
 //! Shared by [`crate::actors::elevation_actor::ElevationActor`] and
-//! [`crate::actors::decision_elevation_actor::DecisionElevationActor`]
-//! (independent review 3, 2026-12-21). An `approved` case of the actor's
+//! [`crate::actors::decision_elevation_actor::DecisionElevationActor`].
+//! An `approved` case of the actor's
 //! prefix is applied however its decision arrived: the decide routes, the
 //! headset, the forum relay, a retry, or found at boot. Nothing here reads an
 //! in-memory working set.
@@ -24,7 +24,7 @@
 //! from which a deliberate retry or a re-proposal follows. Immediately before
 //! the pull request is requested the actor asks the FORUM about the case and
 //! the store once more ([`confirm_at_point_of_use`]; I2, and since the
-//! redesign after independent review 12 the confirmation with the forum).
+//! redesign of 2026-12-21 the confirmation with the forum).
 
 use log::{info, warn};
 
@@ -162,10 +162,10 @@ pub(crate) async fn cases_in(
 /// reason (or `superseded`, when its approval has left force meanwhile),
 /// where a person checks the corpus repository and retries or re-proposes.
 /// A case this process claimed, or any claim taken after it started, is a
-/// live application and is left alone (independent review 4, M1, I5).
+/// live application and is left alone.
 /// Returns how many moved; `Err` when the store could not be read or
-/// written, so the caller knows the step did not complete (independent
-/// review 6, F6).
+/// written, so the caller knows the step did
+/// not complete.
 pub(crate) async fn fail_interrupted(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<usize, String> {
     fail_interrupted_as(repo, prefix, ProcessMarker::current()).await
 }
@@ -223,7 +223,7 @@ pub(crate) struct BootReport {
 /// claimed), then interrupted applications, then the unbound list. Expiry
 /// stays with each actor (it publishes receipts). `Err` when the store could
 /// not be read or written: the actor then keeps its drive gate shut and
-/// tries again (independent review 6, F6: before, a failed read was logged
+/// tries again (before, a failed read was logged
 /// and the gate opened anyway, so neither step ran for the life of the
 /// process).
 pub(crate) async fn reconcile_at_boot(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<BootReport, String> {
@@ -252,8 +252,8 @@ pub(crate) async fn reconcile_at_boot_as(
     }
     let interrupted = fail_interrupted_as(repo, prefix, marker).await?;
     let unbound = log_unbound(repo, prefix).await;
-    // Rows whose body cannot be read are skipped by every read (independent
-    // review 8): say so once, here.
+    // Rows whose body cannot be read are skipped by every read:
+    // say so once, here.
     match repo.unreadable_cases_with_prefix(prefix).await {
         Ok(rows) => {
             for (case_id, e) in rows {
@@ -270,15 +270,15 @@ pub(crate) async fn reconcile_at_boot_as(
 }
 
 /// Whether an actor may drive (claim and apply) and run its cycle yet: only
-/// once the STORE part of its boot reconciliation has SUCCEEDED (independent
-/// review 4, M1, safeguard one; the claim check in [`fail_interrupted`] is
-/// safeguard two; review 6, F6: a reconciliation that could not read the
-/// store no longer opens it). Since the point-of-use confirmation (after
-/// independent review 12) the gate no longer waits for the relay intake's
-/// catch-up (review 10, R10-1): each case is confirmed with the forum
+/// once the STORE part of its boot reconciliation has SUCCEEDED
+/// (safeguard one; the claim check in [`fail_interrupted`] is
+/// safeguard two: a reconciliation that could not read the
+/// store no longer opens it). Since the point-of-use confirmation (added
+/// 2026-12-21) the gate no longer waits for the relay intake's
+/// catch-up: each case is confirmed with the forum
 /// immediately before it is applied, so a relay that cannot be read at boot
 /// no longer holds every application back, and there is no catch-up
-/// condition that can keep the gate shut for ever (R12-1).
+/// condition that can keep the gate shut for ever.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DriveGate {
     reconciled: bool,
@@ -348,7 +348,7 @@ pub(crate) async fn log_unbound(repo: &SqliteEnrichmentRepository, prefix: &str)
 }
 
 // ---------------------------------------------------------------------------
-// The cycle: unconfirmed requests and expiry (independent review 6, F1)
+// The cycle: unconfirmed requests and expiry
 // ---------------------------------------------------------------------------
 
 /// The least number of relay checks an unconfirmed request gets before its
@@ -357,7 +357,7 @@ pub(crate) async fn log_unbound(repo: &SqliteEnrichmentRepository, prefix: &str)
 /// bound: a case closes only when BOTH have passed, so a process that was
 /// down for the window still asks the relay this many times, and a burst of
 /// extra cycles (one runs after every non-approval decision and every
-/// application) cannot close it in minutes (independent review 8, N1).
+/// application) cannot close it in minutes.
 pub(crate) const UNCONFIRMED_CHECK_LIMIT: u32 = 6;
 
 /// How long after a request went unconfirmed (the marker's `since_ms`) its
@@ -373,7 +373,7 @@ pub(crate) struct RecheckReport {
     pub closed: Vec<(String, String)>,
     /// Of `closed`, the cases closed at the bound (the relay never confirmed
     /// the request, and may still hold it): the actor publishes a receipt
-    /// for each, as for an expired case (review 8, N1).
+    /// for each, as for an expired case.
     pub at_bound: Vec<String>,
     /// Still unconfirmed: asked again next cycle.
     pub unconfirmed: Vec<String>,
@@ -390,7 +390,7 @@ pub(crate) const CLOSED_AT_BOUND: &str = "unconfirmed at the bound";
 /// * held: the marker goes; the case is an ordinary open case;
 /// * refused for good by the relay: `pending → publish_failed` with the
 ///   forum's reason;
-/// * unreachable, or (review 8, N1) the request cannot be re-sent from this
+/// * unreachable, or the request cannot be re-sent from this
 ///   server: counted, keeping the reason. The case closes `publish_failed`
 ///   at the bound, once [`UNCONFIRMED_WINDOW`] has passed since the request
 ///   went unconfirmed AND it has had [`UNCONFIRMED_CHECK_LIMIT`] relay
@@ -398,7 +398,7 @@ pub(crate) const CLOSED_AT_BOUND: &str = "unconfirmed at the bound";
 ///   did not refuse it, and may hold it), so the subject may be proposed
 ///   again.
 ///
-/// The case counts against the open-case budget throughout (review 8, N1).
+/// The case counts against the open-case budget throughout.
 /// Every move is the store's own conditional transition: a decision that
 /// arrived meanwhile (so the relay did hold the request) has already moved
 /// the case out of `pending`, and nothing here touches it.
@@ -499,7 +499,7 @@ where
 pub(crate) type OpenedAt = fn(&EnrichmentProposal) -> i64;
 
 /// The expiry rule, shared by boot reconciliation and every cycle of the
-/// running process (independent review 6, F1; review 4, S-c: before, a stale
+/// running process (before, a stale
 /// pending case expired only at boot): every `pending` case under `prefix`
 /// opened more than `ttl_s` before `now_s` (exclusive: one exactly at the
 /// TTL is still answerable) moves `pending → expired`, if still pending.
@@ -530,8 +530,8 @@ pub(crate) async fn expire_stale_pending(
 }
 
 // ---------------------------------------------------------------------------
-// Confirmation with the forum at the point of use (after independent review
-// 12, 2026-12-21; failures classified after independent review 16)
+// Confirmation with the forum at the point of use (added
+// 2026-12-21, with failures classified by kind)
 // ---------------------------------------------------------------------------
 
 /// The reason prefix of an application the forum did not confirm. The case
@@ -596,7 +596,7 @@ struct Streak {
     /// How many of them were unreachable.
     unreachable: u32,
     /// When the first unreachable one failed (the STUCK clock counts only
-    /// those: a configuration fault never ages a case, R16-3).
+    /// those: a configuration fault never ages a case).
     first_unreachable: Option<i64>,
     /// When the forum first did not hold the decision, or was first behind its
     /// own relay.
@@ -662,8 +662,8 @@ pub(crate) struct UnconfirmedPlan {
     pub stuck: bool,
     /// A verified disagreement, which is not retried by itself; or a forum
     /// that has not held the decision, or has been behind its own relay, for
-    /// [`FORUM_RETRY_GIVE_UP`], which is still asked again (review 25, finding
-    /// 9).
+    /// [`FORUM_RETRY_GIVE_UP`], which is still
+    /// asked again.
     pub needs_person: bool,
     /// An answer that did not verify.
     pub possible_tampering: bool,
@@ -728,7 +728,7 @@ pub(crate) enum PointOfUse {
     Proceed,
     /// As [`Self::Proceed`], but the relay could not be consulted beside the
     /// API: the case is confirmed by the API only, and the note says so on
-    /// the case (R16-2).
+    /// the case.
     ProceedApiOnly(String),
     /// The store stopped the application (`superseded`, or no longer
     /// `applying`): nothing more to do.
@@ -752,7 +752,7 @@ impl PointOfUse {
 
 /// THE decision "may this claimed case be applied now", made immediately
 /// before its pull request is requested (where `confirm_in_force` alone ran
-/// before independent review 12's redesign). Both elevation actors call it
+/// before the redesign of 2026-12-21). Both elevation actors call it
 /// from their `apply_case`, after the claim, the re-admission, the draft
 /// check, their gate and the token check, and `vault apply` calls it before
 /// it writes a page:
@@ -875,7 +875,7 @@ async fn record_forum_links(
 
 /// `applying → failed` with [`FORUM_UNCONFIRMED`], the class, the reason and
 /// what happens next, logged at the level the class calls for (a
-/// disagreement or an answer that does not verify at ERROR, R16-4).
+/// disagreement or an answer that does not verify at ERROR).
 async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumFailure, health: Option<&ForumHealth>) {
     let log = repo.transitions_for(case_id).await.unwrap_or_default();
     let now = wall_ms();
@@ -957,8 +957,8 @@ async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumF
 /// Each drive, before claiming: whether anything may be claimed now, having
 /// released what may be tried again ([`release_unconfirmed_at`]).
 ///
-/// While the forum cannot confirm anything because of the configuration
-/// (R16-3), nothing is claimed, so no case is moved to `failed` in a loop: a
+/// While the forum cannot confirm anything because of the configuration,
+/// nothing is claimed, so no case is moved to `failed` in a loop: a
 /// fault from the environment (no or a refused `FORUM_API_URL`) stands until
 /// a restart with a corrected setting; a fault the forum reported (its
 /// refusal of this server's token, or no decisions route) is probed with one
@@ -1034,7 +1034,7 @@ pub(crate) async fn release_unconfirmed_at(
             FailureClass::NotConfigured => enabled,
             FailureClass::Disagreement => false,
             // Released only when a read (every 30 min) finds the forum holds
-            // a decision on the case (independent review 19, A-1).
+            // a decision on the case.
             FailureClass::NotHeld => {
                 enabled
                     && now_ms - plan.last_at_ms >= probe_every
@@ -1104,7 +1104,7 @@ pub(crate) async fn release_unconfirmed_at(
 /// record its links here, which marks the supersession `pending-review`
 /// (the existing mark for "superseded after VisionClaw acted": nothing is
 /// undone). Returns what a person must hear, once: when the case is newly
-/// marked (a case already marked is not repeated every poll, R16-4). A forum
+/// marked (a case already marked is not repeated every poll). A forum
 /// that cannot be read changes nothing here; a chain that does not verify is
 /// logged at WARN and counted (possible tampering).
 pub(crate) async fn recheck_open_pull_request(

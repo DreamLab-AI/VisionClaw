@@ -116,7 +116,7 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/actors/elevation_actor.rs` stores the published kind-31402's event id on the case row and takes its panel and request types from `nostr-bbs-core`; the Whelk gate wiring and probes are untouched. The decision holds; `cargo test --lib -- elevation` passes.
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `src/actors/elevation_actor.rs` stores the published kind-31402's event id on the case row and takes its panel and request types from `nostr-bbs-core`; the Whelk gate wiring and probes are untouched. The decision holds; `cargo test --lib -- elevation` passes.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -128,7 +128,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `src/actors/elevation_actor.rs` (`dfc130782`): after the gate passes, a refused decision record now stops the pull request; the gate itself and its fail-closed behaviour are unchanged.
 
@@ -136,7 +136,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`75ff68f60`): the gate's rejection is recorded through `gate_reject_record` (same fields: `system:whelk-gate`, unattributed), and an approval that passes the gate now claims the case before the pull request; the gate itself and its fail-closed behaviour are unchanged.
 
@@ -144,7 +144,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`: the gate now runs after the application is claimed (`approved` → `applying`) and before the pull request; a blocked approval records the gate's refusal (`system:whelk-gate`, unattributed, moving nothing) and the case becomes `failed` with `WHELK_INCONSISTENT`'s reason. `run_consistency_gate`, its fail-closed behaviour with no base, and the probe tests are unchanged and pass.
 
@@ -152,7 +152,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`e673cf23c`, `b7b9efd49`): after the consistency gate passes, the actor asks the store once more that the approval is still in force before requesting the pull request, which is now on a branch of its own. The gate still runs on every claim, before any pull request, and still fails closed; a drive now waits for boot reconciliation.
 
@@ -160,7 +160,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`1c2640eda`)
 
-Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the cycle now expires stale pending cases and re-checks unconfirmed requests before it proposes. The drive (and the cycle) wait for a boot reconciliation that succeeded. The consistency gate is not touched: it still runs on every claim, before any pull request, and still fails closed.
 
@@ -169,27 +169,27 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
-Governed change in `1c2640eda..937e89d51` to `src/actors/elevation_actor.rs` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date): the open-case budget, the unconfirmed-request bound and its receipt, and when the decision subscription starts. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
+Governed change in `1c2640eda..937e89d51` to `src/actors/elevation_actor.rs` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): the open-case budget, the unconfirmed-request bound and its receipt, and when the decision subscription starts. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
 
 ## Re-verification — 2026-12-21 (`3fd54f7dd`)
 
-Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (a tenth independent review, w27; ADR-2233 note of the same date): boot ordering only (the gate opens after the catch-up of missed decisions). `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
+Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (an independent review; ADR-2233 note of the same date): boot ordering only (the gate opens after the catch-up of missed decisions). `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
 
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
-Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the forum confirmation runs after the gate, immediately before the pull request; boot ordering and the merge poll change. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
+Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (an independent review; ADR-2233 note of the same date): the forum confirmation runs after the gate, immediately before the pull request; boot ordering and the merge poll change. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `crates/vault-core/src/lib.rs` declares two new modules; `src/actors/elevation_actor.rs` changes the drive's forum gate, an API-only note and the merge poll's in-flight flag (review 16). The consistency gate still runs before every pull request (`run_consistency_gate`, unchanged) and fails closed. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault-core/src/lib.rs` declares two new modules; `src/actors/elevation_actor.rs` changes the drive's forum gate, an API-only note and the merge poll's in-flight flag (independent review). The consistency gate still runs before every pull request (`run_consistency_gate`, unchanged) and fails closed. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/propose.rs` adds the base page's digest to a single-page proposal after the gate has run; the Whelk consistency gate and its blockers are unchanged and still refuse a proposal before it is posted. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/propose.rs` adds the base page's digest to a single-page proposal after the gate has run; the Whelk consistency gate and its blockers are unchanged and still refuse a proposal before it is posted. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` and `1b98e6c6b` change test vocabularies from version 1 to 3, the argument to the publication rules, the source of the review counts and the vocabulary 2 branches of `validate.rs`. The consistency gate is untouched; `probe_consistency` passes.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` and `1b98e6c6b` change test vocabularies from version 1 to 3, the argument to the publication rules, the source of the review counts and the vocabulary 2 branches of `validate.rs`. The consistency gate is untouched; `probe_consistency` passes.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

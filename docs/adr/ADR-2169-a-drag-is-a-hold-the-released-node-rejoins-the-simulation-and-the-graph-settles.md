@@ -130,7 +130,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed. The drag-as-hold behaviour is unchanged; only who may drag changed.
 
@@ -144,7 +144,7 @@ The drag hold is untouched. The decision holds.
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/handlers/socket_flow_handler/position_updates.rs` and `types.rs` (`33aeaec2a`): the drag and pin handlers are reached only through `handle_layout_write`, which reads the caller's role first (ADR-2010). A hold now also ends when its owner may no longer drag, beside `nodeDragEnd`, the timeout and a disconnect; the node rejoins the simulation as in those cases. Message order, the two-node limit, coalescing and the pin messages are unchanged.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/position_updates.rs` and `types.rs` (`33aeaec2a`): the drag and pin handlers are reached only through `handle_layout_write`, which reads the caller's role first (ADR-2010). A hold now also ends when its owner may no longer drag, beside `nodeDragEnd`, the timeout and a disconnect; the node rejoins the simulation as in those cases. Message order, the two-node limit, coalescing and the pin messages are unchanged.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

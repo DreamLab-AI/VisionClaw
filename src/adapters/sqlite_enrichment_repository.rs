@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS acsp_decision_cursor (
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0007_acsp_decision_cursor');
 
--- 0009 (independent review 2, 2026-12-21, finding 3): verified superseding
+-- 0009: verified superseding
 -- kind-31403 decisions the forum relayed against a case already decided here
 -- (`migrations/sqlite/0009_decision_supersessions.sql`). VisionClaw never
 -- reverses an applied change on its own; it records who overturned what, and
@@ -168,7 +168,7 @@ CREATE INDEX IF NOT EXISTS enrichment_supersession_case_idx
 
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0009_decision_supersessions');
 
--- 0010 (independent review 3, 2026-12-21): the case state machine
+-- 0010: the case state machine
 -- (`sqlite_enrichment_repository::lifecycle`). Every status change is logged
 -- here in the transaction that makes it, with its cause, the reason of a
 -- failure or refusal, and the detail (the pull-request URL of `elevating`,
@@ -237,8 +237,8 @@ pub enum EnrichmentStoreError {
     #[error("stale decision: {0}")]
     StaleDecision(String),
     /// A case was opened under an id that already has a row. A case row is
-    /// written once: a closed case is never reopened in place (independent
-    /// review 2, 2026-12-21, finding 1); a new proposal for the same subject
+    /// written once: a closed case is never reopened in place;
+    /// a new proposal for the same subject
     /// gets a new case id.
     #[error("case {case_id} already exists ('{status}'); a case is never reopened in place")]
     CaseExists { case_id: String, status: String },
@@ -249,8 +249,8 @@ pub enum EnrichmentStoreError {
     /// A supersession names a decision (or supersession) that already has a
     /// recorded successor on its case. A decision has at most one successor
     /// here, the first received, as on the forum, so ordering between
-    /// siblings never depends on a signer-chosen date (independent review 6,
-    /// F3). The refusal is kept with its reason by the relay intake.
+    /// siblings never depends on a signer-chosen date.
+    /// The refusal is kept with its reason by the relay intake.
     #[error("supersession refused: {0}")]
     SecondSuccessor(String),
     /// A status change the state machine does not allow
@@ -333,7 +333,7 @@ fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
              WHERE no_human_signer = 1;
          INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0008_decision_approver_label');",
     )?;
-    // 0010 (independent review 3): the signed 31403 kept with its decision, so
+    // 0010: the signed 31403 kept with its decision, so
     // an application re-admits it through the one admission; and what
     // happened when it was forwarded to the forum (S2).
     add_column_if_missing(c, "enrichment_decisions", "decision_event_json", "TEXT")?;
@@ -592,8 +592,8 @@ pub struct DecidedCaseRow {
     pub no_human_signer: bool,
 }
 
-/// What VisionClaw did about a verified supersession (independent review 2,
-/// 2026-12-21, finding 3). It never reverses an applied change by itself.
+/// What VisionClaw did about a verified supersession.
+/// It never reverses an applied change by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SupersessionEffect {
@@ -702,7 +702,7 @@ impl SqliteEnrichmentRepository {
         conn.call(|c| -> rusqlite::Result<_> {
             // Writers on other connections to this file (the decision
             // subscription, the decision-elevation actor) wait for the write
-            // lock instead of failing at once (independent review 3, S1).
+            // lock instead of failing at once.
             c.busy_timeout(std::time::Duration::from_secs(10))?;
             c.execute_batch(CREATE_SCHEMA)?;
             apply_additive_migrations(c)?;
@@ -860,8 +860,8 @@ impl SqliteEnrichmentRepository {
     /// no limit. Boot reconciliation seeds the "already proposed" set from
     /// it, so a closed case's subject is not proposed again on restart.
     ///
-    /// A row whose body cannot be read is skipped, not fatal (independent
-    /// review 8: before, one malformed `proposal_json` failed the whole read,
+    /// A row whose body cannot be read is skipped, not fatal
+    /// (before, one malformed `proposal_json` failed the whole read,
     /// so boot reconciliation failed for ever, the drive gate never opened
     /// and upkeep stopped). Skipping fails safe: the row is invisible to the
     /// actors, so nothing claims, applies, expires or re-checks it, and a
@@ -1463,7 +1463,7 @@ mod tests {
         }
     }
 
-    /// Independent review 2 (2026-12-21), finding 8: boot reads a pending
+    /// Finding 8: boot reads a pending
     /// case past the TTL, a decision is recorded, then the expiry write runs.
     /// The expiry used to overwrite the recorded decision's status; it now
     /// moves only a case that is still pending.
@@ -1603,9 +1603,9 @@ mod tests {
             SupersessionOutcome::Replay
         );
         // A second supersession of the same decision is refused: one
-        // successor per decision, the first received (independent review 6,
-        // F3); a supersession of the supersession (the chain, review 3,
-        // finding 8) is recorded, and the outcome in force is still not an
+        // successor per decision, the first received;
+        // a supersession of the supersession (the chain)
+        // is recorded, and the outcome in force is still not an
         // approval, so nothing changes.
         assert!(matches!(
             repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await,

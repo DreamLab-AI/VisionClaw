@@ -159,7 +159,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
 
@@ -167,7 +167,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice only (ADR-2233 note of 2026-12-21); cycle analysis is untouched. Not run.
 

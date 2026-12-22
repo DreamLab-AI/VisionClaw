@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2142 — The agents demo is one server-side producer that both clients control and both see
 
-> **Current state, 2026-12-21.** **Do not wait for "the fix belongs in agentbox" (the open live join, amendment of 2026-11-01).** Agentbox was retired on 19 December 2026 and no Stratum service posts agent actions with a `taskId`, so the join has no producer: with no roster source configured, only the demo agents appear. The demo and the client path are unaffected. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **Do not wait for "the fix belongs in agentbox" (the open live join, amendment of 2026-11-01).** Agentbox was retired on 19 December 2026 and no Stratum service posts agent actions with a `taskId`, so the join has no producer: with no roster source configured, only the demo agents appear. The demo and the client path are unaffected. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 - The demo existed twice: a desktop producer (`agentDemoMode.ts`) and a headset producer (`agent_demo_director.gd`), each feeding only its own screen, each with its own copy of the loop timings. Starting it on one client showed nothing on the other.

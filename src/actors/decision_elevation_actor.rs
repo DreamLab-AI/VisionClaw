@@ -16,7 +16,7 @@
 //! Boot is env-gated exactly like `ElevationActor` (dev/staging default ON,
 //! production opt-in; needs `FORUM_RELAY_URL` + a panel secret to publish).
 //!
-//! ## Durable case state (ADR-2101, independent review 3)
+//! ## Durable case state (ADR-2101)
 //!
 //! The actor holds no working set of cases. Every status change goes through
 //! the one case state machine
@@ -26,7 +26,7 @@
 //! store ([`crate::actors::case_application`]), however the decision arrived.
 //! At boot it times out stale pending cases, fails applications a previous
 //! process left `applying`, and lists pending cases that record no request.
-//! Until the third independent review a boot "resumed" every `approved` case
+//! Until 2026-12-21 a boot "resumed" every `approved` case
 //! by opening a pull request with no signed decision and no draft check
 //! (finding 1); that path no longer exists.
 
@@ -67,7 +67,7 @@ const CASE_PREFIX: &str = "vc-decelev-";
 /// How many decision-elevation cases may be open at once (bounds broker volume).
 const MAX_OPEN_CASES: usize = 16;
 /// The upkeep cadence: stale pending cases expire and unconfirmed requests
-/// are asked about again (independent review 6, F1), the same 600 s cycle
+/// are asked about again, the same 600 s cycle
 /// the class-elevation actor runs.
 const CYCLE_INTERVAL: Duration = Duration::from_secs(600);
 /// GOV-2 merge-poll cadence: how often opened elevation PRs are checked for a
@@ -121,7 +121,7 @@ struct Reconcile;
 #[rtype(result = "()")]
 struct Drive;
 
-/// The cycle's upkeep of pending cases (independent review 6, F1).
+/// The cycle's upkeep of pending cases.
 #[derive(Message)]
 #[rtype(result = "()")]
 struct Maintain;
@@ -130,8 +130,8 @@ pub struct DecisionElevationActor {
     acsp: Option<Arc<AcspClient>>,
     panel_secret: String,
     forum_relay_url: String,
-    /// Base case ids whose opening is in flight in this process (independent
-    /// review 3, finding 5); the store's insert-first open refuses a
+    /// Base case ids whose opening is in flight in this process;
+    /// the store's insert-first open refuses a
     /// duplicate id on its own.
     opening: HashSet<String>,
     /// Answerable open cases at the last store read (panel state only).
@@ -141,7 +141,7 @@ pub struct DecisionElevationActor {
     driving: bool,
     drive_again: bool,
     /// A merge poll is running; one that comes due meanwhile is skipped
-    /// (independent review 16, R16-7: overlapping polls re-read a case in
+    /// (overlapping polls re-read a case in
     /// the same second, and the forum refuses the second identical NIP-98
     /// token as a replay).
     polling: bool,
@@ -153,7 +153,7 @@ pub struct DecisionElevationActor {
     /// or applied.
     store: Option<Arc<DecisionElevationStore>>,
     /// A reconciliation is running or has succeeded (it runs again only
-    /// after one that failed, independent review 6, F6).
+    /// after one that failed).
     reconciled: bool,
     reconcile_attempts: u8,
     /// No drive until boot reconciliation has finished (independent review
@@ -177,7 +177,7 @@ fn decision_draft(p: &crate::adapters::sqlite_enrichment_repository::EnrichmentP
 }
 
 /// Open cases: pending and bound to a request, confirmed by the relay or not
-/// (independent review 8, N1: an unconfirmed request holds its slot until
+/// (an unconfirmed request holds its slot until
 /// the re-check bound closes it, so the budget bounds what the forum sees).
 /// An unbound legacy row does not count.
 fn answerable_open(cases: &[EnrichmentProposal]) -> usize {
@@ -198,8 +198,8 @@ fn opened_at(p: &EnrichmentProposal) -> i64 {
         .unwrap_or(p.created_at)
 }
 
-/// The upkeep of pending cases, at boot (expiry only) and every cycle
-/// (independent review 6, F1): expire stale ones by the one rule
+/// The upkeep of pending cases, at boot (expiry only) and every cycle:
+/// expire stale ones by the one rule
 /// ([`case_application::expire_stale_pending`]) with their receipts, then
 /// ask the relay again about every unconfirmed request.
 async fn maintain_pending(
@@ -227,7 +227,7 @@ async fn maintain_pending(
             })
             .await?;
             // The same receipt an expired case gets, for a case closed at
-            // the unconfirmed bound, best effort (independent review 8, N1).
+            // the unconfirmed bound, best effort.
             for case_id in &report.at_bound {
                 if let Err(e) = acsp
                     .publish(&build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, ""))
@@ -378,7 +378,7 @@ impl DecisionElevationActor {
 /// each decision in the store (the cursor lives there too) and forwards it
 /// to the actor as a wake-up. Started once, when boot reconciliation's store
 /// part has succeeded and the gate has opened. Since the point-of-use
-/// confirmation (after independent review 12) it is a notification: nothing
+/// confirmation it is a notification: nothing
 /// waits for it, and each case is confirmed with the forum before it is
 /// applied.
 fn spawn_decision_subscription(client: Arc<AcspClient>, addr: Addr<DecisionElevationActor>) {
@@ -386,8 +386,8 @@ fn spawn_decision_subscription(client: Arc<AcspClient>, addr: Addr<DecisionEleva
     tokio::spawn(async move {
         // The decision cursor and the decisions the intake records live in
         // the enrichment store. Its own connection is safe: every write is
-        // one BEGIN IMMEDIATE transaction with a busy timeout (independent
-        // review 3, S1). Without it the intake does not start (logged).
+        // one BEGIN IMMEDIATE transaction with a busy timeout.
+        // Without it the intake does not start (logged).
         let db_path = DecisionElevationStore::default_db_path();
         let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
             Ok(repo) => Some(Arc::new(repo)),
@@ -417,8 +417,8 @@ impl Actor for DecisionElevationActor {
 
         // The relay intake starts when boot reconciliation's store part has
         // succeeded and the gate has opened. Nothing waits for it: each case
-        // is confirmed with the forum before it is applied (after
-        // independent review 12). Reconciliation needs the client (it
+        // is confirmed with the forum before it is applied (since
+        // 2026-12-21). Reconciliation needs the client (it
         // publishes expiry receipts and prunes the request journal), so an
         // attempt made before it connects fails and is tried again after the
         // back-off.
@@ -500,7 +500,7 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
     /// for a deliberate re-proposal (the same decision recorded again through
     /// the governed write door) after the previous case closed without being
     /// applied, or after a pending case that records no request (data from
-    /// before requests were recorded, independent review 3). Until then a
+    /// before requests were recorded). Until then a
     /// decision id from local `main` could never be proposed again.
     fn handle(&mut self, ElevateDecision(dec): ElevateDecision, ctx: &mut Self::Context) {
         let Some(acsp) = self.acsp.clone() else {
@@ -558,9 +558,9 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
                     .await
                     .map_err(|e| format!("case {case_id} not opened: {e}; nothing published"))?;
                 match acsp.publish_request(&build_action_request(&spec)).await {
-                    // An unconfirmed request (review 6, F1) is stamped with
+                    // An unconfirmed request is stamped with
                     // its marker in one transaction: bound, counted against
-                    // the budget (review 8, N1), re-checked each cycle.
+                    // the budget, re-checked each cycle.
                     Ok(published) => match match published.unconfirmed.as_deref() {
                         None => store.stamp_request(&case_id, &published.event_id).await,
                         Some(why) => store
@@ -637,8 +637,8 @@ impl Handler<Reconcile> for DecisionElevationActor {
     /// request, prune the request journal. When that succeeded the gate
     /// opens, the relay intake starts and the first drive runs; otherwise
     /// the attempt runs again after the back-off. Since the point-of-use
-    /// confirmation (after independent review 12) the gate no longer waits
-    /// for the intake's catch-up (review 10, R10-1).
+    /// confirmation the gate no longer waits
+    /// for the intake's catch-up.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
         if self.reconciled {
             return;
@@ -668,7 +668,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
                         return false;
                     }
                 };
-                // The same expiry rule every cycle runs (review 6, F1).
+                // The same expiry rule every cycle runs.
                 let expired = match maintain_pending(repo, acsp.as_deref(), now_s(), false).await {
                     Ok((n, _)) => n,
                     Err(e) => {
@@ -699,8 +699,8 @@ impl Handler<Reconcile> for DecisionElevationActor {
                 true
             })
             .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
-                // Only now may a drive claim anything (review 4, M1), and
-                // only after a reconciliation that succeeded (review 6, F6).
+                // Only now may a drive claim anything, and
+                // only after a reconciliation that succeeded.
                 // The relay intake starts now and nothing waits for it.
                 None => {
                     if let Some(acsp) = act.acsp.clone() {
@@ -726,7 +726,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
 impl Handler<Maintain> for DecisionElevationActor {
     type Result = ();
 
-    /// Every cycle (independent review 6, F1): stale pending cases expire in
+    /// Every cycle: stale pending cases expire in
     /// the running process by the boot rule, and unconfirmed requests are
     /// asked about again. Not before boot reconciliation has finished.
     fn handle(&mut self, _msg: Maintain, ctx: &mut Self::Context) {
@@ -764,12 +764,12 @@ impl Handler<Maintain> for DecisionElevationActor {
 impl Handler<Drive> for DecisionElevationActor {
     type Result = ();
 
-    /// Apply every `approved` case of this panel in the store (independent
-    /// review 3, findings 1, 3 and 4): claim, re-admit the signed approval,
+    /// Apply every `approved` case of this panel in the store
+    /// (findings 1, 3 and 4): claim, re-admit the signed approval,
     /// check the draft, open the pull request and record it.
     fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
         // Nothing is claimed before boot reconciliation has finished: its
-        // end sends a drive (independent review 4, M1).
+        // end sends a drive.
         if !self.gate.may_drive() {
             return;
         }
@@ -787,8 +787,8 @@ impl Handler<Drive> for DecisionElevationActor {
                 acsp.settle_parked_supersessions(&repo).await;
                 // Cases the forum did not confirm that may be tried again are
                 // released; while the forum cannot confirm anything for a
-                // configuration reason nothing is claimed (independent
-                // review 16, R16-3).
+                // configuration reason nothing
+                // is claimed.
                 let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut opened = Vec::new();
                 let mut failed = 0u32;
@@ -870,7 +870,7 @@ async fn apply_case(
         .await;
         return Err(());
     }
-    // I2, and the confirmation with the forum (after independent review 12):
+    // I2, and the confirmation with the forum:
     // immediately before the pull request is requested, the forum is asked
     // about this case and the store once more; a supersession anywhere stops
     // it here, and a forum that cannot confirm it holds only this case.
@@ -1192,8 +1192,8 @@ mod tests {
     }
 
     /// The open-case budget counts every bound pending case: an unbound
-    /// legacy row (no request) does not hold a slot, and since review 8, N1
-    /// a case whose request the relay has not confirmed DOES (review 6, F1
+    /// legacy row (no request) does not hold a slot, and
+    /// a case whose request the relay has not confirmed DOES (an earlier version
     /// had left it out, so the budget no longer bounded what the forum saw).
     #[test]
     fn the_budget_counts_bound_pending_cases_confirmed_or_not() {

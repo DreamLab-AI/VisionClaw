@@ -158,7 +158,7 @@ Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example env.development.template` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines, so the anchors this record gives for the dev service move up by ten), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` (`:163-165`) and `env.development.template` (`:364-366`) each gain a three-line comment on `STRATUM_DECISIONS=local`. Neither env file touches the dev-mode documentation. The two conditions of the 2026-11-16 owner ruling are still met in source. Anchors at `a33927b16`: `VISIONCLAW_DEV_MODE: "${VISIONCLAW_DEV_MODE:-0}"` at `docker-compose.unified.yml:126` (unchanged); the dev ports are `${VISIONCLAW_BIND:-127.0.0.1}:...:3001` and `...:4000` at `:237-238` (the record's "lines 247 and 248" are now `:237-238`); the lines that restore the LAN headset loop, `# VISIONCLAW_BIND=0.0.0.0` and `# VISIONCLAW_DEV_MODE=1`, remain at `env.example:71-72` and `env.development.template:113-114`; the `dev_full_bypass_active` arming code (`src/utils/auth.rs:116`, release stub `:129`) and the `SUSPECT_ENVS` entry (`src/main.rs:132`) are unchanged in the range, as is `scripts/launch.sh:205`'s refusal of `VISIONCLAW_DEV_MODE` in `.env.prod`. The decision holds. `activation_status: staged` is left as it is: no running container was inspected. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths. Also in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): the dev-mode principal (`DEV_MODE_PUBKEY`) is not a key, so a decision made under the LAN bypass is recorded unattributed and writes nothing back, on every decide route and on `/api/ingest/writeback`.
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example env.development.template` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines, so the anchors this record gives for the dev service move up by ten), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` (`:163-165`) and `env.development.template` (`:364-366`) each gain a three-line comment on `STRATUM_DECISIONS=local`. Neither env file touches the dev-mode documentation. The two conditions of the 2026-11-16 owner ruling are still met in source. Anchors at `a33927b16`: `VISIONCLAW_DEV_MODE: "${VISIONCLAW_DEV_MODE:-0}"` at `docker-compose.unified.yml:126` (unchanged); the dev ports are `${VISIONCLAW_BIND:-127.0.0.1}:...:3001` and `...:4000` at `:237-238` (the record's "lines 247 and 248" are now `:237-238`); the lines that restore the LAN headset loop, `# VISIONCLAW_BIND=0.0.0.0` and `# VISIONCLAW_DEV_MODE=1`, remain at `env.example:71-72` and `env.development.template:113-114`; the `dev_full_bypass_active` arming code (`src/utils/auth.rs:116`, release stub `:129`) and the `SUSPECT_ENVS` entry (`src/main.rs:132`) are unchanged in the range, as is `scripts/launch.sh:205`'s refusal of `VISIONCLAW_DEV_MODE` in `.env.prod`. The decision holds. `activation_status: staged` is left as it is: no running container was inspected. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths. Also in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): the dev-mode principal (`DEV_MODE_PUBKEY`) is not a key, so a decision made under the LAN bypass is recorded unattributed and writes nothing back, on every decide route and on `/api/ingest/writeback`.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -170,7 +170,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed.
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
@@ -180,7 +180,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 
@@ -198,7 +198,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/handlers/socket_flow_handler/filter_auth.rs` (`33aeaec2a`): the authenticate frame also records whether the identity came from the development token. The full development bypass still gives its fixed key Admin: drags now read the role per message through `effective_access_level`, which grants that key Admin while the bypass is active.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/filter_auth.rs` (`33aeaec2a`): the authenticate frame also records whether the identity came from the development token. The full development bypass still gives its fixed key Admin: drags now read the role per message through `effective_access_level`, which grants that key Admin while the bypass is active.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

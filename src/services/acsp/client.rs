@@ -107,8 +107,8 @@ impl AcspClient {
         directory
             .create(&request_dir)
             .map_err(|e| format!("ACSP request journal: {e}"))?;
-        // Validated here, at start-up, not at first use (independent review
-        // 16, R16-2): a refused or missing URL disables applying for the
+        // Validated here, at start-up, not at first use:
+        // a refused or missing URL disables applying for the
         // process, said once, and shown on the lifecycle view; decisions are
         // still recorded.
         let forum_api = std::env::var(super::forum_confirmation::FORUM_API_URL_ENV).ok();
@@ -131,7 +131,7 @@ impl AcspClient {
         }
         let http = super::forum_confirmation::forum_http_client().map_err(|e| format!("ACSP {e}"))?;
         // Once per process: which roster keys the forum does not list as able
-        // to decide (R16-1), said once at INFO as "could not be checked":
+        // to decide, said once at INFO as "could not be checked":
         // the check cannot see static admins or per-case delegations.
         static ROSTER_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !ROSTER_CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -191,7 +191,7 @@ impl AcspClient {
 
     /// [`Self::publish`], saying whether a case-opening request is
     /// unconfirmed: the relay did not answer and could not confirm it holds
-    /// the request (independent review 6, F1). The case is then stamped
+    /// the request. The case is then stamped
     /// unconfirmed and re-checked each cycle ([`Self::recheck_request`]).
     pub async fn publish_request(&self, ev: &UnsignedAcspEvent) -> Result<RequestPublication, String> {
         let tags: Vec<Tag> = ev
@@ -216,7 +216,7 @@ impl AcspClient {
             .map_err(|e| format!("ACSP request journal: {e}"))?;
             // A case-opening request: a temporary refusal is retried, and a
             // transport failure never closes the case while the relay may
-            // hold the request (independent review 4, L1). The same signed
+            // hold the request. The same signed
             // event (same id) is re-sent each time.
             let client = &self.client;
             let event = &event;
@@ -260,16 +260,16 @@ impl AcspClient {
         Ok(RequestPublication { event_id: output.id().to_hex(), unconfirmed: None })
     }
 
-    /// Ask the relay again about an unconfirmed case-opening request
-    /// (independent review 6, F1): the SAME signed event, read back from the
+    /// Ask the relay again about an unconfirmed case-opening request:
+    /// the SAME signed event, read back from the
     /// request journal, is looked up by id and, when the relay does not hold
     /// it, re-sent (a relay that stored it meanwhile answers `duplicate:`).
     ///
     /// A request this server can no longer send (not in the journal, signed
     /// by another panel key, unreadable) is still looked up by id: held is
     /// held; otherwise it is [`RequestCheck::NotResendable`], never a refusal,
-    /// because the relay was not the one that said no and may hold it
-    /// (independent review 8, N1).
+    /// because the relay was not the one that said no and may
+    /// hold it.
     pub async fn recheck_request(&self, request_id: &str) -> RequestCheck {
         let journaled = match self.own_journaled_request(request_id) {
             None => Err(format!(
@@ -379,8 +379,8 @@ impl AcspClient {
 
     /// The relay intake for kind-31403 ActionResponse events whose d-tag
     /// starts with `case_prefix` (each agentic actor namespaces its case ids,
-    /// e.g. `vc-elev-`). Since the point-of-use confirmation (after
-    /// independent review 12) it is a NOTIFICATION: it records the decisions
+    /// e.g. `vc-elev-`). Since the point-of-use confirmation (added
+    /// 2026-12-21) it is a NOTIFICATION: it records the decisions
     /// and supersessions it sees, so the local view is fresh and the common
     /// path is fast, and wakes the owning actor; nothing about whether a case
     /// may be applied depends on it seeing every event, because the forum is
@@ -556,7 +556,7 @@ async fn watch_reconnects(client: &Client) -> Option<tokio::sync::mpsc::Unbounde
 pub const LAG_REFETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 // ---------------------------------------------------------------------------
-// Reading the relay back, page by page (independent review 10, R10-2)
+// Reading the relay back, page by page
 // ---------------------------------------------------------------------------
 
 /// The most events one page asks the relay for. The forum relay answers a
@@ -602,7 +602,7 @@ pub struct Refreshed {
     /// Pages read.
     pub pages: usize,
     /// Events whose recording failed in the store: kept by the intake and
-    /// tried again before its next event (independent review 12, R12-3).
+    /// tried again before its next event.
     pub store_failures: usize,
 }
 
@@ -677,15 +677,15 @@ where
 
 /// Refresh the local view: read back every event since `since`
 /// ([`read_back`]) and run each through `intake` in signed order. Best
-/// effort since the point-of-use confirmation (after independent review 12):
+/// effort since the point-of-use confirmation:
 /// nothing waits for it and nothing about whether a case may be applied
 /// depends on it. A read that fails delivers nothing (`Err`, logged by the
 /// caller). An event whose recording fails in the store is kept by the
 /// intake and tried again before its next event, and while one is kept the
-/// cursor does not move (R12-3); the rest of the window is still recorded.
+/// cursor does not move; the rest of the window is still recorded.
 /// Before the redesign this was the boot catch-up, which had also to REACH
-/// the stored cursor and held every application until it completed (review
-/// 10, R10-1/R10-2); review 12 (R12-1) found that those rules could lock
+/// the stored cursor and held every application until it completed;
+/// those rules could lock
 /// elevation for ever.
 pub(crate) async fn refresh<F, Fut>(
     intake: &DecisionIntake,
@@ -802,7 +802,7 @@ pub(crate) async fn case_events(
 }
 
 // ---------------------------------------------------------------------------
-// Publishing a case-opening request (independent review 4, L1)
+// Publishing a case-opening request
 // ---------------------------------------------------------------------------
 
 /// Attempts at publishing one case-opening request before giving up.
@@ -832,8 +832,8 @@ pub struct RequestPublication {
     pub unconfirmed: Option<String>,
 }
 
-/// What asking the relay again about an unconfirmed request came to
-/// (independent review 6, F1).
+/// What asking the relay again about an unconfirmed request
+/// came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestCheck {
     /// The relay holds it: it said so, or the re-sent event was stored or
@@ -847,7 +847,7 @@ pub enum RequestCheck {
     Unreachable(String),
     /// This server cannot send the request again (it is not in the request
     /// journal under the panel key, or unreadable) and the relay did not say
-    /// it holds it (independent review 8, N1). Not a refusal: the relay may
+    /// it holds it. Not a refusal: the relay may
     /// hold it. Counted like `Unreachable`, closing at the bound with a
     /// reason that says so.
     NotResendable(String),
@@ -932,7 +932,7 @@ pub(crate) fn is_transient_refusal(reason: &str) -> bool {
     lower.starts_with("error:") || lower.starts_with("rate-limited:")
 }
 
-/// Publish one signed request with a bounded retry (review 4, L1):
+/// Publish one signed request with a bounded retry:
 ///
 /// * stored: done;
 /// * a final refusal (`blocked: case_held_by_another_request`, `invalid:`,
@@ -944,8 +944,8 @@ pub(crate) fn is_transient_refusal(reason: &str) -> bool {
 ///   the LAST attempt ends in a transport failure the outcome is
 ///   [`PublishOutcome::Unconfirmed`], whatever the lookup said: a "not held"
 ///   answer is not final while the send may still be in flight at the
-///   relay (independent review 6, F1, the reviewer's residual). The case
-///   stays bound, counting against the open-case budget (review 8, N1), and
+///   relay (the reviewer's residual). The case
+///   stays bound, counting against the open-case budget, and
 ///   is re-checked each cycle.
 ///
 /// `send` re-sends the same signed event each time, so a request the relay
@@ -1033,11 +1033,11 @@ async fn relay_holds_id(client: &Client, id: EventId) -> Option<bool> {
 
 /// The class of a `publish_failed` reason, for the lifecycle view:
 /// `held_by_another_request` (the forum's case-holding rule: another author
-/// opened this case id first; independent review 4, M3), `transient` (a
+/// opened this case id first), `transient` (a
 /// temporary refusal outlasted the retries), `transport` (the relay could not
 /// be reached and does not hold the request, or the request was never
 /// confirmed and its case closed at the unconfirmed bound; independent
-/// review 8: before, a closure at the bound read as `unknown`), `refused`
+/// Before, a closure at the bound read as `unknown`), `refused`
 /// (any other final refusal) or `unknown`. A closure at the bound is
 /// classed first: its reason quotes the last relay answer, which may itself
 /// name a temporary refusal.
@@ -1066,11 +1066,11 @@ pub fn publish_refusal_class(reason: &str) -> &'static str {
 /// When the notification channel lags (a burst larger than its buffer), or
 /// `reconnected` says a relay connection came back after a loss (the pool
 /// re-sends the live REQ by itself, unpaged, so the relay answers only its
-/// newest events: independent review 12, R12-4), the window from the cursor
+/// newest events), the window from the cursor
 /// of what was processed (less [`CURSOR_OVERLAP_SECS`]), or from `since` when
 /// nothing was processed, is read again from the relay with `refetch`
 /// (paged) and run through the same intake. A re-read that fails is logged
-/// (R12-6) and the pump carries on: since the point-of-use confirmation no
+///  and the pump carries on: since the point-of-use confirmation no
 /// application depends on it. De-duplication by event id and the dispatch
 /// journal make every re-read harmless.
 pub(crate) async fn pump_decisions<F, Fut>(
@@ -1161,7 +1161,7 @@ fn live_authority() -> AuthoritySource {
 /// decision may be dated that far ahead, and the cursor is clamped to the
 /// local clock when it advances ([`DecisionIntake::advance`]), so a decision
 /// signed before a fast-clocked one is never left behind the resumed `since`
-/// (independent review 3, finding 9: the overlap was 300 s against a 600 s
+/// (the overlap was 300 s against a 600 s
 /// bound).
 pub const CURSOR_OVERLAP_SECS: u64 = crate::services::signed_decision::FUTURE_SKEW_SECS;
 
@@ -1196,8 +1196,8 @@ pub(crate) struct DecisionIntake {
     authority: AuthoritySource,
     /// This server's clock in epoch seconds (the future-skew bound).
     clock: Clock,
-    /// Events whose recording failed in the store (independent review 12,
-    /// R12-3): tried again before each next event; while any is kept the
+    /// Events whose recording failed in the store:
+    /// tried again before each next event; while any is kept the
     /// cursor does not move, so a restart reads it again.
     retained: std::sync::Mutex<Vec<Event>>,
 }
@@ -1214,7 +1214,7 @@ impl DecisionIntake {
     /// `sink`. False when the sink has closed (the subscription ends).
     ///
     /// Events kept after a store failure are tried again first. A store
-    /// failure is never swallowed (independent review 12, R12-3: before,
+    /// failure is never swallowed (before,
     /// the event was logged as "read again after a restart" and a later
     /// event moved the cursor past it): it is logged as an error, the event
     /// is kept and tried again before the next event, and the cursor holds
@@ -1291,7 +1291,7 @@ impl DecisionIntake {
     /// records, verified, roster, custodial guard, future-skew. A superseding
     /// decision is verified and recorded against its case
     /// ([`Self::record_supersession`]) and never dispatched. Refused events do
-    /// not move the cursor. `Err` when the store failed (R12-3), never for a
+    /// not move the cursor. `Err` when the store failed, never for a
     /// refusal.
     async fn accept(&self, event: &Event) -> Result<Option<CaseDecision>, String> {
         use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
@@ -1353,8 +1353,8 @@ impl DecisionIntake {
             }
         };
         // Recorded here, by the intake that holds the sealed decision, in one
-        // transaction with the case's move out of `pending` (independent
-        // review 3). The owning actor applies an approval from the store,
+        // transaction with the case's move out of `pending`.
+        // The owning actor applies an approval from the store,
         // whichever way it arrived, so a decision delivered before the actor
         // has rebuilt anything is not lost (finding 4), and one that also
         // arrived through the decide routes is a replay here (finding 3).
@@ -1392,9 +1392,9 @@ impl DecisionIntake {
     /// Verify a superseding decision the forum relayed and record it against
     /// its case. A supersession whose target decision is not recorded here
     /// yet is parked durably and settled when the target is recorded, before
-    /// any claim (independent review 3, finding 2); one that is refused is
+    /// any claim; one that is refused is
     /// kept with its reason. Either way the cursor may pass it. `Err` when
-    /// the store failed (R12-3).
+    /// the store failed.
     async fn record_supersession(
         &self,
         repo: &SqliteEnrichmentRepository,
@@ -1410,8 +1410,8 @@ impl DecisionIntake {
 
     /// Move the cursor to the processed event, clamped to this server's
     /// clock: an event dated ahead (within the admitted skew) never carries
-    /// the cursor past now (independent review 3, finding 9). It does not
-    /// move while an event is kept after a store failure (R12-3).
+    /// the cursor past now. It does not
+    /// move while an event is kept after a store failure.
     async fn advance(&self, created_at: u64, event_id: &str) {
         if self.retained_count() > 0 {
             return;
@@ -1503,8 +1503,8 @@ pub(crate) enum RelayedSupersession {
 /// chain the point-of-use confirmation read): admitted and recorded, or
 /// parked until the decision it names is recorded here (independent review
 /// 3, finding 2), or refused and kept with its reason. A recorded one settles
-/// any supersession of it that was parked first (independent review 10).
-/// `Err` only when the store failed (independent review 12, R12-3: before,
+/// any supersession of it that was parked first.
+/// `Err` only when the store failed (before,
 /// such a failure was logged and the event dropped).
 pub(crate) async fn record_relayed_supersession(
     repo: &SqliteEnrichmentRepository,
@@ -1518,8 +1518,8 @@ pub(crate) async fn record_relayed_supersession(
         Ok(()) => {
             // A supersession of this one that arrived first was parked
             // waiting for it: settle it now, so an application in progress
-            // meets it at its next step rather than at the next drive
-            // (independent review 10, R10-1).
+            // meets it at its next step rather than at the
+            // next drive.
             settle_parked_supersessions(repo, authority).await;
             Ok(RelayedSupersession::Recorded)
         }
@@ -1621,7 +1621,7 @@ async fn admit_and_record_supersession(
         }
         Ok(SupersessionOutcome::Replay) => Ok(()),
         Err(EnrichmentStoreError::SupersessionTarget(why)) => Err(SupersessionFate::AwaitingTarget(why)),
-        // A second successor of one decision (review 6, F3): kept as refused,
+        // A second successor of one decision: kept as refused,
         // with the reason, on the lifecycle view; the first received stands.
         Err(EnrichmentStoreError::SecondSuccessor(why)) => Err(SupersessionFate::Refused(why)),
         Err(e) => Err(SupersessionFate::Store(e.to_string())),
@@ -1690,8 +1690,8 @@ pub(crate) fn read_journal(
 pub const ORPHAN_REQUEST_TTL: std::time::Duration =
     std::time::Duration::from_secs(14 * 24 * 60 * 60);
 
-/// Prune the request journal by the rule that closes cases (independent
-/// review 2, 2026-12-21, finding 1): a request (`<id>.json`) and its dispatch
+/// Prune the request journal by the rule that closes cases:
+/// a request (`<id>.json`) and its dispatch
 /// claim (`<id>.dispatched.json`) are removed once the case the request opened
 /// is no longer `pending` (decided, applied, superseded, expired: no decision
 /// can be admitted on it any more), or, when no stored case references the
@@ -2130,7 +2130,7 @@ mod tests {
         assert!(persist_once(&dir.path().join("missing/request.json"), b"x").is_err());
     }
 
-    /// Independent review 2 (2026-12-21), finding 1: the relay path applies
+    /// Finding 1: the relay path applies
     /// the same stored-request binding as the decide route. A case whose row
     /// records request R2 (an older store, where a re-proposal overwrote the
     /// row) is decided only by a decision citing R2; one citing R1, which is
@@ -2253,7 +2253,7 @@ mod tests {
         assert!(panel_on_roster.accept_for_test(&own).await.is_none());
     }
 
-    /// Independent review 2 (2026-12-21), finding 10: the forum relay accepts
+    /// Finding 10: the forum relay accepts
     /// events dated up to seven days ahead, so a roster key's decision dated a
     /// day ahead reached this server, became the cursor, and after a restart
     /// or a lag every real decision signed before that date was skipped. It is
@@ -2302,7 +2302,7 @@ mod tests {
             .is_some());
     }
 
-    /// Independent review 2 (2026-12-21), finding 3: a superseding decision
+    /// Finding 3: a superseding decision
     /// used to be skipped silently on the relay path. It is now verified and
     /// recorded against its case; an approval not yet applied is stopped (the
     /// claim that precedes any application fails); one already applied is
@@ -2381,7 +2381,7 @@ mod tests {
         assert!(intake.accept_for_test(&elsewhere).await.is_none());
         // A second supersession of the same decision (a sibling of `sup`) is
         // refused and kept with its reason: one successor per decision, the
-        // first received (independent review 6, F3; before, it was recorded
+        // first received (before, it was recorded
         // and the earliest-signed sibling was followed).
         let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
         assert!(intake.accept_for_test(&twice).await.is_none());
@@ -2458,7 +2458,7 @@ mod tests {
         assert!(restarted.accept_for_test(&via_route).await.is_none());
     }
 
-    /// Finding 6 (first review): a lagged notification stream. The channel
+    /// A lagged notification stream. The channel
     /// holds two notifications; five decisions arrive before the intake reads,
     /// so three are skipped by the channel; the window from the processed
     /// cursor is re-read and every decision is delivered exactly once.
@@ -2518,7 +2518,7 @@ mod tests {
         assert_eq!(cursor.created_at_s, 10_005);
     }
 
-    /// Finding 6 (first review): the roster is read for each decision.
+    /// The roster is read for each decision.
     #[tokio::test]
     async fn a_roster_change_mid_subscription_applies_to_the_next_decision() {
         let f = Fixture::new().await;
@@ -2655,7 +2655,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Independent review 3 (2026-12-21): the intake records, the store drives
+    // The intake records, the store drives
     // -----------------------------------------------------------------
 
     /// The draft an elevation case body holds, for the application path.
@@ -2711,7 +2711,7 @@ mod tests {
         }
     }
 
-    /// Review 3, finding 4: a decision the relay delivers before any actor
+    /// A decision the relay delivers before any actor
     /// has rebuilt a working set (the boot window) is recorded by the intake
     /// itself, and the application found in the store applies it. Before,
     /// the actor's working-set miss returned silently after the intake had
@@ -2733,7 +2733,7 @@ mod tests {
         assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "applying");
     }
 
-    /// Review 3, finding 3: a signed approval through the decide routes (or
+    /// A signed approval through the decide routes (or
     /// the headset) is recorded there; the same event relayed back is a
     /// replay; and the owning actor still applies it from the store. The
     /// approval bell rings for it. Before, the relay copy was skipped, the
@@ -2773,7 +2773,7 @@ mod tests {
         ));
     }
 
-    /// Review 3, finding 2: a superseding reject that reaches the intake
+    /// A superseding reject that reaches the intake
     /// before the decision it names (relays return stored events newest
     /// first) is parked, not dropped; the cursor may pass it; when the
     /// decision is recorded the supersession is applied before any claim,
@@ -2818,7 +2818,7 @@ mod tests {
         assert_eq!(f.repo.get("vc-elev-early2").await.unwrap().unwrap().status, "superseded");
     }
 
-    /// Review 3, finding 9: the overlap covers the future-skew bound, and an
+    /// The overlap covers the future-skew bound, and an
     /// admitted decision dated ahead never carries the cursor past now.
     #[tokio::test]
     async fn r3_finding9_the_cursor_never_runs_ahead_of_the_clock() {
@@ -2835,7 +2835,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Independent review 4 (2026-12-21): the reviewer's own sequences
+    // The reviewer's own sequences
     // -----------------------------------------------------------------
 
     /// Run the publish policy against scripted relay answers; returns the
@@ -2865,7 +2865,7 @@ mod tests {
         (out, ns.into_inner(), nl.into_inner())
     }
 
-    /// Review 4, L1: the relay's refusals are classified. A final refusal
+    /// The relay's refusals are classified. A final refusal
     /// (the case held by another request) closes at once; a temporary one
     /// is retried a bounded number of times; a transport failure asks the
     /// relay for the request id before deciding, and never closes a case
@@ -2895,7 +2895,7 @@ mod tests {
         let (out, n, l) = publish_script(vec![Transport("timeout".into())], vec![Some(true)]).await;
         assert_eq!((out, n, l), (Ok(PublishOutcome::Stored), 1, 1));
         // Timeouts the relay says it does not hold: unconfirmed, not closed
-        // (review 6, F1: the send may still be in flight; the next cycles
+        // (the send may still be in flight; the next cycles
         // ask again).
         let t = || Transport("timeout".into());
         let (out, _, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
@@ -2906,13 +2906,13 @@ mod tests {
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
     }
 
-    /// Review 6, F1: after a transport failure, a "not held" answer is not
+    /// After a transport failure, a "not held" answer is not
     /// final: the send may still be in flight at the relay. When the last
     /// attempt ends that way the request is unconfirmed (re-checked on the
     /// next cycles), not closed, so a late store at the relay is found by
     /// the re-check instead of leaving the forum with a case VisionClaw
     /// closed. A definite refusal still closes at once.
-    /// Review 8, item 5: a case closed at the unconfirmed bound reads as a
+    /// A case closed at the unconfirmed bound reads as a
     /// transport failure on the lifecycle view, not `unknown`; the reason
     /// written by 459064b4a is read the same way.
     #[test]
@@ -2942,7 +2942,7 @@ mod tests {
         assert!(out.is_err(), "{out:?}");
     }
 
-    /// Review 6, F1: one re-check of an unconfirmed request. Held is held
+    /// One re-check of an unconfirmed request. Held is held
     /// (no send); not held re-sends the same event, whose `duplicate:` or
     /// acceptance is held; a final refusal closes; a temporary refusal, a
     /// failed re-send or a relay that cannot be asked is unreachable.
@@ -2999,7 +2999,7 @@ mod tests {
         f.repo.get(case_id).await.unwrap().unwrap().status
     }
 
-    /// Review 4, H1, path 1, step by step as the reviewer replayed it: a
+    /// Path 1, step by step as the reviewer replayed it: a
     /// signed approval is recorded and claimed; the application fails ("no
     /// GitHub token"); the forum relays a superseding reject from a higher
     /// role; an admin presses Retry. Before, the case stayed `failed`, the
@@ -3047,7 +3047,7 @@ mod tests {
         assert_eq!((t.from_status.as_deref(), t.to_status.as_str(), t.cause.as_str()), (Some("failed"), "superseded", "supersession"));
     }
 
-    /// Review 4, H1, path 2: a signed approval through the decide route is
+    /// Path 2: a signed approval through the decide route is
     /// recorded and written back (`writeback_committed = 1`, exactly the two
     /// store calls `commit_decision` makes); a superseding reject from a
     /// higher role is relayed before the owning actor claims the case. Before,
@@ -3082,7 +3082,7 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-h1b").await, "superseded");
     }
 
-    /// Review 4, M1, the catch-up scenario: a decision signed while
+    /// The catch-up scenario: a decision signed while
     /// VisionClaw was down is delivered at boot, recorded by the intake and
     /// claimed by a drive before boot reconciliation has run. Reconciliation
     /// must not fail that live application as "interrupted", and the pull
@@ -3105,7 +3105,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Independent review 10: R10-1 (catch-up before the gate) and R10-2
+    // Catch-up before the gate, and reading back
     // (paging to the cursor)
     // -----------------------------------------------------------------
 
@@ -3132,7 +3132,7 @@ mod tests {
         approval
     }
 
-    /// R10-2: the forum relay holds more than one page of kind-31403 events
+    /// The forum relay holds more than one page of kind-31403 events
     /// since the cursor; the rejection of an approved case, signed first
     /// while the server was down, is on the LAST (oldest) page. An unpaged
     /// read (what the subscription sent until this change: kind and since,
@@ -3171,7 +3171,7 @@ mod tests {
         assert!(!f.repo.claim_application("vc-elev-p1").await.unwrap());
     }
 
-    /// R10-2: more events dated one second than a page holds cannot be
+    /// More events dated one second than a page holds cannot be
     /// paged past by `until` (the relay has no id cursor): the catch-up
     /// fails rather than call itself complete (a full page at one second
     /// fails too: it cannot be told from more). Fewer than a page at one
@@ -3207,7 +3207,7 @@ mod tests {
         assert_eq!(back.events, sorted, "not in signed order");
     }
 
-    /// R10-2, now a refresh of the local view: a page that fails (timeout,
+    /// Now a refresh of the local view: a page that fails (timeout,
     /// the relay closed the read) fails the whole read and nothing is
     /// delivered; the next read of the same window completes. Since the
     /// point-of-use confirmation nothing waits for it (no gate).
@@ -3242,7 +3242,7 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-p3").await, "superseded");
     }
 
-    /// Review 12, R12-1: the refresh no longer has to REACH the stored
+    /// The refresh no longer has to REACH the stored
     /// cursor. The relay holding nothing at or before the cursor (its event
     /// replaced by the signer's newer 31403, a reset, a purge, NIP-40 expiry)
     /// made the boot catch-up fail on every attempt for ever, and held every
@@ -3267,7 +3267,7 @@ mod tests {
         assert_eq!(done.events, 20);
     }
 
-    /// R10-1, now a refresh: a live event that arrives while the refresh
+    /// Now a refresh: a live event that arrives while the refresh
     /// runs is held and processed after every refreshed event, so the order
     /// of one case's events is kept: the refresh records a re-approval (a
     /// link) and the live rejection of that link, published during the
@@ -3314,7 +3314,7 @@ mod tests {
         assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, live.id.to_hex());
     }
 
-    /// R10-1, the neighbour: a supersession that arrived before the link it
+    /// The neighbour: a supersession that arrived before the link it
     /// names was parked; when the link is recorded it is settled at once
     /// (as after a recorded decision), so an application in progress meets
     /// it at its next step. Before, it waited for the next drive.
@@ -3340,10 +3340,10 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Independent review 12 (2026-12-21): R12-3, R12-7 and the reconnect
+    // Refused siblings and the reconnect
     // -----------------------------------------------------------------
 
-    /// R12-3: a store failure while recording a relayed event is not
+    /// A store failure while recording a relayed event is not
     /// swallowed and the cursor does not pass the event. Before, `accept`
     /// logged "read again after a restart" and returned nothing, and the next
     /// event moved the cursor past the unrecorded one. Now the event is kept
@@ -3380,7 +3380,7 @@ mod tests {
         assert_eq!(got, vec!["vc-elev-sf1".to_string(), "vc-elev-sf2".to_string()]);
     }
 
-    /// R12-7 (store side, the reviewer's replay S5): A approves; VisionClaw
+    /// A refused sibling (store side): A approves; VisionClaw
     /// records R2 (approve) as A's successor; the relay delivers X (approve,
     /// a higher role) naming A, refused here as a second successor; then R1
     /// (reject) naming X, which waits for ever because X is never recorded.
@@ -3421,7 +3421,7 @@ mod tests {
     }
 
     /// The pump refreshes the local view from the cursor when the relay
-    /// connection comes back (review 12, R12-4: the pool re-sends the live
+    /// connection comes back (the pool re-sends the live
     /// REQ unpaged, so the relay answers only its newest events); a re-read
     /// that fails is logged and the pump carries on.
     #[tokio::test]
@@ -3468,7 +3468,7 @@ mod tests {
         assert_eq!(status_of(&f, "vc-elev-rc1").await, "approved", "the reconnect did not refresh the local view");
     }
 
-    /// R10-2 through the real nostr-sdk client and a websocket relay with
+    /// Paging through the real nostr-sdk client and a websocket relay with
     /// the forum's cap: 1 300 events are read back in pages of 500 to EOSE,
     /// every one once; a relay that drops the connection mid-read fails the
     /// read instead of returning what it had.

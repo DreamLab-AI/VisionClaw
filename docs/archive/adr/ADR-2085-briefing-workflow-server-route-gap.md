@@ -21,7 +21,7 @@ domain: BASELINE-architecture
 
 - **The routes this record asked for were built, in Agentbox** (`management-api/routes/briefing.js`, Agentbox ADR-2072). Agentbox was retired on 19 December 2026, and nothing that replaced it serves `/v1/briefs`.
 - **The VisionClaw half is deleted:** `/api/briefs` and its debrief route, `BriefingService`, the three brief calls of `ManagementApiClient`, and the bead publisher that only the debrief route used. No client, test or sibling repository called them.
-- **Do not build these routes or wire this workflow** from the text below. The deletion is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it by reverting its one commit.
+- **Do not build these routes or wire this workflow** from the text below. The deletion is a recommendation, applied under the owner's general instruction; the owner may reverse it by reverting its one commit.
 - `NostrBridge` stays. It has no producer in this repository now.
 
 ## Context
@@ -160,4 +160,4 @@ policy governs the brief artefacts accumulating under the pods slot at `/briefs/
 
 ## Archived — 2026-12-21
 
-Its briefing routes were built in Agentbox, which is retired, so nothing answers the client. The truth now lives in: No successor in this repository; the runtime move is VisionFlow ADR-2026 and Stratum D22. `decision_status` was `accepted` until this note. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Its briefing routes were built in Agentbox, which is retired, so nothing answers the client. The truth now lives in: No successor in this repository; the runtime move is VisionFlow ADR-2026 and Stratum D22. `decision_status` was `accepted` until this note. The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.

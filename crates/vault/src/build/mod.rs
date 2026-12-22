@@ -440,7 +440,7 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     // (`ontomark build`; the v3 bytes and sha256 are pinned in ontomark
     // `conformance/contexts/`). This build wrote different bytes under those
     // URLs (v1 bytes at ns/v2, and v3 derived from v1), so two sites could
-    // serve two documents for one versioned URL (estate audit 2026-12-20).
+    // serve two documents for one versioned URL (found 2026-12-20).
     let context = okf::context(vocab);
     let context_json = to_indented(&context)?;
     staged.add("context/v1.jsonld", context_json.clone());

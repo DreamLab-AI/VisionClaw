@@ -337,7 +337,7 @@ Re-verified at `462deb34b` (`git diff 66326c866..462deb34b -- src/app_state.rs`,
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds.
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -349,7 +349,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/app_state.rs` (`0bbc64d99`): the `BotsClient` boot poll is not started when no MCP server is configured (VCS-02, one MCP resolver).
 
@@ -357,7 +357,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
 
 ## Re-verification — 2026-12-22
 

@@ -66,11 +66,11 @@ equivalent (13 dangling block refs, 193 pages with body-level properties).
 `--check` drift detection, source-graph never modified, `--in-place`
 namespace rename). Real runs, output-dir mode only, source graphs
 fingerprint-identical before and after:
-`mainKnowledgeGraph` → `/home/devuser/workspace/vault` in 2.6 s
+`mainKnowledgeGraph` → `<workspace>/vault` in 2.6 s
 (8,655 pages, 8,634 converted; public 8,615, namespace 201, journals 308,
 tasks 239, assets 168; leftovers: 14 block-ref files, 6,541 body-property
 files, 4 SCHEDULED/DEADLINE journals; one unreadable root-owned tool file
-reported); `workingGraph` → `/home/devuser/workspace/vault-working` in
+reported); `workingGraph` → `<workspace>/vault-working` in
 0.65 s. `--check` on both outputs exits 0. Three survey rows in the
 governing doc were corrected from the report (no page embeds exist; body
 properties are the corpus's inline relation fields, 6,541 files not 193;
@@ -240,7 +240,7 @@ Re-verified at `66326c866` (`git diff b188b0397..66326c866` over the governed pa
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds. This record is superseded; the stamp only clears the index.
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (`Cargo.lock` changes that crate only). Oxigraph, SQLite and the persistence features are untouched. The decision holds. This record is superseded; the stamp only clears the index.
 
 ## Re-verification — 2026-12-20 (`aafb185d2`)
 
@@ -248,7 +248,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
 
@@ -262,15 +262,15 @@ The migration rules are untouched. The decision holds.
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
 
 ## Archived — 2026-12-21
 
-Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is done. The truth now lives in: [ADR-2113](../../adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is done. The truth now lives in: [ADR-2113](../../adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md). The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `docs/VAULT-corpus-format.md` (`6cca64519`) now describes vocabulary 3 only (version 4.0.0). The converter is not touched.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `docs/VAULT-corpus-format.md` (`6cca64519`) now describes vocabulary 3 only (version 4.0.0). The converter is not touched.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

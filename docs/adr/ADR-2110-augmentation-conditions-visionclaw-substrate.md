@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2110 — Instrument the VisionClaw judgment surfaces against the augmentation conditions
 
-> **Current state, 2026-12-21.** **The receipt named in the 2026-10-02 activation note cannot be collected.** That case sits on the agentbox-release-ops panel, and Agentbox was retired on 19 December 2026. Moving to `live` needs a new high-tier case decided by the owner on a panel that is running. `staged` is still right. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **The receipt named in the 2026-10-02 activation note cannot be collected.** That case sits on the agentbox-release-ops panel, and Agentbox was retired on 19 December 2026. Moving to `live` needs a new high-tier case decided by the owner on a panel that is running. `staged` is still right. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -378,7 +378,7 @@ Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed pa
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) close two of this record's open items. **Item 6** (three entry points with divergent authorisation): `/api/ingest/writeback` now requires an authenticated caller at Admin or Owner (the operator route's level) and attributes only to that caller, refusing a disagreeing `approvedBy` with 409; the two decide routes keep their gates. **Item 7** (`broker_pubkey` from the body on a syntactic check): closed. A decision is attributed only when it carries a signed kind-31403 that verifies with `nostr-bbs-core`, binds to the signed kind-31402 and to the stored case, is not signed by the 31402's signer and is signed by a key on `VISIONCLAW_DECISION_APPROVERS` (default empty); otherwise it is recorded unattributed and writes nothing back. `src/adapters/sqlite_enrichment_repository.rs` gains `record_decision_once`, so a replayed signed decision records and writes nothing; `src/actors/elevation_actor.rs` stores the opening request's id on the case. The rationale gate applies unchanged, to the signed reasoning. Checked by `cargo test --lib -- signed_decision enrichment_proposals ingest_writeback acsp elevation` (171 passed).
+Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) close two of this record's open items. **Item 6** (three entry points with divergent authorisation): `/api/ingest/writeback` now requires an authenticated caller at Admin or Owner (the operator route's level) and attributes only to that caller, refusing a disagreeing `approvedBy` with 409; the two decide routes keep their gates. **Item 7** (`broker_pubkey` from the body on a syntactic check): closed. A decision is attributed only when it carries a signed kind-31403 that verifies with `nostr-bbs-core`, binds to the signed kind-31402 and to the stored case, is not signed by the 31402's signer and is signed by a key on `VISIONCLAW_DECISION_APPROVERS` (default empty); otherwise it is recorded unattributed and writes nothing back. `src/adapters/sqlite_enrichment_repository.rs` gains `record_decision_once`, so a replayed signed decision records and writes nothing; `src/actors/elevation_actor.rs` stores the opening request's id on the case. The rationale gate applies unchanged, to the signed reasoning. Checked by `cargo test --lib -- signed_decision enrichment_proposals ingest_writeback acsp elevation` (171 passed).
 
 ## Amendment — 2026-12-20, rationale gate on signed decisions (`4b8695cb7`)
 
@@ -390,7 +390,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/services/kpi_compute.rs` and `src/adapters/sqlite_enrichment_repository.rs` (`88f218fce`): the KPI reads carry the approver label, and every decision-derived KPI counts human, custodial, no-human-signer, unlabelled and gate decisions apart. HITL Precision and Trust Variance now count human-labelled decisions only; unlabelled rows, which they used to count as human, are reported apart. The KPI definitions are otherwise unchanged; the split is additive on each tile and in each snapshot's lineage.
 
@@ -398,7 +398,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `src/adapters/sqlite_enrichment_repository.rs` (`6913b069b`): a decision moves a case only from `pending`, and a signed decision older than one recorded on the case is refused; a case therefore counts one terminal decision in the HITL reads.
 - `src/services/kpi_compute.rs` (`eec89ba15`): a new signer class, `unsigned_administrative`, for ingest write-backs; it is never counted as human review.
@@ -410,7 +410,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `src/handlers/broker_inbox_handler.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`75ff68f60`, `2d60c56ee`): cases gain the status `superseded`, a supersession record and `GET /api/broker/decisions/superseded`, shown as the control centre's "Superseded" view; the agent-only view shows the effective policy. The judgment surfaces this record instruments still report the same signals.
 
@@ -418,7 +418,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs` (state machine in `lifecycle.rs`), `src/handlers/broker_inbox_handler.rs`: case statuses move only through the state machine and two broker routes are added. The judgment surfaces this decision instruments (decision rows, approver labels, KPI reads, the broker queue) keep their columns and reads; the gate's refusal is still an unattributed `system:whelk-gate` row, now recorded beside the human approval. The control-centre files it governs (`AcspCaseQueue.tsx`, `brokerCaseQueue.ts`) gain a case-lifecycle tab and the case's state in its history (`54c63b4d7`); `brokerCaseQueue.ts` is unchanged.
 
@@ -426,16 +426,16 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
-- `scripts/activation/adr-2110-check.py` (`b5877b087`): the broker probe no longer seeds a case into the live `enrichment.sqlite3` or deletes rows from it, because only the case state machine writes those tables (review 4, L3). It uses a pending `high`/`critical`-tier case the inbox already serves, posts unsigned recommendations without a rationale (each must be refused 422), and reads the case history route before and after to show nothing was recorded. With no such case it fails as "not exercised" instead of seeding one. The other probes are unchanged. This amends "It seeds its own labelled fixtures" above for the broker probe only.
+- `scripts/activation/adr-2110-check.py` (`b5877b087`): the broker probe no longer seeds a case into the live `enrichment.sqlite3` or deletes rows from it, because only the case state machine writes those tables (independent review, L3). It uses a pending `high`/`critical`-tier case the inbox already serves, posts unsigned recommendations without a rationale (each must be refused 422), and reads the case history route before and after to show nothing was recorded. With no such case it fails as "not exercised" instead of seeding one. The other probes are unchanged. This amends "It seeds its own labelled fixtures" above for the broker probe only.
 - `src/actors/elevation_actor.rs`, `src/adapters/sqlite_enrichment_repository.rs`, `client/src/features/control-center/governance/AcspCaseQueue.tsx` (`e673cf23c`, `7f7a147de`): the claim and the retry require the approval to be in force, boot reconciliation runs before any drive, and the control centre offers Retry only when the server allows it. The judgment surfaces this record instruments keep their columns and reads.
 
 The decision holds. Not run: the probe itself (it needs the dev container and a live server).
 
 ## Re-verification — 2026-12-21 (`1c2640eda`)
 
-Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): boot reconciliation and the expiry receipt are kept and extended. A pending case past the TTL now also expires in the running process on the 600 s cycle, by the same rule and with the same `elevation_expired` receipt (one function shared with boot, `case_application::expire_stale_pending`). Boot reconciliation that cannot read the store is retried after a back-off (2 s doubling to 5 minutes), and the actor claims, applies and cycles nothing until one succeeds; before, the failure was logged and the actor drove anyway. A pending case whose request the relay has not confirmed no longer counts against the open-case budget and is re-checked each cycle.
 - `src/adapters/sqlite_enrichment_repository.rs` (`d1788cb06`): a new store error, `SecondSuccessor`, for a second supersession of one decision. The judgment surfaces this record instruments keep their columns and reads.
@@ -445,7 +445,7 @@ The decision holds; the expiry commitment is now met while the server runs, not 
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
-Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date):
+Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs` (`270daaa2d`, `24fcd98a8`): a pending case whose request the relay has not confirmed counts against the open-case budget again, and closes `publish_failed` only after 60 minutes and at least six relay checks, with the same `elevation_expired` receipt an expired case gets; the decision subscription starts after boot reconciliation has succeeded.
 - `src/adapters/sqlite_enrichment_repository.rs` (`81cca7911`): a row whose body cannot be read is skipped by the prefix read and listed, instead of failing the read.
@@ -455,15 +455,15 @@ The judgment surfaces this record instruments keep their columns and reads. The 
 
 ## Re-verification — 2026-12-21 (`3fd54f7dd`)
 
-Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (a tenth independent review, w27; ADR-2233 note of the same date): the boot `Reconcile` handler waits for the relay intake's catch-up of missed decisions before the drive gate opens, and the decision subscription is started there. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
+Governed change in `937e89d51..3fd54f7dd` to `src/actors/elevation_actor.rs` (an independent review; ADR-2233 note of the same date): the boot `Reconcile` handler waits for the relay intake's catch-up of missed decisions before the drive gate opens, and the decision subscription is started there. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
 
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
-Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the boot gate no longer waits for the relay catch-up, the drive retries cases the forum did not confirm, `apply_case` asks the forum before the pull request, and the merge poll re-checks open pull requests with the forum. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
+Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (an independent review; ADR-2233 note of the same date): the boot gate no longer waits for the relay catch-up, the drive retries cases the forum did not confirm, `apply_case` asks the forum before the pull request, and the merge poll re-checks open pull requests with the forum. The judgment surfaces this record instruments keep their columns and reads. The decision holds. Not run: the probe itself (it needs the dev container and a live server).
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/actors/elevation_actor.rs` changes the drive (it claims nothing while the forum's configuration fault stands), records a "confirmed by API only" note when opening a pull request, and guards the merge poll against overlapping runs. The augmentation instrumentation this record decides is untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `src/actors/elevation_actor.rs` changes the drive (it claims nothing while the forum's configuration fault stands), records a "confirmed by API only" note when opening a pull request, and guards the merge poll against overlapping runs. The augmentation instrumentation this record decides is untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 

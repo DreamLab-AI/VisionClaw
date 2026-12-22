@@ -272,8 +272,8 @@ pub struct ProductionDetermination {
     pub from: String,
 }
 
-/// The one production determination (independent review 2, 2026-12-21,
-/// item 5). In order, the first that holds decides:
+/// The one production determination.
+/// In order, the first that holds decides:
 ///
 /// 1. a production artefact (release build without `dev-auth`) is production;
 /// 2. [`SECURITY_PROFILE_ENV`] set to a ratified deployment profile is

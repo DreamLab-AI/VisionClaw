@@ -645,7 +645,7 @@ pub fn build_with_certificates(
         .with_consequences(consequences);
     // A single-page proposal commits to the whole page it was made against
     // (its bytes as read, or `absent` for a creation): `vault apply` refuses
-    // a page that differs in any byte (independent review 19, B3).
+    // a page that differs in any byte.
     if !proposal.is_grouped() {
         let base = vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
         proposal = proposal.with_base(base);
@@ -1048,7 +1048,7 @@ scalars:
         assert!(p.diff.contains("-quality: 0.35"));
         assert!(p.diff.contains("+quality: 0.55"));
         assert_eq!(p.generation, "visionGraph@abc");
-        // Item 3 (independent review 19, B3): bound to the whole page it was
+        // Item 3: bound to the whole page it was
         // made against, inside the digest (and so the case id).
         assert_eq!(p.base.as_deref(), Some(vault_core::apply::page_digest(Some(GOOD)).as_str()));
         assert_eq!(p.digest, p.recompute_digest());

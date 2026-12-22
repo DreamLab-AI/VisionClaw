@@ -296,7 +296,7 @@ Re-verified at `462deb34b` (`git diff 7da4c1798..462deb34b` over the governed pa
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` (`6e71800be`): `P_PROV_GENERATED_BY` and `P_OWNER_DID` become public constants so the derived route can reserve them; what is written, and to which graph, is unchanged.
 
@@ -304,15 +304,15 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
-- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): the two pull-request calls name their branch from the proposal id (`PrOwner::Proposal`) instead of the agent id, so two proposals by one agent no longer share a branch (fourth independent review, H2). Provenance emission and the append-only provenance graph are untouched.
+- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): the two pull-request calls name their branch from the proposal id (`PrOwner::Proposal`) instead of the agent id, so two proposals by one agent no longer share a branch (independent review, H2). Provenance emission and the append-only provenance graph are untouched.
 
 The decision holds.
 
 ## Note — 2026-12-21: the golden thread's apply step (`710c29e15`, `1d2f92230`), and what it writes to provenance
 
-The estate audit (a9) listed this record with ADR-2116 as waiting on the apply step (WL3). That step is now built as `vault apply` (ADR-2234, proposed; `services::vault_apply`). Facts for this record:
+An audit in December 2026 listed this record with ADR-2116 as waiting on the apply step (WL3). That step is now built as `vault apply` (ADR-2234, proposed; `services::vault_apply`). Facts for this record:
 
 - **It writes no quad to `GRAPH_PROVENANCE`.** The applied change's provenance is in the page itself: one `verified` stamp with the decider, `content_digest`, `decision` (the kind-31403 id), `proposal` (the kind-31402 id) and `case`. The server's corpus ingest reads the page as any other; whether that ingest records a PROV-O activity for the change is unchanged by this commit.
 - **None of this record's verified paths changed** (`git diff 7f7a147de..1d2f92230` over them is empty), so `verified_commit` is not moved. `implementation_status` stays `partial` (its acceptance items of 2026-09-04 are this record's own, untouched here); `decision_status` and `activation_status` are unchanged.

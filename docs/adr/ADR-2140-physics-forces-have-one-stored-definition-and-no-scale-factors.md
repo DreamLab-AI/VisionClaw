@@ -244,7 +244,7 @@ The stored force definitions are untouched. The decision holds.
 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). No physics setting is touched. **The decision holds.**
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). No physics setting is touched. **The decision holds.**
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 

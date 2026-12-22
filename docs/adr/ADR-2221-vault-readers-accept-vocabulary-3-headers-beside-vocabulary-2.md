@@ -65,7 +65,7 @@ The fixture is re-vendored from ontomark tag `v0.10.0` (`fa173a183e65a29944becb6
 
 ## Amendment — 2026-12-20: visibility fails closed on every vocabulary, and a held-back folder is never public (`9403971269`)
 
-**Who decided.** This is the coordinator's recommendation, made on privacy grounds because it can only reduce what is published; the estate's owner has not ruled on it in their own words and may reverse it. It brings VisionClaw to the rule ontomark adopted the same day on the same footing (ontomark ADR-OM-014, "Ruling — 2026-12-20: visibility fails closed"; `decide_public` at ontomark `36f75d8`, `held_back` applied by the projection at `2ed9446`).
+**Who decided.** This is a recommendation, made on privacy grounds because it can only reduce what is published; the estate's owner has not ruled on it in their own words and may reverse it. It brings VisionClaw to the rule ontomark adopted the same day on the same footing (ontomark ADR-OM-014, "Ruling — 2026-12-20: visibility fails closed"; `decide_public` at ontomark `36f75d8`, `held_back` applied by the projection at `2ed9446`).
 
 **What it amends.** Decision 2's sentence "every other page … is public by `public: true` alone and `visibility` is ignored (`Rules::PublicFlag`)" no longer holds. Since `14ec1ad77`:
 
@@ -78,7 +78,7 @@ The fixture is re-vendored from ontomark tag `v0.10.0` (`fa173a183e65a29944becb6
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
 
@@ -86,15 +86,15 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`; w34): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `vault-core`'s visibility rule is held to ontomark's own table, `conformance/visibility/cases.json`, vendored by hash (`crates/vault-core/tests/fixtures/ontomark-visibility`).
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `vault-core`'s visibility rule is held to ontomark's own table, `conformance/visibility/cases.json`, vendored by hash (`crates/vault-core/tests/fixtures/ontomark-visibility`).
 
 At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark. All seven were wrong here:
 

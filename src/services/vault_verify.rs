@@ -1,5 +1,5 @@
 //! `vault verify`'s check of the signed events a page's stamp cites
-//! (VisionClaw ADR-2234; independent review 19, B4).
+//! (VisionClaw ADR-2234).
 //!
 //! `vault apply` writes into the page a `verified` stamp citing the decision
 //! (kind 31403), the proposal (kind 31402), the case, the prior page's

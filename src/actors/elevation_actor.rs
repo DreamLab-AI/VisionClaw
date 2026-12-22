@@ -94,8 +94,8 @@ struct PollPrs;
 #[rtype(result = "()")]
 struct Reconcile;
 
-/// Apply every `approved` case of this panel found in the store
-/// (independent review 3): whichever way its decision arrived.
+/// Apply every `approved` case of this panel found in the store:
+/// whichever way its decision arrived.
 #[derive(Message)]
 #[rtype(result = "()")]
 struct Drive;
@@ -160,7 +160,7 @@ fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
 
 /// Open cases: pending and bound to a request, confirmed by the relay or
 /// not. They count against [`MAX_OPEN_CASES`], so the budget bounds the
-/// cases the forum can see (independent review 8, N1: review 6's F1 had
+/// cases the forum can see (an earlier version had
 /// left unconfirmed ones out, and a slow relay was sent about 30 cases an
 /// hour); the re-check bound limits how long an unconfirmed one holds its
 /// slot. An unbound legacy row does not count.
@@ -177,8 +177,8 @@ fn opened_at(p: &StoredProposal) -> i64 {
     p.created_at
 }
 
-/// The cycle's upkeep of pending cases, also run at boot for expiry
-/// (independent review 6, F1): expire the stale ones by the one rule
+/// The cycle's upkeep of pending cases, also run at boot for expiry:
+/// expire the stale ones by the one rule
 /// ([`case_application::expire_stale_pending`]) and publish their receipts,
 /// then ask the relay again about every unconfirmed request
 /// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
@@ -214,7 +214,7 @@ async fn maintain_pending(
     };
     // A case closed at the unconfirmed bound may be on the forum (the relay
     // may hold the request): the same receipt an expired case gets, best
-    // effort (independent review 8, N1). When the relay cannot be reached
+    // effort. When the relay cannot be reached
     // the forum shows the case open and VisionClaw refuses a decision on it.
     for case_id in &report.at_bound {
         if let Err(e) = acsp
@@ -256,7 +256,7 @@ pub struct ElevationActor {
     panel_secret: String,
     forum_relay_url: String,
     /// Base case ids whose opening is in flight in this process: a second
-    /// proposal of the same label waits (independent review 3, finding 5).
+    /// proposal of the same label waits.
     /// The store's insert-first open refuses a duplicate id on its own; this
     /// stops the second attempt before it reads anything.
     opening: HashSet<String>,
@@ -268,7 +268,7 @@ pub struct ElevationActor {
     driving: bool,
     drive_again: bool,
     /// A merge poll is running; a poll that comes due meanwhile is skipped
-    /// (independent review 16, R16-7: overlapping polls re-read the same case
+    /// (overlapping polls re-read the same case
     /// in the same second, and the forum refuses the second identical NIP-98
     /// token as a replay).
     polling: bool,
@@ -1111,7 +1111,7 @@ fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
 /// each decision in the store (its cursor lives there too) and forwards it
 /// to the actor as a wake-up. Started once, when boot reconciliation's store
 /// part has succeeded and the gate has opened. Since the point-of-use
-/// confirmation (after independent review 12) it is a notification: nothing
+/// confirmation it is a notification: nothing
 /// waits for it, and each case is confirmed with the forum before it is
 /// applied.
 fn spawn_decision_subscription(
@@ -1140,9 +1140,9 @@ impl Actor for ElevationActor {
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
         // The relay intake starts when boot reconciliation's store part has
-        // succeeded (independent review 8, N3) and the gate has opened: the
+        // succeeded and the gate has opened: the
         // `Reconcile` handler. Nothing waits for it: each case is confirmed
-        // with the forum before it is applied (after independent review 12).
+        // with the forum before it is applied.
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
@@ -1335,7 +1335,7 @@ impl Handler<RunCycle> for ElevationActor {
     type Result = ();
 
     fn handle(&mut self, _msg: RunCycle, ctx: &mut Self::Context) {
-        // No cycle before boot reconciliation has succeeded (review 6, F6).
+        // No cycle before boot reconciliation has succeeded.
         if !self.gate.may_drive() {
             return;
         }
@@ -1370,7 +1370,7 @@ impl Handler<RunCycle> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                // Upkeep first (independent review 6, F1): stale pending
+                // Upkeep first: stale pending
                 // cases expire in the running process by the boot rule, and
                 // unconfirmed requests are asked about again, so neither
                 // holds the budget below.
@@ -1497,9 +1497,9 @@ impl Handler<Reconcile> for ElevationActor {
     /// request journal. When that succeeded the gate
     /// opens, the relay intake starts and the first drive and cycle run;
     /// when it failed the gate stays shut and the attempt runs again after
-    /// the back-off (independent review 6, F6), until it succeeds. Since the
-    /// point-of-use confirmation (after independent review 12) the gate no
-    /// longer waits for the intake's catch-up (review 10, R10-1): a relay
+    /// the back-off, until it succeeds. Since the
+    /// point-of-use confirmation the gate no
+    /// longer waits for the intake's catch-up: a relay
     /// that cannot be read at boot holds nothing back.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
         if self.gate.may_drive() {
@@ -1523,7 +1523,7 @@ impl Handler<Reconcile> for ElevationActor {
                     }
                 };
                 let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
-                // The same expiry rule every cycle runs (review 6, F1).
+                // The same expiry rule every cycle runs.
                 let expired = match acsp.as_ref() {
                     Some(acsp) => match maintain_pending(&repo, acsp, now_s, false).await {
                         Ok((n, _)) => n,
@@ -1557,8 +1557,8 @@ impl Handler<Reconcile> for ElevationActor {
                 true
             })
             .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
-                // Only now may a drive claim anything (review 4, M1), and
-                // only after a reconciliation that succeeded (review 6, F6).
+                // Only now may a drive claim anything, and
+                // only after a reconciliation that succeeded.
                 // The relay intake starts now and nothing waits for it: each
                 // case is confirmed with the forum before it is applied.
                 None => {
@@ -1621,11 +1621,11 @@ enum ApplyOutcome {
 impl Handler<Drive> for ElevationActor {
     type Result = ();
 
-    /// Apply every `approved` case of this panel in the store (independent
-    /// review 3, findings 3 and 4), one at a time.
+    /// Apply every `approved` case of this panel in the store
+    /// (findings 3 and 4), one at a time.
     fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
         // Nothing is claimed before boot reconciliation has finished: its
-        // end sends a drive (independent review 4, M1).
+        // end sends a drive.
         if !self.gate.may_drive() {
             return;
         }
@@ -1644,8 +1644,8 @@ impl Handler<Drive> for ElevationActor {
                 acsp.settle_parked_supersessions(&repo).await;
                 // Cases the forum did not confirm that may be tried again are
                 // released; while the forum cannot confirm anything for a
-                // configuration reason nothing is claimed (independent
-                // review 16, R16-3).
+                // configuration reason nothing
+                // is claimed.
                 let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut outcomes = Vec::new();
                 let approved = if may_claim {
@@ -1762,7 +1762,7 @@ async fn apply_case(
         .await;
         return ApplyOutcome::Failed { gate: false };
     }
-    // I2, and the confirmation with the forum (after independent review 12):
+    // I2, and the confirmation with the forum:
     // immediately before the pull request is requested, the forum is asked
     // about this case and the store once more; a supersession anywhere stops
     // it here, and a forum that cannot confirm it holds only this case.
@@ -1964,11 +1964,11 @@ fn now_ms() -> i64 {
         .as_millis() as i64
 }
 
-/// Open a case (independent review 3, finding 5): INSERT the row first
+/// Open a case: INSERT the row first
 /// (`pending`, no request id; a row already under the id, in any status, is
 /// refused and nothing is published), THEN publish the signed request, THEN
 /// stamp its id on the case (with the unconfirmed marker when the relay could
-/// not confirm it holds the request, independent review 6, F1). Two
+/// not confirm it holds the request). Two
 /// concurrent proposals of one id cannot both
 /// publish: the second insert fails. A publish that fails, including a forum
 /// that answers `OK false` because it did not take the case, closes the row
@@ -2006,9 +2006,9 @@ where
             return Err(format!("case {} closed as publish_failed: {reason}", spec.case_id));
         }
     };
-    // An unconfirmed request (review 6, F1) is stamped in the same
-    // transaction as its marker: bound, counted against the budget
-    // (review 8, N1), re-checked until confirmed or the bound closes it.
+    // An unconfirmed request is stamped in the same
+    // transaction as its marker: bound, counted against the budget,
+    // re-checked until confirmed or the bound closes it.
     let stamped = match unconfirmed.as_deref() {
         None => repo.stamp_request(&spec.case_id, &request_id).await,
         Some(why) => repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why).await,
@@ -2045,7 +2045,7 @@ mod tests {
     use visionclaw_domain::models::node::Node;
 
     // -----------------------------------------------------------------
-    // Independent review 2 (2026-12-21), finding 1 and informational item
+    // Finding 1 and informational item
     // -----------------------------------------------------------------
 
     mod restart_scenario {
@@ -2115,8 +2115,8 @@ mod tests {
         /// 5. the store must not accept it;
         /// 6. no pull request may be opened for a draft the signer never saw.
         ///
-        /// Before the fix each step went the wrong way (the pre-fix run is in
-        /// `w13-visionclaw-STATE.md`). It then checks the deliberate
+        /// Before the fix each step went the wrong way (seen in a run
+        /// without it). It then checks the deliberate
         /// re-proposal: a new case id and request, whose approval applies
         /// exactly its own draft.
         #[tokio::test]
@@ -2284,7 +2284,7 @@ mod tests {
             }
             // A pending case is open only when bound to its request; one that
             // records none (local `main` data) may be re-proposed
-            // (independent review 3, data on disk).
+            // (data on disk).
             let mut bound = row("vc-elev-golden-example", "pending");
             bound.proposal_json = serde_json::json!({ "request_event_id": "a".repeat(64) });
             assert!(next_generation("golden example", &[bound]).is_err());
@@ -2307,7 +2307,7 @@ mod tests {
             assert_eq!(bases.len(), 2);
         }
 
-        /// Review 3, finding 5: two concurrent proposals of one label (two
+        /// Two concurrent proposals of one label (two
         /// voice commands, or a voice command racing the cycle) publish ONE
         /// signed request. The row is inserted before the request is
         /// published, so the second open is refused before it publishes.
@@ -2342,7 +2342,7 @@ mod tests {
             assert_eq!(row.proposal_json["request_event_id"], serde_json::json!(won.request_event_id));
         }
 
-        /// Review 3, finding 5 (with the forum's companion change): a request
+        /// A request
         /// the forum did not take (`OK false`, a squatted case) is a failed
         /// publication: nothing is stamped, the case is `publish_failed` with
         /// the forum's reason, and the label may be proposed again.
@@ -2463,7 +2463,7 @@ mod tests {
         );
     }
 
-    /// The expiry rule boot and every cycle share (review 6, F1): a pending
+    /// The expiry rule boot and every cycle share: a pending
     /// case past the TTL expires, one exactly at it is still answerable, and
     /// a decided case is never touched.
     #[tokio::test]
@@ -2490,7 +2490,7 @@ mod tests {
         }
     }
 
-    /// Review 8, N1 (reversing review 6, F1's budget rule): a pending case
+    /// A pending case
     /// whose request the relay has not confirmed COUNTS against the open-case
     /// budget, now that the re-check bound limits how long it can hold a
     /// slot; so a relay that takes writes but answers slowly cannot see more
@@ -2511,7 +2511,7 @@ mod tests {
         assert_eq!(answerable_open(&rows), MAX_OPEN_CASES, "an unbound legacy row counts");
     }
 
-    /// Review 8, N1: the bound on an unconfirmed request is not a count of
+    /// The bound on an unconfirmed request is not a count of
     /// cycles. Extra cycles (one after every non-approval decision and every
     /// application) re-check it many times within minutes; it stays open,
     /// bound and counted, until the window has passed.
@@ -2533,7 +2533,7 @@ mod tests {
         assert_eq!(p.status, "pending", "closed within minutes by a burst of cycles");
     }
 
-    /// Review 8, N1: the bound is elapsed time since the request went
+    /// The bound is elapsed time since the request went
     /// unconfirmed (the marker's `since_ms`) AND a minimum number of relay
     /// checks. Neither alone closes the case; together they do, saying it
     /// was unconfirmed at the bound, classed as a transport failure, and
@@ -2598,7 +2598,7 @@ mod tests {
         assert_eq!(r.at_bound, vec!["vc-elev-back".to_string()]);
     }
 
-    /// Review 8, N1: a re-check of a request this server can no longer send
+    /// A re-check of a request this server can no longer send
     /// (not in the journal under its panel key) is not a refusal by the
     /// relay: it is asked about by id, held is held, and otherwise it is
     /// counted like an unreachable relay and closes only at the bound, with a

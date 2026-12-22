@@ -122,6 +122,6 @@ behavioural half stays open. The receipt to fill is specified in
 
 **When the first press lapses:** after 6 seconds; when the other button is pressed (that button is armed instead); when the case or its summary on the panel changes, or the panel closes; when the reasoning keyboard opens. A second press within 0.4 seconds is ignored, as one trigger bouncing.
 
-**The owner may reverse this.** It was recommended by the coordinator of the December review, not ruled on by the owner. To reverse it, let `_on_approve_pressed` and `_on_deny_pressed` in `xr-client/scripts/hud.gd` call `_submit_decision` directly. Either way the human still approves each decision on their own signer (ADR-2233).
+**The owner may reverse this.** It was a recommendation of the December review, not ruled on by the owner. To reverse it, let `_on_approve_pressed` and `_on_deny_pressed` in `xr-client/scripts/hud.gd` call `_submit_decision` directly. Either way the human still approves each decision on their own signer (ADR-2233).
 
 **Tests.** `xr-client/tests/unit/test_hud_intervention.gd`, seven tests, headless; all seven failed before the change. **Not tested:** a headset, or whether 6 and 0.4 seconds feel right in the hand.

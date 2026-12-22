@@ -22,7 +22,7 @@ use std::env;
 const DEFAULT_API_BASE: &str = "https://api.github.com";
 
 /// How long one GitHub call may take, end to end, before it is abandoned
-/// (independent review 6, F11: before, the client had no timeout, so a
+/// (before, the client had no timeout, so a
 /// connection GitHub accepted and never answered kept the elevation actor's
 /// drive busy and the case `applying` until a restart). The same 30 s the
 /// repository's GitHub content client uses (`services::github::api`).
@@ -1425,7 +1425,7 @@ mod tests {
         assert!(!st.log.iter().any(|l| l.starts_with("PATCH")));
     }
 
-    /// Review 6, F11: a GitHub that accepts the connection and never answers
+    /// A GitHub that accepts the connection and never answers
     /// no longer hangs the caller (before, the elevation actor's drive stayed
     /// `driving` and the case `applying` until a restart). Every call gives
     /// up after the request timeout and says so; the caller records it as

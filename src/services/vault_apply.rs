@@ -137,8 +137,8 @@ pub struct VaultApplyConfig {
     pub allow_no_human_signer: bool,
 }
 
-/// The custodial policy of one `vault apply` run (independent review 19,
-/// B1). By default it is [`AgentOnlyPolicy::refused`], whatever the build and
+/// The custodial policy of one `vault apply` run.
+/// By default it is [`AgentOnlyPolicy::refused`], whatever the build and
 /// environment: a tool that writes shared facts applies only a human's
 /// decision. With the command line's `--allow-no-human-signer` a custodial
 /// approval is admitted, unless `production` (the process's
@@ -364,11 +364,11 @@ impl VaultApplier<'_> {
     }
 
     /// Every vault case whose page this applier wrote and whose decision is
-    /// no longer in force while the page keeps the change, for a person
-    /// (independent review 19, B9): each `elevating` case (written, not yet
+    /// no longer in force while the page keeps the change, for a person:
+    /// each `elevating` case (written, not yet
     /// receipted), asked of the forum again, read only; and each case a run
     /// closed as superseded after finding its page written. Reported on every
-    /// run until the change is out of the page (review 25, finding 7). A forum
+    /// run until the change is out of the page. A forum
     /// that cannot be read now is logged, not reported.
     async fn recheck_written(&self) -> Vec<NeedsPerson> {
         let mut out = Vec::new();
@@ -675,7 +675,7 @@ impl VaultApplier<'_> {
         // A page that already cites the decision was written by this applier
         // only if its own record says so and the stamp is the page's and the
         // request's; anything else is an error for the operator, and nothing
-        // is posted (independent review 19, B4: a hand-written stamp once
+        // is posted (a hand-written stamp once
         // made this run post `applied` without writing).
         let already = match current.as_deref().filter(|t| cites_decision(t, &citation.decision_event_id)) {
             Some(text) => match self.written_by_this_applier(case_id, text, &request, &proposal, &citation).await? {
@@ -797,7 +797,7 @@ impl VaultApplier<'_> {
     }
 
     /// A decision whose signer in force is not a human roster key is refused
-    /// unless `--allow-no-human-signer` was given (independent review 19, B1);
+    /// unless `--allow-no-human-signer` was given;
     /// the case is failed with the reason.
     async fn refuse_no_human_signer(&self, case_id: &str, citation: &Citation) -> Option<VaultApplyOutcome> {
         if citation.human || self.allow_no_human_signer {
@@ -888,7 +888,7 @@ impl VaultApplier<'_> {
             Ok(p) => p,
             Err(r) => return Ok(Err(refused(case_id, r.code(), r.to_string()))),
         };
-        // Before anything is read or written (independent review 19, B5).
+        // Before anything is read or written.
         if let Err(why) = self.page_path(&proposal.page) {
             return Ok(Err(refused(case_id, "BAD_PAGE", format!("case {case_id}: {why}; nothing is read or written"))));
         }
@@ -911,8 +911,8 @@ impl VaultApplier<'_> {
                     case_id: case_id.to_string(),
                     category: Some(VAULT_CASE_CATEGORY.to_string()),
                     source_iri: Some(proposal.iri.clone()),
-                    // Opened bound to its request in one write (independent
-                    // review 19, B6: a run that stopped between the two left
+                    // Opened bound to its request in one write
+                    // (a run that stopped between the two left
                     // a case no decision could ever bind to).
                     proposal_json: serde_json::json!({
                         "proposal": proposal,
@@ -984,7 +984,7 @@ impl VaultApplier<'_> {
     /// cites a request other than the one this case was opened from, and that
     /// request is this key's verifying kind-31402 for this case (so the same
     /// change: its content hashes to the case id), the case follows it
-    /// (independent review 19, B6: a change re-posted while undecided once
+    /// (a change re-posted while undecided once
     /// left the case unappliable here for ever). Anything else is left to the
     /// admission, which refuses it with its reason. `Ok(Ok(Some(case)))` when
     /// rebound.
@@ -1211,8 +1211,8 @@ fn written_not_in_force(page: &str, why: &str) -> String {
 /// The decision of the stamp for `case_id` in `text`, when the page is the
 /// one this applier recorded writing (`written`), or a later governed change
 /// was made to exactly that page: the next decision stamp commits to it as
-/// its `base`, and the last stamp attests the page as it is (review 25,
-/// finding 6). Otherwise why not.
+/// its `base`, and the last stamp attests the page as it is.
+/// Otherwise why not.
 fn written_stamp(text: &str, case_id: &str, written: Option<&WriteIntent>) -> Result<String, String> {
     let stamps = decision_stamps(text)?;
     let at = stamps
@@ -1287,8 +1287,8 @@ fn check_written(
     }
 }
 
-/// The file of page `page` inside `vault_dir`, resolved strictly
-/// (independent review 19, B5): the id must pass the vault's own page-path
+/// The file of page `page` inside `vault_dir`, resolved strictly:
+/// the id must pass the vault's own page-path
 /// rules (`vault_core::page::page_rel_path`: relative, no `..`, no hidden or
 /// empty component, no furniture directory); no component on disk may be a
 /// symbolic link; every directory on the way must exist and be a directory;
@@ -1730,7 +1730,7 @@ mod tests {
         assert_eq!(w.page(), BEFORE);
     }
 
-    /// Independent review 19, B1 (item 1a): the policy of a run is strict
+    /// The policy of a run is strict
     /// whatever the build and environment; `--allow-no-human-signer` admits a
     /// custodial approval only where no production profile is declared.
     #[test]
@@ -1802,7 +1802,7 @@ mod tests {
         assert_eq!(w.status(&case_id).await, "failed");
     }
 
-    /// Item 3 (independent review 19, B3): an edit made to the page after it
+    /// Item 3: an edit made to the page after it
     /// was proposed, below the diff's context, is refused `STALE` and nothing
     /// is written or posted; the human's stamp never attests a line the human
     /// did not see. Failed at 23a0e07b2 (reproduced by the reviewer, probe 3).
@@ -1819,7 +1819,7 @@ mod tests {
         assert!(w.forum.lock().unwrap().accepted.is_empty());
     }
 
-    /// Item 4a (independent review 19, B4, probe 2): a page carrying a
+    /// Item 4a: a page carrying a
     /// hand-written stamp naming the decision is not taken as applied: the
     /// run is refused `STAMP_MISMATCH`, writes nothing and posts nothing.
     /// Failed at 23a0e07b2 (the run posted `applied` without writing).
@@ -1840,7 +1840,7 @@ mod tests {
         assert!(w.forum.lock().unwrap().accepted.is_empty());
     }
 
-    /// Item 5 (independent review 19, B5): a page id that would leave the
+    /// Item 5: a page id that would leave the
     /// vault, a symbolic link on the way, a directory that is not one, or a
     /// name the file system finds under another spelling, is refused before
     /// anything is read or written. Failed at 23a0e07b2 (`../../outside`,
@@ -1872,7 +1872,7 @@ mod tests {
         }
     }
 
-    /// Item 6a (independent review 19, B6): a run before the decision opens
+    /// Item 6a: a run before the decision opens
     /// the case from the request it finds; the proposer then re-posts the
     /// same change (a newer request, as `vault propose` run again) and the
     /// human's decision cites the newer one. The pending case follows it and

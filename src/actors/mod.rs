@@ -2,7 +2,7 @@
 
 pub mod agent_beam_actor;
 pub mod agent_demo_director;
-// Independent review 3: applying an approved elevation case from the store.
+// Applying an approved elevation case from the store.
 pub(crate) mod case_application;
 // ADR-110 — flagship ACSP agentic actor (knowledge elevation via forum cases)
 pub mod elevation_actor;

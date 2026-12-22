@@ -806,7 +806,7 @@ pub fn vault_kind_of(root: &Path) -> VaultKind {
 mod page_path_tests {
     use super::*;
 
-    /// Independent review 19, B5: the ids a page can have, and the ones that
+    /// The ids a page can have, and the ones that
     /// would leave the vault or name what the vault never loads.
     #[test]
     fn page_ids_stay_inside_the_vault() {

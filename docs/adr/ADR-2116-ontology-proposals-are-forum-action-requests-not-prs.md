@@ -117,7 +117,7 @@ Re-verified at `7da4c1798` (`git diff 7bd25427e..7da4c1798` over the governed pa
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/main.rs`: `validate` and `gate` load the roster once with `Roster::load` and stop if it exists and will not parse. The propose path is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
 
-## Status note — 2026-12-20 (estate audit, header facts only)
+## Status note — 2026-12-20 (header facts only)
 
 Implementation changed from `complete` to `partial`; `decision_status`, `activation_status` and the body above are unchanged. What still holds: `/api/ontology-agent/propose` answers 410 Gone (`src/handlers/ontology_agent_handler.rs`), and `vault propose` posts a forum kind-31402. What does not: the apply half of the decision, a human's signed kind-31403 carrying `Promote{iri}` or `Demote{iri}` applied through a guarded `vault edit`. The record names agentbox `handleGovernanceDecision` as that path, and agentbox is retired. In this repository `Transition::Approve` and `Transition::Demote` (`crates/vault-core/src/promotion.rs`) are constructed nowhere outside that file and its tests, and `PromotionState` is used by no other code, so nothing here applies a promotion (register `VC-DECIDER-PUBKEY-ELEVATION-ONLY`).
 
@@ -135,7 +135,7 @@ The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did no
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/propose.rs` binds each single-page proposal to the whole page it was made against (`base`, inside the digest, so the case id commits to it) and `crates/vault/src/main.rs` gains `vault verify` and `vault apply --allow-no-human-signer`; requests are filed as `vault-<digest>` (ADR-2234's note of 2026-12-21 after review 19). Proposals are still forum kind-31402 requests decided by a kind-31403. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/propose.rs` binds each single-page proposal to the whole page it was made against (`base`, inside the digest, so the case id commits to it) and `crates/vault/src/main.rs` gains `vault verify` and `vault apply --allow-no-human-signer`; requests are filed as `vault-<digest>` (ADR-2234's note of 2026-12-21 after an independent review). Proposals are still forum kind-31402 requests decided by a kind-31403. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -149,7 +149,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

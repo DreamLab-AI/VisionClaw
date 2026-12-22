@@ -22,7 +22,7 @@ See `docs/MIGRATION-plan.md` for the redirect table mapping legacy numbers here.
 ## Second cut, 2026-12-21
 
 Records from the `ADR-2xxx` ledger that no longer describe this system, moved here with their
-final status. This cut is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it:
+final status. This cut is a recommendation, applied under the owner's general instruction; the owner may reverse it:
 move the file back to `docs/adr/`, restore its status and regenerate the index.
 
 | Record | Title | Why it is here | Where the truth now lives |

@@ -68,4 +68,4 @@ Not built. The cosmos.gl reference spike is accepted but was out of scope for th
 
 ## Archived — 2026-12-21
 
-Rejected spike, never built: the desktop keeps one renderer. The truth now lives in: [ADR-2179](../../adr/ADR-2179-the-desktop-knowledge-view-is-overview-first.md) to ADR-2186. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Rejected spike, never built: the desktop keeps one renderer. The truth now lives in: [ADR-2179](../../adr/ADR-2179-the-desktop-knowledge-view-is-overview-first.md) to ADR-2186. The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.

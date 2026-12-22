@@ -267,10 +267,10 @@ No settings key or graph-type value is involved. The decision holds.
 
 ## Archived — 2026-12-21
 
-Superseded by ADR-2115, which removed the `logseq` read alias this record introduced; the key is `knowledge`. The truth now lives in: [ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Superseded by ADR-2115, which removed the `logseq` read alias this record introduced; the key is `knowledge`. The truth now lives in: [ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md). The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. The settings key is untouched. Read only: no Godot binary was available to run the headset tests.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. The settings key is untouched. Read only: no Godot binary was available to run the headset tests.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -386,7 +386,7 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     }
     // The page the request names must be a page inside the vault (the vault's
     // own path rules; a creation is a flat name), and the diff must name that
-    // page and no other (independent review 19, B5).
+    // page and no other.
     let bad_page = |detail: String| ApplyRefusal::BadPage {
         case: case.clone(),
         detail,
@@ -549,8 +549,8 @@ pub fn apply_promotion(
         }
         _ => {}
     }
-    // The page must be, byte for byte, the one the proposal was made against
-    // (independent review 19, B3): an edit made after proposing, even away
+    // The page must be, byte for byte, the one the proposal was made against:
+    // an edit made after proposing, even away
     // from the changed lines, would otherwise be carried in under the
     // human's stamp.
     let now = page_digest(current);
@@ -596,7 +596,7 @@ pub fn apply_promotion(
 
     // 3. The result, and where the page stood BEFORE the change. Every rule
     // about reviews is decided on the stored page and its stamps, never on
-    // what the diff made of them (independent review 19, B1: a diff that
+    // what the diff made of them (a diff that
     // deleted the human's stamp once let a custodial decision through).
     let page = parse_page(page_id, &text)
         .map_err(|e| malformed(format!("the page does not parse after the diff: {e}")))?;
@@ -1123,7 +1123,7 @@ mod tests {
         );
     }
 
-    /// Item 2 (independent review 19, B2): the case prefix is `vault-`,
+    /// Item 2: the case prefix is `vault-`,
     /// outside `vc-` in both directions, and the old forms are refused with
     /// a message naming the new one. Failed at 23a0e07b2 (`vc-vault-`).
     #[test]
@@ -1318,7 +1318,7 @@ mod tests {
         assert_eq!(code(apply_promotion(PAGE, Some(&text), &p, &c, &roster())), "STALE");
     }
 
-    /// Independent review 19, B3 (probe 3): an edit made after proposing,
+    /// An edit made after proposing,
     /// below the diff's context, is no longer carried in under the human's
     /// stamp: the page's digest is not the proposal's `base`. Failed at
     /// 23a0e07b2 (the injected line was written, `human-reviewed`).
@@ -1392,7 +1392,7 @@ mod tests {
         );
     }
 
-    /// Independent review 19, B1 (probe 1): a custodial decision on a diff
+    /// A custodial decision on a diff
     /// that strips a human's stamp (and `status: stable`) from a reviewed page
     /// is refused, judged on the page as stored. Failed at 23a0e07b2: the
     /// page was written `machine-confirmed`, the human's stamp gone.
@@ -1458,7 +1458,7 @@ mod tests {
         assert!(f.matches_page(&forged).is_err());
     }
 
-    /// Independent review 19, B5 (probe 4): page ids that leave the vault or
+    /// Page ids that leave the vault or
     /// name what it never loads, and a diff naming another page, are refused
     /// at binding. Failed at 23a0e07b2: `../../outside`, `/tmp/…` and
     /// `sub/dir` bound, and the diff's file names were never compared.

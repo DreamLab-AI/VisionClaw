@@ -223,7 +223,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff e1e9f9891..b188b0397 -- src/utils
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `docs/SECURITY-profiles.md` records the Viewer default role and adds a section on who may approve a change to shared knowledge (signed kind-31403 decisions, `VISIONCLAW_DECISION_APPROVERS`, the ingest write-back gate). Nothing about NIP-98 replay resistance changes; `src/utils/nip98.rs` is untouched. The decision holds.
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `docs/SECURITY-profiles.md` records the Viewer default role and adds a section on who may approve a change to shared knowledge (signed kind-31403 decisions, `VISIONCLAW_DECISION_APPROVERS`, the ingest write-back gate). Nothing about NIP-98 replay resistance changes; `src/utils/nip98.rs` is untouched. The decision holds.
 
 ## Re-verification — 2026-12-20 (`f397dbcfd`)
 

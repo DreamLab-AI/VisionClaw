@@ -1863,7 +1863,7 @@ mod tests {
     use super::test_support::*;
     use super::*;
 
-    /// Independent review 2 (2026-12-21), finding 7: another power user's
+    /// Finding 7: another power user's
     /// wrong guesses against a headset's (public) device key used to withdraw
     /// its live code, so pairing could be denied indefinitely. Failures now
     /// count per human: the guesser is locked out, the owner still pairs.

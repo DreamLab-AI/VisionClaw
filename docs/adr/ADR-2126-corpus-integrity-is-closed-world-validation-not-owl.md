@@ -62,6 +62,6 @@ Re-verified at `7da4c1798` (`git diff b5200feb4..7da4c1798` over the governed pa
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` (`6cca64519`): versions below 3 are refused and the list form of `working_types` is gone. The closed-world rules are untouched.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` (`6cca64519`): versions below 3 are refused and the list form of `working_types` is gone. The closed-world rules are untouched.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

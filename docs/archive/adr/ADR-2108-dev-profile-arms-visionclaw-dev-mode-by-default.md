@@ -98,7 +98,7 @@ Re-verified 2026-11-20 at b188b0397 (record superseded by ADR-2039; note only): 
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-**Re-verified 2026-12-20 at `94038d579`** (record superseded by ADR-2039; note only): `git diff b188b0397..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose change is the removal of the dev service's `agentbox/schema` bind mount (ten lines), the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` scene repoint; the dev service's `VISIONCLAW_DEV_MODE` line is not touched. Decision 1 (the `:-1` default) remains reversed on this tree, as the 2026-11-17 supersession note records: `docker-compose.unified.yml:126` reads `"${VISIONCLAW_DEV_MODE:-0}"` and the dev ports are published on `${VISIONCLAW_BIND:-127.0.0.1}` at `:237-238` (the 2026-11-17 note's `:247-248` are now `:237-238`). Decision 2 (the XR client's write-failure notice) is unchanged: `xr-client/scripts/graph_scene.gd` (`_describe_write_failure` `:2912`) and `hud.gd` (`flash_notice` `:2122`) are untouched in the range, as are `src/utils/auth.rs` and `src/settings/auth_extractor.rs`. The supersession stands and the arming default is ADR-2039's. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
+**Re-verified 2026-12-20 at `94038d579`** (record superseded by ADR-2039; note only): `git diff b188b0397..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose change is the removal of the dev service's `agentbox/schema` bind mount (ten lines), the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` scene repoint; the dev service's `VISIONCLAW_DEV_MODE` line is not touched. Decision 1 (the `:-1` default) remains reversed on this tree, as the 2026-11-17 supersession note records: `docker-compose.unified.yml:126` reads `"${VISIONCLAW_DEV_MODE:-0}"` and the dev ports are published on `${VISIONCLAW_BIND:-127.0.0.1}` at `:237-238` (the 2026-11-17 note's `:247-248` are now `:237-238`). Decision 2 (the XR client's write-failure notice) is unchanged: `xr-client/scripts/graph_scene.gd` (`_describe_write_failure` `:2912`) and `hud.gd` (`flash_notice` `:2122`) are untouched in the range, as are `src/utils/auth.rs` and `src/settings/auth_extractor.rs`. The supersession stands and the arming default is ADR-2039's. Read from the diff and source only. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -110,7 +110,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 - `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
@@ -119,7 +119,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice for an unpaired headset (ADR-2233 note of 2026-12-21); development-mode arming is untouched. Not run (no Godot here).
 
@@ -133,10 +133,10 @@ The dev-mode default is untouched. The decision holds.
 
 ## Archived — 2026-12-21
 
-Superseded by ADR-2039: the development bypass is off unless the operator sets it (owner ruling, 2026-11-16). The truth now lives in: [ADR-2039](../../adr/ADR-2039-visionclaw-dev-mode-lan-local-bypass.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Superseded by ADR-2039: the development bypass is off unless the operator sets it (owner ruling, 2026-11-16). The truth now lives in: [ADR-2039](../../adr/ADR-2039-visionclaw-dev-mode-lan-local-bypass.md). The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. What the development profile arms is untouched. Read only: no Godot binary was available to run the headset tests.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. What the development profile arms is untouched. Read only: no Godot binary was available to run the headset tests.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

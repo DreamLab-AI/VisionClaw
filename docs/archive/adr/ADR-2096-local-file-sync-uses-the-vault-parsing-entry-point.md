@@ -69,4 +69,4 @@ Verification ran on the uncommitted working tree above commit
 
 ## Archived — 2026-12-21
 
-Superseded by ADR-2114, which deleted `LocalFileSyncService`. The truth now lives in: [ADR-2114](../../adr/ADR-2114-corpus-ingest-is-a-corpussource.md). `decision_status` was `accepted` until this note. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+Superseded by ADR-2114, which deleted `LocalFileSyncService`. The truth now lives in: [ADR-2114](../../adr/ADR-2114-corpus-ingest-is-a-corpussource.md). `decision_status` was `accepted` until this note. The text above is unchanged. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.

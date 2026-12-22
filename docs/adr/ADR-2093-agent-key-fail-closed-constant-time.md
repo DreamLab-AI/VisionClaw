@@ -138,7 +138,7 @@ Re-verified 2026-11-17 at c143ef890: `enrichment_proposals_handler.rs`: a shared
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/handlers/enrichment_proposals_handler.rs` keeps `require_agent_key` as the gate of `POST /api/enrichment-proposals/{id}/decide` (constant-time, fail-closed, unchanged) but the key no longer attributes anything: a decision is attributed only from a verified, bound, roster-signed kind-31403, and a body `broker_pubkey` is discarded. The decision this record makes (the key fails closed and is compared in constant time) holds; `agent_key_tests` pass.
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `src/handlers/enrichment_proposals_handler.rs` keeps `require_agent_key` as the gate of `POST /api/enrichment-proposals/{id}/decide` (constant-time, fail-closed, unchanged) but the key no longer attributes anything: a decision is attributed only from a verified, bound, roster-signed kind-31403, and a body `broker_pubkey` is discarded. The decision this record makes (the key fails closed and is compared in constant time) holds; `agent_key_tests` pass.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -150,7 +150,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `src/handlers/enrichment_proposals_handler.rs` (`d46365b1a`, `eec89ba15`, `6913b069b`, `c7a362f84`): admission, attribution and the decision store changed after an independent review (ADR-2233 note of 2026-12-21); the `X-Agent-Key` check (`require_agent_key`, constant-time, fail-closed) is unchanged.
 
@@ -158,7 +158,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `src/handlers/enrichment_proposals_handler.rs` (`df0b05275`, `75ff68f60`): the signed-decision admission is shared with the relay intake, and the production determination moves to `security_profile`; `require_agent_key` and its constant-time comparison are untouched.
 
@@ -166,7 +166,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
 
 - `src/handlers/enrichment_proposals_handler.rs`: the decide core records through the case state machine and two power-user broker routes are added (`/cases/lifecycle`, `/cases/{id}/retry`); `require_agent_key` and its constant-time, fail-closed comparison are unchanged.
 
@@ -174,24 +174,24 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
-- `src/handlers/enrichment_proposals_handler.rs` (`e673cf23c`): the retry route answers from the case's outcome in force, the case history and lifecycle bodies gain fields, and a missing journal entry has its own code (fourth independent review, H1, L6). `require_agent_key` and its constant-time comparison are untouched, and the `X-Agent-Key` route still fails closed.
+- `src/handlers/enrichment_proposals_handler.rs` (`e673cf23c`): the retry route answers from the case's outcome in force, the case history and lifecycle bodies gain fields, and a missing journal entry has its own code (independent review, H1, L6). `require_agent_key` and its constant-time comparison are untouched, and the `X-Agent-Key` route still fails closed.
 
 The decision holds.
 
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
-Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_handler.rs` (branch `fix/golden-thread-2026-12-20`; ADR-2233 notes of the sixth and eighth independent reviews): the case history gains `request_unconfirmed` and the lifecycle view `pending_unconfirmed` and `unreadable_cases`, plus their tests; earlier commits in the range changed the decision admission, the lifecycle views and the retry route, each recorded in ADR-2233's notes. The agent-key check this record governs (`src/utils/agent_key.rs`, the fail-closed, constant-time comparison, and the enrichment decision route with no bypass in any profile) is untouched. The decision holds.
+Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_handler.rs` (branch `fix/golden-thread-2026-12-20`; ADR-2233 notes after two independent reviews): the case history gains `request_unconfirmed` and the lifecycle view `pending_unconfirmed` and `unreadable_cases`, plus their tests; earlier commits in the range changed the decision admission, the lifecycle views and the retry route, each recorded in ADR-2233's notes. The agent-key check this record governs (`src/utils/agent_key.rs`, the fail-closed, constant-time comparison, and the enrichment decision route with no bypass in any profile) is untouched. The decision holds.
 
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
-Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_handler.rs` (a twelfth independent review, w30; ADR-2233 note of the same date): the lifecycle view's failed cases gain `forum_unconfirmed`. The agent-key check this record governs is untouched. The decision holds.
+Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_handler.rs` (an independent review; ADR-2233 note of the same date): the lifecycle view's failed cases gain `forum_unconfirmed`. The agent-key check this record governs is untouched. The decision holds.
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/handlers/enrichment_proposals_handler.rs` changes only the lifecycle view (`lifecycle_status_body_with`, a top-level `forum_confirmation` block and per-case failure classes). The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `src/handlers/enrichment_proposals_handler.rs` changes only the lifecycle view (`lifecycle_status_body_with`, a top-level `forum_confirmation` block and per-case failure classes). The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -201,7 +201,7 @@ The service agent key and its comparison are untouched. The decision holds.
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/handlers/image_gen_handler.rs`: `GET /image-gen/status/{job_id}` answers 400 for an id that is not a UUID, instead of putting it into the path asked of ComfyUI. The agent-key comparison is unchanged. **The decision holds.**
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `src/handlers/image_gen_handler.rs`: `GET /image-gen/status/{job_id}` answers 400 for an id that is not a UUID, instead of putting it into the path asked of ComfyUI. The agent-key comparison is unchanged. **The decision holds.**
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 

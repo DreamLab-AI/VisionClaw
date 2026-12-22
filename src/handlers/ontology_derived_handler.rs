@@ -37,9 +37,9 @@ const FORBIDDEN_GRAPHS: [&str; 2] = [
 /// no-human-signer mark, the activity that generated it and the owner DID it
 /// is attributed to) and the regeneration marker. A caller of this route may
 /// not write them, so no decision, approver, activity or owner can be
-/// asserted here without a decision behind it (independent review,
-/// 2026-12-21, item 7; the activity and owner predicates were added after the
-/// second review, finding 6).
+/// asserted here without a decision behind it (since
+/// 2026-12-21; the activity and owner predicates were added
+/// afterwards).
 pub(crate) const RESERVED_PREDICATES: [&str; 6] = [
     crate::handlers::enrichment_proposals_handler::P_ENRICHMENT_DECISION,
     crate::handlers::enrichment_proposals_handler::P_APPROVER_LABEL,
@@ -53,7 +53,7 @@ pub(crate) const RESERVED_PREDICATES: [&str; 6] = [
 /// owner-scoped proposal URN (`urn:visionclaw:kg:<owner>:...`) and the
 /// unscoped fallback (`urn:ngm:enrichment-proposal:<case>`). Those subjects
 /// already carry a decision's provenance, so this route may add nothing to
-/// them (independent review 2, 2026-12-21, finding 6).
+/// them.
 pub(crate) const RESERVED_SUBJECT_PREFIXES: [&str; 2] =
     ["urn:visionclaw:kg:", "urn:ngm:enrichment-proposal:"];
 
@@ -188,7 +188,7 @@ pub(crate) struct RegenerateReport {
     /// Unsigned administrative write-backs (`/api/ingest/writeback`, labelled
     /// `unsigned-administrative`) replayed. They were written and audited, so
     /// regenerate keeps them; they never claim a signer, and are counted apart
-    /// from `replayed` (independent review 2, 2026-12-21, finding 9).
+    /// from `replayed`.
     pub replayed_administrative: usize,
 }
 
@@ -549,7 +549,7 @@ mod tests {
         assert!(validate_derived_quads(&ok).is_ok());
     }
 
-    /// Independent review 2 (2026-12-21), finding 6: the decide path also
+    /// Finding 6: the decide path also
     /// writes `prov:wasGeneratedBy <activity>` and `ownerDid`, and its
     /// subjects carry `approverLabel "human"`. Before, this route accepted
     /// both predicates and any triple on those subjects, so a power user could
@@ -624,7 +624,7 @@ mod tests {
         assert!(validate_derived_quads(&ok).is_ok());
     }
 
-    /// Independent review 2 (2026-12-21), finding 9: an unsigned
+    /// Finding 9: an unsigned
     /// administrative write-back (written and audited through
     /// `/api/ingest/writeback`) is KEPT by regenerate and counted apart from
     /// signed ones. Before, regenerate cleared it from `:summary` and from

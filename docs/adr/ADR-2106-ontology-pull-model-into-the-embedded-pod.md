@@ -18,7 +18,7 @@ lineage: completes ADR-2098 (SOLID_POD_URL names the in-process endpoint); relat
 
 # ADR-2106 — The published ontology is pulled into the embedded pod, not pushed from CI
 
-> **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. the operator's deployment repository, `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner (`w6-visionclaw-ontomark-release-build.patch` in the estate audit of 20 December). Nothing runs the build on a schedule. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. the operator's deployment repository, `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner. Nothing runs the build on a schedule. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -260,7 +260,7 @@ Governed-path change since `c143ef890`: `src/main.rs` drops the unused `EventBus
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` gains a three-line `STRATUM_DECISIONS=local` comment at `:163-165`, which moves the `ONTOLOGY_PULL_*` block down to `:262-265`. No ontology-pull setting changed. Anchors at `a33927b16`: `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` `docker-compose.unified.yml:141` (the record's `:134` is stale), the read-only `agent-workspace:/vault` mount `:233`; `env.example:262` documents the same default; `src/services/ontology_pull.rs` is unchanged in the range (`DEFAULT_RELEASE_URL` `:49`, `FileFetch` `:158`, `file_url_path` `:178`, `fetcher_for` `:184`, `spawn_boot_pull` `:446`), `src/main.rs` calls it at `:911`. The pull delivery model and the local-by-default feed hold. The record's statement that `build-local-release.sh` runs "in agentbox" describes the builder's host and was not re-checked; nothing in this range touches it. Read from the diff and source only; no test was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` gains a three-line `STRATUM_DECISIONS=local` comment at `:163-165`, which moves the `ONTOLOGY_PULL_*` block down to `:262-265`. No ontology-pull setting changed. Anchors at `a33927b16`: `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` `docker-compose.unified.yml:141` (the record's `:134` is stale), the read-only `agent-workspace:/vault` mount `:233`; `env.example:262` documents the same default; `src/services/ontology_pull.rs` is unchanged in the range (`DEFAULT_RELEASE_URL` `:49`, `FileFetch` `:158`, `file_url_path` `:178`, `fetcher_for` `:184`, `spawn_boot_pull` `:446`), `src/main.rs` calls it at `:911`. The pull delivery model and the local-by-default feed hold. The record's statement that `build-local-release.sh` runs "in agentbox" describes the builder's host and was not re-checked; nothing in this range touches it. Read from the diff and source only; no test was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
 
 ## Re-verification — 2026-12-20 (`0db8c8d84`)
 
@@ -272,7 +272,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
 - `src/services/ontology_pull.rs` (`a514a2753`): one test added (an equal build from a changed source updates the pod); no production code changes.
@@ -281,7 +281,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 

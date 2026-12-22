@@ -484,7 +484,7 @@ export interface OutcomeInForce {
 
 /**
  * The marker of a pending case whose signed request the relay has not
- * confirmed it holds (review 6, F1; shown since review 8, N1): why, since
+ * confirmed it holds: why, since
  * when, and how many times the relay has been asked again. The case stays
  * pending and counts against the open-case budget until the relay confirms
  * the request or the re-check bound closes the case.

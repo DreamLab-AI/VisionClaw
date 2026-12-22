@@ -19,7 +19,7 @@ acceptance_boundary: integration requirements I1–I5 met before any Phase 2 wor
 
 # ADR-2176 — The learned relation law is the shared epistemic layer for multi-principal agents, built into the estate, not beside it
 
-> **Current state, 2026-12-21.** **Requirement M4 has nothing to join.** The trajectory and judgement loop it names ran in Agentbox, which was retired on 19 December 2026; I found no successor. The rest of the proposal does not depend on it. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **Requirement M4 has nothing to join.** The trajectory and judgement loop it names ran in Agentbox, which was retired on 19 December 2026; I found no successor. The rest of the proposal does not depend on it. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 

@@ -388,7 +388,7 @@ mod tests {
         );
     }
 
-    /// Review 3, finding 1 (HIGH), the reviewer's steps: (1) an Admin calls
+    /// The reviewer's steps: (1) an Admin calls
     /// `POST /api/ingest/writeback` approving a pending `vc-decelev-` case;
     /// (2) the server restarts; (3) a corpus pull request is opened. The
     /// route now refuses every elevation case id (both prefixes, any

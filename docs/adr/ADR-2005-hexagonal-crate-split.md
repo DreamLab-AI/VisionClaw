@@ -455,7 +455,7 @@ Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed pa
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23; `src/actors/elevation_actor.rs` records the signed kind-31402's event id on a newly opened case (`request_event_id`) and builds its `PanelDefinition` and `ActionRequest` from the forum crate's types; `src/actors/decision_elevation_actor.rs` builds the same two types from the crate. No crate boundary or workspace member moves; the root crate gains `src/services/signed_decision.rs`. The decision holds.
+Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23; `src/actors/elevation_actor.rs` records the signed kind-31402's event id on a newly opened case (`request_event_id`) and builds its `PanelDefinition` and `ActionRequest` from the forum crate's types; `src/actors/decision_elevation_actor.rs` builds the same two types from the crate. No crate boundary or workspace member moves; the root crate gains `src/services/signed_decision.rs`. The decision holds.
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -467,7 +467,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
 - `src/actors/elevation_actor.rs` (`dfc130782`): the approve path no longer opens an ontology pull request when its decision record is refused by the store; no crate boundary or dependency changes.
 
@@ -475,7 +475,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after a second independent review, w13; ADR-2233 note of the same date):
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`df0b05275`, `75ff68f60`): the actors open cases insert-only, bind approvals to the request they cite, and read the production profile from the one determination in `src/config/security_profile.rs`. They stay in the root crate; no crate boundary moves.
 
@@ -483,7 +483,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/case_application.rs` (new, `pub(crate)`), `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/mod.rs`: the two elevation actors share one application module and drive from the store. Both stay in the root crate's `src/actors`, which this decision leaves in the root binary; no crate boundary or layer direction changes.
 
@@ -491,7 +491,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, a fourth independent review, w17; ADR-2233 note of the same date):
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`e673cf23c`), `src/services/github_pr_service.rs` (`b7b9efd49`): the boot reconciliation, drive gate and pre-request check stay in the root crate's actor layer, reading the store through the existing adapter; the pull-request service stays a root-crate service. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
@@ -499,7 +499,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`1c2640eda`)
 
-Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, a sixth independent review, w19; ADR-2233 note of the same date):
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
 
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
@@ -508,23 +508,23 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
-Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`, an eighth independent review, w22; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The unconfirmed-request bound is measured in time and checks, a closure at the bound publishes the existing expiry receipt, and each actor starts its decision subscription only after boot reconciliation has succeeded (`spawn_decision_subscription`, the existing spawning code moved, not new code). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The unconfirmed-request bound is measured in time and checks, a closure at the bound publishes the existing expiry receipt, and each actor starts its decision subscription only after boot reconciliation has succeeded (`spawn_decision_subscription`, the existing spawning code moved, not new code). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
 
 ## Re-verification — 2026-12-21 (`3fd54f7dd`)
 
-Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`, a tenth independent review, w27; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. Boot reconciliation now starts the relay intake and waits for its paged catch-up of missed decisions before the drive gate opens (`case_application::await_catch_up`; the intake in `src/services/acsp/client.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. Boot reconciliation now starts the relay intake and waits for its paged catch-up of missed decisions before the drive gate opens (`case_application::await_catch_up`; the intake in `src/services/acsp/client.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
 
 ## Re-verification — 2026-12-21 (`9c55d0fc4`)
 
-Governed change in `3fd54f7dd..9c55d0fc4` (a twelfth independent review, w30; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The boot gate no longer waits for the relay intake; each case is confirmed with the forum immediately before it is applied (`case_application::confirm_at_point_of_use`, over the new root-crate module `src/services/acsp/forum_confirmation.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+Governed change in `3fd54f7dd..9c55d0fc4` (an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The boot gate no longer waits for the relay intake; each case is confirmed with the forum immediately before it is applied (`case_application::confirm_at_point_of_use`, over the new root-crate module `src/services/acsp/forum_confirmation.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/actors/case_application.rs`, both elevation actors and `src/services/acsp/*` change for review 16's conditions (failure classes, the drive's configuration gate, the merge poll's in-flight flag); a new root-library module `src/services/vault_apply.rs` holds the governed `vault apply` (ADR-2234, proposed) in the root library because the admission, the case lifecycle store and the forum confirmation it must reuse live there. No crate boundary moved and no crate was added; the `vault` crate gains an optional dependency on the root library behind its `apply` feature, so its default build is unchanged. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `src/actors/case_application.rs`, both elevation actors and `src/services/acsp/*` change for an independent review's conditions (failure classes, the drive's configuration gate, the merge poll's in-flight flag); a new root-library module `src/services/vault_apply.rs` holds the governed `vault apply` (ADR-2234, proposed) in the root library because the admission, the case lifecycle store and the forum confirmation it must reuse live there. No crate boundary moved and no crate was added; the `vault` crate gains an optional dependency on the root library behind its `apply` feature, so its default build is unchanged. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
 
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `src/actors/case_application.rs` releases a case of the new `not-held` class by a read; a new root-library module `src/services/vault_verify.rs` (the event checks of `vault verify`) sits beside `vault_apply.rs` because the admission and the forum confirmation it reuses live there. No crate boundary moved and no crate was added; the `vault` crate's optional dependency on the server library is unchanged and gains an optional `env_logger`. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `src/actors/case_application.rs` releases a case of the new `not-held` class by a read; a new root-library module `src/services/vault_verify.rs` (the event checks of `vault verify`) sits beside `vault_apply.rs` because the admission and the forum confirmation it reuses live there. No crate boundary moved and no crate was added; the `vault` crate's optional dependency on the server library is unchanged and gains an optional `env_logger`. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -534,7 +534,7 @@ No crate or dependency direction changed. The decision holds.
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
 
 ## Re-verification — 2026-12-22
 

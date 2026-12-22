@@ -235,7 +235,7 @@ Governed-path change since `b188b0397`: `src/main.rs` drops the unused `EventBus
 
 ## Re-verification — 2026-12-20 (`94038d579`)
 
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20): `src/services/role_store.rs` makes absence of `RBAC_DEFAULT_ROLE` (unset or empty) resolve to Viewer instead of Editor. This makes the record's first rule (flag absence widens nothing) true for the default role, where before absence granted write access to any signer. The fail-closed branches (`parse_default_role` refusing `admin`/`owner`/garbage to Viewer, role lookup errors to Viewer) are unchanged. The decision holds and is strengthened. Checked by the same `rbac role_store auth` test run (127 passed).
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `src/services/role_store.rs` makes absence of `RBAC_DEFAULT_ROLE` (unset or empty) resolve to Viewer instead of Editor. This makes the record's first rule (flag absence widens nothing) true for the default role, where before absence granted write access to any signer. The fail-closed branches (`parse_default_role` refusing `admin`/`owner`/garbage to Viewer, role lookup errors to Viewer) are unchanged. The decision holds and is strengthened. Checked by the same `rbac role_store auth` test run (127 passed).
 
 ## Re-verification — 2026-12-20 (`6a498d9a7`)
 
@@ -247,7 +247,7 @@ Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`
 
 ## Re-verification — 2026-12-20 (`91313d934`)
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2):
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
 
@@ -255,7 +255,7 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`, estate audit wave 2, w9):
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 - `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
@@ -264,9 +264,9 @@ The decision holds.
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review, w11):
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
 
-- `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source (code default, the variable's value, or failed closed); every fail-closed default is unchanged. The compose file still defaults `RBAC_DEFAULT_ROLE` to `editor` and `RBAC_ALLOW_OWNERLESS` to `1`; `w11-visionclaw-rbac-compose-defaults.patch` (estate-audit directory) aligns it with the code and awaits the owner.
+- `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source (code default, the variable's value, or failed closed); every fail-closed default is unchanged. The compose file still defaults `RBAC_DEFAULT_ROLE` to `editor` and `RBAC_ALLOW_OWNERLESS` to `1`; a patch for the owner aligns it with the code and awaits the owner.
 
 The decision holds.
 
@@ -282,7 +282,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 ## Re-verification — 2026-12-22 (`a12e720ee`)
 
-Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. Parsing of `RBAC_DEFAULT_ROLE`, the fail-closed default (Viewer) and role resolution are unchanged. The new route is Admin only.
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. Parsing of `RBAC_DEFAULT_ROLE`, the fail-closed default (Viewer) and role resolution are unchanged. The new route is Admin only.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 

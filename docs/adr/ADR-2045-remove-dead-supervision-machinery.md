@@ -235,7 +235,7 @@ Governed-path change since `b188b0397`: `src/actors/mod.rs` loses the `event_coo
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after a third independent review, w15; ADR-2233 note of the same date):
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
 
 - `src/actors/mod.rs`: one module added (`case_application`); no supervision machinery is reintroduced.
 

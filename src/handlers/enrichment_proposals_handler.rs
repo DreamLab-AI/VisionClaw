@@ -958,8 +958,8 @@ pub(crate) fn admit_signed_decision(
             // The journal entry of a closed case is pruned: say why the
             // decision is refused rather than that a request is missing. A
             // case whose request is kept (`pending`, `approved`, `applying`,
-            // `failed`) has lost it: say so (independent review 4, L6;
-            // before, a re-admission at application time reported the
+            // `failed`) has lost it: say so
+            // (before, a re-admission at application time reported the
             // `applying` case as "not pending").
             None if !crate::adapters::sqlite_enrichment_repository::CaseState::parse(&stored.status)
                 .is_some_and(|s| s.keeps_request()) =>
@@ -1080,7 +1080,7 @@ fn check_vault_subject(
 /// `decisions` are the decisions recorded on the case and `chain` the
 /// supersessions recorded on it. The superseded event must be a signed
 /// decision among `decisions`, or a supersession in `chain` (a supersession
-/// of a supersession, independent review 3, finding 8); authority, roster,
+/// of a supersession); authority, roster,
 /// custodial guard, rationale and future-skew are checked by
 /// [`signed_decision::verify_signed_supersession`] against it.
 pub(crate) fn admit_supersession(
@@ -1330,8 +1330,8 @@ pub(crate) async fn commit_decision(
     };
     // Through the case state machine: a signed decision is recorded from the
     // sealed `VerifiedDecision` and closes the case; an unsigned
-    // administrative write closes it only when it is not an elevation case
-    // (independent review 3, finding 1); a recommendation is recorded and the
+    // administrative write closes it only when it is not an elevation case;
+    // a recommendation is recorded and the
     // case stays open for a signed decision.
     let persisted = match (signed, record.attribution) {
         (Some(v), _) => {
@@ -1627,7 +1627,7 @@ pub(crate) async fn decide_core(
             updated_at: 0,
         };
         // Insert-only, in one statement: a case opened in between by its
-        // owning actor is never overwritten (independent review 3).
+        // owning actor is never overwritten.
         if let Err(e) = repo.insert_stub_if_absent(&stub).await {
             warn!("[enrichment-decide] stub create failed case={case_id}: {e}");
         }
@@ -1741,8 +1741,8 @@ async fn finish_decision(
         }
         (Some(event), Some(client)) => {
             // A supersession of this decision that the relay delivered first
-            // is applied now, before any claim (independent review 3,
-            // finding 2); the claim is refused until it is.
+            // is applied now, before any claim;
+            // the claim is refused until it is.
             client
                 .settle_parked_supersessions(&state.sqlite_enrichment_repository)
                 .await;
@@ -1755,7 +1755,7 @@ async fn finish_decision(
                     "published"
                 }
                 Err(e) => {
-                    // S2 (independent review 3): a roster key that is not a
+                    // S2: a roster key that is not a
                     // forum admin has its decision applied here while the
                     // forum refuses it, so no forum supersession can ever name
                     // it. Recorded against the decision and shown in the case
@@ -1963,7 +1963,7 @@ pub(crate) async fn case_history_body(
         .map(SupersessionRow::from)
         .collect();
     let superseded_pending_review = supersessions.iter().any(|s| s.pending_review);
-    // The case's own lifecycle (independent review 3): every transition with
+    // The case's own lifecycle: every transition with
     // its cause and reason, the status now, and why it is there when it
     // failed; what forwarding each signed decision to the forum did (S2); and
     // supersessions parked or refused for it.
@@ -1998,8 +1998,8 @@ pub(crate) async fn case_history_body(
         .last()
         .filter(|t| Some(&t.to_status) == status.as_ref())
         .and_then(|t| t.reason.clone());
-    // Whether the Retry button may be offered, and why not (independent
-    // review 4, H1): the same refusal the retry route gives.
+    // Whether the Retry button may be offered, and why not:
+    // the same refusal the retry route gives.
     let outcome_in_force = repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())?;
     let retry = if crate::adapters::sqlite_enrichment_repository::lifecycle::is_elevation_case_id(case_id) {
         repo.retry_refusal(case_id).await.map_err(|e| e.to_string())?
@@ -2017,8 +2017,8 @@ pub(crate) async fn case_history_body(
             "reason": retry.as_ref().map(|r| r.1.clone()),
         },
         "request_unbound": stored.as_ref().is_some_and(crate::adapters::sqlite_enrichment_repository::lifecycle::is_unbound_pending),
-        // The unconfirmed marker of a pending case (independent review 8,
-        // N1: before, only the logs showed it).
+        // The unconfirmed marker of a pending case
+        // (before, only the logs showed it).
         "request_unconfirmed": stored
             .as_ref()
             .and_then(crate::adapters::sqlite_enrichment_repository::lifecycle::unconfirmed_marker_of)
@@ -2040,7 +2040,7 @@ pub(crate) async fn case_history_body(
 /// that record no signed decision (never applied), pending cases that record
 /// no request (data from before requests were recorded: re-propose them),
 /// supersessions parked or refused, and signed decisions the forum did not
-/// take. Also (independent review 8) pending cases whose request the relay
+/// take. Also pending cases whose request the relay
 /// has not confirmed, with the marker's reason, since and checks, and rows
 /// whose body cannot be read (every other read skips them). A failed case
 /// the forum did not confirm at the point of use carries `forum_unconfirmed`:
@@ -2054,8 +2054,8 @@ pub(crate) async fn lifecycle_status_body(
 
 /// [`lifecycle_status_body`] with the forum confirmation's `health` (tests
 /// give each fake forum its own): its top-level `forum_confirmation` says
-/// whether applying is enabled and, when not, why (independent review 16,
-/// R16-3), and counts answers that did not verify (R16-4).
+/// whether applying is enabled and, when not, why,
+/// and counts answers that did not verify.
 pub(crate) async fn lifecycle_status_body_with(
     repo: &SqliteEnrichmentRepository,
     health: &crate::services::acsp::forum_confirmation::ForumHealth,
@@ -2096,8 +2096,8 @@ pub(crate) async fn lifecycle_status_body_with(
                     let refusal = repo.retry_refusal(&p.case_id).await.map_err(|e| e.to_string())?;
                     // A case the forum did not confirm at the point of use:
                     // when it is tried again by itself, or that it is stuck
-                    // and waits for a person (after independent review 12).
-                    // Since independent review 16 with its class: an outage,
+                    // and waits for a person.
+                    // Given with its class: an outage,
                     // a configuration fault (not aged), a verified
                     // disagreement (a person must look) or an answer that
                     // did not verify (possible tampering).
@@ -2206,7 +2206,7 @@ pub async fn lifecycle_status(state: web::Data<AppState>) -> HttpResponse {
 /// from [`SqliteEnrichmentRepository::retry_refusal`], unless the case is a
 /// failed elevation case whose approval is still in force and that was not
 /// re-proposed; `approval_superseded` when the forum overturned the approval
-/// (independent review 4, H1: before, the retry needed only that an approval
+/// (before, the retry needed only that an approval
 /// row existed, and re-applied an overturned approval). The store checks the
 /// outcome in force again inside the retry's own transaction.
 pub(crate) async fn retry_application_body(
@@ -2290,7 +2290,7 @@ pub(crate) async fn agent_only_body(
         .map_err(|e| e.to_string())?;
     let decisions: Vec<AgentOnlyRow> = rows.iter().map(AgentOnlyRow::from).collect();
     // The effective state, always, so the view says whether agent-only
-    // sign-off is ON in this server and why (independent review 2, item 5).
+    // sign-off is ON in this server and why.
     Ok(serde_json::json!({
         "total": decisions.len(),
         "decisions": decisions,
@@ -2355,7 +2355,7 @@ pub(crate) async fn superseded_body(
 }
 
 /// `GET /api/broker/decisions/superseded` — decisions the forum superseded
-/// after VisionClaw decided them (independent review 2, finding 3). A row
+/// after VisionClaw decided them. A row
 /// with `pending_review` marks a case where VisionClaw had ALREADY applied
 /// what the forum overturned: nothing was undone, a human must review.
 /// Read-only; mounted in the power-user-gated broker scope.
@@ -2993,7 +2993,7 @@ mod signed_decision_tests {
     }
 
 
-    /// Independent review 2 (2026-12-21), finding 1: the decide routes and
+    /// Finding 1: the decide routes and
     /// the relay share one admission. A decision citing another request than
     /// the one the case is bound to is refused on this path too, before any
     /// signature work; a decision on a closed case whose journal entry was
@@ -3097,7 +3097,7 @@ mod signed_decision_tests {
         let SupersessionOutcome::Recorded(s) = out else { panic!("not recorded") };
         // The `:summary` write-back had landed, but for an elevation case the
         // application is the pull request, which had not been requested: the
-        // application is stopped (independent review 4, H1 path 2; before,
+        // application is stopped (H1 path 2; before,
         // the write-back counted as applied and the case stayed `approved`).
         assert_eq!(s.effect, SupersessionEffect::ApplicationStopped);
         let body = superseded_body(&enrich).await.unwrap();
@@ -3209,7 +3209,7 @@ mod signed_decision_tests {
         assert!(!should_write_back(&rec));
     }
 
-    /// Review 4, L6: a request missing from the journal of a case that keeps
+    /// A request missing from the journal of a case that keeps
     /// it (`applying` at re-admission, `approved`, `failed`) is reported as
     /// missing, not as "not pending"; a closed case still says it is closed.
     #[test]
@@ -3543,7 +3543,7 @@ mod signed_decision_tests {
         Ok(record)
     }
 
-    /// Review 3, S2 and finding 7, what the API shows: a signed decision the
+    /// What the API shows: a signed decision the
     /// forum refused to take (a roster key that is not a forum admin) is
     /// recorded against the decision and shown in the case history and on
     /// the lifecycle status route; a failed application is listed with its
@@ -3602,7 +3602,7 @@ mod signed_decision_tests {
         assert_eq!(status["pending_without_request"][0]["case_id"], "vc-elev-s2--2");
     }
 
-    /// Review 8, N1 and item 5: the lifecycle view lists every pending case
+    /// The lifecycle view lists every pending case
     /// whose request is unconfirmed, with the marker's reason, since and
     /// checks, and the case history shows the marker; a row whose body
     /// cannot be read is skipped by every read and listed, so one bad row no

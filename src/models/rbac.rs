@@ -227,7 +227,7 @@ mod tests {
     }
 
     /// A key the server has never seen may read, and nothing more: Editor and
-    /// above must be granted (estate audit 2026-12-20, golden thread).
+    /// above must be granted (since 2026-12-20).
     #[test]
     fn default_authenticated_is_viewer() {
         assert_eq!(UserRole::default_authenticated(), UserRole::Viewer);

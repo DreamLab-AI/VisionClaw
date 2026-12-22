@@ -6,7 +6,7 @@
 //! The library tests in `visionclaw_server::services::vault_apply` drive the
 //! same implementation through its parts; these run the command an operator
 //! runs, in a process of its own, so its build profile and environment are the
-//! operator's (independent review 19, B1 and Q9).
+//! operator's.
 //!
 //! The fake receipt endpoint copies the forum's (`nostr-bbs-auth-worker`
 //! `governance_api.rs`, `handle_receipt_application` and
@@ -644,7 +644,7 @@ impl World {
     }
 }
 
-/// Item 1a (independent review 19, B1): in the build an operator runs (a
+/// Item 1a: in the build an operator runs (a
 /// debug build, no profile declared), a custodial key's approval is refused
 /// unless the command line names the exception; nothing is written or posted.
 #[test]

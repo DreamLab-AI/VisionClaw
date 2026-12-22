@@ -1,5 +1,5 @@
 //! Confirmation with the forum at the point of use (after independent
-//! review 12, 2026-12-21).
+//! 2026-12-21).
 //!
 //! Before an approved elevation case is applied, VisionClaw asks the FORUM,
 //! the system of record for governance, for that one case's decision chain
@@ -43,10 +43,10 @@
 //! can answer at [`FORUM_API_URL_ENV`] can withhold one (with `https://`,
 //! that is the forum's origin and whoever holds its TLS).
 //!
-//! ## Why a confirmation failed (after independent review 16)
+//! ## Why a confirmation failed
 //!
 //! Every failure carries a [`FailureClass`], because each calls for a
-//! different response (R16-3, R16-4):
+//! different response:
 //!
 //! | class | what it is | what follows |
 //! |---|---|---|
@@ -60,7 +60,7 @@
 //! alone, and the case records that it was "confirmed by API only": the
 //! relay cross-check never closed omission (the forum that withholds a
 //! rejection from its API can withhold it from its relay), so blocking on it
-//! would trade availability for nothing it can guarantee (R16-2).
+//! would trade availability for nothing it can guarantee.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -85,14 +85,14 @@ pub const FORUM_API_URL_ENV: &str = "FORUM_API_URL";
 
 /// The largest answer body read from the forum (one page of 200 rows with
 /// their signed events is well under 1 MiB); a longer body is an invalid
-/// response, never read to the end (independent review 16, R16-10).
+/// response, never read to the end.
 pub const FORUM_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Validate `FORUM_API_URL` (`raw` is the variable's value, if set): an
 /// `https://` origin, or `http://` on a loopback host only (`localhost`,
 /// `127.0.0.0/8`, `::1`), for tests and local development. `Err` is the
-/// reason applying is disabled, said once at start-up (independent review 16,
-/// R16-2: before, any scheme was taken, and the refusal came at first use).
+/// reason applying is disabled, said once at start-up
+/// (before, any scheme was taken, and the refusal came at first use).
 pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
     let raw = raw.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| {
         format!("{FORUM_API_URL_ENV} is not set, so no approved case can be confirmed with the forum and none is applied")
@@ -120,7 +120,7 @@ pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
 }
 
 /// The HTTP client builder for the forum's API: its timeout, and no
-/// redirects (independent review 19, A, R16-2): an API needs none, and a
+/// redirects: an API needs none, and a
 /// followed `30x` from the `https` origin to `http://` would reopen the
 /// plaintext hop `forum_api_url` closes. Every client that reads the forum's
 /// API is built from this.
@@ -233,8 +233,8 @@ impl std::fmt::Display for ForumFailure {
     }
 }
 
-/// The process's view of whether the forum can confirm anything at all
-/// (R16-3): a configuration fault, when the last read succeeded, and how
+/// The process's view of whether the forum can confirm anything at all:
+/// a configuration fault, when the last read succeeded, and how
 /// many answers failed verification. Shared by every [`LiveForum`] the
 /// process makes ([`process_health`]); tests give each fake forum its own.
 #[derive(Clone, Default)]
@@ -509,7 +509,7 @@ pub(crate) fn verify_forum_view(
 ) -> Result<VerifiedChain, ForumFailure> {
     let relay_events: &[NostrEvent] = view.relay.as_deref().unwrap_or(&[]);
     // A chain the store's statement cannot evaluate to its end is unknown,
-    // never evaluated truncated (independent review 16, R16-6).
+    // never evaluated truncated.
     if view.rows.len() as i64 > CHAIN_DEPTH_BOUND {
         return Err(ForumFailure::invalid(format!(
             "the forum serves {} decisions on case {case_id}, more than the {CHAIN_DEPTH_BOUND} links the outcome in \
@@ -591,7 +591,7 @@ pub(crate) fn verify_forum_view(
     let roots: Vec<&NostrEvent> = events.iter().filter(|e| supersedes_target(&e.tags).is_none()).collect();
     let root = match roots.as_slice() {
         // Not "no decision": the forum serves a part of the chain, or its
-        // relay holds what the API leaves out (review 25, finding 9).
+        // relay holds what the API leaves out.
         [] if !events.is_empty() => {
             return Err(ForumFailure::invalid(format!(
                 "the forum serves {} superseding decision(s) on case {case_id} without the first-order decision they \
@@ -625,8 +625,8 @@ pub(crate) fn verify_forum_view(
     }
     // 3. The first-order decision admitted; each supersession admitted
     // against the links before it, walking from the decision. A link signed
-    // by a key VisionClaw's roster does not include is named as exactly that
-    // (R16-1): the forum took it under its own admins and delegations, and
+    // by a key VisionClaw's roster does not include is named as exactly that:
+    // the forum took it under its own admins and delegations, and
     // VisionClaw cannot admit it, so the case stops for a person.
     if !authority.roster.contains(&root.pubkey) {
         return Err(off_roster(case_id, root, "first-order decision"));
@@ -742,7 +742,7 @@ pub(crate) fn verify_forum_view(
         )));
     }
     // 5. Nothing on the relay for this case that the API leaves out. Only a
-    // 31403 VisionClaw could admit counts (R16-5): it verifies, and its
+    // 31403 VisionClaw could admit counts: it verifies, and its
     // signer is on the roster or already signs a link of the API's own
     // chain. Anything else on the relay for this `d` is ignored, so nobody
     // can deny a case by publishing junk under its id.
@@ -811,7 +811,7 @@ fn relay_omission(
 }
 
 /// The failure of a forum chain that holds a link signed by a key
-/// VisionClaw's roster does not include (R16-1).
+/// VisionClaw's roster does not include.
 fn off_roster(case_id: &str, link: &NostrEvent, what: &str) -> ForumFailure {
     ForumFailure::disagreement(format!(
         "the forum holds a link signed by {}, which VisionClaw's roster does not include (its {what} {} on case \
@@ -977,7 +977,7 @@ pub struct LiveForum {
 }
 
 /// Forum-controlled text in a reason or a log line: at most `n` characters,
-/// control characters replaced (R16-10).
+/// control characters replaced.
 fn quoted(text: &str, n: usize) -> String {
     text.chars().take(n).map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
@@ -1119,7 +1119,7 @@ impl ForumReader for LiveForum {
 }
 
 // ---------------------------------------------------------------------------
-// The roster against the forum's authority, at start-up (R16-1)
+// The roster against the forum's authority, at start-up
 // ---------------------------------------------------------------------------
 
 /// The relay worker's HTTP origin for its public routes, from the relay's
@@ -1140,10 +1140,10 @@ pub(crate) fn relay_http_origin(relay_url: &str) -> Option<String> {
 }
 
 /// Which roster keys the forum's public routes do not show as able to
-/// decide (R16-1), as lines logged ONCE at INFO, "could not be checked";
+/// decide, as lines logged ONCE at INFO, "could not be checked";
 /// empty when every key is covered. Never a warning: a key these routes do
 /// not list may still be a static admin, or be delegated a case, so the
-/// check cannot assess it (independent review 19, A: the warning named the
+/// check cannot assess it (the warning named the
 /// owner's own key, a static admin, on every start).
 ///
 /// The forum takes a kind-31403 only from an admin, or from a `reviewer`
@@ -1215,7 +1215,7 @@ pub(crate) async fn roster_coverage(
             // The public check reads the relay's database only: a static
             // `ADMIN_PUBKEYS` admin reads `false` there, and per-case
             // delegations cannot be read ahead of a case, so `false` cannot be
-            // assessed (independent review 19, A, R16-1).
+            // assessed.
             Some(false) => unchecked.push(format!("{key} ({label})")),
             None => unasked.push(format!("{key} ({label})")),
         }
@@ -1284,7 +1284,7 @@ impl LiveForum {
     ///
     /// Read against the forum's endpoint (`governance_api.rs`
     /// `handle_receipt_application`, branch `fix/estate-audit-2026-12-20` at
-    /// `d4702f65`), independent review 19, B7: only a `200` whose body names
+    /// `d4702f65`): only a `200` whose body names
     /// this receipt and this stage is [`ReceiptAnswer::Accepted`]. A `409`
     /// "stage would regress or repeat" says the forum holds this stage or a
     /// later one, but not which, nor who recorded it (an admin's
@@ -1997,7 +1997,7 @@ mod tests {
     /// The relay is down (at boot, or since): the API alone, whose rows all
     /// carry their signed events, confirms the case, and it proceeds, saying
     /// it is confirmed by the API only; that note is what the case records
-    /// when its pull request is opened (R16-2). A row without its signed
+    /// when its pull request is opened. A row without its signed
     /// event cannot then be checked, so that case waits.
     #[tokio::test]
     async fn with_the_relay_down_the_api_alone_confirms_and_a_row_without_its_event_waits() {
@@ -2064,8 +2064,8 @@ mod tests {
 
     /// A link signed by a key that is not on VisionClaw's roster (the forum
     /// admitted it under its own admins and delegations) is not admitted, so
-    /// the case is not applied, even though the link is an approval (R16-1:
-    /// a forum admin off the roster can stop a case and cannot cause one to
+    /// the case is not applied, even though the link is an approval
+    /// (a forum admin off the roster can stop a case and cannot cause one to
     /// be applied). The reason says exactly that, it is a verified
     /// disagreement, and the case waits for a person: it is not retried.
     #[tokio::test]
@@ -2126,7 +2126,7 @@ mod tests {
         assert!(why.contains("does not list") && why.contains(&rejection.id.to_hex()), "{why}");
     }
 
-    /// Review 10's divergence: an approval recorded through VisionClaw's own
+    /// A divergence: an approval recorded through VisionClaw's own
     /// decide route that the forum refused to store. The store alone would
     /// apply it; the forum holds no decision, so it is not applied, and the
     /// reason says the forward failed.
@@ -2146,7 +2146,7 @@ mod tests {
         let why = held(&p).to_string();
         assert!(why.contains("holds no decision") && why.contains("forwarding it to the forum did not succeed"), "{why}");
         assert!(why.contains("blocked: admin only"), "{why}");
-        // R16-1: the reason names the roster key whose approval the forum
+        // The reason names the roster key whose approval the forum
         // refused, and it is a disagreement for a person, not an outage.
         assert!(
             why.contains(&format!(
@@ -2217,7 +2217,7 @@ mod tests {
         let chain = w.repo.supersessions(Some("vc-elev-open")).await.unwrap();
         assert!(chain.iter().any(|s| s.pending_review()), "{chain:?}");
         assert_eq!(w.status("vc-elev-open").await, "elevating");
-        // Said once: the next poll does not repeat it (R16-4).
+        // Said once: the next poll does not repeat it.
         assert!(recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority()).await.is_none());
     }
 
@@ -2326,10 +2326,10 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // After independent review 16 (R16-1 to R16-7)
+    // The API's trust and the kinds of failure
     // -----------------------------------------------------------------------
 
-    /// R16-2: `FORUM_API_URL` is `https://`, or `http://` on a loopback host
+    /// `FORUM_API_URL` is `https://`, or `http://` on a loopback host
     /// only; anything else is refused before any request (at 9d2253b59 a
     /// plain-http origin anywhere was asked, and the refusal came, if at all,
     /// at first use as an unreachable forum).
@@ -2356,7 +2356,7 @@ mod tests {
         assert!(w.forum.lock().unwrap().asked.is_empty());
     }
 
-    /// R16-3: without `FORUM_API_URL` nothing is claimed, so no case moves to
+    /// Without `FORUM_API_URL` nothing is claimed, so no case moves to
     /// `failed` in a loop or ages into STUCK; the lifecycle view says applying
     /// is disabled and why; once a process starts configured, the case is
     /// applied with no retry per case (at 9d2253b59 each approved case was
@@ -2388,7 +2388,7 @@ mod tests {
         );
     }
 
-    /// R16-3: a forum that refuses this server's token (401: the clock is
+    /// A forum that refuses this server's token (401: the clock is
     /// outside its 60 s window) is a configuration fault: the case that met it
     /// is held once, says the clock is off, never counts towards STUCK; the
     /// drive claims nothing else meanwhile; when the forum accepts the token
@@ -2431,7 +2431,7 @@ mod tests {
         assert_eq!(w.status("vc-elev-skew").await, "approved", "the held case was not released by itself");
     }
 
-    /// R16-3: a case STUCK after a day of outage is probed (a read only)
+    /// A case STUCK after a day of outage is probed (a read only)
     /// every 30 minutes and released when the forum answers, with no retry
     /// per case (at 9d2253b59 a STUCK case stayed failed until a person
     /// retried it).
@@ -2466,7 +2466,7 @@ mod tests {
         assert_eq!(w.status("vc-elev-stuck").await, "approved");
     }
 
-    /// R16-4: an answer that does not verify (a forged link) is possible
+    /// An answer that does not verify (a forged link) is possible
     /// tampering: counted, on the lifecycle view, logged at ERROR, retried
     /// every 30 minutes, not as an outage (at 9d2253b59 it was retried after
     /// one minute like an outage and appeared nowhere but a warning).
@@ -2506,7 +2506,7 @@ mod tests {
         assert_eq!(release_unconfirmed_at(&w.repo, "vc-elev-", next, &w.live).await, vec!["vc-elev-tamper".to_string()]);
     }
 
-    /// R16-4: a verified disagreement (the forum's first decision is another
+    /// A verified disagreement (the forum's first decision is another
     /// approval) is not retried as an outage: it waits for a person.
     #[tokio::test]
     async fn a_verified_disagreement_is_not_retried_and_says_a_person_must_look() {
@@ -2523,7 +2523,7 @@ mod tests {
         assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 86_400_000, &w.live).await.is_empty());
     }
 
-    /// R16-5: anything on the relay for the case that VisionClaw could not
+    /// Anything on the relay for the case that VisionClaw could not
     /// admit (signed off the roster and by no signer of the forum's chain, or
     /// not verifying) is ignored, so nobody can deny a case by publishing
     /// junk under its id (at 9d2253b59 any verifying 31403 with that `d`
@@ -2544,7 +2544,7 @@ mod tests {
         assert_eq!(w.confirm(&case).await, PointOfUse::Proceed);
     }
 
-    /// R16-6: a chain the store's statement cannot evaluate to its end (more
+    /// A chain the store's statement cannot evaluate to its end (more
     /// than 4,096 supersessions) is unknown and never permits (at 9d2253b59
     /// it was evaluated at link 4,096, so a rejection beyond it was ignored).
     #[test]
@@ -2576,7 +2576,7 @@ mod tests {
         assert_eq!(f.class, FailureClass::InvalidResponse, "{f}");
     }
 
-    /// R16-1: at start-up, the roster keys the forum does not list as able to
+    /// At start-up, the roster keys the forum does not list as able to
     /// decide (not an admin by its public whitelist check, no reviewer role)
     /// are named, and only those, as keys that could not be checked.
     #[tokio::test]
@@ -2597,7 +2597,7 @@ mod tests {
         .unwrap();
         let lines = roster_coverage(&w.live.http, Some(&w.base), Some(&w.base), &w.live.secret, &roster).await;
         assert_eq!(lines.len(), 1, "{lines:?}");
-        // Independent review 19, A: a key the public check does not list may
+        // A: a key the public check does not list may
         // be a static admin, so it is "could not be checked", never "not a
         // forum admin" (at 23a0e07b2 it was a warning naming the key as not
         // an admin, on every start).
@@ -2610,7 +2610,7 @@ mod tests {
         assert_eq!(relay_http_origin("ws://relay.example").as_deref(), None);
     }
 
-    /// Independent review 19, A-1: a forum that answers "no decisions" for a
+    /// A-1: a forum that answers "no decisions" for a
     /// case whose approval VisionClaw holds (forward not refused) is its own
     /// class, `not-held`: shown as that, not "a person must look", retried
     /// slowly (a read, every 30 min) and released by itself once the forum
@@ -2643,7 +2643,7 @@ mod tests {
         assert!(matches!(w.confirm(&case).await, PointOfUse::Proceed | PointOfUse::ProceedApiOnly(_)));
     }
 
-    /// Review 25, finding 9: a forum that has not held the decision for a day
+    /// A forum that has not held the decision for a day
     /// asks for a person, though nothing is added to the case's log while it
     /// is only read again; and it says when it is read next.
     #[tokio::test]
@@ -2674,7 +2674,7 @@ mod tests {
         }
     }
 
-    /// Review 25, finding 9: "not held" is only said when the API and the
+    /// "not held" is only said when the API and the
     /// relay are both empty. A superseding decision served without its first is
     /// an answer that does not verify; a decision the relay holds and the API
     /// does not list is an API behind its relay, held and not called tampering.
@@ -2718,7 +2718,7 @@ mod tests {
         );
     }
 
-    /// Independent review 19, A (R16-2): the forum's API clients follow no
+    /// A: the forum's API clients follow no
     /// redirect. A `302` from the configured origin to plain `http` is
     /// refused as a configuration fault, and the target is never asked; the
     /// receipt endpoint likewise.

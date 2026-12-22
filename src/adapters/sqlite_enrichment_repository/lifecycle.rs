@@ -9,7 +9,7 @@
 //! statements across `src/`, `tests/`, `scripts/`, `crates/` and
 //! `migrations/`) fails if any other file writes those tables.
 //!
-//! Until the third independent review (2026-12-21) the lifecycle of an
+//! Until 2026-12-21 the lifecycle of an
 //! elevation case was spread over the two elevation actors, the relay intake,
 //! the decide routes, boot reconciliation and the write-back route, each with
 //! its own in-memory working set, unconditional `set_status` writes and its
@@ -31,7 +31,7 @@
 //! | `applying` | `elevating` | pull request opened | [`SqliteEnrichmentRepository::mark_elevating`] (the URL is kept) |
 //! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept) |
 //! | `applying` | `superseded` | supersession | [`SqliteEnrichmentRepository::confirm_in_force`], [`SqliteEnrichmentRepository::mark_application_failed`] |
-//! | `applying` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; an earlier version's row with no signed approval, review 6 F8) |
+//! | `applying` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; an earlier version's row with no signed approval) |
 //! | `elevating` | `elevated`, `abandoned` | pull request resolved | [`SqliteEnrichmentRepository::resolve_pull_request`] |
 //! | `elevating` | `failed` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot) |
 //! | `failed` | `approved` | retry | [`SqliteEnrichmentRepository::retry_application`] |
@@ -56,19 +56,19 @@
 //! chain by its links (`superseded_event_id` → `superseding_event_id`). The
 //! chain is a line: [`SqliteEnrichmentRepository::record_supersession`]
 //! refuses a second successor of a decision or supersession that already has
-//! one, whatever its signed date (independent review 6, F3: the forum can
+//! one, whatever its signed date (the forum can
 //! store and relay two successors of one decision when the first one's
 //! projection is refused, so this is not left to the forum), and the relay
 //! intake keeps the refusal with its reason. Two successors of one link
 //! recorded by an earlier version are ordered by when they were received
 //! (`recorded_at_ms`, then the lower event id), never by a signer-chosen date
-//! (review 4, L2 had dating ahead win; the earliest-signed rule that replaced
+//! (L2 had dating ahead win; the earliest-signed rule that replaced
 //! it let a backdated sibling win). The supersession,
 //! the claim, the retry, the retry route and the application's own checks
 //! all read it from there.
 //!
 //! What a recorded supersession does, by the state it finds the case in, when
-//! it takes an approval out of force (independent review 4, H1):
+//! it takes an approval out of force:
 //!
 //! | state | effect |
 //! |---|---|
@@ -86,11 +86,11 @@
 //! a refusal never applies from any state. From `approved` or `failed` the
 //! refusal already moved the case to `superseded`; from `applying` the
 //! application stops at its next step (`applying → superseded`) even when a
-//! re-approval has superseded the refusal by then (independent review 6, F2:
-//! before, that re-approval was applied when it landed while `applying`).
+//! re-approval has superseded the refusal by then
+//! (before, that re-approval was applied when it landed while `applying`).
 //! The way on is a deliberate re-proposal. For an elevation case "applied" is
 //! having entered `elevating`; the `:summary` write-back of a decide-route
-//! approval (`writeback_committed`) no longer counts (review 4, H1 path 2).
+//! approval (`writeback_committed`) no longer counts (H1 path 2).
 //!
 //! ## Invariants
 //!
@@ -320,7 +320,7 @@ pub enum Cause {
     /// A deliberate retry of a failed application.
     Retry,
     /// Boot: a row an earlier version left with no way out moved to a state
-    /// that has one (independent review 4, M2).
+    /// that has one.
     Legacy,
 }
 
@@ -432,10 +432,10 @@ pub fn is_unbound_pending(p: &EnrichmentProposal) -> bool {
 }
 
 /// The body field that marks a pending case whose signed request the relay
-/// has not confirmed it holds (independent review 6, F1): `{ "reason",
+/// has not confirmed it holds: `{ "reason",
 /// "since_ms", "checks" }`. It is not a state: the case is `pending` and
-/// bound to its request like any other (and, since independent review 8,
-/// N1, counts against the open-case budget like any other), and the field
+/// bound to its request like any other (and
+/// counts against the open-case budget like any other), and the field
 /// goes when the relay confirms the request; after the case leaves
 /// `pending` it is ignored. `since_ms` is when the request first went
 /// unconfirmed and `checks` the relay checks since; the lifecycle view and
@@ -462,7 +462,7 @@ pub fn unconfirmed_checks(p: &EnrichmentProposal) -> Option<u32> {
 
 /// A case that counts against an actor's open-case budget: `pending` and
 /// bound to a request, whether or not the relay has confirmed that request
-/// (independent review 8, N1: review 6's F1 had taken unconfirmed cases out
+/// (an earlier version had taken unconfirmed cases out
 /// of the budget, so a relay that takes writes but answers slowly could be
 /// sent about 30 cases an hour against a budget of 5). The re-check bound
 /// (`case_application::UNCONFIRMED_WINDOW` and at least
@@ -654,19 +654,19 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// case (the newest signed decision row; production records exactly one,
 /// since a second signed decision on a decided case is refused), then its
 /// supersession chain followed by its links. A link has one successor (a
-/// second is refused when recorded, review 6, F3); where an earlier version
+/// second is refused when recorded); where an earlier version
 /// recorded more than one, the first received (then the lowest event id) is
-/// followed, so no signer-chosen date decides it (review 4, L2; review 6,
-/// F3). The
+/// followed, so no signer-chosen date decides it.
+/// The
 /// last row of the walk is the outcome in force. `path` carries every
 /// outcome on the walk, root first, separated by U+001F, so the caller can
 /// tell whether the chain ever passed through a refusal (independent review
 /// 6, F2) with the one classification of outcomes ([`ApprovalRule`]);
 /// `ids` carries every event id on the walk the same way (hex, so the
 /// separator cannot occur in it), so the caller can find the refused
-/// siblings of any link (independent review 8, N2). An action is signed
+/// siblings of any link. An action is signed
 /// text and may itself contain U+001F, so `path` is trusted only when it
-/// splits into exactly `depth + 1` outcomes (review 8, N4).
+/// splits into exactly `depth + 1` outcomes.
 pub const OUTCOME_IN_FORCE_SQL: &str = "
 WITH RECURSIVE
   root AS (
@@ -716,16 +716,16 @@ pub struct OutcomeInForce {
     pub depth: i64,
     /// Every outcome on the walk, the decision and each link, is
     /// approval-class: the chain never passed through a refusal or any
-    /// other non-approval (independent review 6, F2). False when the stored
+    /// other non-approval. False when the stored
     /// path does not split into exactly one outcome per link (an action
-    /// containing the separator, independent review 8, N4).
+    /// containing the separator).
     pub chain_all_approval: bool,
     /// A supersession refused as a second successor of a link on this chain
-    /// whose action is not approval-class (its event id), when there is one
-    /// (independent review 8, N2): the forum relayed two successors of one
+    /// whose action is not approval-class (its event id), when there is one:
+    /// the forum relayed two successors of one
     /// decision that disagree in class, and either side may have kept
-    /// either, so the case is never applied. Since independent review 12
-    /// (R12-7) also a supersession, parked or refused, that names such a
+    /// either, so the case is never applied. The
+    /// same holds, since 2026-12-21, for a supersession, parked or refused, that names such a
     /// refused sibling whatever the sibling's class: the forum may have kept
     /// the sibling as the first successor, and then this one decides the
     /// outcome there.
@@ -752,13 +752,13 @@ impl OutcomeInForce {
     /// approval has been in force throughout (I1). An approval that came
     /// back into force through a supersession of a refusal does not
     /// qualify, whatever state the case is in: a supersession never applies
-    /// anything (independent review 6, F2: before, only the root and the
+    /// anything (before, only the root and the
     /// last link were read, so a reinstatement while `applying` was applied
     /// and the same chain from `approved` or `failed` was not).
     ///
     /// A walk that reached [`CHAIN_DEPTH_BOUND`] may have stopped short of the
-    /// chain's end, so its outcome is unknown and never permits (independent
-    /// review 16, R16-6: before, a chain of more than 4,096 links was judged
+    /// chain's end, so its outcome is unknown and never permits
+    /// (before, a chain of more than 4,096 links was judged
     /// at link 4,096, so a rejection beyond it was ignored).
     pub fn permits_application(&self) -> bool {
         self.decided_by_approval()
@@ -769,7 +769,7 @@ impl OutcomeInForce {
     }
 
     /// Why an application stops here, when it is the forum's conflicting
-    /// supersessions (review 8, N2), else `None`.
+    /// supersessions, else `None`.
     pub fn conflict_reason(&self) -> Option<String> {
         self.sibling_conflict.as_ref().map(|refused| {
             format!(
@@ -783,7 +783,7 @@ impl OutcomeInForce {
 }
 
 /// Reason prefix of a supersession refused because the decision it names
-/// already has a recorded successor (review 6, F3).
+/// already has a recorded successor.
 const SECOND_SUCCESSOR: &str = "second_successor:";
 
 /// The action a stored signed event names (its content's `action`), or
@@ -824,7 +824,7 @@ fn conflicting_sibling(
             refused_on_chain.push(id);
         }
     }
-    // R12-7: an approval-class sibling refused here may be the forum's FIRST
+    // An approval-class sibling refused here may be the forum's FIRST
     // successor; a supersession of it (parked for ever here, since the
     // sibling is never recorded, or refused) then decides the outcome on the
     // forum, so it counts as a conflict too, whatever its own class.
@@ -863,8 +863,8 @@ pub struct ChainLink {
 /// The outcome in force of a chain someone else holds (the forum's view of
 /// one case), computed by THE statement ([`OUTCOME_IN_FORCE_SQL`]) and the
 /// same [`OutcomeInForce`] rules, over a private in-memory copy of the case
-/// tables that holds exactly `links` (point-of-use confirmation, after
-/// independent review 12). Nothing is written to the store: the copy is a
+/// tables that holds exactly `links` (point-of-use confirmation, added
+/// 2026-12-21). Nothing is written to the store: the copy is a
 /// scratch database that is dropped on return. `links` must hold exactly
 /// one first-order decision and every link at most one successor (the
 /// caller refuses anything else first); `None` when there is no first-order
@@ -971,7 +971,7 @@ fn permits_application(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Res
 }
 
 /// Why an application that may no longer proceed stops: the forum's
-/// conflicting supersessions when that is why (review 8, N2), else
+/// conflicting supersessions when that is why, else
 /// `fallback`.
 fn stop_reason(c: &rusqlite::Connection, case_id: &str, fallback: String) -> rusqlite::Result<String> {
     Ok(outcome_in_force_tx(c, case_id)?
@@ -980,7 +980,7 @@ fn stop_reason(c: &rusqlite::Connection, case_id: &str, fallback: String) -> rus
 }
 
 /// Whether `p` names a supersession refused here as a second successor on
-/// its case (independent review 12, R12-7).
+/// its case.
 fn names_refused_sibling_tx(c: &rusqlite::Connection, p: &ParkedSupersession) -> rusqlite::Result<bool> {
     c.query_row(
         "SELECT EXISTS(SELECT 1 FROM enrichment_supersession_inbox
@@ -991,11 +991,11 @@ fn names_refused_sibling_tx(c: &rusqlite::Connection, p: &ParkedSupersession) ->
     )
 }
 
-/// When the forum's conflicting supersessions now stop `case_id` (review 8,
-/// N2; review 12, R12-7), move an unapplied elevation case `approved` or
+/// When the forum's conflicting supersessions now stop `case_id`,
+/// move an unapplied elevation case `approved` or
 /// `failed → superseded` saying so (the table's supersession rows); an
 /// `applying` one stops at its next step. A legacy row whose body names a
-/// pull request is left for boot to track (review 8, N3).
+/// pull request is left for boot to track.
 fn stop_on_conflict_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, by: &str) -> rusqlite::Result<()> {
     if !is_elevation_case_id(case_id) || body_pr_url_tx(tx, case_id)?.is_some() {
         return Ok(());
@@ -1041,8 +1041,8 @@ fn body_pr_url_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<O
 /// `applying` case only when another process claimed it (independent review
 /// 4, M1: before, it failed every `applying` case, including one this
 /// process had just claimed for a decision caught up at boot). Whose claim
-/// it is is judged by the random id alone, never by the clock (independent
-/// review 6, F5: a claim dated after this process's start used to count as
+/// it is is judged by the random id alone, never by the clock
+/// (a claim dated after this process's start used to count as
 /// live, so a clock that stepped backwards left an interrupted case
 /// `applying` until a restart under a sane clock).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1199,8 +1199,8 @@ fn stop_application_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, reason: &s
 
 /// Why an `applying` row with no signed approval is closed: only an earlier
 /// version could leave one (this code claims only on a signed, attributed
-/// approval), so it is moved by the legacy rule (independent review 6, F8:
-/// before, it was logged as superseded by a supersession that never
+/// approval), so it is moved by the legacy rule
+/// (before, it was logged as superseded by a supersession that never
 /// happened).
 const LEGACY_UNSIGNED_APPLYING: &str = "an earlier version left this case applying with no signed approval \
      recorded (an unsigned write-back approval, or none), so it can never be applied here. It may have \
@@ -1234,7 +1234,7 @@ fn close_legacy_unsigned_applying_tx(tx: &rusqlite::Transaction<'_>, case_id: &s
 /// the reason while an approval is in force, else `applying → superseded`
 /// (I1: a `failed` case always has an approval in force to retry), or, for
 /// a legacy row with no signed approval at all, `applying → expired` under
-/// the legacy cause (review 6, F8).
+/// the legacy cause.
 fn finish_failed_application_tx(
     tx: &rusqlite::Transaction<'_>,
     case_id: &str,
@@ -1306,8 +1306,8 @@ fn has_recorded_pull_request_tx(
 impl SqliteEnrichmentRepository {
     /// Run `f` inside one `BEGIN IMMEDIATE` transaction: the write lock is
     /// taken before the first read, so a read-then-write never meets
-    /// `SQLITE_BUSY_SNAPSHOT` from another connection's commit (independent
-    /// review 3, S1); a concurrent writer waits for the busy timeout instead.
+    /// `SQLITE_BUSY_SNAPSHOT` from another connection's commit;
+    /// a concurrent writer waits for the busy timeout instead.
     async fn immediate<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,
@@ -1361,8 +1361,8 @@ impl SqliteEnrichmentRepository {
 
     /// The decide core's stub for a case it has not seen (only the ingest
     /// write-back route may decide such a case): inserted as `pending` only if
-    /// no row exists, in the same statement. True when inserted. Until the
-    /// third independent review this was an upsert after a separate read,
+    /// no row exists, in the same statement. True when inserted. Until
+    /// 2026-12-21 this was an upsert after a separate read,
     /// which could overwrite a case body opened in between.
     pub async fn insert_stub_if_absent(&self, p: &EnrichmentProposal) -> Result<bool> {
         let case_id = p.case_id.clone();
@@ -1393,7 +1393,7 @@ impl SqliteEnrichmentRepository {
     }
 
     /// [`Self::stamp_request`] for a request the relay has not confirmed it
-    /// holds ([`REQUEST_UNCONFIRMED`], independent review 6, F1), in the same
+    /// holds ([`REQUEST_UNCONFIRMED`]), in the same
     /// transaction: the case is bound to the request (a decision on it is
     /// admitted if the relay did store it), does not count against the
     /// open-case budget, and is re-checked against the relay each cycle.
@@ -1459,7 +1459,7 @@ impl SqliteEnrichmentRepository {
 
     /// [`Self::note_unconfirmed_check`] at `now_ms`. The marker's `since_ms`
     /// (when the request first went unconfirmed) is kept, so the bound can be
-    /// measured in time (independent review 8, N1: before, every check
+    /// measured in time (before, every check
     /// rewrote it); only a `since_ms` ahead of `now_ms` (a clock that
     /// stepped back) is brought back to `now_ms`, so the bound is never
     /// pushed out of reach.
@@ -1570,8 +1570,8 @@ impl SqliteEnrichmentRepository {
         let moved = self
             .immediate(move |tx| {
                 // A retry needs an approval that can still be applied here:
-                // in force, and its signed event kept for re-admission
-                // (review 6, F7).
+                // in force, and its signed event kept
+                // for re-admission.
                 if cause == Cause::Retry && !applicable_approval_tx(tx, &case_id)? {
                     return Ok(Ok(false));
                 }
@@ -1662,7 +1662,7 @@ impl SqliteEnrichmentRepository {
     /// Bind a `pending` vault case to `request_event_id`, a newer request for
     /// the same case (the same change: its content hashes to the case id)
     /// that the forum's decision cites, re-posted while the case was
-    /// undecided (`vault apply`, ADR-2234; independent review 19, B6). The
+    /// undecided (`vault apply`, ADR-2234). The
     /// request it replaces is kept in the body (`rebound_from_requests`).
     /// True when rebound; false when the case is not `pending`.
     pub async fn rebind_pending_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
@@ -1703,8 +1703,8 @@ impl SqliteEnrichmentRepository {
     /// applier's own record of what it wrote: a page that already cites the
     /// decision is taken as applied only when its stamp attests this digest
     /// and the page is still the page written, or a later governed change was
-    /// made to exactly that page (independent review 19, B4; review 25,
-    /// finding 6). True when noted; false when the case is not `applying`.
+    /// made to exactly that page.
+    /// True when noted; false when the case is not `applying`.
     pub async fn note_write_intent(
         &self,
         case_id: &str,
@@ -1736,8 +1736,8 @@ impl SqliteEnrichmentRepository {
     }
 
     /// [`Self::mark_elevating`] with `note` as the transition's reason when
-    /// the approval is still in force (e.g. "confirmed by API only", after
-    /// independent review 16, R16-2).
+    /// the approval is still in force (e.g. "confirmed by API
+    /// only").
     pub async fn mark_elevating_noted(&self, case_id: &str, pr_url: &str, note: Option<&str>) -> Result<bool> {
         let case_id = case_id.to_string();
         let pr_url = pr_url.to_string();
@@ -1794,7 +1794,7 @@ impl SqliteEnrichmentRepository {
                 return Ok(Ok(true));
             }
             // A legacy row with no signed approval at all: the legacy rule,
-            // not a supersession that never happened (review 6, F8).
+            // not a supersession that never happened.
             if !decided_by_signed_approval_tx(tx, &case_id)? {
                 close_legacy_unsigned_applying_tx(tx, &case_id)?;
                 return Ok(Ok(false));
@@ -1814,7 +1814,7 @@ impl SqliteEnrichmentRepository {
     /// claim another process took (or under no logged claim at all: a row
     /// from before the transition log). A claim this process took is a live
     /// application and is left alone. Whose claim it is is judged by the
-    /// process id alone, whatever the clocks say (review 6, F5); two
+    /// process id alone, whatever the clocks say; two
     /// processes on one data directory are unsupported (ADR-2233). True
     /// when it moved.
     pub async fn fail_if_interrupted(
@@ -1862,7 +1862,7 @@ impl SqliteEnrichmentRepository {
 
     /// A deliberate retry: `failed → approved`, only while an approval from a
     /// signed, attributed decision is in force (I1) and its signed event was
-    /// kept, so it can be admitted again (review 6, F7). The owning actor then
+    /// kept, so it can be admitted again. The owning actor then
     /// applies it again, re-admitting that decision; the claim checks the
     /// outcome in force once more. [`Self::retry_refusal`] says why not.
     pub async fn retry_application(&self, case_id: &str, by: &str) -> Result<bool> {
@@ -1920,10 +1920,10 @@ impl SqliteEnrichmentRepository {
     /// Why a retry of `case_id` would be refused, or `None` when it may be
     /// retried: `(code, reason)` with code `case_not_failed`,
     /// `no_signed_approval`, `approval_superseded` (the outcome in force is
-    /// not an approval, review 4 H1, or one reinstated after a refusal,
-    /// review 6 F2), `approval_not_readmittable` (the approval was recorded
-    /// before signed events were kept, so it can never be admitted again;
-    /// review 6, F7) or `case_reproposed` (a later
+    /// not an approval, or one reinstated after a refusal),
+    /// `approval_not_readmittable` (the approval was recorded
+    /// before signed events were kept, so it can never be admitted again)
+    /// or `case_reproposed` (a later
     /// generation exists, so retrying would apply the same subject twice).
     /// The retry route and the lifecycle views read this; the store
     /// re-checks the outcome in force in the retry's own transaction.
@@ -2005,7 +2005,7 @@ impl SqliteEnrichmentRepository {
             .map_err(map_db_err)
     }
 
-    // -- boot: legacy rows (independent review 4, M2) ------------------------
+    // -- boot: legacy rows ------------------------
 
     /// Boot, before any claim: give every row an earlier version left with no
     /// way out one, under `prefix`. Returns the transitions taken.
@@ -2025,11 +2025,11 @@ impl SqliteEnrichmentRepository {
     ///   when a supersession recorded before boot took its signed approval
     ///   out of force, on to `superseded` in the same transaction (the
     ///   table's `failed → superseded`), so no `failed` case has a refusal
-    ///   in force (independent review 8, N3).
+    ///   in force.
     /// * `applying` with no signed, attributed approval (an earlier version's
     ///   unsigned write-back approval, or none): `expired` under this cause,
-    ///   the same rule as the `approved` row above (independent review 6,
-    ///   F8: before, the interrupted-application step logged it as a
+    ///   the same rule as the `approved` row above
+    ///   (before, the interrupted-application step logged it as a
     ///   supersession that never happened).
     ///
     /// Each move is one conditional transition re-checked in its own
@@ -2124,7 +2124,7 @@ impl SqliteEnrichmentRepository {
                     // (I1). A legacy `elevating` row whose signed approval a
                     // supersession took out of force before boot goes on to
                     // where the table sends a superseded failed case
-                    // (independent review 8, N3, the neighbour).
+                    // (the neighbour).
                     if to == CaseState::Failed
                         && decided_by_signed_approval_tx(tx, &case_id)?
                         && !permits_application(tx, &case_id)?
@@ -2222,7 +2222,7 @@ impl SqliteEnrichmentRepository {
     /// Record a decision that carries no signed event. It is never
     /// attributed and carries no event id, whatever `d` says. Only an
     /// [`UnsignedDecision::Administrative`] write moves the case, and never an
-    /// elevation case (independent review 3, finding 1: an unsigned write
+    /// elevation case (an unsigned write
     /// approved a `vc-decelev-` case and boot reconciliation opened a corpus
     /// pull request from it).
     pub async fn record_unsigned_decision(
@@ -2284,7 +2284,7 @@ impl SqliteEnrichmentRepository {
 
     /// Record what happened when a signed decision was forwarded to the forum
     /// (`published`, `skipped`, or `refused: <reason>`), against that decision
-    /// (independent review 3, S2: a roster key that is not a forum admin has
+    /// (a roster key that is not a forum admin has
     /// its decisions applied here while the forum refuses them).
     pub async fn record_forum_forward(&self, decision_event_id: &str, outcome: &str) -> Result<()> {
         let event_id = decision_event_id.to_ascii_lowercase();
@@ -2304,8 +2304,8 @@ impl SqliteEnrichmentRepository {
     /// Record a verified supersession and act on it, in ONE transaction.
     ///
     /// The superseded event must be a signed decision recorded on the case or
-    /// a supersession recorded on it (a chain, independent review 3, finding
-    /// 8). The effect compares the outcome in force ([`OUTCOME_IN_FORCE_SQL`],
+    /// a supersession recorded on it (a chain).
+    /// The effect compares the outcome in force ([`OUTCOME_IN_FORCE_SQL`],
     /// followed by the chain's links) before and after, and acts by the state
     /// the case is in (the table in the module documentation):
     ///
@@ -2369,7 +2369,7 @@ impl SqliteEnrichmentRepository {
                         s.superseded_event_id, s.case_id
                     ))));
                 }
-                // One successor per decision (review 6, F3): the first
+                // One successor per decision: the first
                 // received stands; any later one, whatever its signed date,
                 // is refused and changes nothing.
                 let first: Option<String> = tx
@@ -2449,7 +2449,7 @@ impl SqliteEnrichmentRepository {
                         Some(CaseState::Approved) => {
                             // A non-elevation case is applied by its
                             // write-back at the decision; an elevation case
-                            // only by entering `elevating` (review 4, H1).
+                            // only by entering `elevating`.
                             let written_back = !is_elevation_case_id(&s.case_id)
                                 && tx.query_row(
                                     "SELECT EXISTS(SELECT 1 FROM enrichment_decisions
@@ -2461,7 +2461,7 @@ impl SqliteEnrichmentRepository {
                             // an earlier version opened is in effect
                             // `elevating` until boot moves it there: pending
                             // review, not "nothing applied", so the pull
-                            // request stays tracked (review 8, N3).
+                            // request stays tracked.
                             let legacy_pr = body_pr_url_tx(tx, &s.case_id)?.is_some();
                             if !written_back && !legacy_pr && stopped(tx, CaseState::Approved)? {
                                 SupersessionEffect::ApplicationStopped
@@ -2509,7 +2509,7 @@ impl SqliteEnrichmentRepository {
     /// One that names a supersession refused here as a second successor (it
     /// waits for ever, because that sibling is never recorded) stops an
     /// unapplied case in the same transaction, as [`Self::refuse_supersession`]
-    /// does for the sibling itself (independent review 12, R12-7: before, it
+    /// does for the sibling itself (before, it
     /// neither blocked the claim nor moved the case, and the forum, which may
     /// have kept the sibling, could have that supersession in force).
     pub async fn park_supersession(&self, p: &ParkedSupersession) -> Result<bool> {
@@ -2544,14 +2544,14 @@ impl SqliteEnrichmentRepository {
     ///
     /// A second successor (reason `second_successor:`) whose action is not
     /// approval-class, of a link on the case's chain, means the forum relayed
-    /// two successors that disagree in class (independent review 8, N2): in
+    /// two successors that disagree in class: in
     /// the same transaction an `approved` or `failed` elevation case moves
     /// to `superseded` saying so (the table's supersession rows), and an
     /// `applying` one stops at its next step, so neither order of arrival
     /// can apply an approval the forum may have overturned. A legacy row
     /// whose body names a pull request is left for boot to track (N3). The
     /// same stop follows a refused supersession that names a sibling refused
-    /// as a second successor (independent review 12, R12-7).
+    /// as a second successor.
     pub async fn refuse_supersession(&self, p: &ParkedSupersession, reason: &str) -> Result<()> {
         let p = p.clone();
         let reason = reason.to_string();
@@ -2573,7 +2573,7 @@ impl SqliteEnrichmentRepository {
                     &reason,
                 ],
             )?;
-            // A second successor, or (R12-7) a supersession of a sibling
+            // A second successor, or a supersession of a sibling
             // refused as one: either may put a conflict on the chain.
             if reason.starts_with(SECOND_SUCCESSOR) || names_refused_sibling_tx(tx, &p)? {
                 stop_on_conflict_tx(tx, &p.case_id, &p.superseding_event_id)?;
@@ -2705,7 +2705,7 @@ impl SqliteEnrichmentRepository {
 
     /// Parked supersessions whose target is now recorded (as a signed
     /// decision or a supersession on the same case), in the order they were
-    /// received (independent review 8, N2: before, oldest SIGNED first, so a
+    /// received (before, oldest SIGNED first, so a
     /// signer-chosen date decided which of two siblings was kept): the ones
     /// to settle before any claim.
     pub async fn settleable_supersessions(&self) -> Result<Vec<ParkedSupersession>> {
@@ -2981,7 +2981,7 @@ mod tests {
                 }
                 repo.create_or_update(&row).await.unwrap();
                 // `applying → expired` is the legacy move of a row with no
-                // signed approval (review 6, F8): seed none for it.
+                // signed approval: seed none for it.
                 if !(from == CaseState::Applying && to == CaseState::Expired) {
                     seed_approval(&repo, &id, &format!("{n:0>64}"), applicable).await;
                 }
@@ -3046,8 +3046,8 @@ mod tests {
             }
         }
         assert_eq!(n, 144);
-        // The unconfirmed marker (review 6, F1) as a row of THIS TEST'S model,
-        // not a `CaseState` (independent review 8, N1): `pending` with the
+        // The unconfirmed marker as a row of THIS TEST'S model,
+        // not a `CaseState`: `pending` with the
         // marker is its own row, so the table test sees its moves. Its
         // model: it leaves to `pending` (the relay confirmed the request), to
         // a decision's outcome, to `expired`, or to `publish_failed` (the
@@ -3125,7 +3125,7 @@ mod tests {
                 let expected = if allowed { to } else { from };
                 assert_eq!(row_of(&now), expected, "{from} -> {to}");
                 // The budget, by the model: a pending row counts, with the
-                // marker or without (review 8, N1).
+                // marker or without.
                 assert_eq!(
                     counts_against_budget(&now),
                     matches!(row_of(&now).as_str(), "pending" | UNCONFIRMED),
@@ -3291,7 +3291,7 @@ mod tests {
         assert_eq!(e, SupersessionEffect::ApplicationStopped);
         assert_eq!(repo.get("vc-elev-c").await.unwrap().unwrap().status, "superseded");
         // A second successor of the decision arriving late is refused,
-        // whatever its date (review 6, F3).
+        // whatever its date.
         assert!(matches!(
             repo.record_supersession(&sup("vc-elev-c", &"1".repeat(64), &"5".repeat(64), "reject", 2)).await,
             Err(EnrichmentStoreError::SecondSuccessor(_))
@@ -3313,7 +3313,7 @@ mod tests {
             let repo = repo_at(dir.path()).await;
             repo.create_or_update(&case("vc-elev-f", CaseState::Approved)).await.unwrap();
             // Kept with its signed event, as every approval this code records
-            // is: a retry needs it (review 6, F7).
+            // is: a retry needs it.
             seed_approval(&repo, "vc-elev-f", &"1".repeat(64), true).await;
             assert!(repo.claim_application("vc-elev-f").await.unwrap());
             assert!(repo.mark_application_failed("vc-elev-f", "no GitHub token").await.unwrap());
@@ -3389,7 +3389,7 @@ mod tests {
         assert_eq!(b.count(Some("superseded")).await.unwrap(), 40);
     }
 
-    // -- data already on disk (independent review 3) ------------------------
+    // -- data already on disk ------------------------
 
     /// Build a database with an older `CREATE_SCHEMA` and rows as that
     /// version left them, then open it with this one.
@@ -3463,7 +3463,7 @@ mod tests {
         the_data_on_disk_is_kept_and_has_a_way_out(include_str!("testdata/schema_628fd90ac.sql")).await;
     }
 
-    // -- independent review 4, H1: a supersession in every state ------------
+    // -- a supersession in every state ------------
 
     /// What a reject superseding the approval does to a case in each state
     /// (the table in the module documentation), and that afterwards nothing
@@ -3574,7 +3574,7 @@ mod tests {
     }
 
     /// L2: the chain is followed by its links; a supersession dated ahead
-    /// never takes an honest one out of force. Since review 6, F3, the
+    /// never takes an honest one out of force. The
     /// sibling dated ahead is refused outright (one successor per link).
     #[tokio::test]
     async fn r4_l2_the_outcome_in_force_follows_the_chain_not_the_latest_date() {
@@ -3600,7 +3600,7 @@ mod tests {
 
     /// M1, safeguard two: boot reconciliation fails only an `applying` case
     /// another process claimed; a claim of this process is a live
-    /// application (since review 6, F5, judged by the process id alone).
+    /// application (judged by the process id alone).
     #[tokio::test]
     async fn r4_m1_only_a_claim_from_before_this_process_started_is_interrupted() {
         let dir = tempfile::tempdir().unwrap();
@@ -3657,7 +3657,7 @@ mod tests {
         assert!(repo.claim_application("vc-elev-gate").await.unwrap());
     }
 
-    // -- independent review 4, M2: every old status has a way out ----------
+    // -- every old status has a way out ----------
 
     /// The statuses `main` (and, with `superseded`, 7a5624582) wrote, each
     /// under both prefixes, with the variants the reviewer replayed: with and
@@ -3781,7 +3781,7 @@ mod tests {
         every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_7a5624582.sql"), true).await;
     }
 
-    // -- independent review 6 (2026-12-21) ---------------------------------
+    // -- refusals, expiry and claims (2026-12-21) ---------------------------------
 
     /// F2: approve, a higher role's reject, then a re-approval superseding
     /// that reject. The approval is back in force, but a chain that passed
@@ -3990,7 +3990,7 @@ mod tests {
         assert_eq!(repo.get("vc-elev-f6").await.unwrap().unwrap().status, "failed");
     }
 
-    /// Review 8, N4: a link whose signed action contains U+001F cannot make
+    /// A link whose signed action contains U+001F cannot make
     /// a chain read as all approvals: the path splits into more parts than
     /// the chain has links, and that is never approval-class.
     #[tokio::test]
@@ -4044,7 +4044,7 @@ mod tests {
             .unwrap();
     }
 
-    /// Review 8, N2: two successors of one decision that disagree in class
+    /// Two successors of one decision that disagree in class
     /// never apply, whichever of them was recorded: the approval-class one
     /// kept and the refusal refused as a second successor (the fail-open
     /// direction the reviewer replayed) stops the case from `approved`,
@@ -4095,7 +4095,7 @@ mod tests {
         assert!(repo.confirm_in_force("vc-elev-n2-ok").await.unwrap());
     }
 
-    /// Review 8, N2: parked supersessions are settled in the order they were
+    /// Parked supersessions are settled in the order they were
     /// received, not by the date their signer chose. R (signed at 500)
     /// arrived before P (backdated to 101).
     #[tokio::test]
@@ -4120,7 +4120,7 @@ mod tests {
         assert_eq!(order, vec!["2".repeat(64), "3".repeat(64)], "settled by signed date, not received order");
     }
 
-    /// Review 8, N3: a supersession of a LEGACY `approved` row that carries a
+    /// A supersession of a LEGACY `approved` row that carries a
     /// pull-request URL in its body, arriving before the boot-time legacy
     /// move, does not close it as "nothing applied": it stays `approved`,
     /// pending review, and boot then tracks the pull request (`elevating`).
@@ -4150,7 +4150,7 @@ mod tests {
         );
     }
 
-    /// Review 8, N3 (the neighbour): a legacy `elevating` row with no pull
+    /// A legacy `elevating` row with no pull
     /// request, superseded by a refusal before boot, does not end `failed`
     /// with a refusal in force: the legacy move takes it on to `superseded`
     /// (the table's `failed → superseded`), so I1 holds in letter too.
@@ -4186,7 +4186,7 @@ mod tests {
         assert_eq!(repo.get("vc-elev-n3f").await.unwrap().unwrap().status, "failed");
     }
 
-    /// Review 8, item 5: one unreadable body under a prefix no longer fails
+    /// One unreadable body under a prefix no longer fails
     /// the whole read, so boot reconciliation succeeds (the gate opens and
     /// upkeep runs); the row is skipped and reported.
     #[tokio::test]
@@ -4200,7 +4200,7 @@ mod tests {
         crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-m-").await.expect("boot failed");
     }
 
-    /// Review 8, N1: an unconfirmed case counts against the open-case
+    /// An unconfirmed case counts against the open-case
     /// budget again (bounded in time by the re-check bound), so the budget
     /// is an upper bound on the cases the forum can see.
     #[tokio::test]
@@ -4216,7 +4216,7 @@ mod tests {
         assert!(counts_against_budget(&p), "an unconfirmed case is outside the budget");
     }
 
-    /// Review 8, N1: a re-check keeps the instant the request first went
+    /// A re-check keeps the instant the request first went
     /// unconfirmed (`since_ms`), so the bound can be measured in time.
     #[tokio::test]
     async fn r8_n1_a_recheck_keeps_when_the_request_went_unconfirmed() {

@@ -17,7 +17,7 @@ lineage: legacy ADR-105 (convergence); distils the agentbox bc20-provenance-brid
 
 # ADR-2023 — Content address is sha256-12, byte-identical to the agentbox sha12() contract
 
-> **Current state, 2026-12-21.** **There is no "coordinated two-repo change" to make with Agentbox.** Agentbox was retired on 19 December 2026 and I found no successor to its `sha12()` in Stratum or the operator's deployment repository. The format is unchanged and VisionClaw owns it now (`crates/visionclaw-domain/src/uri.rs`); it must stay stable because stored identifiers use it. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **There is no "coordinated two-repo change" to make with Agentbox.** Agentbox was retired on 19 December 2026 and I found no successor to its `sha12()` in Stratum or the operator's deployment repository. The format is unchanged and VisionClaw owns it now (`crates/visionclaw-domain/src/uri.rs`); it must stay stable because stored identifiers use it. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 

@@ -420,8 +420,8 @@ pub fn startup_check_or_exit() -> StartupCheck {
     match startup_check(production, |name| std::env::var(name).ok()) {
         Ok(check) => {
             // One line, always: which profile the decision rules run under,
-            // from which input, and what that means for agent-only sign-off
-            // (independent review 2, 2026-12-21, item 5).
+            // from which input, and what that means for
+            // agent-only sign-off.
             log::info!("{}", profile_line(&determination, &check.policy));
             log::info!(
                 "{DECISION_APPROVERS_ENV}: {} approver(s), {} of them custodial",
@@ -476,7 +476,7 @@ pub struct VerifiedDecision {
     pub event: NostrEvent,
     /// The signed 31402 the decision answers, exactly as verified. What an
     /// approval applies is read from, or checked against, this request's
-    /// content (independent review 2, 2026-12-21, finding 1): never the
+    /// content: never the
     /// case's current draft on trust.
     pub request: NostrEvent,
     /// Only [`verify_signed_decision`] can build a `VerifiedDecision`: this
@@ -541,7 +541,7 @@ pub enum DecisionRefusal {
 /// (seven days) either side of its clock, so a decision dated up to a week
 /// ahead reaches this server. Its date would become the subscription cursor
 /// and, after a restart or a lag, every real decision signed before that date
-/// would be skipped (independent review 2, 2026-12-21, finding 10).
+/// would be skipped.
 pub const FUTURE_SKEW_SECS: u64 = nostr_bbs_core::FUTURE_SKEW_SECS;
 
 /// Refuse a signed event dated more than [`FUTURE_SKEW_SECS`] after `now_s`.
@@ -767,7 +767,7 @@ pub fn draft_digest(draft: &str) -> String {
     hex::encode(Sha256::digest(draft.as_bytes()))
 }
 
-/// What an approval may apply (independent review 2, 2026-12-21, finding 1):
+/// What an approval may apply:
 /// the case's `draft`, only when the verified decision cites the request the
 /// case was opened with (`case_request_id`) and, when that signed request
 /// commits to a draft digest ([`DRAFT_DIGEST_FIELD`] in its `fields`), the
@@ -809,7 +809,7 @@ pub fn check_applied_draft(
 }
 
 // ---------------------------------------------------------------------------
-// Supersession (independent review 2, 2026-12-21, finding 3)
+// Supersession
 // ---------------------------------------------------------------------------
 
 /// How the authority of a superseding decision was established, per the
@@ -1018,8 +1018,8 @@ pub const DECISION_ACTIONS: [&str; 7] = [
 
 /// Refuse an action outside the contract's vocabulary ([`DECISION_ACTIONS`],
 /// the forum's `DecisionOutcome::action_str` in `nostr-bbs-core`
-/// `governance.rs`), at decision and at supersession intake (independent
-/// review 8, N4: an action is signed text, and before only its emptiness was
+/// `governance.rs`), at decision and at supersession intake
+/// (an action is signed text, and before only its emptiness was
 /// checked, so a roster signer's `approve\u{1f}approve` could pass as three
 /// approvals in the chain rule's path). The refusal is malformed, naming the
 /// action.
@@ -1584,7 +1584,7 @@ mod tests {
         assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
     }
 
-    /// Review 8, N4: an action outside the contract's vocabulary
+    /// An action outside the contract's vocabulary
     /// ([`DECISION_ACTIONS`], the forum's `DecisionOutcome::action_str`) is
     /// refused at decision intake and at supersession intake, as malformed,
     /// with the action named; every action in the vocabulary is admitted.
