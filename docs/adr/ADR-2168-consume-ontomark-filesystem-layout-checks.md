@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: 0e5a7247f89d84461eb4a18dfecd845e944d0085
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -135,3 +135,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `Cargo.lock` and `crates/vault/Cargo.toml` add `env_logger` (already locked) as an optional dependency of the `apply` build; `crates/vault/src/main.rs` adds `vault verify`, which resolves the repository through the same `resolve_repo`, so the ontomark layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. It finds the repository through the same `resolve_repo`, so the Ontomark layout check still runs first. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

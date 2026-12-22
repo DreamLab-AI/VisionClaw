@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: 0e5a7247f89d84461eb4a18dfecd845e944d0085
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -269,3 +269,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source (code default, the variable's value, or failed closed); every fail-closed default is unchanged. The compose file still defaults `RBAC_DEFAULT_ROLE` to `editor` and `RBAC_ALLOW_OWNERLESS` to `1`; `w11-visionclaw-rbac-compose-defaults.patch` (estate-audit directory) aligns it with the code and awaits the owner.
 
 The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `src/main.rs` no longer lists the `/api` routes: the same registrations, in the same order and inside the same `PublicDemoGuard` and `RbacGate`, are in `src/api_routes.rs`, less the two MCP relay routes, which are deleted. It also reads the XR room settings (`PresenceRoomSettings::from_env`) when it builds the presence state. The gate itself is unchanged. The change strengthens this decision: `api_routes::tests` fails when a route that changes state is open to an unsigned caller without a stated reason. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

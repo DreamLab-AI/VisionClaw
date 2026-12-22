@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: cbb50b9415aa5e5e28d11dddfccbdb90f0db03d8
+verified_commit: 0e5a7247f89d84461eb4a18dfecd845e944d0085
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -419,3 +419,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 7bd25427e..b188b0397 -- docs/PROT
 ## Re-verification — 2026-12-08 (`cbb50b941`)
 
 Governed-path change since `b188b0397`: `docs/PROTOCOL-registry.md` 0.1.24 → 0.1.25. It adds a changelog row and one Proposed subsection, "Third producer: Nostr social graph (`:4200`, ADR-2232, proposed)". The Codescape section and the frozen position wire are untouched, and no tag byte or flag bit is allocated. The `codescape` gitlink is unchanged. **Decision unaffected.** Re-run: `git diff b188b0397..cbb50b941 -- <verified_paths>`. Checked by reading that diff; no test was re-run for this stamp.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/PROTOCOL-registry.md` changes only its `/ws/presence` row (room admission, member cap, close codes 4403 and 4409). The Codescape section and submodule are untouched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

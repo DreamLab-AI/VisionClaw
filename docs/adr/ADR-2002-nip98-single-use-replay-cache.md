@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f397dbcfd776147d589b6cfc959951a6ec0a1b95
+verified_commit: 0e5a7247f89d84461eb4a18dfecd845e944d0085
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -228,3 +228,7 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`f397dbcfd`)
 
 Governed change in `aafb185d2..f397dbcfd` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `docs/SECURITY-profiles.md` changed only in its "Who may approve a change to shared knowledge" section (approver-roster labels, the agent-only sign-off setting and its production acknowledgement, headset signing through NIP-46). The NIP-98 replay-resistance section and `src/utils/nip98.rs` are untouched. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
