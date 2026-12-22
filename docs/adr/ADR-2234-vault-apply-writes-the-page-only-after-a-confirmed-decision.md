@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
+verified_commit: 0d568ff0b969f64ceb4bd5953ed2c8dd93534541
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -223,3 +223,23 @@ Governed changes in `5b27585e1..94ec690d8`:
 ## Re-verification — 2026-12-22 (`527657593`)
 
 Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): the changes are those of the second note of 2026-12-22 above. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`0d568ff0b`)
+
+The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
+
+- `crates/vault-core/src/apply.rs`: that change, on the vocabulary 3 actor types: a key the roster does not list may be a person's, a process or agent never is, and a retired `human:` stamp, which does not parse, still may be.
+- `crates/vault-core/src/header_edit.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault-core/src/patch.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/src/history.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/src/verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/tests/apply_cli.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `src/actors/case_application.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `src/services/acsp/forum_confirmation.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `src/services/vault_apply.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `src/services/vault_files.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `src/services/vault_verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
