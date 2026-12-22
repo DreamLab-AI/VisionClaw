@@ -947,10 +947,7 @@ fn governed(path: &str, mode: AccessMode) -> (String, AccessMode) {
 #[cfg(feature = "solid-pod-embed")]
 fn refuse_no_rules(path: &str, body: &[u8]) -> Option<HttpResponse> {
     let name = path.trim_end_matches('/').to_ascii_lowercase();
-    let holds_rules = || {
-        parse_acl_body(body).is_some_and(|rules| rules.graph.is_some_and(|rules| !rules.is_empty()))
-    };
-    (name.ends_with(".acl") && !holds_rules()).then(|| {
+    (name.ends_with(".acl") && rules_in(body).is_none()).then(|| {
         HttpResponse::UnprocessableEntity().json(SolidProxyError {
             error: "Not an access document".to_string(),
             details: Some("It must hold access rules, as JSON-LD or Turtle".to_string()),
@@ -1034,6 +1031,15 @@ fn inherited_from_ancestor(
 ) -> solid_pod_rs::wac::AclDocument {
     doc.inherited = true;
     doc
+}
+
+/// The rules in an access document, if there are any that can be read. Without
+/// one it lets nobody in.
+#[cfg(feature = "solid-pod-embed")]
+pub(crate) fn rules_in(body: &[u8]) -> Option<Vec<solid_pod_rs::wac::AclAuthorization>> {
+    parse_acl_body(body)?
+        .graph
+        .filter(|rules| !rules.is_empty())
 }
 
 #[cfg(feature = "solid-pod-embed")]
@@ -1653,6 +1659,7 @@ pub fn get_global_storage() -> Option<()> {
 #[cfg(feature = "solid-pod-embed")]
 pub async fn init_solid_state() -> web::Data<SolidPodState> {
     let state = SolidPodState::new_async().await;
+    crate::services::root_access_rule::report(&state.storage).await;
     let _ = GLOBAL_STORAGE.set(Arc::clone(&state.storage));
     web::Data::new(state)
 }

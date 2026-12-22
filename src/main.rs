@@ -190,9 +190,9 @@ async fn main() -> std::io::Result<()> {
 
     dotenv().ok();
 
-    // One-shot `visionclaw-server fold-respelt-keys [--apply]`, on the
-    // directories the server would use (services::respelt_keys).
-    if let Some(code) = visionclaw_server::services::respelt_keys::dispatch_cli(&argv).await {
+    // One-shot `visionclaw-server <command> [--apply]`, on the directories the
+    // server would use; an unknown word is refused (services::one_shot).
+    if let Some(code) = visionclaw_server::services::one_shot::dispatch_cli(&argv).await {
         std::process::exit(code);
     }
 

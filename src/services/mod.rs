@@ -34,7 +34,10 @@ pub mod page_parser;
 pub mod parsers;
 pub mod perplexity_service;
 pub mod ragflow_service;
+pub mod one_shot;
 pub mod respelt_keys;
+#[cfg(feature = "solid-pod-embed")]
+pub mod root_access_rule;
 pub mod role_store;
 pub mod room_admission;
 pub mod schema_service;

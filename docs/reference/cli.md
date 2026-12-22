@@ -42,25 +42,60 @@ cargo build --manifest-path crates/visionclaw-contracts/Cargo.toml
 
 ### Commands of the server binary
 
-`visionclaw-server` starts the server unless its first argument is one of these.
+`visionclaw-server` starts the server unless its first argument is one of these. Any other first
+argument that does not begin with `-` is refused, so a mistyped command starts nothing.
 
 | Command | Does |
 |---|---|
 | `mint-nostr-key --out <path>` | Makes the service's own signing key |
 | `fold-respelt-keys [--apply]` | Finds records kept under another spelling of their owner's key |
+| `root-access-rule [--apply]` | Shows the access rule at the root of the pod store, and removes it |
 
-Earlier releases stored a public key as the caller had written it, capitals included; the server
-now looks an owner up in lower case. `fold-respelt-keys` prints what it would move (`fold: …`) and
-what it leaves for a person to decide, with the reason (`left: …`), and writes nothing. With
-`--apply`, and the server stopped, it moves
+The last two only print what they would do; `--apply` does it.
+
+**`fold-respelt-keys`.** Earlier releases stored a public key as the caller had written it, capitals
+included; the server now looks an owner up in lower case. The command prints what it would move
+(`fold: …`) and what it leaves for a person to decide, with the reason (`left: …`). It moves
 
 - settings and physics profiles, if the owner has no other row of that name;
 - the owner's name in the access rules of a pod, if the pod's own `npub` is that key and the
-  document does not name the owner properly already. Other people named in the rules stay as they are.
+  document does not name the owner properly already.
 
-The previous rows are kept in the table `settings_archive`, the previous rules under
-`$DATA_DIR/respelt-keys-archive/`. It reads `DATA_DIR` and `SOLID_DATA_ROOT` as the server does.
-Read the dry run first: moving a rule gives the pod's owner back what the rule grants.
+It changes nothing else. It reports, for correction by hand, other people named in capitals, an
+owner written as `DID:NOSTR:…`, a settings owner written as an address (`did:nostr:…`, `npub…`) and
+documents that hold no rule it can read. Read the dry run first: moving a rule gives the pod's owner
+back what the rule grants.
+
+**`root-access-rule`.** Earlier releases wrote an access rule at the root of the pod store
+(`$SOLID_DATA_ROOT/.acl`) whenever a pod was made, naming whoever made it. Such a rule holds for
+everything that has no nearer one. This release writes none, and logs an error at each start while
+there is one that gives more than reading. The command prints what the rule gives and to whom
+(`remove: …`, or `left: …` if it only lets people read), then every other rule in the store that
+gives Control to somebody who is not the owner of the pod it is in (`check: …`). Decide about those
+by hand: a folder may be shared on purpose. `--apply` removes the root rule only, whoever wrote it.
+
+#### Running them on a deployment
+
+Both read `DATA_DIR` (default `./data`, from the current directory) and `SOLID_DATA_ROOT` (default
+`/data/solid`) as the server does. Their output holds full public keys, setting names and pod paths,
+so do not send it to a shared log.
+
+1. The dry run is safe beside the running server:
+   `docker exec <container> sh -c 'cd /app && <path to the binary> root-access-rule'`.
+2. Stop the server. `--apply` refuses while one uses either directory, and refuses a `DATA_DIR`
+   without `settings.sqlite3`.
+3. Back up `DATA_DIR` and `SOLID_DATA_ROOT` whole
+   ([store backup and restore](../how-to/store-backup-restore.md)).
+4. Run the command with `--apply` in a one-off container of the same service, so that it has the same
+   volumes and settings: `docker compose run --rm --no-deps --entrypoint <path to the binary>
+   <service> root-access-rule --apply`.
+5. Start the server and look for `root-access-rule` in its log: it should not be there.
+
+To undo a run, stop the server and copy back what the command kept: rules from
+`$DATA_DIR/respelt-keys-archive/` (to the same path under `SOLID_DATA_ROOT`) or
+`$DATA_DIR/root-access-rule-archive/` (to `$SOLID_DATA_ROOT/.acl`), and rows from the table
+`settings_archive`, whose `key` is `<table>:<name>` and whose `owner_pubkey` is the former spelling.
+Or restore the backup.
 
 ### Feature flags
 

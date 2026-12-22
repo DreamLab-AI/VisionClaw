@@ -21,11 +21,11 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OpenFlags};
 
+use super::one_shot::claim_offline;
 use super::role_store::canonicalise_pubkey;
-use crate::utils::sole_process::{self, SoleProcess};
 
 /// The first argument that selects this command.
 pub const SUBCOMMAND: &str = "fold-respelt-keys";
@@ -37,6 +37,12 @@ fn respelt(owner: &str) -> Option<String> {
     let key = canonicalise_pubkey(owner);
     let is_key = key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit());
     (is_key && key != owner).then_some(key)
+}
+
+/// Whether `owner` is a key written as an address, which no lookup uses.
+fn is_address(owner: &str) -> bool {
+    let owner = canonicalise_pubkey(owner);
+    owner.starts_with("did:nostr:") || owner.starts_with("npub1")
 }
 
 /// Fold the rows of `table`, whose key is (`name`, `owner_pubkey`).
@@ -53,8 +59,13 @@ fn fold_table(
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (row, owner) in &rows {
-        let Some(key) = respelt(owner) else { continue };
         let what = format!("{table} {row:?} of {owner:?}");
+        let Some(key) = respelt(owner) else {
+            if is_address(owner) {
+                log.push(format!("left: {what}: an address, not a key"));
+            }
+            continue;
+        };
         let rivals = rows
             .iter()
             .filter(|(r, o)| r == row && canonicalise_pubkey(o) == key)
@@ -113,14 +124,17 @@ pub fn fold_settings(path: &Path, apply: bool, log: &mut Vec<String>) -> Result<
 }
 
 #[cfg(feature = "solid-pod-embed")]
-mod pods {
+pub(super) mod pods {
     use super::*;
+    use crate::handlers::solid_proxy_handler::rules_in;
+    use crate::services::one_shot::keep;
     use crate::services::ontology_generation::PublishedStorage;
     use nostr_sdk::{FromBech32, PublicKey};
     use serde_json::Value;
     use solid_pod_rs::storage::Storage;
+    use solid_pod_rs::wac::IdOrIds;
 
-    const DID: &str = "did:nostr:";
+    pub(in crate::services) const DID: &str = "did:nostr:";
 
     /// Every grantee named by an `acl:agent` in `doc`.
     fn grantees<'a>(doc: &'a mut Value, found: &mut Vec<&'a mut String>) {
@@ -155,12 +169,7 @@ mod pods {
     /// there is nothing to change, or why it is left alone.
     pub(super) fn fold_rules(body: &[u8], key: &str) -> Result<Option<Vec<u8>>, &'static str> {
         let Ok(mut doc) = serde_json::from_slice::<Value>(body) else {
-            let text = String::from_utf8_lossy(body);
-            let named = text.to_ascii_lowercase().contains(&format!("{DID}{key}"));
-            return match named && !text.contains(&format!("{DID}{key}")) {
-                true => Err("the rules are not JSON-LD: correct them by hand"),
-                false => Ok(None),
-            };
+            return Ok(None); // Turtle: `astray` says what is wrong with it.
         };
         let mut all = Vec::new();
         grantees(&mut doc, &mut all);
@@ -182,13 +191,38 @@ mod pods {
             .map_err(|_| "the rules cannot be written")
     }
 
-    /// Paths, from the storage root, of the `.acl` files in the pod `npub`.
-    /// Links are not followed.
-    fn rule_files(root: &Path, npub: &str) -> Result<Vec<String>> {
+    /// What in the rules `body` keeps out somebody they mean to let in, for a
+    /// person to correct: a name in a spelling no caller has.
+    fn astray(body: &[u8]) -> Vec<String> {
+        let Some(rules) = rules_in(body) else {
+            return vec!["hold no rule that can be read, so they let nobody in".into()];
+        };
+        let mut found = Vec::new();
+        for rule in &rules {
+            let named = match &rule.agent {
+                None => continue,
+                Some(IdOrIds::Single(one)) => std::slice::from_ref(one),
+                Some(IdOrIds::Multiple(all)) => all,
+            };
+            for name in named {
+                let plain = canonicalise_pubkey(&name.id);
+                if plain != name.id && plain.starts_with(DID) {
+                    found.push(format!("name {:?}, whom nobody signs in as", name.id));
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    /// Paths, from the storage root, of the `.acl` files in `folder` (`""` is
+    /// the root) and below. Links are not followed.
+    pub(in crate::services) fn rule_files(root: &Path, folder: &str) -> Result<Vec<String>> {
         let mut files = Vec::new();
-        let mut folders = vec![format!("/{npub}")];
+        let mut folders = vec![folder.to_string()];
         while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(root.join(&folder[1..]))? {
+            for entry in std::fs::read_dir(root.join(folder.trim_start_matches('/')))? {
                 let entry = entry?;
                 let Ok(name) = entry.file_name().into_string() else {
                     continue;
@@ -204,6 +238,11 @@ mod pods {
         }
         files.sort();
         Ok(files)
+    }
+
+    /// The key whose pod is called `npub`.
+    pub(in crate::services) fn pod_owner(npub: &str) -> Option<String> {
+        PublicKey::from_bech32(npub).ok().map(|key| key.to_hex())
     }
 
     /// Correct the rules of the pods under `root`, keeping the previous ones
@@ -222,57 +261,38 @@ mod pods {
         for entry in std::fs::read_dir(root)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if let (true, Ok(key)) = (entry.file_type()?.is_dir(), PublicKey::from_bech32(&name)) {
-                pods.push((name, key.to_hex()));
+            if let (true, Some(key)) = (entry.file_type()?.is_dir(), pod_owner(&name)) {
+                pods.push((name, key));
             }
         }
         pods.sort();
         let storage = PublishedStorage::new(root).await?;
         for (npub, key) in pods {
-            for path in rule_files(root, &npub)? {
+            for path in rule_files(root, &format!("/{npub}"))? {
                 let (body, meta) = storage.get(&path).await?;
-                match fold_rules(&body, &key) {
-                    Ok(None) => {}
-                    Err(why) => log.push(format!("left: rules {path}: {why}")),
-                    Ok(Some(folded)) => {
-                        if apply {
-                            let kept = archive.join(&path[1..]);
-                            std::fs::create_dir_all(kept.parent().unwrap_or(archive))?;
-                            // An earlier run's copy is the older one: keep it.
-                            if !kept.exists() {
-                                std::fs::write(&kept, &body)?;
-                            }
-                            storage
-                                .put(&path, folded.into(), &meta.content_type)
-                                .await?;
-                        }
-                        log.push(format!("fold: rules {path}: the owner is now {DID}{key}"));
+                let folded = match fold_rules(&body, &key) {
+                    Ok(folded) => folded,
+                    Err(why) => {
+                        log.push(format!("left: rules {path}: {why}"));
+                        None
                     }
+                };
+                for why in astray(folded.as_deref().unwrap_or(&body)) {
+                    log.push(format!("left: rules {path} {why}"));
+                }
+                if let Some(folded) = folded {
+                    if apply {
+                        keep(&archive.join(&path[1..]), &body)?;
+                        storage
+                            .put(&path, folded.into(), &meta.content_type)
+                            .await?;
+                    }
+                    log.push(format!("fold: rules {path}: the owner is now {DID}{key}"));
                 }
             }
         }
         Ok(())
     }
-}
-
-/// The server's stores, for a command that changes them while it is stopped.
-///
-/// `data` must hold the settings database: `DATA_DIR` has a default relative to
-/// the current directory, so a command run from elsewhere would find an empty
-/// one, and would not meet the server's lock.
-pub(super) fn claim_offline(data: &Path, solid: &Path) -> Result<Vec<SoleProcess>> {
-    let database = data.join("settings.sqlite3");
-    if !database.is_file() {
-        bail!(
-            "{} is not there, so DATA_DIR is not the server's; nothing was changed",
-            database.display()
-        );
-    }
-    let mut claims = vec![sole_process::claim(data).context("stop the server first")?];
-    if solid.is_dir() {
-        claims.push(sole_process::claim_pods(solid).context("stop the server first")?);
-    }
-    Ok(claims)
 }
 
 /// Fold everything under `data` and, if this build has pods, `solid`.
@@ -286,43 +306,10 @@ pub async fn run(data: &Path, solid: &Path, apply: bool, log: &mut Vec<String>) 
     Ok(())
 }
 
-/// If `argv` (program name first) selects this command, run it on the
-/// configured directories and return its exit code.
-pub async fn dispatch_cli(argv: &[String]) -> Option<i32> {
-    if argv.get(1).map(String::as_str) != Some(SUBCOMMAND) {
-        return None;
-    }
-    let apply = match argv[2..].iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => false,
-        ["--apply"] => true,
-        _ => {
-            eprintln!("usage: visionclaw-server {SUBCOMMAND} [--apply]");
-            return Some(2);
-        }
-    };
-    let dir = |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.into());
-    let (data, solid) = (
-        dir("DATA_DIR", "./data"),
-        dir("SOLID_DATA_ROOT", "/data/solid"),
-    );
-    let mut log = Vec::new();
-    let done = run(Path::new(&data), Path::new(&solid), apply, &mut log).await;
-    log.iter().for_each(|line| println!("{line}"));
-    let folds = log.iter().filter(|l| l.starts_with("fold: ")).count();
-    match done {
-        Ok(()) if apply => println!("{folds} folded"),
-        Ok(()) => println!("dry run: {folds} to fold; nothing was written (--apply writes)"),
-        Err(e) => {
-            eprintln!("{SUBCOMMAND}: {e:#}");
-            return Some(1);
-        }
-    }
-    Some(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::sole_process;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -354,6 +341,32 @@ mod tests {
     const ALL: &str = "SELECT key, owner_pubkey, value FROM settings ORDER BY 1, 2";
 
     #[tokio::test]
+    async fn physics_profiles_move_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = database(dir.path(), &[]).await;
+        let upper = A.to_uppercase();
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO physics_profiles (profile_name, owner_pubkey, settings_json)
+                 VALUES ('calm', ?1, '{}')",
+                params![upper],
+            )
+            .unwrap();
+        fold_settings(&path, true, &mut Vec::new()).unwrap();
+        let profiles = "SELECT profile_name, owner_pubkey, settings_json FROM physics_profiles";
+        assert_eq!(
+            rows(&path, profiles),
+            [("calm".into(), A.into(), "{}".into())]
+        );
+        let kept = "SELECT key, owner_pubkey, value FROM settings_archive";
+        assert_eq!(
+            rows(&path, kept),
+            [("physics_profiles:calm".into(), upper, "{}".into())]
+        );
+    }
+
+    #[tokio::test]
     async fn a_row_moves_only_to_an_owner_without_one() {
         let dir = tempfile::tempdir().unwrap();
         let (upper, mixed) = (A.to_uppercase(), A.replacen('a', "A", 1));
@@ -367,6 +380,8 @@ mod tests {
                 ("rivals", &mixed, "5"),
                 ("everyone", "", "6"),
                 ("not a key", "ABC", "7"),
+                ("address", &format!("did:nostr:{A}"), "8"),
+                ("name", "npub1abc", "9"),
             ],
         )
         .await;
@@ -384,7 +399,7 @@ mod tests {
             .for_each(|r| r.1 = A.into());
         assert_eq!(rows(&path, ALL), after);
         assert_eq!(log.iter().filter(|l| l.starts_with("fold")).count(), 1);
-        assert_eq!(log.iter().filter(|l| l.starts_with("left")).count(), 3);
+        assert_eq!(log.iter().filter(|l| l.starts_with("left")).count(), 5);
         let kept = "SELECT key, owner_pubkey, value FROM settings_archive
                     WHERE key LIKE 'settings:%'";
         assert_eq!(
@@ -430,6 +445,25 @@ mod tests {
         ]});
         write(&shared, &both);
         write("elsewhere/.acl", &rules(&shout(&owner)));
+        // Turtle, a word that is no rule, and an owner in capitals throughout.
+        let turtle = format!(
+            "@prefix acl: <http://www.w3.org/ns/auth/acl#> .\n<#a> a acl:Authorization ;\n\
+             acl:agent <{}> ; acl:accessTo <./> ; acl:mode acl:Read .\n",
+            shout(&guest)
+        );
+        let by_hand = [
+            ("a.acl", turtle, format!("name {:?}", shout(&guest))),
+            ("b.acl", "no [ rules".to_string(), "hold no rule".into()),
+            (
+                "c.acl",
+                json!({"@graph": [rule(json!({"@id": right(&owner).to_uppercase()}), "acl:Read")]})
+                    .to_string(),
+                format!("name {:?}", right(&owner).to_uppercase()),
+            ),
+        ];
+        for (file, body, _) in &by_hand {
+            std::fs::write(pod.join(file), body).unwrap();
+        }
         let read = |path: &str| -> Value {
             serde_json::from_slice(&std::fs::read(solid.join(path)).unwrap()).unwrap()
         };
@@ -466,6 +500,13 @@ mod tests {
         assert!(log
             .iter()
             .any(|l| l.contains("shared/.acl: the owner is also")));
+        for (file, body, why) in &by_hand {
+            let line = format!("left: rules /{name}/{file} {why}");
+            assert!(log.iter().any(|l| l.starts_with(&line)), "{line}: {log:#?}");
+            assert_eq!(std::fs::read_to_string(pod.join(file)).unwrap(), *body);
+        }
+        let guest_line = format!("left: rules /{root} name {:?}", shout(&guest));
+        assert!(log.iter().any(|l| l.starts_with(&guest_line)), "{log:#?}");
         log.clear();
         run(&data, &solid, true, &mut log).await.unwrap();
         assert!(!log.iter().any(|l| l.starts_with("fold")), "{log:?}");

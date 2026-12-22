@@ -1727,6 +1727,37 @@ async fn a_pods_owner_rules_that_pod_alone() {
     }
 }
 
+/// An earlier release wrote a rule at the root each time a pod was made.
+#[actix_web::test]
+async fn a_rule_at_the_root_is_reported_at_every_start() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let complaints = || {
+        let log = LOGGED.lock().unwrap();
+        let about = |l: &&String| l.starts_with("ERROR") && l.contains("root-access-rule");
+        log.iter().filter(about).cloned().collect::<Vec<_>>()
+    };
+    own_pod(&w, &w.editor).await;
+    handlers::init_solid_state().await;
+    assert_eq!(
+        complaints(),
+        Vec::<String>::new(),
+        "a store of this release"
+    );
+    let rule = json!({"@graph": [grant(&w.editor, &["Read", "Write", "Control"])]});
+    let at = w._data.path().join("solid/.acl");
+    std::fs::write(&at, rule.to_string()).unwrap();
+    for _ in 0..2 {
+        LOGGED.lock().unwrap().clear();
+        handlers::init_solid_state().await;
+        let said = complaints();
+        assert_eq!(said.len(), 1, "{said:?}");
+        let who = format!("{}: Read, Write, Control", w.editor.public_key().to_hex());
+        assert!(said[0].contains(&who), "{said:?}");
+    }
+    assert!(at.exists(), "the server leaves it to the operator");
+}
+
 /// One rule of an access document: `modes` on a folder and what is in it.
 fn grant(keys: &Keys, modes: &[&str]) -> Value {
     let modes: Vec<_> = modes
