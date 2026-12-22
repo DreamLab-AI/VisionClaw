@@ -112,3 +112,23 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/proposal.rs` adds the field `base` (the prior page's digest), which is inside the digest; the consequence delta stays outside it and informational, and `crates/vault/src/propose.rs` still attaches it. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Note — 2026-12-21 (one fixture certified by both producers, in ontomark)
+
+Ontomark commit "Certify one fixture with both producers, and run oo-cert in CI"
+(20 December 2026, `4bc0f22`; branch `fix/estate-audit-2026-12-20`, not on its default
+branch, and that branch's history has been rewritten once, so find it by subject if the id
+does not resolve) records the certificate this repository's `vault` build (at `3105227a6`)
+wrote for ontomark's fixture `conformance/fixtures/estate-small`. A test there builds the same
+fixture with ontomark and fails if the two `derivations.tsv` files (276 lines) differ by a
+byte, if the asserted graphs differ by anything but a recorded delta of 65 declarations
+(the version IRI line is left out), or if `oo-cert` refuses either certificate. Ontomark's CI
+now fetches `oo-cert` v2.0.1 by tag and digest and requires it, so those tests fail instead of
+skipping when the checker is missing.
+
+What it does not do: this repository's certificate is a recorded copy, so a later change to
+`crates/vault` is not seen until it is recorded again. Nothing changes here: the publish
+workflow already checks each generation with the same `oo-cert` release and digest
+(`.github/workflows/ontology-publish.yml:192-207`), and `tests/certificate_oo_cert.rs` still
+skips, saying so, without `OO_CERT_BIN`. Status and decision are unchanged. Checked by reading
+the commit; ontomark's tests were not run here.
