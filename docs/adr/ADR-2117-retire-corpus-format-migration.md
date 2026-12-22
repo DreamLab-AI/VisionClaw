@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -121,3 +121,11 @@ Governed changes in `0e5a7247f..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
 Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault/src/main.rs` changes only `vault verify`. Nothing reintroduces a corpus format migration. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).

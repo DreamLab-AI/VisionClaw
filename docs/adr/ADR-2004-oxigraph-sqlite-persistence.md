@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -374,3 +374,11 @@ Governed changes in `2eceab354..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
 Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`. The stores, their files and their single writers are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).

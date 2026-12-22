@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -176,3 +176,25 @@ ADR-2233's note of the same date records finding 9 (`not-held`).
 - The forum operator's step, and that nothing has been run live, are as stated above.
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `crates/vault-core/src/apply.rs`: the signed change is written byte for byte. After the merge it calls the roster and promotion functions by their new names, and a retired `human:` stamp, which no longer parses, still counts as a possible human review.
+- `crates/vault-core/src/header_edit.rs`: new: header lines are edited in place.
+- `crates/vault-core/src/patch.rs`: the exact application of a signed diff.
+- `crates/vault/src/history.rs`: new: the page a signed change was made against is found in the vault's git history.
+- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
+- `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
+- `crates/vault/src/verify.rs`: the page is compared with the signed change, under the new roster names.
+- `crates/vault/tests/apply_cli.rs`: both branches' tests, on vocabulary 3 fixtures.
+- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/adapters/sqlite_enrichment_repository/approval_rule.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/services/acsp/forum_confirmation.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/services/vault_apply.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/services/vault_files.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/services/vault_verify.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).

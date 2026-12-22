@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -134,3 +134,11 @@ Re-verified at `41fcccb6efb6bb7f12551909f2e741a1d055f7d4`. The only governed pat
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `41fcccb6e`: `docs/DATA-authority-erasure.md` gained measured Oxigraph recovery figures and a per-graph restore policy (ADR-2103), and its backup bullet points to them. No data class, owner or visibility rule changed. The decision is unaffected.
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `bd1b49b28..94ec690d8`:
+
+- `docs/DATA-authority-erasure.md`: the recovery section says where the append-only test now lives, and that the drill writes its own records. The erasure rules are unchanged.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).

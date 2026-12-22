@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -574,3 +574,16 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 **Tests.** `a_decision_not_held_for_a_day_needs_a_person`, `an_omission_is_not_taken_for_not_held`. Nobody has run this against a live relay or forum.
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/adapters/sqlite_enrichment_repository.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/handlers/enrichment_proposals_handler.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+- `src/services/acsp/forum_confirmation.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -554,3 +554,21 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
 Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`; `src/actors/case_application.rs` asks a new rule beside the enrichment store which signed verbs approve a case, and marks a `not-held` case as needing a person after 24 h. The new root-library module `src/services/vault_files.rs` (the vault lock and the page write) sits beside its one caller, `vault_apply.rs`. No crate was added and no crate boundary moved. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
+- `crates/visionclaw-integration-tests/tests/layer_direction.rs`: the check passes again, with two stated exceptions; see below.
+- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+
+**The machine check passes.** `layer_direction.rs` had reported three edges:
+
+- `visionclaw-backup` to `visionclaw-adapters` (test-only, `bd1b49b28`) is removed. The recovery drill writes its own provenance records, and the test that uses the server's writer moved to the server package, `tests/backup_provenance.rs`.
+- `visionclaw-domain` to `vault-core` (`5b7317396`, ADR-2221) is allowed. `vault-core` is a leaf, so the edge points down. It gives the domain the one visibility rule; a second copy could drift and publish a page.
+- `vault` to `visionclaw-server` (`710c29e15`, ADR-2234) is allowed only as an optional dependency that no default feature turns on, which the check now tests. `vault apply` runs the server's own decision admission, case lifecycle and forum confirmation, and those live in the root crate's actors, handlers, services and SQLite adapter.
+
+**Open item.** The last two are allowances, not a settled layout. Removing the `vault` edge needs those parts of the root crate moved to a lower crate, which belongs with the unfinished actor extraction. The owner may still rule against either.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
