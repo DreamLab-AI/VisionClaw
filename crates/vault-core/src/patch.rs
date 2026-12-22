@@ -266,24 +266,42 @@ pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
 }
 
 impl FilePatch {
-    /// Whether `text` still holds this change, read line by line: every line
-    /// it adds is there (blank ones aside), or, when it adds none, a line it
-    /// removes is not.
+    /// Whether `text` still holds any of this change, read line by line: a
+    /// line it adds is there, or, when it adds none, a line it removes is not.
+    /// Lines with no letter or digit, and lines the diff also shows as
+    /// context or removed, say nothing and are passed over while there are
+    /// others.
     #[must_use]
-    pub fn is_in(&self, text: &str) -> bool {
+    pub fn is_left_in(&self, text: &str) -> bool {
         let held: std::collections::HashSet<&str> = text.lines().map(str::trim_end).collect();
-        let (mut added, mut removed) = (Vec::new(), Vec::new());
+        let (mut added, mut before) = (Vec::new(), Vec::new());
+        let mut removed = Vec::new();
         for line in self.hunks.iter().flat_map(|h| &h.lines) {
             match line {
-                Line::Added(l) if !l.trim().is_empty() => added.push(l.trim_end()),
-                Line::Removed(l) if !l.trim().is_empty() => removed.push(l.trim_end()),
-                _ => {}
+                Line::Added(l) => added.push(l.trim_end()),
+                Line::Removed(l) => {
+                    removed.push(l.trim_end());
+                    before.push(l.trim_end());
+                }
+                Line::Context(l) => before.push(l.trim_end()),
             }
         }
-        if added.is_empty() {
-            return removed.iter().any(|l| !held.contains(l));
+        let says = |l: &&str| l.chars().any(char::is_alphanumeric);
+        let own: Vec<&str> = added
+            .iter()
+            .copied()
+            .filter(|l| says(l) && !before.contains(l))
+            .collect();
+        if !own.is_empty() {
+            return own.iter().any(|l| held.contains(l));
         }
-        added.iter().all(|l| held.contains(l))
+        if removed.iter().any(says) {
+            return removed
+                .iter()
+                .filter(|l| says(l))
+                .any(|l| !held.contains(l));
+        }
+        added.iter().any(|l| held.contains(l))
     }
 
     /// Apply this patch to `before`, exactly.

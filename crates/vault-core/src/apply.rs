@@ -443,10 +443,19 @@ pub fn check_own_stamp(text: &str) -> Result<(), String> {
     }
 }
 
+/// Whether any of the lines `proposal` changed is left in `text`
+/// ([`patch::FilePatch::is_left_in`]), whatever stamps the page has. A diff
+/// that cannot be read is taken to be left.
+#[must_use]
+pub fn change_is_left(text: &str, proposal: &PatchProposal) -> bool {
+    patch::parse(&proposal.diff).map_or(true, |files| files.iter().any(|f| f.is_left_in(text)))
+}
+
 /// Whether the page `text` (`None`: there is no page) still carries the change
-/// `proposal` made as `case_id`. It does not once it is the page the proposal
-/// was made against again, or when it has neither a stamp for the case nor the
-/// lines the change added. A page that cannot be read is taken to carry it.
+/// `proposal` made as `case_id`: its latest decision stamp is the case's, or
+/// any line the change made is left ([`change_is_left`]). The page the
+/// proposal was made against does not carry it. A page that cannot be read is
+/// taken to carry it.
 #[must_use]
 pub fn carries_change(text: Option<&str>, case_id: &str, proposal: &PatchProposal) -> bool {
     if proposal.base.as_deref() == Some(page_digest(text).as_str()) {
@@ -454,9 +463,11 @@ pub fn carries_change(text: Option<&str>, case_id: &str, proposal: &PatchProposa
     }
     let Some(text) = text else { return false };
     match decision_stamps(text) {
-        Ok(stamps) if stamps.iter().any(|s| s.case.as_deref() == Some(case_id)) => true,
-        Ok(_) => {
-            patch::parse(&proposal.diff).map_or(true, |files| files.iter().any(|f| f.is_in(text)))
+        Ok(stamps) => {
+            stamps
+                .last()
+                .is_some_and(|s| s.case.as_deref() == Some(case_id))
+                || change_is_left(text, proposal)
         }
         Err(_) => true,
     }
@@ -1496,6 +1507,29 @@ mod tests {
         assert!(!carries(Some(&DRAFT.replace("body", "another edit"))));
         assert!(!carries(None));
     }
+
+    /// Any line a change added is the change: altering or deleting the others,
+    /// or the stamp, does not take it out. Lines the diff shows as they were,
+    /// and lines with nothing in them, say nothing.
+    #[test]
+    fn a_change_partly_taken_out_is_still_carried() {
+        let after = DRAFT.replace("body", "body\n\nfirst claim\nsecond claim\n---");
+        let p = proposal_with(Level::Content, whole_diff(DRAFT, &after))
+            .with_base(page_digest(Some(DRAFT)));
+        let carries = |t: &str| carries_change(Some(t), &case_id_for(&p), &p);
+        assert!(carries(&after));
+        assert!(carries(&after.replace("first claim", "another claim")));
+        assert!(carries(&after.replace("second claim\n", "")));
+        assert!(!carries(&after.replace("first claim", "x").replace("second claim", "y")));
+        // A change that only removed a line is taken out by putting it back.
+        let shorter = DRAFT.replace("body\n", "");
+        let p = proposal_with(Level::Content, whole_diff(DRAFT, &shorter))
+            .with_base(page_digest(Some(DRAFT)));
+        let carries = |t: &str| carries_change(Some(t), &case_id_for(&p), &p);
+        assert!(carries(&shorter));
+        assert!(!carries(&format!("{DRAFT}more\n")));
+    }
+
     /// A page edited after its last decision stamp takes no further change,
     /// though the proposal commits to the page as edited.
     #[test]

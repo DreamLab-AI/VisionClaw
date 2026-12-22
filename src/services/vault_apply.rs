@@ -57,7 +57,7 @@ use std::path::{Path, PathBuf};
 use log::{info, warn};
 use nostr_bbs_core::event::NostrEvent;
 use vault_core::apply::{
-    apply_promotion, bind_request, carries_change, cites_decision, decision_stamps, digest_of_case_id, page_digest, Citation,
+    apply_promotion, bind_request, carries_change, change_is_left, cites_decision, decision_stamps, digest_of_case_id, page_digest, Citation,
 };
 use vault_core::proposal::PatchProposal;
 
@@ -400,10 +400,7 @@ impl VaultApplier<'_> {
     /// ([`carries_change`]). A page or proposal that cannot be read counts as
     /// carrying it.
     fn page_carries(&self, case: &EnrichmentProposal) -> bool {
-        let Some(proposal) = case.proposal_json.get("proposal").and_then(|p| serde_json::from_value::<PatchProposal>(p.clone()).ok())
-        else {
-            return true;
-        };
+        let Some(proposal) = proposal_of(case) else { return true };
         let Ok(path) = self.page_path(&proposal.page) else { return true };
         match std::fs::read_to_string(path) {
             Ok(text) => carries_change(Some(&text), &case.case_id, &proposal),
@@ -413,16 +410,60 @@ impl VaultApplier<'_> {
     }
 
     /// Why a person must look at a `superseded` case: a run wrote its page and
-    /// stopped before recording it, and the page still cites it.
+    /// stopped before recording it, and the page still carries the change.
     async fn written_and_superseded(&self, case: &EnrichmentProposal) -> Option<String> {
         WriteIntent::recorded(case)?;
         let page = case.proposal_json.get("page").and_then(|v| v.as_str())?;
-        let text = std::fs::read_to_string(self.page_path(page).ok()?).ok()?;
-        let cites = decision_stamps(&text).is_ok_and(|all| all.iter().any(|s| s.case.as_deref() == Some(&case.case_id)));
-        if !cites {
+        if !self.page_carries(case) {
             return None;
         }
         Some(written_not_in_force(page, &self.last_reason(&case.case_id).await))
+    }
+
+    /// Whether `text`, about to be written to `page` for `case_id`, would keep
+    /// a change this applier made for another case whose decision has been
+    /// overturned since: the new human stamp would cover it. `Some` when it
+    /// would, or when the forum cannot say.
+    async fn overturned_beneath(&self, case_id: &str, page: &str, text: &str) -> Option<VaultApplyOutcome> {
+        for state in [CaseState::Elevated, CaseState::Elevating, CaseState::Superseded] {
+            for other in case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state).await {
+                let same_page = other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
+                let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
+                if other.case_id == case_id || !same_page || !kept() {
+                    continue;
+                }
+                let why = if state == CaseState::Superseded {
+                    self.written_and_superseded(&other).await
+                } else {
+                    match self.recheck(&other).await {
+                        Recheck::InForce | Recheck::TakenOut => None,
+                        Recheck::Overturned(why) => Some(why),
+                        Recheck::Unknown(f) => {
+                            let f = ForumFailure::new(
+                                f.class,
+                                format!(
+                                    "this page also carries the change of case {}, and whether that still stands could not \
+                                     be asked: {}; nothing was written",
+                                    other.case_id, f.why
+                                ),
+                            );
+                            case_application::fail(self.repo, case_id, &f.why).await;
+                            return Some(held(case_id, &f));
+                        }
+                    }
+                };
+                if let Some(why) = why {
+                    let why = format!(
+                        "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
+                         nothing was written; take that change out first",
+                        other.case_id
+                    );
+                    case_application::fail(self.repo, case_id, &why).await;
+                    return Some(refused(case_id, "OVERTURNED_BENEATH", why));
+                }
+            }
+        }
+        None
     }
 
     /// A written case asked of the forum again, read only.
@@ -640,9 +681,16 @@ impl VaultApplier<'_> {
             None => None,
         };
         if already.is_none() {
-            if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
-                case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
-                return Ok(refused(case_id, r.code(), r.to_string()));
+            match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+                Err(r) => {
+                    case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+                    return Ok(refused(case_id, r.code(), r.to_string()));
+                }
+                Ok(applied) => {
+                    if let Some(outcome) = self.overturned_beneath(case_id, &page, &applied.text).await {
+                        return Ok(outcome);
+                    }
+                }
             }
         }
         // 5. The confirmation with the forum, immediately before the write.
@@ -1091,7 +1139,7 @@ impl VaultApplier<'_> {
                         case_id: case_id.to_string(),
                         class: "receipt-unknown".to_string(),
                         reason: format!(
-                            "receipt state unknown; the page is written; re-run to retry the receipt (the forum refused \
+                            "receipt state unknown; the page is written; a person must read the forum's receipt (the forum refused \
                              '{stage}' for decision {decision} as a regression or repeat: it already holds a final stage \
                              for it, which may be this key's own earlier 'applied' or another party's 'not-applied' or \
                              'applied-manually', and no forum route lets this tool read which: {answer})"
@@ -1125,6 +1173,11 @@ impl VaultApplier<'_> {
             note,
         })
     }
+}
+
+/// The proposal `case` was opened from, when it can be read.
+fn proposal_of(case: &EnrichmentProposal) -> Option<PatchProposal> {
+    serde_json::from_value(case.proposal_json.get("proposal")?.clone()).ok()
 }
 
 /// What the forum says now of a case whose page was written.
@@ -1866,7 +1919,7 @@ mod tests {
 
     /// Item 6b (B7): the forum already holds another final stage (an admin
     /// recorded `not-applied`): the page is written, the run reports the
-    /// receipt state as unknown and is held (non-zero), and the case stays
+    /// receipt state as unknown for a person (exit 4), and the case stays
     /// recorded as written, not receipted. Failed at 23a0e07b2: reported
     /// "the forum holds the applied receipt" (`apply_cli`).
     #[tokio::test]
@@ -1878,8 +1931,8 @@ mod tests {
         let o = w.apply(&case_id).await;
         let VaultApplyOutcome::Held { class, reason, .. } = &o else { panic!("{o:?}") };
         assert_eq!(class, "receipt-unknown");
-        assert!(reason.starts_with("receipt state unknown; the page is written; re-run to retry the receipt"), "{reason}");
-        assert_eq!(o.exit_code(), 3);
+        assert!(reason.starts_with("receipt state unknown; the page is written; a person must"), "{reason}");
+        assert_eq!(o.exit_code(), 4);
         assert_eq!(w.status(&case_id).await, "elevating");
         assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id.to_hex()), 0);
     }
