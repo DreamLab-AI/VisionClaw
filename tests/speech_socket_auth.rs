@@ -45,6 +45,7 @@ use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::services::speech_service::SpeechService;
+use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -117,6 +118,8 @@ impl Seen {
 struct World {
     port: u16,
     seen: Arc<Seen>,
+    /// Sends what `/ws/client-messages` hands over.
+    messages: tokio::sync::mpsc::UnboundedSender<ClientMessage>,
     roles: Arc<RoleStore>,
     viewer: Keys,
     editor: Keys,
@@ -352,6 +355,7 @@ impl World {
             state.share_repository.clone(),
         ));
         let limit = handlers::memory_cloud_query_rate_limit(60);
+        let messages = state.client_message_tx.clone();
         let state = web::Data::new(state);
         let server = HttpServer::new(move || {
             App::new()
@@ -372,6 +376,7 @@ impl World {
         World {
             port,
             seen,
+            messages,
             roles,
             viewer,
             editor,
@@ -1653,6 +1658,8 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
 
 /// How soon an idle socket must notice: the server looks every five seconds.
 const NOTICED: Duration = Duration::from_secs(15);
+/// How soon a socket ends after a change that is announced.
+const AT_ONCE: Duration = Duration::from_secs(1);
 /// Long enough for it to have looked twice.
 const LOOKED_TWICE: Duration = Duration::from_secs(12);
 
@@ -1681,13 +1688,7 @@ async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
             if speaks {
                 let _ = ws.send(M::Text("after the demotion".into())).await;
             }
-            // A frame is judged when it arrives, silence at the next look.
-            let wait = if speaks {
-                Duration::from_secs(3)
-            } else {
-                NOTICED
-            };
-            if !ends(&mut ws, wait).await {
+            if !ends(&mut ws, AT_ONCE).await {
                 wrong.push(format!("{path} stays open, speaks: {speaks}"));
             }
         }
@@ -1712,7 +1713,7 @@ async fn the_graph_socket_closes_when_its_caller_may_no_longer_read_restricted_d
         let signed = w.signed_protocol(&w.admin, "/wss");
         let mut ws = w.open("/wss", signed).await.unwrap();
         w.roles.set(&hex, now, None).await.unwrap();
-        assert!(ends(&mut ws, NOTICED).await, "an Admin's, now {now:?}");
+        assert!(ends(&mut ws, AT_ONCE).await, "an Admin's, now {now:?}");
         let signed = w.signed_protocol(&w.admin, "/wss");
         assert!(w.open("/wss", signed).await.is_ok(), "{now:?} may open one");
     }
@@ -1789,6 +1790,43 @@ async fn a_demoted_editor_publishes_no_agent_event() {
     assert!(hub.try_recv().is_err(), "a Viewer's event was published");
 }
 
+/// Nothing is handed to a reader who has just lost the role, silent or not: it
+/// waits for one who has it.
+#[actix_web::test]
+async fn a_demoted_reader_takes_no_more_messages() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let path = "/ws/client-messages";
+    let say = |words: &str| {
+        let message = ClientMessage {
+            content: words.into(),
+            timestamp: chrono::Utc::now(),
+            session_id: None,
+            agent_id: None,
+        };
+        w.messages.send(message).unwrap();
+    };
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    say("before");
+    wait_text(&mut ws, "before").await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    say("afterwards");
+    let end = tokio::time::Instant::now() + AT_ONCE;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("afterwards"), "{m}");
+    }
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "afterwards").await;
+}
+
 #[actix_web::test]
 async fn sockets_close_when_the_session_key_that_opened_them_is_revoked_or_expires() {
     let _one = SERIAL.lock().await;
@@ -1820,7 +1858,11 @@ async fn sockets_close_when_the_session_key_that_opened_them_is_revoked_or_expir
                 .unwrap();
             assert_eq!(reply.status().as_u16(), 200, "revoke");
         }
-        let wait = NOTICED + Duration::from_secs(if revoked { 0 } else { seconds });
+        let wait = if revoked {
+            AT_ONCE
+        } else {
+            NOTICED + Duration::from_secs(seconds)
+        };
         let ended = open
             .iter_mut()
             .map(|(path, ws)| async move { (*path, ends(ws, wait).await) });
@@ -1879,7 +1921,7 @@ async fn sockets_close_when_the_session_that_opened_them_logs_out() {
     w.log_out(&w.editor, &token).await;
     let ended = open
         .iter_mut()
-        .map(|(path, ws)| async move { (path.clone(), ends(ws, NOTICED).await) });
+        .map(|(path, ws)| async move { (path.clone(), ends(ws, AT_ONCE).await) });
     for (path, ended) in futures_util::future::join_all(ended).await {
         if !ended {
             wrong.push(format!("{path} stays open"));

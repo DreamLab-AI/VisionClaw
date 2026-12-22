@@ -152,8 +152,9 @@ pub const SOCKET_ROUTES: &[SocketRoute] = &[
     ),
 ];
 
-/// How long a caller who sends nothing can keep a socket after losing the
-/// standing it needs.
+/// How often an open socket looks at its caller's standing anyway. A change of
+/// role, a revocation and a logout are seen at once (`services::standing`);
+/// this is for a session key or a session that expires.
 const STANDING_CHECK: Duration = Duration::from_secs(5);
 
 /// Who an open socket acts for. A handler that lets its caller sign in with a
@@ -215,12 +216,14 @@ fn while_standing(
     nostr: Option<NostrService>,
 ) -> impl Stream<Item = Result<Bytes, PayloadError>> {
     let check = tokio::time::interval(STANDING_CHECK);
+    let changes = crate::services::standing::subscribe();
     futures_util::stream::unfold(
-        (stream, check, standing, nostr),
-        move |(mut stream, mut check, standing, nostr)| async move {
+        (stream, check, changes, standing, nostr),
+        move |(mut stream, mut check, mut changes, standing, nostr)| async move {
             loop {
                 let data = tokio::select! {
                     data = stream.next() => Some(data?),
+                    Ok(()) = changes.changed() => None,
                     _ = check.tick() => None,
                 };
                 if let Some(nostr) = &nostr {
@@ -229,7 +232,7 @@ fn while_standing(
                     }
                 }
                 if let Some(data) = data {
-                    return Some((data, (stream, check, standing, nostr)));
+                    return Some((data, (stream, check, changes, standing, nostr)));
                 }
             }
         },

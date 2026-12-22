@@ -553,6 +553,7 @@ impl RoleStore {
                 Ok(())
             })
             .await?;
+        super::standing::changed();
         Ok(role)
     }
 
@@ -637,6 +638,7 @@ impl RoleStore {
             })
             .await?;
 
+        super::standing::changed();
         outcome.into_result(new_role)
     }
 
@@ -717,6 +719,7 @@ impl RoleStore {
             })
             .await?;
 
+        super::standing::changed();
         let previous_role = match outcome {
             TxRemoval::Removed { previous_role } => previous_role,
             TxRemoval::Other(other) => {

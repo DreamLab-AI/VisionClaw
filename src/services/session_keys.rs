@@ -282,15 +282,20 @@ impl SessionKeyStore {
         for key in &keys {
             table.bindings.remove(key);
         }
+        drop(table);
+        super::standing::changed();
         keys.len()
     }
 
     /// Drop one binding; returns whether it existed.
     pub fn revoke_key(&self, session_pubkey: &str) -> bool {
         let mut table = self.table.write().unwrap_or_else(|e| e.into_inner());
-        table
+        let existed = table
             .remove_key(&session_pubkey.to_ascii_lowercase())
-            .is_some()
+            .is_some();
+        drop(table);
+        super::standing::changed();
+        existed
     }
 
     /// Number of entries held (live or not yet swept).
