@@ -252,6 +252,12 @@ impl Storage for PublishedStorage {
     async fn exists(&self, p: &str) -> Result<bool, PodError> {
         self.inner.exists(&self.resolve(p).await?).await
     }
+    async fn is_directory(&self, p: &str) -> bool {
+        match self.resolve(p).await {
+            Ok(path) => self.inner.is_directory(&path).await,
+            Err(_) => false,
+        }
+    }
     async fn put(&self, p: &str, b: Bytes, c: &str) -> Result<ResourceMeta, PodError> {
         Self::writable(p)?;
         let meta = self.inner.put(p, b, c).await?;

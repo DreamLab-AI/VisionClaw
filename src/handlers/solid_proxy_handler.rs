@@ -348,6 +348,12 @@ pub async fn handle_solid_proxy(
     // Determine the required WAC access mode
     let access_mode = method_to_mode(method.as_str());
 
+    // A POST adds to a folder, so its target is one, even if it is not there yet.
+    let storage_path = if method == Method::POST && !storage_path.ends_with('/') {
+        format!("{storage_path}/")
+    } else {
+        storage_path
+    };
     let allowed =
         pod_rules_allow(&state.storage, agent.as_deref(), &storage_path, access_mode).await;
 
@@ -662,6 +668,15 @@ async fn handle_post(
         .unwrap_or("application/octet-stream");
     let slug = req.headers().get("slug").and_then(|v| v.to_str().ok());
 
+    if !as_stored(storage, container_path).await.ends_with('/') {
+        return HttpResponse::MethodNotAllowed()
+            .insert_header(("Allow", "GET, HEAD, PUT, PATCH, DELETE"))
+            .json(SolidProxyError {
+                error: "Not a container".to_string(),
+                details: Some(format!("Nothing can be added to a file: {container_path}")),
+            });
+    }
+
     // Resolve the child path from the Slug header
     let child_path = match resolve_slug(container_path, slug) {
         Ok(p) => p,
@@ -684,7 +699,7 @@ async fn handle_post(
             });
         }
         child_path
-    } else if storage.exists(&child_path).await.unwrap_or(true)
+    } else if !matches!(storage.head(&child_path).await, Err(PodError::NotFound(_)))
         && !pod_rules_allow(storage, agent, &child_path, AccessMode::Write).await
     {
         // A Slug is a hint: the server picks a free name instead.
@@ -955,8 +970,26 @@ fn refuse_no_rules(path: &str, body: &[u8]) -> Option<HttpResponse> {
     })
 }
 
+/// `path` as its rules know it: a folder's ends in `/` and a file's does not,
+/// whatever the request wrote. What is not there is what the request makes of it.
+#[cfg(feature = "solid-pod-embed")]
+async fn as_stored(storage: &Arc<FsBackend>, path: &str) -> String {
+    let names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
+    if names.is_empty() {
+        return "/".to_string();
+    }
+    let plain = format!("/{}", names.join("/"));
+    let folder = storage.is_directory(&plain).await
+        || (path.ends_with('/') && !storage.exists(&plain).await.unwrap_or(false));
+    if folder {
+        plain + "/"
+    } else {
+        plain
+    }
+}
+
 /// Whether the pod's rules allow `agent` this access to the resource at `path`:
-/// its own `.acl` if it has one, else the nearest container's.
+/// its own rule if it has one, else the nearest container's.
 #[cfg(feature = "solid-pod-embed")]
 pub(crate) async fn pod_rules_allow(
     storage: &Arc<FsBackend>,
@@ -965,6 +998,7 @@ pub(crate) async fn pod_rules_allow(
     mode: AccessMode,
 ) -> bool {
     let (path, mode) = governed(&FsBackend::authorization_path(path), mode);
+    let path = as_stored(storage, &path).await;
     let rules = load_acl_for_path(storage, &path).await;
     evaluate_access(rules.as_ref(), agent, &path, mode, None)
 }
@@ -972,6 +1006,28 @@ pub(crate) async fn pod_rules_allow(
 // ============================================================================
 // WAC ACL Resolution
 // ============================================================================
+
+/// The rule at `at`: `None` if there is none, and `Some(None)` if there is one
+/// that cannot be read. That one lets nobody in; it is not passed over for a
+/// rule further up.
+#[cfg(feature = "solid-pod-embed")]
+async fn rule_at(
+    storage: &Arc<FsBackend>,
+    at: &str,
+) -> Option<Option<solid_pod_rs::wac::AclDocument>> {
+    use std::io::ErrorKind::{IsADirectory, NotADirectory};
+    match storage.get(at).await {
+        Ok((body, _)) => Some(parse_acl_body(&body)),
+        // `InvalidPath`: the store holds nothing under such a name.
+        Err(PodError::NotFound(_) | PodError::InvalidPath(_)) => None,
+        // A folder of that name, or a file where a folder would be: no rule.
+        Err(PodError::Io(e)) if matches!(e.kind(), IsADirectory | NotADirectory) => None,
+        Err(e) => {
+            error!("The access rule {at} cannot be read, so it lets nobody in: {e}");
+            Some(None)
+        }
+    }
+}
 
 /// Walk up the path hierarchy to find the nearest .acl sidecar.
 /// Returns the parsed ACL document, or None if no ACL is found.
@@ -994,30 +1050,17 @@ async fn load_acl_for_path(
     } else {
         format!("{}.acl", trimmed)
     };
-    if let Ok((body, _)) = storage.get(&resource_acl).await {
-        return parse_acl_body(&body);
+    if let Some(rule) = rule_at(storage, &resource_acl).await {
+        return rule;
     }
 
-    // Walk up parent containers — each parent's ACL is at /<parent>/.acl
-    let mut current = trimmed.to_string();
-    loop {
-        match current.rfind('/') {
-            Some(0) => {
-                // Root container
-                if let Ok((body, _)) = storage.get("/.acl").await {
-                    return parse_acl_body(&body).map(inherited_from_ancestor);
-                }
-                break;
-            }
-            Some(pos) => {
-                current = current[..pos].to_string();
-            }
-            None => break,
-        }
-
-        let parent_acl = format!("{}/.acl", current);
-        if let Ok((body, _)) = storage.get(&parent_acl).await {
-            return parse_acl_body(&body).map(inherited_from_ancestor);
+    // Walk up parent containers: each parent's ACL is at /<parent>/.acl, and
+    // the root's at /.acl.
+    let mut current = trimmed;
+    while let Some(pos) = current.rfind('/') {
+        current = &current[..pos];
+        if let Some(rule) = rule_at(storage, &format!("{current}/.acl")).await {
+            return rule.map(inherited_from_ancestor);
         }
     }
 

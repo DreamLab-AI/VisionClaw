@@ -1759,6 +1759,9 @@ async fn a_rule_at_the_root_is_reported_at_every_start() {
     assert!(at.exists(), "the server leaves it to the operator");
 }
 
+/// The `Link` header that asks for a folder.
+const CONTAINER: &str = "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"";
+
 /// One rule of an access document: `modes` on a folder and what is in it.
 fn grant(keys: &Keys, modes: &[&str]) -> Value {
     let modes: Vec<_> = modes
@@ -1887,6 +1890,172 @@ async fn adding_to_a_folder_replaces_nothing_without_write() {
     assert_eq!(pod(&w, &w.editor, "GET", &first, "").await.1, "kept");
     let second = pod(&w, &w.editor, "GET", &format!("{inbox}second"), "").await;
     assert_eq!(second, (200, "written by the caller".into()));
+}
+
+/// A folder's own rule holds however the request names the folder: with its
+/// trailing slash, without it, or in another spelling.
+#[actix_web::test]
+async fn a_folders_own_rule_holds_however_it_is_named() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let (owner, guest) = (&w.editor, &w.other_editor);
+    let shared = format!("{}/box", own_pod(&w, owner).await);
+    let own = || grant(owner, &["Read", "Write", "Control"]);
+    let closed = json!({"@graph": [own()]}).to_string();
+    let open = json!({"@graph": [own(), grant(guest, &["Read", "Write"])]}).to_string();
+    for (name, body) in [
+        (".acl", &open),
+        ("inner/.acl", &closed),
+        ("inner/kept", &closed),
+        ("plain/kept", &closed),
+        ("file", &closed),
+        ("file.acl", &closed),
+        ("note", &closed),
+    ] {
+        let (code, said) = pod(&w, owner, "PUT", &format!("{shared}/{name}"), body).await;
+        assert_eq!(code, 201, "{name}: {said}");
+    }
+    let before = stored(&w);
+    let slug = [("Slug", "added"), ("Content-Type", "text/n3")];
+    for name in [
+        "inner", "inner/", "/inner", "inner//", "%69nner", "inn%65r/", "inner%2F", "%2Finner",
+        "file", "file/", "/file", "%66ile",
+    ] {
+        for method in ["POST", "GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/{name}"), &slug).await;
+            assert_eq!(code, 403, "{method} {name}");
+        }
+        let folder = [("Slug", "added"), ("Link", CONTAINER)];
+        for method in ["POST", "PUT"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/{name}"), &folder).await;
+            assert_eq!(code, 403, "{method} a folder: {name}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+
+    // Another case is another name on this disk, or the same closed folder.
+    for name in ["INNER", "Inner/", "FILE"] {
+        for method in ["POST", "GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+            pod_ask(&w, guest, method, &format!("{shared}/{name}"), &slug).await;
+        }
+    }
+    for (name, holds) in [("inner/", vec![".acl", "kept"]), ("plain/", vec!["kept"])] {
+        let (code, listing) = pod(&w, owner, "GET", &format!("{shared}/{name}"), "").await;
+        assert_eq!(code, 200, "{name}");
+        assert!(!listing.contains("added"), "{name}: {listing}");
+        assert!(holds.iter().all(|h| listing.contains(h)), "{listing}");
+    }
+
+    // A file takes no additions, and is judged by its own rule, not as a folder.
+    for (keys, name) in [(owner, "file"), (owner, "file/"), (guest, "note")] {
+        let code = pod_ask(&w, keys, "POST", &format!("{shared}/{name}"), &slug).await;
+        assert_eq!(code, 405, "POST {name}");
+        let (_, kept) = pod(
+            &w,
+            owner,
+            "GET",
+            &format!("{shared}/{}", name.trim_end_matches('/')),
+            "",
+        )
+        .await;
+        assert_eq!(kept, closed, "{name}");
+    }
+    // Whoever may add still can, with or without the slash.
+    for (keys, name) in [
+        (owner, "inner"),
+        (owner, "inner/"),
+        (guest, "plain"),
+        (guest, "new"),
+    ] {
+        let code = pod_ask(&w, keys, "POST", &format!("{shared}/{name}"), &slug).await;
+        assert_eq!(code, 201, "POST {name}");
+        let added = format!("{shared}/{}/added", name.trim_end_matches('/'));
+        let said = pod(&w, owner, "GET", &added, "").await;
+        assert_eq!(said, (200, "written by the caller".into()), "{added}");
+    }
+}
+
+/// An earlier release's rule at the root reaches no pod that has a rule.
+#[actix_web::test]
+async fn a_rule_at_the_root_adds_nothing_to_a_pod() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let rule = json!({"@graph": [grant(&w.other_editor, &["Read", "Write", "Control"])]});
+    std::fs::write(w._data.path().join("solid/.acl"), rule.to_string()).unwrap();
+    let before = stored(&w);
+    for path in [
+        home.clone(),
+        format!("{home}/"),
+        home.replace("npub1", "%6Epub1"),
+    ] {
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            let more = [("Slug", "added"), ("Content-Type", "text/n3")];
+            let code = pod_ask(&w, &w.other_editor, method, &path, &more).await;
+            assert_eq!(code, 403, "{method} {path}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+}
+
+/// Being told that a folder changed takes the right to read that folder.
+#[actix_web::test]
+async fn a_folder_is_watched_under_its_own_rule() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/box", own_pod(&w, &w.editor).await);
+    let own = || grant(&w.editor, &["Read", "Write", "Control"]);
+    for (name, rules) in [
+        (".acl", vec![own(), grant(&w.other_editor, &["Read"])]),
+        ("inner/.acl", vec![own()]),
+    ] {
+        let rules = json!({"@graph": rules}).to_string();
+        let (code, _) = pod(&w, &w.editor, "PUT", &format!("{shared}/{name}"), &rules).await;
+        assert_eq!(code, 201);
+    }
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.other_editor, path);
+    let mut guest = w.open(path, signed).await.unwrap();
+    assert!(line(&mut guest).await.is_some(), "the greeting");
+    for name in ["inner/", "inner", "%69nner", "/inner"] {
+        let uri = format!("{shared}/{name}");
+        guest.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        assert_eq!(line(&mut guest).await, Some(format!("err {uri} forbidden")));
+    }
+}
+
+/// A rule that is there and cannot be read lets nobody in: the one above it
+/// does not take its place.
+#[actix_web::test]
+async fn a_rule_that_cannot_be_read_is_not_an_absent_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/box", own_pod(&w, &w.editor).await);
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Read", "Write"]),
+    ]});
+    for (name, body) in [(".acl", rules.to_string()), ("inner/note", "kept".into())] {
+        let (code, _) = pod(&w, &w.editor, "PUT", &format!("{shared}/{name}"), &body).await;
+        assert_eq!(code, 201);
+    }
+    // A link out of the store is not followed, so reading it fails.
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let outside = w._data.path().join("outside");
+    std::fs::write(&outside, "elsewhere").unwrap();
+    let at = w
+        ._data
+        .path()
+        .join("solid")
+        .join(npub)
+        .join("box/inner/.acl");
+    std::os::unix::fs::symlink(&outside, at).unwrap();
+    for method in ["GET", "PUT", "PATCH", "DELETE"] {
+        let path = format!("{shared}/inner/note");
+        let more = [("Content-Type", "text/n3")];
+        let code = pod_ask(&w, &w.other_editor, method, &path, &more).await;
+        assert_eq!(code, 403, "{method}");
+    }
 }
 
 /// `solid-0.1`: one line of text to a frame.
