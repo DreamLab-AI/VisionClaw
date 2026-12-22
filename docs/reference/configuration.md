@@ -185,7 +185,7 @@ environment block. Relay topology follows ADR-073.
 |----------|------|---------|-------------|
 | `VISIONCLAW_NOSTR_PRIVKEY` | string | `""` | Private key for the bead provenance bridge. Unset disables the bridge. |
 | `NOSTR_RELAY_URL` | string | `""` | Source relay (must start `ws://` or `wss://`). |
-| `FORUM_RELAY_URL` | string | `""` | Forum/destination relay for the bridge and elevation actor. |
+| `FORUM_RELAY_URL` | string | `""` | Forum/destination relay for the bridge and elevation actor. Headset-signer pairing reaches this relay and `NOSTR_RELAY_URL` wherever they are; any other relay a person names must be at a public address. |
 | `FORUM_API_URL` | string | `""` | The forum's API origin (the auth worker serving `GET /api/governance/decisions`). Both elevation actors ask it about each approved case immediately before applying it (ADR-2233 note, 2026-12-21); unset, no case is applied (each waits, shown on `GET /api/broker/cases/lifecycle`). Recording decisions does not need it. |
 | `ACSP_PANEL_NOSTR_KEY_FILE` | path | `""` | File holding the ACSP panel / governance signing key (K_broker) as 64-char hex, made by `visionclaw-server mint-nostr-key --out <path>`. Must be a regular file with no group or other permission bits (0600 or 0400); otherwise the panel signers stay off and log why. Takes precedence over every inline key. |
 | `VISIONCLAW_NOSTR_KEY_FILE` | path | `""` | Fallback key-file name for the panel key, consulted when `ACSP_PANEL_NOSTR_KEY_FILE` is unset. Same rules. |

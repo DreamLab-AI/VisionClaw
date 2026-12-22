@@ -138,20 +138,63 @@ pub trait Nip46Transport: Send + Sync {
 
 /// The production transport: a short-lived `nostr-sdk` relay pool per round
 /// trip, subscribed to the signer's answers before the request is sent.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RelayTransport;
+///
+/// The relays come from the caller (a `bunker://` URI, or the list for a
+/// `nostrconnect://` code), so each is checked before a socket is opened: a
+/// host with any address that is not public (loopback, private, link-local,
+/// cloud metadata and the other reserved ranges) is refused. The relays the
+/// operator configured for this server are exempt, so a private relay still
+/// works once it is configured. The address is looked up again when the
+/// library connects, so a name whose answer changes in between is not caught.
+#[derive(Debug, Default, Clone)]
+pub struct RelayTransport {
+    operator_relays: Vec<RelayUrl>,
+}
 
 impl RelayTransport {
+    /// A transport that may also reach `operator_relays`, wherever they are.
+    pub fn new(operator_relays: Vec<RelayUrl>) -> Self {
+        Self { operator_relays }
+    }
+
+    /// The transport of a running server: `FORUM_RELAY_URL` and
+    /// `NOSTR_RELAY_URL` are the operator's relays.
+    pub fn from_env() -> Self {
+        Self::new(
+            ["FORUM_RELAY_URL", "NOSTR_RELAY_URL"]
+                .iter()
+                .filter_map(|name| std::env::var(name).ok())
+                .filter_map(|url| RelayUrl::parse(url.trim()).ok())
+                .collect(),
+        )
+    }
+
+    /// Refuse a relay this server must not open a connection to. The reason
+    /// is the same for an internal address and for a name that does not
+    /// resolve, so the answer does not map the internal network.
+    async fn admit(&self, relay: &RelayUrl) -> Result<(), TransportError> {
+        if self.operator_relays.contains(relay) || is_public_host(relay).await {
+            return Ok(());
+        }
+        Err(TransportError::Relay(format!(
+            "relay {relay} is not at a public address; use a public relay, or one this server's operator configured"
+        )))
+    }
+
     /// One short-lived relay pool: connect, subscribe with `filter`, publish
     /// `request` if there is one (after subscribing), and return the first
     /// kind-24133 event `accept` takes, or time out.
     async fn session(
+        &self,
         relays: &[RelayUrl],
         filter: Filter,
         request: Option<&Event>,
         accept: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
         timeout: Duration,
     ) -> Result<Event, TransportError> {
+        for relay in relays {
+            self.admit(relay).await?;
+        }
         let deadline = tokio::time::Instant::now() + timeout;
         let pool = Client::default();
         for relay in relays {
@@ -223,7 +266,7 @@ impl Nip46Transport for RelayTransport {
             ));
         let signer = *signer;
         let accept = move |e: &Event| e.pubkey == signer && matches(e);
-        Self::session(relays, filter, Some(request), &accept, timeout).await
+        self.session(relays, filter, Some(request), &accept, timeout).await
     }
 
     async fn listen(
@@ -239,7 +282,7 @@ impl Nip46Transport for RelayTransport {
             .since(Timestamp::from(
                 Timestamp::now().as_u64().saturating_sub(10),
             ));
-        Self::session(relays, filter, None, matches, timeout).await
+        self.session(relays, filter, None, matches, timeout).await
     }
 }
 
@@ -452,6 +495,40 @@ fn typed(
 }
 
 /// Normalise and check the headset's device key (64-character hex).
+/// `true` when every address `relay`'s host resolves to is public, by the
+/// address classes of the embedded pod (`solid_pod_rs`).
+#[cfg(feature = "solid-pod-embed")]
+async fn is_public_host(relay: &RelayUrl) -> bool {
+    use solid_pod_rs::security::ssrf::{IpClass, SsrfPolicy};
+    let Ok(url) = reqwest::Url::parse(relay.as_str()) else {
+        return false;
+    };
+    let port = url.port_or_known_default().unwrap_or(443);
+    let ips: Vec<std::net::IpAddr> = match url.host() {
+        Some(url::Host::Ipv4(ip)) => vec![ip.into()],
+        Some(url::Host::Ipv6(ip)) => vec![ip.into()],
+        Some(url::Host::Domain(name)) => {
+            let lookup = tokio::net::lookup_host((name, port));
+            match tokio::time::timeout(Duration::from_secs(5), lookup).await {
+                Ok(Ok(found)) => found.map(|a| a.ip()).collect(),
+                _ => return false,
+            }
+        }
+        None => return false,
+    };
+    !ips.is_empty()
+        && ips
+            .iter()
+            .all(|ip| SsrfPolicy::classify(*ip) == IpClass::Public)
+}
+
+/// Without the embedded pod there is no address classifier in this build, so
+/// only the operator's relays are reachable.
+#[cfg(not(feature = "solid-pod-embed"))]
+async fn is_public_host(_relay: &RelayUrl) -> bool {
+    false
+}
+
 fn normalise_device(device_pubkey: &str) -> Result<String, SignerError> {
     let device = device_pubkey.trim().to_ascii_lowercase();
     if !crate::uri::is_pubkey_hex(&device) {
@@ -1287,7 +1364,7 @@ impl HeadsetSigner {
     pub async fn open(data_dir: &Path) -> Result<Self, String> {
         Ok(Self {
             store: PairingStore::open(&data_dir.join("headset-signer.sqlite3")).await?,
-            transport: Arc::new(RelayTransport),
+            transport: Arc::new(RelayTransport::from_env()),
             timeout: signer_timeout_from_env(),
             requests: SignerRequests::default(),
             attempts: NostrConnectAttempts::default(),
@@ -1839,19 +1916,20 @@ mod tests {
         let relay = loopback_relay(signer.clone()).await;
         let uri = NostrConnectURI::Bunker {
             remote_signer_public_key: human.public_key(),
-            relays: vec![relay],
+            relays: vec![relay.clone()],
             secret: Some("loop".into()),
         }
         .to_string();
         let device = Keys::generate().public_key().to_hex();
         let wait = Duration::from_secs(10);
-        let pairing = pair(&RelayTransport, &uri, &human.public_key(), &device, wait)
+        let transport = RelayTransport::new(vec![relay]);
+        let pairing = pair(&transport, &uri, &human.public_key(), &device, wait)
             .await
             .unwrap();
         let unsigned = EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve"}"#)
             .tags([Tag::parse(["d", "vc-elev-loop"]).unwrap()])
             .build(human.public_key());
-        let signed = request_signature(&RelayTransport, &pairing, unsigned, wait)
+        let signed = request_signature(&transport, &pairing, unsigned, wait)
             .await
             .unwrap();
         assert_eq!(signed.pubkey, human.public_key());
@@ -1861,7 +1939,7 @@ mod tests {
         signer.set(Behaviour::Silent);
         let unsigned = EventBuilder::new(Kind::Custom(31403), "{}").build(human.public_key());
         let err = request_signature(
-            &RelayTransport,
+            &transport,
             &pairing,
             unsigned,
             Duration::from_millis(800),
@@ -1869,6 +1947,54 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, SignerError::TimedOut);
+    }
+
+    /// A signed-in caller names the relays, so an address inside the
+    /// server's network must be refused before any connection is opened.
+    #[tokio::test]
+    async fn a_relay_at_an_internal_address_is_refused_before_connecting() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let human = Keys::generate();
+        let device = Keys::generate().public_key().to_hex();
+        for host in [
+            "127.0.0.1",
+            "localhost",
+            "[::1]",
+            "[::ffff:127.0.0.1]",
+            "10.0.0.5",
+            "172.16.0.5",
+            "192.168.1.5",
+            "169.254.169.254",
+            "100.64.0.1",
+            "[fd00::1]",
+            "0.0.0.0",
+        ] {
+            let uri = NostrConnectURI::Bunker {
+                remote_signer_public_key: human.public_key(),
+                relays: vec![RelayUrl::parse(&format!("ws://{host}:{port}")).unwrap()],
+                secret: None,
+            }
+            .to_string();
+            let refused = pair(
+                &RelayTransport::default(),
+                &uri,
+                &human.public_key(),
+                &device,
+                Duration::from_secs(8),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&refused, SignerError::Transport(m) if m.contains("not at a public address")),
+                "{host}: {refused:?}"
+            );
+        }
+        let connected = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(connected.is_err(), "a refused relay was connected to");
+        // A public address is admitted; nothing is sent here.
+        let public = RelayUrl::parse("wss://1.1.1.1").unwrap();
+        assert_eq!(RelayTransport::default().admit(&public).await, Ok(()));
     }
 
     // -- pairing by nostrconnect:// code ------------------------------------
@@ -2007,7 +2133,7 @@ mod tests {
         let signer = Arc::new(FakeSigner::new(human.clone(), None));
         let relay = loopback_relay(signer.clone()).await;
         let mut hs = signer_service(&dir, signer.clone()).await;
-        hs.transport = Arc::new(RelayTransport);
+        hs.transport = Arc::new(RelayTransport::new(vec![relay.clone()]));
         let hs = Arc::new(hs);
         let device = Keys::generate().public_key().to_hex();
         let offer = begin_nostrconnect(&human.public_key(), &device, &[relay.to_string()]).unwrap();
