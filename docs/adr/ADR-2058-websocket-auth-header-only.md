@@ -3,7 +3,7 @@ id: ADR-2058
 title: Accept WebSocket bearer tokens only from the Authorization header
 date: 2026-09-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
@@ -93,3 +93,20 @@ binding of `header_token` with a warning branch and no other behaviour.
 
 Verification ran on the uncommitted working tree above the recorded SHA and must be re-run
 at the landing commit; `verified_paths` is empty for that reason.
+
+## Correction — 2026-12-21 (another carrier, and a door this rule has not reached)
+
+`implementation_status` moves from `complete` to `partial`, from reading the code at `57e2960d6`.
+
+- **A door outside the rule.** `/wss/agent-events` reads `?token=` in every build:
+  `authenticate` in `src/agent_events/ingest.rs:257-272` falls back to the query string with no
+  `#[cfg(any(debug_assertions, feature = "dev-auth"))]`. The four sites listed above, and the three
+  reported to other owners, are gated. The exposure is narrow, because the token must be a live
+  legacy session and those are off unless `VISIONCLAW_LEGACY_SESSIONS` is set (ADR-2009), but a
+  token sent that way still reaches the logs. Not fixed by this note.
+- **A carrier the Decision does not name.** A release `/wss` upgrade also accepts a signed NIP-98
+  event as a `Sec-WebSocket-Protocol` value (`upgrade_credential`,
+  `src/handlers/socket_flow_handler/ws_auth.rs`). It is a single-use signature, not a bearer token,
+  so the reason for this record (no reusable secret in a URL) holds; "the only accepted carrier for
+  WebSocket authentication" does not.
+- `fastwebsockets_handler.rs`, one of the four sites, was deleted in `7a0674e79`.
