@@ -237,6 +237,7 @@ impl SessionKeyStore {
         if table.bindings.len() >= MAX_BINDINGS {
             return Err(BindError::TableFull);
         }
+        let mut pushed_out = false;
         while table
             .by_principal
             .get(principal)
@@ -244,6 +245,7 @@ impl SessionKeyStore {
         {
             let oldest = table.by_principal[principal][0].clone();
             table.remove_key(&oldest);
+            pushed_out = true;
         }
 
         table
@@ -260,6 +262,10 @@ impl SessionKeyStore {
             .or_default()
             .push_back(now);
         table.global_binds.push_back(now);
+        drop(table);
+        if pushed_out {
+            super::standing::changed();
+        }
         Ok(binding)
     }
 
