@@ -885,10 +885,18 @@ async fn main() -> std::io::Result<()> {
         std::sync::Arc::new(
             visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier::new(),
         );
+    let room_settings =
+        visionclaw_server::services::room_admission::PresenceRoomSettings::from_env();
     let presence_handler_state = web::Data::new(PresenceHandlerState {
         registry: presence_registry,
         identity_verifier: presence_verifier,
         seen_nonces: new_seen_nonce_cache(),
+        max_members_per_room: room_settings.max_members_per_room,
+        admission: std::sync::Arc::new(
+            visionclaw_server::services::room_admission::ConfiguredRoomAdmission::new(
+                room_settings,
+            ),
+        ),
     });
     info!("[ws-presence] XR presence registry + verifier initialised at /ws/presence");
 

@@ -25,7 +25,7 @@ pub use agent_presence::{
 };
 pub use delta::{PoseDelta, TransformMask};
 pub use error::{RoomError, ValidationError, WireError};
-pub use ports::{Broadcaster, IdentityVerifier, SignedChallenge};
+pub use ports::{Broadcaster, IdentityVerifier, RoomAdmission, SignedChallenge};
 pub use room::{AvatarState, PresenceRoom};
 pub use types::{Aabb, AvatarId, AvatarMetadata, Did, HandPose, PoseFrame, RoomId, Transform};
 pub use validate::{

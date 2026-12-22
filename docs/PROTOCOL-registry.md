@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.25
+version: 0.1.26
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.26 (2026-12-21): `/ws/presence` row: room admission and member cap, close codes 4403 and 4409 (ADR-2157, first step)."
   - "0.1.25 (2026-12-08): PROPOSED only, nothing implemented. ADR-2232 adds a Proposed subsection: the Nostr social graph as a third producer of V3/V5 on :4200 (no tag byte, no flag bit, no new format; proposed field mapping; interned ids; a left-out count as a new key in the initialGraphLoad metadata). Current-state tables and Invariants untouched. Drafted against fc6ead2e0."
   - "0.1.24 (2026-11-20): ADR-2206 — `GET /api/analytics/communities/labels`, additive. Per community of the detection run the wire currently carries: `stableId` (Jaccard>=0.5 identity across runs), `size`, `coreSize`, `coreIds` (visible core members), a c-TF-IDF `label` with `terms`, `domainMix`, `crossDomain`, `exemplars`, `hasHull`; top-level `generation`. Computed over the caller's view only (tests `a_private_node_contributes_nothing_to_an_anonymous_callers_labels`, `a_hidden_term_never_reaches_a_visible_label_or_shifts_idf`). No frame change: `community_id` at offset 44 keeps the run's own numbering."
   - "0.1.23 (2026-11-07): ontology-agent answers name their reasoner state. `AnswerScope` (the `scope` on `/api/ontology-agent/{check,traverse,discover,query}` replies) gains `inference_loaded: bool` (additive; `serde(default)` reads an older payload as `false`). `false` means the answer rests on asserted axioms alone because no Whelk closure was loaded, so an inferred fact may read `not_asserted`; `true` once the shared engine holds a closure. The routes now read the engine the sync loads (startup load before the boot sync, swap after every sync) instead of a never-loaded one. TypeScript: `generate_types.rs` `AnswerScope`. Tests: `ontology_agent_handler::shared_engine_tests`."
@@ -264,7 +265,7 @@ Routes registered in `src/main.rs:1093-1123`:
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`main.rs:1097`) |
-| `/ws/presence` | WS | XR presence registry + `NostrIdentityVerifier` (`main.rs:1103` route → handler `ws_presence`; state built at `:870-875`) | `0x43`/`0x44` traffic |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`main.rs:1103` route → handler `ws_presence`; state built at `:870-875`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | per-handler | `main.rs:1098-1101` |
 | `/healthz`, `/readyz` | GET | none (probes) | `main.rs:1093-1094` |
 | `/client-logs` | POST | none | `main.rs:1123` |

@@ -166,6 +166,8 @@ pub struct JoinAck {
 pub enum JoinRejection {
     #[error("avatar already present in room")]
     DuplicateMember,
+    #[error("room is full")]
+    RoomFull,
     #[error("internal room error: {0}")]
     Internal(String),
 }
@@ -288,6 +290,13 @@ impl PresenceActor {
             agent_presence_sequence: 0,
             stats,
         }
+    }
+
+    /// Hold at most `max_members` members (default
+    /// [`visionclaw_xr_presence::room::DEFAULT_MAX_MEMBERS`]).
+    pub fn with_max_members(mut self, max_members: usize) -> Self {
+        self.room = self.room.with_max_members(max_members);
+        self
     }
 
     pub fn with_bounds(mut self, bounds: Aabb, max_velocity_mps: f32) -> Self {
@@ -666,6 +675,8 @@ impl PresenceActor {
         msg: JoinRoom,
         _ctx: &mut Context<Self>,
     ) -> Result<JoinAck, JoinRejection> {
+        // A session that died since the last sweep must not hold a place.
+        self.evict_disconnected_subscribers();
         let display_name = msg.metadata.display_name.clone();
         let did = msg.metadata.did.clone();
         let avatar_id = self
@@ -675,6 +686,7 @@ impl PresenceActor {
                 visionclaw_xr_presence::RoomError::DuplicateDid { .. } => {
                     JoinRejection::DuplicateMember
                 }
+                visionclaw_xr_presence::RoomError::RoomFull { .. } => JoinRejection::RoomFull,
                 other => JoinRejection::Internal(other.to_string()),
             })?;
 
