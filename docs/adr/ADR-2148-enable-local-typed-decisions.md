@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2148 — Enable local typed decisions and expose reviewed edge suggestions
 
-> **Current state, 2026-12-21.** **Do not point typed decisions at `agentbox:8094`.** Agentbox was retired on 19 December 2026. The successor is `systemone:8097` (dreamlab-stratum `services/system-one`), which sends requests to a cloud vendor (TypeSafe) by default, with local Laya as the fallback. Whether VisionClaw switches to it, and whether it may use the cloud backend, waits for the owner; `env.example` and the Compose defaults still name the old address and were not changed. `live` in the header rests on calls through the retired address. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+> **Current state, 2026-12-21.** **Do not point typed decisions at `agentbox:8094`.** Agentbox was retired on 19 December 2026. The successor is `systemone:8097` (the operator's deployment repository, `services/system-one`), which sends requests to a cloud vendor (TypeSafe) by default, with local Laya as the fallback. Whether VisionClaw switches to it, and whether it may use the cloud backend, waits for the owner; `env.example` and the Compose defaults still name the old address and were not changed. `live` in the header rests on calls through the retired address. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 

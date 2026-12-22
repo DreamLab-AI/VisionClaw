@@ -1,7 +1,7 @@
 //! VisionClaw's publication rule against ontomark's, case by case.
 //!
 //! [`ontomark`] below is a transcription of the rule ontomark applies since
-//! its 2026-12-20 fixes (`/projects/ontomark`, branch
+//! its 2026-12-20 fixes (the ontomark repository, branch
 //! `fix/estate-audit-2026-12-20`): `decide_public` behind `is_public_under`
 //! and `is_public_in` in `crates/ontomark-compile/src/check/v3/state.rs`
 //! (commit `36f75d8`), and `held_back` in `build/publish.rs`, which the
