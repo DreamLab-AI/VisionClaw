@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: abce1099ab6b8ea8864c571e00b144f287248b6d
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -316,3 +316,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/utils/nip98.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-22 (`abce1099a`)
+
+One governed path changed, `docs/SECURITY-profiles.md`: its entry on query-string tokens now says that no socket reads one, and the version line moves to 0.1.11. Its text on replay, and on a body that is unbound when the event has no `payload` tag, is unchanged. No code changed. The decision holds.
