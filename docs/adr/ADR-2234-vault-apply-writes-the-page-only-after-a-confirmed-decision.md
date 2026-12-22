@@ -146,3 +146,24 @@ ADR-2233's note of the same date records finding 9 (`not-held`).
 - The forum operator's step, and that nothing has been run live, are as stated above.
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Note — 2026-12-22 (second): after the second read of the same review — hand edits, overturned changes, exit codes
+
+**Who decided.** The second read in `r25-review-2026-12-21.md` (findings S1 to S7). Where a finding left a choice, the choice is the coordinator's or the engineer's, under the owner's general instruction of 2026-12-21; the owner may reverse it. The record stays `proposed`.
+
+1. **A hand edit does not pass under the next signed change (S1).** A page that fails its own latest decision stamp is refused `EDITED_AFTER_REVIEW`, by `vault propose` before anybody signs and by `vault apply` at the write. `vault verify` replays the same rule, so a page already changed over such an edit reads `INVALID`.
+2. **An overturned change is not built on (S2).** Before writing, every other case this data directory wrote to the same page is asked of the forum again when the page to be written would keep its lines: overturned is `OVERTURNED_BENEATH`, unknown is held. A change counts as still in the page while any line it added is there (before: every line), and a stamp taken away does not end the reports.
+3. **A page put back to an earlier applied version is `SUPERSEDED` (S3)**, not `VERIFIED`, when git history holds a later stamp made to exactly that page whose decision stands. This replaces the statement under "What remains" above. A later version never committed, or cut off by a shallow clone, is not seen.
+4. **Each exit code means one thing (S4).** The table is in `crates/vault/README.md`. This replaces the exit codes above: `vault verify` no longer uses 1 for `INVALID` (10) or 3 for `CONTENT UNPROVEN` (12, or 13 in a shallow clone), and gives 0 only when every page checked is `VERIFIED` and at least one was. 3 is, in both commands, "the forum could not be asked; run it again later". "Receipt state unknown" is 4, since running again does not change it.
+5. **A forum API behind its relay is `not-yet-consistent` (S5)**; see ADR-2233's note.
+6. **A tab after a key's colon is read, and kept (S6).** A space after the opening `---` is still refused, with a message that says so: neither the vault's loader nor ontomark takes such a page to have a header, so a stamp written into it would be read by nobody.
+7. **The signed subject is read one way (S7).** For a vault case the verb and `iri` are read as the contract types them and compared byte for byte: a duplicate key, an `iri` that is not a string, or white space around either is refused (`decision_content_ambiguous`, `decision_subject_mismatch`).
+8. **The lock is on the directory that holds the vault (S7)**, so replacing `knowledge/` does not let a second run in. **An editor's save caught in a killed run is kept (S7)**: the temporary file's name says which two texts it may hold, and anything else in it is kept under `.kept` and reported (exit 4). **A `did:nostr` stamp whose key the roster does not list is taken as possibly a person's (S7)**, so a custodial decision does not amend that page.
+
+**Tests.** A debug build stops at the step `VAULT_APPLY_FAULT` names, so the runs killed between two steps are killed there every time and not by timing. A release build does not read the variable.
+
+### What remains
+
+- A change receipted and then overturned is reported when its own case, or another case on the same page, is run; nothing polls for it.
+- `OVERTURNED_BENEATH` knows only the cases in the data directory it is given.
+- The other items under "What remains" above, except the one replaced here.
