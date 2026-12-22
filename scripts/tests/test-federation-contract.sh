@@ -2,6 +2,9 @@
 # No daemon or running services required. Optional first argument is a bridge checkout.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
+# shellcheck source=lib/stand-ins.sh
+. "$root/scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it renders the compose file with \`docker compose config\`."
 reference=${1:-}
 if [[ -n $reference ]]; then
     reference=$(realpath -e "$reference/schema/federation-kinds.json")

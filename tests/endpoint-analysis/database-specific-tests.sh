@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# shellcheck source=../../scripts/tests/lib/stand-ins.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it opens the live databases inside visionclaw_container."
+
 echo "===== DATABASE-SPECIFIC TESTING ====="
 echo ""
 

@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# shellcheck source=../../scripts/tests/lib/stand-ins.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it sends requests to every endpoint of the server inside visionclaw_container."
+
 # Comprehensive Endpoint Testing Script
 # Testing all VisionClaw backend endpoints systematically
 

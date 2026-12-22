@@ -2,6 +2,9 @@
 # Render all routes without a daemon, production env files or provider credentials.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=lib/stand-ins.sh
+. "$root/scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it renders compose files with \`docker compose config\`."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$root"

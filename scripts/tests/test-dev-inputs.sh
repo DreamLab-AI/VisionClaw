@@ -49,10 +49,12 @@ pass() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 same() { [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; }
-command -v yq >/dev/null || { echo "yq (mikefarah v4) is required"; exit 2; }
-
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib/stand-ins.sh
+. "$ROOT/scripts/tests/lib/stand-ins.sh"
+stand_ins_can_run "$TMP"
+command -v yq >/dev/null || { echo "yq (mikefarah v4) is required"; exit 2; }
 
 # Host bind sources of a compose service, one per line, with the project-root
 # variable resolved to $2. Short syntax "src:dst[:mode]" and long-syntax binds.
@@ -183,8 +185,8 @@ for f in "${INPUTS[@]}"; do printf 'x\n' > "$w/src/$f"; done
 printf '[package]\nname = "fresh"\n' > "$w/src/Cargo.toml"
 git -C "$w/src" init -q && git -C "$w/src" add -A . && git -C "$w/src" -c user.email=t@t -c user.name=t commit -qm i
 bash "$LIB" --publish "$w/src" >/dev/null 2>&1
-printf '#!/bin/sh\necho 8.9\n' > "$w/bin/nvidia-smi"
-cat > "$w/bin/cargo" <<'EOF'
+printf '#!/bin/sh\necho 8.9\n' | plant_stand_in "$w/bin" nvidia-smi
+plant_stand_in "$w/bin" cargo <<'EOF'
 #!/bin/bash
 echo "$* | manifest=$(tr '\n' ' ' < "$APP_ROOT/Cargo.toml")" >> "$APP_ROOT/cargo.calls"
 [[ "$1" == clean ]] && exit 0
@@ -196,9 +198,10 @@ mkdir -p "$APP_ROOT/target/dev-runtime"
 printf '#!/bin/sh\necho backend-started\n' > "$APP_ROOT/target/dev-runtime/visionclaw-server"
 chmod +x "$APP_ROOT/target/dev-runtime/visionclaw-server"
 EOF
-chmod +x "$w/bin/"*
+arm_stand_ins "$w/bin" cargo nvidia-smi
+w_path="$STAND_IN_PATH"
 run_wrapper() {
-    env APP_ROOT="$w/app" DEV_INPUTS_DIR="$w/src/.dev-inputs" PATH="$w/bin:$PATH" DEV_INPUTS_VERIFY_RETRIES=1 \
+    env APP_ROOT="$w/app" DEV_INPUTS_DIR="$w/src/.dev-inputs" PATH="$w_path" DEV_INPUTS_VERIFY_RETRIES=1 \
         SKIP_RUST_REBUILD=false BUILD_FEATURES=gpu,ontology,dev-auth "$@" bash "$WRAPPER" 2>&1
 }
 out="$(run_wrapper)"; rc=$?
@@ -223,7 +226,7 @@ cp "$LAUNCH" "$lp/scripts/launch.sh"; cp "$ROOT/scripts/lib/"*.sh "$lp/scripts/l
 printf 'X=1\n' > "$lp/.env"
 for f in "${INPUTS[@]}"; do printf 'v1 %s\n' "$f" > "$lp/$f"; done
 git -C "$lp" init -q && git -C "$lp" add -A . && git -C "$lp" -c user.email=t@t -c user.name=t commit -qm i
-cat > "$lp/bin/docker" <<'EOF'
+plant_stand_in "$lp/bin" docker <<'EOF'
 #!/bin/bash
 printf '%s | HASH=%s\n' "$*" "${VISIONCLAW_COMPOSE_HASH-unset}" >> "$DOCKER_CALLS"
 case "$1" in
@@ -245,11 +248,13 @@ case "$1" in
 esac
 exit 0
 EOF
-printf '#!/bin/sh\nexit 0\n' > "$lp/bin/sleep"; printf '#!/bin/sh\nexit 1\n' > "$lp/bin/nvidia-smi"
-chmod +x "$lp/bin/"*
+printf '#!/bin/sh\nexit 0\n' | plant_stand_in "$lp/bin" sleep
+printf '#!/bin/sh\nexit 1\n' | plant_stand_in "$lp/bin" nvidia-smi
+arm_stand_ins "$lp/bin" docker sleep nvidia-smi
+lp_path="$STAND_IN_PATH"
 good_hash="$(printf 'resolved-config v1\n' | sha256sum | cut -d' ' -f1)"
 : > "$lp/docker.calls"
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
 check "redeploy dev succeeds (rc=$rc)" '[[ $rc -eq 0 ]]'
 check "redeploy publishes .dev-inputs" 'same "$lp/Cargo.toml" "$lp/.dev-inputs/Cargo.toml"'
 check "redeploy restarts only rust-backend via supervisorctl" \
@@ -258,28 +263,28 @@ check "redeploy never recreates, stops or restarts the container" \
     '! grep -qE "^compose .* (up|stop|start|down)( |$)|^restart |^rm " "$lp/docker.calls"'
 printf '[dependencies]\nsubtle = "2"\n' > "$lp/Cargo.toml.new" && mv -f "$lp/Cargo.toml.new" "$lp/Cargo.toml"
 : > "$lp/docker.calls"
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
 check "redeploy after a Cargo.toml change succeeds (rc=$rc)" '[[ $rc -eq 0 ]]'
 check "redeploy picks up the Cargo.toml change" 'grep -q subtle "$lp/.dev-inputs/Cargo.toml"'
 check "and restarts rust-backend to build it" 'grep -q "restart rust-backend" "$lp/docker.calls"'
 : > "$lp/docker.calls"
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="stale-hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="stale-hash" bash "$lp/scripts/launch.sh" redeploy dev 2>&1)"; rc=$?
 check "redeploy refuses when the compose config drifted (rc=$rc)" '[[ $rc -ne 0 ]] && grep -q "up dev" <<< "$out"'
 check "a refused redeploy restarts nothing" '! grep -q "restart rust-backend" "$lp/docker.calls"'
 : > "$lp/docker.calls"
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="stale-hash" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="stale-hash" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
 check "up dev with a drifted running container succeeds (rc=$rc)" '[[ $rc -eq 0 ]]'
 check "up dev recreates via compose up with the new hash label" \
     'grep -q "unified.yml .* up -d --remove-orphans | HASH=$good_hash" "$lp/docker.calls"'
 : > "$lp/docker.calls"
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
 check "up dev with a current running container succeeds (rc=$rc)" '[[ $rc -eq 0 ]]'
 check "up dev leaves a current container alone (no compose up)" '! grep -q "unified.yml .* up -d" "$lp/docker.calls"'
 check "the hash is taken from the resolved config of the app service only" \
     'grep -q "unified.yml --profile dev config visionclaw | HASH=$" "$lp/docker.calls"'
 : > "$lp/docker.calls"
 rm -f "$lp/.dev-inputs/.redeployed"   # sources are newer than a 2010 start and no redeploy since
-out="$(env -i PATH="$lp/bin:$PATH" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" FAKE_STARTED="2010-01-01T00:00:00Z" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
+out="$(env -i PATH="$lp_path" HOME="$lp" DOCKER_CALLS="$lp/docker.calls" FAKE_LABEL="$good_hash" FAKE_STARTED="2010-01-01T00:00:00Z" bash "$lp/scripts/launch.sh" up dev 2>&1)"; rc=$?
 check "up dev with newer sources redeploys rust-backend instead of stop/start (rc=$rc)" \
     '[[ $rc -eq 0 ]] && grep -q "restart rust-backend" "$lp/docker.calls" && ! grep -qE "^compose .* (stop|start) visionclaw" "$lp/docker.calls"'
 
@@ -289,7 +294,7 @@ for f in src/main.rs client/src/app.ts src/uri/federation-kinds.json crates/a/sr
     : > "$nr/$f"; touch -d '2001-01-01' "$nr/$f"
 done
 recompile() {
-    bash -c '
+    PATH="$lp_path" bash -c '
         set -uo pipefail
         LAUNCH_SH_NO_MAIN=1 . "$1" >/dev/null 2>&1 || exit 90
         PROJECT_ROOT="$2"

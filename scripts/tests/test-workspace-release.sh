@@ -5,16 +5,19 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 launch=$root/scripts/launch.sh
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp"; rm -rf -- "$tmp"' EXIT
-export PATH="$tmp:$PATH" RELEASE="$tmp/output"
+# shellcheck source=lib/stand-ins.sh
+. "$root/scripts/tests/lib/stand-ins.sh"
+export RELEASE="$tmp/output"
 export STRATUM_TOOLCHAIN_IMAGE="registry.example/workhorse@sha256:$(printf '%064d' 42)"
-cat > "$tmp/docker" <<'DOCKER'
+plant_stand_in "$tmp/bin" docker <<'DOCKER'
 #!/usr/bin/env bash
 set -eu
 [[ $# == 6 && $1 == buildx && $2 == build && $3 == --load && $4 == --iidfile ]]
 [[ $5 == "$RELEASE/image.id" && $6 == "$RELEASE/context" ]]
 printf 'sha256:%064d\n' 1 > "$5"
 DOCKER
-chmod +x "$tmp/docker"
+arm_stand_ins "$tmp/bin" docker
+export PATH="$STAND_IN_PATH"
 reject() {
     if "$launch" "$@" >/dev/null 2>&1; then
         echo "Unexpected success: $*" >&2
@@ -22,9 +25,9 @@ reject() {
     fi
 }
 reject workspace-stage "$tmp/duplicate" --binary "$STRATUM_WORKER_BIN/stratum-skills"
-cp "$tmp/docker" "$tmp/stratum-workspace-attach"
+cp "$tmp/bin/docker" "$tmp/stratum-workspace-attach"
 reject workspace-stage "$tmp/reserved" --binary "$tmp/stratum-workspace-attach"
-cp "$tmp/docker" "$tmp/stratum-notebook"
+cp "$tmp/bin/docker" "$tmp/stratum-notebook"
 reject workspace-stage "$tmp/both" --notebooks --binary "$tmp/stratum-notebook"
 reject workspace-stage "$tmp/conflict" --local-tools
 STRATUM_TOOLCHAIN_IMAGE=registry.example/workhorse:latest reject workspace-stage "$tmp/unpinned"

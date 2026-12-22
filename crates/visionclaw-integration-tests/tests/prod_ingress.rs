@@ -6,8 +6,10 @@
 //! and a crash-looping tunnel container (TODO-unified CY-C-D1).
 //!
 //! These tests run the real launcher against a scratch project root with a
-//! fake `docker` on `PATH` that records every invocation, so each clause of the
-//! ingress contract is an executable assertion and nothing is ever launched:
+//! stand-in `docker` that records every invocation, so each clause of the ingress
+//! contract is an executable assertion and nothing is ever launched. The launcher
+//! gets a `PATH` of the stand-ins and named system tools only, and does not start
+//! at all unless the stand-ins run (see [`armed_path`]):
 //!
 //! | `.env.prod` declares        | tunnel token | outcome                                  |
 //! |-----------------------------|--------------|------------------------------------------|
@@ -44,15 +46,137 @@ const DEV_FLAGS: [&str; 4] = [
     "DEV_AUTH_LOOPBACK",
 ];
 
+/// What the launcher may use from the system. Never add a program that reaches a
+/// daemon, another machine or another user.
+const SYSTEM_TOOLS: &[&str] = &[
+    "awk",
+    "basename",
+    "bash",
+    "cat",
+    "cp",
+    "cut",
+    "date",
+    "dirname",
+    "env",
+    "find",
+    "git",
+    "grep",
+    "head",
+    "hostname",
+    "id",
+    "jq",
+    "ls",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "nproc",
+    "printf",
+    "readlink",
+    "realpath",
+    "rm",
+    "sed",
+    "sh",
+    "sha256sum",
+    "sort",
+    "stat",
+    "tail",
+    "tee",
+    "touch",
+    "tr",
+    "uname",
+    "uniq",
+    "wc",
+    "xargs",
+];
+
+/// Programs that must be stand-ins or absent.
+const GUARDED: &[&str] = &["docker", "ssh", "sudo", "systemctl", "cloudflared"];
+
+/// The first executable called `name` on `path`.
+fn resolve(name: &str, path: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::env::split_paths(path)
+        .map(|dir| dir.join(name))
+        .find(|p| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// What `program --stand-in` prints. A file just written can be busy for a moment
+/// while another test thread starts a process.
+fn stand_in_answer(program: &Path) -> std::io::Result<String> {
+    for _ in 0..50 {
+        match Command::new(program).arg("--stand-in").output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()),
+        }
+    }
+    Command::new(program)
+        .arg("--stand-in")
+        .output()
+        .map(|_| String::new())
+}
+
+/// The `PATH` for the launcher: the stand-ins in `root/bin`, then links to
+/// [`SYSTEM_TOOLS`] as found on `callers_path`, and nothing else.
+///
+/// Being first on `PATH` does not protect: where a stand-in cannot run (a `noexec`
+/// temporary directory), the shell goes on to the real `docker`, and `down prod`
+/// would stop production. So every stand-in is run first, by its absolute path.
+fn armed_path(root: &Path, callers_path: &str) -> Result<String, String> {
+    let (bin, tools) = (root.join("bin"), root.join("tools"));
+    for name in ["docker", "sleep"] {
+        let program = bin.join(name);
+        let said = match stand_in_answer(&program) {
+            Ok(said) => said,
+            Err(e) => e.to_string(),
+        };
+        if said != format!("stand-in {name}") {
+            return Err(format!(
+                "the stand-in {} does not run ({said}). Nothing was started. If the temporary \
+                 directory is on a noexec mount, set TMPDIR to one that allows programs.",
+                program.display()
+            ));
+        }
+    }
+    std::fs::create_dir_all(&tools).map_err(|e| e.to_string())?;
+    for name in SYSTEM_TOOLS {
+        let link = tools.join(name);
+        if let (Some(real), false) = (resolve(name, callers_path), link.exists()) {
+            std::os::unix::fs::symlink(real, link).map_err(|e| e.to_string())?;
+        }
+    }
+    let path = format!("{}:{}", bin.display(), tools.display());
+    for name in GUARDED {
+        let found = resolve(name, &path);
+        let allowed = (*name == "docker").then(|| bin.join(name));
+        if found != allowed {
+            return Err(format!(
+                "{name} resolves to {found:?}, not {allowed:?}. Nothing was started."
+            ));
+        }
+    }
+    Ok(path)
+}
+
 /// Fake `docker`: records argv plus the profile environment, answers the
-/// version probes, and reports no containers or images.
+/// version probes, and reports no containers or images. Asked for `--stand-in`, it
+/// says who it is and records nothing.
 const FAKE_DOCKER: &str = r#"#!/bin/bash
+[ "${1-}" = --stand-in ] && { echo "stand-in docker"; exit 0; }
 printf '%s | COMPOSE_PROFILES=%s\n' "$*" "${COMPOSE_PROFILES-}" >> "$DOCKER_CALLS"
 case "$1" in
   --version) echo "Docker version 0.0.0-fake" ;;
   compose) [[ "$2" == version ]] && echo "Docker Compose version v0.0.0-fake" ;;
   inspect) exit 1 ;;
 esac
+exit 0
+"#;
+
+const FAKE_SLEEP: &str = r#"#!/bin/sh
+[ "${1-}" = --stand-in ] && echo "stand-in sleep"
 exit 0
 "#;
 
@@ -82,7 +206,7 @@ impl Scratch {
         )
         .expect("copy compose file");
         std::fs::write(dir.join(".env.prod"), env_prod).expect("write .env.prod");
-        for (name, body) in [("docker", FAKE_DOCKER), ("sleep", "#!/bin/sh\nexit 0\n")] {
+        for (name, body) in [("docker", FAKE_DOCKER), ("sleep", FAKE_SLEEP)] {
             let path = dir.join("bin").join(name);
             std::fs::write(&path, body).expect("write fake tool");
             let chmod = Command::new("chmod")
@@ -98,14 +222,19 @@ impl Scratch {
     /// Run `launch.sh <args>` with a clean environment, so no ingress, token or
     /// profile variable leaks in from the caller.
     fn launch(&self, args: &[&str]) -> Output {
-        // The fake tools shadow the real ones; the caller's PATH supplies
-        // coreutils wherever this host keeps them (NixOS has no /usr/bin).
-        let path = format!(
-            "{}:{}",
-            self.0.join("bin").display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        Command::new("bash")
+        self.launch_among(args, &std::env::var("PATH").unwrap_or_default())
+            .unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// The same for a caller whose `PATH` is `callers_path`; an error if the
+    /// stand-ins do not run, and then the launcher has not been started.
+    fn launch_among(&self, args: &[&str], callers_path: &str) -> Result<Output, String> {
+        let path = armed_path(&self.0, callers_path)?;
+        Ok(self.launch_with_path(args, &path))
+    }
+
+    fn launch_with_path(&self, args: &[&str], path: &str) -> Output {
+        Command::new(self.0.join("tools/bash"))
             .arg(self.0.join("scripts/launch.sh"))
             .args(args)
             .env_clear()
@@ -358,4 +487,100 @@ fn cloudflared_runs_only_under_the_tunnel_profile() {
     let prod = service_profiles(&compose, "visionclaw-production");
     assert!(prod.contains(&"prod".to_owned()), "{prod:?}");
     assert!(!prod.contains(&"tunnel".to_owned()), "{prod:?}");
+}
+
+/// Programs called `docker` and `ssh` that stand where the real ones would, and
+/// record any call. They are outside the temporary directory, so they run even
+/// where that is `noexec`.
+struct Recorders(PathBuf);
+
+impl Recorders {
+    fn new(tag: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("recorders-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create recorders");
+        for name in ["docker", "ssh"] {
+            let file = dir.join(name);
+            let calls = dir.join("calls");
+            std::fs::write(
+                &file,
+                format!(
+                    "#!/bin/sh\necho \"{name} $*\" >> '{}'\nexit 98\n",
+                    calls.display()
+                ),
+            )
+            .expect("write recorder");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
+                .expect("make recorder executable");
+        }
+        Recorders(dir)
+    }
+
+    /// A caller's `PATH` with these before everything else.
+    fn path(&self) -> String {
+        format!(
+            "{}:{}",
+            self.0.display(),
+            std::env::var("PATH").unwrap_or_default()
+        )
+    }
+
+    /// Nothing was called so far, although a call would have been recorded.
+    fn assert_none_called(&self) {
+        let calls = self.0.join("calls");
+        assert_eq!(std::fs::read_to_string(&calls).unwrap_or_default(), "");
+        for name in ["docker", "ssh"] {
+            let _ = stand_in_answer(&self.0.join(name)).expect("the recorder runs");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap_or_default(),
+            "docker --stand-in\nssh --stand-in\n"
+        );
+    }
+}
+
+impl Drop for Recorders {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_stand_in_that_cannot_run_stops_the_test_before_the_launcher() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let real = Recorders::new("broken");
+    for args in [["down", "prod"], ["up", "prod"]] {
+        let s = Scratch::new(
+            "broken",
+            &format!("VISIONCLAW_INGRESS=lan\n{SECRETS}{LAN_CORS}"),
+        );
+        let docker = s.0.join("bin/docker");
+        std::fs::set_permissions(docker, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let why = s.launch_among(&args, &real.path()).unwrap_err();
+        assert!(why.contains("does not run"), "{why}");
+        assert!(why.contains("Nothing was started"), "{why}");
+        assert!(s.docker_calls().is_empty(), "{:#?}", s.docker_calls());
+    }
+    real.assert_none_called();
+}
+
+#[test]
+fn the_launcher_cannot_find_the_real_docker_even_without_its_stand_in() {
+    let real = Recorders::new("missing");
+    let s = Scratch::new(
+        "missing",
+        &format!("VISIONCLAW_INGRESS=lan\n{SECRETS}{LAN_CORS}"),
+    );
+    // The stand-in passes the check and is then taken away.
+    let path = match armed_path(&s.0, &real.path()) {
+        Ok(path) => path,
+        Err(why) => panic!("{why}"),
+    };
+    std::fs::remove_file(s.0.join("bin/docker")).unwrap();
+    for args in [["down", "prod"], ["up", "prod"]] {
+        let out = s.launch_with_path(&args, &path);
+        assert!(!out.status.success(), "{}", transcript(&out));
+    }
+    real.assert_none_called();
 }

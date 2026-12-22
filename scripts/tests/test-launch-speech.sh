@@ -2,6 +2,9 @@
 # No builds or container operations. Render manifests and test with recorded calls.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=lib/stand-ins.sh
+. "$root/scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it renders compose files with \`docker compose config\`."
 provider="$root/stratum/providers/speech"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

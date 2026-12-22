@@ -4,24 +4,27 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp"; rm -rf -- "$tmp"' EXIT
+# shellcheck source=lib/stand-ins.sh
+. "$root/scripts/tests/lib/stand-ins.sh"
+stand_ins_can_run "$tmp"
 mkdir -p "$tmp/bin" "$tmp/project/scripts"
 cp "$root/scripts/launch.sh" "$tmp/project/scripts/"
 launch="$tmp/project/scripts/launch.sh"
 echo 'echo loaded >> "$EVENTS"; export DEPLOY_ONLY=bad STRATUM_ORIGIN=https://wrong.invalid' > "$tmp/project/.env.dev"
-cat >"$tmp/bin/stratum" <<'SH'
+plant_stand_in "$tmp/bin" stratum <<'SH'
 #!/bin/bash
 set -eu
 [[ -z ${DEPLOY_ONLY:-} && $STRATUM_ORIGIN == https://member.invalid ]] || exit 99
 printf 'client %s\n' "$*" >> "$EVENTS"
 exit "${CLIENT_RESULT:-0}"
 SH
-cat >"$tmp/bin/docker" <<'SH'
+plant_stand_in "$tmp/bin" docker <<'SH'
 #!/bin/bash
 echo docker >> "$EVENTS"
 exit 70
 SH
-chmod +x "$tmp/bin/"*
-export EVENTS="$tmp/events" PATH="$tmp/bin:$PATH" STRATUM_ORIGIN=https://member.invalid
+arm_stand_ins "$tmp/bin" stratum docker
+export EVENTS="$tmp/events" PATH="$STAND_IN_PATH" STRATUM_ORIGIN=https://member.invalid
 export STRATUM_KEY_FILE="$tmp/member.nsec" STRATUM_WORKSPACE_SESSION=alpha
 : > "$STRATUM_KEY_FILE"
 chmod 600 "$STRATUM_KEY_FILE"

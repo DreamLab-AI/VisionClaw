@@ -6,6 +6,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCH="$HERE/../launch.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# No case needs docker, so none can reach the real one.
+# shellcheck source=lib/stand-ins.sh
+. "$HERE/lib/stand-ins.sh"
+stand_ins_can_run "$TMP"
+export PATH="$STAND_IN_PATH"
 fail=0
 ok()  { echo "  ok   $1"; }
 bad() { echo "  FAIL $1"; fail=1; }
