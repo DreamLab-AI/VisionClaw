@@ -42,7 +42,7 @@ fn golden() -> Value {
 /// The reverse is never allowed. Each is a page where one field says "not
 /// public" beside one that says "public"; ontomark's own rule agrees with
 /// VisionClaw on all of them since its 2026-12-20 fail-closed ruling
-/// (`decide_public`, ontomark `36f75d8`). The same list, with reasons, is
+/// (`decide_public`, ontomark `86196d8`). The same list, with reasons, is
 /// `FAIL_CLOSED` in `vault-core/tests/ontomark_v3_parity.rs`.
 const FAIL_CLOSED: &[(&str, &str)] = &[
     ("working/VcConflictPublic", "v3"),

@@ -60,7 +60,7 @@ fn vocab() -> Vocabulary {
 ///
 /// Every entry is a page where a field says "not public" beside one that says
 /// "public". ontomark's own rule now agrees with VisionClaw on all of them
-/// (`decide_public`, ontomark `36f75d8`, 2026-12-20: a page is public only if
+/// (`decide_public`, ontomark `86196d8`, 2026-12-20: a page is public only if
 /// no field says otherwise); they stay listed because the golden answers are
 /// v0.10.0's and are vendored, not regenerated here.
 const FAIL_CLOSED: &[(&str, &str, &str)] = &[
@@ -74,7 +74,7 @@ const FAIL_CLOSED: &[(&str, &str, &str)] = &[
         "knowledge/VcKnowledgePublicShared",
         "v2",
         "`public: true` with `visibility: shared` on a knowledge page: ontomark v0.10.0 ignored \
-         `visibility` there; VisionClaw (and ontomark since 36f75d8) fails closed.",
+         `visibility` there; VisionClaw (and ontomark since 86196d8) fails closed.",
     ),
     (
         "knowledge/VcKnowledgePublicShared",
@@ -86,7 +86,7 @@ const FAIL_CLOSED: &[(&str, &str, &str)] = &[
         "working/VcConflictShared",
         "v2",
         "`public: true` with `visibility: shared` and no vocabulary: ontomark v0.10.0 ignored \
-         `visibility` there; VisionClaw (and ontomark since 36f75d8) fails closed.",
+         `visibility` there; VisionClaw (and ontomark since 86196d8) fails closed.",
     ),
     (
         "working/VcUnknownVis",

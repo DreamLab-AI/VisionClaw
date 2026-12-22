@@ -173,3 +173,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `crates/vault/src/main.rs` gains the read-only `vault gaps` command (`d048a030b`); nothing this record governs is altered. The decision holds.
+
+## Note — 2026-12-22: the ontomark commits are published
+
+The commit cited above as `4bc0f22` is part of `8761388` on ontomark's `main`. The text above is unchanged.

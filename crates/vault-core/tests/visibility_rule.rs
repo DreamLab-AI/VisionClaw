@@ -4,9 +4,9 @@
 //! its 2026-12-20 fixes (the ontomark repository, branch
 //! `fix/estate-audit-2026-12-20`): `decide_public` behind `is_public_under`
 //! and `is_public_in` in `crates/ontomark-compile/src/check/v3/state.rs`
-//! (commit `36f75d8`), and `held_back` in `build/publish.rs`, which the
+//! (commit `86196d8`), and `held_back` in `build/publish.rs`, which the
 //! projection's `hold_back` applies to every page before it asks
-//! (`ir/projection.rs`, commit `2ed9446`).
+//! (`ir/projection.rs`, commit `8761388`).
 //!
 //! The matrix crosses every spelling of `public` and `visibility` (absent,
 //! each boolean, a YAML null, a string, each `visibility` value, an unknown

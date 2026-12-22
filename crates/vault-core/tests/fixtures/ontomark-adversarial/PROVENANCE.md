@@ -10,6 +10,10 @@ The digest of `SHA256SUMS` itself is pinned in that test:
 
     b2b15f3c795d6c68743198f35af784aabc66d747ece1e8f0071c4570ca8297a1
 
+That commit is not on ontomark's `main`. Its work was squashed into `a259334f`,
+which holds a later version of the bundle with more pages; the files here are the
+earlier version.
+
 To update, replace the whole tree from a newer ontomark commit, then update
 the commit and the digest here and in the test. The bundle's own `README.md`
 describes the traps; `expected/inclusion.json` is ontomark's contract.

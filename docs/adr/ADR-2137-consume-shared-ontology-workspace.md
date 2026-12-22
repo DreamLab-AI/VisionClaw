@@ -75,3 +75,7 @@ the corpus layout with `ontomark-compile` behind the optional feature `shared-co
 The rest of the decision (one parser and writer, one reasoner, the release compatibility
 matrix) is not built. `decision_status` stays `proposed` and `activation_status` `inactive`.
 Checked by reading the commit and these files; ontomark's tests were not run here.
+
+## Note — 2026-12-22: the ontomark commits are published
+
+The commit cited above as `38cb6b0` is part of `8761388` on ontomark's `main`. The text above is unchanged.

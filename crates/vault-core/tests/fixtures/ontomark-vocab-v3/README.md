@@ -18,7 +18,7 @@ That line is the provenance of the answers, and `tests/ontomark_v3_parity.rs`
 commit and digest: regenerating `golden.json` fails the test until both say
 which ontomark produced it. Regenerate only from a released ontomark (a tag),
 never from a branch. Since v0.10.0 ontomark's publication rule has tightened
-(`decide_public`, ontomark `36f75d8`); the cells where that matters are the
+(`decide_public`, ontomark `86196d8`); the cells where that matters are the
 `FAIL_CLOSED` list in the test, and they come off it when the answers are
 regenerated from the release that carries the rule.
 

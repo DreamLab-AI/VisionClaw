@@ -140,3 +140,7 @@ Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Note — 2026-12-22: the ontomark commits are published
+
+The commits cited above as `2ed9446` and `36f75d8` are part of `8761388` and `86196d8` on ontomark's `main`. The text above is unchanged.
