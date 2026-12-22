@@ -3,8 +3,10 @@ id: ADR-2219
 title: Temporal contract v2 — versions never carry an end; closing is a closure record
 date: 2026-11-25
 decision_status: accepted
-implementation_status: partial
-activation_status: inactive
+implementation_status: complete
+activation_status: staged
+evidence_class: source+test
+acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
 verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
@@ -136,3 +138,9 @@ Source and test, re-verified at `407d7d16326de969bd3af2fafa4fc85e440a6459` after
 - Production-size rehearsal (`cargo test -p visionclaw-adapters --lib production_size_rehearsal -- --ignored --nocapture`, 158,635 versions, 15 closures): rewrite 87 s; boot guard on the clean result 2.5 to 3.7 s.
 - Root crate: `cargo check --lib --no-default-features --features ontology,dev-auth,persistence-oxigraph,solid-pod-embed` finished (before the review changes; the review changes touch only the adapters crate). Its test targets cannot be compiled in this container; the three handler tests that match query text (`build_state_at_sparql_*`) were run as a throwaway copy against the adapters crate (3 passed). The only root writer of versions, `decision_service`, goes through `build_assertion_version`.
 - `git grep -n 'nova\.dev'` lists only: this ADR (history text), `legacy_v2.rs` (the guard's and the rewrite's named constants, commented as existing to find old data), the frozen fixture `store-current-form.nq`, and the rewrite's own tests. The retired `dl:` closure terms appear in code only in `legacy_v2.rs`, the guard, the rewrite and the same fixture and tests.
+
+## Status note — 2026-12-20 (header facts only)
+
+Header changed from `partial`/`inactive` to `complete`/`staged`; `decision_status` and the body above are unchanged. Evidence, read in git at the golden-thread branch's base `a33927b16` (`git cat-file -e a33927b16:<path>`): `crates/visionclaw-adapters/src/temporal_rewrite.rs` (the v2-to-v3 store rewrite), `crates/visionclaw-adapters/src/legacy_v2.rs` (the guard's and the rewrite's retired-term constants) and `crates/visionclaw-adapters/tests/fixtures/temporal/estate-temporal-v3.json` (the vendored v3 vectors) are all present, so the stated implementation scope exists. Activation is `staged`, not `live`: the 2026-12-04 section records the rewrite applied to a copy of the live store and copied back, but this record holds no runtime acceptance of the build serving that store (profile, loaded artefact identity, observed result), which the status contract requires before `live`. No test was re-run for this note.
+
+The two header fields `evidence_class` and `acceptance_boundary` were added in the same pass, as the status contract requires of a record dated after 2026-10-31 that reaches `complete`.

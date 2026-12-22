@@ -50,7 +50,7 @@ impl ResponseError for RAGFlowError {
 }
 
 pub async fn send_message(
-    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    auth: crate::settings::auth_extractor::AuthenticatedUser,
     state: web::Data<AppState>,
     request: web::Json<SendMessageRequest>,
 ) -> Result<HttpResponse, actix_web::Error> {
@@ -82,12 +82,13 @@ pub async fn send_message(
                     let speech_service = speech_service.clone();
 
                     let question = request.question.clone();
+                    let listener = auth.pubkey.clone();
 
                     actix_web::rt::spawn(async move {
                         let speech_options = SpeechOptions::default();
 
                         if let Err(e) = speech_service
-                            .text_to_speech(question, speech_options)
+                            .text_to_speech(question, speech_options, &listener)
                             .await
                         {
                             error!("Error processing TTS: {:?}", e);
@@ -108,9 +109,10 @@ pub async fn send_message(
                                 let speech_service = speech_service.clone();
                                 let speech_options = SpeechOptions::default();
                                 let answer_clone = answer.clone();
+                                let listener = auth.pubkey.clone();
                                 actix_web::rt::spawn(async move {
                                     if let Err(e) = speech_service
-                                        .text_to_speech(answer_clone, speech_options)
+                                        .text_to_speech(answer_clone, speech_options, &listener)
                                         .await
                                     {
                                         error!("Error processing TTS for answer: {:?}", e);
@@ -240,65 +242,34 @@ impl EnhancedRagFlowHandler {
             client_id, payload_size
         );
 
-        let pubkey = match req
-            .headers()
-            .get("X-Nostr-Pubkey")
-            .and_then(|v| v.to_str().ok())
-        {
-            Some(pk) => pk.to_string(),
-            None => {
-                warn!("Missing authentication header from client: {}", client_id);
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "authentication_required",
-                    "message": "X-Nostr-Pubkey header is required"
-                })));
-            }
-        };
-
-        let token = match req
-            .headers()
-            .get("Authorization")
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.trim_start_matches("Bearer "))
-        {
-            Some(t) => t.to_string(),
-            None => {
-                warn!("Missing authorization token from client: {}", client_id);
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "authorization_required",
-                    "message": "Authorization token is required"
-                })));
-            }
-        };
-
-        if let Some(nostr_service) = &state.nostr_service {
-            if !nostr_service.validate_session(&pubkey, &token).await {
-                warn!(
-                    "Invalid session for pubkey: {} from client: {}",
-                    pubkey, client_id
-                );
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "invalid_session",
-                    "message": "Invalid session token"
-                })));
-            }
-
-            let has_ragflow_access = state.has_feature_access(&pubkey, "ragflow");
-            let is_power_user = state.is_power_user(&pubkey);
-
-            if !is_power_user && !has_ragflow_access {
-                warn!(
-                    "Insufficient permissions for pubkey: {} from client: {}",
-                    pubkey, client_id
-                );
-                return Ok(HttpResponse::Forbidden().json(json!({
-                    "error": "insufficient_permissions",
-                    "message": "RAGFlow access requires power user privileges or specific permission"
-                })));
-            }
-        } else {
+        let Some(nostr_service) = &state.nostr_service else {
             error!("Nostr service not available for authentication");
             return service_unavailable!("Authentication service is not available");
+        };
+        // The same check as every other route: a signature, or a live session.
+        let pubkey = match crate::utils::auth::verify_access(
+            &req,
+            nostr_service,
+            crate::utils::auth::AccessLevel::Authenticated,
+        )
+        .await
+        {
+            Ok(pubkey) => pubkey,
+            Err(refused) => return Ok(refused),
+        };
+
+        let has_ragflow_access = state.has_feature_access(&pubkey, "ragflow");
+        let is_power_user = state.is_power_user(&pubkey);
+
+        if !is_power_user && !has_ragflow_access {
+            warn!(
+                "Insufficient permissions for pubkey: {} from client: {}",
+                pubkey, client_id
+            );
+            return Ok(HttpResponse::Forbidden().json(json!({
+                "error": "insufficient_permissions",
+                "message": "RAGFlow access requires power user privileges or specific permission"
+            })));
         }
 
         let validated_payload = match self.validation_service.validate_ragflow_chat(&payload) {
@@ -368,7 +339,7 @@ impl EnhancedRagFlowHandler {
         };
 
         if enable_tts {
-            self.process_tts_request(&state, question).await;
+            self.process_tts_request(&state, question, &pubkey).await;
         }
 
         match ragflow_service
@@ -385,7 +356,7 @@ impl EnhancedRagFlowHandler {
                 );
 
                 if enable_tts {
-                    self.process_tts_request(&state, &answer).await;
+                    self.process_tts_request(&state, &answer, &pubkey).await;
                 }
 
                 ok_json!(RagflowChatResponse {
@@ -597,14 +568,16 @@ impl EnhancedRagFlowHandler {
             .any(|&count| count as f64 / total_words as f64 > 0.3)
     }
 
-    async fn process_tts_request(&self, state: &web::Data<AppState>, text: &str) {
+    /// Speak `text` to the user whose chat it is.
+    async fn process_tts_request(&self, state: &web::Data<AppState>, text: &str, listener: &str) {
         if let Some(speech_service) = &state.speech_service {
             let speech_service = speech_service.clone();
             let text = text.to_string();
+            let listener = listener.to_string();
 
             tokio::spawn(async move {
                 if let Err(e) = speech_service
-                    .text_to_speech(text, Default::default())
+                    .text_to_speech(text, Default::default(), &listener)
                     .await
                 {
                     error!("TTS processing failed: {}", e);

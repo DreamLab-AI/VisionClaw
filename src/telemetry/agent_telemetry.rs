@@ -203,7 +203,7 @@ impl AgentTelemetryLogger {
                 "MCP {} message {} ({} bytes): {}",
                 direction, message_type, payload_size, status
             ),
-            "mcp_relay_manager",
+            "mcp_bridge",
         )
         .with_mcp_info(message_type, direction, payload_size)
         .with_metadata("status", serde_json::json!(status));

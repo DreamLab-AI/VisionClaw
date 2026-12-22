@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use crate::error::{Result, VaultError};
 use crate::frontmatter::{self, Frontmatter, Wikilink};
 use crate::okf::OkfBlock;
+use crate::roster::Roster;
 use crate::slug::slugify;
+use crate::vocabulary::Vocabulary;
 
 /// Namespace folders that are **not published**. These pages stay in the
 /// vault, are loaded by [`Vault::load`] and are ingested by `VisionClaw` —
@@ -38,6 +40,14 @@ use crate::slug::slugify;
 /// migrate` left them unconverted — a publication decision silently became an
 /// existence decision.
 pub const UNPUBLISHED_DIRS: &[&str] = &["_misc"];
+
+/// Folders whose pages are **held back** from publication at any depth,
+/// besides [`UNPUBLISHED_DIRS`]: `misc` is the owner's 2026-09-02 scratch-tray
+/// decision, which the vocabulary 3 migration moved to `working/misc/`.
+/// ontomark holds the same list (`HELD_BACK_DIRS` in its `build/publish.rs`),
+/// and the published site ignores `**/misc/**`. Like [`UNPUBLISHED_DIRS`] this
+/// is a publication rule: the pages are loaded, validated and ingested.
+pub const HELD_BACK_DIRS: &[&str] = &["misc"];
 
 /// Top-level vault folders that hold **no pages**: the Obsidian furniture that
 /// sits beside the pages at the vault root. `templates/` (Templater sources),
@@ -201,19 +211,22 @@ impl Page {
         })
     }
 
-    /// Assess human review against the exact current source using Ontomark.
+    /// Assess human review against the exact current source using Ontomark. A
+    /// `verified` entry is a human's when `roster` says its `by` is
+    /// ([`Roster::is_human`]), the rule that certifies a page everywhere else.
     #[must_use]
-    pub fn review_assessment(&self) -> ontomark_parse::certification::Assessment {
-        ontomark_parse::certification::assess(
+    pub fn review_assessment(&self, roster: &Roster) -> ontomark_parse::certification::Assessment {
+        ontomark_parse::certification::assess_with(
             &ontomark_parse::Document::parse(&self.source),
             "verified",
+            &|by| by.parse().is_ok_and(|actor| roster.is_human(&actor)),
         )
     }
 
     /// Source review freshness, without inferring content authorship or authority.
     #[must_use]
-    pub fn review_summary(&self) -> ontomark_parse::provenance::ReviewSummary {
-        let assessment = self.review_assessment();
+    pub fn review_summary(&self, roster: &Roster) -> ontomark_parse::provenance::ReviewSummary {
+        let assessment = self.review_assessment(roster);
         ontomark_parse::provenance::ReviewSummary {
             current: assessment.current,
             stale: assessment.stale,
@@ -256,14 +269,19 @@ impl Page {
     }
 
     /// Is the page public under `rules`? There is no context-free answer:
-    /// `public: true` decides for knowledge pages and under vocabulary 2,
-    /// `visibility: public` for working pages under vocabulary 3 or later
-    /// (see [`crate::visibility::Rules`]). Absent, unknown or contradictory
-    /// means not public: under `visibility` rules a `public` that disagrees
-    /// with `visibility` is a conflict and the page is not public.
+    /// `public: true` decides for knowledge pages and with no vocabulary,
+    /// `visibility: public` for working pages of a vault that has one
+    /// (see [`crate::visibility::Rules`]), any field that says otherwise
+    /// vetoes, and a page whose [`Page::rel_path`] may not be published
+    /// ([`is_publishable_path`]) is never public. Absent, unknown or
+    /// contradictory means not public. The fields are read twice, from
+    /// [`Page::frontmatter`] and from [`Page::source`], and both readings must
+    /// say public ([`crate::visibility::source_is_public`]).
     #[must_use]
     pub fn is_public(&self, rules: crate::visibility::Rules) -> bool {
+        let rules = rules.at(&self.rel_path);
         crate::visibility::is_public(&self.frontmatter.map, rules)
+            && crate::visibility::source_is_public(&self.source, rules)
     }
 
     /// The OKF lifecycle and trust block.
@@ -521,18 +539,72 @@ impl Vault {
         self.pages.iter().chain(&self.journals)
     }
 
-    /// The visibility rules for this vault's pages under a vocabulary of
-    /// `version` (`None`: no vocabulary, read as version 2).
+    /// The visibility rules for this vault's pages under `vocabulary`
+    /// (`None`: the source supplies none).
     #[must_use]
-    pub fn rules(&self, version: Option<u32>) -> crate::visibility::Rules {
-        crate::visibility::Rules::for_page(self.kind, version)
+    pub fn rules(&self, vocabulary: Option<&Vocabulary>) -> crate::visibility::Rules {
+        crate::visibility::Rules::for_page(self.kind, vocabulary)
     }
 
-    /// Only the public pages, under the vocabulary `version`.
-    pub fn public(&self, version: Option<u32>) -> impl Iterator<Item = &Page> {
-        let rules = self.rules(version);
+    /// Only the public pages, under `vocabulary`.
+    pub fn public(&self, vocabulary: Option<&Vocabulary>) -> impl Iterator<Item = &Page> {
+        let rules = self.rules(vocabulary);
         self.pages.iter().filter(move |p| p.is_public(rules))
     }
+}
+
+/// `true` when `id` can be a knowledge page's filename: one path component,
+/// not hidden, no control characters.
+///
+/// A `/` in a title once created phantom directories (`/pages/A/B-Testing`);
+/// knowledge pages are flat, so a creation may not introduce one.
+#[must_use]
+pub fn is_valid_page_filename(id: &str) -> bool {
+    !id.trim().is_empty()
+        && id.trim() == id
+        && !id.starts_with('.')
+        && !id.contains(['/', '\\'])
+        && !id.chars().any(char::is_control)
+}
+
+/// The vault-relative path (`<id>.md`) of the page `id`, when `id` is one
+/// [`Vault::load`] could have given a page: the rules of the vault's own walk
+/// ([`walk_vault_root`]), applied to a name instead of a directory listing.
+/// Its components are separated by `/` only; none is empty, `.`, `..` or
+/// hidden (a dot-name, which the walk skips); the first is not one of the
+/// [`FURNITURE_DIRS`]; there is no `\\`, no control character and no
+/// leading or trailing space; and it is relative. The vault compares ids
+/// byte for byte (no Unicode normalisation, case exact), and so does this.
+///
+/// # Errors
+/// Why `id` cannot name a page inside the vault.
+pub fn page_rel_path(id: &str) -> std::result::Result<PathBuf, String> {
+    if id.is_empty() || id.trim() != id {
+        return Err(format!("page id {id:?} is empty or has surrounding space"));
+    }
+    if id.chars().any(char::is_control) || id.contains('\\') {
+        return Err(format!(
+            "page id {id:?} holds a control character or a backslash"
+        ));
+    }
+    if id.starts_with('/') || Path::new(id).is_absolute() {
+        return Err(format!("page id {id:?} is an absolute path"));
+    }
+    let parts: Vec<&str> = id.split('/').collect();
+    for part in &parts {
+        if part.is_empty() || *part == "." || *part == ".." || part.starts_with('.') {
+            return Err(format!(
+                "page id {id:?} has an empty, `.`, `..` or hidden component; it would leave the vault or name a page the vault never loads"
+            ));
+        }
+    }
+    if FURNITURE_DIRS.contains(&parts[0]) && parts.len() > 1 {
+        return Err(format!(
+            "page id {id:?} is under `{}`, which is not part of the vault's pages",
+            parts[0]
+        ));
+    }
+    Ok(PathBuf::from(format!("{id}.md")))
 }
 
 /// Every page file under `dir`, in the corpus order the Python pipeline used.
@@ -632,6 +704,68 @@ pub fn is_unpublished(rel: impl AsRef<Path>) -> bool {
         .is_some_and(|p| UNPUBLISHED_DIRS.contains(&p.to_string_lossy().as_ref()))
 }
 
+/// `true` when the page at `rel` is **held back** from publication whatever
+/// its header says: [`is_unpublished`], or any folder on its path (not the
+/// file name) is an [`UNPUBLISHED_DIRS`] or [`HELD_BACK_DIRS`] folder. `rel`
+/// may be vault-relative (`misc/x.md`) or repo-relative (`working/misc/x.md`):
+/// the folders match at any depth, so the answer is the same.
+///
+/// This is ontomark's `held_back` (`build/publish.rs`), which its projection
+/// applies before it asks whether a page is public. [`crate::visibility`]
+/// applies the wider [`is_publishable_path`], which includes it.
+#[must_use]
+pub fn is_held_back(rel: impl AsRef<Path>) -> bool {
+    let rel = rel.as_ref();
+    if is_unpublished(rel) {
+        return true;
+    }
+    let mut dirs: Vec<_> = rel.iter().collect();
+    dirs.pop();
+    dirs.iter().any(|d| {
+        let d = d.to_string_lossy();
+        UNPUBLISHED_DIRS.contains(&d.as_ref()) || HELD_BACK_DIRS.contains(&d.as_ref())
+    })
+}
+
+/// `true` when a page at `rel` (relative to its **vault's** root) may be
+/// published at all: no component is hidden (starts with `.`), the first
+/// folder is not one of the [`FURNITURE_DIRS`], and no folder at any depth is
+/// an [`UNPUBLISHED_DIRS`] or [`HELD_BACK_DIRS`] folder. Components are
+/// separated by `/` or `\\`, so a name spelled either way is held back alike.
+///
+/// This is ontomark's `visibility::publishable_path`, the path half of the
+/// estate's publication rule. The vault walk and the ingest already leave
+/// hidden and furniture files out; the rule holds them back by itself, for a
+/// caller that reaches a page by name (the page server) and not by a walk.
+///
+/// ```
+/// use vault_core::page::is_publishable_path;
+/// assert!(is_publishable_path("Topic.md"));
+/// assert!(!is_publishable_path("a/misc/Topic.md"));
+/// assert!(!is_publishable_path("journals/2026-12-21.md"));
+/// assert!(!is_publishable_path(".trash/Topic.md"));
+/// // Only a top-level `journals` is the journals.
+/// assert!(is_publishable_path("a/journals/Topic.md"));
+/// ```
+#[must_use]
+pub fn is_publishable_path(rel: impl AsRef<Path>) -> bool {
+    let rel = rel.as_ref().to_string_lossy();
+    let parts: Vec<&str> = rel
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.iter().any(|p| p.starts_with('.')) {
+        return false;
+    }
+    let Some((_, dirs)) = parts.split_last() else {
+        return false;
+    };
+    !dirs.first().is_some_and(|d| FURNITURE_DIRS.contains(d))
+        && !dirs
+            .iter()
+            .any(|d| UNPUBLISHED_DIRS.contains(d) || HELD_BACK_DIRS.contains(d))
+}
+
 /// Parse a single page given its path and the vault root it sits under.
 ///
 /// The id is `path` relative to `vault_root` without `.md`; a `path` that is
@@ -670,6 +804,67 @@ pub fn vault_kind_of(root: &Path) -> VaultKind {
         VaultKind::Working
     } else {
         VaultKind::Knowledge
+    }
+}
+
+#[cfg(test)]
+mod page_path_tests {
+    use super::*;
+
+    /// The ids a page can have, and the ones that
+    /// would leave the vault or name what the vault never loads.
+    #[test]
+    fn page_ids_stay_inside_the_vault() {
+        for ok in ["Golden", "ETSI/Domain", "Knowledge Graph", "x.md"] {
+            assert_eq!(
+                page_rel_path(ok).unwrap(),
+                PathBuf::from(format!("{ok}.md")),
+                "{ok}"
+            );
+        }
+        for bad in [
+            "",
+            " Golden",
+            "../../outside",
+            "/tmp/r19-absolute",
+            "sub/../../x",
+            "a//b",
+            "./a",
+            ".hidden",
+            "a/.git/x",
+            "journals/2026",
+            "a\\b",
+            "a\u{0}b",
+        ] {
+            assert!(page_rel_path(bad).is_err(), "{bad:?} was accepted");
+        }
+    }
+
+    /// Every id the vault's own walk yields is accepted.
+    #[test]
+    fn every_loaded_page_id_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        for rel in [
+            "A.md",
+            "ETSI/Domain.md",
+            "deep/er/Page.md",
+            "templates/T.md",
+            ".hidden/H.md",
+        ] {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "---\ntype: Class\n---\nbody\n").unwrap();
+        }
+        let vault = Vault::load(dir.path(), VaultKind::Knowledge).unwrap();
+        assert_eq!(vault.pages.len(), 3);
+        for page in &vault.pages {
+            assert_eq!(
+                page_rel_path(&page.id).unwrap(),
+                page.rel_path,
+                "{}",
+                page.id
+            );
+        }
     }
 }
 
@@ -822,6 +1017,43 @@ mod tests {
         // …and still outside the publish scope.
         assert!(is_unpublished("_misc/Held.md"));
         assert!(!is_unpublished("a/Held.md"));
+    }
+
+    #[test]
+    fn a_held_back_folder_holds_at_any_depth_and_never_by_file_name() {
+        for rel in [
+            "_misc/x.md",
+            "a/_misc/x.md",
+            "misc/x.md",
+            "working/misc/x.md",
+            "working/a/misc/x.md",
+        ] {
+            assert!(is_held_back(rel), "{rel} must be held back");
+        }
+        for rel in [
+            "a/b.md",
+            "misc.md",
+            "a/misc.md",
+            "miscellany/b.md",
+            "a/_miscx/b.md",
+        ] {
+            assert!(!is_held_back(rel), "{rel} must not be held back");
+        }
+        for d in HELD_BACK_DIRS {
+            assert!(!UNPUBLISHED_DIRS.contains(d), "{d} is in both lists");
+        }
+    }
+
+    #[test]
+    fn a_page_in_a_held_back_folder_is_not_public_whatever_its_rules() {
+        use crate::visibility::Rules;
+        let text = "---\npublic: true\nvisibility: public\n---\n\nBody.\n";
+        let held = parse_page("working", "working/misc/Held Scratch.md", text).unwrap();
+        let open = parse_page("working", "working/Open Note.md", text).unwrap();
+        for rules in [Rules::PublicFlag, Rules::Visibility] {
+            assert!(!held.is_public(rules), "{rules:?}");
+            assert!(open.is_public(rules), "{rules:?}");
+        }
     }
 
     #[test]

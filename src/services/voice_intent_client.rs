@@ -41,7 +41,6 @@ use crate::services::acsp::events::{
 use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
 
 /// Default target when only a management-API base URL is configured.
-const VOICE_INTENT_PATH: &str = "/v1/voice-intent";
 
 /// What went wrong on a dispatch. Kept coarse — the caller only needs to decide
 /// whether to speak an ack or a failure line.
@@ -118,6 +117,9 @@ struct VoiceIntentRequest {
     actor: Option<String>,
     /// ADR-037 D7 additive field: the verified target agent `did:nostr`.
     actor_did: String,
+    /// Additive: the `did:nostr` of the signed-in user whose words these are.
+    /// The signer below is this server, so the user has to be named.
+    requested_by: String,
     duration_ms: u32,
     signed_action: SignedActionField,
 }
@@ -135,22 +137,18 @@ impl VoiceIntentClient {
     /// Build from the environment, or `None` when unconfigured (the governed
     /// loop stays off and the caller falls back to the settings assistant —
     /// honest gating, never a fabricated dispatch). Requires:
-    ///  - `AGENTBOX_VOICE_INTENT_URL` (full URL) or `AGENTBOX_MANAGEMENT_URL`
-    ///    (base; `/v1/voice-intent` is appended);
+    ///  - `VOICE_INTENT_URL` (full URL) or `MANAGEMENT_URL` (base;
+    ///    `/v1/voice-intent` is appended), or the legacy `AGENTBOX_VOICE_INTENT_URL`
+    ///    / `AGENTBOX_MANAGEMENT_URL`; the neutral name wins when both are set
+    ///    (see [`crate::services::integration_config::voice_intent_endpoint`]);
     ///  - the panel key, resolved by
     ///    [`crate::services::acsp::key_file::load_panel_secret`] — the same
     ///    panel identity the ACSP producer uses, reused as the voice mandate
     ///    signer.
     pub fn from_env() -> Option<Arc<Self>> {
-        let endpoint = std::env::var("AGENTBOX_VOICE_INTENT_URL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                std::env::var("AGENTBOX_MANAGEMENT_URL")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .map(|base| format!("{}{}", base.trim_end_matches('/'), VOICE_INTENT_PATH))
-            })?;
+        let endpoint = crate::services::integration_config::voice_intent_endpoint(
+            crate::services::integration_config::process_env,
+        )?;
         let secret = match crate::services::acsp::key_file::load_panel_secret() {
             Ok(Some(s)) => s,
             Ok(None) => return None,
@@ -208,6 +206,7 @@ impl VoiceIntentClient {
         &self,
         transcript: &str,
         actor_did: &str,
+        requested_by: &str,
         duration_ms: u32,
     ) -> Result<VoiceIntentAccepted, VoiceIntentError> {
         // Verify before trust (DDD invariant 2): the target must be a canonical
@@ -217,13 +216,14 @@ impl VoiceIntentClient {
             return Err(VoiceIntentError::NotADid(actor_did.to_string()));
         }
 
-        let unsigned = build_voice_action_request(transcript, actor_did);
+        let unsigned = build_voice_action_request(transcript, actor_did, requested_by);
         let signed = sign_unsigned(&unsigned, &self.keys).map_err(VoiceIntentError::Sign)?;
 
         let body = VoiceIntentRequest {
             transcript: transcript.to_string(),
             actor: self.actor_label.clone(),
             actor_did: actor_did.to_string(),
+            requested_by: requested_by.to_string(),
             duration_ms,
             signed_action: SignedActionField {
                 kind: KIND_ACTION_REQUEST,
@@ -294,7 +294,11 @@ pub fn is_canonical_did(s: &str) -> bool {
 /// `actor_did`. The target DID is the 31402 `subject-id`, so the governed action
 /// is addressed at the selected agent (not a hashed label). The transcript rides
 /// the content `fields`.
-pub fn build_voice_action_request(transcript: &str, actor_did: &str) -> UnsignedAcspEvent {
+pub fn build_voice_action_request(
+    transcript: &str,
+    actor_did: &str,
+    requested_by: &str,
+) -> UnsignedAcspEvent {
     let case_id = format!("vc-voice-{}", short_key(actor_did, transcript));
     let spec = CaseSpec {
         case_id,
@@ -307,10 +311,15 @@ pub fn build_voice_action_request(transcript: &str, actor_did: &str) -> Unsigned
             fields: serde_json::json!({
                 "transcript": transcript,
                 "target_did": actor_did,
+                "requested_by": requested_by,
                 "origin": "voice-ptt",
             }),
             reasoning: Some("Spoken command bound to the selected agent (PTT).".to_string()),
             context_url: None,
+            risk_tier: None,
+            confidence: None,
+            task_properties: None,
+            probe: None,
         },
     };
     build_action_request(&spec)
@@ -388,10 +397,12 @@ mod tests {
 
     const DID_A: &str =
         "did:nostr:1111111111111111111111111111111111111111111111111111111111111111";
+    const DID_USER: &str =
+        "did:nostr:2222222222222222222222222222222222222222222222222222222222222222";
 
     #[test]
     fn builds_31402_targeted_at_the_did() {
-        let ev = build_voice_action_request("find the budget node", DID_A);
+        let ev = build_voice_action_request("find the budget node", DID_A, DID_USER);
         assert_eq!(ev.kind, KIND_ACTION_REQUEST, "voice action is a kind-31402");
         // The target DID is the 31402 subject-id — the governed action is
         // addressed at the selected agent, not a hashed label.
@@ -402,12 +413,14 @@ mod tests {
         let content: serde_json::Value = serde_json::from_str(&ev.content).unwrap();
         assert_eq!(content["fields"]["transcript"], "find the budget node");
         assert_eq!(content["fields"]["target_did"], DID_A);
+        // The user who spoke is named: the signer is this server.
+        assert_eq!(content["fields"]["requested_by"], DID_USER);
     }
 
     #[test]
     fn signs_31402_verifiably() {
         let keys = Keys::generate();
-        let ev = build_voice_action_request("summarise the ontology", DID_A);
+        let ev = build_voice_action_request("summarise the ontology", DID_A, DID_USER);
         let signed = sign_unsigned(&ev, &keys).expect("sign");
         assert_eq!(signed.kind, Kind::Custom(KIND_ACTION_REQUEST));
         assert_eq!(signed.pubkey, keys.public_key());
@@ -422,8 +435,9 @@ mod tests {
         let keys = Keys::generate();
         let client =
             VoiceIntentClient::new("http://127.0.0.1:1/v1/voice-intent".to_string(), keys, None);
-        let err = tokio_test::block_on(client.dispatch("do a thing", "researcher-7", 200))
-            .expect_err("a non-did target must be refused");
+        let err =
+            tokio_test::block_on(client.dispatch("do a thing", "researcher-7", DID_USER, 200))
+                .expect_err("a non-did target must be refused");
         assert!(matches!(err, VoiceIntentError::NotADid(_)));
     }
 

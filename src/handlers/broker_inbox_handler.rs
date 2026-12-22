@@ -8,7 +8,9 @@
 //!   * `GET /api/broker/cases/{id}`       (broker-bridge.js:293) → one case
 //!   * `GET /api/broker/cases/{id}/history` (broker-bridge.js:641) → decision log
 //!
-//! WS-12 supplies the first two. The decide *write* path already lands in
+//! WS-12 supplied the first two; the decision log, and the agent-only sign-off
+//! list `GET /api/broker/decisions/agent-only`, followed on 2026-12-20 (each
+//! decision carries its approver label, `human` or `custodial`). The decide *write* path already lands in
 //! [`crate::handlers::enrichment_proposals_handler`] (WS-9); the bridge POSTs
 //! decisions there at `/api/enrichment-proposals/{id}/decide`. This module is
 //! the matching *read* side and it draws from the **same durable store WS-9
@@ -115,6 +117,11 @@ struct CaseMetadata {
     /// FR2.3 — generation provenance (`model`, `source_excerpt`, `confidence`)
     /// as recorded, or `null`. Rendered field by field, only where present.
     provenance: Option<serde_json::Value>,
+    /// The id of the signed kind-31402 that opened the case. The control
+    /// centre's signed kind-31403 references it (`e` tag), with the case id as
+    /// its `d` tag; `null` when the case was not opened by a request this
+    /// server published, and then no decision on it can be attributed.
+    request_event_id: Option<String>,
 }
 
 impl From<&EnrichmentProposal> for BrokerCase {
@@ -140,6 +147,7 @@ impl From<&EnrichmentProposal> for BrokerCase {
                 risk_tier: p.risk_tier.clone(),
                 confidence: p.confidence,
                 provenance: p.provenance.clone(),
+                request_event_id: p.request_event_id.clone(),
             },
             created_at_ms: p.created_at_ms,
             decided_at_ms: p.decided_at_ms,
@@ -257,10 +265,21 @@ pub async fn case_by_id(path: web::Path<String>) -> HttpResponse {
 /// `ontology_handler.rs:913-918`. The agentbox bridge authenticates through the
 /// same middleware via its `X-Agent-Key` service credential.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
+    // Owner ruling 2026-12-20: headset decisions signed by the human's own
+    // remote signer (NIP-46): pairing from the control centre, and the
+    // headset's decision intent and its state, bound to the device key.
     cfg.service(
-        web::scope("/broker")
+        crate::handlers::headset_signer_handler::register(web::scope("/broker"))
             .wrap(RequireAuth::power_user())
             .route("/inbox", web::get().to(inbox))
+            .route(
+                "/cases/lifecycle",
+                web::get().to(crate::handlers::enrichment_proposals_handler::lifecycle_status),
+            )
+            .route(
+                "/cases/{id}/retry",
+                web::post().to(crate::handlers::enrichment_proposals_handler::retry_application),
+            )
             .route("/cases/{id}", web::get().to(case_by_id))
             // REC-2 / D3 (PRD-023 WP-4): the control-centre operator decide
             // path. Power-user-gated by the surrounding scope; funnels through
@@ -268,6 +287,23 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route(
                 "/cases/{id}/decide",
                 web::post().to(crate::handlers::enrichment_proposals_handler::decide_as_operator),
+            )
+            // Owner rulings 2026-12-20: the decision history, with each
+            // decision's approver label, and the list of approvals no human
+            // signed (agent-only sign-off), kept for review.
+            .route(
+                "/cases/{id}/history",
+                web::get().to(crate::handlers::enrichment_proposals_handler::case_history),
+            )
+            .route(
+                "/decisions/agent-only",
+                web::get().to(crate::handlers::enrichment_proposals_handler::agent_only_signoffs),
+            )
+            // Finding 3: decisions the
+            // forum superseded after VisionClaw decided them.
+            .route(
+                "/decisions/superseded",
+                web::get().to(crate::handlers::enrichment_proposals_handler::superseded_decisions),
             ),
     );
 }
@@ -293,9 +329,37 @@ mod tests {
             risk_tier: None,
             confidence: None,
             provenance: None,
+            request_event_id: None,
             created_at_ms: 1_700_000_000_000,
             decided_at_ms: None,
         }
+    }
+
+    #[test]
+    fn the_case_carries_what_a_signed_decision_must_bind_to() {
+        // The client builds the human's kind-31403 from the case: `d` is the
+        // case id and `e` the id of the signed kind-31402 that opened it.
+        let stored = crate::adapters::sqlite_enrichment_repository::EnrichmentProposal {
+            case_id: "vc-elev-1".into(),
+            category: Some("knowledge_enrichment".into()),
+            source_iri: None,
+            proposal_json: serde_json::json!({ "request_event_id": "ab".repeat(32) }),
+            status: "pending".into(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        let c = BrokerCase::from(&EnrichmentProposal::from_stored(&stored));
+        assert_eq!(c.id, "vc-elev-1");
+        let wire = serde_json::to_value(&c).unwrap();
+        assert_eq!(
+            wire["metadata"]["request_event_id"],
+            serde_json::json!("ab".repeat(32))
+        );
+
+        // A case opened without a signed request says so: null, not a guess.
+        let c = BrokerCase::from(&sample());
+        let wire = serde_json::to_value(&c).unwrap();
+        assert!(wire["metadata"]["request_event_id"].is_null());
     }
 
     #[test]

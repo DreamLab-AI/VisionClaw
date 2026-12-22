@@ -78,6 +78,17 @@ vi.mock('../../../services/WebSocketEventBus', () => ({
   webSocketEventBus: { emit: vi.fn() },
 }));
 
+vi.mock('../../../services/nostrAuthService', () => ({
+  nostrAuth: {
+    isAuthenticated: () => true,
+    isDevMode: () => false,
+    signRequest: async () => 'c2lnbmVk',
+  },
+}));
+
+/** Let the upgrade be signed. */
+const signed = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 const storeEmit = vi.fn();
 vi.mock('../connectionManager', () => ({
   emit: storeEmit,
@@ -121,19 +132,21 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens exactly ONE socket when the store adapter connects', () => {
+  it('opens exactly ONE socket when the store adapter connects', async () => {
     const { set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
 
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0].url).toBe(WS_URL);
   });
 
-  it('registers only under the shared name `solid-pod` — never `solid-store`', () => {
+  it('registers only under the shared name `solid-pod` — never `solid-store`', async () => {
     const { set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     FakeWebSocket.instances[0].open();
 
     expect(registryRegister).toHaveBeenCalledTimes(1);
@@ -142,22 +155,24 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect(names).not.toContain('solid-store');
   });
 
-  it('does not open a second socket when both consumers connect', () => {
+  it('does not open a second socket when both consumers connect', async () => {
     const { set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     FakeWebSocket.instances[0].open();
 
     // The other consumer (SolidPodService) connects through the same singleton.
-    pod.podNotificationManager.connect();
+    await pod.podNotificationManager.connect();
 
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
-  it('mirrors the shared client lifecycle into store state', () => {
+  it('mirrors the shared client lifecycle into store state', async () => {
     const { state, set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     FakeWebSocket.instances[0].open();
 
     expect(state.isSolidConnected).toBe(true);
@@ -165,11 +180,12 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect(storeEmit).toHaveBeenCalledWith('solid-connected', { url: WS_URL });
   });
 
-  it('delivers a `pub` to a store subscriber EXACTLY once (mirror is not a dispatch path)', () => {
+  it('delivers a `pub` to a store subscriber EXACTLY once (mirror is not a dispatch path)', async () => {
     const { state, set } = makeStore();
     const callback = vi.fn();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     FakeWebSocket.instances[0].open();
     adapter.subscribeSolidResource(set as never, 'https://pod.test/c/r', callback);
 
@@ -181,10 +197,11 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect((state.solidSubscriptions as Map<string, unknown>).has('https://pod.test/c/r')).toBe(true);
   });
 
-  it('sends sub/unsub on the one socket and clears the store mirror', () => {
+  it('sends sub/unsub on the one socket and clears the store mirror', async () => {
     const { state, set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     const socket = FakeWebSocket.instances[0];
     socket.open();
 
@@ -196,12 +213,13 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect((state.solidSubscriptions as Map<string, unknown>).has('https://pod.test/c/r')).toBe(false);
   });
 
-  it('unsubscribeSolidResource drops every callback for the URL', () => {
+  it('unsubscribeSolidResource drops every callback for the URL', async () => {
     const { state, set } = makeStore();
     const a = vi.fn();
     const b = vi.fn();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     const socket = FakeWebSocket.instances[0];
     socket.open();
 
@@ -225,20 +243,22 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it('routes a server `error` frame to the store as solid-error', () => {
+  it('routes a server `error` frame to the store as solid-error', async () => {
     const { set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     FakeWebSocket.instances[0].open();
     FakeWebSocket.instances[0].receive('error resource locked');
 
     expect(storeEmit).toHaveBeenCalledWith('solid-error', { message: 'resource locked' });
   });
 
-  it('resubscribes every URL on the protocol handshake', () => {
+  it('resubscribes every URL on the protocol handshake', async () => {
     const { set } = makeStore();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     const socket = FakeWebSocket.instances[0];
     socket.open();
     adapter.subscribeSolidResource(set as never, 'https://pod.test/c/r', vi.fn());
@@ -250,7 +270,7 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect(storeEmit).toHaveBeenCalledWith('solid-protocol', { protocol: 'solid-0.1' });
   });
 
-  it('contains a throwing subscriber so its peers still receive the notification', () => {
+  it('contains a throwing subscriber so its peers still receive the notification', async () => {
     const { set } = makeStore();
     const bad = vi.fn(() => {
       throw new Error('consumer blew up');
@@ -258,6 +278,7 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     const good = vi.fn();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     const socket = FakeWebSocket.instances[0];
     socket.open();
     adapter.subscribeSolidResource(set as never, 'https://pod.test/c/r', bad);
@@ -267,11 +288,12 @@ describe('ADR-2100: one Solid/JSS WebSocket client', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 
-  it('notifies container subscribers once for a child resource change', () => {
+  it('notifies container subscribers once for a child resource change', async () => {
     const { set } = makeStore();
     const containerCb = vi.fn();
 
     adapter.connectSolidWebSocket(set as never);
+    await signed();
     const socket = FakeWebSocket.instances[0];
     socket.open();
     adapter.subscribeSolidResource(set as never, 'https://pod.test/c/', containerCb);

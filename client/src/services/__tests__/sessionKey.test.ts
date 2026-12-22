@@ -102,6 +102,32 @@ describe('bound session key (ADR-2205)', () => {
     delete (window as any).nostr;
   });
 
+  it('signs a governance decision with the human key, never the session key', async () => {
+    await nostrAuth.login();
+    expect(nostrAuth.hasSessionKey()).toBe(true);
+    signEvent.mockClear();
+    const template = {
+      kind: 31403,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [['d', 'case-1'], ['e', 'ab'.repeat(32)]],
+      content: '{"action":"approve","case_id":"case-1","reasoning":""}',
+    };
+    const signed = await nostrAuth.signHumanEvent(template);
+    expect(signEvent).toHaveBeenCalledTimes(1); // the human's own extension
+    expect(signed.pubkey).toBe(realPub);
+    expect(verifyEvent(signed)).toBe(true);
+    expect(signed.content).toBe(template.content);
+  });
+
+  it('refuses a decision signer whose key is not the signed-in user', async () => {
+    await nostrAuth.login();
+    const other = generateSecretKey();
+    signEvent.mockImplementation(async (e: any) => finalizeEvent(e, other));
+    await expect(
+      nostrAuth.signHumanEvent({ kind: 31403, created_at: 1, tags: [], content: '{}' }),
+    ).rejects.toThrow(/not the signed-in user/);
+  });
+
   it('binds once at sign-in; N later requests cause ZERO window.nostr.signEvent calls', async () => {
     await nostrAuth.login();
     expect(signEvent).toHaveBeenCalledTimes(1); // the bind itself

@@ -4,23 +4,13 @@ use visionclaw_server::services::nostr_service::NostrService;
 // SettingsActor removed - OptimizedSettingsActor in AppState is the single source of truth
 use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
 use visionclaw_server::{
+    api_routes,
     config::AppFullSettings,
     handlers::{
-        admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
-        client_log_handler, client_messages_handler, consolidated_health_handler,
-        graph_export_handler,
-        mcp_relay_handler::mcp_relay_handler,
-        metrics_handler, multi_mcp_websocket_handler, nostr_handler, pages_handler,
-        presence_handler::{
-            new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
-        },
-        socket_flow_handler::socket_flow_handler,
-        speech_socket_handler::speech_socket_handler,
-        validation_handler, workspace_handler,
+        graph_export_handler, metrics_handler, nostr_handler,
+        presence_handler::{new_room_registry, new_seen_nonce_cache, PresenceHandlerState},
+        validation_handler,
     },
-    services::briefing_service::BriefingService,
-    services::management_api_client::ManagementApiClient,
-    services::nostr_bead_publisher::NostrBeadPublisher,
     services::nostr_bridge::NostrBridge,
     services::speech_service::SpeechService,
     services::{
@@ -33,8 +23,6 @@ use visionclaw_server::{
 
 use actix_cors::Cors;
 use actix_web::{middleware, web, App, HttpServer};
-use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
 // DEPRECATED: std::future imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: Actix dev imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: LocalBoxFuture import removed (was for ErrorRecoveryMiddleware)
@@ -47,7 +35,7 @@ use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::RwLock;
 use tokio::time::Duration;
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
-use visionclaw_server::middleware::{RateLimit, TimeoutMiddleware};
+use visionclaw_server::middleware::TimeoutMiddleware;
 use visionclaw_server::telemetry::agent_telemetry::init_telemetry_logger;
 use visionclaw_server::utils::advanced_logging::init_advanced_logging;
 use visionclaw_server::utils::json::to_json;
@@ -241,6 +229,23 @@ async fn main() -> std::io::Result<()> {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, e));
     }
 
+    // Owner rulings 2026-12-20: the labelled approver roster and the
+    // agent-only sign-off policy. An unknown roster label, a malformed entry or
+    // agent-only sign-off turned on in production without its acknowledgement
+    // refuses start-up (exit 2); in development an enabled agent-only sign-off
+    // is stated in one log line. It reads only the environment, so it runs
+    // here, before any store, actor or GPU device is touched: a refused start
+    // does nothing else, and `tests/startup_refusals.rs` can run the binary
+    // up to this point on a machine without a GPU.
+    visionclaw_server::services::signed_decision::startup_check_or_exit();
+
+    // One server per data directory, held until this process ends: what makes a
+    // signature single-use is in memory. Before any store is opened.
+    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
+    let _sole_process =
+        visionclaw_server::utils::sole_process::claim(std::path::Path::new(&data_dir))
+            .inspect_err(|e| error!("Refusing to start: {e}"))?;
+
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
 
@@ -367,7 +372,6 @@ async fn main() -> std::io::Result<()> {
     // SQLite settings repository for routes (ADR-11 §D5).
     // SettingsActor removed: OptimizedSettingsActor in AppState is the single source of truth.
     info!("Initializing SQLite settings repository for routes");
-    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
     let persistence_membership =
         visionclaw_server::services::data_reconciliation::StoreManifest::from_process();
     info!(
@@ -722,21 +726,6 @@ async fn main() -> std::io::Result<()> {
 
     info!("Skipping redundant StartSimulation message to GraphServiceSupervisor for debugging stack overflow. Simulation should already be running from supervisor's started() method.");
 
-    // --- Briefing + Nostr services ---
-    let management_api_client = ManagementApiClient::new(
-        std::env::var("MANAGEMENT_API_HOST").unwrap_or_else(|_| "agentic-workstation".to_string()),
-        std::env::var("MANAGEMENT_API_PORT")
-            .ok()
-            .and_then(|p| p.parse::<u16>().ok())
-            .unwrap_or(9090),
-        std::env::var("MANAGEMENT_API_KEY").unwrap_or_default(),
-    );
-    let briefing_service = web::Data::new(BriefingService::new(management_api_client));
-
-    // Oxigraph provenance for NostrBeadPublisher deferred to Phase 2 (ADR-11).
-    // todo!("Phase 2: wire OxigraphOntologyRepository into NostrBeadPublisher for provenance triples")
-    let nostr_publisher = web::Data::new(NostrBeadPublisher::from_env());
-
     // Spawn bridge as background task (no-op if FORUM_RELAY_URL is not set).
     if let Some(bridge) = NostrBridge::from_env() {
         tokio::spawn(bridge.run());
@@ -870,10 +859,18 @@ async fn main() -> std::io::Result<()> {
         std::sync::Arc::new(
             visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier::new(),
         );
+    let room_settings =
+        visionclaw_server::services::room_admission::PresenceRoomSettings::from_env();
     let presence_handler_state = web::Data::new(PresenceHandlerState {
         registry: presence_registry,
         identity_verifier: presence_verifier,
         seen_nonces: new_seen_nonce_cache(),
+        max_members_per_room: room_settings.max_members_per_room,
+        admission: std::sync::Arc::new(
+            visionclaw_server::services::room_admission::ConfiguredRoomAdmission::new(
+                room_settings,
+            ),
+        ),
     });
     info!("[ws-presence] XR presence registry + verifier initialised at /ws/presence");
 
@@ -1062,12 +1059,25 @@ async fn main() -> std::io::Result<()> {
             };
 
             let app = App::new()
+            // Innermost, so it runs before every check of a signature and
+            // inside the timeout.
+            .wrap(visionclaw_server::middleware::SignedBody)
             .wrap(middleware::Logger::default())
             .wrap(cors)
             .wrap(middleware::Compress::default())
             .wrap(TimeoutMiddleware::with_config(
                 visionclaw_server::middleware::TimeoutConfig::new(Duration::from_secs(30))
                     .with_override("/api/admin/sync", Duration::from_secs(600))
+                    // Pairing a headset signer waits for the human to approve
+                    // `connect` and `get_public_key` on their signer (NIP-46),
+                    // up to two PAIRING_TIMEOUT waits; under nginx's 120 s.
+                    // The nostrconnect start and status routes answer at once
+                    // (the wait runs in the background), so they keep the
+                    // 30 s default.
+                    .with_override(
+                        "/api/broker/headset-signer/pairings",
+                        Duration::from_secs(110),
+                    )
             ))
 
 
@@ -1099,8 +1109,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(ontology_mutation_service.clone()))
             .app_data(web::Data::new(decision_service.clone()))
             .app_data(settings_repo_data.clone())
-            .app_data(briefing_service.clone())
-            .app_data(nostr_publisher.clone())
             .app_data(validation_service.clone())
             .app_data(physics_service.clone())
             .app_data(semantic_service.clone())
@@ -1112,174 +1120,21 @@ async fn main() -> std::io::Result<()> {
             #[cfg(feature = "solid-pod-embed")]
             let app = app.app_data(solid_state.clone());
 
-            // HTTP 402 payment + exchange state and `/pay/*` routes.
-            // Endpoints are inert until PAY_ENABLED=true (`.info` reports disabled,
-            // gated routes return 403), so this is safe to mount unconditionally.
+            // HTTP 402 payment + exchange state for `/pay/*`. The endpoints are inert
+            // until PAY_ENABLED=true (`.info` reports disabled, gated routes return
+            // 403), so they are safe to mount unconditionally.
             #[cfg(feature = "solid-pod-embed")]
             let app = app
                 .app_data(pay_config_data.clone())
                 .app_data(pay_ledger_data.clone())
-                .app_data(pay_exchange_data.clone())
-                .configure(visionclaw_server::handlers::pay_handler::configure_pay_routes);
+                .app_data(pay_exchange_data.clone());
 
             app
-            // Root-level k8s/Docker probes (the /api/* variants below are kept for back-compat)
-            .route("/healthz", web::get().to(consolidated_health_handler::liveness_probe))
-            .route("/readyz", web::get().to(consolidated_health_handler::readiness_probe))
-            .route("/wss", web::get().to(socket_flow_handler))
-            // ADR-059 §1: authenticated inbound agent_action ingest (agentbox → VisionClaw)
-            .route("/wss/agent-events", web::get().to(visionclaw_server::agent_events::agent_events_ws))
-            .route("/ws/speech", web::get().to(speech_socket_handler))
-            .route("/ws/mcp-relay", web::get().to(mcp_relay_handler))
-
-            .route("/ws/client-messages", web::get().to(client_messages_handler::websocket_client_messages))
-            // PRD-008 §5.3: XR presence WebSocket — Quest 3 native APK multi-user sync
-            .route("/ws/presence", web::get().to(ws_presence))
-            // OpenAPI/Swagger documentation
-            .service(
-                SwaggerUi::new("/swagger-ui/{_:.*}")
-                    .url("/api-docs/openapi.json", visionclaw_server::openapi::ApiDoc::openapi())
-            )
-            .service(
-                web::scope("/api")
-                    // Pre-demo security fix #1 (audit 2026-08-21): when
-                    // PUBLIC_DEMO=read-only, reject every mutating method on the
-                    // whole /api scope with 403. Inert (passthrough) by default.
-                    .wrap(visionclaw_server::middleware::PublicDemoGuard::from_env())
-                    // ADR-142 multi-user RBAC: central gate over the whole /api
-                    // scope. Public reads pass through; mutations require an
-                    // authenticated Editor+, /api/settings writes require
-                    // WriteSettings, and /api/admin/* requires Admin. Auth
-                    // endpoints (/api/auth/*) and client-logs are allowlisted.
-                    // Mode via RBAC_GATE_MODE (enforce|report; default enforce).
-                    .wrap(visionclaw_server::middleware::RbacGate::from_env())
-                    // Client logs route - registered early to avoid scope conflicts
-                    .route("/client-logs", web::post().to(client_log_handler::handle_client_logs))
-                    // ADR-142: RBAC admin management surface (/api/admin/rbac/*)
-                    .configure(admin_rbac_handler::configure_routes)
-                    .service(
-                        web::scope("/settings")
-                            .wrap(RateLimit::per_minute(60))
-                            .configure(visionclaw_server::settings::api::configure_routes)
-                    )
-                    // WS-9: register /ontology/derived BEFORE api_handler::config.
-                    // actix scopes match in registration order by path segment, and
-                    // the /ontology scope (inside api_handler::config) would otherwise
-                    // shadow /ontology/derived → 404. Registering the more-specific
-                    // scope first lets /api/ontology/derived match correctly while
-                    // /api/ontology/* still falls through to the /ontology scope.
-                    .configure(visionclaw_server::handlers::configure_ontology_derived_routes)
-                    // RES-d fix: /ontology/class-count MUST also be registered BEFORE
-                    // api_handler::config for the SAME reason — the broad /ontology
-                    // scope inside api_handler::ontology::config matches the
-                    // /ontology/class-count prefix and, finding no inner route, 404s
-                    // without falling through (actix does not fall through a matched
-                    // scope prefix). Registered here as the more-specific scope, the
-                    // canon DriftCounter's GET /api/ontology/class-count is reachable.
-                    // (Guarded by tests/resd_class_count_route.rs.)
-                    .configure(visionclaw_server::handlers::configure_ontology_class_count_routes)
-                    .configure(api_handler::config)
-                    .configure(workspace_handler::config)
-                    .configure(admin_sync_handler::configure_routes)
-                    .configure(validation_handler::config)
-
-                    // Pipeline admin routes removed (SQLite-specific handlers deleted in Oxigraph migration, ADR-11)
-                    // Cypher query endpoint removed (handler deleted in Oxigraph migration, ADR-11)
-
-                    // Phase 5: Hexagonal architecture handlers
-                    .configure(visionclaw_server::handlers::configure_physics_routes)
-                    .configure(visionclaw_server::handlers::configure_schema_routes)
-                    .configure(visionclaw_server::handlers::configure_nl_query_routes)
-                    .configure(visionclaw_server::handlers::configure_jev_routes)
-                    .configure(visionclaw_server::handlers::configure_pathfinding_routes)
-                    .configure(visionclaw_server::handlers::configure_semantic_routes)
-                    // ADR-2066: `/api/inference/*` removed. Every handler in the
-                    // Phase 7 inference stack extracted an `InferenceService` that
-                    // was never registered as app data, so each route 500'd at the
-                    // extractor. The live reasoning path is
-                    // `GitHubSyncService::run_post_sync_reasoning`, untouched.
-
-                    // Health and monitoring
-                    .configure(consolidated_health_handler::configure_routes)
-
-                    // Observability metrics endpoint
-                    .configure(metrics_handler::configure_routes)
-
-                    // Multi-MCP WebSocket
-                    .configure(multi_mcp_websocket_handler::configure_multi_mcp_routes)
-
-                    .service(web::scope("/pages").configure(pages_handler::config))
-                    .service(web::scope("/bots").configure(api_handler::bots::config))
-                    .configure(bots_visualization_handler::configure_routes)
-                    .configure(|cfg| {
-                        graph_export_handler::configure_routes(cfg, graph_export_data.clone())
-                    })
-
-                    // Ontology agent tools (MCP surface)
-                    .configure(visionclaw_server::handlers::configure_ontology_agent_routes)
-
-                    // Governed decision records + bounded trace (PRD-022 W-B /
-                    // ADR-048): /api/decisions/record is authed like /propose.
-                    .configure(visionclaw_server::handlers::configure_decision_routes)
-
-                    // Solid Pod (embedded solid-pod-rs)
-                    .configure(visionclaw_server::handlers::configure_solid_routes)
-
-                    // Gaussian splat assets, content-addressed (ADR-2170)
-                    .configure(visionclaw_server::handlers::configure_splat_routes)
-
-                    // Image generation via ComfyUI (Flux2)
-                    .configure(visionclaw_server::handlers::configure_image_gen_routes)
-
-                    // Briefing workflow (voice → brief → role agents → debrief)
-                    .configure(visionclaw_server::handlers::configure_briefing_routes)
-
-                    // Memory flash events (RuVector access → WS broadcast to all clients)
-                    .configure(visionclaw_server::handlers::configure_memory_flash_routes)
-
-                    // Live memory cloud: stratified snapshot, vectors, sidecar
-                    // query, health + recall probe (shared state installed below)
-                    .configure(visionclaw_server::handlers::configure_memory_cloud_routes(
-                        memory_cloud_query_limit.clone(),
-                    ))
-
-                    // Enrichment-proposals broker write-back (governance decisions)
-                    .configure(visionclaw_server::handlers::configure_enrichment_proposals_routes)
-
-                    // (WS-9 derived ontology graphs registered earlier — before
-                    // api_handler::config — to avoid the /ontology scope shadowing it.)
-
-                    // Broker inbox read surface (WS-12) — agentbox broker-bridge
-                    .configure(visionclaw_server::handlers::configure_broker_inbox_routes)
-
-                    // GOV-4: git-ingest write-back (`/api/ingest/writeback`) —
-                    // adapts the agentbox git-bridge WriteBackSaga POST onto the
-                    // shared enrichment-decide core (was unregistered → 404).
-                    .configure(visionclaw_server::handlers::configure_ingest_writeback_routes)
-
-                    // RES-a: LivenessHarness — /api/canary/{register,observe,status}
-                    .configure(visionclaw_server::handlers::configure_liveness_routes)
-
-                    // REC-4 (ADR-043 resurrection): four-KPI dashboard —
-                    // /api/kpi/{summary,lineage}
-                    .configure(visionclaw_server::handlers::configure_kpi_routes)
-
-                    // REC-10 (PRD-023 WP-12): Insight Ingestion Loop v1 —
-                    // /api/insight-loop/trace[/{case_id}] (Mesh Velocity source)
-                    .configure(visionclaw_server::handlers::configure_insight_loop_routes)
-
-                    // REC-11 (PRD-023 WP-12): data-moat unified provenance trace —
-                    // /api/trace (joins agent-events + broker decisions on did:nostr)
-                    .configure(visionclaw_server::handlers::configure_trace_routes)
-
-                    // (RES-d /ontology/class-count registered EARLIER — before
-                    // api_handler::config — so the broad /ontology scope does not
-                    // shadow it to a 404. See the WS-9/RES-d note above.)
-
-                    // Layout mode system (ADR-031)
-                    .configure(visionclaw_server::handlers::configure_layout_routes)
-
-            )
+            // Every route, with the gate in front of `/api`: `api_routes`, so that the
+            // tests drive the very tree the server mounts.
+            .configure(|cfg| {
+                api_routes::mount(cfg, graph_export_data.clone(), memory_cloud_query_limit.clone())
+            })
         })
         // Keep a dup of each connection's fd so a /wss client that never reads
         // can be closed from outside its stalled session actor.

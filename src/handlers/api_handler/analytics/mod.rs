@@ -190,9 +190,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
     // Single `/analytics` scope: actix-web does NOT fall through duplicate-prefix
     // scopes. `mutations_only()` gates every state-mutating / compute-triggering
     // POST at `authenticated()` while leaving the public read-only metric GETs
-    // open (the anonymous read-only dashboard consumes them with no token). The
-    // /ws upgrade is a GET, so it carries its own full `authenticated()` wrap to
-    // stay gated despite the scope's mutations_only mode.
+    // open (the anonymous read-only dashboard consumes them with no token).
     cfg.service(
         web::scope("/analytics")
             .wrap(RequireAuth::authenticated().mutations_only())
@@ -305,8 +303,8 @@ pub fn config(cfg: &mut web::ServiceConfig) {
                 web::get().to(pagerank_handlers::get_pagerank_result),
             )
             .service(
+                // Its sign-in is `ws_upgrade::admit`, as for every socket.
                 web::resource("/ws")
-                    .wrap(RequireAuth::authenticated())
                     .route(web::get().to(websocket_integration::gpu_analytics_websocket)),
             ),
     );

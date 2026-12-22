@@ -7,10 +7,10 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 00ee6fb0b7c1be94484b75eb2773440d6645b45e
-verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
-review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
+review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
 repo: visionclaw
 domain: VAULT-corpus-format
 lineage: visionGraph ADR-VG-010 (time, supersession, typed sources, memory kinds), ADR-VG-011 (stamps name a principal key and the instrument), ADR-VG-012 (identity and visibility), ADR-VG-013 (review lifecycle); VisionClaw ADR-2113 (one parser), ADR-2112 (frontmatter-only), VisionFlow ADR-2022 (corpus history); estate plan of 2026-11-25
@@ -62,3 +62,98 @@ The fixture is re-vendored from ontomark tag `v0.10.0` (`fa173a183e65a29944becb6
 - **The only named difference left** is `working/VcConflictPublic` under vocabulary 3, where VisionClaw fails closed (and the principal exception `working/VcHumanName`, which resolves a name through the roster label).
 - **What VisionClaw does with a journal as a source target.** ontomark now resolves a journal by page urn or `[[date]]` as a `sources` target (and flags a date nobody holds). VisionClaw has no such notion: it resolves no `sources` target at all (link integrity covers the vocabulary's relation keys only). A journal is `journals/` furniture, read into `Vault::journals`, outside the ontology pages and with no graph node; `JournalProposal` is read as an ordinary working page, its two typed sources kept as written. `vault validate` over the fixture draws no source finding on either page (the proposal's only finding is `MISSING_DOMAIN`). Pinned by `a_journal_is_furniture_and_a_source_citing_it_is_kept_not_resolved` (vault-core) and `journal_source_target` (vault); no exception is claimed. If a resolver is added, those tests change knowingly.
 - The oracle's recipe (`ORACLE.md`) uses a placeholder for the ontomark checkout; no machine path is tracked in the fixture.
+
+## Amendment — 2026-12-20: visibility fails closed on every vocabulary, and a held-back folder is never public (`9403971269`)
+
+**Who decided.** This is a recommendation, made on privacy grounds because it can only reduce what is published; the estate's owner has not ruled on it in their own words and may reverse it. It brings VisionClaw to the rule ontomark adopted the same day on the same footing (ontomark ADR-OM-014, "Ruling — 2026-12-20: visibility fails closed"; `decide_public` at ontomark `36f75d8`, `held_back` applied by the projection at `2ed9446`).
+
+**What it amends.** Decision 2's sentence "every other page … is public by `public: true` alone and `visibility` is ignored (`Rules::PublicFlag`)" no longer holds. Since `14ec1ad77`:
+
+- A page is public only if no field and no held-back folder says otherwise, on every vocabulary and every page kind. A `public` that is present and is not the YAML boolean `true` (including a null or a string) vetoes; a `visibility` that is present and is not `public` (including `shared`, `private`, a null or an unknown value) vetoes. Then `Rules::PublicFlag` needs `public: true` and `Rules::Visibility` needs `visibility: public`, as before.
+- `Rules::HeldBack` is new: a page in a `misc` or `_misc` folder at any depth (`vault_core::page::is_held_back`, ontomark's `held_back`) is never public. `Rules::for_path` and `Page::is_public` apply it from the page's path, so the corpus sync, the ontology loader, the page API, the vault build's model, graph and staging, and the census all get it without a rule of their own. The vault crate's private copy of the folder list is gone.
+- Conflicts and unreadable values are reported under every rule, so the census now refuses a build over a conflict under vocabulary 2 and on knowledge pages too. `visibility: shared|private` is an explicit "not public" for the ADR-2014 label under vocabulary 2 as well.
+- Known limit (a) in Consequences is closed: the flat fallback still reads `public: true`, but a `visibility` that is not `public` now vetoes there too. Decision 6's "Four knowledge pages that carry `visibility` pin that it is ignored there" is replaced: they pin that it vetoes. `golden.json` is still ontomark v0.10.0's; four more cells where a field says "not public" are listed as fail-closed in both parity tests, and ontomark's current rule agrees with VisionClaw on each.
+
+**Evidence (source and test only; nothing deployed).** `40001e84d` pinned the old rule's three gaps against a transcription of ontomark's (84 held-back cells, 44 where `visibility` was ignored, 8 where an unreadable `public` was ignored, all in the publishing direction). After the change `tests/visibility_rule.rs` requires all 900 cells to equal ontomark's answer, and `tests/ontomark_adversarial.rs` requires VisionClaw's public set to equal `expected/inclusion.json` exactly under vocabulary 3, 2 and none, with no named differences ("Held Scratch" under 3 failed before the fix). `cargo test -p vault-core -p vault -p visionclaw-domain`: every target passes. The root crate's sources changed only in comments and were not built. On visionGraph `origin/main` (`29d6a86dc`, 11,981 pages under `knowledge/` and `working/`, vocabulary 3) the old and new readers agree on every page: 10,071 public under both, 0 changed, no page in a held-back folder, no new problem; VisionClaw tracks no vault of its own beyond test fixtures.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
+
+- `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `vault-core`'s visibility rule is held to ontomark's own table, `conformance/visibility/cases.json`, vendored by hash (`crates/vault-core/tests/fixtures/ontomark-visibility`).
+
+At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark. All seven were wrong here:
+
+- a tagged value (`public: !!bool true`, `visibility: !!str public`): the YAML mapping no longer shows the tag. `visibility::source_is_public` now asks ontomark-parse's reading of the text too, and both must say public;
+- a page under `journals/`, `templates/`, `assets/` or `bases/` at the vault root, or in a dot folder: only `misc` and `_misc` were checked. `page::is_publishable_path` is the whole path rule.
+
+Beyond the table, 200,000 generated pages were compared with ontomark's compiler under vocabularies 3, 2 and none (600,000 answers per reader): the page build published what ontomark holds back 44,826 times before and 0 times after; the domain reader 50,894 times before and 0 after. The domain reader still holds back a public page that begins with a byte-order mark (6,312 answers), because it sees no header there. 600 of the pages are committed with ontomark's answers and the recipe (`ORACLE.md`).
+
+**The decision holds**; decision 2 (which key publishes a page) is unchanged.
+
+## Note — 2026-12-22: the byte-order-mark difference
+
+**Known difference, accepted.** The domain reader (`visionclaw-domain`) holds back a page that begins with a byte-order mark even when ontomark publishes it, because it sees no header there. The page build agrees with ontomark. The difference is in the safe direction: a public page can be missing from the graph, and no held-back page is shown. It stays as it is; saving the page without the mark removes it. It is recorded with the generated pages too (`crates/vault-core/tests/fixtures/ontomark-visibility/ORACLE.md`).
+
+## Amendment — 2026-12-22: VisionClaw reads vocabulary 3 only (`a12e720ee`)
+
+**The follow-up in Consequences is done.** The corpus is on vocabulary 3, so the vocabulary 2 reading paths are removed. This replaces Decision 1's title claim ("beside vocabulary 2"), the vocabulary 2 halves of Decisions 2, 3, 4 and 6, and the "Deleted once the vault is fully on vocabulary 3" list.
+
+**What still produced vocabulary 2 data (read-only survey, 2026-12-21).** visionGraph `origin/main` (`29d6a86dc`) declares version 3: on the knowledge pages every `generated.by` is a `did:nostr:` key; on the working files that have headers it is too, and each has `visibility` and none `public`; no `human:` stamp in either vault. No `human:` value is in the SQLite stores under this repository's `data/`. A deployed instance's stores were not reachable and were not read. One local, unmerged visionGraph branch of October, `resume/prep-ngg1`, is still vocabulary 1 (it has `human:` stamps); it must be migrated before it is used. nostr-rust-forum's promotion guide and end-to-end script describe a `verified` entry `by: human:<npub>`; on this corpus that was already an `INVALID_STAMP` error.
+
+**What the readers do now.**
+
+- `Vocabulary::from_yaml_str` refuses a version below 3 (`vocabulary::MIN_VERSION`) before it reads anything else, with a message that names `ontomark migrate m0002-vocabulary-v3`. The `vault` commands, the build, the ontology loader and the corpus sync all load through it, so each stops.
+- An actor spelt `human:…` does not parse. The stamp is listed in `problems`, `vault validate` reports it as an `INVALID_STAMP` error, and it certifies nobody. `INVALID_STAMP` and `INVALID_SOURCE` are always errors.
+- `Actor::Human`, `Actor::is_human`, the roster-less `is_human_verified`, `PromotionState::of` and `promotion::apply`, `Roster::under_vocabulary`, the `human:<name>` label route, the list form of `working_types`, the npub conversions and the `bech32` dependency are gone. The roster-taking functions carry the plain names.
+- `visibility::Rules` is chosen by the vault and by whether there is a vocabulary at all, not by a version number. A source with no vocabulary still publishes by `public: true` alone, as in ontomark.
+
+**Two items on the old list are kept, because they are not vocabulary 2.** The roster's `generators:` section is live in the corpus (7 entries beside `principals:`). The `public` veto on a working page is the fail-closed rule of the 2026-12-20 amendment.
+
+**Parity with ontomark.** The vendored fixture and `golden.json` are unchanged. Its `v2` publication column is compared with VisionClaw's no-vocabulary reading, which follows the same rule. Five fixture pages carry a `human:` stamp; ontomark still parses that spelling, because its migration must, and VisionClaw does not. They are named in both parity tests (`RETIRED_SPELLING`), and a test requires the list to be exact.
+
+**A vocabulary 2 path the list missed.** The published review counts (`review_binding`, `reviewBinding`) counted a `verified` entry only when its key began `human:`, so every `did:nostr:` review was published as no review. They now follow the roster, as certification does (`1b98e6c6b`), through a hook ontomark-parse added in 0.1.5.
+
+**Evidence (source and test only; nothing deployed).** `crates/vault/tests/vocabulary_2_refused.rs` failed on the code before (`vault validate` accepted a version 1 vocabulary) and passes now. Library tests at the code tip, with 8 test threads: 2174 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The five two-process tests were run alone in the library's own binary three times: 5 passed each time. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/page.rs`: the whole path rule for publication (`is_publishable_path`), and review counts that follow the roster.
+- `crates/vault-core/src/visibility.rs`: the tag-aware reading and the whole path rule of one branch, joined to the vocabulary-3-only rules of the other. `Rules::strictest_for_path` serves the mirror, which has no vocabulary. The answers on ontomark's 600 generated pages are the same before and after the join.
+- `crates/vault-core/tests/visibility_rule.rs`: the matrix covers vocabulary 3 and no vocabulary.
+- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Note — 2026-12-22: the ontomark commits are published
+
+The commits cited above as `2ed9446` and `36f75d8` are part of `8761388` and `86196d8` on ontomark's `main`. The text above is unchanged.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `crates/vault-core/src/page.rs`: formatting only; comments only.
+- `crates/vault-core/tests/ontomark_adversarial.rs`: formatting only.
+- `crates/vault-core/tests/ontomark_v3_parity.rs`: a citation only.
+- `crates/vault-core/tests/visibility_rule.rs`: a citation only.
+- `crates/vault/src/build/publish.rs`: formatting only; example names only: one folder and one page now have invented names.
+- `crates/visionclaw-domain/tests/ontomark_v3_parity.rs`: a citation only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

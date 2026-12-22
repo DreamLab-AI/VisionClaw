@@ -143,7 +143,16 @@ the graph store, not the reverse.
 
 ### Cross-substrate mapping (agentbox → VisionClaw)
 
-`cross_from_agentbox()` (`src/uri/mod.rs:672-719`) is the federation boundary
+VisionClaw embeds [the version 1.1.0 contract](../src/uri/federation-kinds.json)
+from the URI source directory. The historical paths inside its description refer
+to the original build. The archived bridge revision is
+`2496889c00ec939f8c70f82e509304b38972f638`. Run
+`scripts/tests/test-federation-contract.sh` to check the pinned bytes and build
+inputs. Pass a reference checkout as the first argument to compare its bridge
+contract during migration. Preserve the fixture rows and run both translator
+suites before accepting a new version.
+
+`cross_from_agentbox()` (`src/uri/mod.rs`) is the federation boundary
 translator — the counterpart of agentbox `bc20-provenance-bridge.js::toVisionclaw`.
 Closed kind map:
 
@@ -256,7 +265,7 @@ explicitly amend one here with rationale.
 
 ## Cross-repository acceptance qualification — 2026-09-04
 
-The shared local fixture confirms sha256-12 output for identical tested UTF-8 bytes, not arbitrary-object canonicalisation. Precomputed KG addresses are prefix-checked and accept malformed suffixes; complete grammar validation remains open. Rust and JS crossing maps differ on beads, so closed-map correctness does not imply equal coverage. ADR-2023/2025 retain their scoped decisions with these acceptance requirements. See the [estate identifier review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/federation-identifiers.md).
+The shared local fixture confirms sha256-12 output for identical tested UTF-8 bytes, not arbitrary-object canonicalisation. Precomputed addresses must match `^sha256-12-[0-9a-f]{12}$` in full (`is_content_address`, since 2026-09-05; one definition in `crates/visionclaw-domain/src/uri.rs`, checked against agentbox's goldens since 2026-12-21). `bead` crosses in Rust as well (ADR-2072); which kinds cross is read from the shared artefact. ADR-2023/2025 retain their scoped decisions with these acceptance requirements. See the [estate identifier review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/federation-identifiers.md).
 
 ## Mint and identity closeout qualification — 2026-09-04
 

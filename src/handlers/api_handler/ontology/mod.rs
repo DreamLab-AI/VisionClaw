@@ -1407,6 +1407,16 @@ pub async fn websocket_handler(
 ) -> Result<HttpResponse, ActixError> {
     info!("WebSocket upgrade request for ontology updates");
 
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+
     if let Err(error) = check_feature_enabled().await {
         return Ok::<HttpResponse, actix_web::Error>(
             HttpResponse::ServiceUnavailable().json(error),
@@ -1428,7 +1438,7 @@ pub async fn websocket_handler(
 
     let websocket = OntologyWebSocket::new(client_id);
 
-    ws::start(websocket, &req, stream)
+    admission.start(websocket, &req, stream)
 }
 
 // ============================================================================
@@ -1544,7 +1554,7 @@ fn map_state_at_rows(sparql_json: &serde_json::Value) -> Vec<serde_json::Value> 
 /// `validFrom` among them, which is what the timeline overlay needs.
 ///
 /// Read-auth mirrors `/api/ontology/query` (the `AuthenticatedUser` extractor;
-/// dev bypass = `Bearer dev-session-token` + `X-Nostr-Pubkey`). Fails graceful:
+/// dev bypass = `Bearer dev-session-token`). Fails graceful:
 /// an empty provenance graph yields `assertions: []`, `count: 0`.
 pub async fn state_at(
     auth: crate::settings::auth_extractor::AuthenticatedUser,
@@ -1740,6 +1750,14 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 
     cfg.service(
         web::scope("/ontology")
+            // Records every successful write (none cites a signed decision;
+            // the owner's decision is pending). Inside the auth layer below, so
+            // the caller's identity is known when it records.
+            .wrap(
+                crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                    crate::middleware::unsigned_write_audit::Surface::Ontology,
+                ),
+            )
             // WS-0: every state-changing op (POST/PUT/DELETE) gated at power_user;
             // safe GET reads remain public (mutations_only bypasses GET).
             .wrap(RequireAuth::power_user().mutations_only())

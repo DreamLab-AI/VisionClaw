@@ -26,7 +26,7 @@ use vault_core::vocabulary::Vocabulary;
 /// `ontomark` CLI (ADR-OM-005; ontomark `docs/DEPRECATION.md` §2.1, rows
 /// VC-29/VC-30).
 const MOVED_VERBS_HELP: &str =
-    "Moved: `find`, `retrieve`, `tree`, `edit`, `create` and `apply` now live in the `ontomark` CLI.";
+    "Moved: `find`, `retrieve`, `tree`, `edit`, `create` and the ungoverned `apply <proposal.json>` now live in the `ontomark` CLI. `vault apply <case>` here applies only a forum case decided by a human (VisionClaw ADR-2234).";
 
 /// The single door onto the sovereign corpus.
 #[derive(Debug, Parser)]
@@ -74,6 +74,27 @@ enum Command {
     /// from its premises with no engine and no network. The report also
     /// states whether the certified named closure equals Whelk's.
     Certify(CertifyArgs),
+    /// Apply a decided vault case (`vault-<digest>`): verify and admit the
+    /// forum's decision, confirm it with the forum, write the page with a
+    /// stamp citing the decision and the proposal, and post the forum's
+    /// `applied` receipt (VisionClaw ADR-2234). Run it with the key that
+    /// proposed the case. Needs the `apply` build feature.
+    Apply(ApplyArgs),
+    /// Check every page stamped as reviewed (or the pages named): the stamp
+    /// is well-formed, the page is the page it attests, and its decider is a
+    /// human; with `--forum-api` or `--events` (the `apply` build), the cited
+    /// decision exists, verifies, is by a human roster key, is in force and is
+    /// bound to the cited proposal. Exits 0 only when every page checked is
+    /// VERIFIED and at least one was; 3 when the forum could not be asked; 10
+    /// INVALID, 11 SUPERSEDED, 12 CONTENT UNPROVEN, 13 the same in a shallow
+    /// clone, 14 UNVERIFIABLE OFFLINE, 15 a `status: stable` page with no
+    /// review stamp, 16 nothing to check. Private pages are named only with
+    /// `--show-private` (VisionClaw ADR-2234).
+    Verify(VerifyArgs),
+    /// Where the corpus is thin: linked pages with no source, pages nothing
+    /// links to, and pages past their review date. Reads only. Private pages
+    /// are counted, and named only with `--show-private`.
+    Gaps(GapsArgs),
     /// Fix corpus defects in place.
     #[command(subcommand)]
     Repair(RepairCommand),
@@ -256,6 +277,71 @@ struct ProposeArgs {
     secret: Option<String>,
 }
 
+/// `vault apply` arguments.
+#[derive(Debug, Args)]
+struct ApplyArgs {
+    /// The case id, `vault-<64 hex>` (what `vault propose` printed).
+    case: String,
+    /// The applier's own data directory: its case store, request journal and
+    /// lock. Not the server's.
+    #[arg(long, env = "VAULT_APPLY_DATA_DIR")]
+    data_dir: PathBuf,
+    /// The forum's API origin (https://, or http:// on a loopback host).
+    #[arg(long, env = "FORUM_API_URL")]
+    forum_api: Option<String>,
+    /// The forum relay.
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    relay: String,
+    /// The 32-byte hex secret of the key that proposed the case.
+    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    secret: Option<String>,
+    /// Apply a decision signed by a custodial (agent-held) roster key, with no
+    /// human signer. Development vaults only: refused when a production
+    /// profile is declared, and never enabled by an environment variable.
+    /// The page's stamp and the case's record say "no human signer".
+    #[arg(long)]
+    allow_no_human_signer: bool,
+}
+
+/// `vault verify` arguments.
+#[derive(Debug, Args)]
+struct VerifyArgs {
+    /// Page ids to check; every page stamped as reviewed when none.
+    pages: Vec<String>,
+    /// Check the cited events against the forum's API (https://, or http://
+    /// on a loopback host) and relay (`--relay`). Needs the `apply` build.
+    #[arg(long, env = "FORUM_API_URL")]
+    forum_api: Option<String>,
+    /// The forum relay, with `--forum-api`.
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    relay: String,
+    /// Check the cited events against a directory of signed events (`*.json`,
+    /// one event or an array each). Needs the `apply` build.
+    #[arg(long, conflicts_with = "forum_api")]
+    events: Option<PathBuf>,
+    /// A key to sign the forum API's NIP-98 tokens with (a fresh one if not
+    /// given).
+    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    secret: Option<String>,
+    /// Name private pages in the output (by default they are shown as
+    /// `private:<hash of the id>`).
+    #[arg(long)]
+    show_private: bool,
+}
+
+/// `vault gaps` arguments.
+#[derive(Debug, Args)]
+struct GapsArgs {
+    #[command(flatten)]
+    selector: VaultSelector,
+    /// Name at most this many pages per list. The counts are always complete.
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
+    /// Name private pages too (by default they are only counted).
+    #[arg(long)]
+    show_private: bool,
+}
+
 #[derive(Debug, Args)]
 struct GateArgs {
     #[command(flatten)]
@@ -316,6 +402,13 @@ struct BuildArgs {
 }
 
 fn main() -> ExitCode {
+    // The server library logs through `log`; without a logger its warnings
+    // and errors were lost. Warnings and above
+    // by default, `RUST_LOG` to change it; always to stderr.
+    #[cfg(feature = "apply")]
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
+        .target(env_logger::Target::Stderr)
+        .init();
     match run() {
         Ok(code) => code,
         Err(e) => {
@@ -374,6 +467,418 @@ fn load(root: &Path, kinds: &[VaultKind]) -> anyhow::Result<Vec<Vault>> {
             load_vault(&dir).with_context(|| format!("loading {}", dir.display()))
         })
         .collect()
+}
+
+/// `vault apply`: the one implementation lives in the VisionClaw server
+/// library (`services::vault_apply`); this is its command line.
+#[cfg(feature = "apply")]
+fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
+    use visionclaw_server::services::vault_apply::{
+        apply_vault_case, VaultApplyConfig, VaultApplyOutcome,
+    };
+    let secret = args
+        .secret
+        .clone()
+        .context("a signing key is required: --secret or VAULT_NOSTR_SECRET (the key that proposed the case)")?;
+    let cfg = VaultApplyConfig {
+        data_dir: args.data_dir.clone(),
+        repo_root: root.to_path_buf(),
+        vault_dir: root.join(VaultKind::Knowledge.dir_name()),
+        forum_api: args.forum_api.clone(),
+        relay_url: args.relay.clone(),
+        secret_hex: secret,
+        allow_no_human_signer: args.allow_no_human_signer,
+    };
+    if args.allow_no_human_signer {
+        eprintln!(
+            "{}",
+            visionclaw_server::services::vault_apply::NO_HUMAN_SIGNER_WARNING
+        );
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let report = runtime
+        .block_on(apply_vault_case(&cfg, &args.case))
+        .map_err(anyhow::Error::msg)?;
+    emit(json_out, &serde_json::to_value(&report)?, || {
+        match &report.outcome {
+            VaultApplyOutcome::Applied {
+                case_id,
+                page,
+                decision_event_id,
+                proposal_event_id,
+                state,
+                note,
+            } => {
+                println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum accepted the applied receipt from this key");
+                if let Some(n) = note {
+                    println!("  note: {n}");
+                }
+            }
+            VaultApplyOutcome::AlreadyApplied { case_id } => {
+                println!("{case_id} was already applied; nothing written or posted")
+            }
+            VaultApplyOutcome::Refused {
+                case_id,
+                code,
+                reason,
+            } => println!("REFUSED {case_id} [{code}]: {reason}"),
+            VaultApplyOutcome::Held {
+                case_id,
+                class,
+                reason,
+            } => println!("HELD {case_id} [{class}]: {reason}"),
+        }
+        for n in &report.needs_person {
+            println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
+        }
+        for f in &report.kept_files {
+            println!("NEEDS A PERSON: a run that stopped left somebody else's save of a page in {f}; put it where it belongs");
+        }
+        for f in &report.removed_temporary_files {
+            println!("removed {f}, a temporary file left by a run that stopped");
+        }
+    })?;
+    Ok(ExitCode::from(report.exit_code()))
+}
+
+/// `vault verify`: the offline checks here, the events through the server
+/// library when asked (the `apply` build).
+fn verify_cmd(
+    root: &Path,
+    vocab: &Vocabulary,
+    args: &VerifyArgs,
+    json_out: bool,
+) -> anyhow::Result<ExitCode> {
+    use vault::verify::Verdict;
+    let dir = root.join(VaultKind::Knowledge.dir_name());
+    let (pages, unreadable) = vault::verify::load_pages(&dir).map_err(anyhow::Error::msg)?;
+    let roster = vault_core::roster::Roster::load(root).map_err(anyhow::Error::msg)?;
+    let rules = vault_core::visibility::Rules::for_page(VaultKind::Knowledge, Some(vocab));
+    let is_public = |p: &vault_core::page::Page| p.is_public(rules);
+    let reports = match (&args.forum_api, &args.events) {
+        (None, None) => {
+            vault::verify::verify_pages(&pages, &unreadable, &args.pages, &roster, is_public, None)
+        }
+        _ => verify_with_events(&pages, &unreadable, &roster, is_public, args)?,
+    };
+    let reports = match reports {
+        Ok(reports) => reports,
+        // A page named that is not there: the command is refused.
+        Err(why) => {
+            eprintln!("vault: {why}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let unreviewed = if args.pages.is_empty() {
+        vault::verify::stable_without_review(&pages, &roster)
+    } else {
+        0
+    };
+    let count = |label: &str| {
+        reports
+            .iter()
+            .filter(|r| r.verdict.label() == label)
+            .count()
+    };
+    let (verified, superseded, unproven, unchecked, offline, invalid) = (
+        count("VERIFIED"),
+        count("SUPERSEDED"),
+        count("CONTENT UNPROVEN"),
+        count("NOT CHECKED"),
+        count("UNVERIFIABLE OFFLINE"),
+        count("INVALID"),
+    );
+    let reason = |r: &vault::verify::PageReport| match &r.verdict {
+        Verdict::Invalid(why) | Verdict::NotChecked(why) => {
+            Some(why.shown(r.public, args.show_private))
+        }
+        _ => None,
+    };
+    let rows: Vec<serde_json::Value> = reports
+        .iter()
+        .map(|r| {
+            json!({
+                "page": vault::verify::display_name(r, args.show_private),
+                "verdict": r.verdict.label(),
+                "reason": reason(r),
+                "events": match &r.verdict {
+                    Verdict::Verified { source } | Verdict::ContentUnproven { source, .. } => Some(source.clone()),
+                    _ => None,
+                },
+                "superseded_by": match &r.verdict {
+                    Verdict::Superseded { by } => Some(by),
+                    _ => None,
+                },
+                "shallow_clone": matches!(r.verdict, Verdict::ContentUnproven { shallow: true, .. }),
+            })
+        })
+        .collect();
+    let exit = vault::verify::exit_code(&reports, unreviewed);
+    let value = json!({
+        "pages": rows,
+        "verified": verified,
+        "superseded": superseded,
+        "content_unproven": unproven,
+        "not_checked": unchecked,
+        "unverifiable_offline": offline,
+        "invalid": invalid,
+        "stable_without_review": unreviewed,
+        "exit_code": exit,
+    });
+    emit(json_out, &value, || {
+        for r in &reports {
+            let name = vault::verify::display_name(r, args.show_private);
+            match &r.verdict {
+                Verdict::Verified { source } => println!(
+                    "VERIFIED {name} (the page is what the signed change gives; events: {source})"
+                ),
+                Verdict::Superseded { by } => println!(
+                    "SUPERSEDED {name}: the page is what an earlier signed change gave, but a later change made to it \
+                     (decision {by}) was signed and still stands; the page was put back to an earlier version"
+                ),
+                Verdict::ContentUnproven { source, shallow: true } => println!(
+                    "CONTENT UNPROVEN {name}: this is a shallow clone, and the page the signed change was made to is \
+                     not in the part of the history it has (events: {source}); run `git fetch --unshallow` and verify \
+                     again"
+                ),
+                Verdict::ContentUnproven { source, shallow: false } => println!(
+                    "CONTENT UNPROVEN {name}: a human signed a change to this page (events: {source}), but the page it \
+                     was made to is not in the git history here, so the content was compared with nothing and may have \
+                     been edited by hand"
+                ),
+                Verdict::UnverifiableOffline => println!(
+                    "UNVERIFIABLE OFFLINE {name}: the stamp is consistent with the page; its decision was not fetched \
+                     or verified, so it is still only a claim"
+                ),
+                Verdict::NotChecked(_) | Verdict::Invalid(_) => {
+                    println!("{} {name}: {}", r.verdict.label(), reason(r).unwrap_or_default())
+                }
+            }
+        }
+        println!(
+            "{verified} verified, {superseded} superseded, {unproven} content unproven, {unchecked} not checked, {offline} \
+             unverifiable offline, {invalid} invalid"
+        );
+        if reports.is_empty() {
+            println!("nothing was checked: no page has a review stamp");
+        }
+        match unreviewed {
+            0 => {}
+            1 => println!("1 page says `status: stable` with no review stamp; nothing here says who made it so"),
+            n => println!("{n} pages say `status: stable` with no review stamp; nothing here says who made them so"),
+        }
+    })?;
+    Ok(ExitCode::from(exit))
+}
+
+/// `vault gaps`: three ranked lists per vault. Always exits 0: a gap is a
+/// question for a person, not a failure.
+fn gaps_cmd(
+    root: &Path,
+    vocab: &Vocabulary,
+    args: &GapsArgs,
+    json_out: bool,
+) -> anyhow::Result<ExitCode> {
+    use vault::gaps::{Gap, Listed};
+    let named = |list: &Listed| -> Vec<Gap> {
+        let private: &[Gap] = if args.show_private {
+            &list.private
+        } else {
+            &[]
+        };
+        list.public
+            .iter()
+            .take(args.limit)
+            .chain(private.iter().take(args.limit))
+            .cloned()
+            .collect()
+    };
+    let now = time::OffsetDateTime::now_utc();
+    let vaults = load(root, &args.selector.kinds())?;
+    let found: Vec<_> = vaults
+        .iter()
+        .map(|v| (v.kind.dir_name(), vault::gaps::find(v, vocab, now)))
+        .collect();
+    let lists = |g: &vault::gaps::Gaps| {
+        [
+            (
+                "unsourced",
+                "linked to, but naming no source",
+                g.unsourced.clone(),
+            ),
+            ("orphaned", "linked to by no other page", g.orphaned.clone()),
+            ("overdue", "past their review date", g.overdue.clone()),
+            (
+                "unreadable_date",
+                "with a review date that is not a date",
+                g.unreadable_date.clone(),
+            ),
+        ]
+    };
+    let value: serde_json::Map<String, serde_json::Value> = found
+        .iter()
+        .map(|(name, gaps)| {
+            let mut out = serde_json::Map::new();
+            out.insert("pages".into(), json!(gaps.pages));
+            for (key, _, list) in lists(gaps) {
+                let pages: Vec<_> = named(&list)
+                    .iter()
+                    .map(|g| json!({ "path": g.path, "links": g.links, "stale_after": g.stale_after }))
+                    .collect();
+                out.insert(
+                    key.into(),
+                    json!({ "public": list.public.len(), "private": list.private.len(), "listed": pages }),
+                );
+            }
+            ((*name).to_owned(), out.into())
+        })
+        .collect();
+    emit(json_out, &value.into(), || {
+        for (name, gaps) in &found {
+            println!("{name}: {} pages", gaps.pages);
+            for (key, meaning, list) in lists(gaps) {
+                println!(
+                    "  {key}: {} public, {} private ({meaning})",
+                    list.public.len(),
+                    list.private.len()
+                );
+                for g in named(&list) {
+                    match (key, &g.stale_after) {
+                        ("unsourced", _) => println!("    {} ({} links)", g.path, g.links),
+                        ("overdue" | "unreadable_date", Some(date)) => {
+                            println!("    {} ({date})", g.path);
+                        }
+                        _ => println!("    {}", g.path),
+                    }
+                }
+            }
+        }
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The events behind each stamp, through the server library's verifier.
+#[cfg(feature = "apply")]
+fn verify_with_events(
+    pages: &[vault_core::page::Page],
+    unreadable: &[vault::verify::Unreadable],
+    roster: &vault_core::roster::Roster,
+    is_public: impl Fn(&vault_core::page::Page) -> bool,
+    args: &VerifyArgs,
+) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+    use visionclaw_server::services::vault_verify::{EventSource, VaultVerifier};
+    struct Check<'a> {
+        runtime: &'a tokio::runtime::Runtime,
+        verifier: &'a VaultVerifier,
+    }
+    impl vault::verify::EventCheck for Check<'_> {
+        fn check(
+            &mut self,
+            page_id: &str,
+            stamp: &vault_core::apply::DecisionStamp,
+        ) -> Result<vault::verify::Backing, vault::verify::NotBacked> {
+            use vault::verify::NotBacked;
+            match self.runtime.block_on(self.verifier.check(page_id, stamp)) {
+                Ok(b) => Ok(vault::verify::Backing {
+                    source: b.source,
+                    proposal: b.proposal,
+                    citation: b.citation,
+                }),
+                Err(e) => {
+                    let (into, kind): (fn(_) -> _, _) = if e.unanswered {
+                        (
+                            NotBacked::Unanswered,
+                            "the forum could not be asked; run it again later",
+                        )
+                    } else {
+                        (
+                            NotBacked::Refuted,
+                            "the signed events do not back its stamp",
+                        )
+                    };
+                    Err(into(vault::verify::Reason {
+                        kind,
+                        detail: e.why,
+                        other_page: e.other_page,
+                    }))
+                }
+            }
+        }
+
+        fn prior(&mut self, page: &vault_core::page::Page, base: &str) -> Option<String> {
+            vault::history::page_with_digest(&page.path, base)
+        }
+
+        fn shallow(&mut self, page: &vault_core::page::Page) -> bool {
+            vault::history::is_shallow(&page.path)
+        }
+
+        fn later(
+            &mut self,
+            page: &vault_core::page::Page,
+        ) -> Vec<vault_core::apply::DecisionStamp> {
+            let digest = vault_core::apply::page_digest(Some(&page.source));
+            vault::history::changes_made_to(&page.path, &digest)
+        }
+    }
+    let source = match &args.events {
+        Some(dir) => EventSource::Directory(dir.clone()),
+        None => EventSource::Forum {
+            api: args.forum_api.clone(),
+            relay_url: args.relay.clone(),
+            secret_hex: args.secret.clone(),
+        },
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let verifier = runtime
+        .block_on(VaultVerifier::connect(source))
+        .map_err(anyhow::Error::msg)?;
+    let mut check = Check {
+        runtime: &runtime,
+        verifier: &verifier,
+    };
+    let reports = vault::verify::verify_pages(
+        pages,
+        unreadable,
+        &args.pages,
+        roster,
+        is_public,
+        Some(&mut check),
+    );
+    drop(check);
+    runtime.block_on(verifier.close());
+    Ok(reports)
+}
+
+/// Without the `apply` build the events cannot be checked: the offline
+/// checks are this build's; the decision chain's verification and "in
+/// force" are the server library's.
+#[cfg(not(feature = "apply"))]
+fn verify_with_events(
+    _pages: &[vault_core::page::Page],
+    _unreadable: &[vault::verify::Unreadable],
+    _roster: &vault_core::roster::Roster,
+    _is_public: impl Fn(&vault_core::page::Page) -> bool,
+    _args: &VerifyArgs,
+) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+    anyhow::bail!(
+        "vault verify --forum-api/--events needs a vault built with `--features apply` (the decision chain is verified \
+         and judged in force by the VisionClaw server library); without them this build checks the stamps offline"
+    )
+}
+
+/// `vault apply` in a build without the `apply` feature.
+#[cfg(not(feature = "apply"))]
+fn apply_case(_root: &Path, args: &ApplyArgs, _json_out: bool) -> anyhow::Result<ExitCode> {
+    anyhow::bail!(
+        "vault apply {} needs a vault built with `--features apply` (it links the VisionClaw server library); this \
+         build does not include it",
+        args.case
+    )
 }
 
 fn emit(json: bool, value: &serde_json::Value, prose: impl FnOnce()) -> anyhow::Result<()> {
@@ -522,7 +1027,7 @@ fn run() -> anyhow::Result<ExitCode> {
             // grouped-signing refusal points at. `signed: false` and no `event`
             // say plainly that nothing here could be posted.
             if args.dry_run && proposal.is_grouped() {
-                let value = json!({ "proposal": proposal, "signed": false });
+                let value = json!({ "proposal": proposal, "case_id": vault_core::apply::case_id_for(&proposal), "signed": false });
                 emit(cli.json, &value, || {
                     println!(
                         "{}",
@@ -540,9 +1045,10 @@ fn run() -> anyhow::Result<ExitCode> {
             let unsigned = nostr::action_request(&proposal, &pubkey, created_at)
                 .map_err(anyhow::Error::msg)?;
             let signed = nostr::sign(unsigned, &key).map_err(anyhow::Error::msg)?;
+            let case_id = vault_core::apply::case_id_for(&proposal);
 
             if args.dry_run {
-                let value = json!({ "proposal": proposal, "event": signed });
+                let value = json!({ "proposal": proposal, "case_id": case_id, "event": signed });
                 emit(cli.json, &value, || {
                     println!(
                         "{}",
@@ -553,9 +1059,10 @@ fn run() -> anyhow::Result<ExitCode> {
             }
 
             let id = nostr::publish(&signed, &args.relay, Some(&key))?;
-            let value = json!({ "proposal": proposal, "event_id": id, "relay": args.relay });
+            let value = json!({ "proposal": proposal, "case_id": case_id, "event_id": id, "relay": args.relay });
             emit(cli.json, &value, || {
                 println!("posted 31402 {id} to {}", args.relay);
+                println!("case {case_id}");
             })?;
             Ok(ExitCode::SUCCESS)
         }
@@ -637,6 +1144,9 @@ fn run() -> anyhow::Result<ExitCode> {
         }
 
         Command::Panel(_) => unreachable!("handled before the repository is resolved"),
+        Command::Apply(args) => apply_case(&root, args, cli.json),
+        Command::Verify(args) => verify_cmd(&root, &vocab, args, cli.json),
+        Command::Gaps(args) => gaps_cmd(&root, &vocab, args, cli.json),
 
         Command::Gate(args) => {
             let tier = gate::Tier::parse(&args.tier);
@@ -924,6 +1434,18 @@ mod tests {
             // clap renders an InvalidValue as exit 2, which is the contract.
             assert_eq!(error.exit_code(), 2, "{args:?}");
         }
+        // The ungoverned `apply <proposal.json> --expect …` moved too. The
+        // name now belongs to the governed `vault apply <case>` (ADR-2234),
+        // which takes no `--expect`: the old invocation is still refused
+        // (exit 2) before anything is read or written.
+        let error = parse(&["apply", "proposal.json", "--expect", "docs=1"])
+            .expect_err("the old apply must be rejected");
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::UnknownArgument,
+            "{error}"
+        );
+        assert_eq!(error.exit_code(), 2);
     }
 
     #[test]
@@ -955,7 +1477,6 @@ mod tests {
             vec!["tree", "Spatial Computing"],
             vec!["edit", "Knowledge Graph", "--set", "status=stable"],
             vec!["create", "staged.md", "--expect", "docs=1"],
-            vec!["apply", "proposal.json", "--expect", "docs=1"],
         ] {
             let error = parse(&args).expect_err(&format!("{args:?} must be rejected"));
             assert_eq!(

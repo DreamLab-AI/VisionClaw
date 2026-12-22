@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 78e19c8da26692a84c485be57eab301d321cbc07
+verified_commit: 8ee26bea9d9b491a3f439e6f426985364b4f654a
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -17,6 +17,10 @@ lineage: "legacy ADR-011, ADR-142; corrects the aspiration that NIP-98 is the so
 ---
 
 # ADR-2009 — Two request-auth realms coexist — NIP-98 signatures and login-derived session bearers
+
+> **Current state, 2026-12-22.** The agent-events, client-messages, MCP relay and multi-MCP sockets take a signed event only, and a legacy session does not open them. The question the note of 2026-12-21 below leaves open is settled: those sockets moved to NIP-98 (ADR-2058, Amendment of 2026-12-22). What that note says of legacy sessions on REST still holds.
+
+> **Earlier state, 2026-12-21 (its part on the four sockets is replaced by the note above).** **Correction to the Decision.** Legacy sessions are off by default since the amendment of 2026-10-19, so they are not "accepted on REST" unless `VISIONCLAW_LEGACY_SESSIONS` is on. NIP-98 is also not the only realm agents use: the agent-events, client-messages, MCP relay and multi-MCP sockets check only a legacy session, so by default a release build refuses every client there. Whether those sockets move to NIP-98 or are retired is open.
 
 ## Context
 
@@ -180,3 +184,22 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397` 
 ## Re-verification — 2026-11-21 (`78e19c8da`)
 
 `git diff b188b0397..78e19c8da -- src/utils/auth.rs src/services/nostr_service.rs src/middleware/rbac_gate.rs client/src/services/api/authInterceptor.ts` touches one function: `update_user_api_keys` (`nostr_service.rs:607`) now patches the stored provider keys (absent leaves a key unchanged, empty string clears) instead of replacing the record (W3-02). No realm, freshness, session-key or RBAC line changed. Every `nostr_service.rs` anchor cited after `:607` in the amendments above has moved down by 14 lines (`validate_session` `:647`, `refresh_session` `:663`, `get_session` `:748`, `session_is_fresh` `:771`, `verify_nip98_identity` `:811`). Decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+- `src/services/nostr_service.rs` (`b4b9f7dbe`) gains two `#[cfg(test)]` hooks (`age_session_for_test`, `token_expiry_for_test`); no production code changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. `src/services/nostr_service.rs`: the login that mints a legacy session takes only a fresh, single-use NIP-98 event for its own address. Sessions stay off by default, and four program sockets no longer take one (ADR-2058). A session's user is now found from its token alone (`session_user`, `get_session`): `X-Nostr-Pubkey` is read nowhere, and the informational `/api/auth/nostr` reads that accepted it without proof answer 401. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`nostr_service.rs`: identities are the parsed, lower-case key wherever they are stored or compared; a browser session key cannot log in, whether or not its event names the user it is bound to; an open socket can ask whether a session key is still bound. `rbac_gate.rs`: as recorded in ADR-2011. Both realms and their order are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `redis` feature compiles; `cargo check --features redis` passes. No behaviour changes.

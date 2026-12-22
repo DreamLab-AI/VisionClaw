@@ -17,7 +17,8 @@ impl Did {
         if rest.len() != 64 || !rest.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(RoomError::InvalidDid { did: s });
         }
-        Ok(Self(s))
+        // Hex may arrive in either case; one key has one `Did`.
+        Ok(Self(s.to_ascii_lowercase()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -52,7 +53,8 @@ impl RoomId {
         if hex.len() != 12 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(RoomError::InvalidUrn { urn: s });
         }
-        Ok(Self(s))
+        // Hex may arrive in either case; one room has one `RoomId`.
+        Ok(Self(s.to_ascii_lowercase()))
     }
 
     pub fn as_str(&self) -> &str {

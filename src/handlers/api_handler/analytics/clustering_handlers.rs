@@ -418,28 +418,31 @@ pub(crate) async fn perform_clustering(
         }
     };
 
-    let host = std::env::var("MCP_HOST").unwrap_or_else(|_| "localhost".to_string());
-    let port = std::env::var("MCP_TCP_PORT")
-        .unwrap_or_else(|_| "9500".to_string())
-        .parse::<u16>()
-        .unwrap_or(9500);
-
-    let mcp_client = create_mcp_client(&McpServerType::ClaudeFlow, &host, port);
-
-    let agents = match mcp_client.query_agent_list().await {
-        Ok(agent_list) => {
-            info!(
-                "Retrieved {} agents from MCP server for clustering",
-                agent_list.len()
-            );
-            agent_list
-        }
-        Err(e) => {
-            warn!(
-                "Failed to get agents from MCP server, using graph data: {}",
-                e
-            );
+    let agents = match crate::services::integration_config::mcp_target(
+        crate::services::integration_config::process_env,
+    ) {
+        None => {
+            info!("MCP server not configured (set MCP_HOST); clustering uses graph data only");
             Vec::new()
+        }
+        Some((host, port)) => {
+            let mcp_client = create_mcp_client(&McpServerType::ClaudeFlow, &host, port);
+            match mcp_client.query_agent_list().await {
+                Ok(agent_list) => {
+                    info!(
+                        "Retrieved {} agents from MCP server for clustering",
+                        agent_list.len()
+                    );
+                    agent_list
+                }
+                Err(e) => {
+                    warn!(
+                        "Failed to get agents from MCP server, using graph data: {}",
+                        e
+                    );
+                    Vec::new()
+                }
+            }
         }
     };
 

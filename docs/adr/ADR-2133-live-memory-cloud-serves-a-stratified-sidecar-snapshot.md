@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -16,6 +16,8 @@ domain: PROTOCOL-registry
 ---
 
 # ADR-2133 — The memory cloud serves a live stratified snapshot of the RuVector sidecar, and query results come from the sidecar's own index
+
+> **Current state, 2026-12-21.** **The read-only role has no provisioner that I could find.** The sidecar's owner is the operator's deployment repository now, not Agentbox, and `ruvector_reader` appears nowhere in that repository. Check which role the connection string uses before claiming least privilege.
 
 ## Context
 `EmbeddingCloudLayer` read a static `client/public/embedding-cloud.json` (April 2026) from
@@ -279,3 +281,19 @@ Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a937
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff c143ef890..b188b0397 -- src/utils/auth.rs`). Dev-mode admission (`dev_full_bypass_active`, `auth.rs:116`) and the `require_power_user` guards are untouched. Two changes to `auth.rs` bear on callers: `dev_bypass_permitted` now also refuses a request whose `X-Real-IP` / `X-Forwarded-For` names a non-loopback client (so a caller reaching the memory-cloud endpoints through a same-host proxy that forwards the client address no longer passes on the dev token; ADR-2012), and a bound session key is refused `403 session_key_scope` only on the key-binding, API-key and RBAC-admin routes (ADR-2205), none of which is a memory-cloud route. Decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff b188b0397..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose changes are the removal of the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up by ten), the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` estate-scene repoint from `agentbox` to `stratum-extensions`. None touches the memory-cloud settings. Anchors at `a33927b16`: dev service `RUVECTOR_PG_CONNINFO` (empty default) `docker-compose.unified.yml:174`, `MEMORY_CLOUD_SAMPLE:-30000` `:175`, `MEMORY_CLOUD_REFRESH_SECS:-900` `:176`, `MEMORY_CLOUD_EXCLUDE_NAMESPACES:-personal-context` `:177`, `MEMORY_CLOUD_QUERY_PER_MINUTE:-30` `:180`; production service the same block at `:307-313`. The 2026-11-17 amendment's `docker-compose.unified.yml:247-248` and `:126` are now `:237-238` and `:126`: the dev ports still publish on `${VISIONCLAW_BIND:-127.0.0.1}` and `VISIONCLAW_DEV_MODE` still defaults to `0`. The Rust and client governed paths are unchanged in the range. The decision holds. The statement that the sidecar's owner is agentbox is prose about another repository and was not re-checked; nothing in this diff alters it. Read from the diff and source only; no test or live query was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. `src/middleware/rate_limit.rs`: the client key comes from the TCP peer unless a trusted proxy names another; the memory-cloud budget is per user and does not use it. The decision holds.

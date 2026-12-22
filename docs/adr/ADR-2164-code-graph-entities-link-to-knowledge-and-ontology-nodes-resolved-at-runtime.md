@@ -3,11 +3,11 @@ id: ADR-2164
 title: Code-graph entities link to knowledge-graph and ontology nodes, resolved at runtime
 date: 2026-10-30
 decision_status: accepted
-implementation_status: none
-activation_status: inactive
+implementation_status: complete
+activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 00669b7a2b8bca15702b8173df1dab268144c3ec
+verified_commit: 75e7ec8c9f0f2fef78629cd87ac7b72efd72e20e
 verified_paths: []
 owner: jjohare
 review_trigger: the vault/KG schema gaining a code-reference property; Codescape ingesting Document nodes; Codescape gaining NIP-98 (its P6) or an egress change; a second link source being proposed; the initial-load node cap or its quality ordering changing; ADR-2161 link records going live
@@ -16,9 +16,13 @@ domain: XR-client
 depends_on: [ADR-2143, ADR-2158, ADR-2159]
 amends: []
 relates: [ADR-2135, ADR-2161, ADR-2024, ADR-2021]
+evidence_class: source+test
+acceptance_boundary: "Source and headless tests only (GUT on Godot 4.8-beta2 and the gdext crate's Rust tests, 2026-12-21). Trial E3 on a headset has not been run, so its expectations are unproven on a device."
 ---
 
 # ADR-2164 — Code-graph entities link to knowledge-graph and ontology nodes, resolved at runtime
+
+> **Current state, 2026-12-21.** The join (`xr-client/rust/src/link_index.rs`), the link layer, eight `@ontology` seeds, and Codescape's `ontology_refs` and `/api/graph/ontology-refs` (at the pinned submodule commit) exist; "Nothing is built" under Verification is history. Expectation L6, on the live estate, was not run. The status moves from `none`/`inactive` to `complete`/`staged` with this note; trial E3 on a headset is what activation waits for.
 
 ## External review note, 2026-11-02
 

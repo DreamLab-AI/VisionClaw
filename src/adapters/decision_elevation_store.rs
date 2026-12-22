@@ -31,20 +31,15 @@
 //!
 //! ## Lifecycle
 //!
-//! ```text
-//! pending ──broker approve──▶ approved ──claim──▶ applying ──PR recorded──▶ elevating ──merged──▶ published
-//!    │                            │                        └──closed unmerged▶ abandoned
-//!    │                            └──(before claim)──▶ resumed at boot
-//!    │                               applying without PR URL requires manual reconciliation
-//!    ├──broker reject──▶ rejected            (terminal)
-//!    ├──amend/delegate─▶ reviewed            (terminal)
-//!    ├──31402 publish failed──▶ publish_failed (terminal)
-//!    └──TTL exceeded at boot──▶ expired      (terminal, with a 31404 receipt)
-//! ```
-//!
-//! `approved` / `rejected` / `reviewed` are written atomically by
-//! `record_decision` (it derives them through `status_for_outcome`), so the
-//! decision row and the case status can never disagree.
+//! A decision-elevation case moves only through the one state machine,
+//! [`crate::adapters::sqlite_enrichment_repository::lifecycle`], shared with
+//! the class-elevation actor: `pending → approved → applying → elevating →
+//! elevated | abandoned`, `applying → failed` (with the reason; a deliberate
+//! retry returns it to `approved`), `pending → rejected | reviewed | expired
+//! | publish_failed`, `approved → superseded`. Until the third independent
+//! review (2026-12-21) this module wrote its own statuses (`published`,
+//! `mark_terminal`, a read-then-upsert `mark_elevating`); rows written then
+//! are read as they are (`published` reads as `elevated`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -52,50 +47,12 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::adapters::sqlite_enrichment_repository::{
-    EnrichmentProposal, Result, SqliteEnrichmentRepository, StoredDecision,
+    CaseState, EnrichmentProposal, Result, SqliteEnrichmentRepository,
 };
 
 /// `enrichment_proposals.category` tag marking a decision-elevation case. Read
 /// paths filter on it so decision cases and enrichment cases stay disjoint.
 pub const CATEGORY: &str = "decision-elevation";
-
-/// How many rows a reconciliation scan reads. Bounded by `MAX_OPEN_CASES` (16)
-/// in practice; the headroom covers terminal rows interleaved by `updated_at`.
-pub const RECONCILE_SCAN_LIMIT: i64 = 500;
-
-/// Fine-grained lifecycle statuses. `approved` / `rejected` / `reviewed` are
-/// produced by `status_for_outcome` inside `record_decision` and are re-declared
-/// here so the whole vocabulary reads in one place.
-pub mod status {
-    /// Case published to the forum, awaiting a human decision.
-    pub const PENDING: &str = "pending";
-    /// Broker approved; no application has been claimed yet.
-    pub const APPROVED: &str = "approved";
-    /// Application claimed; upstream outcome may be unknown. Reconcile manually.
-    pub const APPLYING: &str = "applying";
-    /// Corpus PR is open and being polled for a terminal git state (GOV-2).
-    pub const ELEVATING: &str = "elevating";
-    /// PR merged — the decision reached the corpus.
-    pub const PUBLISHED: &str = "published";
-    /// PR closed unmerged — elevation abandoned.
-    pub const ABANDONED: &str = "abandoned";
-    /// Broker rejected; the decision stays runtime-only.
-    pub const REJECTED: &str = "rejected";
-    /// Broker answered amend/delegate; no corpus write follows.
-    pub const REVIEWED: &str = "reviewed";
-    /// The kind-31402 case publish failed, so no human can ever answer it.
-    pub const PUBLISH_FAILED: &str = "publish_failed";
-    /// Open past the TTL and timed out at boot reconciliation, with a receipt.
-    pub const EXPIRED: &str = "expired";
-
-    /// Statuses that need no further work: the case is closed for good.
-    pub fn is_terminal(s: &str) -> bool {
-        matches!(
-            s,
-            PUBLISHED | ABANDONED | REJECTED | REVIEWED | PUBLISH_FAILED | EXPIRED
-        )
-    }
-}
 
 /// One durable decision-elevation case. `case_id` and `status` are columns; the
 /// remaining fields ride in `proposal_json` (see [`CaseBody`]).
@@ -113,6 +70,9 @@ pub struct DecisionCase {
     pub pr_url: Option<String>,
     /// Unix seconds at which the case was opened. Drives the TTL timeout.
     pub opened_at_s: i64,
+    /// The signed kind-31402 that opened the case, recorded once after it was
+    /// published ([`DecisionElevationStore::stamp_request`]).
+    pub request_event_id: Option<String>,
 }
 
 /// The `proposal_json` body — everything not already carried by a column.
@@ -126,6 +86,8 @@ struct CaseBody {
     pr_url: Option<String>,
     #[serde(default)]
     opened_at_s: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_event_id: Option<String>,
 }
 
 impl DecisionCase {
@@ -144,9 +106,10 @@ impl DecisionCase {
             file_path: file_path.into(),
             draft: draft.into(),
             summary: summary.into(),
-            status: status::PENDING.into(),
+            status: CaseState::Pending.as_str().into(),
             pr_url: None,
             opened_at_s,
+            request_event_id: None,
         }
     }
 
@@ -158,6 +121,7 @@ impl DecisionCase {
             summary: self.summary.clone(),
             pr_url: self.pr_url.clone(),
             opened_at_s: self.opened_at_s,
+            request_event_id: self.request_event_id.clone(),
         };
         Ok(EnrichmentProposal {
             case_id: self.case_id.clone(),
@@ -184,6 +148,7 @@ impl DecisionCase {
             summary: body.summary,
             status: p.status.clone(),
             pr_url: body.pr_url,
+            request_event_id: body.request_event_id,
             // Fall back to the row's own creation stamp for a body written
             // before `opened_at_s` existed, so the TTL still has an anchor.
             opened_at_s: if body.opened_at_s > 0 {
@@ -228,79 +193,93 @@ impl DecisionElevationStore {
         Path::new(&data_dir).join("enrichment.sqlite3")
     }
 
-    /// Persist a newly opened case (status `pending`). Written *before* the
-    /// kind-31402 publish so the durable record can never be the thing that is
-    /// missing; a publish that then fails is closed out with
-    /// [`Self::mark_terminal`] and `publish_failed`.
+    /// Persist a newly opened case (status `pending`, no request id yet).
+    /// Written *before* the kind-31402 publish so the durable record is never
+    /// the thing that is missing; a publish that fails, or a case the forum
+    /// did not take, is closed with [`Self::mark_publish_failed`].
+    ///
+    /// Insert-only: a case id that already has a row, in any status, is
+    /// refused (`CaseExists`) and the row is left as it is.
     pub async fn open_case(&self, case: &DecisionCase) -> Result<()> {
-        let row = case.to_row().map_err(|e| {
+        self.repo.open_case(&Self::row(case)?).await
+    }
+
+    fn row(case: &DecisionCase) -> Result<EnrichmentProposal> {
+        case.to_row().map_err(|e| {
             crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError::Serialization(
                 e.to_string(),
             )
-        })?;
-        self.repo.create_or_update(&row).await
+        })
     }
 
-    /// Record a broker decision atomically (INSERT decision + UPDATE case
-    /// status, one transaction). Returns the decision row id; a re-delivered
-    /// signed event returns the existing id and writes nothing (ADR-2006).
-    pub async fn record_decision(&self, d: &StoredDecision) -> Result<i64> {
-        self.repo.record_decision(d).await
+    /// Record the id of the signed request that opened a pending case, once.
+    pub async fn stamp_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+        self.repo.stamp_request(case_id, request_event_id).await
     }
 
-    /// Claim one approved operation. An `applying` row is an uncertain external
-    /// result until its PR URL is durably recorded; boot never retries it blindly.
-    pub async fn claim_application(&self, case_id: &str) -> Result<bool> {
-        self.repo.claim_application(case_id).await
+    /// `pending → publish_failed`, with the reason.
+    pub async fn mark_publish_failed(&self, case_id: &str, reason: &str) -> Result<bool> {
+        self.repo.mark_publish_failed(case_id, reason).await
     }
 
-    /// Stamp the opened corpus PR onto the case and move it to `elevating`.
-    /// Re-reads the row so the draft body is preserved verbatim.
-    pub async fn mark_elevating(&self, case_id: &str, pr_url: &str) -> Result<()> {
-        let Some(mut case) = self.get(case_id).await? else {
-            return Ok(()); // unknown case — nothing to stamp (no-op, like set_status)
-        };
-        case.pr_url = Some(pr_url.to_string());
-        case.status = status::ELEVATING.to_string();
-        self.open_case(&case).await
+    /// Time out a case only if it is still pending.
+    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
+        self.repo.expire_if_pending(case_id).await
     }
 
-    /// Force a terminal status (`published` / `abandoned` / `publish_failed` /
-    /// `expired`). A no-op for an unknown case id.
-    pub async fn mark_terminal(&self, case_id: &str, status: &str) -> Result<()> {
-        self.repo.set_status(case_id, status).await
+    /// The underlying enrichment repository.
+    pub fn repository(&self) -> &SqliteEnrichmentRepository {
+        &self.repo
     }
 
-    /// Fetch one decision-elevation case. `None` for an unknown id or a row
-    /// belonging to another case family.
+    /// The shared repository handle.
+    pub fn repository_arc(&self) -> Arc<SqliteEnrichmentRepository> {
+        self.repo.clone()
+    }
+
+    /// Fetch one decision-elevation case, with its recorded pull-request URL.
+    /// `None` for an unknown id or a row belonging to another case family.
     pub async fn get(&self, case_id: &str) -> Result<Option<DecisionCase>> {
-        Ok(self
+        let Some(mut case) = self
             .repo
             .get(case_id)
             .await?
             .filter(|p| p.category.as_deref() == Some(CATEGORY))
             .as_ref()
-            .and_then(DecisionCase::from_row))
+            .and_then(DecisionCase::from_row)
+        else {
+            return Ok(None);
+        };
+        if let Some(url) = self.repo.pull_request_of(case_id).await? {
+            case.pr_url = Some(url);
+        }
+        Ok(Some(case))
     }
 
-    /// Every non-terminal decision-elevation case, newest-updated first. This is
-    /// the boot reconciliation read: what the process must resume or time out.
-    pub async fn open_cases(&self) -> Result<Vec<DecisionCase>> {
-        Ok(self
-            .repo
-            .list(None, RECONCILE_SCAN_LIMIT, 0)
-            .await?
-            .iter()
-            .filter(|p| p.category.as_deref() == Some(CATEGORY))
-            .filter(|p| !status::is_terminal(&p.status))
-            .filter_map(DecisionCase::from_row)
-            .collect())
+    /// Every decision-elevation case under `prefix`, in any status, each with
+    /// its recorded pull-request URL.
+    pub async fn cases(&self, prefix: &str) -> Result<Vec<DecisionCase>> {
+        let mut out = Vec::new();
+        for p in self.repo.cases_with_prefix(prefix).await? {
+            if p.category.as_deref() != Some(CATEGORY) {
+                continue;
+            }
+            let Some(mut case) = DecisionCase::from_row(&p) else {
+                continue;
+            };
+            if case.status == CaseState::Elevating.as_str() {
+                case.pr_url = self.repo.pull_request_of(&case.case_id).await?;
+            }
+            out.push(case);
+        }
+        Ok(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::sqlite_enrichment_repository::{EnrichmentStoreError, StoredDecision};
 
     async fn store() -> (DecisionElevationStore, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -320,20 +299,16 @@ mod tests {
         )
     }
 
-    #[test]
-    fn terminal_statuses_are_exactly_the_closed_set() {
-        for s in [
-            status::PUBLISHED,
-            status::ABANDONED,
-            status::REJECTED,
-            status::REVIEWED,
-            status::PUBLISH_FAILED,
-            status::EXPIRED,
-        ] {
-            assert!(status::is_terminal(s), "{s} must be terminal");
-        }
-        for s in [status::PENDING, status::APPROVED, status::ELEVATING] {
-            assert!(!status::is_terminal(s), "{s} must stay open");
+    /// A signed-looking approval row (tests seed rows directly).
+    fn signed_approval(case_id: &str) -> StoredDecision {
+        StoredDecision {
+            case_id: case_id.into(),
+            outcome: "approve".into(),
+            attributed: true,
+            activity_urn: format!("urn:visionclaw:execution:{case_id}"),
+            decision_event_id: Some(format!("{:0>64}", case_id.len())),
+            decision_created_at_s: Some(1),
+            ..Default::default()
         }
     }
 
@@ -342,21 +317,65 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cases.sqlite3");
         let store = DecisionElevationStore::open(&path).await.unwrap();
-        let mut c = case("claim", 1);
-        store.open_case(&c).await.unwrap();
-        assert!(!store.claim_application("claim").await.unwrap());
-        assert!(!store.claim_application("missing").await.unwrap());
-        c.status = status::APPROVED.into();
-        store.open_case(&c).await.unwrap();
-        assert!(store.claim_application("claim").await.unwrap());
-        assert!(!store.claim_application("claim").await.unwrap());
+        store.open_case(&case("vc-decelev-claim", 1)).await.unwrap();
+        let repo = store.repository();
+        assert!(!repo.claim_application("vc-decelev-claim").await.unwrap());
+        assert!(!repo.claim_application("missing").await.unwrap());
+        repo.record_decision(&signed_approval("vc-decelev-claim"))
+            .await
+            .unwrap();
+        assert!(repo.claim_application("vc-decelev-claim").await.unwrap());
+        assert!(!repo.claim_application("vc-decelev-claim").await.unwrap());
         drop(store);
         let reopened = DecisionElevationStore::open(&path).await.unwrap();
-        assert!(!reopened.claim_application("claim").await.unwrap());
+        assert!(!reopened
+            .repository()
+            .claim_application("vc-decelev-claim")
+            .await
+            .unwrap());
         assert_eq!(
-            reopened.get("claim").await.unwrap().unwrap().status,
+            reopened
+                .get("vc-decelev-claim")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
             "applying"
         );
+    }
+
+    /// Opening a case is insert-only. Proposing the same decision again
+    /// never reopens its closed case in place, and a stamped request never
+    /// moves.
+    #[tokio::test]
+    async fn a_closed_case_is_never_reopened_and_its_request_never_moves() {
+        let (store, _d) = store().await;
+        let c = case("vc-decelev-once", 1);
+        store.open_case(&c).await.unwrap();
+        let r1 = "1".repeat(64);
+        assert!(store.stamp_request("vc-decelev-once", &r1).await.unwrap());
+        assert!(!store
+            .stamp_request("vc-decelev-once", &"2".repeat(64))
+            .await
+            .unwrap());
+        assert!(store.expire_if_pending("vc-decelev-once").await.unwrap());
+        let mut again = case("vc-decelev-once", 2);
+        again.draft = "# a different draft".into();
+        match store.open_case(&again).await {
+            Err(EnrichmentStoreError::CaseExists { status, .. }) => assert_eq!(status, "expired"),
+            other => panic!("a closed case was reopened: {other:?}"),
+        }
+        let kept = store.get("vc-decelev-once").await.unwrap().unwrap();
+        assert_eq!(kept.status, "expired");
+        assert_eq!(kept.draft, c.draft);
+        assert_eq!(kept.request_event_id.as_deref(), Some(r1.as_str()));
+        // A stamp on a closed case is refused too.
+        store.open_case(&case("vc-decelev-late", 1)).await.unwrap();
+        assert!(store
+            .mark_publish_failed("vc-decelev-late", "forum answered OK false")
+            .await
+            .unwrap());
+        assert!(!store.stamp_request("vc-decelev-late", &r1).await.unwrap());
     }
 
     #[tokio::test]
@@ -364,14 +383,13 @@ mod tests {
         let (store, _d) = store().await;
         let c = case("vc-decelev-alpha", 1_700_000_000);
         store.open_case(&c).await.unwrap();
-
         let got = store
             .get("vc-decelev-alpha")
             .await
             .unwrap()
             .expect("stored");
         assert_eq!(got, c, "the whole case must survive the round trip");
-        assert_eq!(got.status, status::PENDING);
+        assert_eq!(got.status, "pending");
         assert!(got.pr_url.is_none());
     }
 
@@ -380,7 +398,7 @@ mod tests {
         let (store, _d) = store().await;
         store
             .repo
-            .create_or_update(&EnrichmentProposal {
+            .open_case(&EnrichmentProposal {
                 case_id: "vc-enrich-1".into(),
                 category: Some("enrichment".into()),
                 source_iri: None,
@@ -391,122 +409,45 @@ mod tests {
             })
             .await
             .unwrap();
-
         assert!(store.get("vc-enrich-1").await.unwrap().is_none());
-        assert!(store.open_cases().await.unwrap().is_empty());
+        assert!(store.cases("vc-").await.unwrap().is_empty());
     }
 
+    /// The pull-request URL is kept by the transition into `elevating`, and
+    /// survives a restart with the draft.
     #[tokio::test]
-    async fn transitions_persist_pending_elevating_published() {
-        let (store, _d) = store().await;
-        let c = case("vc-decelev-beta", 1_700_000_000);
-        store.open_case(&c).await.unwrap();
-
-        store
-            .mark_elevating("vc-decelev-beta", "https://github.com/o/r/pull/7")
-            .await
-            .unwrap();
-        let got = store.get("vc-decelev-beta").await.unwrap().unwrap();
-        assert_eq!(got.status, status::ELEVATING);
-        assert_eq!(got.pr_url.as_deref(), Some("https://github.com/o/r/pull/7"));
-        assert_eq!(got.draft, c.draft, "the draft survives the PR stamp");
-
-        store
-            .mark_terminal("vc-decelev-beta", status::PUBLISHED)
-            .await
-            .unwrap();
-        assert_eq!(
-            store.get("vc-decelev-beta").await.unwrap().unwrap().status,
-            status::PUBLISHED
-        );
-        assert!(
-            store.open_cases().await.unwrap().is_empty(),
-            "a published case is no longer open work"
-        );
-    }
-
-    #[tokio::test]
-    async fn record_decision_sets_case_status_atomically() {
-        let (store, _d) = store().await;
-        store.open_case(&case("vc-decelev-gamma", 1)).await.unwrap();
-
-        let d = StoredDecision {
-            case_id: "vc-decelev-gamma".into(),
-            outcome: "approve".into(),
-            attributed: false,
-            broker_pubkey: None,
-            reasoning: Some("looks right".into()),
-            writeback_triggered: true,
-            writeback_committed: false,
-            activity_urn: "urn:ngm:execution:decelev-decide:gamma".into(),
-            proposal_urn: None,
-            owner_did: None,
-            decided_at_ms: 1_700_000_000_000,
-            decision_event_id: Some("event-abc".into()),
-            decision_created_at_s: Some(1_700_000_000),
-        };
-        let id = store.record_decision(&d).await.unwrap();
-
-        assert_eq!(
-            store.get("vc-decelev-gamma").await.unwrap().unwrap().status,
-            status::APPROVED,
-            "the decision transaction moves the case to approved"
-        );
-        // ADR-2006: a re-delivered signed event is recorded once.
-        assert_eq!(store.record_decision(&d).await.unwrap(), id);
-    }
-
-    #[tokio::test]
-    async fn open_cases_survive_a_restart_of_the_process() {
+    async fn the_pull_request_url_is_durable_and_the_merge_is_recorded() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("enrichment.sqlite3");
         {
             let store = DecisionElevationStore::open(&path).await.unwrap();
-            store
-                .open_case(&case("vc-decelev-pending", 100))
+            store.open_case(&case("vc-decelev-beta", 1)).await.unwrap();
+            let repo = store.repository();
+            repo.record_decision(&signed_approval("vc-decelev-beta"))
                 .await
                 .unwrap();
-            store
-                .open_case(&case("vc-decelev-tracked", 200))
+            assert!(repo.claim_application("vc-decelev-beta").await.unwrap());
+            assert!(repo
+                .mark_elevating("vc-decelev-beta", "https://github.com/o/r/pull/7")
                 .await
-                .unwrap();
-            store
-                .mark_elevating("vc-decelev-tracked", "https://github.com/o/r/pull/9")
-                .await
-                .unwrap();
-            store
-                .open_case(&case("vc-decelev-done", 300))
-                .await
-                .unwrap();
-            store
-                .mark_terminal("vc-decelev-done", status::ABANDONED)
-                .await
-                .unwrap();
-        } // drop every handle — the process "crashes" here
-
+                .unwrap());
+        }
         let store = DecisionElevationStore::open(&path).await.unwrap();
-        let mut open = store.open_cases().await.unwrap();
-        open.sort_by(|a, b| a.case_id.cmp(&b.case_id));
-        assert_eq!(open.len(), 2, "only the terminal case is gone");
-        assert_eq!(open[0].case_id, "vc-decelev-pending");
-        assert_eq!(open[0].status, status::PENDING);
-        assert_eq!(open[1].case_id, "vc-decelev-tracked");
-        assert_eq!(open[1].status, status::ELEVATING);
+        let got = store.get("vc-decelev-beta").await.unwrap().unwrap();
+        assert_eq!(got.status, "elevating");
+        assert_eq!(got.pr_url.as_deref(), Some("https://github.com/o/r/pull/7"));
         assert_eq!(
-            open[1].pr_url.as_deref(),
-            Some("https://github.com/o/r/pull/9")
+            got.draft, "# draft page\n\nbody",
+            "the draft survives the PR stamp"
         );
-        assert_eq!(open[1].draft, "# draft page\n\nbody");
-    }
-
-    #[tokio::test]
-    async fn marking_an_unknown_case_is_a_no_op() {
-        let (store, _d) = store().await;
-        store.mark_elevating("nope", "https://x/1").await.unwrap();
-        store
-            .mark_terminal("nope", status::PUBLISHED)
+        assert!(store
+            .repository()
+            .resolve_pull_request("vc-decelev-beta", true)
             .await
-            .unwrap();
-        assert!(store.get("nope").await.unwrap().is_none());
+            .unwrap());
+        assert_eq!(
+            store.get("vc-decelev-beta").await.unwrap().unwrap().status,
+            "elevated"
+        );
     }
 }

@@ -16,6 +16,10 @@ repo: visionclaw
 
 # ADR-2058 — Accept WebSocket bearer tokens only from the Authorization header
 
+> **Current state, 2026-12-22.** No socket reads `?token=` in any build, and the note of 2026-12-21 below no longer holds. `/wss/agent-events` takes a signed event only; a legacy session does not open it, whether or not sessions are switched on. See the Amendment of 2026-12-22.
+
+> **Earlier state, 2026-12-21 (replaced by the note above).** **Correction: one upgrade path still reads `?token=` in a release build.** `/wss/agent-events` (`src/agent_events/ingest.rs`, `authenticate`) accepts it when there is no `Authorization` header. The token it accepts is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. Where legacy sessions are switched on, a session token can reach URLs and access logs. The four sites named below are header-only as stated.
+
 ## External review note, 2026-11-02
 
 The [reconciliation](../reference/external-review-2026-11-02.md) records the remaining XR
@@ -93,3 +97,43 @@ binding of `header_token` with a warning branch and no other behaviour.
 
 Verification ran on the uncommitted working tree above the recorded SHA and must be re-run
 at the landing commit; `verified_paths` is empty for that reason.
+
+## Correction — 2026-12-21 (another carrier, and a door this rule has not reached)
+
+`implementation_status` moves from `complete` to `partial`, from reading the code at `57e2960d6`.
+
+- **A door outside the rule.** `/wss/agent-events` reads `?token=` in every build:
+  `authenticate` in `src/agent_events/ingest.rs:257-272` falls back to the query string with no
+  `#[cfg(any(debug_assertions, feature = "dev-auth"))]`. The four sites listed above, and the three
+  reported to other owners, are gated. The exposure is narrow, because the token must be a live
+  legacy session and those are off unless `VISIONCLAW_LEGACY_SESSIONS` is set (ADR-2009), but a
+  token sent that way still reaches the logs. Not fixed by this note.
+- **A carrier the Decision does not name.** A release `/wss` upgrade also accepts a signed NIP-98
+  event as a `Sec-WebSocket-Protocol` value (`upgrade_credential`,
+  `src/handlers/socket_flow_handler/ws_auth.rs`). It is a single-use signature, not a bearer token,
+  so the reason for this record (no reusable secret in a URL) holds; "the only accepted carrier for
+  WebSocket authentication" does not.
+- `fastwebsockets_handler.rs`, one of the four sites, was deleted in `7a0674e79`.
+
+## Amendment — 2026-12-22: no query token on any socket, in any build
+
+This replaces the Current state note of 2026-12-21 at the top, and closes the first point of the
+Correction above. No socket reads `?token=`, in a release
+or a development build; the reader is deleted. `/wss/agent-events`, which was in neither list above and
+read it in every build, now takes a signed event only, as do `/ws/mcp-relay`, `/ws/client-messages` and
+`/api/multi-mcp/ws`: a legacy session token no longer opens those four.
+
+All eleven socket routes are rows of one table (`src/handlers/socket_flow_handler/ws_upgrade.rs`) and
+pass one check: rate limit, Origin, credential, role. Only the result of that check can start a socket,
+and a test fails if a route is registered outside the table. A program that cannot offer a subprotocol
+may send the signed event as `Authorization: Nostr <base64>`.
+
+The signed URL and the Origin are compared with the server's configured addresses
+(`src/utils/public_origin.rs`), here and on every HTTP route, never with the `Host` a request carries.
+
+`implementation_status` returns to `complete`: the door the Correction describes is closed. The signed
+subprotocol of its second point stays, as a single-use signature and not a reusable secret.
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+The identity a socket opened with is checked again while it is open, in `ws_upgrade.rs`, before each piece of data from the client and every five seconds: the browser session key or session must still be live, and the role must still meet the route's level. A caller who signed with their own key is held to the role only, since the server issued nothing it could withdraw. The `/api` sockets make the same upgrade check whether or not reads need a sign-in.

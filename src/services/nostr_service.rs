@@ -11,7 +11,8 @@ use crate::utils::nip98::{
     Nip98ValidationResult,
 };
 use crate::utils::time;
-use log::{debug, error, info, warn};
+use base64::Engine as _;
+use log::{debug, info, warn};
 use nostr_sdk::{event::Error as EventError, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -248,11 +249,9 @@ pub struct NostrService {
 
 impl NostrService {
     pub fn new() -> Self {
-        let power_users = std::env::var("POWER_USER_PUBKEYS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
+        let power_users = crate::config::feature_access::parse_pubkeys(
+            &std::env::var("POWER_USER_PUBKEYS").unwrap_or_default(),
+        );
 
         let token_expiry = std::env::var("AUTH_TOKEN_EXPIRY")
             .unwrap_or_else(|_| "3600".to_string())
@@ -344,7 +343,7 @@ impl NostrService {
                     Ok(user) => {
                         // Check if session is still valid (not expired)
                         let now = time::timestamp_seconds();
-                        if now - user.last_seen <= self.token_expiry {
+                        if Self::restorable(&user, now, self.token_expiry) {
                             info!(
                                 "[NostrService] Restored session for user: {}",
                                 &user.pubkey[..16.min(user.pubkey.len())]
@@ -353,7 +352,7 @@ impl NostrService {
                             restored_count += 1;
                         } else {
                             debug!(
-                                "[NostrService] Skipping expired session for user: {}",
+                                "[NostrService] Skipping expired or misnamed session for user: {}",
                                 &key[redis_keys::USER_DATA.len()..]
                             );
                         }
@@ -373,6 +372,13 @@ impl NostrService {
             restored_count
         );
         Ok(restored_count)
+    }
+
+    /// Whether a session read back from Redis may be used again: it is still
+    /// fresh, and stored under the canonical key that logout and refresh use.
+    #[cfg(any(feature = "redis", test))]
+    fn restorable(user: &NostrUser, now: i64, token_expiry: i64) -> bool {
+        crate::uri::is_pubkey_hex(&user.pubkey) && now - user.last_seen <= token_expiry
     }
 
     /// Persist user session to Redis
@@ -397,7 +403,7 @@ impl NostrService {
         let user_json = match to_json(user) {
             Ok(j) => j,
             Err(e) => {
-                error!("[NostrService] Failed to serialize user for Redis: {}", e);
+                log::error!("[NostrService] Failed to serialize user for Redis: {}", e);
                 return;
             }
         };
@@ -493,67 +499,45 @@ impl NostrService {
         false
     }
 
-    pub async fn verify_auth_event(&self, event: AuthEvent) -> Result<NostrUser, NostrError> {
-        debug!(
-            "Verifying auth event with id: {} and pubkey: {}",
-            event.id, event.pubkey
-        );
-
-        let json_str = match to_json(&event) {
-            Ok(s) => s,
-            Err(e) => {
-                error!("Failed to serialize auth event with id {}: {}", event.id, e);
-                return Err(NostrError::JsonError(serde_json::Error::io(
-                    std::io::Error::other(e.to_string()),
-                )));
-            }
-        };
-
-        debug!(
-            "Event JSON for verification (truncated): {}...",
-            if json_str.len() > 100 {
-                &json_str[0..100]
-            } else {
-                &json_str
-            }
-        );
-
-        let nostr_event = match Event::from_json(&json_str) {
-            Ok(e) => e,
-            Err(e) => {
-                error!(
-                    "Failed to parse Nostr event for pubkey {}: {}",
-                    event.pubkey, e
-                );
-                return Err(NostrError::InvalidEvent(format!(
-                    "Parse error for event {}: {}",
-                    event.id, e
-                )));
-            }
-        };
-
-        if let Err(e) = nostr_event.verify() {
-            error!(
-                "Signature verification failed for pubkey {}: {}",
-                event.pubkey, e
-            );
-            return Err(NostrError::InvalidSignature);
+    /// Check a login event and, where legacy sessions are on, issue a session.
+    ///
+    /// The event is a NIP-98 event for `POST login_url`, checked by the
+    /// validator every signed request goes through: kind, 60-second window,
+    /// address, method, signature, single use. A browser session key
+    /// (ADR-2205) may not log in for its owner.
+    pub async fn verify_auth_event(
+        &self,
+        event: AuthEvent,
+        login_url: &str,
+    ) -> Result<NostrUser, NostrError> {
+        let json_str = to_json(&event)
+            .map_err(|e| NostrError::InvalidEvent(format!("cannot serialise the event: {e}")))?;
+        let token = base64::engine::general_purpose::STANDARD.encode(json_str);
+        let checked = validate_nip98_token(&token, login_url, "POST", None)
+            .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
+        if checked.session_principal.is_some()
+            || self.session_key_principal(&checked.pubkey).is_some()
+        {
+            return Err(NostrError::InvalidEvent(
+                "a session key cannot log in".to_string(),
+            ));
         }
+        let pubkey = PublicKey::from_hex(&checked.pubkey)
+            .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
 
         let mut feature_access = self.feature_access.write().await;
-        if feature_access.register_new_user(&event.pubkey) {
-            info!("Registered new user with basic access: {}", event.pubkey);
+        if feature_access.register_new_user(&checked.pubkey) {
+            info!("Registered new user with basic access: {}", checked.pubkey);
         }
 
         let now = time::now();
-        let is_power_user = self.power_user_pubkeys.contains(&event.pubkey);
+        let is_power_user = self.power_user_pubkeys.contains(&checked.pubkey);
 
         let session_token = Uuid::new_v4().to_string();
 
         let user = NostrUser {
-            pubkey: event.pubkey.clone(),
-            npub: nostr_event
-                .pubkey
+            pubkey: checked.pubkey.clone(),
+            npub: pubkey
                 .to_bech32()
                 .map_err(|_| NostrError::NostrError(EventError::InvalidId))?,
             is_power_user,
@@ -590,6 +574,21 @@ impl NostrService {
     pub(crate) fn with_power_users(mut self, pubkeys: Vec<String>) -> Self {
         self.power_user_pubkeys = pubkeys;
         self
+    }
+
+    /// Test hook: move `pubkey`'s session `secs` seconds into the past, so a
+    /// test can present a token that is real but outside `AUTH_TOKEN_EXPIRY`.
+    #[cfg(test)]
+    pub(crate) async fn age_session_for_test(&self, pubkey: &str, secs: i64) {
+        if let Some(user) = self.users.write().await.get_mut(pubkey) {
+            user.last_seen -= secs;
+        }
+    }
+
+    /// The configured session lifetime in seconds (`AUTH_TOKEN_EXPIRY`).
+    #[cfg(test)]
+    pub(crate) fn token_expiry_for_test(&self) -> i64 {
+        self.token_expiry
     }
 
     /// Test hook: force legacy opaque sessions on or off regardless of env.
@@ -727,7 +726,10 @@ impl NostrService {
     }
 
     pub async fn is_power_user(&self, pubkey: &str) -> bool {
-        if let Some(user) = self.get_user(pubkey).await {
+        // Asked about keys named in requests as well as verified ones; users
+        // are held by canonical key.
+        let pubkey = crate::services::role_store::canonicalise_pubkey(pubkey);
+        if let Some(user) = self.get_user(&pubkey).await {
             user.is_power_user
         } else {
             false
@@ -1017,6 +1019,17 @@ impl NostrService {
         }
     }
 
+    /// The user the browser session key `session_pubkey` acts for now, if any.
+    pub fn session_key_principal(&self, session_pubkey: &str) -> Option<String> {
+        match self
+            .session_keys
+            .lookup(session_pubkey, time::timestamp_seconds())
+        {
+            SessionLookup::Live(binding) => Some(binding.principal),
+            SessionLookup::Unbound => None,
+        }
+    }
+
     /// Number of session-key bindings held (live or not yet swept).
     pub fn session_key_count(&self) -> usize {
         self.session_keys.len()
@@ -1215,5 +1228,74 @@ mod session_sunset_tests {
         assert!(service.refresh_session(&pubkey).await.is_err());
         service.legacy_sessions_enabled = true;
         assert!(service.validate_session(&pubkey, "old-token").await);
+    }
+}
+
+#[cfg(test)]
+mod key_spelling_tests {
+    use super::*;
+
+    fn key() -> String {
+        Keys::generate().public_key().to_hex()
+    }
+
+    #[test]
+    fn a_configured_key_counts_however_it_is_spelled() {
+        let key = key();
+        for configured in [key.clone(), format!(" {} ", key.to_ascii_uppercase())] {
+            let list = crate::config::feature_access::parse_pubkeys(&format!(",{configured},"));
+            assert_eq!(list, [key.clone()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_power_user_is_one_user_however_the_question_is_spelled() {
+        let key = key();
+        let service = NostrService::new().with_power_users(vec![key.clone()]);
+        service.create_user_for_test(&key).await.unwrap();
+        assert!(service.is_power_user(&key).await);
+        assert!(service.is_power_user(&key.to_ascii_uppercase()).await);
+    }
+
+    #[test]
+    fn a_stored_session_is_restored_only_under_the_canonical_key() {
+        let stored = |pubkey: String, last_seen: i64| NostrUser {
+            pubkey,
+            npub: String::new(),
+            is_power_user: false,
+            api_keys: ApiKeys::default(),
+            last_seen,
+            session_token: Some("token".into()),
+        };
+        let key = key();
+        assert!(NostrService::restorable(
+            &stored(key.clone(), 100),
+            100,
+            3600
+        ));
+        assert!(!NostrService::restorable(
+            &stored(key.clone(), 100),
+            9_000,
+            3600
+        ));
+        assert!(!NostrService::restorable(
+            &stored(key.to_ascii_uppercase(), 100),
+            100,
+            3600
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_session_answers_only_to_the_stored_key() {
+        let mut service = NostrService::new();
+        service.legacy_sessions_enabled = true;
+        let key = key();
+        let mut user = service.create_user_for_test(&key).await.unwrap();
+        user.session_token = Some("token".into());
+        service.users.write().await.insert(key.clone(), user);
+        assert!(service.validate_session(&key, "token").await);
+        let shouted = key.to_ascii_uppercase();
+        assert!(!service.validate_session(&shouted, "token").await);
+        assert!(service.refresh_session(&shouted).await.is_err());
     }
 }

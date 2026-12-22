@@ -1,5 +1,7 @@
 # VisionClaw — Coordination Engineering at Scale
 
+> Agentbox was retired on 19 December 2026. **Stratum is the current agent runtime.** Where this page names Agentbox, read it as the former runtime. `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
+
 VisionClaw is the distributed coordination platform that emerges when VisionClaw, Agentbox, the Nostr+Solid protocol layer, and the DreamLab forum mesh together. No single repository *is* VisionClaw — it is the coordination layer binding five independent systems into a platform for solving hard problems with distributed human and AI intelligence.
 
 ## The Problem

@@ -13,6 +13,9 @@ fail=0
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/gdext-fresh-test.XXXXXX")"
 trap 'rm -r "$work"' EXIT
+# shellcheck source=../../../scripts/tests/lib/stand-ins.sh
+. "$here/../scripts/tests/lib/stand-ins.sh"
+stand_ins_can_run "$work"
 
 # A project laid out like xr-client: .gdextension with debug and release
 # entries, rust/src, and a fake cargo that "builds" by touching the library in
@@ -30,7 +33,7 @@ linux.release.x86_64 = "res://rust/target/release/libdemo.so"
 EOF
   echo 'pub fn f() {}' > "$p/rust/src/lib.rs"
   echo '[package]' > "$p/rust/Cargo.toml"
-  cat > "$p/bin/cargo" <<'EOF'
+  plant_stand_in "$p/bin" cargo <<'EOF'
 #!/usr/bin/env bash
 echo "$PWD|$*|${CARGO_TARGET_DIR:-}" >> "$FAKE_CARGO_LOG"
 [ "${FAKE_CARGO_FAIL:-0}" = 1 ] && { echo "error: could not compile" >&2; exit 101; }
@@ -40,7 +43,6 @@ for a in "$@"; do [ "$a" = --release ] && profile=release; done
 mkdir -p "${CARGO_TARGET_DIR:-target}/$profile"
 touch "${CARGO_TARGET_DIR:-target}/$profile/libdemo.so"
 EOF
-  chmod +x "$p/bin/cargo"
   echo "$p"
 }
 
@@ -49,7 +51,8 @@ age() { touch -d "$2" "$1" 2>/dev/null || touch -t 200001010000 "$1"; }
 
 run() { # run <project> [env...] -> sets out, rc
   local p="$1"; shift
-  out="$(cd "$p" && env PATH="$p/bin:$PATH" FAKE_CARGO_LOG="$p/cargo.log" "$@" bash "$guard" "$p" 2>&1)"
+  arm_stand_ins "$p/bin" cargo
+  out="$(cd "$p" && env PATH="$STAND_IN_PATH" FAKE_CARGO_LOG="$p/cargo.log" "$@" bash "$guard" "$p" 2>&1)"
   rc=$?
 }
 
@@ -130,16 +133,16 @@ check "a path dependency's source newer than the library is refused" "$(if [ $rc
 
 # ── launchers: tools/live.sh and tools/capture.sh run the guard before Godot ──
 fake_godot() { # a Godot stand-in that records its arguments
-  cat > "$1/bin/godot" <<'EOF2'
+  plant_stand_in "$1/bin" godot <<'EOF2'
 #!/usr/bin/env bash
 echo "$PWD|$*" >> "$FAKE_GODOT_LOG"
 EOF2
-  chmod +x "$1/bin/godot"
 }
 launch() { # launch <project> <tool> [env...]  (capture.sh gets a script argument)
   local p="$1" tool="$2"; shift 2
+  arm_stand_ins "$p/bin" cargo godot
   local targs=(); [ "$tool" = capture.sh ] && targs=(tests/visual/x.gd)
-  out="$(env PATH="$p/bin:$PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" \
+  out="$(env PATH="$STAND_IN_PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" \
     GODOT="$p/bin/godot" XR_BACKEND_WS=ws://backend.test:4000 LIVE_DIR="$p/live" LIVE_PROJECT="$p" "$@" \
     bash "$here/tools/$tool" "${targs[@]}" 2>&1)"
   rc=$?
@@ -161,7 +164,8 @@ check "live.sh records pid, log and backend in RUNNING" "$(if grep -q '^pid=[0-9
 
 # 13. live.sh needs the backend named; it never guesses an address
 p="$(make_project live-nobackend)"; fake_godot "$p"
-out="$(env PATH="$p/bin:$PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
+arm_stand_ins "$p/bin" cargo godot
+out="$(env PATH="$STAND_IN_PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
   LIVE_DIR="$p/live" LIVE_PROJECT="$p" XR_BACKEND_WS= bash "$here/tools/live.sh" 2>&1)"; rc=$?
 check "live.sh without XR_BACKEND_WS refuses" "$(if [ $rc = 2 ] && [ ! -e "$p/godot.log" ]; then echo 0; else echo 1; fi)"
 
@@ -170,7 +174,8 @@ p="$(make_project capture)"; fake_godot "$p"
 launch "$p" capture.sh FAKE_CARGO_NOOP=1 GDEXT_SKIP_BUILD=0
 check "capture.sh refuses a stale library too" "$(if [ $rc = 3 ] && [ ! -e "$p/godot.log" ]; then echo 0; else echo 1; fi)"
 touch "$p/rust/target/debug/libdemo.so"
-out="$(env PATH="$p/bin:$PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
+arm_stand_ins "$p/bin" cargo godot
+out="$(env PATH="$STAND_IN_PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
   XR_BACKEND_WS=ws://backend.test:4000 LIVE_PROJECT="$p" bash "$here/tools/capture.sh" tests/visual/x.gd -- typed="a b" 2>&1)"; rc=$?
 check "capture.sh runs the script with --xr-mode off and the arguments" "$(if [ $rc = 0 ] && grep -q -- "--xr-mode off .*--script tests/visual/x.gd -- typed=a b" "$p/godot.log"; then echo 0; else echo 1; fi)"
 
@@ -196,7 +201,8 @@ p="$(make_project vc-0123456789)"; fake_godot "$p"
 touch "$p/rust/target/debug/libdemo.so"
 mkdir -p "$root/vc-0123456789"; mv "$p" "$root/vc-0123456789/xr-client"; p="$root/vc-0123456789/xr-client"
 printf 'XR_BACKEND_WS="ws://export-root.test:4000"\n' > "$root/live.env"
-out="$(env PATH="$p/bin:$PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
+arm_stand_ins "$p/bin" cargo godot
+out="$(env PATH="$STAND_IN_PATH" FAKE_CARGO_LOG="$p/cargo.log" FAKE_GODOT_LOG="$p/godot.log" GODOT="$p/bin/godot" \
   GDEXT_SKIP_BUILD=1 XR_BACKEND_WS= LIVE_DIR= LIVE_PROJECT="$p" bash "$here/tools/live.sh" 2>&1)"; rc=$?
 sleep 0.3
 check "live.sh finds live.env in the export root without LIVE_DIR" "$(if [ $rc = 0 ] && grep -q '^backend=ws://export-root.test:4000$' "$root/vc-0123456789/RUNNING"; then echo 0; else echo 1; fi)"

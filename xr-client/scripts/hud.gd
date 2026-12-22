@@ -41,6 +41,7 @@ const BackendCaps := preload("res://scripts/backend_caps.gd")
 @onready var intervention_panel: PanelContainer = $HudViewport/HudControl/InterventionPanel
 @onready var case_title: Label = $HudViewport/HudControl/InterventionPanel/IVBox/CaseTitle
 @onready var case_summary: Label = $HudViewport/HudControl/InterventionPanel/IVBox/CaseSummary
+@onready var attribution_notice: Label = $HudViewport/HudControl/InterventionPanel/IVBox/AttributionNotice
 @onready var approve_button: Button = $HudViewport/HudControl/InterventionPanel/IVBox/Buttons/ApproveButton
 @onready var deny_button: Button = $HudViewport/HudControl/InterventionPanel/IVBox/Buttons/DenyButton
 @onready var dwell_reticle: Control = $HudViewport/HudControl/DwellReticle
@@ -111,6 +112,12 @@ const ACSP_GLOW_COLOR: Color = Color(1.0, 0.62, 0.12, 1.0)
 # Hard cap on a single decide POST. A stalled request fires request_completed with
 # RESULT_TIMEOUT at this point, releasing the single-in-flight decision gate.
 const DECIDE_TIMEOUT_SEC: float = 10.0
+## Approve and Deny ask for a second press, because a button fires the moment the
+## trigger is pulled (ADR-2033) and a slipped ray cannot slide off to cancel. The
+## second press counts from CONFIRM_MIN_GAP_MS (sooner is one trigger bouncing)
+## until CONFIRM_SECONDS after the first.
+const CONFIRM_MIN_GAP_MS: int = 400
+const CONFIRM_SECONDS: float = 6.0
 
 var _avatar_count: int = 0
 var _mtp_ms: float = 0.0
@@ -125,6 +132,14 @@ var _last_outcome: String = ""
 # request and its response; the completion handler must attribute the verdict to
 # the case that was actually submitted, not whatever is on screen now.
 var _pending_case_id: String = ""
+# NIP-46 (owner ruling 2026-12-20): the human's own reasoning for the next
+# decision, and the server's id for a decision awaiting the human's signer.
+var _decision_reasoning: String = ""
+var _signer_request_id: String = ""
+# The outcome whose button was pressed once and waits for its second press.
+var _confirm_outcome: String = ""
+var _confirm_armed_ms: int = 0
+var _confirm_timer: Timer = null
 var _open_case_count: int = 0
 var _pulse_time: float = 0.0
 
@@ -179,6 +194,16 @@ var _memory_keyboard_box: VBoxContainer = null
 var _memory_keyboard_entry: Label = null
 var _keyboard_buttons: Dictionary = {}   # key id → Button
 var _keyboard := OnscreenKeyboard.new()
+# The same keyboard model, typing the decision reasoning inside the intervention
+# panel (the Query page is hidden by the overlay shield while a case is up).
+var _reasoning_keyboard := OnscreenKeyboard.new()
+var _reasoning_keyboard_box: VBoxContainer = null
+var _reasoning_keyboard_entry: Label = null
+var _reasoning_buttons: Dictionary = {}   # key id → Button
+var _reasoning_label: Label = null
+var _reasoning_type_button: Button = null
+var _reasoning_typing: bool = false
+var _panel_anchor_top: float = 0.6   # the panel's resting top, restored when typing ends
 var _memory_typing: bool = false
 # Where a typed query searches: "" = all of memory, else one namespace.
 # memory_search.gd supplies the list (set_memory_scopes); the Scope key cycles.
@@ -387,18 +412,28 @@ func _ready() -> void:
 	# Overlay wiring (nodes from HUD.tscn).
 	approve_button.pressed.connect(_on_approve_pressed)
 	deny_button.pressed.connect(_on_deny_pressed)
+	_confirm_timer = Timer.new()
+	_confirm_timer.one_shot = true
+	_confirm_timer.timeout.connect(_disarm_confirmation)
+	add_child(_confirm_timer)
 	if decide_http != null:
 		decide_http.request_completed.connect(_on_decide_completed)
 		# Bound every decide POST: without a finite timeout a stalled connection
 		# never fires request_completed, so _pending_case_id would block the
 		# decision gate forever.
 		decide_http.timeout = DECIDE_TIMEOUT_SEC
+	# Pairing code requests (finding 4, 2026-12-21): created here so the scene
+	# file needs no new node.
+	_pair_code_http = HTTPRequest.new()
+	_pair_code_http.timeout = DECIDE_TIMEOUT_SEC
+	add_child(_pair_code_http)
+	_pair_code_http.request_completed.connect(_on_pairing_code_completed)
 	close_doc_button.pressed.connect(hide_document)
 	scroll_up_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical -= DOC_SCROLL_STEP)
 	scroll_down_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical += DOC_SCROLL_STEP)
 	# Hints on the overlay controls too (their hover-hints resolve the same way).
-	approve_button.set_meta(HINT_META, "Approve this case")
-	deny_button.set_meta(HINT_META, "Deny this case")
+	approve_button.set_meta(HINT_META, "Approve this case (press twice)")
+	deny_button.set_meta(HINT_META, "Deny this case (press twice)")
 	close_doc_button.set_meta(HINT_META, "Close the page card")
 	scroll_up_button.set_meta(HINT_META, "Scroll the page up")
 	scroll_down_button.set_meta(HINT_META, "Scroll the page down")
@@ -427,6 +462,7 @@ func _build_ui() -> void:
 	$HudViewport/HudControl/AcspIndicator.z_index = 2
 	approve_button.add_theme_stylebox_override("normal", XRTheme.box(Color("163b36"), Color("6ce0bb")))
 	deny_button.add_theme_stylebox_override("normal", XRTheme.box(Color("402635"), Color("ef99a9")))
+	_build_reasoning_ui()
 
 	_root = VBoxContainer.new()
 	_root.name = "Root"
@@ -496,14 +532,14 @@ func _build_header() -> void:
 # each construction site: the closeout found eleven Button/CheckButton sites in
 # this file and only three assignments, leaving Query Execute/Clear, swarm
 # teleport, Join Room, Mute, Reconnect and both scroll arrows on release mode.
-# This helper is the single place the mode is set; route every new control
-# through it rather than assigning action_mode again.
+# XRTheme.press_fire is the single place the mode is set; route every new control
+# through it rather than assigning action_mode again. The buttons HUD.tscn
+# declares carry `action_mode = 0` in the scene.
 #
 # Returns the button so it can wrap a constructor inline:
 #     var b := _press_fire(Button.new())
 func _press_fire(b: BaseButton) -> BaseButton:
-	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-	return b
+	return XRTheme.press_fire(b)
 
 
 func _build_tab_bar() -> void:
@@ -2590,6 +2626,17 @@ func _on_mute_toggled(state: bool) -> void:
 
 # --- M2 intervention ---------------------------------------------------------
 
+## The headset holds only a device key, never the human's. A decision made here
+## is a request: the server asks the human's own remote signer (NIP-46, paired
+## from the web control centre) to sign the kind-31403, the human approves it
+## there, and only that signed event is attributed and applied. Shown on the
+## panel before the operator decides.
+const HEADSET_DECISION_NOTICE: String = "Decisions made here are signed by your own signer: approve each one there. Your key never reaches this headset."
+
+## Seconds between polls of a decision awaiting the human's signer.
+const SIGNER_POLL_SECONDS: float = 2.0
+
+
 ## Wire the decide path. `http_base` is the visionclaw-server origin (scheme +
 ## host + port, no trailing slash); `nostr_auth` is the Rust NostrAuth that mints
 ## the NIP-98 header.
@@ -2600,18 +2647,26 @@ func configure_intervention(http_base: String, nostr_auth: RefCounted) -> void:
 
 ## Show the intervention panel for a broker case awaiting the operator's approval.
 func show_case(case_id: String, summary: String) -> void:
+	# A first press answers what was on the panel then, nothing shown since.
+	if case_id != _current_case_id or (case_summary != null and case_summary.text != summary):
+		_disarm_confirmation()
 	_current_case_id = case_id
 	if case_title != null:
 		case_title.text = "Awaiting approval — %s" % case_id
 	if case_summary != null:
 		case_summary.text = summary
+	if attribution_notice != null:
+		attribution_notice.text = HEADSET_DECISION_NOTICE
+		attribution_notice.visible = true
 	if intervention_panel != null:
 		intervention_panel.visible = true
 	_refresh_overlay_shield()
 
 
 func clear_case() -> void:
+	_disarm_confirmation()
 	_current_case_id = ""
+	_close_reasoning_keyboard()
 	if intervention_panel != null:
 		intervention_panel.visible = false
 	_refresh_overlay_shield()
@@ -2631,13 +2686,46 @@ func set_dwell_charge(ratio: float) -> void:
 
 
 func _on_approve_pressed() -> void:
-	_submit_decision("approve")
+	_press_decision("approve")
 
 
 func _on_deny_pressed() -> void:
-	_submit_decision("reject")
+	_press_decision("reject")
 
 
+# The first press of a decision button arms it; the second, on the same button
+# and for the same case, submits.
+func _press_decision(outcome: String) -> void:
+	if _confirm_outcome == outcome:
+		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
+			return
+		_disarm_confirmation()
+		_submit_decision(outcome)
+		return
+	_disarm_confirmation()
+	if _current_case_id.is_empty():
+		return
+	_confirm_outcome = outcome
+	_confirm_armed_ms = Time.get_ticks_msec()
+	_refresh_decision_buttons()
+	_confirm_timer.start(CONFIRM_SECONDS)
+
+
+func _disarm_confirmation() -> void:
+	if _confirm_timer != null:
+		_confirm_timer.stop()
+	_confirm_outcome = ""
+	_refresh_decision_buttons()
+
+
+func _refresh_decision_buttons() -> void:
+	if approve_button != null:
+		approve_button.text = "Press again to approve" if _confirm_outcome == "approve" else "Approve"
+	if deny_button != null:
+		deny_button.text = "Press again to deny" if _confirm_outcome == "reject" else "Deny"
+
+
+## Decide the selected case at once, for a caller that has asked already.
 func approve_selected_case() -> void:
 	_submit_decision("approve")
 
@@ -2646,11 +2734,233 @@ func deny_selected_case() -> void:
 	_submit_decision("reject")
 
 
-# POST the decision to the shared broker decide core (power-user-gated). Signing
-# is Rust-side: each NIP-98 token is single-use, enforced by a server-side replay
-# cache that rejects any event id presented twice within its validity window (on
-# top of the ±60s freshness gate). The intent is emitted immediately so the loop
-# is observable even before the round-trip resolves.
+## The human's own reasoning for the next decision, typed or dictated. Sent
+## verbatim; the headset never writes one of its own.
+func set_decision_reasoning(text: String) -> void:
+	_decision_reasoning = text
+	_refresh_reasoning_label()
+
+
+# The reasoning line and "Add reasoning" button sit above Approve / Deny, and the
+# on-screen keyboard (the Memory Search model, onscreen_keyboard.gd) takes the
+# panel's place while the human types. Built in code beside the scene's nodes;
+# every key fires on press (Invariant 4). Whether a case needs a written
+# rationale is the server's rule (rationale_required): nothing here decides it.
+func _build_reasoning_ui() -> void:
+	var ivbox: VBoxContainer = approve_button.get_parent().get_parent() as VBoxContainer
+	var buttons_row: Node = approve_button.get_parent()
+	_panel_anchor_top = intervention_panel.anchor_top
+	_reasoning_label = _mk_label("", "The reasoning sent with your decision")
+	_reasoning_label.name = "ReasoningLabel"
+	_reasoning_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	ivbox.add_child(_reasoning_label)
+	ivbox.move_child(_reasoning_label, buttons_row.get_index())
+	_reasoning_type_button = _press_fire(Button.new()) as Button
+	_reasoning_type_button.name = "ReasoningTypeButton"
+	_reasoning_type_button.text = "Add reasoning…"
+	_reasoning_type_button.custom_minimum_size = Vector2(0, BTN_H)
+	_reasoning_type_button.set_meta(HINT_META, "Open the keyboard and type your own reasoning for this decision")
+	_reasoning_type_button.pressed.connect(open_reasoning_keyboard)
+	ivbox.add_child(_reasoning_type_button)
+	ivbox.move_child(_reasoning_type_button, buttons_row.get_index())
+	_reasoning_keyboard_box = VBoxContainer.new()
+	_reasoning_keyboard_box.name = "ReasoningKeyboard"
+	_reasoning_keyboard_box.add_theme_constant_override("separation", 6)
+	_reasoning_keyboard_box.visible = false
+	_reasoning_keyboard_entry = _mk_label("", "The reasoning you are typing")
+	_reasoning_keyboard_entry.name = "ReasoningKeyboardEntry"
+	_reasoning_keyboard_entry.custom_minimum_size = Vector2(0, BTN_H)
+	_reasoning_keyboard_entry.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_reasoning_keyboard_entry.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_reasoning_keyboard_entry.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_reasoning_keyboard_entry.clip_text = true
+	_reasoning_keyboard_box.add_child(_reasoning_keyboard_entry)
+	var keys := _grid(10)
+	keys.name = "ReasoningKeyboardKeys"
+	keys.add_theme_constant_override("h_separation", 6)
+	keys.add_theme_constant_override("v_separation", 6)
+	for c: String in OnscreenKeyboard.character_keys():
+		keys.add_child(_reasoning_key(c, c.to_upper() if c.length() == 1 else c, "Type “%s”" % c, 1.0))
+	_reasoning_keyboard_box.add_child(keys)
+	var bottom := HBoxContainer.new()
+	bottom.name = "ReasoningKeyboardControls"
+	bottom.add_theme_constant_override("separation", 6)
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.CANCEL, "Cancel", "Close the keyboard and keep the reasoning as it was", 1.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.SPACE, "Space", "Type a space", 2.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.BACKSPACE, "Delete", "Delete the last character", 1.2))
+	bottom.add_child(_reasoning_key(OnscreenKeyboard.ENTER, "Done →", "Keep what you typed as your reasoning", 1.6))
+	_reasoning_keyboard_box.add_child(bottom)
+	ivbox.add_child(_reasoning_keyboard_box)
+	_refresh_reasoning_label()
+	_refresh_reasoning_entry()
+
+
+func _reasoning_key(key: String, label: String, hint: String, stretch: float) -> Button:
+	var b := _press_fire(Button.new()) as Button
+	b.name = "ReasoningKey_%s" % key
+	b.text = label
+	b.custom_minimum_size = Vector2(0, BTN_H)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_stretch_ratio = stretch
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_meta(HINT_META, hint)
+	b.pressed.connect(_on_reasoning_key.bind(key))
+	_reasoning_buttons[key] = b
+	return b
+
+
+## Open the keyboard in the intervention panel, starting from the reasoning
+## already set. The panel grows to the top of the HUD while the keys are up.
+func open_reasoning_keyboard() -> void:
+	if _reasoning_keyboard_box == null or _current_case_id.is_empty():
+		return
+	_disarm_confirmation()
+	_reasoning_keyboard.text = _decision_reasoning.substr(0, OnscreenKeyboard.MAX_CHARS)
+	_set_reasoning_typing(true)
+	_refresh_reasoning_entry()
+
+
+func _close_reasoning_keyboard() -> void:
+	if _reasoning_keyboard_box == null:
+		return
+	_set_reasoning_typing(false)
+
+
+func _set_reasoning_typing(typing: bool) -> void:
+	_reasoning_typing = typing
+	_reasoning_keyboard_box.visible = typing
+	for n: Control in [case_summary, attribution_notice, approve_button.get_parent(), _reasoning_label, _reasoning_type_button]:
+		n.visible = not typing
+	intervention_panel.anchor_top = 0.04 if typing else _panel_anchor_top
+
+
+## One key press. Enter keeps the text as the decision reasoning (the same
+## path as set_decision_reasoning) and closes the keyboard; Cancel closes it
+## and leaves the reasoning as it was.
+func _on_reasoning_key(key: String) -> void:
+	var r: Dictionary = _reasoning_keyboard.press(key)
+	match str(r["event"]):
+		"submit":
+			set_decision_reasoning(str(r["text"]))
+			_close_reasoning_keyboard()
+		"cancel":
+			_close_reasoning_keyboard()
+		_:
+			_refresh_reasoning_entry()
+
+
+func _refresh_reasoning_entry() -> void:
+	if _reasoning_keyboard_entry == null:
+		return
+	var t: String = _reasoning_keyboard.text
+	_reasoning_keyboard_entry.text = ("%s|" % t) if not t.is_empty() else "| type your reasoning…"
+	_reasoning_keyboard_entry.add_theme_color_override("font_color", XRTheme.TEXT if not t.is_empty() else IDLE)
+
+
+func _refresh_reasoning_label() -> void:
+	if _reasoning_label == null:
+		return
+	_reasoning_label.text = ("Your reasoning: %s" % _decision_reasoning) if not _decision_reasoning.is_empty() \
+		else "No reasoning set. Some cases need your own written rationale."
+
+
+## The decision intent the headset sends: the action and the human's own
+## reasoning. It claims no identity: the server finds the human's signer by
+## this headset's device key, and attributes only what that signer signs.
+func signer_decision_body(action: String, reasoning: String) -> Dictionary:
+	return {"action": action, "reasoning": reasoning}
+
+
+## Pairing needs proof that this headset holds its device key: the server
+## issues a one-time code only to a request this headset signs (NIP-98), and
+## the human types the code into the control centre's pairing form.
+var _pair_code_http: HTTPRequest = null
+
+
+## Ask the server for a pairing code with a request signed by the device key.
+func request_pairing_code() -> void:
+	if _nostr_auth == null or _http_base.is_empty() or _pair_code_http == null:
+		return
+	var url := "%s/api/broker/headset-signer/device-codes" % _http_base
+	var auth: String = _nostr_auth.nip98_header(url, "POST")
+	var err := _pair_code_http.request(url, PackedStringArray([
+		"Authorization: %s" % auth,
+		"Content-Type: application/json",
+	]), HTTPClient.METHOD_POST, "{}")
+	if err != OK:
+		push_warning("HUD: pairing code request failed to start (%d)" % err)
+
+
+## What to show for a pairing code answer.
+func pairing_code_notice(response_code: int, body_text: String) -> String:
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	var code := str(body.get("device_code", ""))
+	if response_code < 200 or response_code >= 300 or code.is_empty():
+		return "Could not get a pairing code (HTTP %d)." % response_code
+	return "Pair this headset in the web control centre: device key %s, code %s-%s (valid %d minutes)." % [
+		_device_key(), code.substr(0, 4), code.substr(4), int(float(body.get("expires_in_secs", 300)) / 60.0)]
+
+
+func _on_pairing_code_completed(
+	result: int,
+	response_code: int,
+	_headers: PackedStringArray,
+	body: PackedByteArray
+) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		flash_notice("The server could not be reached for a pairing code.", 6.0)
+		return
+	flash_notice(pairing_code_notice(response_code, body.get_string_from_utf8()), 30.0)
+
+
+## This headset's device key (hex), which the human binds in the control centre.
+func _device_key() -> String:
+	if _nostr_auth == null:
+		return ""
+	return str(_nostr_auth.pubkey_hex())
+
+
+## Whether a server answer ends a headset decision (anything but awaiting).
+func signer_state_is_final(response_code: int, body_text: String) -> bool:
+	if response_code < 200 or response_code >= 300:
+		return true
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	return str(body.get("state", "")) != "awaiting_signer"
+
+
+## What to tell the operator, from the intent's answer or a state poll.
+func signer_state_notice(response_code: int, body_text: String) -> String:
+	var parsed: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
+	var body: Dictionary = parsed if parsed is Dictionary else {}
+	var code := str(body.get("code", ""))
+	if response_code < 200 or response_code >= 300:
+		if code == "device_not_paired":
+			return "This headset is not paired with your signer. Pair it from the web control centre with device key %s." % _device_key()
+		if code == "rationale_required":
+			return "This case needs your own written rationale before your signer is asked."
+		return "Decision refused by the server (HTTP %d)." % response_code
+	match str(body.get("state", "")):
+		"awaiting_signer":
+			return "Awaiting your signer: approve the decision there."
+		"applied":
+			if not bool(body.get("attributed", false)):
+				return "Signed, but recorded unattributed: not applied."
+			if str(body.get("approver_label", "")) == "custodial":
+				return "Signed with a custodial (agent-held) key and applied."
+			return "Signed by you and applied."
+		"refused":
+			return "Refused: %s" % str(body.get("error", code))
+		"timed_out":
+			return "Your signer did not answer in time. The case stays open."
+	return "Unexpected answer from the server (HTTP %d)." % response_code
+
+
+# POST the decision intent (power-user-gated, NIP-98 with the device key). The
+# server answers 202 while it asks the human's signer; the HUD then polls the
+# request until it is applied, refused or timed out. The intent is emitted
+# immediately so the loop is observable before the round-trip resolves.
 func _submit_decision(outcome: String) -> void:
 	if _current_case_id.is_empty():
 		push_warning("HUD: no case selected for decision")
@@ -2666,14 +2976,9 @@ func _submit_decision(outcome: String) -> void:
 	if _nostr_auth == null or _http_base.is_empty() or decide_http == null:
 		push_warning("HUD: intervention not configured; decision not dispatched")
 		return
-	var url := "%s/api/broker/cases/%s/decide" % [_http_base, case_id]
+	var url := "%s/api/broker/cases/%s/signer-decisions" % [_http_base, case_id]
 	var auth: String = _nostr_auth.nip98_header(url, "POST")
-	var pubkey: String = _nostr_auth.pubkey_hex()
-	var body := {
-		"outcome": outcome,
-		"broker_pubkey": pubkey,
-		"reasoning": "in-headset operator decision",
-	}
+	var body := signer_decision_body(outcome, _decision_reasoning)
 	var headers := PackedStringArray([
 		"Authorization: %s" % auth,
 		"Content-Type: application/json",
@@ -2684,24 +2989,65 @@ func _submit_decision(outcome: String) -> void:
 		return
 	_last_outcome = outcome
 	_pending_case_id = case_id
+	_signer_request_id = ""
+
+
+# GET the state of the decision awaiting the human's signer.
+func _poll_signer_request() -> void:
+	if _signer_request_id.is_empty() or _nostr_auth == null or decide_http == null:
+		return
+	var url := "%s/api/broker/signer-decisions/%s" % [_http_base, _signer_request_id]
+	var auth: String = _nostr_auth.nip98_header(url, "GET")
+	var err := decide_http.request(url, PackedStringArray(["Authorization: %s" % auth]), HTTPClient.METHOD_GET)
+	if err != OK:
+		push_warning("HUD: signer state poll failed to start (%d)" % err)
+		_finish_signer_decision(false)
+
+
+func _finish_signer_decision(applied: bool) -> void:
+	var decided_case := _pending_case_id
+	_pending_case_id = ""
+	_signer_request_id = ""
+	_decision_reasoning = ""
+	_refresh_reasoning_label()
+	emit_signal("case_decided", decided_case, _last_outcome, applied)
+	if applied and _current_case_id == decided_case:
+		clear_case()
 
 
 func _on_decide_completed(
 	result: int,
 	response_code: int,
 	_headers: PackedStringArray,
-	_body: PackedByteArray
+	body: PackedByteArray
 ) -> void:
-	var transport_ok := result == HTTPRequest.RESULT_SUCCESS
-	var accepted := transport_ok and response_code >= 200 and response_code < 300
-	var decided_case := _pending_case_id
-	_pending_case_id = ""
-	if not accepted:
-		push_warning("HUD: decide failed for %s (result=%d code=%d)" % [
-			decided_case, result, response_code])
-	emit_signal("case_decided", decided_case, _last_outcome, accepted)
-	if accepted and _current_case_id == decided_case:
-		clear_case()
+	if result != HTTPRequest.RESULT_SUCCESS:
+		push_warning("HUD: decide failed for %s (result=%d)" % [_pending_case_id, result])
+		flash_notice("The server could not be reached. The case stays open.", 6.0)
+		_finish_signer_decision(false)
+		return
+	var text := body.get_string_from_utf8()
+	flash_notice(signer_state_notice(response_code, text), 6.0)
+	if response_code == 403 and text.contains("device_not_paired"):
+		# Not paired yet: fetch a pairing code for the human to type in.
+		request_pairing_code()
+	if not signer_state_is_final(response_code, text):
+		if _signer_request_id.is_empty():
+			var parsed: Variant = JSON.parse_string(text)
+			if parsed is Dictionary:
+				_signer_request_id = str(parsed.get("request_id", ""))
+		if _signer_request_id.is_empty():
+			_finish_signer_decision(false)
+			return
+		get_tree().create_timer(SIGNER_POLL_SECONDS).timeout.connect(_poll_signer_request)
+		return
+	var parsed_final: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	var final: Dictionary = parsed_final if parsed_final is Dictionary else {}
+	var applied := response_code >= 200 and response_code < 300 \
+		and str(final.get("state", "")) == "applied" and bool(final.get("attributed", false))
+	if not applied:
+		push_warning("HUD: decision for %s not applied (code=%d)" % [_pending_case_id, response_code])
+	_finish_signer_decision(applied)
 
 
 ## Beat readout from beat_pulse.gd (~4 Hz). `mic_on` is the real capture state

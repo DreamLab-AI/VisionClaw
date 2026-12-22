@@ -3,7 +3,7 @@ id: ADR-2137
 title: Consume shared ontology semantics through explicit native adapters
 date: 2026-10-11
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
@@ -50,3 +50,32 @@ Owner decisions, with evidence in [Ontomark ADR-OM-005](https://github.com/Dream
 - **Licence.** `crates/vault` and `crates/vault-core` are 100% owner-identity code (24 commits, 29,383 lines; only port marker `vault/src/gate.rs` ← own `pipeline/gate.py`), so the Consequences paragraph's "extracting AGPL code preserves its licence unless rights holders approve another arrangement" is resolved by the owner's grant in Ontomark `NOTICE`: extraction of the read/edit/gate/conflict verbs is a port. `nostr-bbs-core` (AGPL-3.0-only, owner-held) and the forum/pod posting stay here as the AGPL adapter (§6, DEPRECATION D4). `horned-owl` (LGPL-3.0, both 0.11.0 via the whelk fork and 1.2.0 direct, `crates/vault/Cargo.toml:38`) does not travel; Ontomark emits via `oxrdf`/`oxttl`.
 - **Identity.** `visionGraph@<sha>` remains the generation identity; distribution is separate. Re-minting identities across the synthetic corpus is permitted at this stage provided §4's mapping, visibility diff and rollback artefacts ship with it.
 - Not decided: per-edge property IRI in the NGG1 tiers (a wire-contract change; the kernel wants it at `edge.rs:239-247`); dual-licensing the transport.
+
+## Note — 2026-12-21 (ontomark checks this repository's imports)
+
+Ontomark commit "Add a consumer compatibility check for the Loom and VisionClaw"
+(20 December 2026, `38cb6b0`; branch `fix/estate-audit-2026-12-20`, not on its default
+branch, and that branch's history has been rewritten once, so find it by subject if the id
+does not resolve) adds an unpublished workspace member, `ontomark-consumer-contract`, and a
+CI job that runs its tests. The member uses the 22 public items of `ontomark-compile`,
+`ontomark-parse` and `rdfs-certificate` that this repository imported at `3105227a6`, with
+explicit types, so a breaking change to one of them fails in ontomark before a release.
+
+What it does not do: it compiles against ontomark's current source, not against the versions
+pinned here, and it does not build this repository. `ontomark-compile` is still pinned at
+0.6.3 (`Cargo.toml:45`, `crates/vault/Cargo.toml:33`), which ontomark's own module notes call
+semver-incompatible with its current crate. Moving that pin is the owner's choice.
+Imports added here after `3105227a6` are not covered until the member is updated.
+
+**Header.** `implementation_status` moves from `none` to `partial`: released shared crates are
+already consumed through native adapters (Decision item 1). `crates/vault-core` parses review
+bindings with `ontomark-parse` (`src/page.rs`), `crates/vault` certifies with
+`rdfs-certificate` (`src/certificate.rs`), and `src/services/corpus_source/local.rs` resolves
+the corpus layout with `ontomark-compile` behind the optional feature `shared-corpus-layout`.
+The rest of the decision (one parser and writer, one reasoner, the release compatibility
+matrix) is not built. `decision_status` stays `proposed` and `activation_status` `inactive`.
+Checked by reading the commit and these files; ontomark's tests were not run here.
+
+## Note — 2026-12-22: the ontomark commits are published
+
+The commit cited above as `38cb6b0` is part of `8761388` on ontomark's `main`. The text above is unchanged.

@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.3
+version: 0.2.4
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.4 (2026-12-21): Oxigraph recovery: measured RPO and RTO figures with their limits, and the per-graph restore policy (ADR-2103 Decision items 2 and 4). No invariant changed; the figures are measured, not ratified."
   - "0.2.3 (2026-11-23): Backup-coverage bullet corrected: the visionclaw-backup tool and the periodic Oxigraph checkpoint are on main since 4f02b817c (2026-11-16), checkpointing is on by default in compose, and the host runs a nightly backup timer; the earlier text said both were unmerged. No invariant changed. Verified at 4900ec60b."
   - "0.2.2 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the NIP-29 membership cache and its persisted per-kind (rev, created_at, event id, content digest) group-state watermark (distinct from the catalogue watermark (rev, event id)), remote data spaces as render-only, and cross-space link records as 7-day leases with tombstones (audit round 2). The ownership matrix and Invariants are untouched. Drafted against e74bcddc7."
   - "0.2.1 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
@@ -124,8 +125,10 @@ distributed transaction and no compensating-action framework in code.
   (`docs/estate-closeout/2026-11-16/deployment-rollout.md:60-86`). That figure is restore
   execution time, not an incident RTO. The receipt puts the worst-case Oxigraph age at
   roughly 30 hours (6-hour checkpoints, nightly runs) before a failure or delay shows; the
-  tool refuses a checkpoint older than 24 hours. There is still no cross-store consistent restore and no
-  ratified RPO/RTO; ADR-2103 stays proposed with partial implementation.
+  tool refuses a checkpoint older than 24 hours. Measured figures and the per-graph restore
+  policy are in [Oxigraph recovery](#oxigraph-recovery-measured-2026-12-22) below. There is still no
+  cross-store consistent restore and no ratified RPO/RTO; ADR-2103 stays proposed with
+  partial implementation.
 - **Graph shares persist, and hold the creator's private nodes.** A share is a file
   of the creator's view at share time (`get_current_graph`, ADR-060), so it can carry
   the creator's own private nodes. Until 2026-11-06 the share record lived in a map per
@@ -301,3 +304,58 @@ cannot certify content or grant governance admission. Existing context URLs keep
 their meanings; the added review terms use `context/v3.jsonld` and `ns/v3.jsonld`.
 Ontomark owns the digest and assessment rules; the legacy builder remains a
 compatibility consumer pending its separate retirement decision.
+
+## Oxigraph recovery, measured 2026-12-22
+
+These are measurements for ADR-2103, not a service promise: nobody has ratified an RPO or an RTO.
+
+| Quantity | Figure | Where it comes from |
+|---|---|---|
+| RPO, Oxigraph, worst case on the current schedule | about 30 h 5 min plus one backup run | A checkpoint every 6 h, a backup nightly at 03:15 with up to 5 min of jitter: just before a run is published, the previous one is a day old and its checkpoint may already have been 6 h old. A failed night adds 24 h. |
+| RPO, SQLite, worst case | about 24 h 5 min plus one run | The databases are read live during the run. |
+| Writes lost if the store dies as a run is published | 52 s of writing (51 to 60 s) | Drill, below. This is the floor the tool itself sets; the schedule dominates it. |
+| RTO, tool only: verify, restore, open, first new record | 28 s (27.9 to 32.8 s) | Drill, below. |
+
+**The drill.** `measure_rpo_and_rto` in `crates/visionclaw-backup/tests/recovery_objectives.rs`, release
+build, three runs, median and range. A store holds 3,561,085 synthetic quads, the live checkpoint's
+count on 2026-11-23, while a writer appends a provenance record about every 20 ms. The drill takes a
+server-side checkpoint (0.7 to 0.8 s), backs it up (51 to 59 s, a 300 MiB dump), deletes the live store
+when the run is published, restores into an empty directory (28 to 33 s), opens the store and appends.
+Every record committed before the checkpoint began was recovered, with no gap in the sequence.
+
+**Limits.**
+
+- The files were on tmpfs, so these are the processing times with no disk. On
+  the machine's NVMe disk, then saturated by other builds, two drills were stopped part-way through
+  the 300 MiB dump (47 MB after 14 minutes, 72 MB after 9). So there is no figure for a real disk,
+  and a backup on a busy one can take far longer than these.
+- The machine (Xeon Gold 6154, 72 threads) was busy with other builds: load average 128 to 215.
+  The figures are not representative of a quiet host.
+- The quads are synthetic: short labels and links, about 90 bytes each. The live store's text is not.
+- The one restore of real data, on 2026-11-16, took 19.512 s for 2,093,326 quads.
+- Not included: noticing the loss, finding the run on the NFS mount and reading it from there,
+  starting the server, and the first corpus sync. A real recovery takes longer.
+
+- These runs appended with the server's own provenance writer. The drill now writes records of the
+  same six statements itself, because the backup crate may not depend on the adapters crate (ADR-2005).
+  **These timings need retaking** with the drill as it is now, on a quiet machine and a real disk.
+
+Run it again when the store's size class changes; the command is at the top of that file.
+
+**What to restore, graph by graph.** `restore` rebuilds the whole store from one N-Quads file; it has no
+option to choose graphs. Restoring everything is therefore the default. The difference matters when no
+usable run exists, or when a run is older than the corpus:
+
+| Graph | If it is lost or stale |
+|---|---|
+| `urn:ngm:graph:provenance` | Restore only. Append-only and not derivable from anything else; what the run lacks is gone. |
+| `urn:ngm:graph:ontology:summary`, `urn:ngm:graph:ontology:observed` | Restore. They hold approved write-backs and outside observations, not corpus content. |
+| `urn:ngm:graph:ontology:assert`, `urn:ngm:graph:knowledge` | Either. A corpus sync regenerates them, and must be run after a restore in any case, to catch up with the vault. |
+| `urn:ngm:graph:ontology:inferred` | Either. The reasoner rebuilds it. |
+| `urn:ngm:graph:shapes`, `urn:ngm:graph:cache:sssp`, `urn:ngm:graph:cache:apsp` | Nothing. Shapes are loaded at start-up; the caches are recomputed. |
+| `urn:ngm:graph:agent`, `urn:ngm:graph:migrations` and any graph not named here | Restore. Whether they can be rebuilt has not been traced. |
+
+After a restore, the provenance graph is still append-only: `provenance_stays_append_only_after_a_restore`
+(`crates/visionclaw-backup/tests/restore_roundtrip.rs`) restores a store that holds the server writer's records,
+checks the graph is identical, replays an old record without effect, and appends a new one. That is a test
+on a small synthetic store, not a check the tool makes on the live one; the tool compares the total quad count.

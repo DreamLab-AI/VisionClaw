@@ -48,10 +48,10 @@ pub struct ClassIndexConfig {
     pub enabled: bool,
     /// RuVector namespace to write into.
     pub namespace: String,
-    /// claude-flow MCP host (shares `MCP_HOST` with the rest of the estate).
-    pub mcp_host: String,
-    /// claude-flow MCP TCP port (shares `MCP_TCP_PORT`).
-    pub mcp_port: u16,
+    /// The MCP server holding RuVector, from
+    /// [`crate::services::integration_config::mcp_target`]; `None` when it is
+    /// not configured, and the refresh is then skipped even when enabled.
+    pub mcp: Option<(String, u16)>,
     /// Canary query for the liveness self-test.
     pub canary_query: String,
 }
@@ -61,8 +61,7 @@ impl Default for ClassIndexConfig {
         Self {
             enabled: false,
             namespace: DEFAULT_NAMESPACE.to_string(),
-            mcp_host: "agentic-workstation".to_string(),
-            mcp_port: 9500,
+            mcp: None,
             canary_query: DEFAULT_CANARY_QUERY.to_string(),
         }
     }
@@ -84,12 +83,9 @@ impl ClassIndexConfig {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_NAMESPACE.to_string());
 
-        let mcp_host =
-            std::env::var("MCP_HOST").unwrap_or_else(|_| "agentic-workstation".to_string());
-        let mcp_port = std::env::var("MCP_TCP_PORT")
-            .ok()
-            .and_then(|v| v.parse::<u16>().ok())
-            .unwrap_or(9500);
+        let mcp = crate::services::integration_config::mcp_target(
+            crate::services::integration_config::process_env,
+        );
 
         let canary_query = std::env::var("ONTOLOGY_CLASS_INDEX_CANARY_QUERY")
             .ok()
@@ -99,8 +95,7 @@ impl ClassIndexConfig {
         Self {
             enabled,
             namespace,
-            mcp_host,
-            mcp_port,
+            mcp,
             canary_query,
         }
     }
@@ -186,8 +181,11 @@ impl RuVectorMemoryStore {
         }
     }
 
-    pub fn from_config(cfg: &ClassIndexConfig) -> Self {
-        Self::new(cfg.mcp_host.clone(), cfg.mcp_port)
+    /// A store over the configured MCP server, or `None` when none is.
+    pub fn from_config(cfg: &ClassIndexConfig) -> Option<Self> {
+        cfg.mcp
+            .as_ref()
+            .map(|(host, port)| Self::new(host.clone(), *port))
     }
 }
 
@@ -483,15 +481,19 @@ pub async fn maybe_refresh_after_sync(
         return None;
     }
 
+    let Some(store) = RuVectorMemoryStore::from_config(&cfg) else {
+        warn!(
+            "[class-index] enabled, but the MCP server is not configured (set MCP_HOST) — skipping refresh"
+        );
+        return None;
+    };
     info!(
-        "[class-index] refreshing {} class summaries into RuVector ns='{}' via {}:{}",
+        "[class-index] refreshing {} class summaries into RuVector ns='{}' via {:?}",
         classes.len(),
         cfg.namespace,
-        cfg.mcp_host,
-        cfg.mcp_port
+        cfg.mcp
     );
 
-    let store = RuVectorMemoryStore::from_config(&cfg);
     let event = refresh_class_index(&store, &cfg.namespace, classes).await;
     event.emit();
 
@@ -566,7 +568,7 @@ mod tests {
         let cfg = ClassIndexConfig::default();
         assert!(!cfg.enabled, "must default to disabled");
         assert_eq!(cfg.namespace, "ontology-classes");
-        assert_eq!(cfg.mcp_port, 9500);
+        assert_eq!(cfg.mcp, None, "no MCP server unless configured");
     }
 
     #[test]

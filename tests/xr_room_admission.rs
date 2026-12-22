@@ -1,0 +1,261 @@
+//! Who may enter an XR presence room, over the real `/ws/presence` handshake (ADR-2157
+//! decisions 8 and 9, first step).
+//!
+//! A real actix server, a real WebSocket client and real BIP-340 signatures: the server decides
+//! from the key that signed its challenge, never from a field the client sends.
+
+use std::sync::Arc;
+
+use actix_web::{web, App, HttpServer};
+use futures::{SinkExt, StreamExt};
+use secp256k1::{rand::thread_rng, Keypair, Message as SignedMessage, SECP256K1};
+use sha2::{Digest, Sha256};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use visionclaw_server::handlers::presence_handler::{
+    new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+};
+use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+
+/// The room the headset opens when `XR_ROOM_URN` is unset (`graph_scene.gd`).
+const DEMO_ROOM: &str = "urn:visionclaw:room:sha256-12-deadbeefcafe";
+const PRIVATE_ROOM: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
+
+type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+// The socket is only held and the close reason only printed; neither is read back.
+#[allow(dead_code)]
+#[derive(Debug)]
+enum Entry {
+    /// The socket is kept open: a room member is present for as long as it lives.
+    Joined(Box<Socket>, serde_json::Value),
+    Closed(u16, String),
+}
+
+impl Entry {
+    fn close_code(&self) -> Option<u16> {
+        match self {
+            Entry::Joined(..) => None,
+            Entry::Closed(code, _) => Some(*code),
+        }
+    }
+}
+
+fn key() -> Keypair {
+    Keypair::new(SECP256K1, &mut thread_rng())
+}
+
+fn pubkey(key: &Keypair) -> String {
+    key.x_only_public_key().0.to_string()
+}
+
+/// Start a server with these three settings and return its presence URL.
+async fn serve(max_members: Option<&str>, private: Option<&str>, members: Option<&str>) -> String {
+    let settings = PresenceRoomSettings::from_values(max_members, private, members);
+    let state = web::Data::new(PresenceHandlerState {
+        registry: new_room_registry(),
+        identity_verifier: Arc::new(NostrIdentityVerifier::new()),
+        seen_nonces: new_seen_nonce_cache(),
+        max_members_per_room: settings.max_members_per_room,
+        admission: Arc::new(ConfiguredRoomAdmission::new(settings)),
+    });
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(state.clone())
+            .route("/ws/presence", web::get().to(ws_presence))
+    })
+    .workers(1)
+    .bind("127.0.0.1:0")
+    .unwrap();
+    let url = format!("ws://{}/ws/presence", server.addrs()[0]);
+    actix_web::rt::spawn(server.run());
+    url
+}
+
+/// Answer the challenge as `key`, naming the identity `did`, and report what the server did.
+async fn enter_as(url: &str, room: &str, key: &Keypair, did: &str) -> Entry {
+    let mut request = url.into_client_request().unwrap();
+    // Each visitor dials from an address of its own: upgrades are limited per address.
+    let address = std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string();
+    request
+        .headers_mut()
+        .insert("X-Real-IP", address.parse().unwrap());
+    let (mut socket, _) = connect_async(request).await.unwrap();
+    let challenge = socket.next().await.unwrap().unwrap().into_text().unwrap();
+    let challenge: serde_json::Value = serde_json::from_str(&challenge).unwrap();
+    let mut hasher = Sha256::new();
+    hasher.update(hex::decode(challenge["nonce"].as_str().unwrap()).unwrap());
+    hasher.update(challenge["ts"].as_u64().unwrap().to_le_bytes());
+    let digest: [u8; 32] = hasher.finalize().into();
+    let signature = SECP256K1.sign_schnorr(&SignedMessage::from_digest(digest), key);
+    let auth = serde_json::json!({
+        "type": "auth",
+        "did": did,
+        "signature": signature.to_string(),
+        "room_id": room,
+        "metadata": { "display_name": "visitor", "model_uri": null },
+    });
+    socket.send(Message::Text(auth.to_string())).await.unwrap();
+    loop {
+        match socket.next().await {
+            Some(Ok(Message::Text(text))) => {
+                let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+                if frame["type"] == "joined" {
+                    return Entry::Joined(Box::new(socket), frame);
+                }
+            }
+            Some(Ok(Message::Close(Some(frame)))) => {
+                return Entry::Closed(frame.code.into(), frame.reason.into_owned())
+            }
+            Some(Ok(_)) => {}
+            other => panic!("connection ended without a close code: {other:?}"),
+        }
+    }
+}
+
+async fn enter(url: &str, room: &str, key: &Keypair) -> Entry {
+    enter_as(url, room, key, &format!("did:nostr:{}", pubkey(key))).await
+}
+
+fn members_file(dir: &tempfile::TempDir, text: &str) -> String {
+    let path = dir.path().join("rooms.json");
+    std::fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[actix_web::test]
+async fn the_demo_room_needs_no_configuration() {
+    let url = serve(None, None, None).await;
+    let mut inside = Vec::new();
+    for _ in 0..3 {
+        let entry = enter(&url, DEMO_ROOM, &key()).await;
+        assert_eq!(entry.close_code(), None, "{entry:?}");
+        inside.push(entry);
+    }
+    let Entry::Joined(_, frame) = &inside[2] else {
+        unreachable!()
+    };
+    assert_eq!(frame["members"].as_array().unwrap().len(), 3);
+}
+
+#[actix_web::test]
+async fn member_33_is_refused_by_default_and_a_leaver_frees_a_place() {
+    let url = serve(None, None, None).await;
+    let mut inside = Vec::new();
+    for n in 1..=32 {
+        let entry = enter(&url, DEMO_ROOM, &key()).await;
+        assert_eq!(entry.close_code(), None, "member {n}: {entry:?}");
+        inside.push(entry);
+    }
+    let over = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(over.close_code(), Some(4409), "{over:?}");
+
+    // Another room has its own places.
+    let other = enter(&url, "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa", &key()).await;
+    assert_eq!(other.close_code(), None, "{other:?}");
+
+    drop(inside.pop());
+    let late = key();
+    for attempt in 0.. {
+        match enter(&url, DEMO_ROOM, &late).await {
+            Entry::Joined(..) => break,
+            refused => assert!(attempt < 100, "the place was never freed: {refused:?}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+#[actix_web::test]
+async fn the_cap_is_configurable() {
+    let url = serve(Some("2"), None, None).await;
+    let _a = enter(&url, DEMO_ROOM, &key()).await;
+    let _b = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(_b.close_code(), None, "{_b:?}");
+    let c = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(c.close_code(), Some(4409), "{c:?}");
+}
+
+/// Hex has two cases, so one key can spell its DID many ways. They are one person.
+#[actix_web::test]
+async fn one_key_takes_one_place_however_it_spells_its_did() {
+    let url = serve(None, None, None).await;
+    let k = key();
+    let first = enter(&url, DEMO_ROOM, &k).await;
+    assert_eq!(first.close_code(), None, "{first:?}");
+    let shouted = format!("did:nostr:{}", pubkey(&k).to_uppercase());
+    let again = enter_as(&url, DEMO_ROOM, &k, &shouted).await;
+    assert_eq!(again.close_code(), Some(4400), "{again:?}");
+}
+
+/// The same for a room id: every spelling is one room, with one set of places.
+#[actix_web::test]
+async fn a_room_is_one_room_however_its_id_is_spelled() {
+    let url = serve(Some("1"), None, None).await;
+    let first = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(first.close_code(), None, "{first:?}");
+    let shouted = DEMO_ROOM.replace("deadbeefcafe", "DEADBEEFCAFE");
+    let second = enter(&url, &shouted, &key()).await;
+    assert_eq!(second.close_code(), Some(4409), "{second:?}");
+}
+
+#[actix_web::test]
+async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
+    let dir = tempfile::tempdir().unwrap();
+    let (member, stranger) = (key(), key());
+    let list = format!(
+        r#"{{ "{PRIVATE_ROOM}": ["did:nostr:{}"] }}"#,
+        pubkey(&member)
+    );
+    let file = members_file(&dir, &list);
+    let url = serve(None, Some(PRIVATE_ROOM), Some(&file)).await;
+
+    let refused = enter(&url, PRIVATE_ROOM, &stranger).await;
+    assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+    // Naming a member without holding the member's key fails the handshake itself.
+    let claimed = format!("did:nostr:{}", pubkey(&member));
+    let impostor = enter_as(&url, PRIVATE_ROOM, &stranger, &claimed).await;
+    assert_eq!(impostor.close_code(), Some(4401), "{impostor:?}");
+    // The same room spelt in capitals is the same private room.
+    let shouted = PRIVATE_ROOM.replace("0123456789ab", "0123456789AB");
+    let sidestep = enter(&url, &shouted, &stranger).await;
+    assert_eq!(sidestep.close_code(), Some(4403), "{sidestep:?}");
+
+    let admitted = enter(&url, PRIVATE_ROOM, &member).await;
+    assert_eq!(admitted.close_code(), None, "{admitted:?}");
+    let public = enter(&url, DEMO_ROOM, &stranger).await;
+    assert_eq!(public.close_code(), None, "{public:?}");
+
+    // The list is read at each entry: a member taken off it cannot come back.
+    std::fs::write(&file, format!(r#"{{ "{PRIVATE_ROOM}": [] }}"#)).unwrap();
+    drop(admitted);
+    let removed = enter(&url, PRIVATE_ROOM, &member).await;
+    assert_eq!(removed.close_code(), Some(4403), "{removed:?}");
+}
+
+/// Every way of not knowing the list refuses the private room and leaves the public one alone.
+#[actix_web::test]
+async fn a_list_that_cannot_be_read_refuses_the_private_room_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let member = key();
+    let good = format!(
+        r#"{{ "{PRIVATE_ROOM}": ["did:nostr:{}"] }}"#,
+        pubkey(&member)
+    );
+    let cases = [
+        ("no file configured", None),
+        ("missing file", Some("/nonexistent/rooms.json".to_owned())),
+        ("a directory", Some(dir.path().to_str().unwrap().to_owned())),
+        (
+            "truncated",
+            Some(members_file(&dir, &good[..good.len() - 2])),
+        ),
+    ];
+    for (case, file) in cases {
+        let url = serve(None, Some(PRIVATE_ROOM), file.as_deref()).await;
+        let refused = enter(&url, PRIVATE_ROOM, &member).await;
+        assert_eq!(refused.close_code(), Some(4403), "{case}: {refused:?}");
+        let public = enter(&url, DEMO_ROOM, &member).await;
+        assert_eq!(public.close_code(), None, "{case}: {public:?}");
+    }
+}

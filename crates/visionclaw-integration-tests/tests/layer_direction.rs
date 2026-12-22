@@ -16,8 +16,17 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The root binary crate. It is the composition point and may depend on any
-/// member; no member may depend on it.
+/// member; no member may depend on it, except as [`ROOT_BEHIND_A_FEATURE`] says.
 const ROOT: &str = "visionclaw-server";
+
+/// Members that may use the root crate, only as an optional dependency that
+/// their default features leave off.
+///
+/// Open item (ADR-2005): `vault apply` (ADR-2234) runs the server's own decision
+/// admission, case lifecycle and forum confirmation. Those live in the root
+/// crate's actors, handlers, services and SQLite adapter, so removing this edge
+/// means moving them to a lower crate first.
+const ROOT_BEHIND_A_FEATURE: &[&str] = &["vault"];
 
 /// Allowed workspace-internal dependencies, per member (normal, build and dev
 /// edges alike). An empty slice marks a leaf. Keep this in step with
@@ -25,7 +34,10 @@ const ROOT: &str = "visionclaw-server";
 const ALLOWED: &[(&str, &[&str])] = &[
     // Leaves: independently buildable, no workspace dependency.
     ("visionclaw-contracts", &[]),
-    ("visionclaw-domain", &[]),
+    // Open item (ADR-2005): the domain reads a page's visibility and stamps with
+    // the `vault` crates' one parser (ADR-2221). `vault-core` is a leaf, so the
+    // edge points down; a second copy of the rule could drift and publish a page.
+    ("visionclaw-domain", &["vault-core"]),
     ("visionclaw-wire", &[]),
     ("visionclaw-tri-layout", &[]),
     ("visionclaw-memory-cloud", &[]),
@@ -62,17 +74,48 @@ fn workspace_edges(metadata: &Value) -> BTreeMap<String, BTreeSet<String>> {
         .iter()
         .map(|p| {
             let name = p["name"].as_str().expect("package name").to_string();
+            let root_is_opt_in = ROOT_BEHIND_A_FEATURE.contains(&name.as_str()) && root_is_off(p);
             let deps = p["dependencies"]
                 .as_array()
                 .expect("dependencies array")
                 .iter()
                 .filter_map(|d| d["name"].as_str())
-                .filter(|d| members.contains(d))
+                .filter(|d| members.contains(d) && !(root_is_opt_in && *d == ROOT))
                 .map(str::to_string)
                 .collect();
             (name, deps)
         })
         .collect()
+}
+
+/// Whether `package` depends on the root crate only optionally, with no default
+/// feature that turns it on.
+fn root_is_off(package: &Value) -> bool {
+    let optional = package["dependencies"]
+        .as_array()
+        .expect("dependencies array")
+        .iter()
+        .filter(|d| d["name"] == ROOT)
+        .all(|d| d["optional"] == true);
+    let mut on = vec!["default".to_string()];
+    let mut seen = BTreeSet::new();
+    while let Some(feature) = on.pop() {
+        // `dep:x`, `x` and `x/feature` all turn on the dependency `x`.
+        let named = feature.strip_prefix("dep:").unwrap_or(&feature);
+        if named.split('/').next() == Some(ROOT) {
+            return false;
+        }
+        if seen.insert(feature.clone()) {
+            on.extend(
+                package["features"][&feature]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f.as_str().map(str::to_string)),
+            );
+        }
+    }
+    optional
 }
 
 /// Every way `edges` departs from [`ALLOWED`]; empty means the graph is clean.
@@ -176,4 +219,25 @@ fn checker_flags_an_upward_edge_a_stale_row_a_new_member_and_a_root_import() {
     let mut unclassified = edges;
     unclassified.insert("visionclaw-new".to_string(), BTreeSet::new());
     assert_eq!(violations(&unclassified).len(), 1);
+}
+
+#[test]
+fn the_root_crate_is_allowed_only_optional_and_off_by_default() {
+    let bad = |name: &str, optional: bool, default: &[&str]| {
+        let metadata = serde_json::json!({ "packages": [
+            { "name": ROOT, "dependencies": [], "features": {} },
+            {
+                "name": name,
+                "dependencies": [{ "name": ROOT, "optional": optional }],
+                "features": { "default": default, "all": ["apply"], "apply": [format!("dep:{ROOT}")] },
+            },
+        ]});
+        violations(&workspace_edges(&metadata))
+            .iter()
+            .any(|v| v.contains("depends on the root binary crate"))
+    };
+    assert!(!bad("vault", true, &[]));
+    assert!(bad("vault", false, &[]), "a plain dependency");
+    assert!(bad("vault", true, &["all"]), "on by default, at one remove");
+    assert!(bad("visionclaw-backup", true, &[]), "a member not listed");
 }

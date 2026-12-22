@@ -3,11 +3,11 @@ id: ADR-2116
 title: Ontology proposals are forum ActionRequests, not pull requests — /api/ontology-agent/propose is retired
 date: 2026-09-22
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -116,3 +116,87 @@ Re-verified at `7da4c1798` (`git diff 7bd25427e..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/main.rs`: `validate` and `gate` load the roster once with `Roster::load` and stop if it exists and will not parse. The propose path is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Status note — 2026-12-20 (header facts only)
+
+Implementation changed from `complete` to `partial`; `decision_status`, `activation_status` and the body above are unchanged. What still holds: `/api/ontology-agent/propose` answers 410 Gone (`src/handlers/ontology_agent_handler.rs`), and `vault propose` posts a forum kind-31402. What does not: the apply half of the decision, a human's signed kind-31403 carrying `Promote{iri}` or `Demote{iri}` applied through a guarded `vault edit`. The record names agentbox `handleGovernanceDecision` as that path, and agentbox is retired. In this repository `Transition::Approve` and `Transition::Demote` (`crates/vault-core/src/promotion.rs`) are constructed nowhere outside that file and its tests, and `PromotionState` is used by no other code, so nothing here applies a promotion (register `VC-DECIDER-PUBKEY-ELEVATION-ONLY`).
+
+The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did not complete it. A relay kind-31403 that reaches decision elevation, where an approval opens an ontology pull request, now passes the decide route's `verify_signed_decision` (roster signer, no self-approval, binding, rationale) in `src/services/acsp/client.rs` (commit `c2ef50d90`). That makes the pull request follow from a verified decision. It does not apply `Promote`/`Demote` to a page. No test was re-run for this note beyond those named in that commit.
+
+## Implementation note — 2026-12-21 (`710c29e15`, `1d2f92230`): the apply half is built, as `vault apply`, under a proposed record
+
+**What changed.** The apply half this record's status note of 2026-12-20 found missing now exists in source and tests, designed in ADR-2234 (`decision_status: proposed`; accepting it is the owner's act). `vault apply <case>` (crate `vault`, feature `apply`) calls the server library's `services::vault_apply::apply_vault_case`, which admits the human's kind-31403 through `admit_signed_decision`, confirms it with the forum at the point of use (`case_application::confirm_at_point_of_use`), writes the page with `vault_core::apply::apply_promotion` (which constructs `Transition::Approve`, `Propose` and `Demote` through `promotion::apply_with`), stamps it with the decision and proposal event ids, and posts the forum's `applied` receipt. It replaces this record's "guarded `vault edit`" by agentbox, which is retired; the code is followed here, not the record's agentbox wording.
+
+**What changed in `vault propose`.** Requests are filed under `vc-vault-<digest>` instead of the bare digest, and carry no NIP-40 `expiration` tag (ADR-2234, decision 2). Cases proposed under the bare digest are not applied; re-proposing files the same change under the new id.
+
+**Header.** `implementation_status` stays `partial`, which is what is true: the panel's `demote` action is not applied (a demotion is applied by approving a demotion-level proposal), grouped proposals are not applied, and the `apply` feature is built into no image. `activation_status` stays `live` for the retirement this record decided; the apply path is active nowhere. `verified_commit` moved to `1d2f92230` (`crates/vault/src/main.rs` changed in `710c29e15` and `1d2f92230`). `decision_status` is unchanged.
+
+**Checked by** `cargo test -p vault-core -p vault` and the server library's `services::vault_apply` tests (see ADR-2234, Verification). Nobody has run it against a live relay, forum or corpus.
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/propose.rs` binds each single-page proposal to the whole page it was made against (`base`, inside the digest, so the case id commits to it) and `crates/vault/src/main.rs` gains `vault verify` and `vault apply --allow-no-human-signer`; requests are filed as `vault-<digest>` (ADR-2234's note of 2026-12-21 after an independent review). Proposals are still forum kind-31402 requests decided by a kind-31403. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
+
+The proposal route still answers 410 to every caller. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. The propose path is untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+- `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault/src/propose.rs` diffs the page's own bytes and blocks a header the applier cannot edit in place; `crates/vault/src/main.rs` changes only `vault verify`. Proposals are still forum ActionRequests and no route writes a page. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
+- `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`527657593`)
+
+Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `vault propose` blocks a page that was edited after its last reviewed change (`EDITED_AFTER_REVIEW`), and `vault verify` has new verdicts and exit codes. Proposals are still forum action requests, and the retired route is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`0d568ff0b`)
+
+The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
+
+- `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+- `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`crates/vault/src/main.rs` gains the read-only `vault gaps` command (`d048a030b`); nothing this record governs is altered. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
+
+- `crates/vault/src/main.rs`: formatting only; comments only.
+- `crates/vault/src/propose.rs`: formatting only; comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

@@ -73,18 +73,53 @@ pub enum STTProvider {
     OpenAI,
 }
 
+/// The signed-in user behind an utterance, with the access level their role
+/// gave them when it was made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeechCaller {
+    pub pubkey: String,
+    pub access: crate::utils::auth::AccessLevel,
+}
+
+/// A line on the transcript stream. It belongs to one user, and only that
+/// user's sockets may be sent it.
+#[derive(Debug, Clone)]
+pub struct Transcript {
+    pub speaker: SpeechCaller,
+    pub text: String,
+    /// `true` for words the user spoke; `false` for the service's own lines
+    /// (readiness, command replies), which must never be read as commands.
+    pub spoken: bool,
+}
+
+/// A chunk of synthesised speech for one user.
+#[derive(Debug, Clone)]
+pub struct SpeechAudio {
+    /// Pubkey of the user it is for.
+    pub listener: String,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Debug)]
 pub enum SpeechCommand {
-    StopSpeech,
+    /// Stop the speech being played to this user.
+    StopSpeech {
+        listener: String,
+    },
     Initialize,
     SendMessage(String),
-    TextToSpeech(String, SpeechOptions),
+    /// Speak a text to one user.
+    TextToSpeech {
+        text: String,
+        options: SpeechOptions,
+        listener: String,
+    },
     Close,
     SetTTSProvider(TTSProvider),
     SetSTTProvider(STTProvider),
-    StartTranscription(TranscriptionOptions),
-    StopTranscription,
-    ProcessAudioChunk(Vec<u8>),
+    StartTranscription(TranscriptionOptions, SpeechCaller),
+    StopTranscription(SpeechCaller),
+    ProcessAudioChunk(Vec<u8>, SpeechCaller),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -12,10 +12,12 @@ import { HelpProvider } from '../features/help/components/HelpProvider';
 import { registerSettingsHelp } from '../features/help/settingsHelp';
 import { OnboardingProvider } from '../features/onboarding/components/OnboardingProvider';
 import { registerOnboardingCommands } from '../features/onboarding/flows/defaultFlows';
+import { Toaster } from '../features/design-system/components/Toast';
 import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
 import { DebugControlPanel } from '../components/DebugControlPanel';
 import { ConnectionWarning } from '../components/ConnectionWarning';
+import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import { useAutoBalanceNotifications } from '../hooks/useAutoBalanceNotifications';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
@@ -178,6 +180,7 @@ function App() {
                 {initializationState === 'initialized' && (
                   <>
                     <ConnectionWarning />
+                    <LayoutRefusalNotice />
                     <CommandPalette />
                     <DebugControlPanel />
                     <WorkerErrorModal />
@@ -192,4 +195,13 @@ function App() {
   );
 }
 
-export default App
+// The one place toasts are shown: beside App, so it stays mounted while App
+// moves between its loading, sign-in and main screens.
+export default function AppRoot() {
+  return (
+    <>
+      <App />
+      <Toaster />
+    </>
+  );
+}

@@ -141,7 +141,6 @@ async function apiCall(
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Nostr-Pubkey': publicKey,
   }
 
   if (sessionToken) {
@@ -283,21 +282,6 @@ const bot = await apiCall('/bots/register', 'POST', {
   name:        'knowledge-curator',
   description: 'Automated knowledge graph curation agent',
   pubkey:      publicKey,
-})
-
-// Submit a brief and spawn role agents
-const brief = await apiCall('/briefs', 'POST', {
-  briefing: {
-    content: 'Analyse the design patterns subgraph for clustering opportunities',
-    roles:   ['analyst', 'curator', 'reviewer'],
-  },
-  user_context: { display_name: 'John', pubkey: publicKey },
-}) as { brief_id: string; bead_id: string; role_tasks: object[] }
-
-// Retrieve the consolidated debrief
-await apiCall(`/briefs/${brief.brief_id}/debrief`, 'POST', {
-  role_tasks:   brief.role_tasks,
-  user_context: { display_name: 'John', pubkey: publicKey },
 })
 ```
 
@@ -465,15 +449,14 @@ const { nodes, edges } = await apiCall('/graph/data') as {
 renderGraph(nodes, edges)
 
 // Step 2 — stream live positions via WebSocket
-const token = localStorage.getItem('nostr_session_token')
-const ws = new WebSocket(
-  `ws://localhost:4000/wss${token ? `?token=${token}` : ''}`
-)
+// The upgrade is signed: a NIP-98 event for GET and this URL, base64url, in a
+// subprotocol. `signNip98` is your signer (see Section 2).
+const event = await signNip98('GET', 'http://localhost:4000/wss')
+const base64url = btoa(JSON.stringify(event))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const ws = new WebSocket('ws://localhost:4000/wss', ['visionclaw', `nostr.${base64url}`])
 
 ws.onopen = () => {
-  // Authenticate over the socket (required if not passing token in URL)
-  ws.send(JSON.stringify({ type: 'authenticate', token, pubkey: publicKey }))
-
   // Nothing to subscribe to: the server streams positions to every registered session in
   // chunks. Acknowledge each chunk you apply with a 0x34 frame (see websocket-protocol.md,
   // "Position acknowledgement"), or the server resends it after its ack timeout.
@@ -693,7 +676,6 @@ AUTH=$(node -e "
 
 curl -s \
   -H "Authorization: Nostr $AUTH" \
-  -H "X-Nostr-Pubkey: $(node -e "const {getPublicKey}=require('nostr-tools');console.log(getPublicKey('$SK'))")" \
   "$TARGET_URL" | jq .
 ```
 
@@ -749,8 +731,8 @@ The authenticated pubkey lacks the required permission. Power-user actions (sync
 **POST/PUT returns 400 with "missing payload tag"**
 Mutation requests must include a `payload` tag in the NIP-98 event containing the SHA-256 hex hash of the request body. See Section 2.2.
 
-**WebSocket disconnects immediately after upgrade**
-Ensure the token is either passed as `?token=` in the WebSocket URL or sent as an `authenticate` JSON message within the first few seconds of connection. See Section 4.
+**WebSocket upgrade returns 401**
+The signed event must name the socket's URL at an address the server is configured to have (`VISIONCLAW_PUBLIC_ORIGINS`), be at most 60 seconds old, and be used once. A token in the URL is not read. See the [WebSocket protocol](../reference/websocket-protocol.md#authentication).
 
 **GPU analytics return `"GPU features not enabled"`**
 The binary was compiled without the `gpu` feature flag, or no CUDA-capable GPU is present. Check `/api/analytics/feature-flags` before issuing GPU endpoint calls.

@@ -1,4 +1,4 @@
-//! ADR-2115 (supersedes ADR-2041) — the graph-type vocabulary.
+//! ADR-2115 — the graph-type vocabulary.
 //!
 //! The knowledge graph is named `knowledge`. The former name `logseq` was
 //! accepted as a read-only alias for one release; that release has passed and

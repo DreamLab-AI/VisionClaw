@@ -11,7 +11,7 @@ VisionClaw is the **integration substrate** of the DreamLab ecosystem. It owns t
 
 This document maps each sibling to its role and, critically, to the **seam** it exposes to VisionClaw. A seam is a small, typed contract: a WebSocket endpoint, a Nostr event kind, an HTTP auth header. There is no shared database, no shared process, and no shared build. Federation is held together by three contracts — `did:nostr:<64-hex>` identity, the IS-Envelope message shape, and a NIP-42-gated relay mesh — described in [Ecosystem Convergence](./ecosystem-convergence.md). Here we describe only the boundaries.
 
-VisionClaw itself is 8 Cargo workspace crates (`visionclaw-{contracts,domain,protocol,adapters,gpu,ontology,actors,xr-presence}`). The siblings are separate repositories with independent release cadences. Each connects through a named port or relay kind, never through linked source.
+VisionClaw itself is a Cargo workspace of 19 members: the root package and 18 crates. The siblings are separate repositories with independent release cadences. Each connects through a named port or relay kind, never through linked source.
 
 ---
 
@@ -47,7 +47,9 @@ Every arrow carries the same `did:nostr` identity primitive. No arrow carries a 
 
 **Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
 
-agentbox is the sovereign, Nix-built container that runs `did:nostr`-keyed AI agents. It is the **only** data-manipulation surface in the ecosystem: agents reason over the knowledge base and propose enrichments; VisionClaw never edits triples directly. agentbox carries its own documentation pack — **do not duplicate its internals here.** Read it at source:
+> **Agentbox was retired on 19 December 2026. Stratum is the current agent runtime.** The rest of this section describes the seam as it was. VisionClaw still accepts these contracts, and still parses `urn:agentbox:*` as a historical wire grammar.
+
+Agentbox was the Nix-built container that ran `did:nostr`-keyed AI agents. Its repository carries its own documentation pack — **do not duplicate its internals here.** Read it at source:
 
 - [agentbox docs README](../../agentbox/docs/README.md) — the subsystem index
 - [Developer · Architecture](../../agentbox/docs/developer/architecture.md) — 5 adapter slots (beads, pods, memory, events, orchestrator), 18 `urn:agentbox:<kind>` URN kinds, 113 skills
@@ -67,7 +69,7 @@ Three contracts bridge agentbox to VisionClaw. Everything else stays inside agen
 
 The **BC20 anti-corruption layer** is the bounded-context boundary that translates between the two URN namespaces — `urn:visionclaw:<kind>:<hex>:<local>` and `urn:agentbox:<kind>:[<scope>:]<local>` — at the federation edge. Neither side leaks its internal aggregates into the other. See [Bounded Contexts](./bounded-contexts.md) for the full context map.
 
-A fourth, read-only seam runs the other way: agentbox's **ontology bridge** ([agentbox ADR-023](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md)) proxies agents into VisionClaw's 7 [MCP ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `propose`, `validate`, `status`) against the embedded Oxigraph SPARQL store. Agents ground their reasoning in the formal ontology without holding a database handle.
+A fourth, read-only seam runs the other way: agentbox's **ontology bridge** ([agentbox ADR-023](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md)) proxies agents into VisionClaw's 7 [MCP ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`) against the embedded Oxigraph SPARQL store. Agents ground their reasoning in the formal ontology without holding a database handle.
 
 Integration scope and acceptance criteria live in [PRD-004: Agentbox–VisionClaw Integration](../archive/prd/PRD-004-agentbox-visionclaw-integration.md).
 

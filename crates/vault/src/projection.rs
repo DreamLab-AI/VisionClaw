@@ -17,7 +17,9 @@
 //!
 //! Pages under a dot-directory or an unpublished namespace are force-marked
 //! private and carried into the marker set, so an incoming link cannot make a
-//! held page public. The vault furniture ([`vault_core::page::FURNITURE_DIRS`])
+//! held page public. A page in a held-back folder (`misc` or `_misc` at any
+//! depth, [`vault_core::page::is_held_back`]) is counted as an excluded
+//! directory by the census and is never public by the visibility rule. The vault furniture ([`vault_core::page::FURNITURE_DIRS`])
 //! is not corpus at all and is counted as an excluded directory.
 
 use std::collections::{BTreeMap, HashSet};
@@ -26,7 +28,7 @@ use std::path::Path;
 use indexmap::IndexMap;
 use regex::Regex;
 use vault_core::frontmatter;
-use vault_core::page::{is_furniture, is_unpublished};
+use vault_core::page::{is_furniture, is_held_back, is_unpublished};
 
 use crate::model::{ClassRecord, Conjunct, Corpus, Ref};
 
@@ -93,7 +95,7 @@ pub fn inspect_inputs(
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
-        if parts.iter().any(|p| p.starts_with('.')) || is_furniture(rel) || is_unpublished(rel) {
+        if parts.iter().any(|p| p.starts_with('.')) || is_furniture(rel) || is_held_back(rel) {
             bump("excluded_directory");
             continue;
         }
@@ -118,7 +120,11 @@ pub fn inspect_inputs(
         match reading.problem {
             Some(vault_core::visibility::Problem::Conflict) => bump("conflicting_publication_flag"),
             Some(_) => bump("invalid_publication_flag"),
-            None if reading.public => bump("included_public"),
+            // Both readings, as `Page::is_public` asks: a tagged value is
+            // private here because the build will not publish it.
+            None if reading.public && vault_core::visibility::source_is_public(&text, rules) => {
+                bump("included_public");
+            }
             None => bump("included_private"),
         }
     }
@@ -636,6 +642,8 @@ mod tests {
         std::fs::write(pages.join("B.md"), "---\npublic: false\n---\n").unwrap();
         std::fs::write(pages.join("C.md"), "no frontmatter\n").unwrap();
         std::fs::write(pages.join("_misc/D.md"), "---\npublic: true\n---\n").unwrap();
+        std::fs::create_dir_all(pages.join("notes/misc")).unwrap();
+        std::fs::write(pages.join("notes/misc/E.md"), "---\npublic: true\n---\n").unwrap();
         // Furniture is excluded, not refused: a template's `public: "true"`
         // would otherwise block the build over a file that is not a page.
         std::fs::write(
@@ -646,7 +654,8 @@ mod tests {
         let census = inspect_inputs(&pages, vault_core::visibility::Rules::PublicFlag).unwrap();
         assert_eq!(census.public_pages, 1);
         assert_eq!(census.non_public_pages, 1);
-        assert_eq!(census.excluded, 3);
+        // `_misc/D`, `notes/misc/E` (held back at any depth), `C`, the template.
+        assert_eq!(census.excluded, 4);
         assert!(census.balanced);
     }
 
@@ -670,11 +679,11 @@ mod tests {
         std::fs::write(pages.join("V2.md"), "---\npublic: true\n---\n").unwrap();
         std::fs::write(pages.join("V3.md"), "---\nvisibility: public\n---\n").unwrap();
         std::fs::write(pages.join("S.md"), "---\nvisibility: shared\n---\n").unwrap();
-        // Under vocabulary 3 a working page is public by `visibility` alone.
+        // In a vault a working page is public by `visibility` alone.
         let census = inspect_inputs(&pages, vault_core::visibility::Rules::Visibility).unwrap();
         assert_eq!((census.public_pages, census.non_public_pages), (1, 2));
         assert!(census.balanced);
-        // Under vocabulary 2 it is the other way round: `public: true` alone.
+        // With no vocabulary it is the other way round: `public: true` alone.
         let census = inspect_inputs(&pages, vault_core::visibility::Rules::PublicFlag).unwrap();
         assert_eq!((census.public_pages, census.non_public_pages), (1, 2));
         std::fs::write(
@@ -682,14 +691,20 @@ mod tests {
             "---\npublic: false\nvisibility: public\n---\n",
         )
         .unwrap();
-        // `visibility` is not a key of vocabulary 2: no conflict, not public.
-        let census = inspect_inputs(&pages, vault_core::visibility::Rules::PublicFlag).unwrap();
-        assert_eq!((census.public_pages, census.non_public_pages), (1, 3));
-        // Under vocabulary 3 the same page is a conflict and refuses the build.
-        assert!(matches!(
-            inspect_inputs(&pages, vault_core::visibility::Rules::Visibility),
-            Err(PublicationBlocked::Census(_))
-        ));
+        // Two keys that disagree are a conflict under every vocabulary, and
+        // refuse the build: the rule fails closed everywhere (2026-12-20).
+        for rules in [
+            vault_core::visibility::Rules::PublicFlag,
+            vault_core::visibility::Rules::Visibility,
+        ] {
+            assert!(
+                matches!(
+                    inspect_inputs(&pages, rules),
+                    Err(PublicationBlocked::Census(_))
+                ),
+                "{rules:?}"
+            );
+        }
     }
 
     #[test]

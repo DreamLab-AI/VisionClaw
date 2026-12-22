@@ -148,11 +148,27 @@ fn the_domain_scalar_is_free_text_with_a_census_not_an_enumeration() {
         "`domain` is deliberately free text: normalising `ai` onto \
          `artificial-intelligence` is a governance decision, not a schema one"
     );
-    assert_eq!(
-        domain.roots.len(),
-        9,
-        "the six legacy, two space/EO and one supply-chain roots"
-    );
+    // An invariant, not a count (see the module note): the six legacy, two
+    // space/EO and one supply-chain roots stay roots. The corpus adds roots
+    // as it grows (`digital-fabrication-and-physical-computing`, visionGraph
+    // 342cb3add, 2026-12-15, made ten), and a pinned count broke on that.
+    for root in [
+        "artificial-intelligence",
+        "spatial-computing",
+        "blockchain",
+        "infrastructure",
+        "distributed-collaboration",
+        "robotics",
+        "space-science-and-systems",
+        "earth-observation-and-geospatial-sensing",
+        "supply-chains-and-logistics",
+    ] {
+        assert!(
+            domain.roots.iter().any(|r| r == root),
+            "`{root}` is a domain root: {:?}",
+            domain.roots
+        );
+    }
     assert!(domain.observed.len() >= 17, "{:?}", domain.observed.len());
 
     let known = domain.known_values();

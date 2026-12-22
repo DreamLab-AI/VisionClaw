@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c143ef890a5273ae708fdfa0f52d4724c418b2b9
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [scripts/launch.sh, docker-compose.unified.yml, crates/visionclaw-integration-tests/tests/prod_ingress.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the first prod-profile start on the Trust DGX Spark (NHS residential 2026-11-03..05), LAN-only with the tunnel down. Review: a third ingress (reverse proxy, VPN, public port), any change to the prod pre-flight in scripts/launch.sh, or the cloudflared service's profiles"
@@ -120,3 +120,15 @@ Re-verified 2026-11-16 at 9450923f9: the only change to this record's governed p
 Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a9378a`. `docker-compose.unified.yml` gains one environment default on the dev service, `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` (`:134`), with its comment (ADR-2106 amendment 2026-11-16). No service, profile, port, mount, build target or image changes. Ingress is untouched; `cloudflared` stays under `profiles: [tunnel]` (`:350`). Decision intact.
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default `:-0` and dev ports bound to `${VISIONCLAW_BIND:-127.0.0.1}`; the prod service, the `tunnel` profile and the launcher are untouched; this record makes no claim about it.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff c143ef890..a33927b16 -- docker-compose.unified.yml scripts/launch.sh` (commits `fbb46da25`, `e067fac18` and the workspace/speech launcher work). Governed changes: `launch.sh` retires the agent-container commands (`--with-agent` now exits 64), adds `--with-workspace`, `start_speech_engines`, `check_decision_route` and `start_optional_sessions` (all no-ops under their `external` defaults; `start_optional_sessions` now also runs after a prod `up`, `:983`), and wraps compose in `docker_compose`, which adds an overlay file only for `STRATUM_DECISIONS=local|openjev`. `docker-compose.unified.yml` drops the dev service's `agentbox/schema` mount, binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` scene; the prod service, `cloudflared` and its profile are untouched. The ingress decision holds. Anchors at `a33927b16`: D1 `PROD_INGRESS="tunnel"` default `scripts/launch.sh:22`; `resolve_prod_ingress` `:177-190` accepts `lan`/`tunnel` and exits 1 otherwise. D2 `cloudflared` under `profiles: [tunnel]` (`docker-compose.unified.yml:352`, `:371-372`); tunnel ingress sets `COMPOSE_PROFILES="prod,tunnel"` (`launch.sh:300-301`); LAN `up` removes a stray container (`:972`); prod `down` and `clean` include `tunnel` (`:995`, `:1095`). D3 `required_settings` `MANAGEMENT_API_KEY VISIONCLAW_AGENT_KEY SOLID_PROXY_SECRET_KEY` plus `CLOUDFLARE_TUNNEL_TOKEN` (tunnel) or `CORS_ALLOWED_ORIGINS` (LAN) at `:213-231`. D4 the four refused variables at `:205` still equal `FORBIDDEN_DEV_VARS`. `crates/visionclaw-integration-tests/tests/prod_ingress.rs` is unchanged in the range. Not run: `cargo test -p visionclaw-integration-tests --test prod_ingress` was not executed, so the record's 9-case evidence is not renewed here; by reading, its prod path (no `STRATUM_*` set) goes through the `external` no-op branches. The new launcher paths call `stratum/...` scripts that are not tracked at `a33927b16`; they are opt-in and not on the prod ingress path. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94038d579..fc5075037`:
+
+- `crates/visionclaw-integration-tests/tests/prod_ingress.rs`: test harness only: a stand-in that cannot run ends the test.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

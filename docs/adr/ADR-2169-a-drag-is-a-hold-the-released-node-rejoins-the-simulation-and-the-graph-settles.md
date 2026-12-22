@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -127,3 +127,44 @@ Governed-path change: `src/actors/gpu/force_compute_actor.rs`, where `sync_const
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` over the governed paths). The hold rules are untouched: `HOLD_GLOBAL_SPEED` still floors with `base_global_speed.max(...)` while any node is held or settling (`force_compute_actor.rs:4891-4892`), and `hold_overlay.rs` is not in the diff. The orchestrator's re-upload gate changed from node count to a content fingerprint of nodes and edges (`graph_fingerprint`), which still skips an identical re-upload, so a drag does not trigger one. **One figure is now relative to a different default.** Item 5's measurements and the Consequences line "at `globalSpeed` 2.0 the neighbourhood moves about four times faster" were taken against the old stored default 0.4 (table: 4.5 / 10.5 / 19 units at 0.4 / 1 / 2). The default is now 1.0 (`c4c2f47e1`), so the 2.0 floor is about 1.8 times the default's response at rest, not 4 times, and it only binds when the stored value is below 2.0, which the default still is. The floor, the settle window and the unproven "rests within about 2 s" are unchanged. Not run: GPU tests.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
+
+- Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed. The drag-as-hold behaviour is unchanged; only who may drag changed.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `91313d934..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. Socket handlers: a session now also carries what it may be sent of a restricted broadcast, computed from its server-side access level (ADR-2136). Authentication itself is unchanged.
+
+The drag hold is untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/position_updates.rs` and `types.rs` (`33aeaec2a`): the drag and pin handlers are reached only through `handle_layout_write`, which reads the caller's role first (ADR-2010). A hold now also ends when its owner may no longer drag, beside `nodeDragEnd`, the timeout and a disconnect; the node rejoins the simulation as in those cases. Message order, the two-node limit, coalescing and the pin messages are unchanged.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/handlers/socket_flow_handler/position_updates.rs`: the sender's role is read again on every drag and pin, and a refusal is answered with `layoutWriteRefused` and its reason.
+- `src/handlers/socket_flow_handler/types.rs`: the connection records whether its identity came from the development token, and whether the client was told that its drag is refused.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`socket_flow_handler/types.rs` gains one field, where a sign-in by frame is recorded so that the socket ends with it. Nothing this record governs is touched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/handlers/socket_flow_handler/types.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

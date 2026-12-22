@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -131,3 +131,60 @@ Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs` and `validate.rs`: the build stops on a roster file that exists and will not parse (an absent roster is empty, as before), and under vocabulary 3 a `human:` stamp is an error. The defined-class admission is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`940397126`)
+
+Governed change in `6a498d9a7..940397126` (branch `fix/golden-thread-2026-12-20`, ADR-2221 amendment of 2026-12-20): `crates/vault/src/projection.rs`'s input census counts a page in a `misc`/`_misc` folder at any depth as an excluded directory (it counted only a top-level `_misc`), and a `public`/`visibility` conflict now refuses the build under vocabulary 2 and on knowledge pages as well. Definitions, the EL profile and the reasoner are untouched; `cargo test -p vault` passes (golden parity 15/15, defined classes 4/4). **Decision unaffected.**
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault-core/src/lib.rs` declares two new modules (`apply`, `patch`) for the governed `vault apply` (ADR-2234). The EL defined-class admission and the reasoner's saturation are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `crates/vault/src/projection.rs`: the count of public pages uses the same two-reading rule as the build. Defined classes are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/definition.rs`: fixtures declare vocabulary 3.
+- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
+- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
+- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
+- `crates/vault/src/model.rs`: the vocabulary itself is passed to the visibility rules.
+- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
+- `crates/vault/src/validate.rs`: the retired `human:` spelling is an `INVALID_STAMP` error; the class checks are unchanged.
+- `crates/vault/tests/defined_classes.rs`: fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault-core/src/lib.rs` declares the module `header_edit`. Defined classes and the reasoner are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `crates/vault-core/src/lib.rs`: one new module, `header_edit`.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94ec690d8..fc5075037`:
+
+- `crates/vault/src/build/mod.rs`: comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

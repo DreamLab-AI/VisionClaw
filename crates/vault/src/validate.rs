@@ -365,10 +365,6 @@ pub fn validate_with(
         ..Report::default()
     };
     let strict_keys = vault.kind.rejects_unknown_keys();
-    // Under vocabulary 3 the `human:` spelling names nobody, so it never
-    // certifies (and is an error where it is written; see `validate_okf`).
-    let roster = &roster.clone().under_vocabulary(Some(vocab.version));
-
     // `domain` is free text with a documented `observed:` census and six
     // `roots:`, so the check is "did the census ever see this value?" rather
     // than "is this in a closed enumeration?". The closed reading produced 84
@@ -405,7 +401,7 @@ pub fn validate_with(
         .iter()
         .map(|p| p.title().to_lowercase())
         .collect();
-    let rules = vault.rules(Some(vocab.version));
+    let rules = vault.rules(Some(vocab));
     let private_ids: HashSet<&str> = vault
         .pages
         .iter()
@@ -617,7 +613,7 @@ pub fn validate_with(
         let declared = journal.frontmatter.text("type");
         if let Some(declared) = declared {
             if declared != vault_core::page::JOURNAL_TYPE
-                && !vocab.working_types.contains(&declared)
+                && !vocab.working_types.contains_key(&declared)
                 && !vocab.types.contains_key(&declared)
             {
                 report.push(
@@ -739,44 +735,11 @@ fn validate_okf(
 ) {
     let knowledge = kind == VaultKind::Knowledge;
 
-    // Ruling 2: under vocabulary 3 `by` names a principal as `did:nostr:`, never
-    // with the vocabulary 2 `human:` spelling, which m0002 rewrites.
-    if vocab.is_v3() {
-        for (field, stamp) in okf
-            .generated
-            .iter()
-            .map(|s| ("generated".to_owned(), s))
-            .chain(
-                okf.verified
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| (format!("verified[{i}]"), s)),
-            )
-        {
-            if let vault_core::okf::Actor::Human(name) = &stamp.by {
-                report.push(
-                    path,
-                    Severity::Error,
-                    "INVALID_STAMP",
-                    format!(
-                        "`{field}.by: human:{name}` is the vocabulary 2 spelling and certifies nobody under vocabulary 3; name the principal as did:nostr:<64 hex>"
-                    ),
-                );
-            }
-        }
-    }
-
-    // A stamp or source that cannot be read is reported, never dropped. It is a
-    // warning under vocabulary 2 (where the reader used to discard it without a
-    // word) and an error under vocabulary 3, which has one grammar.
+    // A stamp or source that cannot be read is reported, never dropped.
     for problem in &okf.problems {
         report.push(
             path,
-            if vocab.is_v3() {
-                Severity::Error
-            } else {
-                Severity::Warning
-            },
+            Severity::Error,
             // The same codes ontomark reports for the same defects.
             if problem.field.starts_with("sources") {
                 "INVALID_SOURCE"
@@ -786,10 +749,10 @@ fn validate_okf(
             format!("`{}` is unreadable: {}", problem.field, problem.reason),
         );
     }
-    // Per-type status under vocabulary 3 (ruling B6): memory kinds take the
+    // Per-type status in `working/` (ruling B6): memory kinds take the
     // ADR-VG-013 lifecycle, the rest keep draft, stable and deprecated unless the
     // vocabulary states a set for the type.
-    let per_type_status = vocab.is_v3() && !knowledge;
+    let per_type_status = !knowledge;
 
     match &okf.type_name {
         None if knowledge => report.push(
@@ -802,7 +765,7 @@ fn validate_okf(
             let permitted = if knowledge {
                 vocab.types.contains_key(t)
             } else {
-                vocab.working_types.contains(t) || vocab.types.contains_key(t)
+                vocab.working_types.contains_key(t) || vocab.types.contains_key(t)
             };
             if !permitted && !vocab.types.is_empty() {
                 report.push(
@@ -866,7 +829,7 @@ fn validate_okf(
         _ => {}
     }
 
-    if okf.status == Some(Status::Stable) && !okf.is_human_verified_with(roster) {
+    if okf.status == Some(Status::Stable) && !okf.is_human_verified(roster) {
         report.push(
             path,
             Severity::Warning,
@@ -903,11 +866,11 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }
-working_types: [Note]
+working_types: { Note: {} }
 relations:
   is-a:     { owl: "rdfs:subClassOf" }
   requires: { owl: "vc:requires" }
@@ -937,14 +900,14 @@ scalars:
     fn run(pages: Vec<(&str, &str)>, kind: VaultKind) -> Report {
         let vault = vault_of(pages, kind);
         let corpus = Corpus::build(&vault, &vocab());
-        validate(&vault, &corpus, &vocab())
+        validate_with(&vault, &corpus, &vocab(), &human_roster())
     }
 
     fn codes(report: &Report) -> Vec<String> {
         report.issues.iter().map(|i| i.code.clone()).collect()
     }
 
-    const GOOD: &str = "---\ntype: Class\npublic: true\nresource: urn:ngm:class:a\nstatus: stable\ndomain: infrastructure\ngenerated: { by: process:vault/1.0, at: 2026-09-22T00:00:00Z }\nverified: [{ by: human:npub1, at: 2026-09-22T00:00:00Z }]\n---\n";
+    const GOOD: &str = "---\ntype: Class\npublic: true\nresource: urn:ngm:class:a\nstatus: stable\ndomain: infrastructure\ngenerated: { by: process:vault/1.0, at: 2026-09-22T00:00:00Z }\nverified: [{ by: 'did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a', at: 2026-09-22T00:00:00Z }]\n---\n";
 
     #[test]
     fn a_conformant_page_produces_no_errors() {
@@ -1148,7 +1111,7 @@ scalars:
     fn run_disjoint(pages: &[(&str, String)]) -> Report {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }
@@ -1253,7 +1216,7 @@ relations:
     fn run_defined(defines_as: &str) -> Report {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }
@@ -1428,7 +1391,7 @@ relations:
     fn an_individual_cannot_be_defined() {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Individual: { owl: "owl:NamedIndividual", required: [resource, status] }
@@ -1539,15 +1502,6 @@ working_types:
     }
 
     #[test]
-    fn vocabulary_2_keeps_its_three_statuses() {
-        let r = run(
-            vec![("A", "---\ntype: Note\nstatus: approved\n---\n")],
-            VaultKind::Working,
-        );
-        assert!(codes(&r).contains(&"INVALID_STATUS".to_owned()));
-    }
-
-    #[test]
     fn a_v3_knowledge_page_with_a_did_stamp_validates() {
         let page = format!(
             "---\ntype: Class\npublic: true\nresource: urn:ngm:class:a\nstatus: draft\nvalid-from: '2026-11-01T00:00:00Z'\ngenerated: {{ by: did:nostr:{B41}, via: agent:swarm/1, at: 2026-11-01T00:00:00Z }}\n---\n"
@@ -1560,16 +1514,8 @@ working_types:
     }
 
     #[test]
-    fn an_unreadable_stamp_is_reported_under_both_vocabularies() {
+    fn an_unreadable_stamp_is_an_error() {
         let page = "---\ntype: Class\nresource: urn:ngm:class:a\nstatus: draft\ngenerated: { by: 'did:nostr:not-hex', at: 2026-11-01T00:00:00Z }\n---\n";
-        let v2 = run(vec![("A", page)], VaultKind::Knowledge);
-        let warn: Vec<_> = v2
-            .issues
-            .iter()
-            .filter(|i| i.code == "INVALID_STAMP")
-            .collect();
-        assert_eq!(warn.len(), 1);
-        assert_eq!(warn[0].severity, Severity::Warning);
         let v3 = run_v3(vec![("A", page)], VaultKind::Knowledge, &Roster::default());
         let err: Vec<_> = v3
             .issues
@@ -1580,7 +1526,7 @@ working_types:
     }
 
     #[test]
-    fn a_stable_page_keeps_its_human_certification_after_its_stamp_becomes_a_did() {
+    fn a_stable_page_is_certified_by_a_human_principal_only() {
         let page = |by: &str| {
             format!("---\ntype: Class\nresource: urn:ngm:class:a\nstatus: stable\nverified: [{{ by: {by}, at: 2026-11-02T00:00:00Z }}]\n---\n")
         };
@@ -1590,8 +1536,7 @@ working_types:
         };
         let old = page("human:npub1kst9");
         let new = page(&format!("did:nostr:{B41}"));
-        // Under vocabulary 3 the `human:` spelling is an error and certifies
-        // nobody (ruling 2) ...
+        // The retired `human:` spelling is an error and certifies nobody.
         assert!(unverified(&old, &Roster::default()));
         let r = run_v3(vec![("A", &old)], VaultKind::Knowledge, &Roster::default());
         assert!(
@@ -1600,19 +1545,6 @@ working_types:
                 .any(|i| i.code == "INVALID_STAMP" && i.severity == Severity::Error),
             "{:?}",
             codes(&r)
-        );
-        // ... under vocabulary 2 the prefix rule still stands.
-        let v2 = Vocabulary::from_yaml_str(
-            "version: 2\nnamespace: \"urn:ngm:class:\"\ntypes:\n  Class: { owl: \"owl:Class\", required: [resource, status] }\n",
-        )
-        .unwrap();
-        let vault = vault_of(vec![("A", &old)], VaultKind::Knowledge);
-        let corpus = Corpus::build(&vault, &v2);
-        let r2 = validate_with(&vault, &corpus, &v2, &Roster::default());
-        assert!(
-            !codes(&r2).contains(&"UNVERIFIED_STABLE".to_owned()),
-            "{:?}",
-            codes(&r2)
         );
         assert!(
             unverified(&new, &Roster::default()),

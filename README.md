@@ -51,7 +51,22 @@ The current default is local corpus input; GitHub sync is optional and off ([ADR
 | API and WebSockets | `http://localhost:4000/api` | Backend ready and relevant access policy |
 | Codescape through dev proxy | `http://localhost:3001/codescape/` | Opt-in Codescape service |
 
-After a pull or merge, `./scripts/launch.sh redeploy dev` republishes build inputs and rebuilds/restarts the backend in place. Use `rebuild dev` for the launcher’s image/dependency workflow. Read the runbook before changing a running stack; this README refresh did not launch or redeploy it.
+After a pull or merge, `./scripts/launch.sh redeploy dev` republishes build inputs and rebuilds/restarts the backend in place. Use `rebuild dev` for the launcher’s image/dependency workflow. Read the runbook before changing a running stack.
+
+### Code from a laptop
+
+If you already have a Stratum workspace, you can skip the host setup above. Install the matching Stratum CLI, use your node’s HTTPS gate and point the client at your registered member Nostr key (mode `0600`). Keep the key on the laptop and out of the project’s `.env` files.
+
+```sh
+export STRATUM_ORIGIN=https://stratum.example
+export STRATUM_KEY_FILE="$HOME/.config/stratum/member.nsec"
+./scripts/launch.sh workspace-status
+./scripts/launch.sh workspace project
+```
+
+The first command lists installed services. The second opens or resumes the private tmux session named `project`. The name selects a session, so the operator still needs to mount the checkout. Use `Ctrl-b d` to detach and repeat the command to return. These commands bypass deployment configuration and Docker. Without a local checkout, use `stratum app capabilities` and `stratum attach project` directly.
+
+On the deployment host, `./scripts/launch.sh up dev --with-workspace` attaches after a successful launch instead of following logs. Set `STRATUM_WORKSPACE_SESSION=project` to override `main`.
 
 ## How it works
 
@@ -86,7 +101,7 @@ Desktop and Godot XR are **different clients** consuming shared wire contracts. 
 4. Review the proposed bytes and consequences. The configured broker/forum path carries a signed decision; a permission decision is not a receipt that the mutation was applied.
 5. Apply through the owning workflow and observe its receipt or pull-request lifecycle. Merge observation requires the relevant credentials and polling configuration; creating a PR does not mean its contents are already in canon.
 
-The current elevation queue is a specific ontology workflow, not a universal agent-control system. [Insight migration](docs/explanation/insight-migration-loop.md), [authority chain](docs/IDENTITY-authority-chain.md) and [data authority/erasure](docs/DATA-authority-erasure.md) explain how identity, policy and lifecycle constrain it.
+The current elevation queue is a specific ontology workflow, not a universal agent-control system. [Authority chain](docs/IDENTITY-authority-chain.md) and [data authority/erasure](docs/DATA-authority-erasure.md) explain how identity, policy and lifecycle constrain it.
 
 <details>
 <summary><strong>Certificates and proposal consequences</strong></summary>
@@ -126,7 +141,15 @@ The launcher remembers the choice (`.launch-sidecars`, gitignored) and offers it
 non-interactive start use `./scripts/launch.sh up dev --sidecars=codescape` (or `--no-prompt` to reuse last time's
 choice). The old `CODESCAPE=1` environment switch is gone; the menu and `--sidecars` are the only inputs.
 
+If you keep a Stratum extensions checkout at `stratum/` (it is not part of this repository), select `stratum-extensions` in Codescape to explore its skills, providers, jobs, clients, scripts and sidecars. These directories are mounted read-only. Keep credentials, generated stores and job data outside them. If you override `CODESCAPE_REPO` or `CODESCAPE_PATH_MAP`, update both settings to match the new scene.
+
 The direct client port is loopback-only in the recorded deployment; hook ingest stays on the private container network. Codescape's main-port authentication remains open in its current implementation and `--require-auth` refuses startup. The development proxy is not production authentication. Microphone capture needs a secure browser context. Read [the extraction decision](docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md) and Codescape's own README before enabling it.
+
+## Agent workspace
+
+Stratum is the agent workspace runtime and is distributed separately; its sources are not part of this repository. With the Stratum CLI installed, `./scripts/launch.sh workspace-status` lists your services and `./scripts/launch.sh workspace NAME` attaches to a session.
+
+[Speech engines](voice-stack/README.md): Pocket for CPU speech synthesis and Nemotron for GPU transcription. Enable either independently.
 
 ## Working status
 
@@ -146,7 +169,7 @@ The [work register](docs/TODO-unified.md), [known issues](docs/KNOWN_ISSUES.md) 
 
 ## Where it sits in VisionFlow
 
-[VisionFlow](https://github.com/DreamLab-AI/VisionFlow) owns the ecosystem map and compatibility records. [Ontomark](https://github.com/DreamLab-AI/ontomark) owns shared compilation; [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) distributes the public corpus; [Loom](https://github.com/DreamLab-AI/loom) serves grounding. Agentbox (a private repository since 19 December 2026; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) runs agents; [the forum kit](https://github.com/DreamLab-AI/nostr-rust-forum) supplies communication/review contracts; [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) supplies tier-specific pod primitives. Shared identifiers do not make these one runtime or one licence scope.
+[VisionFlow](https://github.com/DreamLab-AI/VisionFlow) owns the ecosystem map and compatibility records. [Ontomark](https://github.com/DreamLab-AI/ontomark) owns shared compilation; [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) distributes the public corpus; [Loom](https://github.com/DreamLab-AI/loom) serves grounding. [Stratum](https://github.com/DreamLab-AI/stratum) runs agents (it replaced Agentbox, now a private repository, on 19 December 2026); [the forum kit](https://github.com/DreamLab-AI/nostr-rust-forum) supplies communication/review contracts; [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) supplies tier-specific pod primitives. Shared identifiers do not make these one runtime or one licence scope.
 
 ## Documentation, contribution and licence
 

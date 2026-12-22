@@ -44,8 +44,6 @@ pub const NS: &str = "urn:visionclaw";
 pub const LEGACY_NGM_NS: &str = "urn:ngm";
 /// DID method used for sovereign identity (shared with the VisionClaw substrate).
 pub const DID_NOSTR_PREFIX: &str = "did:nostr:";
-/// Content-address prefix (`sha256-12-<12 hex>`).
-pub const CONTENT_ADDR_PREFIX: &str = "sha256-12-";
 
 /// The set of converged URN kinds. There is deliberately NO `Agent` kind:
 /// identity is `did:nostr:<pubkey>`, minted via [`did_nostr`].
@@ -138,32 +136,6 @@ pub fn is_pubkey_hex(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The number of lowercase-hex characters in a `sha256-12-` address body:
-/// the first 6 bytes of the SHA-256 digest, two nibbles each.
-pub const CONTENT_ADDR_HEX_LEN: usize = 12;
-
-/// Is `s` a well-formed content address — the `sha256-12-` prefix followed by
-/// **exactly** [`CONTENT_ADDR_HEX_LEN`] lowercase hex characters and nothing
-/// else?
-///
-/// ADR-2023: emitting a correct hash and validating an incoming address are
-/// separate guarantees. [`content_address`] always produced a conforming
-/// string, but the constructor and parser only checked the prefix, so
-/// `sha256-12-`, `sha256-12-ZZZZ`, `sha256-12-` + 40 hex chars and an
-/// upper-case digest all round-tripped as valid KG addresses. This is the
-/// grammar both ends now enforce.
-pub fn is_content_address(s: &str) -> bool {
-    match s.strip_prefix(CONTENT_ADDR_PREFIX) {
-        Some(body) => {
-            body.len() == CONTENT_ADDR_HEX_LEN
-                && body
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        }
-        None => false,
-    }
-}
-
 /// Validate a content address, returning it unchanged or a precise error.
 fn require_content_address(s: &str) -> Result<(), UriError> {
     if is_content_address(s) {
@@ -173,7 +145,9 @@ fn require_content_address(s: &str) -> Result<(), UriError> {
     }
 }
 
-pub use visionclaw_domain::uri::content_address;
+pub use visionclaw_domain::uri::{
+    content_address, is_content_address, CONTENT_ADDR_HEX_LEN, CONTENT_ADDR_PREFIX,
+};
 
 /// Lowercase, collapse non-`[a-z0-9._-]` runs to `-`, trim leading/trailing `-`.
 /// Matches the agentbox `slugify()`.
@@ -629,19 +603,11 @@ pub fn parse_dual(input: &str) -> Result<ParsedUri, UriError> {
 
 // ── BC20 cross-namespace ingest (urn:agentbox:* → urn:visionclaw:*) ──────────
 
-/// The shared federation kind artefact, embedded at build time (ADR-2061).
-///
-/// `agentbox/schema/federation-kinds.json` is the SINGLE versioned authority for
-/// which `urn:agentbox` kinds cross this boundary. The agentbox tree is the
-/// `./agentbox` submodule of this checkout, so the path resolves from `src/uri/`
-/// and the bytes compiled in here are byte-identical to the ones
-/// `management-api/lib/bc20-provenance-bridge.js` reads at load. Neither
-/// translator transcribes the kind list; [`cross_from_agentbox`] derives its
-/// closed map from this artefact, and the paired fixture
-/// `federation_kind_artefact_matches_translator` (plus its JS twin
-/// `tests/contract/federation-kind-parity.contract.spec.js`) turns any
-/// disagreement into a test failure.
-const FEDERATION_KINDS_JSON: &str = include_str!("../../agentbox/schema/federation-kinds.json");
+/// The ADR-2061 wire contract, frozen at version 1.1.0 for historical ingest.
+/// This file is an exact export of the bridge contract, including its original
+/// description of the build paths. Keep the bytes intact. The optional migration
+/// check compares the snapshot against the bridge before accepting an update.
+const FEDERATION_KINDS_JSON: &str = include_str!("federation-kinds.json");
 
 /// A fixture row: an input identifier and the output both translators must
 /// produce for it (`None` = the crossing is refused).
@@ -736,7 +702,7 @@ pub fn federation_kinds() -> &'static FederationKindArtefact {
     static ARTEFACT: std::sync::OnceLock<FederationKindArtefact> = std::sync::OnceLock::new();
     ARTEFACT.get_or_init(|| {
         serde_json::from_str(FEDERATION_KINDS_JSON).expect(
-            "agentbox/schema/federation-kinds.json is malformed - the federation kind \
+            "src/uri/federation-kinds.json is malformed - the federation kind \
              artefact is embedded at build time and must parse",
         )
     })
@@ -765,9 +731,8 @@ pub struct UrnCrossing {
 /// agentbox `bc20-provenance-bridge.js::toVisionclaw`.
 ///
 /// The kind map is **not written here**. It is derived from the shared artefact
-/// [`FEDERATION_KINDS_JSON`] (`agentbox/schema/federation-kinds.json`), the same
-/// bytes the JS bridge reads, so the two translators cannot drift. As of
-/// artefact 1.0.0 the crossing kinds are:
+/// [`FEDERATION_KINDS_JSON`] (`src/uri/federation-kinds.json`), frozen from
+/// the paired JS bridge. As of artefact 1.1.0 the crossing kinds are:
 ///
 ///   * `agent`    → `did:nostr:<pubkey>` (identity, structural round-trip)
 ///   * `activity` → `urn:visionclaw:execution:<sha256-12>` (unscoped)
@@ -1447,7 +1412,7 @@ mod tests {
 
     // ── ADR-2061: federation kind-map parity (the Rust half of the fixture) ──
     //
-    // Every case below is generated from `agentbox/schema/federation-kinds.json`
+    // Every case below is generated from `src/uri/federation-kinds.json`
     // — the same bytes `bc20-provenance-bridge.js` reads. Nothing here restates
     // the kind list, so a kind added to one translator but not the other, or to
     // the artefact with no arm on this side, fails rather than diverging
@@ -1515,7 +1480,7 @@ mod tests {
                 (None, None) => {}
                 (want, have) => panic!(
                     "kind `{}` disagrees with the shared artefact: expected {want:?}, translator produced {have:?}. \
-                     Either add the arm on this side or amend agentbox/schema/federation-kinds.json.",
+                     Either add the arm on this side or amend src/uri/federation-kinds.json.",
                     row.kind
                 ),
             }

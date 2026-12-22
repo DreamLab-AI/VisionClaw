@@ -18,6 +18,8 @@ lineage: Phase 1 diagram work re-derived every cited line; Phase 2 removals move
 
 # ADR-2048 — Correct the drifted file:line citations in the boot, identity and posture governing docs
 
+> **Current state, 2026-12-21.** The corrected citations have drifted again (for example `validate_nip98_token` is at `src/utils/nip98.rs:431`, not `:330`). Find code by symbol name, not by the line numbers here or in the governing documents.
+
 ## Context
 
 The governing docs cite `file:line` as their compliance surface, and both carry a

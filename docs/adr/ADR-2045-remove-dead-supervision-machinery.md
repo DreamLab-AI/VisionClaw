@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, crates/visionclaw-actors/src/supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -232,3 +232,25 @@ Re-verified 2026-11-20 at b188b0397: `git diff b5200feb4..b188b0397 -- src/actor
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `b188b0397`: `src/actors/mod.rs` loses the `event_coordination` module and re-export (CD-F1); `tests/orchestration_improvements_test.rs` loses the `event_bus_panic_isolation_tests` module (the EventBus it tested was deleted). The test's `supervisor_drain_tests` module is untouched but moved up by 93 lines, so the `:276-280` anchors above are now about `:183-190`. No supervision machinery returned. Re-run: `git diff b188b0397..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-21 (`54c63b4d7`)
+
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
+
+- `src/actors/mod.rs`: one module added (`case_application`); no supervision machinery is reintroduced.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `54c63b4d7..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `graph_service_supervisor.rs`: its one broadcast is declared for everyone, as before.
+
+No supervision code came back. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `ed35652a5..fc5075037`:
+
+- `src/actors/mod.rs`: comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

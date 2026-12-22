@@ -70,14 +70,21 @@ text = "Awaiting approval"
 autowrap_mode = 2
 text = "-"
 
+[node name="AttributionNotice" type="Label" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
+modulate = Color(1, 0.75, 0.3, 1)
+autowrap_mode = 2
+text = "-"
+
 [node name="Buttons" type="HBoxContainer" parent="HudViewport/HudControl/InterventionPanel/IVBox"]
 alignment = 1
 
 [node name="ApproveButton" type="Button" parent="HudViewport/HudControl/InterventionPanel/IVBox/Buttons"]
+action_mode = 0
 custom_minimum_size = Vector2(160, 56)
 text = "Approve"
 
 [node name="DenyButton" type="Button" parent="HudViewport/HudControl/InterventionPanel/IVBox/Buttons"]
+action_mode = 0
 custom_minimum_size = Vector2(160, 56)
 text = "Deny"
 
@@ -113,6 +120,7 @@ size_flags_horizontal = 3
 text = "Document"
 
 [node name="CloseDocButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DHeader"]
+action_mode = 0
 custom_minimum_size = Vector2(140, 56)
 text = "Close"
 
@@ -132,10 +140,12 @@ scroll_active = false
 alignment = 1
 
 [node name="ScrollUpButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DScroll"]
+action_mode = 0
 custom_minimum_size = Vector2(120, 56)
 text = "▲"
 
 [node name="ScrollDownButton" type="Button" parent="HudViewport/HudControl/DocumentPanel/DVBox/DScroll"]
+action_mode = 0
 custom_minimum_size = Vector2(120, 56)
 text = "▼"
 

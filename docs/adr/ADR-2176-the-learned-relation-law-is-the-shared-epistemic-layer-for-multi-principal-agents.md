@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 41fcccb6efb6bb7f12551909f2e741a1d055f7d4
+verified_commit: 6fde3c088125ad241bc3fc0b58931eae9178a4f7
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -18,6 +18,8 @@ acceptance_boundary: integration requirements I1–I5 met before any Phase 2 wor
 ---
 
 # ADR-2176 — The learned relation law is the shared epistemic layer for multi-principal agents, built into the estate, not beside it
+
+> **Current state, 2026-12-21.** **Requirement M4 has nothing to join.** The trajectory and judgement loop it names ran in Agentbox, which was retired on 19 December 2026; I found no successor. The rest of the proposal does not depend on it. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -128,3 +130,19 @@ proposed/none/inactive stands. `verified_commit` is bumped on that basis.
 ## Re-verification — 2026-11-25 (temporal contract v2)
 
 Re-verified at `41fcccb6efb6bb7f12551909f2e741a1d055f7d4`. The only governed path that changed since `c7c1437959f` is `docs/DATA-authority-erasure.md`, in two places by `5c0d13ff0` (ADR-2219): the event-journal / provenance row and invariant 3 now say "append-only in operation" with two named exceptions, and that corpus closes are closure records. This record's claims rest on none of them: I2 names "VisionClaw's knowledge-graph parser and corpus history service", which still exist (the history core now lives in `crates/visionclaw-adapters/src/corpus_history.rs`), and the record makes no claim about append-only or about how a version is closed. The relational-field crate, `semantic_type_registry.rs`, `visibility_filter.rs` and `graph/mod.rs` are unchanged (`git diff c7c1437959f HEAD --stat` over those paths is empty). Decision unaffected; checked by reading the diff.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `41fcccb6e`: `docs/DATA-authority-erasure.md` gained measured Oxigraph recovery figures and a per-graph restore policy (ADR-2103), and its backup bullet points to them. No data class, owner or visibility rule changed. The decision is unaffected.
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `bd1b49b28..94ec690d8`:
+
+- `docs/DATA-authority-erasure.md`: the recovery section says where the append-only test now lives, and that the drill writes its own records. The erasure rules are unchanged.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`6fde3c088`)
+
+`docs/DATA-authority-erasure.md`: the recovery section names the append-only test's place and says the drill's timings need retaking. The erasure rules are unchanged. **The decision holds.**

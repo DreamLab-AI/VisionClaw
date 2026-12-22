@@ -47,17 +47,17 @@ both — the client branches on `event.data instanceof ArrayBuffer`.
 
 ### Upgrade and handshake
 
-The upgrade handler (`src/handlers/socket_flow_handler/http_handler.rs`) runs
-four gates before accepting the socket, in order:
+Every socket route is one row of a table in
+`src/handlers/socket_flow_handler/ws_upgrade.rs`, and `admit` there applies the
+same checks to each before the socket opens, in order:
 
-1. **Rate limit** — per-client-IP via `WEBSOCKET_RATE_LIMITER`. A rejected
-   upgrade returns a rate-limit HTTP response, not a 101.
-2. **Origin check** — the `Origin` header must match the `CORS_ALLOWED_ORIGINS`
-   allow-list or be same-host as `Host`/`X-Forwarded-Host`. This is the
-   cross-site WebSocket hijacking (CSWSH) defence. A missing `Origin` is
-   rejected in release builds.
-3. **Token validation** — see [Authentication](#authentication).
-4. **Upgrade header** — a missing `Upgrade` header returns `400`.
+1. **Rate limit**, per client address (`WEBSOCKET_RATE_LIMITER`): `429`. The address
+   is the TCP peer's, unless the peer is this server's proxy (loopback, or in
+   `VISIONCLAW_TRUSTED_PROXIES`); then it is the last entry of `X-Forwarded-For`
+   that is not such a proxy.
+2. **Origin**: `403` for a page that is not ours, `400` for none where one is required.
+3. **Sign-in**: `401`. See [Authentication](#authentication).
+4. **Role**: `403` below the level the route needs.
 
 On success the server upgrades, then the `SocketFlowServer` actor's `started()`
 sends an opening sequence over JSON text frames:
@@ -119,6 +119,25 @@ server decodes and both clients assert against a golden frame.
 
 Unknown types are logged and ignored; malformed JSON returns a
 `{"type":"error"}` frame.
+
+#### Refused layout writes — `layoutWriteRefused` (server → client)
+
+A drag needs the Editor role; a pin or unpin also needs the caller's key on the
+power-user list (ADR-2010). The role is read for each message, so a role change
+applies to a socket that is already open, and a hold ends when its owner may no
+longer drag. A refused message is answered with:
+
+```json
+{"type":"layoutWriteRefused",
+ "data":{"action":"nodeDragStart","nodeId":42,"role":"viewer","requires":"editor",
+         "message":"Your role is Viewer. Moving nodes needs the Editor role. An administrator can grant it."},
+ "timestamp":1797899129000}
+```
+
+`role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
+`editor`, or `power_user` when only that is missing. Every refused
+`nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
+a drag already refused are not. Clients show `message`.
 
 ### Live linkage — `graphUpdated` (server → client)
 
@@ -243,13 +262,15 @@ events (join/leave).
 |------------|--------|-------|
 | 4400 | `CLOSE_CODE_VALIDATION` | malformed/out-of-phase frame, bad `room_id`, binary before auth |
 | 4401 | `CLOSE_CODE_AUTH_FAIL` | signature verification failed, did mismatch, handshake timeout |
+| 4403 | `CLOSE_CODE_NOT_ADMITTED` | the room is private and this key is not on its list, or the list could not be read (the server log says which) |
+| 4409 | `CLOSE_CODE_ROOM_FULL` | the room already holds its maximum number of members |
 | 4429 | `CLOSE_CODE_RATE_LIMIT` | pose frame rate exceeded |
 
 ```mermaid
 stateDiagram-v2
     [*] --> Challenged: "connect → server sends challenge"
     Challenged --> Joined: "valid signed auth"
-    Challenged --> Closed: "timeout 4401 / bad sig 4401"
+    Challenged --> Closed: "timeout 4401 / bad sig 4401 / not admitted 4403 / full 4409"
     Joined --> Joined: "binary pose frame (rate-limited 120/s)"
     Joined --> Closed: "rate limit 4429 / validation 4400 / disconnect"
     Closed --> [*]
@@ -257,27 +278,82 @@ stateDiagram-v2
 
 ---
 
+### Who may enter a room
+
+A room holds at most `PRESENCE_MAX_MEMBERS_PER_ROOM` members (default 32; a value that is not a
+positive number means the default). A key already in the room is refused as a duplicate, however
+its DID is capitalised.
+
+Rooms are public: any key that completes the handshake may enter, up to the cap. A room named in
+`PRESENCE_PRIVATE_ROOMS` (comma-separated room URNs) admits only the keys listed for it in the JSON
+file `PRESENCE_ROOM_MEMBERS_FILE` names:
+
+```json
+{ "urn:visionclaw:room:sha256-12-0123456789ab": ["did:nostr:<64 hex>"] }
+```
+
+The file is read at each entry to a private room, so a change needs no restart. If it is unset,
+unreadable or malformed, private rooms refuse everyone and public rooms are unaffected. If
+`PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
+corrected, because the server cannot tell which room was meant.
+
+Two limits. Admission is decided at entry: taking a key off the list does not end a session already
+in the room. And the cap counts keys, which cost nothing to make, so it bounds load on a public
+room but does not stop one person filling it.
+
+---
+
 ## Authentication
 
-VisionClaw WebSocket auth rests on Nostr identity. There are two shapes:
+Every socket signs its caller in with a Nostr identity. A token in the address
+(`?token=`) is read by no socket in any build.
 
-**Session-token gate (`/wss`, `/wss/agent-events`, and the other `/ws/*`
-sockets).** The caller presents a Nostr session token issued by the
-NIP-07/NIP-98 login flow, either as an `Authorization: Bearer <token>` header or
-a `?token=<token>` query parameter. The handler validates it with
-`NostrService::get_session`; a valid token yields the authenticated pubkey and
-power-user flag, which the session carries for filtered broadcasts (ADR-060). An
-invalid or missing token returns `401`. The `/wss` handler also stores the
-HTTP-equivalent `connection_url` on the session so NIP-98 request-bound
-validation (`src/utils/nip98.rs`) can verify the signed `u`/`method` tags where
-required.
+| Route | Origin | Signs in with | Least role |
+|---|---|---|---|
+| `/wss` | required | signed upgrade, or a session | Viewer |
+| `/ws/speech` | required | the same, or an `authenticate` frame within 10 s | Editor |
+| `/api/analytics/ws`, `/api/ontology/ws`, `/api/visualization/agents/ws` | required | signed upgrade, or a session | Viewer |
+| `/api/solid/.notifications` | ours, if sent | signed upgrade, or a session | Viewer |
+| `/api/multi-mcp/ws` | ours, if sent | signed upgrade | Viewer |
+| `/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
+| `/ws/presence` | ours, if sent | a signed challenge | any key |
+
+**Signed upgrade.** A single-use NIP-98 event (kind 27235, `method` `GET`, at most
+60 seconds old) whose `u` is the socket's `http(s)` URL. A browser sends it as the
+subprotocol `nostr.<base64url>` beside `visionclaw`; a program may send
+`Authorization: Nostr <base64>`.
+
+**Session.** `Authorization: Bearer <token>`, a token from the login. Sessions are
+off unless `VISIONCLAW_LEGACY_SESSIONS=1`.
+
+**The server's own addresses.** The signed URL, and the Origin, must be one the
+server is configured to have: `VISIONCLAW_PUBLIC_ORIGINS`, `CORS_ALLOWED_ORIGINS`,
+`VISIONCLAW_INTERNAL_URL`, or loopback. The comparison is exact: scheme, host and
+port. The `Host` and `X-Forwarded-Host` of a request never add an address. A program
+sends no Origin, so the routes programs use refuse only a foreign one.
+
+**While a socket is open.** The server looks again at what the caller signed in with,
+and at their role, before each piece of data the client sends and every five seconds.
+The connection ends, without a close frame, when the browser session key is revoked
+or expired, when the session is logged out or expired, when the role falls below the
+route's level, and when a caller who signed in with power-user rights loses them. The
+client reconnects with a new signature if it may. A caller who signed with their own
+key keeps the socket while the role holds: the server issued them nothing it could
+withdraw. `/ws/presence` is not watched: its challenge proves only the key.
+
+**Speech (`/ws/speech`).** Without a credential the socket opens, but accepts nothing
+except `authenticate`, is sent nothing but the greeting, and is closed with code
+1008 after 10 seconds. The server confirms with `authenticate_success`. The role is
+read again for every frame. A connection receives only its own user's transcripts
+and speech. Limits: 1 MiB a frame (close code 1009); 200 frames or 4 MiB in 10
+seconds (1008).
 
 **Signed-challenge gate (`/ws/presence`).** Rather than a pre-issued token, the
 presence socket issues a fresh nonce per connection and verifies a `did:nostr`
 signature over it (see [XR presence](#xr-presence--wspresence)). This binds the
 socket to a key without a separate login round-trip.
 
-**Insecure-defaults override.** A connection that fails the token gate is
+**Insecure-defaults override.** A connection without a credential is
 accepted only when `ALLOW_INSECURE_DEFAULTS` is set, and that branch is
 **compile-gated** to `debug_assertions` / `--features dev-auth` builds (ADR-06).
 Release binaries cannot reach it — the function is a `const false` stub. Never

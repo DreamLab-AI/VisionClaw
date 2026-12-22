@@ -73,6 +73,9 @@ pub(crate) fn handle_authenticate(
             let pubkey = crate::utils::auth::DEV_MODE_PUBKEY.to_string();
             act.pubkey = Some(pubkey.clone());
             act.is_power_user = true;
+            act.access = crate::utils::auth::AccessLevel::Admin;
+            act.dev_asserted = false;
+            act.standing.set(None);
             // identity changed — invalidate any in-flight (pre-auth) sync.
             act.bump_sync_generation();
             if let Some(cid) = act.client_id {
@@ -81,6 +84,7 @@ pub(crate) fn handle_authenticate(
                     client_id: cid,
                     pubkey: pubkey.clone(),
                     is_power_user: true,
+                    read_access: super::ws_auth::read_access(&act.access, act.dev_asserted),
                     ephemeral: false,
                 });
             }
@@ -103,33 +107,112 @@ pub(crate) fn handle_authenticate(
         }
     }
 
-    if let Some(event_b64) = msg.get("event").and_then(|e| e.as_str()) {
-        // --- NIP-98 path: { type: "authenticate", event: "<base64>" } ---
-        let nostr_service = act.app_state.nostr_service.clone();
-        let client_id = act.client_id;
-        let cm_addr = act.client_manager_addr.clone();
-        let auth_header = format!("Nostr {}", event_b64);
-        let ws_url = act.connection_url.clone();
-
-        ctx.spawn(
-            actix::fut::wrap_future::<_, SocketFlowServer>(async move {
-                if let Some(ref ns) = nostr_service {
-                    match ns
-                        .verify_nip98_auth(&auth_header, &ws_url, "GET", None)
-                        .await
-                    {
-                        Ok(user) => return (Some(user), client_id, cm_addr),
-                        Err(e) => {
-                            warn!("NIP-98 WS auth failed: {}", e);
-                        }
-                    }
+    // VCX-01: the frame's credential (`event`, or `token` with `pubkey`) goes
+    // through the same shared check as the upgrade carriers.
+    #[cfg(any(debug_assertions, feature = "dev-auth"))]
+    {
+        // ADR-06 §D1 parity: the REST extractor accepts the literal
+        // dev-session-token in dev builds (auth_extractor.rs). Same compile-time
+        // gate as REST: stripped from release builds unless the dev-auth
+        // feature is on, and only when the handshake marked this connection
+        // dev-bypass-eligible (DEV_AUTH_LOOPBACK=1 + loopback peer).
+        let token = msg.get("token").and_then(|t| t.as_str());
+        let pubkey = msg.get("pubkey").and_then(|p| p.as_str());
+        if let (Some("dev-session-token"), Some(pubkey)) = (token, pubkey) {
+            let is_ephemeral = msg
+                .get("ephemeral")
+                .and_then(|e| e.as_bool())
+                .unwrap_or(false);
+            if !act.dev_bypass_ok {
+                warn!(
+                    "dev-auth: rejected WS dev-session-token — requires DEV_AUTH_LOOPBACK=1 and a loopback peer"
+                );
+                let response = serde_json::json!({
+                    "type": "authenticate_error",
+                    "error": "dev-session-token not permitted (requires loopback + DEV_AUTH_LOOPBACK)",
+                });
+                if let Ok(msg_str) = serde_json::to_string(&response) {
+                    ctx.text(msg_str);
                 }
-                (None, client_id, cm_addr)
-            })
-            .map(|(user_opt, client_id, cm_addr), act, ctx| {
-                if let Some(user) = user_opt {
-                    act.pubkey = Some(user.pubkey.clone());
-                    act.is_power_user = user.is_power_user;
+                return;
+            }
+            let pubkey = pubkey.to_string();
+            act.pubkey = Some(pubkey.clone());
+            act.is_power_user = true;
+            act.access = crate::utils::auth::AccessLevel::Admin;
+            act.dev_asserted = true;
+            act.standing.set(None);
+            // codex round-2: identity changed — invalidate in-flight sync.
+            act.bump_sync_generation();
+            if let Some(cid) = act.client_id {
+                use crate::actors::messages::AuthenticateClient;
+                act.client_manager_addr.do_send(AuthenticateClient {
+                    client_id: cid,
+                    pubkey: pubkey.clone(),
+                    is_power_user: true,
+                    read_access: super::ws_auth::read_access(&act.access, act.dev_asserted),
+                    ephemeral: is_ephemeral,
+                });
+            }
+            let response = serde_json::json!({
+                "type": "authenticate_success",
+                "pubkey": pubkey,
+                "is_power_user": true,
+                "ephemeral": is_ephemeral,
+                "timestamp": chrono::Utc::now().timestamp_millis()
+            });
+            if let Ok(msg_str) = serde_json::to_string(&response) {
+                ctx.text(msg_str);
+            }
+            info!(
+                "dev-auth: WS dev-session-token accepted for pubkey {} (dev build)",
+                pubkey
+            );
+            act.send_full_state_sync(ctx);
+            return;
+        }
+    }
+
+    let Some((carrier, credential)) = super::ws_auth::frame_credential(msg) else {
+        let error_msg = serde_json::json!({
+            "type": "error",
+            "message": "Authentication requires 'event' (NIP-98) or both 'token' and 'pubkey'"
+        });
+        if let Ok(msg_str) = serde_json::to_string(&error_msg) {
+            ctx.text(msg_str);
+        }
+        return;
+    };
+    // A legacy frame's `ephemeral` flag is the client's own statement about
+    // its session; NIP-98 is a real identity and never ephemeral.
+    let is_ephemeral = carrier == super::ws_auth::WsCarrier::AuthenticateToken
+        && msg
+            .get("ephemeral")
+            .and_then(|e| e.as_bool())
+            .unwrap_or(false);
+    let nostr_service = act.app_state.nostr_service.clone();
+    let client_id = act.client_id;
+    let cm_addr = act.client_manager_addr.clone();
+    let ws_url = act.connection_url.clone();
+
+    ctx.spawn(
+        actix::fut::wrap_future::<_, SocketFlowServer>(async move {
+            let verified = super::ws_auth::verify(
+                nostr_service.as_ref().map(|n| n.get_ref()),
+                &credential,
+                &ws_url,
+            )
+            .await;
+            (verified, client_id, cm_addr)
+        })
+        .map(
+            move |(verified, client_id, cm_addr), act, ctx| match verified {
+                Ok(id) => {
+                    act.standing.set(Some(id.clone()));
+                    act.pubkey = Some(id.pubkey.clone());
+                    act.is_power_user = id.is_power_user;
+                    act.access = id.access.clone();
+                    act.dev_asserted = false;
                     // codex round-2: identity changed — invalidate any in-flight
                     // (pre-auth) sync so its public-only result cannot land after
                     // the post-auth sync below.
@@ -139,24 +222,28 @@ pub(crate) fn handle_authenticate(
                         use crate::actors::messages::AuthenticateClient;
                         cm_addr.do_send(AuthenticateClient {
                             client_id: cid,
-                            pubkey: user.pubkey.clone(),
-                            is_power_user: user.is_power_user,
-                            ephemeral: false, // NIP-98 is a real identity
+                            pubkey: id.pubkey.clone(),
+                            is_power_user: id.is_power_user,
+                            read_access: super::ws_auth::read_access(&id.access, false),
+                            ephemeral: is_ephemeral,
                         });
                     }
 
-                    let response = serde_json::json!({
+                    let mut response = serde_json::json!({
                         "type": "authenticate_success",
-                        "pubkey": user.pubkey,
-                        "is_power_user": user.is_power_user,
+                        "pubkey": id.pubkey,
+                        "is_power_user": id.is_power_user,
                         "timestamp": chrono::Utc::now().timestamp_millis()
                     });
+                    if carrier == super::ws_auth::WsCarrier::AuthenticateToken {
+                        response["ephemeral"] = serde_json::json!(is_ephemeral);
+                    }
                     if let Ok(msg_str) = serde_json::to_string(&response) {
                         ctx.text(msg_str);
                     }
                     info!(
-                        "NIP-98 WS authenticated: pubkey={}, power_user={}",
-                        user.pubkey, user.is_power_user
+                        "WS authenticated ({:?}): pubkey={}, power_user={}, access={:?}",
+                        carrier, id.pubkey, id.is_power_user, id.access
                     );
                     // #1 (codex): the visibility drop-set in `send_full_state_sync`
                     // snapshots `pubkey` at send time. A client that requested
@@ -165,159 +252,25 @@ pub(crate) fn handle_authenticate(
                     // fresh filtered sync so the owner's private nodes appear
                     // without needing to reconnect.
                     act.send_full_state_sync(ctx);
-                } else {
-                    let error_msg = serde_json::json!({
-                        "type": "error",
-                        "message": "NIP-98 WebSocket authentication failed"
-                    });
+                }
+                Err(e) => {
+                    // A refused frame leaves the socket's existing identity as it
+                    // was (the upgrade already decided whether it may be open).
+                    let message = match carrier {
+                        super::ws_auth::WsCarrier::AuthenticateEvent => {
+                            "NIP-98 WebSocket authentication failed"
+                        }
+                        _ => "Authentication failed: invalid token or pubkey mismatch",
+                    };
+                    let error_msg = serde_json::json!({ "type": "error", "message": message });
                     if let Ok(msg_str) = serde_json::to_string(&error_msg) {
                         ctx.text(msg_str);
                     }
-                    warn!("NIP-98 WS authentication failed for client");
+                    warn!("WS authentication ({:?}) refused: {}", carrier, e);
                 }
-            }),
-        );
-    } else {
-        // --- Legacy path: { type: "authenticate", token, pubkey, ephemeral? } ---
-        let token = msg.get("token").and_then(|t| t.as_str()).map(String::from);
-        let pubkey = msg.get("pubkey").and_then(|p| p.as_str()).map(String::from);
-        let is_ephemeral = msg
-            .get("ephemeral")
-            .and_then(|e| e.as_bool())
-            .unwrap_or(false);
-
-        if let (Some(token), Some(pubkey)) = (token, pubkey) {
-            // ADR-06 §D1 parity: the REST extractor accepts the literal
-            // dev-session-token in dev builds (auth_extractor.rs), but this WS
-            // path only knew real Nostr sessions — so the dev client's
-            // authenticate frame was rejected on every connection, spamming an
-            // error frame and leaving the WS session without power_user. Same
-            // compile-time gate as REST: stripped from release builds unless
-            // the dev-auth feature is on.
-            #[cfg(any(debug_assertions, feature = "dev-auth"))]
-            {
-                // Same single gate as REST: only when the handshake marked this
-                // connection dev-bypass-eligible (DEV_AUTH_LOOPBACK=1 + loopback
-                // peer). Never accept the literal token ungated.
-                if token == "dev-session-token" && !act.dev_bypass_ok {
-                    warn!(
-                        "dev-auth: rejected WS dev-session-token — requires DEV_AUTH_LOOPBACK=1 and a loopback peer"
-                    );
-                    let response = serde_json::json!({
-                        "type": "authenticate_error",
-                        "error": "dev-session-token not permitted (requires loopback + DEV_AUTH_LOOPBACK)",
-                    });
-                    if let Ok(msg_str) = serde_json::to_string(&response) {
-                        ctx.text(msg_str);
-                    }
-                    return;
-                }
-                if token == "dev-session-token" {
-                    act.pubkey = Some(pubkey.clone());
-                    act.is_power_user = true;
-                    // codex round-2: identity changed — invalidate in-flight sync.
-                    act.bump_sync_generation();
-                    if let Some(cid) = act.client_id {
-                        use crate::actors::messages::AuthenticateClient;
-                        act.client_manager_addr.do_send(AuthenticateClient {
-                            client_id: cid,
-                            pubkey: pubkey.clone(),
-                            is_power_user: true,
-                            ephemeral: is_ephemeral,
-                        });
-                    }
-                    let response = serde_json::json!({
-                        "type": "authenticate_success",
-                        "pubkey": pubkey,
-                        "is_power_user": true,
-                        "ephemeral": is_ephemeral,
-                        "timestamp": chrono::Utc::now().timestamp_millis()
-                    });
-                    if let Ok(msg_str) = serde_json::to_string(&response) {
-                        ctx.text(msg_str);
-                    }
-                    info!(
-                        "dev-auth: WS dev-session-token accepted for pubkey {} (dev build)",
-                        pubkey
-                    );
-                    // #1 (codex): re-push a fresh filtered sync now that pubkey is
-                    // set (see NIP-98 branch for rationale).
-                    act.send_full_state_sync(ctx);
-                    return;
-                }
-            }
-
-            let nostr_service = act.app_state.nostr_service.clone();
-            let client_id = act.client_id;
-            let cm_addr = act.client_manager_addr.clone();
-
-            ctx.spawn(
-                actix::fut::wrap_future::<_, SocketFlowServer>(async move {
-                    if let Some(ref ns) = nostr_service {
-                        if let Some(user) = ns.get_session(&token).await {
-                            if user.pubkey == pubkey {
-                                return (Some(user), client_id, cm_addr);
-                            }
-                        }
-                    }
-                    (None, client_id, cm_addr)
-                })
-                .map(move |(user_opt, client_id, cm_addr), act, ctx| {
-                    if let Some(user) = user_opt {
-                        act.pubkey = Some(user.pubkey.clone());
-                        act.is_power_user = user.is_power_user;
-                        // codex round-2: identity changed — invalidate in-flight sync.
-                        act.bump_sync_generation();
-
-                        if let Some(cid) = client_id {
-                            use crate::actors::messages::AuthenticateClient;
-                            cm_addr.do_send(AuthenticateClient {
-                                client_id: cid,
-                                pubkey: user.pubkey.clone(),
-                                is_power_user: user.is_power_user,
-                                ephemeral: is_ephemeral,
-                            });
-                        }
-
-                        let response = serde_json::json!({
-                            "type": "authenticate_success",
-                            "pubkey": user.pubkey,
-                            "is_power_user": user.is_power_user,
-                            "ephemeral": is_ephemeral,
-                            "timestamp": chrono::Utc::now().timestamp_millis()
-                        });
-                        if let Ok(msg_str) = serde_json::to_string(&response) {
-                            ctx.text(msg_str);
-                        }
-                        info!(
-                            "Client authenticated: pubkey={}, power_user={}, ephemeral={}",
-                            user.pubkey, user.is_power_user, is_ephemeral
-                        );
-                        // #1 (codex): re-push a fresh filtered sync now that pubkey
-                        // is set (see NIP-98 branch for rationale).
-                        act.send_full_state_sync(ctx);
-                    } else {
-                        let error_msg = serde_json::json!({
-                            "type": "error",
-                            "message": "Authentication failed: invalid token or pubkey mismatch"
-                        });
-                        if let Ok(msg_str) = serde_json::to_string(&error_msg) {
-                            ctx.text(msg_str);
-                        }
-                        warn!("Authentication failed for client");
-                    }
-                }),
-            );
-        } else {
-            let error_msg = serde_json::json!({
-                "type": "error",
-                "message": "Authentication requires 'event' (NIP-98) or both 'token' and 'pubkey'"
-            });
-            if let Ok(msg_str) = serde_json::to_string(&error_msg) {
-                ctx.text(msg_str);
-            }
-        }
-    }
+            },
+        ),
+    );
 }
 
 /// Handle "filter_update" message -- per-client node filtering with optional SQLite persistence (ADR-11).

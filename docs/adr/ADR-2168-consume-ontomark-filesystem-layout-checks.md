@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -119,3 +119,92 @@ Re-verified 2026-11-20 at 1f9e79db7: `git diff b188b0397..1f9e79db7 -- Cargo.loc
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 1f9e79db7..66326c866` over the governed paths). Governed changes since `1f9e79db7`: `Cargo.lock` and `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there.) and `crates/vault/src/main.rs` (`validate` and `gate` load the roster with `Roster::load` and call `validate_with`; the layout discovery and refusal code is untouched). Checked: `ontomark-compile` is still `0.6.3` in both manifests and the lock (`Cargo.lock:3999`); `shared-corpus-layout` is still the default feature; `crates/vault/tests/shared_layout.rs` passes (2 tests, in the `vault` suite run at this commit). `local.rs` and `crates/vault/Cargo.toml` have no diff. The decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml`, `crates/vault/Cargo.toml` and `Cargo.lock` bump `nostr-bbs-core` from 1.0.0-beta.19 to 1.0.0-beta.23 (the lock changes that crate only). `ontomark-compile` and the `shared-corpus-layout` feature are unchanged. The decision holds; `cargo test -p vault` passes (351 unit tests plus the integration suites).
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `Cargo.toml` adds a direct `nostr = 0.43.1` dependency (default features off; `std`, `nip44`, `nip46`) to switch on NIP-46 in the version `nostr-sdk` 0.43 already locks; `Cargo.lock` gains only an edge from `nostr` 0.43.1 to the already-present `aes`. The Ontomark features are untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `Cargo.lock` and `crates/vault/Cargo.toml` change only by the optional `visionclaw-server` dependency of the new `apply` feature (no new external crate); `crates/vault/src/main.rs` gains the `apply` subcommand. The `shared-layout` feature and its Ontomark layout checks are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `Cargo.lock` and `crates/vault/Cargo.toml` add `env_logger` (already locked) as an optional dependency of the `apply` build; `crates/vault/src/main.rs` adds `vault verify`, which resolves the repository through the same `resolve_repo`, so the ontomark layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `90bac7b14`: `Cargo.lock` gained one line, `visionclaw-adapters` as a development dependency of `visionclaw-backup` (ADR-2103's restore test). No ontomark version moved. The decision is unaffected.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.lock` drops the unused `reqwest` of `visionclaw-ontology`. The ontomark crates are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` and `Cargo.lock` name `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. The ontomark crates are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. It finds the repository through the same `resolve_repo`, so the Ontomark layout check still runs first. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `Cargo.lock` moves `ontomark-parse` 0.1.4 to 0.1.5 and drops `vault-core`'s `bech32` edge; `crates/vault/src/main.rs` changed one argument and `crates/vault/tests/shared_layout.rs` its fixture's vocabulary version (`1b98e6c6b`, `6cca64519`). The layout checks still come from ontomark's crate; `shared_layout` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `Cargo.lock`: `ontomark-parse` 0.1.4 to 0.1.5 and `bech32` no longer used by `vault-core`; `ontomark-compile` is unchanged.
+- `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+- `crates/vault/tests/shared_layout.rs`: fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`; `crates/vault/Cargo.toml` adds `ontomark-parse` as a development dependency; `Cargo.lock` gains those two edges and no package; `vault verify` in `crates/vault/src/main.rs` loads the knowledge pages itself, so that one it cannot read does not stop it, from the repository root the same `resolve_repo` gives, so the layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `Cargo.lock`: edges only, no new package: `rustix` for the server, `ontomark-parse` for the tests of `vault`; `visionclaw-backup` no longer links the adapters crate.
+- `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
+- `crates/vault/Cargo.toml`: `ontomark-parse` as a development dependency.
+- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`527657593`)
+
+Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `crates/vault/src/main.rs` changes `vault verify`'s verdicts and exit codes and one line `vault apply` prints. A layout refusal still exits 2; `vault verify` now also exits 2 for a page name the vault does not hold. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`0d568ff0b`)
+
+The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
+
+- `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`crates/vault/src/main.rs` gains the read-only `vault gaps` command (`d048a030b`); nothing this record governs is altered. `Cargo.toml` adds the introspection feature of actix-web for tests only. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
+
+- `crates/vault/src/main.rs`: formatting only; comments only.
+- `src/services/corpus_source/local.rs`: example names only: one folder and one page now have invented names.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

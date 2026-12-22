@@ -20,6 +20,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use vault_core::header_edit::{check_editable, set_status};
+use vault_core::okf::Status;
 use vault_core::page::{Page, Vault};
 use vault_core::promotion::Blocker;
 use vault_core::proposal::{Level, PatchProposal, ProposalKind, STALE_AFTER_DAYS};
@@ -272,19 +274,7 @@ fn apply(vault: &Vault, changes: &[PageChange]) -> (Vault, Vec<Blocker>) {
     (patched, unparseable)
 }
 
-/// `true` when `id` can be a knowledge page's filename: one path component,
-/// not hidden, no control characters.
-///
-/// A `/` in a title once created phantom directories (`/pages/A/B-Testing`);
-/// knowledge pages are flat, so a creation may not introduce one.
-#[must_use]
-pub fn is_valid_page_filename(id: &str) -> bool {
-    !id.trim().is_empty()
-        && id.trim() == id
-        && !id.starts_with('.')
-        && !id.contains(['/', '\\'])
-        && !id.chars().any(char::is_control)
-}
+pub use vault_core::page::is_valid_page_filename;
 
 /// Everything that stops `page` — a page absent from `vault` — from being
 /// created, beyond what validation reports.
@@ -460,7 +450,7 @@ fn single_change(
     };
     Ok(PageChange {
         id: page.id.clone(),
-        before: Some(page.render()?),
+        before: Some(page.source.clone()),
         after,
     })
 }
@@ -578,6 +568,37 @@ pub fn build_with_certificates(
         }
     }
 
+    // An edit made since the page's last reviewed change is not in the diff,
+    // so nobody would be shown it, and the new stamp would cover it.
+    for change in &effective {
+        if let Some(Err(e)) = change
+            .before
+            .as_deref()
+            .map(vault_core::apply::check_own_stamp)
+        {
+            push_unique(&mut blockers, Blocker::new(
+                "EDITED_AFTER_REVIEW",
+                format!("`{}` was edited after its last reviewed change ({e}); put the page back as it was reviewed (`git log` has it) and propose the edit itself", change.id),
+            ));
+        }
+    }
+
+    // A change that `vault apply` could not write without touching bytes the
+    // diff does not show is blocked here, before a human is asked to sign it.
+    if let [change] = effective.as_slice() {
+        let status = if options.level == Level::Demotion {
+            Status::Deprecated
+        } else {
+            Status::Stable
+        };
+        if let Err(e) = check_editable(&change.after, status) {
+            push_unique(&mut blockers, Blocker::new(
+                "HEADER_NOT_EDITABLE",
+                format!("the header of the proposed `{}` cannot take the review stamp without changing more than is signed: {e}", change.id),
+            ));
+        }
+    }
+
     // Creations answer to more than the delta: a new page must not take an
     // existing page's file, IRI or published URL, and one that brings a new
     // key into the corpus is a schema decision whatever it was filed as.
@@ -618,10 +639,18 @@ pub fn build_with_certificates(
     )?;
     let consequences =
         crate::certificate::consequence_delta(&before.certificate, &after.certificate);
-    let proposal = proposal
+    let mut proposal = proposal
         .with_kind(kind)
         .with_preexisting(preexisting)
         .with_consequences(consequences);
+    // A single-page proposal commits to the whole page it was made against
+    // (its bytes as read, or `absent` for a creation): `vault apply` refuses
+    // a page that differs in any byte.
+    if !proposal.is_grouped() {
+        let base =
+            vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
+        proposal = proposal.with_base(base);
+    }
     Ok(Built {
         proposal,
         base: before.certificate,
@@ -720,7 +749,7 @@ fn read_manifest(vault: &Vault, root: &Path) -> anyhow::Result<Vec<PageChange>> 
         let id = rel.with_extension("").to_string_lossy().replace('\\', "/");
         let after = read_proposed(&path)?;
         let before = match vault.get(&id) {
-            Some(page) => Some(page.render()?),
+            Some(page) => Some(page.source.clone()),
             None if declared_title(&after).as_deref() == Some(id.as_str()) => None,
             None => anyhow::bail!(
                 "the manifest names `{id}`, which is not a page (a new page must \
@@ -742,12 +771,11 @@ fn read_proposed(path: &Path) -> anyhow::Result<String> {
     std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))
 }
 
-/// The demotion form: the same page with `status: deprecated`.
+/// The demotion form: the same page with `status: deprecated`, every other
+/// byte as it is.
 fn demote(page: &Page) -> anyhow::Result<String> {
-    let mut next = page.clone();
-    next.frontmatter
-        .set("status", serde_yaml::Value::String("deprecated".to_owned()));
-    Ok(next.render()?)
+    set_status(&page.source, Status::Deprecated)
+        .map_err(|e| anyhow::anyhow!("the status of `{}` cannot be edited in place: {e}", page.id))
 }
 
 #[cfg(test)]
@@ -773,7 +801,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }
@@ -937,17 +965,22 @@ scalars:
             "different decisions, different cases"
         );
 
-        // And the single-page digest is the pre-grouping one.
+        // And the single-page digest is the pre-grouping one, with the base
+        // page's digest (a grouped proposal has none).
         assert_eq!(
             one.digest,
-            PatchProposal::compute_digest(
+            PatchProposal::compute_digest_full(
                 Level::Content,
+                one.kind,
                 &one.iri,
                 &one.page,
                 &one.hypothesis,
-                &one.diff
+                &one.diff,
+                &[],
+                one.base.as_deref()
             )
         );
+        assert!(many.base.is_none());
     }
 
     #[test]
@@ -1016,6 +1049,14 @@ scalars:
         assert!(p.diff.contains("-quality: 0.35"));
         assert!(p.diff.contains("+quality: 0.55"));
         assert_eq!(p.generation, "visionGraph@abc");
+        // Item 3: bound to the whole page it was
+        // made against, inside the digest (and so the case id).
+        assert_eq!(
+            p.base.as_deref(),
+            Some(vault_core::apply::page_digest(Some(GOOD)).as_str())
+        );
+        assert_eq!(p.digest, p.recompute_digest());
+        assert_ne!(p.digest, p.clone().with_base("absent").digest);
     }
 
     #[test]
@@ -1052,6 +1093,40 @@ scalars:
         )
         .unwrap();
         assert!(p.diff.contains("+status: deprecated"));
+    }
+
+    /// A page whose header `vault apply` could not write without changing
+    /// more than is signed is blocked before anybody is asked to sign.
+    #[test]
+    fn a_header_the_applier_cannot_edit_is_a_blocker() {
+        let anchored = GOOD.replace("quality: 0.35", "quality: &q 0.35");
+        let vault = vault_of(vec![("A", &anchored)]);
+        let corpus = Corpus::build(&vault, &vocab());
+        let (_dir, root) = manifest(&[("A", &anchored.replace("body", "a better body"))]);
+        let p = build(
+            &vault,
+            &corpus,
+            &vocab(),
+            "g",
+            &options(Level::Content, Some(root)),
+        )
+        .unwrap();
+        assert!(
+            p.blockers.iter().any(|b| b.code == "HEADER_NOT_EDITABLE"),
+            "{:?}",
+            p.blockers
+        );
+        let demotion = build(
+            &vault,
+            &corpus,
+            &vocab(),
+            "g",
+            &options(Level::Demotion, None),
+        );
+        assert!(demotion
+            .unwrap_err()
+            .to_string()
+            .contains("cannot be edited in place"));
     }
 
     #[test]
@@ -1394,9 +1469,20 @@ scalars:
         let vault = vault_of(vec![("A", GOOD)]);
         let p = propose_one(&vault, &GOOD.replace("0.35", "0.55"));
         assert_eq!(p.kind, ProposalKind::Amend);
+        // The digest over the old fields, plus the base page's digest.
+        let base = p.base.clone().unwrap();
         assert_eq!(
             p.digest,
-            PatchProposal::compute_digest(p.level, &p.iri, &p.page, &p.hypothesis, &p.diff)
+            PatchProposal::compute_digest_full(
+                p.level,
+                p.kind,
+                &p.iri,
+                &p.page,
+                &p.hypothesis,
+                &p.diff,
+                &[],
+                Some(&base)
+            )
         );
         assert_eq!(serde_json::to_value(&p).unwrap()["kind"], "amend");
     }
@@ -1472,7 +1558,7 @@ scalars:
     fn a_new_key_makes_a_creation_schema_level() {
         let vocab = Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }

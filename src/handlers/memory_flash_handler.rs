@@ -1,8 +1,9 @@
-//! Memory Flash Handler — broadcasts RuVector memory access events to all WebSocket clients.
+//! Memory Flash Handler — broadcasts RuVector memory access events over the graph socket.
 //!
 //! POST /api/memory-flash accepts { key, namespace, action } and broadcasts a
-//! `memory_flash` WebSocket message to every connected client so the embedding
-//! cloud can animate the corresponding point(s). An optional `agentId` names
+//! `memory_flash` WebSocket message to the sessions that may read the memory
+//! cloud (power users, ADR-2136), because the frame carries the memory key, so
+//! the embedding cloud can animate the corresponding point(s). An optional `agentId` names
 //! the agent that touched memory and is relayed in the frame, so the clients'
 //! separated layout can drift that agent towards the memory cloud (ADR-2135);
 //! without it the clients share the pull across every agent.
@@ -11,7 +12,7 @@ use actix_web::{web, HttpResponse};
 use log::{debug, warn};
 use serde::{Deserialize, Serialize};
 
-use crate::actors::messages::BroadcastMessage;
+use crate::actors::messages::{BroadcastAudience, BroadcastMessage};
 use crate::actors::ClientCoordinatorActor;
 
 /// Payload accepted by POST /api/memory-flash
@@ -71,7 +72,10 @@ pub async fn handle_memory_flash(
     match serde_json::to_string(&broadcast) {
         Ok(json) => {
             let result = client_coordinator
-                .send(BroadcastMessage { message: json })
+                .send(BroadcastMessage {
+                    message: json,
+                    audience: BroadcastAudience::MemoryReaders,
+                })
                 .await;
             match result {
                 Ok(Ok(())) => {
@@ -132,7 +136,10 @@ pub async fn handle_memory_flash_batch(
             },
         };
         if let Ok(json) = serde_json::to_string(&broadcast) {
-            client_coordinator.do_send(BroadcastMessage { message: json });
+            client_coordinator.do_send(BroadcastMessage {
+                message: json,
+                audience: BroadcastAudience::MemoryReaders,
+            });
             count += 1;
         }
     }

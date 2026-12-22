@@ -1,0 +1,82 @@
+{
+  "contract": "ontomark adversarial bundle 1",
+  "build": {
+    "generated_at": "2026-12-20T00:00:00+00:00",
+    "source_commit": "0000000000000000000000000000000000000000"
+  },
+  "public": {
+    "page_ids": [
+      "urn:ngm:class:adversarial-root",
+      "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:original-name",
+      "urn:ngm:class:public-anchor"
+    ],
+    "class_iris": [
+      "urn:ngm:class:adversarial-root",
+      "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:original-name",
+      "urn:ngm:class:public-anchor"
+    ],
+    "staged": [
+      "index.md",
+      "pages/Adversarial Root.md",
+      "pages/Alias Carrier.md",
+      "pages/Public Anchor.md",
+      "pages/Successor Name.md",
+      "working/Open Note.md"
+    ]
+  },
+  "machine": {
+    "page_ids": [
+      "urn:ngm:class:adversarial-root",
+      "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:original-name",
+      "urn:ngm:class:public-anchor",
+      "urn:visionflow:page:working/open-note"
+    ],
+    "class_iris": [
+      "urn:ngm:class:adversarial-root",
+      "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:original-name",
+      "urn:ngm:class:public-anchor"
+    ]
+  },
+  "edges": [
+    {
+      "from": "urn:ngm:class:public-anchor",
+      "relation": "requires",
+      "to": "urn:ngm:class:alias-carrier",
+      "why": "[[Carrier Synonym]] is an alias of Alias Carrier"
+    }
+  ],
+  "never_exported": {
+    "identities": [
+      "urn:ngm:class:hidden-prototype",
+      "https://narrativegoldmine.com/class/hidden-prototype",
+      "hidden-prototype",
+      "urn:visionflow:page:private-diary",
+      "private-diary",
+      "urn:visionflow:page:held-scratch",
+      "held-scratch",
+      "urn:visionflow:page:visibility-split",
+      "urn:visionflow:page:working/visibility-split",
+      "visibility-split"
+    ],
+    "text": [
+      "Hidden Prototype",
+      "Private Diary",
+      "Held Scratch",
+      "Visibility Split"
+    ],
+    "text_exempt": [
+      "publish/"
+    ]
+  },
+  "refused": [
+    {
+      "page": "refused/Universal Restriction.md",
+      "into": "knowledge",
+      "code": "NON_EL_DEFINITION"
+    }
+  ]
+}

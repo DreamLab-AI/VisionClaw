@@ -391,6 +391,7 @@ mod tests {
             outcome: "approve".into(),
             attributed: did.is_some(),
             decided_at_ms: at,
+            ..Default::default()
         }
     }
 

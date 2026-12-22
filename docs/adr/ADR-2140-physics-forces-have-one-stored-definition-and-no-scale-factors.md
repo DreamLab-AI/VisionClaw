@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 2212136f2eeae2529d8c1df667397eebfa7990f1
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -235,3 +235,33 @@ Further ADR-2192 changes:
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` over the governed paths and the ADR-2204 commits). The structural decisions hold (one stored document, one write path, per-force `enabled`), but three statements need correcting. **(1) Defaults.** `scalingRatio` is now **0.1** (was 10.0) and `globalSpeed` **1.0** (was 0.4 in `PhysicsSettings`, 0.16 in `SimulationParams`) in `physics_config.rs`, `simulation_params.rs` and `data/settings.yaml` (`c4c2f47e1`; at 10 the repulsion swamped LinLog attraction and the layout was a random walk, now pinned by `layout_balance_gpu_tests`). The scaling-ratio slider floor is 0.01. `docs/reference/physics-parameters.md` listed 10.0 and 0.4 and is corrected in this change (governing doc). **(2) Scope of decision 2.** Besides the three code-held constants the 2026-10-19 amendment lists, edge weights now pass through a host-side weighting stage before upload (`physics_pairs`, `weighting.rs`): in the default `weightingMode: legacy`, `hierarchyAffinity: 0` and `repulsionMode: uniform` it leaves the values unchanged (PROTOCOL-registry 0.1.24; the S2 golden pins the legacy weights), but `evidence` mode, a non-zero `hierarchyAffinity` and `strength` repulsion are stored, opt-in settings (`physics.weightingMode`, `hubDamping`, `weightMin`, `weightMax`, `hierarchyAffinity`, `repulsionMode`; validated in `settings_routes.rs`) that change what the device receives from a stored weight. They are a stored definition, not a hidden multiplier, but "applied exactly as stored" is then true of the stored settings, not of each edge weight; ADR-2204 (proposed, amends this record) is where that is decided. **(3)** `repulsionMode` and `hierarchyAffinity` are host-side only and not `SimParams` fields. A hidden second owner of repulsion remains `domain_charge.rs`, unchanged. Not run: GPU tests. Whether ADR-2204 should supersede decision 2 is the owner's call.
 
 Stamp moved 2026-11-20 to `2212136f2` (the commit that carries the `docs/reference/physics-parameters.md` correction above; code verified against `b188b0397`). A record cannot name the commit that stamps it, so the stamp follows the doc edit as in `c45b758ef`.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `2212136f2..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `settings_routes.rs`: its two broadcasts are declared for everyone, as before.
+
+The stored force definitions are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). No physics setting is touched. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/adapters/sqlite_settings_repository.rs`: a sync record can be removed when its page leaves the corpus; the physics rows are unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`sqlite_settings_repository.rs`: the owner key of a per-user settings row is lower-cased before use, so one user has one set of rows. No physics value, default or query changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/adapters/sqlite_settings_repository.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

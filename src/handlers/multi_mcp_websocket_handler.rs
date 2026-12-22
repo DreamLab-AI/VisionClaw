@@ -488,7 +488,7 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for MultiMcpVisualiza
                     ctx.text("pong");
                     return;
                 }
-                debug!("Received WebSocket message: {}", text);
+                debug!("Received {} bytes of WebSocket text", text.len());
 
                 if let Ok(request) = serde_json::from_str::<ClientRequest>(&text) {
                     match request.action.as_str() {
@@ -780,84 +780,17 @@ pub async fn multi_mcp_visualization_ws(
 ) -> ActixResult<HttpResponse> {
     debug!("Starting Multi-MCP visualization WebSocket connection");
 
-    // SECURITY (ADR-2090): WebSocket credential validation at upgrade time.
-    //
-    // This previously accepted ANY non-empty string: it checked only that a
-    // token was present, never that it named a live session, so `?token=x` was
-    // sufficient to open the socket. It now resolves the token through
-    // `NostrService::get_session`, which as of ADR-2044 also enforces the
-    // `AUTH_TOKEN_EXPIRY` window. Unknown, expired and absent tokens all fail
-    // closed to 401.
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        app_state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
     {
-        let client_ip = req
-            .peer_addr()
-            .map(|a| a.to_string())
-            .unwrap_or_else(|| "unknown".to_string());
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
 
-        let unauthorised = |reason: &str| {
-            warn!(
-                "SECURITY: Rejected WebSocket upgrade on /multi-mcp/ws from {} — {}",
-                client_ip, reason
-            );
-            Ok(HttpResponse::Unauthorized()
-                .json(serde_json::json!({"error": "Authentication required"})))
-        };
-
-        // ADR-2058/ADR-2090: the Authorization header is the ONLY accepted carrier
-        // in a release build. The `?token=` query fallback leaks the bearer token
-        // into access logs, proxy logs and Referer headers. It is compiled out of
-        // release and survives only behind the dev-auth gate. Clients that cannot
-        // set headers on an upgrade authenticate post-connect with the NIP-98
-        // `authenticate` envelope (kind 27235).
-        let header_token = req
-            .headers()
-            .get("Authorization")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .map(|s| s.to_string());
-
-        #[cfg(any(debug_assertions, feature = "dev-auth"))]
-        let token = header_token.or_else(|| {
-            let found = url::form_urlencoded::parse(req.query_string().as_bytes())
-                .find(|(k, _)| k == "token")
-                .map(|(_, v)| v.to_string());
-            if found.is_some() {
-                warn!(
-                    "SECURITY: /multi-mcp/ws upgrade authenticated via ?token= query string — \
-                     dev-only path (ADR-2058). Use the Authorization header."
-                );
-            }
-            found
-        });
-
-        #[cfg(not(any(debug_assertions, feature = "dev-auth")))]
-        let token = {
-            if req.query_string().contains("token=") {
-                warn!(
-                    "SECURITY: Rejecting ?token= query-string auth on /multi-mcp/ws — \
-                     ADR-2058 requires the Authorization header in release builds"
-                );
-            }
-            header_token
-        };
-
-        let token = match token {
-            Some(t) if !t.is_empty() => t,
-            _ => return unauthorised("no bearer token or ?token= present"),
-        };
-
-        // Fail closed when the service is absent: without a session store there
-        // is nothing to validate against, so the socket must not open.
-        let Some(nostr_service) = app_state.nostr_service.clone() else {
-            return unauthorised("no NostrService configured — cannot validate the session token");
-        };
-
-        if nostr_service.get_session(&token).await.is_none() {
-            return unauthorised("token does not name a live, unexpired session");
-        }
-    }
-
-    ws::start(
+    admission.start(
         MultiMcpVisualizationWs::new(app_state.multi_mcp_discovery.clone()),
         &req,
         stream,

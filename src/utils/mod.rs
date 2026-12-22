@@ -32,9 +32,11 @@ pub mod network;
 // and downstream crates continue to resolve.
 pub use visionclaw_gpu::ptx_loader as ptx;
 pub mod nip98; // NIP-98 HTTP authentication for Solid Server integration
+pub mod public_origin;
 pub mod result_helpers;
 pub mod socket_flow_constants;
 pub mod socket_flow_messages;
+pub mod sole_process;
 pub mod standard_websocket_messages;
 pub mod time;
 pub mod unified_gpu_compute;

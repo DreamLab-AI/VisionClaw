@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 462deb34bf9d75322fa57a3a767e0abc527e4924
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -293,3 +293,35 @@ Re-verified at `7da4c1798` (`git diff 41fcccb6e..7da4c1798` over the governed pa
 ## Re-verification — 2026-12-04 (`462deb34b`)
 
 Re-verified at `462deb34b` (`git diff 7da4c1798..462deb34b` over the governed paths). The only governed change is one module-doc line in `provenance_emitter.rs`, which now points at `temporal_rewrite` instead of the deleted `temporal_refit`. The append-only claims are untouched; ADR-2219 (amended the same day) names the single contract rewrite as the operator-approved exception.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
+
+- `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` (`6e71800be`): `P_PROV_GENERATED_BY` and `P_OWNER_DID` become public constants so the derived route can reserve them; what is written, and to which graph, is unchanged.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
+
+- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): the two pull-request calls name their branch from the proposal id (`PrOwner::Proposal`) instead of the agent id, so two proposals by one agent no longer share a branch (independent review, H2). Provenance emission and the append-only provenance graph are untouched.
+
+The decision holds.
+
+## Note — 2026-12-21: the golden thread's apply step (`710c29e15`, `1d2f92230`), and what it writes to provenance
+
+An audit in December 2026 listed this record with ADR-2116 as waiting on the apply step (WL3). That step is now built as `vault apply` (ADR-2234, proposed; `services::vault_apply`). Facts for this record:
+
+- **It writes no quad to `GRAPH_PROVENANCE`.** The applied change's provenance is in the page itself: one `verified` stamp with the decider, `content_digest`, `decision` (the kind-31403 id), `proposal` (the kind-31402 id) and `case`. The server's corpus ingest reads the page as any other; whether that ingest records a PROV-O activity for the change is unchanged by this commit.
+- **None of this record's verified paths changed** (`git diff 7f7a147de..1d2f92230` over them is empty), so `verified_commit` is not moved. `implementation_status` stays `partial` (its acceptance items of 2026-09-04 are this record's own, untouched here); `decision_status` and `activation_status` are unchanged.
+- **For the next reader:** if the owner wants the applied change also recorded in `GRAPH_PROVENANCE`, it is an insert through `build_activity_quads` (this record's amendment of 2026-11-07), citing the same two event ids; not built.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `7f7a147de..fc5075037`:
+
+- `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

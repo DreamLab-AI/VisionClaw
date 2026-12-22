@@ -24,10 +24,6 @@ impl McpTelemetryClient {
         }
     }
 
-    pub fn for_multi_agent_container() -> Self {
-        Self::new("multi-agent-container".to_string(), 9500)
-    }
-
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.request_timeout = timeout;
         self
@@ -336,15 +332,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_mcp_client_creation() {
-        let client = McpTelemetryClient::for_multi_agent_container();
-        assert_eq!(client.host, "multi-agent-container");
+        let client = McpTelemetryClient::new("mcp.test".to_string(), 9500);
+        assert_eq!(client.host, "mcp.test");
         assert_eq!(client.port, 9500);
     }
 
     #[tokio::test]
     async fn test_mcp_client_with_timeout() {
-        let client =
-            McpTelemetryClient::for_multi_agent_container().with_timeout(Duration::from_secs(5));
+        let client = McpTelemetryClient::new("mcp.test".to_string(), 9500)
+            .with_timeout(Duration::from_secs(5));
         assert_eq!(client.request_timeout, Duration::from_secs(5));
     }
 }

@@ -23,10 +23,10 @@ cd VisionClaw && cp env.example .env
 |---------|-----|-------|
 | 3D graph frontend | <http://localhost:3001> | nginx |
 | REST API | <http://localhost:4000/api> | HTTP + WebSocket |
-| Solid pod | <http://localhost:8484> | per-user pod storage |
+| Solid pod | <http://localhost:3001/solid/> | per-user pod storage; embedded, no separate port |
 | Codescape (dev nginx) | <http://localhost:3001/codescape/> | opt-in, `./scripts/launch.sh up dev --sidecars=codescape` (or the launch menu); code-graph section, separate workspace ([ADR-2143](adr/ADR-2143-codescape-section-separate-workspace-and-port.md)) |
 | Codescape (direct) | <http://localhost:4100> | loopback by default; hook ingest `:4101` stays on `visionclaw_network`, never published |
-| MCP TCP (agentbox) | `multi-agent-container:9500` (`MCP_TCP_PORT`) | outbound poll by `bots_client.rs` for agent-state snapshots; WebSocket cutover planned — see [ADR-2084](adr/ADR-2084-9500-load-bearing-doc-correct-plan-ws-cutover.md) |
+| MCP TCP (external agent host) | `MCP_HOST`:`MCP_TCP_PORT` (port 9500). Compose always supplies a host, `agentic-workstation`, even when the variable is empty; outside Compose an unset host turns it off | outbound poll by `bots_client.rs` for agent-state snapshots; no WebSocket replacement is planned; configuration in [ADR-2088](adr/ADR-2088-bots-client-status-resolved-values.md) |
 
 The graph store is the embedded Oxigraph triple store backed by SQLite ([ADR-2004](adr/ADR-2004-oxigraph-sqlite-persistence.md)). Neo4j is fully removed ([ADR-132](archive/adr/ADR-132-neo4j-removal-oxigraph-adoption.md)) and there is no separate database browser UI.
 
@@ -34,10 +34,10 @@ The graph store is the embedded Oxigraph triple store backed by SQLite ([ADR-200
 
 | Layer | Facts |
 |-------|-------|
-| Backend | 428 Rust files (~178K LOC); 35 Actix actors (19 service + 16 GPU; +10 WebSocket session); 44 hexser handlers (19 directive + 25 query), no CQRS bus (ADR-089); 9 ports, 12 adapters; 8 workspace crates |
+| Backend | 428 Rust files (~178K LOC); 35 Actix actors (19 service + 16 GPU; +10 WebSocket session); 44 hexser handlers (19 directive + 25 query), no CQRS bus (ADR-089); 9 ports, 12 adapters; 19 workspace members (the root package and 18 crates) |
 | GPU physics | 82 CUDA `__global__` kernels across 9 `.cu` files (5,854 LOC); 17,147 nodes laid out live |
 | Client | 465 TypeScript/TSX files (422 non-test, ~103K LOC); 16 feature modules |
-| Ontology | Whelk-rs OWL 2 EL + SHACL-lite + JSON-LD validation + PROV-O provenance (PRD-022); 7 MCP ontology tools |
+| Ontology | Whelk-rs OWL 2 EL + SHACL-lite + JSON-LD validation + PROV-O provenance (PRD-022); 7 read-only ontology tools |
 | Wire protocol | Full-snapshot V3 (52 B/node) / V5 (V3 body + 8-byte broadcast seq) — **delta encoding prohibited by design** (BROADCAST-001); clients tween to server targets |
 | Decision record | 99 living ADR-2xxx records in [adr/](adr/README.md); the frozen legacy corpus under [archive/](archive/) holds 120 ADRs, 26 PRDs and 15 DDD context maps |
 
@@ -77,11 +77,9 @@ Codescape is a separate section (live code-graph view with voice), not part of t
 
 Before debugging unexpected behaviour, check [KNOWN_ISSUES.md](KNOWN_ISSUES.md) — it tracks active P1/P2 bugs and their workarounds.
 
-## agentbox subsystem
+## Agent runtime
 
-VisionClaw runs on top of **agentbox**, the sovereign agent-runtime subsystem (skills, identity mesh, pod adapters, ACSP control surfaces). agentbox is a subsystem with its own documentation set — VisionClaw links into it rather than duplicating it.
-
-→ [agentbox documentation](../agentbox/docs/README.md)
+Agent runtimes are external to VisionClaw. Agentbox, the former runtime, is retired; the `agentbox/` submodule is still mounted in this repository.
 
 ## Contributing and history
 

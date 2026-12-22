@@ -6,6 +6,10 @@
 //!   POST /decisions/record        — mint + write a DecisionRecord (AUTHED)
 //!   GET  /decisions/{urn}/trace    — bounded, derived reachability (anon read)
 //!
+//! `/record` cites no human-signed decision and has no caller left, so it is off
+//! unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
+//! ([`crate::middleware::unsigned_write_switch`]).
+//!
 //! `/record` is the ONLY mutating route, so — exactly like the ontology-agent
 //! `/propose` door — it is the only one wrapped in `RequireAuth::authenticated()`.
 //! The deciding principal is the AUTHENTICATED `did:nostr` pubkey, NEVER a body
@@ -324,6 +328,16 @@ pub fn configure_decision_routes(cfg: &mut web::ServiceConfig) {
             .route("/{urn}/trace", web::get().to(trace_decision))
             .service(
                 web::scope("/record")
+                    .wrap(actix_web::middleware::from_fn(
+                        crate::middleware::unsigned_write_switch::refuse_unless_allowed,
+                    ))
+                    // Records every successful write: it cites no signed
+                    // decision (owner's decision pending; see the module).
+                    .wrap(
+                        crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                            crate::middleware::unsigned_write_audit::Surface::DecisionsRecord,
+                        ),
+                    )
                     .wrap(RequireAuth::authenticated())
                     .route("", web::post().to(record_decision)),
             ),

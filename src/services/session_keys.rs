@@ -191,7 +191,9 @@ impl SessionKeyStore {
             return Err(BindError::InvalidSessionPubkey);
         }
         let session_pubkey = session_pubkey.to_ascii_lowercase();
-        if session_pubkey.eq_ignore_ascii_case(principal) {
+        let principal = principal.to_ascii_lowercase();
+        let principal = principal.as_str();
+        if session_pubkey == principal {
             return Err(BindError::SessionKeyIsPrincipal);
         }
         let ttl = requested_ttl_secs.clamp(1, self.max_ttl_secs);
@@ -273,7 +275,10 @@ impl SessionKeyStore {
     /// Drop every binding for `principal`; returns how many were removed.
     pub fn revoke_principal(&self, principal: &str) -> usize {
         let mut table = self.table.write().unwrap_or_else(|e| e.into_inner());
-        let keys = table.by_principal.remove(principal).unwrap_or_default();
+        let keys = table
+            .by_principal
+            .remove(&principal.to_ascii_lowercase())
+            .unwrap_or_default();
         for key in &keys {
             table.bindings.remove(key);
         }
@@ -331,6 +336,32 @@ mod tests {
         // Using the key does not extend it.
         assert_eq!(store.lookup(S, NOW + 100), SessionLookup::Unbound);
         assert_eq!(store.lookup(S, NOW + 101), SessionLookup::Unbound);
+    }
+
+    #[test]
+    fn a_principal_is_one_principal_however_it_is_spelled() {
+        let store = SessionKeyStore::new(600);
+        let shouted = P.to_ascii_uppercase();
+        for n in 0..2 * MAX_BINDINGS_PER_PRINCIPAL {
+            let by = if n % 2 == 0 { P } else { &shouted };
+            // Spread out, so that the rate limit is not what stops them.
+            let now = NOW + 10 * n as i64;
+            let _ = store.bind(&format!("{n:064x}"), by, 600, now);
+        }
+        assert_eq!(store.len(), MAX_BINDINGS_PER_PRINCIPAL);
+        assert_eq!(store.revoke_principal(P), MAX_BINDINGS_PER_PRINCIPAL);
+        assert!(store.is_empty());
+
+        // The rate window is shared too.
+        let store = SessionKeyStore::new(600);
+        for n in 0..BIND_RATE_MAX {
+            store.bind(&format!("{n:064x}"), P, 600, NOW).unwrap();
+        }
+        assert_eq!(
+            store.bind(S, &shouted, 600, NOW),
+            Err(BindError::RateLimited)
+        );
+        assert_eq!(store.revoke_principal(&shouted), MAX_BINDINGS_PER_PRINCIPAL);
     }
 
     #[test]

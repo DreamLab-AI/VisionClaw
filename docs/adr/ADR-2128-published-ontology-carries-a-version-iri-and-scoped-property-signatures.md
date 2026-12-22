@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -85,3 +85,46 @@ Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs`: roster loading as for ADR-2113; version IRI and property signatures are emitted by files that did not change, and `golden_parity` passes. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
+
+## Note — 2026-12-21 (the Loom reports the version IRI)
+
+The Loom's half of decision 2 is written. Loom commit "Serve ontomark's adversarial bundle in
+a test, and report the ontology version on /health" (20 December 2026, `629610d`, branch
+`fix/estate-audit-2026-12-20`, not on its default branch or deployed as far as this repository
+can show) adds two fields to `/health`: `graph.version_iri`, the `owl:versionIRI` read from the
+loaded ontology's header (absent when several headers disagree), and
+`generation.ontology_digest`, read from the build marker. The digest is asserted
+through `/health` against a built fixture
+(`crates/loom-facade/tests/ontomark_adversarial_bundle.rs`). The version IRI is asserted only on
+the graph store's status (`crates/loom-graph-oxigraph/src/lib.rs`): the matching `/health` test
+is ignored in that commit, because the ontomark release the Loom pins (0.16.0) writes Turtle
+that the store refuses for that fixture. A later commit on the same branch ("graph: leave out a
+statement with an invalid IRI, not the whole graph", 21 December 2026, `96d6786`) runs that test.
+
+`implementation_status` stays `partial`. Still open: this repository reports the generation in
+its ontology answers (`AnswerScope.generation`), not on a status endpoint; no check compares
+the two services' version IRIs (EXP-V08); and the build does not report the classes a new
+domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
+run here.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `6a498d9a7..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
+- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
+- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `crates/vault/src/build/mod.rs`: comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

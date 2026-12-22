@@ -19,7 +19,7 @@
 use actix::Addr;
 use serde_json::{json, Value};
 
-use crate::actors::messages::BroadcastMessage;
+use crate::actors::messages::{BroadcastAudience, BroadcastMessage};
 use crate::actors::ClientCoordinatorActor;
 
 /// Build the `broker:new_case` envelope (channel `inbox`). Pure so the wire
@@ -62,7 +62,7 @@ pub fn case_decided_envelope(
     envelope.to_string()
 }
 
-/// Broadcast `broker:new_case` to every connected client.
+/// Broadcast `broker:new_case` to the sessions that may read the broker inbox.
 pub fn broadcast_new_case(
     coordinator: &Addr<ClientCoordinatorActor>,
     case_id: &str,
@@ -71,10 +71,11 @@ pub fn broadcast_new_case(
 ) {
     coordinator.do_send(BroadcastMessage {
         message: new_case_envelope(case_id, title, category),
+        audience: BroadcastAudience::BrokerReaders,
     });
 }
 
-/// Broadcast `broker:case_decided` to every connected client.
+/// Broadcast `broker:case_decided` to the sessions that may read the broker inbox.
 pub fn broadcast_case_decided(
     coordinator: &Addr<ClientCoordinatorActor>,
     case_id: &str,
@@ -84,6 +85,7 @@ pub fn broadcast_case_decided(
 ) {
     coordinator.do_send(BroadcastMessage {
         message: case_decided_envelope(case_id, decision_id, action, share_plan),
+        audience: BroadcastAudience::BrokerReaders,
     });
 }
 

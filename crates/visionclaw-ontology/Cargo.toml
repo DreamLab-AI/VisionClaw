@@ -48,7 +48,6 @@ dashmap = "6.1"
 lru = "0.16.3"
 sha2 = "0.10"
 toml = "0.9"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 
 # Persistence — Oxigraph quad-store (required; ingest pipeline emits Quads)
 oxigraph = { version = "0.4" }

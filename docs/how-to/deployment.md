@@ -54,8 +54,6 @@ steps and `CUDA_ARCH` tuning.
 |------|---------|---------|---------|
 | 3001 | Frontend (nginx → client) | dev + prod | Web UI entry point |
 | 4000 | Actix-web API + WebSocket | dev (direct), prod (behind nginx) | REST API, `/wss` binary stream |
-| 8484 | Solid pod (per-actor data pod) | when Solid enabled | Sovereign agent storage |
-| 9500 | Legacy MCP TCP | agent coordination | Multi-agent protocol |
 
 ---
 
@@ -71,7 +69,7 @@ docker network create visionclaw_network
 
 # Configure environment (the graph store is embedded — no DB password)
 cp env.example .env
-# edit .env: set JWT_SECRET, ENABLE_GPU, CUDA_ARCH for your hardware
+# edit .env: set MANAGEMENT_API_KEY and, for your GPU, CUDA_ARCH
 
 # Start the development stack (auto-detects source changes, ~2 min warm)
 ./scripts/launch.sh up dev
@@ -123,8 +121,8 @@ flowchart LR
     User["Browser / XR client"]
     Nginx["nginx :3001<br/>(entry point)"]
     API["Actix-web :4000<br/>(REST + /wss)"]
-    Solid["Solid pod :8484<br/>(per-actor store)"]
-    MCP["MCP TCP :9500<br/>(agent coordination)"]
+    Solid["Embedded Solid pod<br/>(/api/solid)"]
+    MCP["External agent host<br/>(outbound, optional)"]
 
     User --> Nginx
     Nginx --> API
@@ -136,8 +134,10 @@ flowchart LR
 |-----|----------------|
 | `http://localhost:3001` | Web UI (nginx front door, dev and prod) |
 | `http://localhost:4000` | Backend API direct (dev); redirects to `:3001` in prod |
-| `ws://localhost:4000/wss` | Graph position binary stream (V4 delta wire format) |
-| `tcp://localhost:9500` | Legacy MCP TCP for multi-agent coordination |
+| `ws://localhost:4000/wss` | Full-snapshot position stream: V3 records (52 bytes per node) in V5 envelopes. There is no delta encoding |
+| `http://localhost:3001/solid/` | Solid pod (embedded; no separate port) |
+
+`MANAGEMENT_API_PORT` (9090) and `MCP_TCP_PORT` (9500) are outbound targets on an external agent host; this stack does not listen on them.
 
 The knowledge/ontology graph store is **embedded in-process** (Oxigraph + SQLite,
 RocksDB-backed). There is no separate database container and no Neo4j.
@@ -264,9 +264,10 @@ and populates it from local files on first boot.
 The backend exposes three health endpoints with distinct semantics:
 
 ```bash
-curl http://localhost:3001/healthz      # liveness — process is up
-curl http://localhost:3001/readyz       # readiness — Oxigraph populated, not DEGRADED
-curl http://localhost:3001/api/health   # full diagnostics (subsystems, physics, MCP)
+# development: the backend port. In production use the same paths on :3001.
+curl http://localhost:4000/healthz      # liveness — process is up
+curl http://localhost:4000/readyz       # readiness — Oxigraph populated, not DEGRADED
+curl http://localhost:4000/api/health   # full diagnostics (subsystems, physics, MCP)
 ```
 
 | Endpoint | Meaning | Use for |
@@ -307,7 +308,7 @@ docker logs visionclaw_container 2>&1 | grep -iE 'oxigraph|degraded|populat'
 | `Failed to execute nvcc` | CUDA toolkit missing | Set `CUDA_HOME`/`CUDA_PATH` to the toolkit (default `/opt/cuda`) |
 | Wrong GPU auto-detected at build | Host build picks slot-0 GPU | Set `CUDA_ARCH` explicitly |
 | Backend reports DEGRADED, empty graph | Oxigraph population failed | Check `/app/data` permissions and source files; reset the dataset |
-| Port already in use | Conflicting process on 3001/4000/9500 | Change `DEV_NGINX_PORT`/`API_PORT`/`MCP_TCP_PORT` in `.env` |
+| Port already in use | Conflicting process on 3001/4000 | Change `DEV_NGINX_PORT`/`API_PORT` in `.env` |
 | Network missing | `visionclaw_network` not created | `docker network create visionclaw_network` |
 
 Reset the embedded graph dataset (it re-populates from local files on next boot):

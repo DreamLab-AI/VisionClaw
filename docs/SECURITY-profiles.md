@@ -1,8 +1,12 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.8
+version: 0.1.11
 status: draft-for-ratification
+changelog:
+  - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
+  - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
+  - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
 verified_commit: 
 sources:
   - src/middleware/rbac_gate.rs
@@ -41,7 +45,7 @@ shipped posture — that gap is called out in Known divergences.
 | `PUBKEY_VISIBILITY_FILTER` | ADR-060 drop-set: strip private nodes not owned by the session pubkey from the wire frame | **ON** (secure-by-default; only explicit `0`/`false`/`off`/`no` disables) | `crates/visionclaw-domain/src/utils/visibility_filter.rs:31-55` (env constant `:31`, `parse_visibility_flag` `:34`, memoised `filter_enabled` `:46`; moved out of `position_updates.rs` by the visibility-filter extraction) |
 | `RBAC_GATE_MODE` | `report` downgrades `/api` denials to logs instead of 401/403 | **enforce** (`report` refuses to activate in release without dated `RBAC_REPORT_MODE_ACK`) | `src/middleware/rbac_gate.rs:83-125` |
 | `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:117-163` |
-| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **ON for the dev compose service** (ADR-2108: `${VISIONCLAW_DEV_MODE:-1}` in the `dev` profile only; opt out with `VISIONCLAW_DEV_MODE=0`); codepath `#[cfg]`-stripped in release + **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:118-137` |
+| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`, ADR-2039 as accepted on 2026-11-16); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:118-137` |
 | `ALLOW_INSECURE_DEFAULTS` / `--allow-skip-auth` | Dev auth relaxations | Same release refusal as above | `src/main.rs:118-137` |
 | `APP_ENV` | Production signal; drives strict env validation & CORS lockdown | unset ⇒ non-production (permissive) | `src/main.rs:85`, `src/main.rs:1005` |
 | `RBAC_OWNER_PUBKEY` | Bootstrap the Owner role at startup | unset ⇒ no owner bootstrapped | `src/main.rs:787`, `src/services/role_store.rs` (`bootstrap_owner_from_env`) |
@@ -61,16 +65,57 @@ optionality are governed structurally, not by these named vars (see divergences)
 - Effective role precedence: explicit assignment → `Admin` if power-user → else
   the configured unassigned-signer default: **`RBAC_DEFAULT_ROLE`**
   (`editor`|`viewer`, parsed fail-closed in `src/services/role_store.rs`
-  `parse_default_role`), defaulting to **`Editor`** for pre-RBAC compatibility.
-  Under `viewer`, an *unassigned but authenticated* pubkey reads only until an
-  Admin grants a role. Unrecognised values (including `admin`/`owner`) fail
+  `parse_default_role`), defaulting to **`Viewer`** when unset or empty
+  (2026-12-20; it was `Editor` for pre-RBAC compatibility until then). Under
+  `viewer`, an *unassigned but authenticated* pubkey reads only until an Admin
+  grants a role; `editor` is an explicit opt-in that the demo-open and
+  single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
   (`src/services/role_store.rs:204-208`).
 - `/api` gate policy (`rbac_gate.rs:144-190`): public allowlist
-  (`/api/auth/*`, `/api/client-logs`, health probes); `/api/admin/*` needs `Admin`
-  for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
-  `WriteSettings` under `/api/settings`, else `WriteGraph` (denies Viewer writes).
+  (`/api/auth/*`, health probes); `/api/client-logs` needs any signed-in user;
+  `/api/admin/*` needs `Admin` for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
+  `WriteSettings` under `/api/settings` and for `/api/bots/settings-command`, else `WriteGraph` (denies Viewer writes).
+
+### Who may approve a change to shared knowledge (2026-12-20)
+
+- **`VISIONCLAW_DECISION_APPROVERS`** names the keys whose signed kind-31403
+  decisions are accepted as attributed: comma- or space-separated entries,
+  `<key>` for a human approver or `<key>:custodial` for a key an agent holds on
+  the owner's behalf; a key is 64-hex (`did:nostr:` accepted) or an `npub`.
+  **Default: empty, so nobody can approve by signature** until it is set (in
+  the deployment's env file, which compose passes to the container). An unknown
+  label or malformed entry refuses start-up (exit 2) and, at request time,
+  means nobody (`src/services/signed_decision.rs`, ADR-2233).
+- **Agent-only sign-off** (a custodial key approving a proposal signed by a
+  custodial key or this service's agent key, no human anywhere): allowed by
+  default in development, refused in production (`is_production_profile`).
+  `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF` overrides either way; turning it on in
+  production also needs `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION`
+  or start-up is refused. Every such approval is marked `no_human_signer` and
+  listed at `GET /api/broker/decisions/agent-only`.
+- **Headset signing** (NIP-46): a headset decision is honoured only for a
+  device key a human paired to their own remote signer
+  (`/api/broker/headset-signer/pairings`; pairing store
+  `data/headset-signer.sqlite3`, mode 0600, not encrypted at rest). Unavailable
+  while `VISIONCLAW_DEV_MODE` is on. Signer wait:
+  `VISIONCLAW_HEADSET_SIGNER_TIMEOUT_SECS` (default 120).
+- The decide routes (`POST /api/enrichment-proposals/{id}/decide`, service key;
+  `POST /api/broker/cases/{id}/decide`, power user) attribute a decision only
+  from a `signed_decision` (kind 31403) that verifies with `nostr-bbs-core`,
+  answers the signed kind-31402 (`signed_request`, or the server's own request
+  journal) and the stored case, is not signed by the 31402's signer and is
+  signed by a roster approver. Without one the decision is recorded
+  unattributed and writes nothing back; a body `broker_pubkey` and the HTTP
+  caller's identity are never attribution. A replay of the same signed event
+  is a no-op.
+- `POST /api/ingest/writeback` and `POST /api/decisions/record` write without a
+  human-signed decision and have no known caller, so both answer 403
+  `unsigned_write_disabled` unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`.
+  The rules below and in ADR-2006 apply once they are enabled.
+- `POST /api/ingest/writeback` requires an authenticated caller with Admin or
+  Owner and attributes to that caller; a disagreeing `approvedBy` is refused.
 
 ### NIP-98 replay resistance (landing 2026-08-31)
 
@@ -86,10 +131,16 @@ rejected fail-closed with `ReplayCacheFull` (mapped to 503) rather than evicting
 a live id — evict-oldest would let a signature flooder purge a genuine id and
 re-enable replay.
 
+**Body.** When an event carries a `payload` tag, `src/middleware/signed_body.rs`
+compares it with the body (at most 2 MiB) before any gate runs. A write whose event
+has no such tag is still accepted, with its body unbound (ADR-2002, open).
+
 **Process-local scope:** the cache lives in one process's memory. Replay
 protection does **not** span replicas; horizontal scaling requires shared
 storage (e.g. Redis) or sticky routing so every presentation of a token lands on
-the same process.
+the same process. The deployment runs one server process (four worker threads,
+one cache), and start-up holds it to that: the server locks its data directory
+(`src/utils/sole_process.rs`) and a second one that finds it locked exits.
 
 ### Pubkey visibility filter (landing 2026-08-31)
 
@@ -133,7 +184,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   compose posture.
 - **`single-tenant`** — one operator, private graph. Reads require auth; an Owner
   is bootstrapped; ownerless boot tolerated for the legacy `POWER_USER_PUBKEYS`
-  path. The unassigned-⇒-Editor default is acceptable because the operator
+  path. Setting `RBAC_DEFAULT_ROLE=editor` is acceptable here because the operator
   controls who can authenticate.
 - **`multi-user-locked`** — hardened multi-tenant. Owner mandatory
   (`RBAC_ALLOW_OWNERLESS=0` ⇒ hard-fail without an Owner), no anonymous reads,
@@ -171,28 +222,20 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   asserts the running env matches a named profile (ADR-2038, `proposed`).
   The code default and the compose default are two distinct facts and are cited
   separately here per ADR-2087.
-- **Unassigned authenticated pubkey ⇒ Editor** (`rbac.rs:68`,
-  `role_store.rs:194-203`). Write-capable by default, which contradicts
-  least-privilege — but this is now a *configuration* choice, not a missing
-  capability. Resolved — ADR-2087 (2026-09-05): the selector exists as
-  `RBAC_DEFAULT_ROLE` (`role_store.rs:41` `RBAC_DEFAULT_ROLE_ENV`, parsed by
-  `parse_default_role` at `:195`, failing closed to `viewer` on an unrecognised
-  value at `:204`). The `multi-user-locked` profile sets it to `viewer`; the
-  shipped compose sets `editor` (`docker-compose.unified.yml:119`) for
-  pre-RBAC compatibility. The earlier claim that no flag existed and a code
-  change was required is retired.
-- **`?token=` accepted on `/wss`** (`http_handler.rs:139-152`, the query-parameter
-  lookup at `:148`) — contradicts legacy
-  ADR-011 (header-only). Session token in the query string is a log-hygiene /
-  referrer-leak risk (medium). Header path exists; query path should be removed or
-  gated.
+- **Unassigned authenticated pubkey is a Viewer by code default**
+  (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
+  compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
+  value fails closed to `viewer`.
+- **`?token=` on WebSocket upgrades: closed (2026-12-22).** No socket reads it, in
+  any build (ADR-2058). `/wss/agent-events`, the last that did in a release build,
+  takes a signed event only, as do `/ws/mcp-relay`, the multi-MCP socket and
+  `/ws/client-messages`.
 - **`SETTINGS_AUTH_BYPASS=false` and `APP_ENV=development` sit in `.env`**
   (`.env:36,39`). Harmless in a dev build; in a release image the mere presence of
   `SETTINGS_AUTH_BYPASS` hard-fails boot — the `.env` must be scrubbed for release.
 - **SOPS never executed** (legacy ADR-109, Accepted 2026-05-09): `.env` is
   plaintext today, no SOPS artifacts in-tree. Secrets management is an open item.
-- **agentbox AoE :9095 token auth** — staged for the next image rebuild (was
-  `--auth none` on loopback with tokenless direct routes). Not yet in the running image.
+- **Agentbox** was retired on 19 December 2026; its open items are closed with it.
 - **Key custody / rotation frozen** (legacy ADR-081) and **delegated admin frozen**
   (legacy ADR-094), both 2026-07-03. NIP-26 delegation not wired — the Nostr bridge
   re-signs under the bridge key (fail-closed NIP-26 deferred to unbuilt Phase 5).
@@ -205,8 +248,9 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 
 1. Absence of any security flag must **widen nothing** — every flag fails closed
    except `PUBKEY_VISIBILITY_FILTER`, which fails *safe* (filter on) with the same effect.
-2. `default_authenticated()` and the `Editor` mapping are load-bearing: changing
-   the default role silently re-grants or revokes write access estate-wide.
+2. `default_authenticated()` (`Viewer` since 2026-12-20) and the `Editor`
+   mapping are load-bearing: changing the default role silently re-grants or
+   revokes write access estate-wide.
 3. Release builds must retain the boot-time refusal of dev-auth env/argv
    (`main.rs:117-155`) and the report-mode acknowledgement gate.
 4. NIP-98 must keep both layers — window **and** single-use cache. Removing the
@@ -245,7 +289,8 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
    admits every caller as a power user (ADR-2133 amendment, operator decision).
    That bypass is compiled out of release builds, which refuse to boot with the
    variable set, so production keeps the signed rule. With dev mode on, the
-   dev host's published ports expose non-excluded memory to its network.
+   dev host's published ports expose non-excluded memory to whatever they are
+   bound to: `127.0.0.1` unless `VISIONCLAW_BIND` says otherwise.
    Clients see fixed error strings only, and the vectors blob is
    `Cache-Control: no-store` (ADR-2133).
 
@@ -329,7 +374,9 @@ checks alone do not certify every published image's feature configuration.
 Opaque session issuance, lookup and refresh default to disabled. An operator can
 explicitly set `VISIONCLAW_LEGACY_SESSIONS=1` (or `true`) during migration; this
 only restores validation of issued, unexpired sessions. It does not enable
-`dev-session-token`, unsigned identities or the query-token release bypass.
+`dev-session-token` or unsigned identities. No socket reads a token from the query
+string in any build, and the agent, relay, client-message and multi-MCP sockets
+take a signed event only.
 The flag has the same strict parsing in debug and release and is captured when
 the service is constructed. Remove it after migrating remaining MCP/session clients.
 
@@ -339,9 +386,10 @@ the server verifies the latter before upgrading and negotiates only `visionclaw`
 (or the existing compatibility protocol), never the signed event. Signed events
 include a fresh nonce so requests within one second remain distinct. Missing or
 declined browser signers abort connection. The browser signs the public HTTP(S)
-URL corresponding to its WS(S) URL, including its query. The edge must strip
-untrusted forwarding headers and supply the public host/scheme consistently with
-REST verification. Do not log the authentication subprotocol header.
+URL corresponding to its WS(S) URL, including its query. The server compares it,
+exactly, with its configured addresses (`VISIONCLAW_PUBLIC_ORIGINS`,
+`CORS_ALLOWED_ORIGINS`, `VISIONCLAW_INTERNAL_URL`, loopback); a forwarded host only
+chooses among them, for sockets and REST alike. Do not log the authentication subprotocol header.
 
 Synthetic signing/replay tests do not prove a deployed proxy's forwarding policy
 or reconnect flow. Remaining session-based MCP clients require migration or the

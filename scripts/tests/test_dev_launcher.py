@@ -1,12 +1,29 @@
 """Exercise the real launcher without building the GPU backend."""
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def armed_path(directory, stand_ins):
+    """A PATH with only `stand_ins` (name to script) and the system tools of
+    lib/stand-ins.sh, or a failure if a stand-in cannot run from `directory`."""
+    bin_dir = Path(directory) / "bin"
+    script = f". {shlex.quote(str(ROOT / 'scripts/tests/lib/stand-ins.sh'))}\n"
+    for name, body in stand_ins.items():
+        script += (f"printf %s {shlex.quote(body)} | "
+                   f"plant_stand_in {shlex.quote(str(bin_dir))} {name}\n")
+    script += f"arm_stand_ins {shlex.quote(str(bin_dir))} {' '.join(stand_ins)}\n"
+    script += 'printf %s "$STAND_IN_PATH"'
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return result.stdout
 
 
 class DevelopmentLauncher(unittest.TestCase):
@@ -27,7 +44,9 @@ cleanup_conflicts
             calls = Path(directory) / "calls"
             result = subprocess.run(
                 ["bash", "-c", script, "fixture", str(ROOT / "scripts/launch.sh")],
-                env=dict(os.environ, CALLS=str(calls)), capture_output=True, text=True,
+                env=dict(os.environ, CALLS=str(calls),
+                         PATH=armed_path(directory, {"docker": "#!/bin/sh\nexit 98\n"})),
+                capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(calls.read_text().splitlines(), ["rm -f visionclaw_container"])
@@ -36,7 +55,6 @@ cleanup_conflicts
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as checkout:
             root = Path(directory)
             host = Path(checkout)
-            (root / "bin").mkdir()
             # The wrapper refuses to build without a verified .dev-inputs stamp
             # (ADR-2008, 2026-10-07); publish one the way launch.sh does, from
             # a checkout outside APP_ROOT (in the container it is the pruned
@@ -52,7 +70,7 @@ cleanup_conflicts
             (root / "src/main.rs").write_text("fn main() {}")
             os.utime(root / "src/main.rs", (1, 1))
             (root / "errors.log").write_text("previous fatal diagnostic\n")
-            for name, content in {
+            path = armed_path(root, {
                 "nvidia-smi": "#!/bin/sh\necho 8.9\n",
                 "cargo": '''#!/bin/bash
 echo "$*" >> "$APP_ROOT/cargo.calls"
@@ -64,12 +82,9 @@ mkdir -p "$APP_ROOT/target/dev-runtime"
 printf '#!/bin/sh\\necho backend-started\\n' > "$APP_ROOT/target/dev-runtime/visionclaw-server"
 chmod +x "$APP_ROOT/target/dev-runtime/visionclaw-server"
 ''',
-            }.items():
-                file = root / "bin" / name
-                file.write_text(content)
-                file.chmod(0o755)
+            })
             env = dict(os.environ, APP_ROOT=str(root), DEV_INPUTS_DIR=str(host / ".dev-inputs"),
-                       PATH=f"{root / 'bin'}:{os.environ['PATH']}",
+                       PATH=path,
                        RUST_ERROR_LOG=str(root / "errors.log"),
                        SKIP_RUST_REBUILD="false", BUILD_FEATURES="gpu,ontology,dev-auth")
             for key in ("RUST_BINARY", "BUILD_STAMP", "FAIL_BUILD"):

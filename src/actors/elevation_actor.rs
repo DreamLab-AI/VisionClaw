@@ -28,15 +28,21 @@ use actix::prelude::*;
 use log::{error, info, warn};
 use serde_json::json;
 
+use crate::actors::case_application::{self, Claimed, PointOfUse};
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
+use crate::adapters::sqlite_enrichment_repository::lifecycle::{
+    self as case_lifecycle, generation_of,
+};
 use crate::adapters::sqlite_enrichment_repository::{
-    EnrichmentProposal as StoredProposal, SqliteEnrichmentRepository, StoredDecision,
+    CaseState, EnrichmentProposal as StoredProposal, EnrichmentStoreError,
+    SqliteEnrichmentRepository, StoredDecision, UnsignedDecision,
 };
 use crate::adapters::WhelkInferenceEngine;
 use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom, OwlClass};
+use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
@@ -44,11 +50,13 @@ use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrState};
+use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
+use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
+use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::ontology_tools::AgentContext;
-use crate::types::speech::SpeechOptions;
+use crate::types::speech::{SpeechOptions, Transcript};
 
 /// NIP-33 panel id (the `d` tag) for the elevation control surface.
 const PANEL_ID: &str = "vc-elevation";
@@ -68,11 +76,6 @@ const PR_POLL_INTERVAL: Duration = Duration::from_secs(120);
 const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// Kind-31404 status published when reconciliation times a stale case out.
 const EXPIRED_STATUS: &str = "elevation_expired";
-/// Durable status written for a timed-out case.
-const EXPIRED_STORE_STATUS: &str = "expired";
-/// How many durable rows boot reconciliation scans. Generous next to
-/// `MAX_OPEN_CASES`, so a store carrying a backlog is still fully recovered.
-const RECONCILE_SCAN_LIMIT: i64 = 500;
 
 #[derive(Message)]
 #[rtype(result = "()")]
@@ -87,30 +90,149 @@ struct Decision(CaseDecision);
 #[rtype(result = "()")]
 struct PollPrs;
 
-/// FR4.5: rebuild the in-memory working set from the durable projection at boot.
+/// Boot: time out stale pending cases, fail interrupted applications, list
+/// unbound cases, prune the journal; then drive and refill.
 #[derive(Message)]
 #[rtype(result = "()")]
 struct Reconcile;
 
-/// An opened elevation PR being tracked to its terminal state (GOV-2). Keyed by
-/// case id in [`ElevationActor::elevating`] so the merge poll can fire the
-/// terminal `concept_elevated` event and mark the store row `elevated`.
-#[derive(Debug, Clone)]
-struct TrackedPr {
-    pr_url: String,
-    label: String,
-}
+/// Apply every `approved` case of this panel found in the store:
+/// whichever way its decision arrived.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct Drive;
+
+/// How often the actor looks for approved cases even when no approval was
+/// announced in this process (a safety net; the approval bell is the fast
+/// path).
+const DRIVE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// One transcription line from the local Whisper STT stream.
 #[derive(Message)]
 #[rtype(result = "()")]
-struct VoiceTranscript(String);
+struct VoiceTranscript(Transcript);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingCase {
     label: String,
     file_path: String,
     draft: String,
+    /// The id of the signed kind-31402 that opened the case, stamped once
+    /// after it was published (the row is inserted first, independent review
+    /// 3, finding 5); an approval citing this request applies exactly this
+    /// draft. `None` until stamped, and for a row written before requests
+    /// were recorded: nothing can be applied.
+    request_event_id: Option<String>,
+}
+
+/// The base case id of a frontier label: `vc-elev-<slug>`, the id its first
+/// proposal uses.
+pub fn base_case_id(label: &str) -> String {
+    format!("{CASE_PREFIX}{}", slugify(&canonical_name(label)))
+}
+
+/// The case id of the `generation`-th proposal of `label`. The first keeps
+/// the base id (`vc-elev-<slug>`, as every case before 2026-12-21 had); a
+/// later, deliberate re-proposal gets `vc-elev-<slug>--<n>`. A slug never
+/// contains `--` (slugify collapses separators), so the two never collide.
+/// A closed case is never reopened in place: a new id is a new case on both
+/// sides; the old one stays closed with its history.
+pub fn case_id_for(label: &str, generation: u32) -> String {
+    case_lifecycle::case_id_for_generation(&base_case_id(label), generation)
+}
+
+/// What a deliberate (voice-commanded) proposal of a label may do, given the
+/// stored cases: the state machine's re-proposal rule
+/// ([`case_lifecycle::next_generation`]). `Ok(generation)` to open,
+/// `Err((case_id, status))` naming the case that blocks it.
+fn next_generation(label: &str, stored: &[StoredProposal]) -> Result<u32, (String, String)> {
+    case_lifecycle::next_generation(&base_case_id(label), stored)
+}
+
+/// The base case ids every stored case of this panel was opened under, in
+/// any status. The cycle never proposes one of them again; only a
+/// deliberate re-proposal does.
+fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
+    stored
+        .iter()
+        .filter(|p| p.case_id.starts_with(CASE_PREFIX))
+        .map(|p| generation_of(&p.case_id).0.to_string())
+        .collect()
+}
+
+/// Open cases: pending and bound to a request, confirmed by the relay or
+/// not. They count against [`MAX_OPEN_CASES`], so the budget bounds the
+/// cases the forum can see (an earlier version had
+/// left unconfirmed ones out, and a slow relay was sent about 30 cases an
+/// hour); the re-check bound limits how long an unconfirmed one holds its
+/// slot. An unbound legacy row does not count.
+fn answerable_open(stored: &[StoredProposal]) -> usize {
+    stored
+        .iter()
+        .filter(|p| p.case_id.starts_with(CASE_PREFIX))
+        .filter(|p| case_lifecycle::counts_against_budget(p))
+        .count()
+}
+
+/// When an elevation case was opened: its row's creation stamp.
+fn opened_at(p: &StoredProposal) -> i64 {
+    p.created_at
+}
+
+/// The cycle's upkeep of pending cases, also run at boot for expiry:
+/// expire the stale ones by the one rule
+/// ([`case_application::expire_stale_pending`]) and publish their receipts,
+/// then ask the relay again about every unconfirmed request
+/// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
+/// not be read.
+async fn maintain_pending(
+    repo: &SqliteEnrichmentRepository,
+    acsp: &AcspClient,
+    now_s: i64,
+    recheck: bool,
+) -> Result<(usize, case_application::RecheckReport), String> {
+    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
+    let expired =
+        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
+    for case_id in &expired {
+        if let Err(e) = acsp
+            .publish(&build_case_status_update(
+                PANEL_ID,
+                case_id,
+                EXPIRED_STATUS,
+                &format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60)),
+            ))
+            .await
+        {
+            warn!("[Elevation] expiry receipt publish failed for {case_id}: {e}");
+        }
+    }
+    let report = if recheck {
+        case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+            acsp.recheck_request(&id).await
+        })
+        .await?
+    } else {
+        case_application::RecheckReport::default()
+    };
+    // A case closed at the unconfirmed bound may be on the forum (the relay
+    // may hold the request): the same receipt an expired case gets, best
+    // effort. When the relay cannot be reached
+    // the forum shows the case open and VisionClaw refuses a decision on it.
+    for case_id in &report.at_bound {
+        if let Err(e) = acsp
+            .publish(&build_case_status_update(
+                PANEL_ID,
+                case_id,
+                EXPIRED_STATUS,
+                "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision",
+            ))
+            .await
+        {
+            warn!("[Elevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
+        }
+    }
+    Ok((expired.len(), report))
 }
 
 pub struct ElevationActor {
@@ -136,15 +258,26 @@ pub struct ElevationActor {
     speech: Option<Arc<SpeechService>>,
     panel_secret: String,
     forum_relay_url: String,
-    /// Open broker cases awaiting a human decision, keyed by case id.
-    pending: HashMap<String, PendingCase>,
-    /// GOV-2: elevation PRs opened on approve, tracked to their terminal git
-    /// state. The merge poll fires `concept_elevated` (kind-31404) + marks the
-    /// store row `elevated` on merge, or `elevation_abandoned` + `abandoned` on
-    /// close-without-merge, then removes the entry.
-    elevating: HashMap<String, TrackedPr>,
-    /// Frontier labels already cased/decided this session (skip list).
-    seen: HashSet<String>,
+    /// Base case ids whose opening is in flight in this process: a second
+    /// proposal of the same label waits.
+    /// The store's insert-first open refuses a duplicate id on its own; this
+    /// stops the second attempt before it reads anything.
+    opening: HashSet<String>,
+    /// Answerable open cases at the last store read (panel state only).
+    open_cases: usize,
+    /// Cases with an open pull request at the last store read (panel state).
+    awaiting_merge: usize,
+    /// A drive is running; another request runs once it finishes.
+    driving: bool,
+    drive_again: bool,
+    /// A merge poll is running; a poll that comes due meanwhile is skipped
+    /// (overlapping polls re-read the same case
+    /// in the same second, and the forum refuses the second identical NIP-98
+    /// token as a replay).
+    polling: bool,
+    /// No drive until boot reconciliation has finished (independent review
+    /// 4, M1).
+    gate: case_application::DriveGate,
     /// Conversational demand (decaying) — the PRIMARY elevation signal.
     voice: VoiceDemandLedger,
     /// Concept lookup over the latest graph snapshot's elevatable labels.
@@ -155,27 +288,12 @@ pub struct ElevationActor {
     last_pr_url: Option<String>,
 }
 
-/// Is this a production deployment? Production is signalled by `APP_ENV` or
-/// `NODE_ENV` set to `production` (the prod docker-compose profile sets
-/// `NODE_ENV=production`; `main.rs` reads `APP_ENV=production` for the same
-/// intent). Anything else — dev, staging, an unset env — is non-production.
+/// Is this a production deployment? The one determination
+/// ([`crate::config::security_profile::determine_production`]): a production
+/// artefact, a declared `VISIONCLAW_SECURITY_PROFILE`, or `APP_ENV`/`NODE_ENV`
+/// set to `production`.
 fn is_production_env() -> bool {
-    is_production_from(
-        std::env::var("APP_ENV").ok(),
-        std::env::var("NODE_ENV").ok(),
-    )
-}
-
-/// Pure production check over the two environment signals, factored out so the
-/// dev-default-ON / prod-opt-in policy is unit-testable without mutating
-/// process-global env state.
-fn is_production_from(app_env: Option<String>, node_env: Option<String>) -> bool {
-    let is_prod = |v: &Option<String>| {
-        v.as_deref()
-            .map(|s| s.eq_ignore_ascii_case("production"))
-            .unwrap_or(false)
-    };
-    is_prod(&app_env) || is_prod(&node_env)
+    crate::handlers::enrichment_proposals_handler::is_production_profile()
 }
 
 impl ElevationActor {
@@ -212,9 +330,13 @@ impl ElevationActor {
             speech,
             panel_secret,
             forum_relay_url,
-            pending: HashMap::new(),
-            elevating: HashMap::new(),
-            seen: HashSet::new(),
+            opening: HashSet::new(),
+            open_cases: 0,
+            awaiting_merge: 0,
+            driving: false,
+            drive_again: false,
+            polling: false,
+            gate: case_application::DriveGate::default(),
             voice: VoiceDemandLedger::new(),
             concept_index: Arc::new(ConceptIndex::build(std::iter::empty())),
             elevated_count: 0,
@@ -224,12 +346,17 @@ impl ElevationActor {
         })
     }
 
-    /// Speak a short confirmation into the immersive session via local PocketTts
-    /// TTS. Fire-and-forget: voice feedback must never block case handling.
-    fn speak(&self, text: String) {
+    /// Speak a short confirmation to the user who asked, `listener`, via local
+    /// PocketTts TTS. Fire-and-forget: voice feedback must never block case
+    /// handling.
+    fn speak(&self, text: String, listener: &str) {
         if let Some(speech) = self.speech.clone() {
+            let listener = listener.to_string();
             tokio::spawn(async move {
-                if let Err(e) = speech.text_to_speech(text, SpeechOptions::default()).await {
+                if let Err(e) = speech
+                    .text_to_speech(text, SpeechOptions::default(), &listener)
+                    .await
+                {
                     warn!("[Elevation] TTS confirmation failed: {e}");
                 }
             });
@@ -286,13 +413,17 @@ impl ElevationActor {
             layout: LayoutHint::InboxTable,
             capabilities: vec![],
             refresh_secs: 60,
+            task_properties: None,
+            calibration_sample_rate: None,
+            max_pending_hours: None,
+            probe_agent: None,
         }
     }
 
     fn state_snapshot(&self, frontier_size: usize) -> serde_json::Value {
         json!({
             "frontier_size": frontier_size,
-            "open_cases": self.pending.len(),
+            "open_cases": self.open_cases,
             "elevated": self.elevated_count,
             "rejected": self.rejected_count,
             "voice_cases": self.voice_case_count,
@@ -300,7 +431,7 @@ impl ElevationActor {
             "last_pr_url": self.last_pr_url,
             // GOV-2/GOV-7 visibility: PRs awaiting merge, and whether the EL++
             // consistency gate is armed (false ⇒ approvals fail closed).
-            "awaiting_merge": self.elevating.len(),
+            "awaiting_merge": self.awaiting_merge,
             "consistency_gate": self.consistency_base.is_some(),
         })
     }
@@ -312,10 +443,12 @@ impl ElevationActor {
         c: &FrontierCandidate,
         voice: Option<&crate::actors::elevation_voice::VoiceDemand>,
         priority: ActionPriority,
+        generation: u32,
     ) -> (CaseSpec, PendingCase) {
         let (file_path, draft) = draft_class_page(c);
         let name = canonical_name(&c.label);
-        let case_id = format!("{CASE_PREFIX}{}", slugify(&name));
+        let case_id = case_id_for(&c.label, generation);
+        // The signed request commits to the exact draft an approval applies.
         let mut fields = json!({
             "name": name,
             "domain": c.domain,
@@ -323,6 +456,7 @@ impl ElevationActor {
             "file_path": file_path.clone(),
             "degree": c.degree,
         });
+        fields[DRAFT_DIGEST_FIELD] = json!(draft_digest(&draft));
         let reasoning = match voice {
             Some(v) => {
                 fields["voice_mentions"] = json!(v.mentions);
@@ -354,12 +488,17 @@ impl ElevationActor {
                 fields,
                 reasoning: Some(reasoning),
                 context_url: None,
+                risk_tier: None,
+                confidence: None,
+                task_properties: None,
+                probe: None,
             },
         };
         let pending = PendingCase {
             label: c.label.clone(),
             file_path,
             draft,
+            request_event_id: None,
         };
         (spec, pending)
     }
@@ -382,6 +521,8 @@ impl ElevationActor {
                 "reasoning_summary": spec.request.reasoning,
                 "proposed_by": format!("elevation-{}", slugify(&pending.label)),
                 "title": spec.title,
+                "label": pending.label,
+                "request_event_id": pending.request_event_id,
             }),
             status: "pending".to_string(),
             created_at: 0,
@@ -427,7 +568,9 @@ pub fn select_frontier_candidates(
         .filter(|n| n.node_type.as_deref() == Some("owl_class"))
         .filter(|n| !n.metadata.contains_key("source_file"))
         .filter(|n| !n.label.trim().is_empty())
-        .filter(|n| !skip.contains(&n.label))
+        // `skip` holds labels and base case ids (`vc-elev-<slug>`): a label
+        // whose case exists in any status is not offered again.
+        .filter(|n| !skip.contains(&n.label) && !skip.contains(&base_case_id(&n.label)))
         .map(|n| {
             let nbrs = neighbours.get(&n.id).cloned().unwrap_or_default();
             let mut domains: HashMap<String, usize> = HashMap::new();
@@ -932,47 +1075,16 @@ fn terminal_for_pr_state(state: PrState) -> Option<(&'static str, &'static str)>
 // closes out anything past `OPEN_CASE_TTL` with a receipt rather than leaving it
 // to rot.
 
-/// Durable proposal statuses that need no further work.
-///
-/// Anything else is an OPEN case: still answerable by a human, or old enough to
-/// be timed out. Kept explicit (rather than "not pending") so a status this
-/// actor has never seen is treated as open and surfaced, not silently dropped.
-fn is_terminal_status(status: &str) -> bool {
-    matches!(
-        status,
-        "approved" | "rejected" | "reviewed" | "elevated" | "abandoned" | "expired" | "applying"
-    )
-}
-
-/// One open case recovered from the durable projection at boot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RecoveredCase {
-    case_id: String,
-    /// Proposal-row creation instant (unix **seconds**) — the case's age clock.
-    created_at_s: i64,
-    /// The working-set shape the `Decision` handler needs to apply a decision.
-    pending: PendingCase,
-}
-
-/// What boot reconciliation must do with one recovered open case.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ElevationReconcileAction {
-    /// Within the TTL — re-arm it so a late kind-31403 is still matched.
-    ResumePending(RecoveredCase),
-    /// Unanswered past the TTL — close it out with a receipt.
-    Expire(RecoveredCase),
-}
-
 /// Rehydrate an open elevation case from its durable row, or `None` when the row
 /// is not a recoverable case of THIS panel.
 ///
 /// Returns `None` for a case id outside [`CASE_PREFIX`] (another panel's row), a
-/// terminal status (already closed), or a body carrying no draft. The last is
+/// case that is not pending, or a body carrying no draft. The last is
 /// deliberate: an `approve` commits the stored draft to the corpus, so a row
 /// without one cannot be honoured — and fabricating a replacement draft would
 /// commit text no agent authored and no human reviewed.
-fn recovered_case(p: &StoredProposal) -> Option<RecoveredCase> {
-    if !p.case_id.starts_with(CASE_PREFIX) || is_terminal_status(&p.status) {
+fn recovered_case(p: &StoredProposal) -> Option<PendingCase> {
+    if !p.case_id.starts_with(CASE_PREFIX) || p.status != CaseState::Pending.as_str() {
         return None;
     }
     let j = &p.proposal_json;
@@ -986,59 +1098,40 @@ fn recovered_case(p: &StoredProposal) -> Option<RecoveredCase> {
     let file_path = s("target_path")?;
     // The label is recovered from the row that opened the case — never re-derived
     // from a fresh graph read, which may have moved on since.
-    let label = s("title")
-        .and_then(|t| t.strip_prefix("Elevate: ").map(str::to_string))
-        .or_else(|| s("label"))
+    let label = s("label")
+        .or_else(|| s("title").and_then(|t| t.strip_prefix("Elevate: ").map(str::to_string)))
         .unwrap_or_else(|| p.case_id.trim_start_matches(CASE_PREFIX).to_string());
-    Some(RecoveredCase {
-        case_id: p.case_id.clone(),
-        created_at_s: p.created_at,
-        pending: PendingCase {
-            label,
-            file_path,
-            draft,
-        },
+    Some(PendingCase {
+        label,
+        file_path,
+        draft,
+        request_event_id: s("request_event_id").map(|r| r.to_ascii_lowercase()),
     })
 }
 
-/// Pure reconciliation policy: resume every open case inside the TTL, expire the
-/// rest. Free of I/O so the TTL boundary is unit-testable without a relay, a
-/// store or an actor system — the same posture as
-/// `decision_elevation_actor::plan_reconciliation`.
-///
-/// The boundary is EXCLUSIVE: a case exactly at the TTL is still answerable.
-fn plan_elevation_reconciliation(
-    cases: Vec<RecoveredCase>,
-    now_s: i64,
-    ttl_s: i64,
-) -> Vec<ElevationReconcileAction> {
-    cases
-        .into_iter()
-        .map(|case| {
-            if now_s.saturating_sub(case.created_at_s) > ttl_s {
-                ElevationReconcileAction::Expire(case)
-            } else {
-                ElevationReconcileAction::ResumePending(case)
-            }
-        })
-        .collect()
-}
-
-/// Split a plan into the working set to re-arm and the cases to expire.
-fn split_reconciliation(
-    plan: Vec<ElevationReconcileAction>,
-) -> (HashMap<String, PendingCase>, Vec<RecoveredCase>) {
-    let mut resumed = HashMap::new();
-    let mut expired = Vec::new();
-    for action in plan {
-        match action {
-            ElevationReconcileAction::ResumePending(c) => {
-                resumed.insert(c.case_id, c.pending);
-            }
-            ElevationReconcileAction::Expire(c) => expired.push(c),
+/// The relay intake for this panel's decisions: the subscription records
+/// each decision in the store (its cursor lives there too) and forwards it
+/// to the actor as a wake-up. Started once, when boot reconciliation's store
+/// part has succeeded and the gate has opened. Since the point-of-use
+/// confirmation it is a notification: nothing
+/// waits for it, and each case is confirmed with the forum before it is
+/// applied.
+fn spawn_decision_subscription(
+    client: Arc<AcspClient>,
+    cursor_repo: Arc<SqliteEnrichmentRepository>,
+    addr: Addr<ElevationActor>,
+) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
+    tokio::spawn(async move {
+        client
+            .run_decision_subscription(CASE_PREFIX.into(), tx, Some(cursor_repo))
+            .await;
+    });
+    tokio::spawn(async move {
+        while let Some(d) = rx.recv().await {
+            addr.do_send(Decision(d));
         }
-    }
-    (resumed, expired)
+    });
 }
 
 impl Actor for ElevationActor {
@@ -1048,10 +1141,11 @@ impl Actor for ElevationActor {
         info!("[Elevation] actor starting (panel '{PANEL_ID}', case prefix '{CASE_PREFIX}')");
         let secret = self.panel_secret.clone();
         let relay = self.forum_relay_url.clone();
-        let addr = ctx.address();
+        // The relay intake starts when boot reconciliation's store part has
+        // succeeded and the gate has opened: the
+        // `Reconcile` handler. Nothing waits for it: each case is confirmed
+        // with the forum before it is applied.
 
-        // Connect the ACSP client, publish the panel definition, and start the
-        // decision subscription. All async; results land back via messages.
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 match AcspClient::connect(&secret, &relay).await {
@@ -1061,19 +1155,6 @@ impl Actor for ElevationActor {
                         if let Err(e) = client.publish(&def).await {
                             warn!("[Elevation] panel definition publish failed: {e}");
                         }
-                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<CaseDecision>();
-                        let sub_client = client.clone();
-                        tokio::spawn(async move {
-                            sub_client
-                                .run_decision_subscription(CASE_PREFIX.into(), tx)
-                                .await;
-                        });
-                        let fwd_addr = addr.clone();
-                        tokio::spawn(async move {
-                            while let Some(d) = rx.recv().await {
-                                fwd_addr.do_send(Decision(d));
-                            }
-                        });
                         Some(client)
                     }
                     Err(e) => {
@@ -1085,14 +1166,23 @@ impl Actor for ElevationActor {
             .map(|client, act, ctx| {
                 act.acsp = client;
                 if act.acsp.is_some() {
-                    // FR4.5: rebuild the working set from the durable projection
-                    // BEFORE opening any new case, so a decision that arrives
-                    // after a restart still finds its case. Scheduling the cycle
-                    // is the reconciliation's job — it runs after the recovery.
                     ctx.address().do_send(Reconcile);
                 }
             }),
         );
+
+        // Any approval recorded in this process (decide route, headset,
+        // relay, retry) wakes the drive; the interval is the safety net.
+        let mut approvals = case_lifecycle::approvals();
+        let bell_addr = ctx.address();
+        tokio::spawn(async move {
+            while approvals.changed().await.is_ok() {
+                if bell_addr.try_send(Drive).is_err() && !bell_addr.connected() {
+                    break;
+                }
+            }
+        });
+        ctx.run_interval(DRIVE_INTERVAL, |_act, ctx| ctx.address().do_send(Drive));
 
         ctx.run_interval(CYCLE_INTERVAL, |_act, ctx| {
             ctx.address().do_send(RunCycle);
@@ -1108,7 +1198,7 @@ impl Actor for ElevationActor {
                 PR_POLL_INTERVAL.as_secs()
             );
         } else {
-            warn!("[Elevation] GOV-2 DEGRADED: no GitHub token (PRIVATE_REPO_GITHUB_PAT) — elevation PRs cannot be opened and merge polling cannot resolve; concept_elevated will never fire until a token is configured");
+            warn!("[Elevation] GOV-2 DEGRADED: no GitHub token (PRIVATE_REPO_GITHUB_PAT) — elevation PRs cannot be opened and merge polling cannot resolve; an approved case fails with that reason until a token is configured");
         }
         ctx.run_interval(PR_POLL_INTERVAL, |_act, ctx| {
             ctx.address().do_send(PollPrs);
@@ -1123,7 +1213,8 @@ impl Actor for ElevationActor {
                 let mut rx = speech.subscribe_to_transcriptions();
                 loop {
                     match rx.recv().await {
-                        Ok(line) => addr.do_send(VoiceTranscript(line)),
+                        Ok(line) if line.spoken => addr.do_send(VoiceTranscript(line)),
+                        Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                             warn!("[Elevation] transcription stream lagged ({n} lines skipped)");
                         }
@@ -1139,22 +1230,31 @@ impl Actor for ElevationActor {
 impl Handler<VoiceTranscript> for ElevationActor {
     type Result = ();
 
-    fn handle(&mut self, VoiceTranscript(line): VoiceTranscript, ctx: &mut Self::Context) {
+    fn handle(&mut self, VoiceTranscript(transcript): VoiceTranscript, ctx: &mut Self::Context) {
         let now = std::time::Instant::now();
+        let line = transcript.text;
+        let listener = transcript.speaker.pubkey.clone();
 
         // Explicit spoken command — jumps the queue entirely.
         if let Some(phrase) = parse_elevation_intent(&line) {
+            if let Err(refusal) = authorise(&transcript.speaker, VoiceAction::OpenElevationCase) {
+                self.speak(refusal.to_string(), &listener);
+                return;
+            }
             let label = self
                 .concept_index
                 .lookup(&phrase)
                 .map(str::to_string)
                 .unwrap_or(phrase);
-            if self.seen.contains(&label) || self.pending.values().any(|p| p.label == label) {
-                self.speak(format!("{label} is already in elevation review."));
+            let base = base_case_id(&label);
+            // In-flight guard, set before any await (finding 5).
+            if !self.opening.insert(base.clone()) {
+                self.speak(format!("{label} is already being proposed."), &listener);
                 return;
             }
             self.voice.note(&label, &line, "", now);
             let Some(acsp) = self.acsp.clone() else {
+                self.opening.remove(&base);
                 return;
             };
             let candidate = FrontierCandidate {
@@ -1164,40 +1264,69 @@ impl Handler<VoiceTranscript> for ElevationActor {
                 referenced_by: Vec::new(),
             };
             let demand = self.voice.demand(&label).cloned();
-            let (spec, pending) = Self::case_for(&candidate, demand.as_ref(), ActionPriority::High);
-            let case_id = spec.case_id.clone();
-            let proposal = Self::pending_proposal(&spec, &pending);
             let repo = self.enrichment_repo.clone();
             ctx.spawn(
                 actix::fut::wrap_future::<_, Self>(async move {
-                    let published =
-                        acsp.publish(&build_action_request(&spec)).await.map(|_| ());
-                    // Durable projection of the voice-commanded open case.
-                    if published.is_ok() {
-                        if let Err(e) = repo.create_or_update(&proposal).await {
-                            warn!("[Elevation] voice pending-case persist failed: {e}");
+                    // A spoken command is the deliberate way to propose a
+                    // label again: allowed after a refusal, expiry, abandoned
+                    // review, supersession, failure or refused publication,
+                    // and after a pending case that records no request (data
+                    // from before requests were recorded), as a NEW case
+                    // (next generation); refused while a case for it is open,
+                    // being applied, or applied.
+                    let stored = repo
+                        .cases_with_prefix(CASE_PREFIX)
+                        .await
+                        .map_err(|e| format!("case store unreadable: {e}"))?;
+                    let generation = next_generation(&candidate.label, &stored).map_err(
+                        |(case_id, status)| {
+                            format!("{} already has case {case_id} ({status})", candidate.label)
+                        },
+                    )?;
+                    let (spec, pending) = Self::case_for(
+                        &candidate,
+                        demand.as_ref(),
+                        ActionPriority::High,
+                        generation,
+                    );
+                    let case_id = spec.case_id.clone();
+                    let pending = open_case_durably(&repo, &spec, pending, |ev| async move {
+                        acsp.publish_request(&ev).await
+                    })
+                    .await?;
+                    Ok::<_, String>((case_id, pending))
+                })
+                .map(move |result, act, ctx| {
+                    act.opening.remove(&base);
+                    match result {
+                        Ok((case_id, pending)) => {
+                            info!("[Elevation] voice-commanded case {case_id} for '{}'", pending.label);
+                            act.voice_case_count += 1;
+                            act.open_cases += 1;
+                            act.speak(
+                                format!(
+                                    "Opened an elevation case for {}. Review it on the governance page.",
+                                    pending.label
+                                ),
+                                &listener,
+                            );
+                            act.publish_state(ctx, 0);
+                        }
+                        Err(e) => {
+                            warn!("[Elevation] voice case not opened: {e}");
+                            act.speak(format!("No new elevation case: {e}."), &listener);
                         }
                     }
-                    published
-                })
-                .map(move |result, act, _ctx| match result {
-                    Ok(()) => {
-                        info!("[Elevation] voice-commanded case {case_id} for '{}'", pending.label);
-                        act.voice_case_count += 1;
-                        act.seen.insert(pending.label.clone());
-                        let spoken = pending.label.clone();
-                        act.pending.insert(case_id, pending);
-                        act.speak(format!(
-                            "Opened an elevation case for {spoken}. Review it on the governance page."
-                        ));
-                    }
-                    Err(e) => warn!("[Elevation] voice case publish failed: {e}"),
                 }),
             );
             return;
         }
 
-        // Ambient mentions feed the demand ledger that ranks the next cycle.
+        // Ambient mentions feed the demand ledger that ranks the next cycle, and
+        // the words are quoted in the case it opens.
+        if authorise(&transcript.speaker, VoiceAction::RankElevation).is_err() {
+            return;
+        }
         for label in harvest_mentions(&line, &self.concept_index) {
             self.voice.note(&label, &line, "", now);
         }
@@ -1208,35 +1337,32 @@ impl Handler<RunCycle> for ElevationActor {
     type Result = ();
 
     fn handle(&mut self, _msg: RunCycle, ctx: &mut Self::Context) {
+        // No cycle before boot reconciliation has succeeded.
+        if !self.gate.may_drive() {
+            return;
+        }
         let Some(acsp) = self.acsp.clone() else {
             return;
         };
         let now = std::time::Instant::now();
         self.voice.prune(now);
-        if self.pending.len() >= MAX_OPEN_CASES {
-            return;
-        }
         let kg = self.kg_repo.clone();
         let repo = self.enrichment_repo.clone();
-        let skip: HashSet<String> = self
-            .seen
-            .iter()
-            .cloned()
-            .chain(self.pending.values().map(|p| p.label.clone()))
-            .collect();
-        let budget = MAX_OPEN_CASES - self.pending.len();
+        let in_flight: HashSet<String> = self.opening.iter().cloned().collect();
+        // Claim every label the cycle might open before any await, so a
+        // voice command for one of them waits (finding 5). Released in `map`.
+        let cycle_token = format!("{CASE_PREFIX}#cycle");
+        if !self.opening.insert(cycle_token.clone()) {
+            return; // a cycle is already running
+        }
 
         // Snapshot the conversational demand so the async block needs no
         // access to the ledger. Voice is the PRIMARY ranking signal; degree
         // breaks ties and carries the queue when nobody is talking.
-        let voice_scores: HashMap<String, f32> = skip
-            .iter()
-            .map(|l| (l.clone(), 0.0))
-            .chain(
-                self.voice
-                    .labels()
-                    .map(|l| (l.to_string(), self.voice.score(l, now))),
-            )
+        let voice_scores: HashMap<String, f32> = self
+            .voice
+            .labels()
+            .map(|l| (l.to_string(), self.voice.score(l, now)))
             .collect();
         let voice_demands: HashMap<String, crate::actors::elevation_voice::VoiceDemand> = self
             .voice
@@ -1246,11 +1372,46 @@ impl Handler<RunCycle> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
+                // Upkeep first: stale pending
+                // cases expire in the running process by the boot rule, and
+                // unconfirmed requests are asked about again, so neither
+                // holds the budget below.
+                let now_s = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs() as i64;
+                match maintain_pending(&repo, &acsp, now_s, true).await {
+                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                        r.confirmed.len(),
+                        r.closed.len(),
+                        r.unconfirmed.len()
+                    ),
+                    Ok(_) => {}
+                    Err(e) => warn!("[Elevation] cycle upkeep failed: {e}"),
+                }
+                // The open-case budget and the "already proposed" set come
+                // from the store, every cycle: nothing here is rebuilt from
+                // a working set that a restart empties.
+                let stored = match repo.cases_with_prefix(CASE_PREFIX).await {
+                    Ok(rows) => rows,
+                    Err(e) => {
+                        warn!("[Elevation] case store unreadable: {e}; no cycle");
+                        return (Vec::new(), 0, Vec::new(), None);
+                    }
+                };
+                let open = answerable_open(&stored);
+                let budget = MAX_OPEN_CASES.saturating_sub(open);
+                if budget == 0 {
+                    return (Vec::new(), 0, Vec::new(), Some(open));
+                }
+                let skip: HashSet<String> =
+                    proposed_bases(&stored).into_iter().chain(in_flight).collect();
                 let graph = match kg.load_graph().await {
                     Ok(g) => g,
                     Err(e) => {
                         warn!("[Elevation] load_graph failed: {e}");
-                        return (Vec::new(), 0, Vec::new());
+                        return (Vec::new(), 0, Vec::new(), Some(open));
                     }
                 };
                 // Wide candidate pool, then voice-first ordering.
@@ -1281,7 +1442,7 @@ impl Handler<RunCycle> for ElevationActor {
                     .map(|n| n.label.clone())
                     .collect();
 
-                let mut opened: Vec<(String, PendingCase)> = Vec::new();
+                let mut opened: Vec<String> = Vec::new();
                 for c in candidates {
                     let voice = voice_demands.get(&c.label);
                     let priority = if voice.is_some() {
@@ -1289,38 +1450,38 @@ impl Handler<RunCycle> for ElevationActor {
                     } else {
                         ActionPriority::Medium
                     };
-                    let (spec, pending) = ElevationActor::case_for(&c, voice, priority);
+                    // The frontier only offers labels never proposed, so
+                    // this is the first generation.
+                    let (spec, pending) = ElevationActor::case_for(&c, voice, priority, 1);
                     let case_id = spec.case_id.clone();
-                    match acsp.publish(&build_action_request(&spec)).await {
+                    let acsp = acsp.clone();
+                    match open_case_durably(&repo, &spec, pending, |ev| async move {
+                        acsp.publish_request(&ev).await
+                    })
+                    .await
+                    {
                         Ok(_) => {
-                            // Durable projection: persist the open case as
-                            // state=pending so /api/broker/inbox shows it BEFORE
-                            // any decision. Failure is logged loudly, never fatal
-                            // to the working set.
-                            let proposal = ElevationActor::pending_proposal(&spec, &pending);
-                            if let Err(e) = repo.create_or_update(&proposal).await {
-                                warn!("[Elevation] pending-case persist failed for {case_id}: {e}");
-                            }
                             info!(
                                 "[Elevation] opened case {case_id} for '{}' (voice={})",
                                 c.label,
                                 voice.is_some()
                             );
-                            opened.push((case_id, pending));
+                            opened.push(case_id);
                         }
-                        Err(e) => warn!("[Elevation] case publish failed for '{}': {e}", c.label),
+                        Err(e) => warn!("[Elevation] case not opened for '{}': {e}", c.label),
                     }
                 }
-                (opened, frontier_size, index_labels)
+                let open = open + opened.len();
+                (opened, frontier_size, index_labels, Some(open))
             })
-            .map(|(opened, frontier_size, index_labels), act, ctx| {
+            .map(move |(_opened, frontier_size, index_labels, open), act, ctx| {
+                act.opening.remove(&cycle_token);
                 if !index_labels.is_empty() {
                     act.concept_index =
                         Arc::new(ConceptIndex::build(index_labels.iter().map(String::as_str)));
                 }
-                for (case_id, pending) in opened {
-                    act.seen.insert(pending.label.clone());
-                    act.pending.insert(case_id, pending);
+                if let Some(open) = open {
+                    act.open_cases = open;
                 }
                 act.publish_state(ctx, frontier_size);
             }),
@@ -1331,80 +1492,92 @@ impl Handler<RunCycle> for ElevationActor {
 impl Handler<Reconcile> for ElevationActor {
     type Result = ();
 
-    /// FR4.5 (EXP-AC-004): re-arm the working set from durable `pending` rows,
-    /// and time out anything past [`OPEN_CASE_TTL`] with an `expired` receipt.
-    ///
-    /// Mirrors `decision_elevation_actor`'s reconciliation: the durable status
-    /// write is NOT conditional on the 31404 receipt publishing — a relay that
-    /// is down must not leave the case permanently un-aged. Only the panel's own
-    /// cases are touched; another panel's rows are left alone.
+    /// FR4.5 (EXP-AC-004) at boot, from the store only: time out pending
+    /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
+    /// pending), move legacy rows, fail applications a previous process left
+    /// `applying`, list pending cases that record no request, prune the
+    /// request journal. When that succeeded the gate
+    /// opens, the relay intake starts and the first drive and cycle run;
+    /// when it failed the gate stays shut and the attempt runs again after
+    /// the back-off, until it succeeds. Since the
+    /// point-of-use confirmation the gate no
+    /// longer waits for the intake's catch-up: a relay
+    /// that cannot be read at boot holds nothing back.
     fn handle(&mut self, _msg: Reconcile, ctx: &mut Self::Context) {
+        if self.gate.may_drive() {
+            return;
+        }
         let repo = self.enrichment_repo.clone();
         let acsp = self.acsp.clone();
+        let addr = ctx.address();
         let now_s = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                let rows = match repo.list(Some("pending"), RECONCILE_SCAN_LIMIT, 0).await {
+                let rows = match repo.cases_with_prefix(CASE_PREFIX).await {
                     Ok(rows) => rows,
                     Err(e) => {
-                        warn!("[Elevation] boot reconciliation read failed: {e}; working set stays cold");
-                        return HashMap::new();
+                        warn!("[Elevation] boot reconciliation read failed: {e}");
+                        return false;
                     }
                 };
-                let recovered: Vec<RecoveredCase> = rows.iter().filter_map(recovered_case).collect();
-                let (resumed, expired) = split_reconciliation(plan_elevation_reconciliation(
-                    recovered, now_s, ttl_s,
-                ));
-
-                for case in &expired {
-                    // The receipt first (so the forum shows WHY the case
-                    // vanished), then the terminal durable status regardless.
-                    if let Some(acsp) = acsp.as_ref() {
-                        if let Err(e) = acsp
-                            .publish(&build_case_status_update(
-                                PANEL_ID,
-                                &case.case_id,
-                                EXPIRED_STATUS,
-                                &format!(
-                                    "unanswered for more than {} days",
-                                    ttl_s / (24 * 60 * 60)
-                                ),
-                            ))
-                            .await
-                        {
-                            warn!(
-                                "[Elevation] expiry receipt publish failed for {}: {e}",
-                                case.case_id
-                            );
+                let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
+                // The same expiry rule every cycle runs.
+                let expired = match acsp.as_ref() {
+                    Some(acsp) => match maintain_pending(&repo, acsp, now_s, false).await {
+                        Ok((n, _)) => n,
+                        Err(e) => {
+                            warn!("[Elevation] boot expiry failed: {e}");
+                            0
                         }
+                    },
+                    None => 0,
+                };
+                let boot = match case_application::reconcile_at_boot(&repo, CASE_PREFIX).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        warn!("[Elevation] boot reconciliation failed: {e}");
+                        return false;
                     }
-                    if let Err(e) = repo.set_status(&case.case_id, EXPIRED_STORE_STATUS).await {
-                        warn!(
-                            "[Elevation] expiry status persist failed for {}: {e}",
-                            case.case_id
-                        );
-                    }
-                }
+                };
+                let Some(acsp) = acsp else {
+                    warn!("[Elevation] boot: no relay client (the panel key could not be loaded), so no case can be confirmed or recorded");
+                    return false;
+                };
+                acsp.prune_request_journal(&repo).await;
                 info!(
-                    "[Elevation] boot reconciliation: {} case(s) re-armed, {} timed out",
-                    resumed.len(),
-                    expired.len()
+                    "[Elevation] boot reconciliation: {} case(s) pending, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
+                    open,
+                    expired,
+                    boot.legacy.len(),
+                    boot.interrupted,
+                    boot.unbound.len()
                 );
-                resumed
+                true
             })
-            .map(|resumed, act, ctx| {
-                for (case_id, pending) in resumed {
-                    act.seen.insert(pending.label.clone());
-                    act.pending.insert(case_id, pending);
+            .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
+                // Only now may a drive claim anything, and
+                // only after a reconciliation that succeeded.
+                // The relay intake starts now and nothing waits for it: each
+                // case is confirmed with the forum before it is applied.
+                None => {
+                    if let Some(acsp) = act.acsp.clone() {
+                        spawn_decision_subscription(acsp, act.enrichment_repo.clone(), addr.clone());
+                    }
+                    ctx.address().do_send(Drive);
+                    ctx.address().do_send(RunCycle);
                 }
-                // Only now open new cases — the window budget must count the
-                // recovered ones.
-                ctx.address().do_send(RunCycle);
+                Some(wait) => {
+                    warn!(
+                        "[Elevation] boot reconciliation incomplete; nothing is claimed or applied, and no cycle \
+                         runs, until it succeeds; trying again in {} s",
+                        wait.as_secs()
+                    );
+                    ctx.run_later(wait, |_act, ctx| ctx.address().do_send(Reconcile));
+                }
             }),
         );
     }
@@ -1413,257 +1586,343 @@ impl Handler<Reconcile> for ElevationActor {
 impl Handler<Decision> for ElevationActor {
     type Result = ();
 
+    /// The relay intake recorded this decision in the store before sending
+    /// it; it is a wake-up, not the working set. An approval is applied by
+    /// [`Drive`] from the store, like one from any other path.
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
-        let Some(case) = self.pending.remove(&d.case_id) else {
-            return; // replayed/foreign decision
-        };
+        let v = d.verified();
         info!(
-            "[Elevation] case {} decided '{}' by {} — {}",
-            d.case_id, d.action, d.responder_pubkey, d.reasoning
+            "[Elevation] case {} decided '{}' by {} ({}) — {}",
+            v.case_id,
+            v.action,
+            v.signer,
+            v.approver_label.as_str(),
+            v.reasoning
         );
-
-        // The durable decision record is written PER BRANCH so it reflects the
-        // true terminal outcome: a `reject` records the human decision here; an
-        // `approve` defers its record into the gate future — the human `approve`
-        // iff the EL++ consistency gate passes, or a gate-reject (carrying the
-        // inconsistency/unavailability reason) iff it blocks. No advisory pass.
-        match d.action.as_str() {
-            "approve" => {
-                // GOV-7: consistency gate then (GOV-2) PR tracking.
-                self.approve_with_gate(ctx, d, case);
-            }
-            _ => {
-                // reject / amend / delegate — record the human decision now (the
-                // pending row transitions to its decided status atomically) and
-                // skip. `writeback_committed` stays false (no PR, no write).
-                let repo = self.enrichment_repo.clone();
-                let stored = decision_record(&d);
-                let case_id = d.case_id.clone();
-                ctx.spawn(
-                    actix::fut::wrap_future::<_, Self>(async move {
-                        if let Err(e) = repo.record_decision(&stored).await {
-                            warn!(
-                                "[Elevation] decision reconcile persist failed for {case_id}: {e}"
-                            );
-                        }
-                    })
-                    .map(|_, _, _| ()),
-                );
-                self.rejected_count += 1;
-                self.publish_state(ctx, 0);
-                ctx.address().do_send(RunCycle);
-            }
+        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
+            == "approved"
+        {
+            ctx.address().do_send(Drive);
+        } else {
+            self.rejected_count += 1;
+            self.publish_state(ctx, 0);
+            ctx.address().do_send(RunCycle);
         }
     }
 }
 
-/// Result of the gated approve future, carried to the actor-context `.map`.
-enum ApproveOutcome {
-    /// Gate passed, PR opened — carries the PR url for tracking (GOV-2).
+/// What applying one approved case came to.
+enum ApplyOutcome {
+    /// Gate passed, PR opened and recorded (`elevating`).
     Elevated(String),
-    /// Gate passed but the GitHub PR call failed (already logged).
-    PrFailed,
-    /// Gate BLOCKED the approval (inconsistent draft or gate unavailable).
-    Blocked,
+    /// Not claimable now (claimed elsewhere, superseded, nothing signed).
+    Skipped,
+    /// The application failed (`failed`, with the reason); `true` when the
+    /// EL++ gate blocked it.
+    Failed { gate: bool },
 }
 
-impl ElevationActor {
-    /// The GOV-7-gated approve path. Runs the EL++ consistency gate over
-    /// base-ontology ∪ draft BEFORE opening the PR; on a consistent draft it
-    /// records the human approve and opens the PR, then (GOV-2) tracks that PR to
-    /// its terminal state; on an inconsistent draft OR an unavailable gate it
-    /// records a gate-reject with the reason, blocks the PR, and counts the case
-    /// rejected. Canon: no advisory write path — the gate fails closed.
-    fn approve_with_gate(&mut self, ctx: &mut Context<Self>, d: CaseDecision, case: PendingCase) {
-        let base_src = self.consistency_base.clone();
-        let repo = self.enrichment_repo.clone();
-        let approve_record = decision_record(&d);
-        let case_id = d.case_id.clone();
-        let case_id_map = case_id.clone();
-        let label = case.label.clone();
-        let label_map = label.clone();
-        let file_path = case.file_path.clone();
-        let draft = case.draft.clone();
+impl Handler<Drive> for ElevationActor {
+    type Result = ();
 
+    /// Apply every `approved` case of this panel in the store
+    /// (findings 3 and 4), one at a time.
+    fn handle(&mut self, _msg: Drive, ctx: &mut Self::Context) {
+        // Nothing is claimed before boot reconciliation has finished: its
+        // end sends a drive.
+        if !self.gate.may_drive() {
+            return;
+        }
+        let Some(acsp) = self.acsp.clone() else {
+            return;
+        };
+        if self.driving {
+            self.drive_again = true;
+            return;
+        }
+        self.driving = true;
+        let repo = self.enrichment_repo.clone();
+        let base_src = self.consistency_base.clone();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                match run_consistency_gate(base_src, &draft).await {
-                    Err(reason) => {
-                        warn!(
-                            "[Elevation] GOV-7 consistency gate BLOCKED approval of {case_id}: {reason}"
-                        );
-                        // Record a gate-reject (with the reason) instead of the approve,
-                        // so the store shows the case was NOT elevated and why.
-                        // A locally minted decision: it answers no signed 31403,
-                        // so it carries no event id (ADR-2006) and falls back to
-                        // the local correlation form in `decision_record`.
-                        //
-                        // FR5.4 / DDD invariant 8 (EXP-AC-005): the gate is NOT
-                        // the human who opened the case. Attributing its
-                        // rejection to `responder` counted a reasoner outcome as
-                        // a human override — inflating HITL Precision and
-                        // scattering Trust Variance with dispersion no human
-                        // produced. The decider is the reserved non-DID actor
-                        // `system:whelk-gate`, which the KPI compute excludes
-                        // from every human-reviewer series.
-                        let synthetic = CaseDecision {
-                            case_id: case_id.clone(),
-                            action: "reject".to_string(),
-                            reasoning: format!("GOV-7 consistency gate blocked elevation: {reason}"),
-                            responder_pubkey: SYSTEM_WHELK_GATE.to_string(),
-                            event_id: String::new(),
-                            created_at: 0,
-                        };
-                        if let Err(e) = repo.record_decision(&decision_record(&synthetic)).await {
-                            warn!("[Elevation] gate-reject persist failed for {case_id}: {e}");
-                        }
-                        ApproveOutcome::Blocked
-                    }
-                    Ok(()) => {
-                        // Gate passed: record the human approve, then open the PR.
-                        if let Err(e) = repo.record_decision(&approve_record).await {
-                            warn!("[Elevation] approve reconcile persist failed for {case_id}: {e}");
-                        }
-                        let pr = GitHubPRService::new();
-                        let agent_ctx = AgentContext {
-                            agent_id: format!("elevation-{}", slugify(&label)),
-                            agent_type: "elevation".into(),
-                            task_description: format!(
-                                "ACSP-approved elevation of frontier concept '{label}'"
-                            ),
-                            session_id: None,
-                            // FR2.4 (EXP-AC-002): no model produced a confidence
-                            // for this elevation, so it has none. `0.5` was a
-                            // fabricated self-assessment the UI then rendered as
-                            // the agent's own. Absence renders as absence.
-                            confidence: None,
-                            user_id: "acsp-governance".into(),
-                        };
-                        match pr
-                            .create_ontology_pr(
-                                &file_path,
-                                &draft,
-                                &format!("feat(ontology): elevate '{label}' (draft)"),
-                                &format!(
-                                    "Draft Class page for frontier concept **{label}**, approved \
-                                     via the forum governance panel (ACSP case) and cleared by the \
-                                     EL++ consistency gate. Definition is a draft — refine during \
-                                     PR review.\n\n🤖 Generated by Claude Code"
-                                ),
-                                &agent_ctx,
-                            )
-                            .await
-                        {
-                            Ok(url) => ApproveOutcome::Elevated(url),
-                            Err(e) => {
-                                error!("[Elevation] PR creation failed: {e}");
-                                ApproveOutcome::PrFailed
-                            }
-                        }
-                    }
+                acsp.settle_parked_supersessions(&repo).await;
+                // Cases the forum did not confirm that may be tried again are
+                // released; while the forum cannot confirm anything for a
+                // configuration reason nothing
+                // is claimed.
+                let may_claim =
+                    case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
+                let mut outcomes = Vec::new();
+                let approved = if may_claim {
+                    case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
+                } else {
+                    Vec::new()
+                };
+                for case in approved {
+                    outcomes.push(apply_case(&repo, &acsp, base_src.clone(), &case.case_id).await);
                 }
+                let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
+                    .await
+                    .len();
+                (outcomes, awaiting)
             })
-            .map(move |outcome, act, ctx| {
-                match outcome {
-                    ApproveOutcome::Elevated(url) => {
-                        act.elevated_count += 1;
-                        act.last_pr_url = Some(url.clone());
-                        // GOV-2: track the opened PR — the merge poll fires the
-                        // terminal `concept_elevated`, not this PR-creation moment.
-                        act.elevating.insert(
-                            case_id_map.clone(),
-                            TrackedPr {
-                                pr_url: url.clone(),
-                                label: label_map,
-                            },
-                        );
-                        info!("[Elevation] PR created: {url} (tracking case {case_id_map} for merge → concept_elevated)");
-                    }
-                    ApproveOutcome::PrFailed => {}
-                    ApproveOutcome::Blocked => {
-                        // GOV-7: a blocked approval is a rejection, not a silent pass.
-                        act.rejected_count += 1;
+            .map(|(outcomes, awaiting), act, ctx| {
+                act.driving = false;
+                act.awaiting_merge = awaiting;
+                let mut changed = false;
+                for o in outcomes {
+                    match o {
+                        ApplyOutcome::Elevated(url) => {
+                            act.elevated_count += 1;
+                            act.last_pr_url = Some(url);
+                            changed = true;
+                        }
+                        ApplyOutcome::Failed { gate } => {
+                            if gate {
+                                act.rejected_count += 1;
+                            }
+                            changed = true;
+                        }
+                        ApplyOutcome::Skipped => {}
                     }
                 }
-                act.publish_state(ctx, 0);
-                // Refill the case window.
-                ctx.address().do_send(RunCycle);
+                if changed {
+                    act.publish_state(ctx, 0);
+                    ctx.address().do_send(RunCycle);
+                }
+                if std::mem::take(&mut act.drive_again) {
+                    ctx.address().do_send(Drive);
+                }
             }),
         );
+    }
+}
+
+/// The draft an elevation case holds (its body's `content`).
+fn elevation_draft(p: &StoredProposal) -> Option<String> {
+    p.proposal_json
+        .get("content")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+/// Apply one approved case: claim and re-admit its signed approval
+/// ([`case_application::claim_for_application`]), run the GOV-7 EL++
+/// consistency gate over base ∪ draft, open the corpus pull request and
+/// record it (`elevating`). Every failure after the claim is `failed` with
+/// its reason; a gate block also records the gate's refusal (an unattributed
+/// row by `system:whelk-gate`, which moves nothing). Canon: no advisory
+/// write path — the gate fails closed.
+async fn apply_case(
+    repo: &SqliteEnrichmentRepository,
+    acsp: &AcspClient,
+    base_src: Option<Arc<dyn OntologyRepository>>,
+    case_id: &str,
+) -> ApplyOutcome {
+    let authority = acsp.decision_authority();
+    let (case, decision) = match case_application::claim_for_application(
+        repo,
+        case_id,
+        &authority,
+        |id| acsp.own_journaled_request(id),
+        elevation_draft,
+    )
+    .await
+    {
+        Claimed::Ready { case, decision } => (case, decision),
+        Claimed::NotClaimable => return ApplyOutcome::Skipped,
+        Claimed::Failed => return ApplyOutcome::Failed { gate: false },
+    };
+    let Some(recovered) = recovered_case_body(&case) else {
+        case_application::fail(repo, case_id, "the case body holds no draft or corpus path").await;
+        return ApplyOutcome::Failed { gate: false };
+    };
+    let (label, file_path, draft) = (recovered.label, recovered.file_path, recovered.draft);
+    info!(
+        "[Elevation] applying case {case_id} ('{label}'), approved by {} ({})",
+        decision.signer,
+        decision.approver_label.as_str()
+    );
+    if let Err(reason) = run_consistency_gate(base_src, &draft).await {
+        let reason = format!("GOV-7 consistency gate blocked elevation: {reason}");
+        // FR5.4 / DDD invariant 8: the gate is not the human; its refusal is
+        // recorded under the reserved non-DID actor and moves nothing.
+        if let Err(e) = repo
+            .record_unsigned_decision(
+                &gate_reject_record(case_id, &reason),
+                UnsignedDecision::SystemRecord,
+            )
+            .await
+        {
+            warn!("[Elevation] gate-reject record failed for {case_id}: {e}");
+        }
+        case_application::fail(repo, case_id, &reason).await;
+        return ApplyOutcome::Failed { gate: true };
+    }
+    if !GitHubPRService::has_github_token() {
+        case_application::fail(
+            repo,
+            case_id,
+            "no GitHub token (PRIVATE_REPO_GITHUB_PAT): the pull request cannot be opened; \
+             configure the token, then retry",
+        )
+        .await;
+        return ApplyOutcome::Failed { gate: false };
+    }
+    // I2, and the confirmation with the forum:
+    // immediately before the pull request is requested, the forum is asked
+    // about this case and the store once more; a supersession anywhere stops
+    // it here, and a forum that cannot confirm it holds only this case.
+    let note = match case_application::confirm_at_point_of_use(
+        repo,
+        case_id,
+        &case,
+        &acsp.forum(),
+        &authority,
+        |id| acsp.own_journaled_request(id),
+    )
+    .await
+    {
+        PointOfUse::Stopped | PointOfUse::Held(_) => return ApplyOutcome::Skipped,
+        PointOfUse::Failed => return ApplyOutcome::Failed { gate: false },
+        proceed => proceed.note().map(str::to_string),
+    };
+    let pr = GitHubPRService::new();
+    let agent_ctx = AgentContext {
+        agent_id: format!("elevation-{}", slugify(&label)),
+        agent_type: "elevation".into(),
+        task_description: format!("ACSP-approved elevation of frontier concept '{label}'"),
+        session_id: None,
+        // FR2.4 (EXP-AC-002): no model produced a confidence for this
+        // elevation, so it has none. Absence renders as absence.
+        confidence: None,
+        user_id: "acsp-governance".into(),
+    };
+    match pr
+        .open_owned_pull_request(
+            &PrOwner::Case(case_id.to_string()),
+            &file_path,
+            &draft,
+            &format!("feat(ontology): elevate '{label}' (draft)"),
+            &format!(
+                "Draft Class page for frontier concept **{label}**, approved \
+                 via the forum governance panel (ACSP case `{case_id}`, signed decision \
+                 `{}`) and cleared by the EL++ consistency gate. Definition is a draft — \
+                 refine during PR review.\n\n🤖 Generated by Claude Code",
+                decision.event_id
+            ),
+            &agent_ctx,
+        )
+        .await
+    {
+        Ok(url) => {
+            match repo
+                .mark_elevating_noted(case_id, &url, note.as_deref())
+                .await
+            {
+                Ok(true) => info!("[Elevation] PR created: {url} (case {case_id} elevating)"),
+                Ok(false) => {
+                    warn!("[Elevation] PR {url} opened but case {case_id} was no longer applying")
+                }
+                Err(e) => error!("[Elevation] PR {url} opened but not recorded on {case_id}: {e}"),
+            }
+            ApplyOutcome::Elevated(url)
+        }
+        Err(e) => {
+            case_application::fail(
+                repo,
+                case_id,
+                &format!(
+                    "pull request creation failed: {e}; the outcome upstream may be unknown, \
+                     check the corpus repository before retrying"
+                ),
+            )
+            .await;
+            ApplyOutcome::Failed { gate: false }
+        }
     }
 }
 
 impl Handler<PollPrs> for ElevationActor {
     type Result = ();
 
+    /// GOV-2: poll the pull requests of every `elevating` case in the store
+    /// (the URL is durable, so this survives a restart, finding 7).
     fn handle(&mut self, _msg: PollPrs, ctx: &mut Self::Context) {
-        if self.elevating.is_empty() {
-            return;
-        }
-        // Degraded-visible each cycle while PRs are stuck untrackable.
-        if !GitHubPRService::has_github_token() {
-            warn!(
-                "[Elevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token; concept_elevated cannot fire until PRIVATE_REPO_GITHUB_PAT is configured",
-                self.elevating.len()
-            );
-            return;
-        }
         let Some(acsp) = self.acsp.clone() else {
             return;
         };
+        if self.polling {
+            return;
+        }
+        self.polling = true;
         let repo = self.enrichment_repo.clone();
-        let tracked: Vec<(String, TrackedPr)> = self
-            .elevating
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        let pr = GitHubPRService::new();
-
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                let mut resolved: Vec<String> = Vec::new();
-                for (case_id, tracked) in tracked {
-                    match pr.pr_state(&tracked.pr_url).await {
+                let cases = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating).await;
+                if cases.is_empty() {
+                    return 0;
+                }
+                if !GitHubPRService::has_github_token() {
+                    warn!(
+                        "[Elevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token; concept_elevated cannot fire until PRIVATE_REPO_GITHUB_PAT is configured",
+                        cases.len()
+                    );
+                    return cases.len();
+                }
+                let pr = GitHubPRService::new();
+                let mut still_open = 0;
+                for case in cases {
+                    let case_id = case.case_id;
+                    let Ok(Some(url)) = repo.pull_request_of(&case_id).await else {
+                        warn!("[Elevation] case {case_id} is elevating with no pull request recorded");
+                        continue;
+                    };
+                    match pr.pr_state(&url).await {
                         Ok(state) => {
-                            let Some((event_status, store_status)) = terminal_for_pr_state(state)
-                            else {
-                                continue; // still open — keep tracking
-                            };
-                            // Publish the terminal 31404 CaseStatusUpdate.
-                            if let Err(e) = acsp
-                                .publish(&build_case_status_update(
-                                    PANEL_ID,
+                            let Some((event_status, _)) = terminal_for_pr_state(state) else {
+                                still_open += 1;
+                                // Still open: when the forum's verified outcome
+                                // is no longer an approval, it is marked for a
+                                // person (pending-review), never left silent.
+                                if let Some(warning) = case_application::recheck_open_pull_request(
+                                    &repo,
                                     &case_id,
-                                    event_status,
-                                    &tracked.pr_url,
-                                ))
+                                    &acsp.forum(),
+                                    &acsp.decision_authority(),
+                                )
+                                .await
+                                {
+                                    warn!("[Elevation] {warning}");
+                                }
+                                continue;
+                            };
+                            if let Err(e) = acsp
+                                .publish(&build_case_status_update(PANEL_ID, &case_id, event_status, &url))
                                 .await
                             {
                                 warn!("[Elevation] GOV-2 31404 publish failed for {case_id}: {e}");
                             }
-                            // Mark the store row terminal.
-                            if let Err(e) = repo.set_status(&case_id, store_status).await {
-                                warn!(
-                                    "[Elevation] GOV-2 terminal store status persist failed for {case_id}: {e}"
-                                );
+                            let merged = state == PrState::Merged;
+                            if let Err(e) = repo.resolve_pull_request(&case_id, merged).await {
+                                warn!("[Elevation] GOV-2 terminal status persist failed for {case_id}: {e}; retrying next poll");
+                                still_open += 1;
+                                continue;
                             }
-                            info!(
-                                "[Elevation] case {case_id} terminal: {event_status} for '{}' ({})",
-                                tracked.label, tracked.pr_url
-                            );
-                            resolved.push(case_id);
+                            info!("[Elevation] case {case_id} terminal: {event_status} ({url})");
                         }
                         Err(e) => {
                             warn!("[Elevation] GOV-2 PR state poll failed for {case_id}: {e}");
+                            still_open += 1;
                         }
                     }
                 }
-                resolved
+                still_open
             })
-            .map(|resolved, act, _ctx| {
-                for case_id in resolved {
-                    act.elevating.remove(&case_id);
-                }
+            .map(|open, act, _ctx| {
+                act.polling = false;
+                act.awaiting_merge = open;
             }),
         );
     }
@@ -1686,70 +1945,123 @@ impl ElevationActor {
     }
 }
 
-/// Build the durable [`StoredDecision`] reconciliation record from a forum
-/// [`CaseDecision`] (kind-31403). The responding admin's pubkey attributes the
-/// decision when it is a canonical x-only hex key; a non-hex key downgrades to
-/// unattributed (never an error). `writeback_committed` stays `false`: the
-/// elevation "commit" is the merged ontology PR (tracked separately), not the
-/// enrichment-decide Oxigraph `:summary` write.
-fn decision_record(d: &CaseDecision) -> StoredDecision {
-    let attributed = crate::uri::is_pubkey_hex(&d.responder_pubkey);
-    let owner_did = if attributed {
-        crate::uri::did_nostr(&d.responder_pubkey).ok()
-    } else {
-        None
-    };
-    let proposal_urn = if attributed {
-        crate::uri::kg(
-            &d.responder_pubkey,
-            format!("enrichment-proposal:{}", d.case_id),
-        )
-        .ok()
-    } else {
-        None
-    };
-    // ADR-2006 — correlate on the SIGNED event id, not on the tuple.
-    //
-    // `(case_id, action, responder_pubkey)` is not unique: a replayed 31403, or
-    // an admin who answers the same case the same way twice, produced an
-    // identical activity URN, so the second decision overwrote the first in the
-    // provenance graph and the two became indistinguishable. The signed event
-    // id is unique per decision by construction, so it is what the record
-    // correlates on. A decision carrying no event id (a synthetic gate-reject
-    // minted locally) falls back to the tuple plus its decision timestamp,
-    // which is still unique per occurrence.
-    let correlation = if d.event_id.is_empty() {
-        format!(
-            "elevation-decide:{}:{}:{}:local",
-            d.case_id, d.action, d.responder_pubkey
-        )
-    } else {
-        format!("elevation-decide:{}:{}", d.case_id, d.event_id)
-    };
-    let activity_urn = crate::uri::execution(&correlation);
-    let writeback_triggered =
-        crate::adapters::sqlite_enrichment_repository::status_for_outcome(&d.action) == "approved";
-    let decided_at_ms = std::time::SystemTime::now()
+/// The record of a rejection the EL++ consistency gate produced: decided by
+/// the reserved non-DID actor `system:whelk-gate`, unattributed, carrying no
+/// signed event (FR5.4 / DDD invariant 8: the gate is not a human). Recorded
+/// as a [`UnsignedDecision::SystemRecord`]: it moves nothing; the case moves
+/// to `failed` with the gate's reason.
+fn gate_reject_record(case_id: &str, reason: &str) -> StoredDecision {
+    StoredDecision {
+        case_id: case_id.to_string(),
+        outcome: "reject".into(),
+        attributed: false,
+        broker_pubkey: Some(SYSTEM_WHELK_GATE.to_string()),
+        reasoning: Some(reason.to_string()),
+        writeback_triggered: false,
+        writeback_committed: false,
+        activity_urn: crate::uri::execution(&format!(
+            "elevation-decide:{case_id}:reject:{SYSTEM_WHELK_GATE}:local:{}",
+            now_ms()
+        )),
+        proposal_urn: None,
+        owner_did: None,
+        decided_at_ms: now_ms(),
+        ..Default::default()
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as i64;
-    StoredDecision {
-        case_id: d.case_id.clone(),
-        outcome: d.action.clone(),
-        attributed,
-        broker_pubkey: Some(d.responder_pubkey.clone()),
-        reasoning: Some(d.reasoning.clone()),
-        writeback_triggered,
-        writeback_committed: false,
-        activity_urn,
-        proposal_urn,
-        owner_did,
-        decided_at_ms,
-        // ADR-2006 — the signed-event correlation, persisted alongside the
-        // record so a restart can tell a re-delivered decision from a new one.
-        decision_event_id: (!d.event_id.is_empty()).then(|| d.event_id.clone()),
-        decision_created_at_s: (d.created_at > 0).then_some(d.created_at as i64),
+        .as_millis() as i64
+}
+
+/// Open a case: INSERT the row first
+/// (`pending`, no request id; a row already under the id, in any status, is
+/// refused and nothing is published), THEN publish the signed request, THEN
+/// stamp its id on the case (with the unconfirmed marker when the relay could
+/// not confirm it holds the request). Two
+/// concurrent proposals of one id cannot both
+/// publish: the second insert fails. A publish that fails, including a forum
+/// that answers `OK false` because it did not take the case, closes the row
+/// as `publish_failed` with that reason and is surfaced; nothing is stamped.
+async fn open_case_durably<F, Fut>(
+    repo: &SqliteEnrichmentRepository,
+    spec: &CaseSpec,
+    mut pending: PendingCase,
+    publish: F,
+) -> Result<PendingCase, String>
+where
+    F: FnOnce(crate::services::acsp::events::UnsignedAcspEvent) -> Fut,
+    Fut: std::future::Future<Output = Result<RequestPublication, String>>,
+{
+    pending.request_event_id = None;
+    match repo
+        .open_case(&ElevationActor::pending_proposal(spec, &pending))
+        .await
+    {
+        Ok(()) => {}
+        Err(EnrichmentStoreError::CaseExists { case_id, status }) => {
+            return Err(format!(
+                "case {case_id} already exists ('{status}'); a case is never reopened in place"
+            ))
+        }
+        Err(e) => {
+            return Err(format!(
+                "case {} not stored: {e}; nothing published",
+                spec.case_id
+            ))
+        }
     }
+    let (request_id, unconfirmed) = match publish(build_action_request(spec)).await {
+        Ok(p) => (p.event_id.to_ascii_lowercase(), p.unconfirmed),
+        Err(e) => {
+            let reason = format!("the signed request was not taken: {e}");
+            if let Err(se) = repo.mark_publish_failed(&spec.case_id, &reason).await {
+                warn!(
+                    "[Elevation] publish failure of {} not recorded: {se}",
+                    spec.case_id
+                );
+            }
+            return Err(format!(
+                "case {} closed as publish_failed: {reason}",
+                spec.case_id
+            ));
+        }
+    };
+    // An unconfirmed request is stamped in the same
+    // transaction as its marker: bound, counted against the budget,
+    // re-checked until confirmed or the bound closes it.
+    let stamped = match unconfirmed.as_deref() {
+        None => repo.stamp_request(&spec.case_id, &request_id).await,
+        Some(why) => {
+            repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why)
+                .await
+        }
+    };
+    match stamped {
+        Ok(true) => {
+            pending.request_event_id = Some(request_id);
+            Ok(pending)
+        }
+        Ok(false) => Err(format!(
+            "case {} moved before its request {request_id} was recorded; it cannot be decided",
+            spec.case_id
+        )),
+        Err(e) => Err(format!(
+            "request {request_id} published but not recorded on case {}: {e}; it cannot be decided",
+            spec.case_id
+        )),
+    }
+}
+
+/// The working-set shape of a stored case body (draft, path, label),
+/// whatever its status: what an application applies.
+fn recovered_case_body(p: &StoredProposal) -> Option<PendingCase> {
+    let mut pending_only = p.clone();
+    pending_only.status = CaseState::Pending.as_str().into();
+    recovered_case(&pending_only)
 }
 
 #[cfg(test)]
@@ -1758,6 +2070,423 @@ mod tests {
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
+
+    // -----------------------------------------------------------------
+    // Finding 1 and informational item
+    // -----------------------------------------------------------------
+
+    mod restart_scenario {
+        use super::*;
+        use crate::services::acsp::client::test_support::{intake, journal_request};
+        use crate::services::signed_decision::{
+            check_applied_draft, AgentOnlyPolicy, ApproverRoster,
+        };
+        use nostr_sdk::prelude::*;
+
+        /// Sign `ev` with `panel` and journal it, as `AcspClient::publish`
+        /// does, returning the signed request.
+        fn publish_as(
+            panel: &Keys,
+            journal: &std::path::Path,
+            ev: &crate::services::acsp::events::UnsignedAcspEvent,
+            at: u64,
+        ) -> Event {
+            let tags: Vec<Tag> = ev
+                .tags
+                .iter()
+                .map(|t| Tag::custom(TagKind::Custom(t[0].clone().into()), t[1..].to_vec()))
+                .collect();
+            let signed = EventBuilder::new(Kind::Custom(ev.kind), &ev.content)
+                .tags(tags)
+                .custom_created_at(Timestamp::from(at))
+                .sign_with_keys(panel)
+                .unwrap();
+            journal_request(journal, &signed);
+            signed
+        }
+
+        fn decide(decider: &Keys, case_id: &str, request: &str, action: &str, at: u64) -> Event {
+            EventBuilder::new(
+                Kind::Custom(31403),
+                serde_json::json!({"action": action, "reasoning": "Checked against the cited source."}).to_string(),
+            )
+            .tags([Tag::identifier(case_id), Tag::parse(["e", request]).unwrap()])
+            .custom_created_at(Timestamp::from(at))
+            .sign_with_keys(decider)
+            .unwrap()
+        }
+
+        fn candidate(label: &str, degree: usize) -> FrontierCandidate {
+            FrontierCandidate {
+                label: label.into(),
+                degree,
+                domain: "infrastructure".into(),
+                referenced_by: vec![format!("Reference {degree}")],
+            }
+        }
+
+        fn frontier(label: &str) -> GraphData {
+            GraphData {
+                nodes: vec![Node {
+                    id: 1,
+                    label: label.into(),
+                    metadata_id: slugify(label),
+                    node_type: Some("owl_class".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }
+        }
+
+        /// The restart scenario of the independent review (2026-12-21,
+        /// second, finding 1), step for step, through the actor's own opening,
+        /// boot and decision functions and the real relay intake:
+        ///
+        /// 1. case X opened with request R1 and closed (expired unanswered);
+        /// 2. restart: X must NOT be reopened with R2 and a new draft;
+        /// 3. a roster key signs a 31403 with d=X, e=R1 (a stale client);
+        /// 4. the relay intake must not verify it against R1 from the journal;
+        /// 5. the store must not accept it;
+        /// 6. no pull request may be opened for a draft the signer never saw.
+        ///
+        /// Before the fix each step went the wrong way (seen in a run
+        /// without it). It then checks the deliberate
+        /// re-proposal: a new case id and request, whose approval applies
+        /// exactly its own draft.
+        #[tokio::test]
+        async fn restart_scenario_a_closed_case_is_never_reopened_and_a_stale_decision_applies_nothing(
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let journal = dir.path().join("acsp-requests");
+            std::fs::create_dir_all(&journal).unwrap();
+            let repo = Arc::new(
+                SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
+                    .await
+                    .unwrap(),
+            );
+            let panel = Keys::generate();
+            let human = Keys::generate();
+            let roster = ApproverRoster::parse(&human.public_key().to_hex()).unwrap();
+            let now = 5_000_000u64;
+            let relay = intake(
+                &journal,
+                &panel,
+                CASE_PREFIX,
+                Some(repo.clone()),
+                roster.clone(),
+                AgentOnlyPolicy::refused(),
+                now,
+            );
+            let label = "golden example";
+            let x = case_id_for(label, 1);
+
+            // (1) X opened with R1, then closed: unanswered past the TTL.
+            let (spec1, pending1) =
+                ElevationActor::case_for(&candidate(label, 3), None, ActionPriority::Medium, 1);
+            assert_eq!(spec1.case_id, x);
+            let mut r1_id = String::new();
+            let opened = open_case_durably(&repo, &spec1, pending1, |ev| {
+                let r = publish_as(&panel, &journal, &ev, now - 100);
+                r1_id = r.id.to_hex();
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: r.id.to_hex(),
+                        unconfirmed: None,
+                    })
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(opened.request_event_id.as_deref(), Some(r1_id.as_str()));
+            let draft1 = opened.draft.clone();
+            assert!(repo.expire_if_pending(&x).await.unwrap());
+
+            // (2) Restart: boot reads every stored case of the panel; X's
+            // label is already proposed, so the cycle does not select it, and
+            // an attempt to open X again is refused without publishing.
+            let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            let seen = proposed_bases(&rows);
+            assert!(seen.contains(&x));
+            assert!(
+                select_frontier_candidates(&frontier(label), &seen, 8).is_empty(),
+                "after a restart the closed case's label was proposed again"
+            );
+            let (spec_again, pending_again) =
+                ElevationActor::case_for(&candidate(label, 9), None, ActionPriority::Medium, 1);
+            let mut published_again = false;
+            let refused = open_case_durably(&repo, &spec_again, pending_again, |_ev| {
+                published_again = true;
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: "0".repeat(64),
+                        unconfirmed: None,
+                    })
+                }
+            })
+            .await
+            .unwrap_err();
+            assert!(refused.contains("never reopened"), "{refused}");
+            assert!(
+                !published_again,
+                "a request was published for a closed case"
+            );
+            let row = repo.get(&x).await.unwrap().unwrap();
+            assert_eq!(
+                row.status, "expired",
+                "the closed case was reopened in place"
+            );
+            assert_eq!(
+                row.proposal_json["request_event_id"],
+                serde_json::json!(r1_id)
+            );
+            assert_eq!(row.proposal_json["content"], serde_json::json!(draft1));
+            // Boot prunes the journal: X is closed, so R1 is no longer answerable.
+            let pruned = crate::services::acsp::client::prune_request_journal(
+                &journal,
+                &repo.request_bindings().await.unwrap(),
+                std::time::SystemTime::now(),
+            );
+            assert_eq!(pruned, 1);
+
+            // (3) A roster key signs d=X, e=R1.
+            let stale = decide(&human, &x, &r1_id, "approve", now);
+            // (4) The relay intake refuses it.
+            assert!(
+                relay.accept_for_test(&stale).await.is_none(),
+                "the relay intake admitted a decision on a closed case"
+            );
+            assert!(repo.decision_cursor(CASE_PREFIX).await.unwrap().is_none());
+            // (5) The store refuses any decision moving X.
+            let forged_record = StoredDecision {
+                case_id: x.clone(),
+                outcome: "approve".into(),
+                attributed: true,
+                activity_urn: "urn:visionclaw:execution:sha256-12-aaaaaaaaaaaa".into(),
+                decision_event_id: Some(stale.id.to_hex()),
+                decision_created_at_s: Some(now as i64),
+                ..Default::default()
+            };
+            assert!(matches!(
+                repo.record_decision(&forged_record).await,
+                Err(EnrichmentStoreError::CaseNotOpen { .. })
+            ));
+            // (6) Nothing can be claimed for application: no pull request.
+            assert!(!repo.claim_application(&x).await.unwrap());
+
+            // A deliberate re-proposal (a spoken "elevate golden example") is
+            // a NEW case with a NEW request; the forum sees a new case id.
+            let generation = next_generation(label, &rows).unwrap();
+            assert_eq!(generation, 2);
+            let (spec2, pending2) = ElevationActor::case_for(
+                &candidate(label, 9),
+                None,
+                ActionPriority::High,
+                generation,
+            );
+            let x2 = spec2.case_id.clone();
+            assert_eq!(x2, format!("{x}--2"));
+            let mut r2_id = String::new();
+            let opened2 = open_case_durably(&repo, &spec2, pending2, |ev| {
+                let r = publish_as(&panel, &journal, &ev, now - 50);
+                r2_id = r.id.to_hex();
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: r.id.to_hex(),
+                        unconfirmed: None,
+                    })
+                }
+            })
+            .await
+            .unwrap();
+            assert_ne!(opened2.draft, draft1);
+            // While X--2 is open, another re-proposal is refused.
+            let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            assert_eq!(next_generation(label, &rows).unwrap_err().0, x2);
+            // A decision citing R1 cannot reach X--2 (different case, different request).
+            let crossed = decide(&human, &x2, &r1_id, "approve", now);
+            assert!(relay.accept_for_test(&crossed).await.is_none());
+            // The decision on X--2 citing R2 is admitted, and applies exactly
+            // the draft R2 committed to; a different draft is refused.
+            let good = relay
+                .accept_for_test(&decide(&human, &x2, &r2_id, "approve", now))
+                .await
+                .expect("the bound decision on the new case");
+            let v = good.verified();
+            check_applied_draft(v, opened2.request_event_id.as_deref(), &opened2.draft).unwrap();
+            assert!(check_applied_draft(v, opened2.request_event_id.as_deref(), &draft1).is_err());
+            assert!(check_applied_draft(v, Some(&r1_id), &opened2.draft).is_err());
+            assert!(check_applied_draft(v, None, &opened2.draft).is_err());
+            // The intake recorded it (pending -> approved); the actor claims
+            // it once before the PR.
+            assert_eq!(repo.get(&x2).await.unwrap().unwrap().status, "approved");
+            assert!(repo.claim_application(&x2).await.unwrap());
+            assert!(!repo.claim_application(&x2).await.unwrap());
+        }
+
+        #[test]
+        fn generations_and_reproposal_rules() {
+            let row = |id: &str, status: &str| StoredProposal {
+                case_id: id.into(),
+                category: None,
+                source_iri: None,
+                proposal_json: serde_json::json!({}),
+                status: status.into(),
+                created_at: 0,
+                updated_at: 0,
+            };
+            assert_eq!(case_id_for("Golden Example", 1), "vc-elev-golden-example");
+            assert_eq!(
+                case_id_for("golden example", 3),
+                "vc-elev-golden-example--3"
+            );
+            assert_eq!(
+                generation_of("vc-elev-golden-example--3"),
+                ("vc-elev-golden-example", 3)
+            );
+            assert_eq!(generation_of("vc-elev-a-2"), ("vc-elev-a-2", 1));
+            assert_eq!(next_generation("golden example", &[]), Ok(1));
+            for closed in [
+                "rejected",
+                "reviewed",
+                "expired",
+                "abandoned",
+                "superseded",
+                "failed",
+                "publish_failed",
+            ] {
+                let rows = [row("vc-elev-golden-example", closed)];
+                assert_eq!(next_generation("golden example", &rows), Ok(2), "{closed}");
+            }
+            // A pending case is open only when bound to its request; one that
+            // records none (local `main` data) may be re-proposed
+            // (data on disk).
+            let mut bound = row("vc-elev-golden-example", "pending");
+            bound.proposal_json = serde_json::json!({ "request_event_id": "a".repeat(64) });
+            assert!(next_generation("golden example", &[bound]).is_err());
+            assert_eq!(
+                next_generation(
+                    "golden example",
+                    &[row("vc-elev-golden-example", "pending")]
+                ),
+                Ok(2)
+            );
+            for open in ["approved", "applying", "elevating", "elevated"] {
+                let rows = [row("vc-elev-golden-example", open)];
+                assert!(next_generation("golden example", &rows).is_err(), "{open}");
+            }
+            let rows = [
+                row("vc-elev-golden-example", "rejected"),
+                row("vc-elev-golden-example--2", "expired"),
+                row("vc-elev-other", "pending"),
+            ];
+            assert_eq!(next_generation("golden example", &rows), Ok(3));
+            let bases = proposed_bases(&rows);
+            assert!(bases.contains("vc-elev-golden-example") && bases.contains("vc-elev-other"));
+            assert_eq!(bases.len(), 2);
+        }
+
+        /// Two concurrent proposals of one label (two
+        /// voice commands, or a voice command racing the cycle) publish ONE
+        /// signed request. The row is inserted before the request is
+        /// published, so the second open is refused before it publishes.
+        /// Before, both checked that no row existed, both published, and the
+        /// forum and VisionClaw ended up bound to different requests.
+        #[tokio::test]
+        async fn r3_finding5_two_concurrent_proposals_publish_one_request() {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let dir = tempfile::tempdir().unwrap();
+            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+                .await
+                .unwrap();
+            let published = Arc::new(AtomicUsize::new(0));
+            let attempt = |degree: usize| {
+                let (spec, pending) = ElevationActor::case_for(
+                    &candidate("golden example", degree),
+                    None,
+                    ActionPriority::High,
+                    1,
+                );
+                let published = published.clone();
+                let repo = &repo;
+                async move {
+                    open_case_durably(repo, &spec, pending, |_ev| async move {
+                        published.fetch_add(1, Ordering::SeqCst);
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                        Ok::<_, String>(RequestPublication {
+                            event_id: format!("{degree:0>64}"),
+                            unconfirmed: None,
+                        })
+                    })
+                    .await
+                }
+            };
+            let (a, b) = tokio::join!(attempt(1), attempt(2));
+            assert_eq!(
+                published.load(Ordering::SeqCst),
+                1,
+                "two requests were published for one case id"
+            );
+            assert!(a.is_ok() != b.is_ok(), "{a:?} / {b:?}");
+            let row = repo
+                .get(&case_id_for("golden example", 1))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(row.status, "pending");
+            let won = a.or(b).unwrap();
+            assert_eq!(
+                row.proposal_json["request_event_id"],
+                serde_json::json!(won.request_event_id)
+            );
+        }
+
+        /// A request
+        /// the forum did not take (`OK false`, a case id already held) is a failed
+        /// publication: nothing is stamped, the case is `publish_failed` with
+        /// the forum's reason, and the label may be proposed again.
+        #[tokio::test]
+        async fn r3_a_request_the_forum_did_not_take_closes_the_case_with_its_reason() {
+            let dir = tempfile::tempdir().unwrap();
+            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+                .await
+                .unwrap();
+            let (spec, pending) =
+                ElevationActor::case_for(&candidate("held", 1), None, ActionPriority::High, 1);
+            let err = open_case_durably(&repo, &spec, pending, |_ev| async move {
+                Err::<RequestPublication, _>(
+                    "forum rejected: blocked: case is held by another request".to_string(),
+                )
+            })
+            .await
+            .unwrap_err();
+            assert!(err.contains("publish_failed"), "{err}");
+            let row = repo.get(&spec.case_id).await.unwrap().unwrap();
+            assert_eq!(row.status, "publish_failed");
+            assert!(row
+                .proposal_json
+                .get("request_event_id")
+                .map_or(true, |v| v.is_null()));
+            let t = repo
+                .latest_transition_into(&spec.case_id, CaseState::PublishFailed)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(t.reason.unwrap().contains("held by another request"));
+            let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+            assert_eq!(next_generation("held", &rows), Ok(2));
+        }
+
+        /// FR5.4 / DDD invariant 8: a gate rejection carries no signer and is
+        /// never attributed. Attribution from the sealed `VerifiedDecision` is
+        /// tested where decisions are recorded (the case state machine).
+        #[test]
+        fn a_gate_refusal_is_never_attributed() {
+            let gate = gate_reject_record("vc-elev-g", "inconsistent");
+            assert!(!gate.attributed);
+            assert!(gate.owner_did.is_none() && gate.decision_event_id.is_none());
+            assert_eq!(gate.broker_pubkey.as_deref(), Some(SYSTEM_WHELK_GATE));
+        }
+    }
 
     // -----------------------------------------------------------------
     // FR4.5 (EXP-AC-004): the actor recovers its open cases across a restart,
@@ -1796,7 +2525,7 @@ mod tests {
             domain: "bc".into(),
             referenced_by: vec!["A".into()],
         };
-        let (spec, _) = ElevationActor::case_for(&c, None, ActionPriority::High);
+        let (spec, _) = ElevationActor::case_for(&c, None, ActionPriority::High, 1);
         let ev = build_action_request(&spec);
         let category = extract_tag(&ev.tags, "category").unwrap();
         serde_json::from_value::<forum::broker::CaseCategory>(category.into())
@@ -1821,13 +2550,11 @@ mod tests {
             "pending",
         ))
         .expect("a pending elevation row rehydrates");
-        assert_eq!(recovered.case_id, "vc-elev-finality-mechanism");
-        assert_eq!(recovered.pending.file_path, "pages/Finality Mechanism.md");
-        assert!(recovered.pending.draft.contains("draft body"));
+        assert_eq!(recovered.file_path, "pages/Finality Mechanism.md");
+        assert!(recovered.draft.contains("draft body"));
         // The label is recovered from the durable row, never re-derived from a
         // fresh graph read (the graph may have moved on since the case opened).
-        assert_eq!(recovered.pending.label, "Finality Mechanism");
-        assert_eq!(recovered.created_at_s, 100);
+        assert_eq!(recovered.label, "Finality Mechanism");
     }
 
     #[test]
@@ -1845,99 +2572,328 @@ mod tests {
         );
     }
 
-    #[test]
-    fn reconciliation_resumes_a_case_inside_the_ttl_and_expires_one_outside_it() {
-        let now = 100 * DAY_S;
-        let fresh =
-            recovered_case(&stored_pending("vc-elev-fresh", now - DAY_S, "pending")).unwrap();
-        let stale = recovered_case(&stored_pending(
-            "vc-elev-stale",
-            now - 15 * DAY_S,
-            "pending",
-        ))
-        .unwrap();
-        let plan =
-            plan_elevation_reconciliation(vec![fresh, stale], now, OPEN_CASE_TTL.as_secs() as i64);
-        assert_eq!(plan.len(), 2);
-        assert!(
-            matches!(&plan[0], ElevationReconcileAction::ResumePending(c) if c.case_id == "vc-elev-fresh")
-        );
-        assert!(
-            matches!(&plan[1], ElevationReconcileAction::Expire(c) if c.case_id == "vc-elev-stale")
-        );
-    }
-
-    #[test]
-    fn the_ttl_boundary_is_exclusive() {
-        let now = 100 * DAY_S;
+    /// The expiry rule boot and every cycle share: a pending
+    /// case past the TTL expires, one exactly at it is still answerable, and
+    /// a decided case is never touched.
+    #[tokio::test]
+    async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        for (id, status) in [
+            ("vc-elev-ttl-pending", "pending"),
+            ("vc-elev-ttl-done", "rejected"),
+        ] {
+            repo.create_or_update(&stored_pending(id, 0, status))
+                .await
+                .unwrap();
+        }
+        let at = repo
+            .get("vc-elev-ttl-pending")
+            .await
+            .unwrap()
+            .unwrap()
+            .created_at;
         let ttl = OPEN_CASE_TTL.as_secs() as i64;
-        let exactly =
-            recovered_case(&stored_pending("vc-elev-edge", now - ttl, "pending")).unwrap();
-        let plan = plan_elevation_reconciliation(vec![exactly], now, ttl);
+        let run = |now: i64| {
+            case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at)
+        };
         assert!(
-            matches!(&plan[0], ElevationReconcileAction::ResumePending(_)),
+            run(at + ttl).await.unwrap().is_empty(),
             "a case exactly at the TTL is still answerable"
         );
+        assert_eq!(
+            run(at + ttl + 1).await.unwrap(),
+            vec!["vc-elev-ttl-pending".to_string()]
+        );
+        assert_eq!(
+            repo.get("vc-elev-ttl-pending")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "expired"
+        );
+        assert_eq!(
+            repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status,
+            "rejected"
+        );
+        assert!(run(at + 30 * DAY_S).await.unwrap().is_empty());
     }
 
     #[test]
-    fn terminal_rows_are_never_reconciled() {
+    fn terminal_rows_are_never_recovered_as_open_cases() {
+        for st in ["approved", "rejected", "elevated", "abandoned", "expired"] {
+            assert!(
+                recovered_case(&stored_pending("vc-elev-done", 0, st)).is_none(),
+                "{st}"
+            );
+        }
+    }
+
+    /// A pending case
+    /// whose request the relay has not confirmed COUNTS against the open-case
+    /// budget, now that the re-check bound limits how long it can hold a
+    /// slot; so a relay that takes writes but answers slowly cannot see more
+    /// than the budget of cases. An unbound legacy row still does not count.
+    #[test]
+    fn r8_n1_an_unconfirmed_request_holds_the_open_case_budget() {
         let now = 100 * DAY_S;
-        let cases: Vec<RecoveredCase> =
-            ["approved", "rejected", "elevated", "abandoned", "expired"]
-                .iter()
-                .filter_map(|st| {
-                    recovered_case(&stored_pending("vc-elev-done", now - 30 * DAY_S, st))
-                })
-                .collect();
-        assert!(cases.is_empty(), "a decided case is not an open case");
-        assert!(
-            plan_elevation_reconciliation(cases, now, OPEN_CASE_TTL.as_secs() as i64).is_empty()
+        let mut rows = Vec::new();
+        for i in 0..MAX_OPEN_CASES {
+            let mut p = stored_pending(&format!("vc-elev-u{i}"), now, "pending");
+            p.proposal_json["request_event_id"] = json!(format!("{i:0>64}"));
+            p.proposal_json["request_unconfirmed"] =
+                json!({ "reason": "relay unreachable", "since_ms": now * 1000, "checks": 0 });
+            rows.push(p);
+        }
+        assert_eq!(
+            answerable_open(&rows),
+            MAX_OPEN_CASES,
+            "unconfirmed requests are outside the budget"
+        );
+        rows.push(stored_pending("vc-elev-unbound", now, "pending"));
+        assert_eq!(
+            answerable_open(&rows),
+            MAX_OPEN_CASES,
+            "an unbound legacy row counts"
         );
     }
 
-    #[test]
-    fn a_decision_arriving_after_a_restart_finds_its_case() {
-        // The regression EXP-AC-004 names: "a post-restart 31403 returning early
-        // at the in-memory map miss". Before reconciliation the map is empty and
-        // the decision is dropped; after it, the same decision resolves.
-        let now = 100 * DAY_S;
-        let case_id = "vc-elev-finality-mechanism";
-        let recovered = recovered_case(&stored_pending(case_id, now - DAY_S, "pending")).unwrap();
-
-        let mut cold: HashMap<String, PendingCase> = HashMap::new();
-        assert!(
-            cold.remove(case_id).is_none(),
-            "cold start drops the decision"
+    /// The bound on an unconfirmed request is not a count of
+    /// cycles. Extra cycles (one after every non-approval decision and every
+    /// application) re-check it many times within minutes; it stays open,
+    /// bound and counted, until the window has passed.
+    #[tokio::test]
+    async fn r8_n1_extra_cycles_never_close_an_unconfirmed_case_in_minutes() {
+        use crate::services::acsp::client::RequestCheck;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        repo.open_case(&stored_pending("vc-elev-burst", 0, "pending"))
+            .await
+            .unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-burst", &"1".repeat(64), "relay timed out")
+            .await
+            .unwrap();
+        for _ in 0..(3 * case_application::UNCONFIRMED_CHECK_LIMIT) {
+            case_application::recheck_unconfirmed(&repo, CASE_PREFIX, |_id| async move {
+                RequestCheck::Unreachable("connection refused".into())
+            })
+            .await
+            .unwrap();
+        }
+        let p = repo.get("vc-elev-burst").await.unwrap().unwrap();
+        assert_eq!(
+            p.status, "pending",
+            "closed within minutes by a burst of cycles"
         );
-
-        let plan =
-            plan_elevation_reconciliation(vec![recovered], now, OPEN_CASE_TTL.as_secs() as i64);
-        let (restored, expired) = split_reconciliation(plan);
-        assert!(expired.is_empty());
-        cold.extend(restored);
-
-        let matched = cold.remove(case_id).expect("the late decision now applies");
-        assert_eq!(matched.file_path, "pages/Finality Mechanism.md");
     }
 
-    #[test]
-    fn production_gate_defaults_dev_on_prod_off() {
-        // Unset env → non-production → ElevationActor defaults ON.
-        assert!(!is_production_from(None, None));
-        // Either signal at `production` (any case) → production → opt-in only.
-        assert!(is_production_from(Some("production".into()), None));
-        assert!(is_production_from(None, Some("Production".into())));
-        assert!(is_production_from(
-            Some("PRODUCTION".into()),
-            Some("development".into())
+    /// The bound is elapsed time since the request went
+    /// unconfirmed (the marker's `since_ms`) AND a minimum number of relay
+    /// checks. Neither alone closes the case; together they do, saying it
+    /// was unconfirmed at the bound, classed as a transport failure, and
+    /// listed for a receipt. A clock that stepped back is measured from the
+    /// step, so the bound is never out of reach.
+    #[tokio::test]
+    async fn r8_n1_the_bound_needs_the_window_and_the_minimum_checks() {
+        use crate::services::acsp::client::{publish_refusal_class, RequestCheck};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
+        let limit = case_application::UNCONFIRMED_CHECK_LIMIT;
+        let open = |id: &'static str| {
+            let repo = &repo;
+            async move {
+                repo.open_case(&stored_pending(id, 0, "pending"))
+                    .await
+                    .unwrap();
+                repo.stamp_unconfirmed_request(
+                    id,
+                    &format!("{:0>64}", id.len()),
+                    "relay timed out",
+                )
+                .await
+                .unwrap();
+                repo.get(id).await.unwrap().unwrap().proposal_json["request_unconfirmed"]
+                    ["since_ms"]
+                    .as_i64()
+                    .unwrap()
+            }
+        };
+        let unreachable =
+            |_id: String| async move { RequestCheck::Unreachable("connection refused".into()) };
+        let status = |id: &'static str| {
+            let repo = &repo;
+            async move { repo.get(id).await.unwrap().unwrap().status }
+        };
+        // Long past the window: still not closed before the minimum checks.
+        let since = open("vc-elev-late").await;
+        for n in 1..limit {
+            let r = case_application::recheck_unconfirmed_at(
+                &repo,
+                CASE_PREFIX,
+                since + 3 * window,
+                unreachable,
+            )
+            .await
+            .unwrap();
+            assert!(
+                r.closed.is_empty(),
+                "closed after {n} check(s), before the minimum"
+            );
+        }
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            since + 3 * window,
+            unreachable,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-late".to_string()]);
+        let (_, reason) = &r.closed[0];
+        assert!(
+            reason.contains(case_application::CLOSED_AT_BOUND),
+            "{reason}"
+        );
+        assert!(reason.contains("could not be reached"), "{reason}");
+        assert!(!reason.contains("not taken"), "{reason}");
+        assert_eq!(publish_refusal_class(reason), "transport");
+        assert_eq!(status("vc-elev-late").await, "publish_failed");
+        // Many checks, but inside the window: open until the window passes.
+        let since = open("vc-elev-soon").await;
+        for _ in 0..(2 * limit) {
+            case_application::recheck_unconfirmed_at(
+                &repo,
+                CASE_PREFIX,
+                since + window - 60_000,
+                unreachable,
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(status("vc-elev-soon").await, "pending");
+        let p = repo.get("vc-elev-soon").await.unwrap().unwrap();
+        assert!(
+            case_lifecycle::counts_against_budget(&p),
+            "an unconfirmed case left the budget"
+        );
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            since + window,
+            unreachable,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-soon".to_string()]);
+        // A clock that stepped back an hour: measured from the step.
+        let since = open("vc-elev-back").await;
+        let back = since - window;
+        for _ in 0..limit {
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back, unreachable)
+                .await
+                .unwrap();
+        }
+        assert_eq!(status("vc-elev-back").await, "pending");
+        let marker = repo
+            .get("vc-elev-back")
+            .await
+            .unwrap()
+            .unwrap()
+            .proposal_json["request_unconfirmed"]
+            .clone();
+        assert_eq!(marker["since_ms"].as_i64(), Some(back), "{marker}");
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            back + window,
+            unreachable,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.at_bound, vec!["vc-elev-back".to_string()]);
+    }
+
+    /// A re-check of a request this server can no longer send
+    /// (not in the journal under its panel key) is not a refusal by the
+    /// relay: it is asked about by id, held is held, and otherwise it is
+    /// counted like an unreachable relay and closes only at the bound, with a
+    /// reason that says this server could not send it again.
+    #[tokio::test]
+    async fn r8_n1_a_request_that_cannot_be_resent_is_not_closed_as_refused() {
+        use crate::services::acsp::client::{
+            publish_refusal_class, recheck_unsendable, RequestCheck,
+        };
+        assert_eq!(
+            recheck_unsendable(Some(true), "missing".into()),
+            RequestCheck::Held
+        );
+        assert!(matches!(
+            recheck_unsendable(Some(false), "missing".into()),
+            RequestCheck::NotResendable(_)
         ));
-        // Dev/staging values are not production.
-        assert!(!is_production_from(
-            Some("development".into()),
-            Some("development".into())
+        assert!(matches!(
+            recheck_unsendable(None, "missing".into()),
+            RequestCheck::NotResendable(_)
         ));
-        assert!(!is_production_from(Some("staging".into()), None));
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        repo.open_case(&stored_pending("vc-elev-gone", 0, "pending"))
+            .await
+            .unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-gone", &"9".repeat(64), "relay timed out")
+            .await
+            .unwrap();
+        let since = repo
+            .get("vc-elev-gone")
+            .await
+            .unwrap()
+            .unwrap()
+            .proposal_json["request_unconfirmed"]["since_ms"]
+            .as_i64()
+            .unwrap();
+        let gone = |_id: String| async move {
+            recheck_unsendable(
+                None,
+                "the signed request is not in this server's request journal under its panel key"
+                    .into(),
+            )
+        };
+        let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
+        let first =
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 1_000, gone)
+                .await
+                .unwrap();
+        assert!(
+            first.closed.is_empty(),
+            "closed at once, as if the relay had refused: {first:?}"
+        );
+        let p = repo.get("vc-elev-gone").await.unwrap().unwrap();
+        assert_eq!(p.status, "pending");
+        assert!(p.proposal_json["request_unconfirmed"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("journal"));
+        let mut last = first;
+        for _ in 1..case_application::UNCONFIRMED_CHECK_LIMIT {
+            last =
+                case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, gone)
+                    .await
+                    .unwrap();
+        }
+        let (_, reason) = &last.closed[0];
+        assert!(reason.contains("could not send request"), "{reason}");
+        assert!(!reason.contains("not taken"), "{reason}");
+        assert_eq!(publish_refusal_class(reason), "transport");
     }
 
     fn node(id: u32, label: &str, node_type: &str, authored: bool, domain: Option<&str>) -> Node {

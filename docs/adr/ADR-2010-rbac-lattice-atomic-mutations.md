@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
-verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs]
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
 repo: visionclaw
@@ -217,3 +217,72 @@ The only governed-path change since `685bc974c` is `493148a3c`: the `PROD_WS` ng
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/services/role_store.rs src/utils/auth.rs`). `role_store.rs` changed only for the `rusqlite` 0.31 to 0.43 / `tokio-rusqlite` 0.5 to 0.10 upgrade: every `Connection::call` closure, including the two that open a transaction (`assign_checked`, closure at `:419`; `remove_checked`, closure at `:509`), gained `-> rusqlite::Result<_>` and nothing else (14 one-line changes, no statement, no `c.transaction()` boundary, no `TxOutcome` fold). The caller's authority is still re-read inside the same transaction, so the atomicity claim holds. `auth.rs` gains the ADR-2205 session-key scope refusal, which bears on this record's surface: a request signed by a bound session key is refused `403 session_key_scope` on every non-GET under `/api/admin/rbac` (`session_key_denied`), whatever the principal's own level, so role mutation needs the account's real signer. `resolve_access_level` (`auth.rs:60`) and `has_permission` are unmoved. Decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `UserRole::default_authenticated()` returns **Viewer**, not Editor, and `parse_default_role` maps an unset or empty `RBAC_DEFAULT_ROLE` to Viewer (`src/services/role_store.rs`). This record's Decision text names `editor` as the default "preserving the pre-RBAC grant"; **that clause no longer holds** and is superseded by this note: Editor and above must be granted (an explicit row, `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the legacy Admin fallback) or opted into for every signer with `RBAC_DEFAULT_ROLE=editor`. The lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. A consequence for the removal semantics: under the new default, removing an Editor or Admin row now reduces authority, and removing a Viewer row no longer raises it; the removal-raises-authority case is still covered under an explicit `editor` default (`removing_a_viewer_assignment_is_not_a_revocation`). Role-change audit, retry and multi-process tests (census work item 6) remain undone. Checked by `cargo test --lib -- rbac role_store auth security_profile admin` (127 passed; two GPU tests matched by the filter fail here for want of a CUDA device).
+
+## Amendment — 2026-12-20, role-change audit (`83b7997a3`)
+
+Census work item 6 is built. Every grant or revoke writes one `role_audit` row (actor, target, old role, new role, time) in the same transaction as the role update, so concurrent changes to one target chain (the second record's old role equals the first's new role). A change that leaves the explicit role unchanged, including a retried DELETE, writes no record; `NULL` means "no explicit assignment", so a revoke records `new_role = NULL`. The table is created idempotently in `RoleStore::new`, the store's own inline-DDL scheme (it has no file under `migrations/`); `audit_for(target)` reads a target's history. Tests (`src/services/role_store.rs`): one record per change, an idempotent retried revoke, two concurrent changes to one target. Checked by `cargo test --lib role_store` (32 passed) and `cargo test --lib rbac` (17 passed). Still not covered: a race between two *processes* (the concurrency test is two tasks on one store, which share one serialised connection), and there is no HTTP surface for reading the audit.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
+
+- `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source; parsing, the fail-closed rule, role resolution and mutations are unchanged.
+
+The decision holds.
+
+## Amendment — 2026-12-22: two processes on one role store, a route to read the audit, and role changes on open sockets (`a12e720ee`)
+
+This closes the two gaps the amendment of 2026-12-20 named under "Still not covered".
+
+**Two processes (`1a4a51592`).** Five tests in `src/services/role_store.rs` (`two_processes_*`) start two more copies of the test binary, each with its own `RoleStore` on one SQLite file, and release them together round by round. On the previous code all five failed. What they found:
+
+- Role changes ran in deferred transactions that read and then wrote. When the other process committed in between, SQLite refused the write at once with "database is locked", whatever the busy timeout. Two processes changing one target failed in 8 rounds of 8; two Owners removing each other, in 37 to 39 of 40.
+- `bootstrap_owner_from_env` looked for a role and then set one in a second transaction. An explicit role assigned by another process in between was overwritten with Owner, or the start failed on the lock (197 to 199 rounds of 200).
+- Two processes creating the store on a new file could collide ("table user_roles already exists", 0 to 3 of 200).
+
+The invariants held even so: no run removed the last Owner, and the audit records chained. The loss was refused operations, including an Owner's demotion of an Admin who was granting a role at that moment. Every role write and the store's set-up now take the write lock at the start (`BEGIN IMMEDIATE`), and the bootstrap grants Owner in one transaction only if the key has no role. A second writer waits for the first, up to the connection's 5 s busy timeout, and then reads what it committed. On a deliberately saturated disk that wait can run out (measured: refused after 5,006 ms and more; before the change, after 0 ms), so a caller must still be ready for a storage error; the change is then not made. The racing stores in the tests do not wait for the disk (`f58d843b8`).
+
+**`GET /api/admin/rbac/audit?target=&before=&limit=`.** Read-only and Admin or Owner, by the same `verify_admin` call as `GET /api/admin/rbac/users`, before the query is read. Newest first, 50 records by default and 200 at most; `next_before` reads the next page. A record is `id`, `actor`, `target`, `old_role`, `new_role` and `at`: public keys, role names and a time. A storage failure answers 500 with no detail. `tests/rbac_audit_http_test.rs` covers anonymous (401), unassigned, Viewer and Editor (403), and Admin and Owner (200) callers, each with the route gate in front and with the handler alone, so removing the handler's own check fails the test although the gate would still refuse.
+
+**Open sockets (found by an independent review).** `/wss` read the role once, when the socket authenticated, so an Editor demoted to Viewer went on dragging. Now every drag and pin message reads it first, through `effective_access_level`, the function REST uses; `handle_layout_write` is the only way to those handlers. Reading per message was chosen over closing the sockets of a changed key because it also sees a change made by another process or by editing the store, it needs no register of sockets by key, and a demoted user keeps the read-only view they are still entitled to. The cost is one indexed SQLite read per message, about 60 a second for each held node from our own clients, during which that one connection waits. A hold ends when its owner may no longer drag.
+
+A refusal used to be only logged. The client now receives `layoutWriteRefused` with its role, what is missing and a sentence for the user, which the web client and the headset show. This matters because unlisted signers have been Viewers since 2026-12-20: in production, where nothing sets `RBAC_DEFAULT_ROLE`, they can look but not drag. The server logs the default in force once at start-up ("RBAC: unassigned-signer default role is ..."). `tests/wss_layout_write_roles.rs` drives the real handler over real sockets; on the code before it failed because a demoted Editor was still answered `nodeDragStartAck`. The headset part was written without a Godot binary and has not been run. Not covered: revoking a key or ending a session does not close an open socket.
+
+`unsigned_write_audit` has no read route; this one does not show it.
+
+**Evidence.** Library tests at the code tip, with 8 test threads and the two-process tests among them: 2180 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The two-process tests also passed alone. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. The lattice, the default role and the transactions are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `f58d843b8..fc5075037`:
+
+- `src/models/rbac.rs`: comments only.
+- `src/services/role_store.rs`: formatting only.
+- `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `tests/wss_layout_write_roles.rs`: the test follows the socket rule that a power user's connection ends with the level.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

@@ -9,7 +9,26 @@
 // source event yet renders as "awaiting data source" with its source NAMED and
 // NO numeric value. A computed KPI carries the value it was evidenced with.
 
-export type KpiStatus = 'computed' | 'awaiting_data_source';
+export type KpiStatus = 'computed' | 'awaiting_data_source' | 'no_decided_cases';
+
+/**
+ * Decisions behind a decision-derived KPI, by who signed them
+ * (`services/kpi_compute.rs::SignerCounts`). Owner rulings 2026-12-20: a
+ * custodial approval (a key an agent holds on the owner's behalf) and an
+ * agent-only approval are counted apart and never as a human's.
+ */
+export interface RawSignerCounts {
+  human: number;
+  custodial: number;
+  no_human_signer: number;
+  unlabelled: number;
+  system: number;
+  /**
+   * Writes through `POST /api/ingest/writeback`: an unsigned administrative
+   * write, never a human review. Older servers omit it.
+   */
+  unsigned_administrative?: number;
+}
 
 /** One tile as the server emits it (`services/kpi_compute.rs::KpiTile`). */
 export interface RawKpiTile {
@@ -25,6 +44,7 @@ export interface RawKpiTile {
   snapshot_id?: number;
   window_days?: number;
   source: string;
+  signers?: RawSignerCounts;
 }
 
 /** The `/api/kpi/summary` payload (`services/kpi_compute.rs::KpiSummary`). */
@@ -52,6 +72,31 @@ export interface KpiTileView {
   source: string;
   /** The honest label for an awaiting KPI. Absent for a computed one. */
   awaitingText?: string;
+  /**
+   * Who signed the decisions behind this KPI, e.g. "signed: 3 human · 1
+   * custodial · 1 no human signer". Present whenever the server sent a split,
+   * computed or not, so a window with only custodial decisions says so.
+   */
+  signersText?: string;
+}
+
+/**
+ * Describe a signer split. Human, custodial and no-human-signer counts are
+ * always shown (zero included) so the absence of human review is visible;
+ * unlabelled, gate and unsigned administrative decisions only when present.
+ */
+export function formatSigners(s: RawSignerCounts): string {
+  const parts = [
+    `${s.human} human`,
+    `${s.custodial} custodial`,
+    `${s.no_human_signer} no human signer`,
+  ];
+  if (s.unlabelled > 0) parts.push(`${s.unlabelled} unlabelled`);
+  if (s.system > 0) parts.push(`${s.system} system gate`);
+  if (typeof s.unsigned_administrative === 'number' && s.unsigned_administrative > 0) {
+    parts.push(`${s.unsigned_administrative} unsigned administrative`);
+  }
+  return `signed: ${parts.join(' · ')}`;
 }
 
 /**
@@ -86,6 +131,7 @@ export function formatKpiValue(kpi: string, value: number, unit?: string): strin
  */
 export function normaliseKpiTile(t: RawKpiTile): KpiTileView {
   const isComputed = t.status === 'computed' && typeof t.value === 'number';
+  const signersText = t.signers ? formatSigners(t.signers) : undefined;
 
   if (!isComputed) {
     return {
@@ -93,7 +139,9 @@ export function normaliseKpiTile(t: RawKpiTile): KpiTileView {
       label: t.label,
       computed: false,
       source: t.source,
-      awaitingText: 'awaiting data source',
+      awaitingText:
+        t.status === 'no_decided_cases' ? 'no human-decided cases' : 'awaiting data source',
+      signersText,
     };
   }
 
@@ -114,6 +162,7 @@ export function normaliseKpiTile(t: RawKpiTile): KpiTileView {
     sampleCount: t.sample_count,
     snapshotId: t.snapshot_id,
     source: t.source,
+    signersText,
   };
 }
 

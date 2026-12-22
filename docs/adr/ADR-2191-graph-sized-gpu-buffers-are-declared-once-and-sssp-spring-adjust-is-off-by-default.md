@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 688775d17f80f7fd24304402f71af5fcfd529e51
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -91,3 +91,32 @@ An independent review of the first implementation found one regression and five 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` over the governed paths). **Decision item 9 lists the node-indexed state a graph change clears, and the list is now incomplete.** ADR-2204 S4a adds one graph-sized buffer, `repulsion_strength` (`buffers.rs:157`, declared once in the `graph_sized_buffers!` macro with fill `zero`), and `resize_buffers` / the topology-change path now also clears it and resets `repulsion_uploaded` (`buffers.rs:303`), so the kernel runs classic repulsion until `upload_repulsion` runs again. Read item 9 as "... degree weights, **the FA2 repulsion buffer**, the hold overlay's rest lengths ...". The rename `node_degrees` to `community_degrees` (community detection no longer shares the repulsion buffer, `8fe7f284c`) does not change the declared-once rule. The SSSP spring default (off) and the clear-on-change rule for SSSP, mask, community labels and `SemanticGpu` are unchanged. Not run: GPU tests.
 
 > Note 2026-11-21: `src/handlers/settings_handler/types.rs` is removed from `verified_paths`: the whole `settings_handler` module was never mounted and has been deleted (`688775d17`, SETTINGS-HANDLER-DEAD). No decision in this record depended on it; the live settings path is `settings/api/settings_routes.rs` over `sqlite_settings_repository.rs`. Re-verified at `688775d17`.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 688775d17..a33927b16 -- scripts/gpu-physics-gate.sh` (one commit, `fbb46da25`). The only change is the preflight file check at `scripts/gpu-physics-gate.sh:75-76`: it was `[[ -f agentbox/schema/federation-kinds.json ]]` (dying with "the agentbox submodule is not checked out") and is now `[[ -f src/uri/federation-kinds.json ]]` (dying with "the embedded federation contract is missing from src/uri"), following the ADR-2021 contract move. This record's claim about the gate is that it "runs all of the above plus the CI CPU crates, clippy, fmt and this index check"; that still reads true: `cargo fmt --all --check` `:90`, CPU crates build, clippy and test `:93-98`, the lib suite with the buffer-registry tests `:101`, the lifecycle and SSSP tests under `compute-sanitizer` memcheck `:108-111` (minimum `LIFECYCLE_MIN_TESTS=12`, `:44`), the force-kernel harness `:116-118`, the clippy ceiling `:123-129` and the ADR index check `:132-139`. Every other governed path (the unified GPU compute modules, `sssp.rs`, `physics_config.rs`, `sqlite_settings_repository.rs`, `pathfinding.rs`, the `.cu` source and the force-kernel harness) is unchanged in the range, so the decision (declared-once graph-sized buffers, SSSP results cleared on graph change, SSSP spring adjustment off by default) holds as written. Not run: no GPU test, no cargo command, no gate run. Note for the gate itself: its `KNOWN_STALE_ADRS` list (`:34`) still names only seven older records, so the ADR index step fails on any record in this re-verification round until it is re-stamped. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/utils/unified_gpu_compute/buffers.rs` (`4c284ab5f`): test code only. The registry scan's comment stripper now blanks string literal contents, so the module's own fixture (a two-field `UnifiedGPUCompute` in a raw string) no longer replaces the real struct when `buffers.rs` is listed after `construction.rs`; `every_device_buffer_field_is_registered_fixed_extent_or_nested` now passes and checks the real fields.
+
+The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). The SSSP migration and its marker are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`sqlite_settings_repository.rs`: the owner key of a per-user settings row is lower-cased before use, so one user has one set of rows. No physics value, default or query changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `9f92ab6b5..fc5075037`:
+
+- `src/adapters/sqlite_settings_repository.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/utils/unified_gpu_compute/buffers.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

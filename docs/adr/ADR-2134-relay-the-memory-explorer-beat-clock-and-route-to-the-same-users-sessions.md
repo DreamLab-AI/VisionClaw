@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 01196ca74206359e715febfed56e77fc6d1affc2
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -146,3 +146,35 @@ Governed-path change: `src/actors/client_coordinator_actor.rs` applies the parse
 `client_coordinator_actor.rs` recomputes every client's filter and sends its counts on each graph change, sends `filter_update_error` when the graph cannot be read, and maps `filter_update` through `apply_filter_update`. Same-user relay is untouched. **Decision unaffected.**
 
 **Owner ruling (2026-11-16).** Accepted. The owner ratified this record in session on 16 November 2026; `decision_status` is `accepted`. Implementation and activation are unchanged by the ruling: activation stays `staged` until the run its review trigger names.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `01196ca74..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `client_coordinator_actor.rs`: each broadcast names its audience, and four text frames now go only to sessions that may read their source (ADR-2136).
+
+The relay to the same user's other sessions is untouched, and its test passes. The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/message_routing.rs` (`33aeaec2a`): the five drag and pin arms became one. The `beatClock` and `memoryRoute` relay arm is untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/handlers/socket_flow_handler/message_routing.rs`: drag and pin messages go through the same role check; the clock relay is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/handlers/socket_flow_handler/message_routing.rs`: two log lines record a size or a type instead of the frame. The relay is unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/handlers/socket_flow_handler/message_routing.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

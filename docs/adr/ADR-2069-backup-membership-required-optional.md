@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2069 — Ratify the required/optional backup membership contract and refuse incomplete backup sets
 
+> **Current state, 2026-12-21.** **A published backup set is not always complete.** At `57e2960d6`: the headset pairing store (`headset-signer.sqlite3`) is in neither the required nor the optional list, so it is left out without a word; and setting `DBS=` limits both the run and the check of required members, so a partial set is published. The required list is now four databases (settings, enrichment, kpi, shares). Do not set `DBS=` for a backup you mean to restore from.
+
 ## Context
 - `docs/DATA-authority-erasure.md` (Known divergences, "Backup coverage is partial") states that
   "missing databases are skipped if at least one backs up".
@@ -70,3 +72,13 @@ fi
 
 No code was changed. `docs/DATA-authority-erasure.md` was edited in the same change to replace the
 incorrect sentence and to record this ADR under `## Remediation — 2026-09-05`.
+
+## Correction — 2026-12-21 (a fourth required member; Oxigraph has a backup)
+
+Two statements above are out of date, and both of this record's review triggers have fired.
+`REQUIRED_DBS` in `scripts/backup-sqlite.sh:75` has a fourth member, `shares.sqlite3`. Oxigraph is
+no longer without a backup: `crates/visionclaw-backup` (ADR-2103, on `main` since merge
+`4f02b817c`, 2026-11-16) dumps it, and applies this record's contract to its own run, with Oxigraph
+and the same four databases required and `liveness` optional
+(`crates/visionclaw-backup/src/run.rs:16-24`). The membership decision holds in both tools.
+There is still no cross-store consistent restore. Checked by reading.

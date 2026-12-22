@@ -17,6 +17,8 @@ lineage: legacy ADR-063 (minted URNs may return null), ADR-105 (convergence); di
 
 # ADR-2025 — cross_from_agentbox is a closed kind-map that returns None, never a synthetic ID, for unmapped URNs
 
+> **Current state, 2026-12-21.** **The acceptance condition below (a fixture run in both repositories with the Agentbox maintainers) cannot be met.** Agentbox was retired on 19 December 2026. The closed map still holds, but it is read from `src/uri/federation-kinds.json`, and `bead` crosses as well as agent, activity and thing. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 Inbound `urn:agentbox:*` identifiers arrive at the federation boundary and must
@@ -59,3 +61,13 @@ both ends plus `owner_did` for audit recovery.
 CP-01/02/04/05. Owner remains jjohare with agentbox identifier maintainers. The stated Rust closed map remains intact. A paired fixture shows that the JS bridge additionally maps beads, while Rust returns None. This is a supported-kind divergence to decide jointly, not evidence that every incoming kind should receive an ID.
 
 **Acceptance condition:** bind bytes/serialisation, complete address grammar and kind/elevation support to a shared versioned fixture run in both repositories. Test malformed precomputed addresses and persisted round-trip recovery. Preserve explicit unmapped outcomes and existing decision status. Reopen on hash, parser, scope or kind-map changes. See the [identifier review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/federation-identifiers.md) and [paired receipt](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/evidence/federation-identity-probe.json). These are helper-level results, not deployed-ingest certification.
+
+## Correction — 2026-12-21 (`bead` crosses, and the map is data)
+
+The Decision above lists `agent`, `activity` and `thing` and says every other kind returns `None`.
+That stopped being true with ADR-2072: `bead` crosses as well, keeping its content address. The map
+is also no longer written out in the function. `cross_from_agentbox` (`src/uri/mod.rs:782-838` at
+`57e2960d6`) reads which kinds cross from `src/uri/federation-kinds.json` and owns only the
+constructor for each target kind. The rule this record decides still holds: the map is closed, and
+`memory`, unknown and refused kinds return `None`, never a synthetic identifier. The 2026-09-04
+statement that Rust returns `None` for beads is superseded. Checked by reading.

@@ -832,9 +832,20 @@ async fn try_store_in_pod(
 
 /// GET /api/image-gen/status/{job_id}
 pub async fn get_job_status(path: web::Path<String>) -> HttpResponse {
-    let job_id = path.into_inner();
+    job_status_from(&comfyui_base(), path.into_inner()).await
+}
+
+/// [`get_job_status`] from the ComfyUI server at `base`.
+async fn job_status_from(base: &str, job_id: String) -> HttpResponse {
+    // ComfyUI's prompt ids are UUIDs; anything else could change the path asked for.
+    if job_id.len() != 36 || Uuid::try_parse(&job_id).is_err() {
+        return HttpResponse::BadRequest().json(json!({ "error": "job_id is not a job id" }));
+    }
     let client = Client::new();
-    let history_url = format!("{}/history/{}", comfyui_base(), job_id);
+    let history_url = format!(
+        "{base}/history/{}",
+        crate::services::github::url_path::encode_path_segment(&job_id)
+    );
 
     match client.get(&history_url).send().await {
         Ok(r) => {
@@ -964,6 +975,54 @@ mod agent_key_tests {
         assert!(!check_agent_key(Some("real-key"), Some("real-ke")));
         assert!(!check_agent_key(Some("real-key"), Some("real-keyy")));
         assert!(!check_agent_key(Some("real-key"), Some("REAL-KEY")));
+    }
+}
+
+#[cfg(test)]
+mod job_id_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn a_job_id_that_is_not_comfyuis_is_never_sent() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        for id in [
+            "../queue",
+            "..",
+            "a/../../system_stats",
+            "x?y=1",
+            "x#frag",
+            "a%2fb",
+            "%2e%2e",
+            "http://169.254.169.254/latest",
+            "",
+            "{6ec3e1f6-2d3c-4b0e-9f53-0d6a4a3b2c1d}",
+        ] {
+            let answer = tokio::select! {
+                _ = listener.accept() => panic!("{id:?} was sent"),
+                answer = job_status_from(&base, id.to_string()) => answer,
+            };
+            assert_eq!(answer.status(), 400, "{id:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_id_comfyui_gave_is_asked_for() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let id = Uuid::new_v4().to_string();
+        let served = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+            stream.write_all(reply).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        assert_eq!(job_status_from(&base, id.clone()).await.status(), 200);
+        let request = served.await.unwrap();
+        assert!(request.starts_with(&format!("GET /history/{id} HTTP/1.1")));
     }
 }
 

@@ -326,7 +326,9 @@ mod registry_tests {
     /// Types that are device memory in themselves.
     const DEVICE_TYPES: &[&str] = &["DeviceBuffer", "DeviceBox", "DeviceVariable", "DeviceSlice"];
 
-    /// Source with `//` and `/* */` comments removed (doc comments mention `DeviceBuffer`).
+    /// Source with `//` and `/* */` comments removed (doc comments mention `DeviceBuffer`)
+    /// and the contents of string literals blanked (a fixture may spell a struct in a
+    /// string); the quotes themselves are kept.
     fn strip_comments(src: &str) -> String {
         let mut out = String::with_capacity(src.len());
         let b = src.as_bytes();
@@ -334,15 +336,16 @@ mod registry_tests {
         while i < b.len() {
             if in_str {
                 if b[i] == b'\\' && i + 1 < b.len() {
-                    out.push(b[i] as char);
-                    out.push(b[i + 1] as char);
+                    out.push_str("  ");
                     i += 2;
                     continue;
                 }
                 if b[i] == b'"' {
                     in_str = false;
+                    out.push('"');
+                } else {
+                    out.push(' ');
                 }
-                out.push(b[i] as char);
                 i += 1;
             } else if b[i] == b'"' {
                 in_str = true;
@@ -518,6 +521,26 @@ mod registry_tests {
                 ));
             }
         }
+    }
+
+    /// A struct written inside a string literal is text, not a struct. This
+    /// module's own fixture above declares a two-field `UnifiedGPUCompute` in
+    /// a raw string; read as source it replaced the real engine whenever
+    /// `buffers.rs` was listed after `construction.rs` (directory order), and
+    /// the registry scan then saw two fields.
+    #[test]
+    fn a_struct_inside_a_string_literal_is_not_scanned() {
+        let src = strip_comments(
+            "struct Real { a: DeviceBuffer<f32> }\n\
+             const FIXTURE: &str = \"struct Real { b: usize }\";\n\
+             const RAW: &str = r#\"struct Fake { c: DeviceBuffer<f32> }\"#;\n",
+        );
+        let found = structs(&src);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found["Real"],
+            vec![("a".to_string(), "DeviceBuffer<f32>".to_string())]
+        );
     }
 
     #[test]

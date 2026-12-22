@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -452,3 +452,156 @@ Governed-path change since `b188b0397`: `src/actors/event_coordination.rs` is de
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 745a46f12..66326c866` over the governed paths). Governed changes since `745a46f12`: `Cargo.toml` (dependency bumps (`validator` 0.20, `utoipa` 6, `utoipa-swagger-ui` 10, `lru` 0.16.3, the four `solid-pod-rs` crates to 0.5.0-alpha.26, `horned-functional` removed), `shared-corpus-layout` in the default features, and the workspace members listed there. ) and `src/actors/elevation_actor.rs` (one `vault::parse` call takes a `Rules` argument; no import or crate boundary moved). **Counts moved:** the workspace now has **19** members (the 12 this record counted, plus `visionclaw-wire`, `visionclaw-integration-tests`, `visionclaw-memory-cloud`, `visionclaw-tri-layout`, `visionclaw-jev`, `visionclaw-splat`, `visionclaw-backup`); `exclude` is unchanged (`xr-client/rust`, `agentbox/crates/headroom-napi`). `layer_direction.rs` and `ci.yml` are unchanged since the stamp. The split is still partial; the decision holds.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed changes in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23; `src/actors/elevation_actor.rs` records the signed kind-31402's event id on a newly opened case (`request_event_id`) and builds its `PanelDefinition` and `ActionRequest` from the forum crate's types; `src/actors/decision_elevation_actor.rs` builds the same two types from the crate. No crate boundary or workspace member moves; the root crate gains `src/services/signed_decision.rs`. The decision holds.
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+The governed actor changes are configuration and wiring only: the elevation and decision-elevation actors pass the enrichment store to the decision subscription as its cursor (`9261a2fad`); `agent_monitor_actor.rs` and `task_orchestrator_actor.rs` handle an unconfigured Management API or MCP host (`6a498d9a7`). No crate boundary moves. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `Cargo.toml` adds a direct `nostr = 0.43.1` dependency (default features off; `std`, `nip44`, `nip46`) to switch on NIP-46 in the version `nostr-sdk` 0.43 already locks; `Cargo.lock` gains only an edge from `nostr` 0.43.1 to the already-present `aes`. Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): the elevation actors' `CaseDecision` record carries the responder's roster label, a no-human-signer mark and the request signer into the stored row (`decision_record`); the relay intake labels the responder from the roster and refuses a custodial key answering this service's own request unless agent-only sign-off is allowed. Gate, PR and status logic are untouched. The crate split is untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`c7a362f84`)
+
+Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
+
+- `src/actors/elevation_actor.rs` (`dfc130782`): the approve path no longer opens an ontology pull request when its decision record is refused by the store; no crate boundary or dependency changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`2d60c56ee`)
+
+Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
+
+- `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`df0b05275`, `75ff68f60`): the actors open cases insert-only, bind approvals to the request they cite, and read the production profile from the one determination in `src/config/security_profile.rs`. They stay in the root crate; no crate boundary moves.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`54c63b4d7`)
+
+Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs` (new, `pub(crate)`), `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/mod.rs`: the two elevation actors share one application module and drive from the store. Both stay in the root crate's `src/actors`, which this decision leaves in the root binary; no crate boundary or layer direction changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`7f7a147de`)
+
+Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`e673cf23c`), `src/services/github_pr_service.rs` (`b7b9efd49`): the boot reconciliation, drive gate and pre-request check stay in the root crate's actor layer, reading the store through the existing adapter; the pull-request service stays a root-crate service. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`1c2640eda`)
+
+Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
+
+- `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
+
+The decision holds.
+
+
+## Re-verification — 2026-12-21 (`937e89d51`)
+
+Governed change in `459064b4a..937e89d51` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The unconfirmed-request bound is measured in time and checks, a closure at the bound publishes the existing expiry receipt, and each actor starts its decision subscription only after boot reconciliation has succeeded (`spawn_decision_subscription`, the existing spawning code moved, not new code). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`3fd54f7dd`)
+
+Governed change in `937e89d51..3fd54f7dd` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. Boot reconciliation now starts the relay intake and waits for its paged catch-up of missed decisions before the drive gate opens (`case_application::await_catch_up`; the intake in `src/services/acsp/client.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`9c55d0fc4`)
+
+Governed change in `3fd54f7dd..9c55d0fc4` (an independent review; ADR-2233 note of the same date): `src/actors/case_application.rs`, `src/actors/decision_elevation_actor.rs` and `src/actors/elevation_actor.rs` change inside the existing root actors only. The boot gate no longer waits for the relay intake; each case is confirmed with the forum immediately before it is applied (`case_application::confirm_at_point_of_use`, over the new root-crate module `src/services/acsp/forum_confirmation.rs`). No module moves between crates, no crate or workspace member is added, and the root binary's startup wiring is unchanged. The decision holds.
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `src/actors/case_application.rs`, both elevation actors and `src/services/acsp/*` change for an independent review's conditions (failure classes, the drive's configuration gate, the merge poll's in-flight flag); a new root-library module `src/services/vault_apply.rs` holds the governed `vault apply` (ADR-2234, proposed) in the root library because the admission, the case lifecycle store and the forum confirmation it must reuse live there. No crate boundary moved and no crate was added; the `vault` crate gains an optional dependency on the root library behind its `apply` feature, so its default build is unchanged. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `src/actors/case_application.rs` releases a case of the new `not-held` class by a read; a new root-library module `src/services/vault_verify.rs` (the event checks of `vault verify`) sits beside `vault_apply.rs` because the admission and the forum confirmation it reuses live there. No crate boundary moved and no crate was added; the `vault` crate's optional dependency on the server library is unchanged and gains an optional `env_logger`. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `visionclaw-actors`: `BroadcastMessage` names its audience and `AuthenticateClient` carries the session's read access (ADR-2136); the callers under `src/actors` follow.
+
+No crate or dependency direction changed. The decision holds.
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `src/actors/presence_actor.rs` gains a member cap, passed down to the `visionclaw-xr-presence` aggregate it already used. No crate boundary or dependency edge changes. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
+- `src/actors/presence_actor.rs`: a room has a member cap, and a dead session no longer holds a place (ADR-2157). No layer boundary moved.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+**Its machine check fails, and this note does not change its list.** `layer_direction.rs` reports three edges. Two were there at `57e2960d6`: `vault` depends on the server crate (the `apply` feature, ADR-2234) and `visionclaw-domain` on `vault-core` (one visibility rule, ADR-2221). The third is new and test-only: `visionclaw-backup` uses `visionclaw-adapters` in its restore tests (`bd1b49b28`). Whether to allow these edges or remove them is open; the CI job that runs the check fails until then.
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`; `src/actors/case_application.rs` asks a new rule beside the enrichment store which signed verbs approve a case, and marks a `not-held` case as needing a person after 24 h. The new root-library module `src/services/vault_files.rs` (the vault lock and the page write) sits beside its one caller, `vault_apply.rs`. No crate was added and no crate boundary moved. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`94ec690d8`)
+
+Governed changes in `5b27585e1..94ec690d8`:
+
+- `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
+- `crates/visionclaw-integration-tests/tests/layer_direction.rs`: the check passes again, with two stated exceptions; see below.
+- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
+
+**The machine check passes.** `layer_direction.rs` had reported three edges:
+
+- `visionclaw-backup` to `visionclaw-adapters` (test-only, `bd1b49b28`) is removed. The recovery drill writes its own provenance records, and the test that uses the server's writer moved to the server package, `tests/backup_provenance.rs`.
+- `visionclaw-domain` to `vault-core` (`5b7317396`, ADR-2221) is allowed. `vault-core` is a leaf, so the edge points down. It gives the domain the one visibility rule; a second copy could drift and publish a page.
+- `vault` to `visionclaw-server` (`710c29e15`, ADR-2234) is allowed only as an optional dependency that no default feature turns on, which the check now tests. `vault apply` runs the server's own decision admission, case lifecycle and forum confirmation, and those live in the root crate's actors, handlers, services and SQLite adapter.
+
+**Open item.** The last two are allowances, not a settled layout. Removing the `vault` edge needs those parts of the root crate moved to a lower crate, which belongs with the unfinished actor extraction. The owner may still rule against either.
+
+**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Note — 2026-12-22: where the backup test lives
+
+The note for `94ec690d8` says the test that uses the server's provenance writer moved to the server package. It is back in `visionclaw-backup`, reading a fixture that the adapters crate checks against its writer. No crate edge returns, and `layer_direction.rs` passes.
+
+## Re-verification — 2026-12-22 (`527657593`)
+
+Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `src/actors/case_application.rs` holds and retries a case of the new forum class `not-yet-consistent`. No crate, dependency or crate boundary changed. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`0d568ff0b`)
+
+The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
+
+- `src/actors/case_application.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
+
+**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+Three actors in `src/actors` pass a speaker with each transcript. No code moves between crates and no dependency direction changes. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
+
+- `src/actors/case_application.rs`: formatting only; comments only.
+- `src/actors/decision_elevation_actor.rs`: formatting only; comments only.
+- `src/actors/elevation_actor.rs`: a spoken line now names its speaker, a spoken request is authorised first and answered to that user only; no module moved between crates; comments, and example names in one test, only; formatting only; comments only.
+- `src/actors/elevation_voice.rs`: a module comment on who decides whether speech may open or rank a case.
+- `src/actors/mod.rs`: comments only.
+- `src/actors/voice_interface_actor.rs`: as in `elevation_actor.rs`, for spoken settings changes; no module moved between crates.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

@@ -438,9 +438,9 @@ SELECT ?child ?parent WHERE {
 
 ## 8. Provenance graph
 
-Successful debriefs publish Nostr beads whose provenance is recorded in `vfg:provenance`
-using PROV-O (PRD-022). Writes are idempotent — re-running a debrief updates rather than
-duplicates the activity.
+The shape PRD-022 defines for bead provenance in `vfg:provenance`, using PROV-O. **Nothing
+writes it:** the briefing workflow was deleted on 21 December 2026 (ADR-2085), and the writer
+for these triples was never connected.
 
 ```turtle
 vfn:bead-abc a vf:Bead ;

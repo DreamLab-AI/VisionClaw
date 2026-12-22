@@ -214,18 +214,21 @@ pub fn map_event_to_observation(ev: &TapEvent, allowed_pubkeys: &[String]) -> Ta
     }
 }
 
-/// Verify a raw Nostr event object's signature via `nostr_sdk`. Returns whether
-/// the BIP-340 signature (and the derived event id) check out. An unparseable
-/// event is treated as unverified. This is the ONLY cryptographic step, kept out
+/// The tap's view of a relay event object, with its signature checked via
+/// `nostr_sdk`. A verified event is named by its decoded id and key, not by the
+/// text the relay sent; one that does not parse as an event is unverified.
+/// `None` for a malformed shape. This is the ONLY cryptographic step, kept out
 /// of the pure mapper.
-fn verify_event_signature(obj: &Value) -> bool {
-    match serde_json::to_string(obj)
+fn checked_tap_event(obj: &Value) -> Option<TapEvent> {
+    let verified = Event::from_json(obj.to_string())
         .ok()
-        .and_then(|raw| Event::from_json(&raw).ok())
-    {
-        Some(ev) => ev.verify().is_ok(),
-        None => false,
+        .filter(|event| event.verify().is_ok());
+    let mut tapped = TapEvent::from_value(obj, verified.is_some())?;
+    if let Some(event) = verified {
+        tapped.id = event.id.to_hex();
+        tapped.pubkey = event.pubkey.to_hex();
     }
+    Some(tapped)
 }
 
 /// The connection layer: subscribes to a relay and drives accepted fires into
@@ -350,8 +353,7 @@ impl CanaryNostrTap {
     /// Verify, map and (on accept) observe a single relay event object. Logs
     /// every accepted and rejected fire.
     async fn handle_event_obj(&self, obj: &Value) {
-        let sig_verified = verify_event_signature(obj);
-        let tap_event = match TapEvent::from_value(obj, sig_verified) {
+        let tap_event = match checked_tap_event(obj) {
             Some(e) => e,
             None => {
                 warn!("[canary-tap] rejected fire: malformed event shape (no pubkey/kind)");
@@ -392,4 +394,27 @@ fn parse_allowed_pubkeys(raw: &str) -> Vec<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nostr_sdk::prelude::{EventBuilder, Keys};
+
+    #[test]
+    fn a_verified_fire_is_named_by_its_computed_id_and_key() {
+        let keys = Keys::generate();
+        let event = EventBuilder::text_note("{}").sign_with_keys(&keys).unwrap();
+        let mut obj = serde_json::to_value(&event).unwrap();
+        for field in ["id", "pubkey"] {
+            obj[field] = obj[field].as_str().unwrap().to_ascii_uppercase().into();
+        }
+        let tapped = checked_tap_event(&obj).unwrap();
+        assert!(tapped.sig_verified);
+        assert_eq!(tapped.id, event.id.to_hex());
+        assert_eq!(tapped.pubkey, keys.public_key().to_hex());
+
+        obj["content"] = "changed".into();
+        assert!(!checked_tap_event(&obj).unwrap().sig_verified);
+    }
 }

@@ -114,6 +114,8 @@ copies of the store (the newest two checkpoints are kept).
 
 Consequence for the RPO: Oxigraph is as old as the latest checkpoint (up to the
 checkpoint interval plus the backup interval), the SQLite files as old as the run.
+Measured figures, their limits and what to restore for each graph are in
+[Oxigraph recovery](../DATA-authority-erasure.md#oxigraph-recovery-measured-2026-12-22).
 
 ## Where the backups go: `/mnt/dell`
 
@@ -148,7 +150,7 @@ For another installation, explicitly provision and verify each step:
 4. Mount `/mnt/dell` on the host, copy and edit the two example units (set
    `VISIONCLAW_BACKUP_CHECKPOINT_DIR` to the checkpoint directory as the host sees it,
    and `DATA_DIR`), then `systemctl enable --now visionclaw-backup.timer`.
-5. Check the server log for `ontology checkpoint: wrote`, run `visionclaw-backup verify` on the first run, then a `restore` into an empty directory on the live data and time it: that figure is the RTO ADR-2103 asks for.
+5. Check the server log for `ontology checkpoint: wrote`, run `visionclaw-backup verify` on the first run, then a `restore` into an empty directory on the live data and time it: that figure is the RTO ADR-2103 asks for. The drill in `crates/visionclaw-backup/tests/recovery_objectives.rs` measures the same steps on synthetic data.
 
 Evidence that the tool works: `docs/estate-closeout/2026-11-16/store-backup-restore-test.md`
 (synthetic fixtures), plus the linked deployment receipt (real stores).

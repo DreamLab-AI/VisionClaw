@@ -42,8 +42,8 @@ function warnIfServerInReleaseMode(status: number, sentDevToken: boolean): void 
  *
  * Returns `{}` when not authenticated. When authenticated in dev mode,
  * returns the dev bearer header (see the release-mode note
- * above `warnIfServerInReleaseMode`) plus `X-Nostr-Pubkey` when a pubkey is
- * known. Otherwise signs the request per NIP-98 and returns an
+ * above `warnIfServerInReleaseMode`), which the server takes as its own dev
+ * user. Otherwise signs the request per NIP-98 and returns an
  * `Authorization: Nostr <token>` header. NIP-07 extensions like Podkey may
  * also intercept, but their retry-on-401 approach is unreliable for
  * PUT/POST mutations, so we always sign ourselves.
@@ -60,13 +60,7 @@ export async function computeAuthHeaders(
   const user = nostrAuth.getCurrentUser();
 
   if (nostrAuth.isDevMode()) {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${nostrAuth.getDevSessionToken()}`,
-    };
-    if (user?.pubkey) {
-      headers['X-Nostr-Pubkey'] = user.pubkey;
-    }
-    return headers;
+    return { Authorization: `Bearer ${nostrAuth.getDevSessionToken()}` };
   }
 
   if (!user?.pubkey) {

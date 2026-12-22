@@ -209,9 +209,13 @@ tokio::task_local! {
 /// Pull the current owner pubkey from the task-local, falling back to
 /// empty string (global layer). Empty string is the PK sentinel for
 /// "no specific user" — avoids NULL in composite PK which breaks ON CONFLICT.
+/// Rows are keyed by the canonical spelling, so an owner has one set of them.
 fn current_owner_pubkey() -> String {
     CURRENT_OWNER_PUBKEY
-        .try_with(|cell| cell.clone())
+        .try_with(|cell| {
+            cell.as_deref()
+                .map(crate::services::role_store::canonicalise_pubkey)
+        })
         .unwrap_or(None)
         .unwrap_or_default()
 }
@@ -406,6 +410,29 @@ impl SqliteSettingsRepository {
                     )?;
                     for (name, sha1) in &files_owned {
                         stmt.execute(rusqlite::params![name, sha1])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
+    /// Forget the recorded hashes of `files` (pages no longer in the corpus).
+    pub async fn remove_file_sha1s(&self, files: &[String]) -> Result<(), SettingsRepositoryError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let files_owned: Vec<String> = files.to_vec();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                {
+                    let mut stmt =
+                        tx.prepare_cached("DELETE FROM sync_file_metadata WHERE file_name = ?1")?;
+                    for name in &files_owned {
+                        stmt.execute(rusqlite::params![name])?;
                     }
                 }
                 tx.commit()?;
@@ -1240,6 +1267,26 @@ mod user_filter_persistence_tests {
         } else {
             panic!("expected Alice's persisted filter, got {:?}", got.is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn an_owner_has_one_set_of_rows_however_the_key_is_spelled() {
+        let repo = mem_repo().await;
+        let key = "ab".repeat(32);
+        for (owner, value) in [(key.clone(), "first"), (key.to_ascii_uppercase(), "second")] {
+            CURRENT_OWNER_PUBKEY
+                .scope(
+                    Some(owner),
+                    repo.set_setting("note", SettingValue::String(value.into()), None),
+                )
+                .await
+                .expect("write");
+        }
+        let read = CURRENT_OWNER_PUBKEY
+            .scope(Some(key), repo.get_setting("note"))
+            .await
+            .expect("read");
+        assert!(matches!(read, Some(SettingValue::String(v)) if v == "second"));
     }
 
     #[tokio::test]

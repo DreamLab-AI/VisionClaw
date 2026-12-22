@@ -13,11 +13,12 @@
 
 pub mod client;
 pub mod events;
+pub mod forum_confirmation;
 pub mod key_file;
 
 pub use client::{AcspClient, CaseDecision};
 pub use events::{
-    build_action_request, build_action_response, build_case_status_update, build_panel_definition,
-    build_panel_retired, build_panel_state, build_panel_update, ActionPriority, ActionRequest,
-    CaseCategory, CaseSpec, PanelDefinition, SubjectKind,
+    build_action_request, build_case_status_update, build_panel_definition, build_panel_retired,
+    build_panel_state, build_panel_update, ActionPriority, ActionRequest, CaseCategory, CaseSpec,
+    PanelDefinition, SubjectKind,
 };

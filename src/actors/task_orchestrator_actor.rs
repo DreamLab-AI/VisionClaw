@@ -15,7 +15,7 @@
 //!     ↓ (HTTP POST)
 //! ManagementApiClient
 //!     ↓ (HTTP request)
-//! agentic-workstation:9090/v1/tasks
+//! $MANAGEMENT_API_HOST:9090/v1/tasks
 //! ```
 
 use actix::prelude::*;
@@ -112,6 +112,10 @@ async fn create_task_with_retry(
             }
             Err(e) => {
                 attempts += 1;
+                // An unconfigured Management API cannot succeed on retry.
+                if matches!(e, ManagementApiError::NotConfigured) {
+                    return Err(e);
+                }
                 if attempts >= max_retries {
                     error!(
                         "[TaskOrchestratorActor] Task creation failed after {} attempts: {}",

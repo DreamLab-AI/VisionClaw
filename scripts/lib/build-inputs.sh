@@ -38,10 +38,11 @@ BUILD_INPUT_PRUNE_DIRS="${BUILD_INPUT_PRUNE_DIRS:-target node_modules .git .venv
 #   *.rs            — Rust sources, including every crate's build.rs
 #   *.cu *.cuh      — CUDA kernels and their headers (compiled by build.rs)
 #   *.ptx           — pre-compiled PTX shipped alongside the kernels
+#   federation-kinds.json — embedded by the URI translator
 #   Cargo.toml      — root AND crate manifests: features, deps, members
 #   Cargo.lock      — the resolved dependency graph
 #   rust-toolchain*  and .cargo/config.toml — toolchain and target selection
-BUILD_INPUT_NAME_GLOBS="${BUILD_INPUT_NAME_GLOBS:-*.rs *.cu *.cuh *.ptx Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml config.toml}"
+BUILD_INPUT_NAME_GLOBS="${BUILD_INPUT_NAME_GLOBS:-*.rs *.cu *.cuh *.ptx federation-kinds.json Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml config.toml}"
 
 # Environment variables the build scripts declare as `rerun-if-env-changed`.
 # A change to any of these invalidates the binary without touching a file.

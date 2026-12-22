@@ -143,7 +143,9 @@ fn canonical_entity(page: &Page, ontology_type: &str, source_path: &str) -> Cano
         class_iri: Some(page.resource(namespace)),
         title: page.title(),
         // Only a `knowledge/` page reaches here (`declared_ontology_type`), and a
-        // knowledge page is public by `public: true` at every vocabulary version.
+        // knowledge page is public by `public: true` at every vocabulary version
+        // (a `visibility` that is not `public` vetoes; `Page::is_public` holds
+        // back a page in a `misc`/`_misc` folder by its path).
         public: page.is_public(vault_core::visibility::Rules::PublicFlag),
         kind,
         outbound_links,
@@ -384,7 +386,7 @@ A fixture class. See [[Body Only]].
     fn test_vocabulary() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf" }

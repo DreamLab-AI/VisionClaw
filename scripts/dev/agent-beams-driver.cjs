@@ -1,15 +1,17 @@
 // Dev driver — embody a swarm in VisionClaw and stream agent-action beams.
 // See docs/how-to/operations/agent-beams-dev-driver.md. Dev/demo only: it
-// mints a throwaway Nostr identity and uses the session realm.
-// Drive agent-action beams into VisionClaw: login (NIP-42-style signed event) → session
-// token → register the swarm as agent nodes → stream notifications/agent_action over
-// /wss/agent-events. usage: node beam-driver.cjs <minutes> [flagTargets=0|1]
+// mints a throwaway Nostr identity and signs each request with it (NIP-98).
+// The identity needs the editor role: grant it to the public key printed below.
+// Drive agent-action beams into VisionClaw: register the swarm as agent nodes → stream
+// notifications/agent_action over /wss/agent-events. VISIONCLAW_URL must be an address
+// the server knows as its own (VISIONCLAW_PUBLIC_ORIGINS). usage: node beam-driver.cjs <minutes> [flagTargets=0|1]
 const fs = require('fs');
 const NM = process.env.BEAMS_NODE_MODULES || require('path').join(__dirname, '..', '..', 'agentbox', 'management-api', 'node_modules');
 const { finalizeEvent, generateSecretKey, getPublicKey } = require(NM + '/nostr-tools');
 const WebSocket = require(NM + '/ws');
 const BASE = process.env.VISIONCLAW_URL || 'http://visionclaw_container:4000';
-const WS = BASE.replace(/^http/, 'ws') + '/wss/agent-events';
+const EVENTS = '/wss/agent-events';
+const sha256 = (text) => require('crypto').createHash('sha256').update(text).digest('hex');
 const minutes = Number(process.argv[2] || 15); const flagTargets = process.argv[3] === '1';
 const S = process.env.BEAMS_STATE_DIR || require('os').tmpdir();
 const keyFile = S + '/beam-agent.key';
@@ -21,17 +23,19 @@ const SPARQL = [4558, 6449, 3805, 2104];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const verb = () => { let r = Math.random(); for (const [n, name, p] of VERBS) { if ((r -= p) <= 0) return [n, name]; } return [0, 'query']; };
 (async () => {
-  const ev = finalizeEvent({ kind: 22242, created_at: Math.floor(Date.now() / 1000), tags: [['relay', BASE], ['challenge', 'beam-driver']], content: 'login' }, sk);
-  let r = await fetch(BASE + '/api/auth/nostr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
-  const loginRaw = await r.json(); const login = loginRaw.data || loginRaw; const token = login.token; if (!token) { console.error('login failed', r.status, JSON.stringify(login).slice(0, 200)); process.exit(1); }
-  console.log('login ok pubkey', getPublicKey(sk), 'features', (login.features || []).join(','));
-  r = await fetch(BASE + '/api/bots/update', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-Nostr-Pubkey': getPublicKey(sk), 'X-Nostr-Token': token }, body: JSON.stringify({ nodes: AGENTS, edges: [] }) });
+  const signed = (method, path, body) => 'Nostr ' + Buffer.from(JSON.stringify(finalizeEvent({
+    kind: 27235, created_at: Math.floor(Date.now() / 1000), content: '',
+    tags: [['u', BASE + path], ['method', method], ...(body ? [['payload', sha256(body)]] : [])],
+  }, sk))).toString('base64');
+  console.log('pubkey', getPublicKey(sk));
+  const swarm = JSON.stringify({ nodes: AGENTS, edges: [] });
+  const r = await fetch(BASE + '/api/bots/update', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: signed('POST', '/api/bots/update', swarm) }, body: swarm });
   console.log('bots/update', r.status, (await r.text()).slice(0, 160));
   const g = await (await fetch(BASE + '/api/graph/data')).json();
   const onto = g.data.nodes.filter(n => (n.metadata || {}).type === 'ontology_node' && Math.hypot(n.position.x, n.position.y, n.position.z) < 600).map(n => n.id);
   const pages = g.data.nodes.filter(n => (n.metadata || {}).type === 'page').map(n => n.id);
   console.log('targets: sparql', SPARQL.length, 'ontology pool', onto.length, 'pages', pages.length);
-  const ws = new WebSocket(WS + '?token=' + encodeURIComponent(token), { headers: { Authorization: 'Bearer ' + token, 'X-Nostr-Pubkey': getPublicKey(sk) } });
+  const ws = new WebSocket(BASE.replace(/^http/, 'ws') + EVENTS, { headers: { Authorization: signed('GET', EVENTS) } });
   await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
   console.log('ws open');
   let id = 1, sent = 0; const deadline = Date.now() + minutes * 60000;

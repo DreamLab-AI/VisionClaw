@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
   extractKpiSummary,
   formatKpiValue,
+  formatSigners,
   normaliseKpiSummary,
   normaliseKpiTile,
   type RawKpiTile,
@@ -121,5 +122,61 @@ describe('kpiSummary (WP-8 panel logic)', () => {
       expect(v.source.length).toBeGreaterThan(0);
       expect(v.valueText).toBeUndefined();
     }
+  });
+
+  it('shows who signed the decisions, never folding custodial into human', () => {
+    const tile = normaliseKpiTile({
+      ...computedAr,
+      signers: { human: 3, custodial: 1, no_human_signer: 2, unlabelled: 0, system: 0 },
+    });
+    expect(tile.signersText).toBe('signed: 3 human · 1 custodial · 2 no human signer');
+  });
+
+  it('says a custodial-only window has no human-decided cases', () => {
+    const tile = normaliseKpiTile({
+      kpi: 'hitl_precision',
+      label: 'HITL Precision',
+      status: 'no_decided_cases',
+      numerator: 0,
+      denominator: 0,
+      source: 'warranted ÷ decided over enrichment cases decided by a human roster key',
+      signers: { human: 0, custodial: 2, no_human_signer: 1, unlabelled: 0, system: 0 },
+    });
+    expect(tile.computed).toBe(false);
+    expect(tile.valueText).toBeUndefined();
+    expect(tile.awaitingText).toBe('no human-decided cases');
+    expect(tile.signersText).toBe('signed: 0 human · 2 custodial · 1 no human signer');
+  });
+
+  it('lists unlabelled and gate decisions only when there are some', () => {
+    expect(
+      formatSigners({ human: 1, custodial: 0, no_human_signer: 0, unlabelled: 4, system: 2 }),
+    ).toBe('signed: 1 human · 0 custodial · 0 no human signer · 4 unlabelled · 2 system gate');
+    expect(normaliseKpiTile(awaitingMesh).signersText).toBeUndefined();
+  });
+
+  it('lists unsigned administrative writes only when there are some', () => {
+    const base = { human: 1, custodial: 0, no_human_signer: 0, unlabelled: 0, system: 0 };
+    expect(formatSigners({ ...base, unsigned_administrative: 3 })).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer · 3 unsigned administrative',
+    );
+    expect(formatSigners({ ...base, unsigned_administrative: 0 })).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer',
+    );
+    // An older server omits the field entirely.
+    expect(formatSigners(base)).toBe('signed: 1 human · 0 custodial · 0 no human signer');
+    expect(
+      formatSigners({ ...base, unlabelled: 2, system: 1, unsigned_administrative: 4 }),
+    ).toBe(
+      'signed: 1 human · 0 custodial · 0 no human signer · 2 unlabelled · 1 system gate · 4 unsigned administrative',
+    );
+  });
+
+  it('carries the unsigned administrative count into a tile\'s signers text', () => {
+    const tile = normaliseKpiTile({
+      ...awaitingMesh,
+      signers: { human: 0, custodial: 0, no_human_signer: 0, unlabelled: 0, system: 0, unsigned_administrative: 2 },
+    });
+    expect(tile.signersText).toContain('2 unsigned administrative');
   });
 });

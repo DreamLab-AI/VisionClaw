@@ -102,3 +102,26 @@ partial to complete **against the source-inventory half** of the rule only; the
 behavioural half stays open. The receipt to fill is specified in
 `docs/estate-closeout/2026-09-05/xr-export-runtime-revision-matrix.md`
 (Column C, "controller input").
+
+## Note — 2026-12-21: the radial menu and the scene-declared buttons
+
+**The rule was right and the code was wrong.** The reason in the Context (the trigger pull moves the ray before the release) applies to any ray-driven button. Six places kept Godot's release default: every item of the node radial menu (`xr-client/scripts/radial_menu.gd`), and Approve, Deny, Close document, Scroll up and Scroll down, which `HUD.tscn` declares and `hud.gd` never set. The inventory of 2026-09-05 counted constructors in `hud.gd` only.
+
+**Changed.** The mode is set in one place, `XRTheme.press_fire`, which the HUD helper and the radial menu call; the five scene buttons carry `action_mode = 0`. Firing on press needed three more changes in the radial menu, because a press now closes it with the trigger still down:
+- the press is recorded before it is dispatched, so the menu does not stay latched when it reopens;
+- a trigger already held when the menu opens selects nothing until it is released;
+- the hand that clicked the menu keeps its claim until the trigger falls below 0.4, so the same pull cannot press the HUD or grab a node behind it.
+
+**Behaviour to know about.** Approve and Deny now act the moment the trigger is pulled, with no chance to slide off and cancel. That is this record's rule; whether a decision should ask for a second press is a separate question for the owner.
+
+**Tests.** `xr-client/rust/tests/ray_button_press_mode.rs` reads every script and scene; `xr-client/tests/unit/test_radial_menu.gd` drives the real menu scene headless. Both failed before the change. **Not tested:** anything on a headset, real trigger jitter, or the claim with tracked controllers. `implementation_status` stays `partial` for that.
+
+## Note — 2026-12-22: Approve and Deny take a second press
+
+**Changed.** A press on Approve or Deny in the headset's case panel no longer decides. It arms that button, which then reads "Press again to approve" (or "to deny"); a second press on the same button submits. The buttons still fire on press, so this record's rule is unchanged: the second press replaces the chance to slide off that firing on press took away.
+
+**When the first press lapses:** after 6 seconds; when the other button is pressed (that button is armed instead); when the case or its summary on the panel changes, or the panel closes; when the reasoning keyboard opens. A second press within 0.4 seconds is ignored, as one trigger bouncing.
+
+**The owner may reverse this.** It was a recommendation of the December review, not ruled on by the owner. To reverse it, let `_on_approve_pressed` and `_on_deny_pressed` in `xr-client/scripts/hud.gd` call `_submit_decision` directly. Either way the human still approves each decision on their own signer (ADR-2233).
+
+**Tests.** `xr-client/tests/unit/test_hud_intervention.gd`, seven tests, headless; all seven failed before the change. **Not tested:** a headset, or whether 6 and 0.4 seconds feel right in the hand.

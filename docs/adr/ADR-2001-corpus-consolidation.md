@@ -15,6 +15,8 @@ repo: visionclaw
 
 # ADR-2001 — Consolidate the documentation corpus onto a thin living ADR series
 
+> **Current state, 2026-12-21.** The legacy archive has been moved (`docs/archive/adr`, 124 files), so the reason given under Verification for `partial` is gone. The status stays `partial` for the closeout condition of 2026-09-04: `--check` still does not prove that the generated README is current, and the estate audits of December 2026 found many records whose text is out of date.
+
 ## Context
 The docs corpus reached 241 files / ~489k words across VisionClaw and agentbox,
 much of it stale, duplicated, or contradicting shipped code. Two independent

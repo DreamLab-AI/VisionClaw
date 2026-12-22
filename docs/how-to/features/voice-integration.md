@@ -102,8 +102,9 @@ sequenceDiagram
     participant S as SpeechSocket
     participant SS as SpeechService
 
-    C->>S: WebSocket Connect
+    C->>S: WebSocket Connect, signed as /wss (NIP-98 subprotocol)
     S->>C: {"type": "connected", "message": "Connected to speech service"}
+    S->>C: {"type": "authenticate_success", "pubkey": "..."}
 
     loop Heartbeat (every 5s)
         S->>C: ping
@@ -115,6 +116,32 @@ sequenceDiagram
     C->>S: Close
     S->>C: Close acknowledgement
 ```
+
+Wait for `authenticate_success` before sending anything. A client that cannot sign
+the upgrade may open the socket and send
+`{"type":"authenticate","event":"<base64 NIP-98>"}` within 10 seconds; until then
+the server discards every other frame, and then it closes the socket. A connection
+receives only its own user's transcripts and speech.
+
+### What a spoken command may do
+
+The socket itself needs the Editor role: it uses the transcription and synthesis
+services and passes tasks to agents, which over HTTP is a write.
+
+A command, spoken or sent as `voice_command`, runs with the role the speaker holds
+at that moment, by the rule of the HTTP route that does the same thing
+(`src/services/voice_authority.rs`):
+
+| Command | Same rule as | Needs |
+|---|---|---|
+| list agents, status | `GET /api/bots/agents` | Editor, as the socket does |
+| spawn an agent | `POST /api/bots/initialize-swarm` and `/api/bots/spawn-agent-hybrid` | Editor |
+| any other sentence (a task for the agent runtime) | `POST /api/bots/submit-task` | Editor |
+| a command to the selected agent | `POST /api/bots/submit-task` | Editor |
+| change the interface | `POST /api/bots/settings-command` and `PUT /api/settings` | Admin |
+| open an elevation case, or rank one by mentions | none | refused |
+
+With `PUBLIC_DEMO` on, only the first row is allowed.
 
 ## Message Types
 
@@ -599,13 +626,13 @@ guides both knowledge elevation and interface configuration:
 ```mermaid
 sequenceDiagram
     participant SS as SpeechService
-    participant BC as broadcast::Sender<String>
+    participant BC as broadcast::Sender<Transcript>
     participant EV as ElevationActor<br/>(elevation_voice.rs harvest)
     participant VI as VoiceInterfaceActor<br/>(voice_interface_actor.rs)
     participant SA as Settings Assistant<br/>(settings_assistant_task → agentbox LLM)
     participant ACSP as ACSP Producer<br/>(forum broker case)
 
-    SS->>BC: transcription line (unattributed)
+    SS->>BC: transcription line, with its speaker
     BC-->>EV: recv()
     Note over EV: harvest_mentions(): n-gram match against<br/>elevatable concept index (frontier stubs + pages)<br/>→ VoiceDemandLedger (30-min half-life decay)<br/>→ PRIMARY ranking for elevation candidates
     Note over EV: explicit commands jump the queue:<br/>"elevate X", "formalise X", "make X a class"<br/>→ confirmed aloud via Kokoro TTS
@@ -617,7 +644,11 @@ sequenceDiagram
     VI->>SS: text_to_speech("Adjusting the interface.")
 ```
 
-Ordinary conversation that mentions graph concepts feeds elevation demand
+Both consumers first check what the speaker may do (see
+[What a spoken command may do](#what-a-spoken-command-may-do)). Elevation from
+speech, explicit or by mention, is refused until a permission rule exists for it.
+
+Ordinary conversation that mentions graph concepts can feed elevation demand
 only; it is never hijacked into settings changes (the verb+noun gate keeps
 the two consumers disjoint).
 

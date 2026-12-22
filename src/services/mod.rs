@@ -13,12 +13,17 @@ pub mod file_service;
 pub mod github;
 pub mod github_sync_service;
 pub mod graph_serialization;
+pub mod headset_signer;
+pub mod integration_config;
 pub mod management_api_client;
-pub mod mcp_relay_manager;
 pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
 pub mod nostr_service;
 pub mod session_keys;
+pub mod signed_decision;
+pub mod vault_apply;
+pub(crate) mod vault_files;
+pub mod vault_verify;
 // ADR-2064: wired into `src/bin/load_ontology.rs` so the real corpus ingest
 // path runs horned-owl extraction over classes' `markdown_content` after
 // `OntologyParser`/`save_ontology` persist them — this module previously
@@ -30,6 +35,7 @@ pub mod parsers;
 pub mod perplexity_service;
 pub mod ragflow_service;
 pub mod role_store;
+pub mod room_admission;
 pub mod schema_service;
 pub mod semantic_analyzer;
 pub mod semantic_pathfinding_service;
@@ -60,6 +66,7 @@ pub mod pathfinding;
 pub mod semantic_type_registry;
 pub mod speech_service;
 pub mod speech_voice_integration;
+pub mod voice_authority;
 pub mod voice_clarification;
 pub mod voice_context_manager;
 pub mod voice_tag_manager;
@@ -75,10 +82,8 @@ pub mod provenance_writer;
 pub mod decision_service;
 // ADR-050 — decision elevation (the inverse corpus path): pure page draft/parse,
 // significance predicate, and the fire-and-forget sink the write door calls.
-pub mod briefing_service;
 pub mod decision_elevation;
 pub mod github_pr_service;
-pub mod nostr_bead_publisher;
 pub mod nostr_bridge;
 // PRD-008 §5.3 — Schnorr identity verifier for the XR presence handshake
 pub mod nostr_identity_verifier;

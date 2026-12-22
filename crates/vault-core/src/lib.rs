@@ -64,6 +64,7 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
+pub mod apply;
 pub mod code;
 pub mod consistency;
 pub mod definition;
@@ -71,10 +72,12 @@ pub mod domains;
 pub mod error;
 pub mod frontmatter;
 pub mod graph;
+pub mod header_edit;
 pub mod json;
 pub mod lifecycle;
 pub mod okf;
 pub mod page;
+pub mod patch;
 pub mod principal;
 pub mod promotion;
 pub mod proposal;

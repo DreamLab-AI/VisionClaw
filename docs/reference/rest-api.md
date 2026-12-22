@@ -257,16 +257,9 @@ const authHeader = `Nostr ${btoa(JSON.stringify(authEvent))}`;
 
 ### Session Token (Bearer)
 
-After initial NIP-98 authentication, the server issues a session token (stored in `localStorage` as `nostr_session_token`). Subsequent requests may use:
+Legacy sessions are off unless the server runs with `VISIONCLAW_LEGACY_SESSIONS=1`. Then the login answer carries a session token, which later requests send as `X-Nostr-Token: <token>` (or, on the settings routes, `Authorization: Bearer <token>`). The token alone says whose session it is; the server looks up its owner. Expiry is controlled by `AUTH_TOKEN_EXPIRY` (default: 3600 seconds). New integrations sign each request.
 
-```http
-Authorization: Bearer <nostr_session_token>
-X-Nostr-Pubkey: <hex_pubkey>
-```
-
-Session validated via `nostr_service.validate_session(&pubkey, &token)`. Expiry controlled by `AUTH_TOKEN_EXPIRY` env var (default: 3600 seconds).
-
-**Legacy session path**: `X-Nostr-Pubkey + X-Nostr-Token` headers are gated behind `APP_ENV != production` (returns 401 in production unless explicitly enabled via feature flag). Use NIP-98 + Bearer for production integrations.
+**No header names the caller.** `X-Nostr-Pubkey` is not read anywhere: identity comes only from a signature or a live session. `GET /api/auth/nostr/power-user-status`, `/features` and `/features/{feature}` answer 401 without one.
 
 ### 401 Error Response
 
@@ -676,8 +669,7 @@ Update the authenticated user's personal filter settings.
 
 ```http
 PUT /api/settings/user/filter
-Authorization: Bearer <token>
-X-Nostr-Pubkey: <pubkey>
+Authorization: Nostr <base64-event>
 Content-Type: application/json
 
 {
@@ -717,7 +709,9 @@ Full list registered by `settings_routes.rs:1404-1430` (`configure_routes`). GET
 
 ## Ontology Endpoints
 
-Configured in `ontology_handler.rs`. Note: `/api/ontology-agent/*` **read** endpoints (`discover`, `read`, `query`, `traverse`, `validate`, `status`) are anonymous; only `POST /api/ontology-agent/propose` is authenticated (`power_user`) and rate-limited — the governed write anchor. (Historically the whole scope was left unwrapped; the WS-1 fix re-gated `/propose` specifically, per ADR-028-ext.)
+Configured in `ontology_handler.rs`. `POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
+
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 ### GET /api/ontology/classes
 
@@ -797,13 +791,13 @@ Get all disjoint class pairs.
 
 ### POST /api/ontology/load
 
-Load an ontology file (OWL/RDF format). No authentication required (controlled by backend config).
+Load an ontology from its text, in OWL Functional Syntax or OWL/XML. Needs a power user. `content` is the ontology itself: a URL or a file path is not followed and is refused as an unsupported format.
 
 ```http
 POST /api/ontology/load
 Content-Type: application/json
 
-{ "ontology-id": "default", "source": "path/to/ontology.owl" }
+{ "content": "Ontology(<http://example.org/t> Declaration(Class(<http://example.org/Person>)))", "format": "functional" }
 ```
 
 ### POST /api/ontology/classify
@@ -1334,77 +1328,6 @@ Configured in `ragflow_handler.rs`.
 | POST | `/api/ragflow/index` | Yes | Trigger document indexing |
 | POST | `/api/ragflow/config` | Yes | Update RAGFlow config |
 
-### Briefing API — `/api/briefs/*`
-
-Bridges the VisionClaw frontend to the Management API agent container for the VisionClaw briefing workflow.
-
-#### POST /api/briefs
-
-Submit a new brief and spawn role agents.
-
-```http
-POST /api/briefs
-Content-Type: application/json
-
-{
-  "briefing": {
-    "content": "Analyze the design patterns knowledge graph for clustering opportunities",
-    "roles": ["analyst", "curator", "reviewer"]
-  },
-  "user_context": {
-    "display_name": "John",
-    "pubkey": "3bf0c63f..."
-  }
-}
-```
-
-**Response** (201 Created):
-
-```json
-{
-  "brief_id": "brief-abc123",
-  "bead_id": "bead-xyz789",
-  "path": "/briefs/brief-abc123",
-  "role_tasks": [
-    { "task_id": "task-001", "role": "analyst", "bead_id": "bead-001" },
-    { "task_id": "task-002", "role": "curator", "bead_id": "bead-002" }
-  ]
-}
-```
-
-#### POST /api/briefs/:brief_id/debrief
-
-Request a consolidated debrief. On success, the `BeadLifecycleOrchestrator` (ADR-034)
-creates a bead in `Created` state, publishes a Nostr kind 30001 provenance event with
-retry (configurable via `BEAD_RETRY_*` env vars), persists the `(:NostrEvent)-[:PROVENANCE_OF]->(:Bead)`
-provenance record to the embedded Oxigraph store, and tracks the full lifecycle. Every publish
-attempt produces a typed `BeadOutcome` (Success, RelayTimeout, RelayRejected, RelayUnreachable,
-SigningFailed, GraphStoreWriteFailed, BridgeFailed) — no silent failures. Requires `VISIONCLAW_NOSTR_PRIVKEY`.
-
-```http
-POST /api/briefs/brief-abc123/debrief
-Content-Type: application/json
-
-{
-  "role_tasks": [
-    { "task_id": "task-001", "role": "analyst", "bead_id": "bead-001" }
-  ],
-  "user_context": {
-    "display_name": "John",
-    "pubkey": "3bf0c63f..."
-  }
-}
-```
-
-**Response** (201 Created):
-
-```json
-{
-  "brief_id": "brief-abc123",
-  "debrief_path": "/briefs/brief-abc123/debrief"
-}
-```
-
 ---
 
 ## Server Identity Endpoint
@@ -1686,32 +1609,29 @@ WHERE { <#me> foaf:name ?old }
 
 ### Health and Monitoring
 
-Configured in `consolidated_health_handler.rs` (mounted under the `/api` scope).
+Configured in `consolidated_health_handler.rs` and `api_handler/mod.rs` (mounted under the `/api`
+scope). All are open to a caller who has not signed in, so none may start a process or change state;
+`src/api_routes.rs` tests that every open route has been reviewed.
 
 | Method | Path | Kind | Description |
 |--------|------|------|-------------|
 | GET | `/api/healthz` | Liveness | Returns `200 {"status":"alive"}` immediately with no subsystem checks. Use for the container/orchestrator liveness probe |
 | GET | `/api/readyz` | Readiness | Returns `200 {"status":"ready"}` when the app can serve traffic; returns `503 {"status":"not_ready","reason":...}` while the app is in a DEGRADED state (e.g. the embedded Oxigraph store failed to populate). Use for the readiness/healthcheck probe |
-| GET | `/api/health` | Diagnostics | Consolidated diagnostic health (graph store, GPU, actors) |
+| GET | `/api/health` | Liveness | Status and server version, with no subsystem checks |
 | GET | `/api/health/physics` | Diagnostics | Physics-simulation health and parameter sanity |
-| GET | `/api/health/metrics` | Diagnostics | Prometheus-compatible metrics |
 
 > **Probe vs diagnostic**: `/api/healthz` and `/api/readyz` are the cheap probes for orchestration —
-> `healthz` never fails while the process is up; `readyz` reflects DEGRADED startup state. `/api/health`
-> is the richer diagnostic endpoint and may do work, so it is not suitable as a high-frequency probe.
+> `healthz` never fails while the process is up; `readyz` reflects DEGRADED startup state.
+> `/api/health/physics` asks the graph, GPU and settings actors, so it is not suitable as a
+> high-frequency probe.
 
 **`/api/health` response** (200 OK):
 
 ```json
 {
-  "status": "healthy",
-  "graph_store": "connected",
-  "gpu": "available",
-  "actors": {
-    "physics_orchestrator": "running",
-    "broadcast_optimizer": "running"
-  },
-  "uptime_seconds": 3600
+  "status": "ok",
+  "version": "0.1.0",
+  "timestamp": "2026-12-21T12:00:00+00:00"
 }
 ```
 
@@ -1743,10 +1663,19 @@ Configured in `api_handler/quest3/mod.rs`.
 
 ```http
 POST /api/client-logs
+Authorization: Nostr <base64-event>
 Content-Type: application/json
 
-{ "level": "error", "message": "...", "stack": "...", "timestamp": 1712678400000 }
+{
+  "sessionId": "...",
+  "timestamp": "2026-12-22T10:00:00.000Z",
+  "logs": [
+    { "level": "error", "namespace": "ui", "message": "...", "timestamp": "...", "stack": "..." }
+  ]
+}
 ```
+
+Any signed-in user may send their browser's log lines, whatever their role; an unsigned request gets 401. Line ends, control characters and text-reordering characters become spaces, names are cut at 1,024 bytes and messages, data and stack traces at 4,096. A batch holds at most 1,000 entries (413), and a user may add 1,000 lines in a burst and 600 a minute after that: further lines are dropped (`written` in the answer says how many were kept), and a batch of which nothing was kept gets 429.
 
 ### OpenAPI Documentation
 
@@ -1845,7 +1774,9 @@ the Agent Control Surface Protocol (ACSP, kinds 31400--31405) to the forum's
 | POST | `/api/broker/cases/:id/decide` | `power_user` (agentbox `X-Agent-Key`) | Control-centre operator decide path (REC-2 / D3, PRD-023 WP-4) — funnels through the same decision core as the row below |
 | POST | `/api/enrichment-proposals/:id/decide` | `X-Agent-Key` | Record a broker decision (WS-9 decide; the durable + KG-writeback path) |
 
-All three routes are registered in `src/handlers/broker_inbox_handler.rs:162-176` (`configure_routes`, `web::scope("/broker")`), mounted at `src/main.rs:1023`. There is no `GET /api/broker/cases` (list-all), `POST /api/broker/cases` (create), or `GET /api/broker/cases/:id/history` — none of those are registered.
+`/api/broker` also serves `GET /cases/lifecycle`, `POST /cases/{id}/retry`, `GET /cases/{id}/history`, `GET /decisions/agent-only`, `GET /decisions/superseded` and the headset signer routes (`src/handlers/broker_inbox_handler.rs`, `configure_routes`). A decide request without a valid `signed_decision` is recorded unattributed and writes nothing back. There is no `GET /api/broker/cases` (list all) and no `POST /api/broker/cases` (create).
+
+The `broker:*` and `enrichment_decision` frames below reach only sessions this scope would admit (ADR-2136).
 
 ### Nostr / WebSocket event integration
 

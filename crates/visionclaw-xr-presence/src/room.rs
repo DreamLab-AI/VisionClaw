@@ -14,16 +14,26 @@ pub struct AvatarState {
     pub last_frame: Option<PoseFrame>,
 }
 
+/// How many members a room holds unless told otherwise (ADR-2157 decision 9).
+pub const DEFAULT_MAX_MEMBERS: usize = 32;
+
+fn default_max_members() -> usize {
+    DEFAULT_MAX_MEMBERS
+}
+
 /// `PresenceRoom` aggregate root per `ddd-xr-godot-context.md` §3.4.
 ///
 /// Enforces invariants:
 /// - I-PR01: one DID one avatar per room
+/// - at most `max_members` avatars ([`DEFAULT_MAX_MEMBERS`] by default)
 /// - I-AV01: per-avatar pose timestamps strictly monotonic
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PresenceRoom {
     id: RoomId,
     members: HashMap<AvatarId, AvatarState>,
     did_index: HashMap<Did, AvatarId>,
+    #[serde(default = "default_max_members")]
+    max_members: usize,
 }
 
 impl PresenceRoom {
@@ -32,7 +42,14 @@ impl PresenceRoom {
             id,
             members: HashMap::new(),
             did_index: HashMap::new(),
+            max_members: DEFAULT_MAX_MEMBERS,
         }
+    }
+
+    /// Hold at most `max_members` members.
+    pub fn with_max_members(mut self, max_members: usize) -> Self {
+        self.max_members = max_members;
+        self
     }
 
     pub fn id(&self) -> &RoomId {
@@ -45,6 +62,12 @@ impl PresenceRoom {
             return Err(RoomError::DuplicateDid {
                 did: did.to_string(),
                 existing: existing.to_string(),
+            });
+        }
+        if self.members.len() >= self.max_members {
+            warn!(did = %did, room = %self.id, max = self.max_members, "room is full");
+            return Err(RoomError::RoomFull {
+                max: self.max_members,
             });
         }
         let avatar_id = AvatarId::from_did(&did);
@@ -153,6 +176,27 @@ mod tests {
         room.join(d.clone(), meta(&d, "bob")).unwrap();
         let err = room.join(d.clone(), meta(&d, "bob2")).unwrap_err();
         assert!(matches!(err, RoomError::DuplicateDid { .. }));
+    }
+
+    #[test]
+    fn a_full_room_refuses_until_someone_leaves() {
+        let mut room =
+            PresenceRoom::new(RoomId::parse("urn:visionclaw:room:sha256-12-dddddddddddd").unwrap());
+        let ids: Vec<AvatarId> = (0..DEFAULT_MAX_MEMBERS as u8)
+            .map(|n| room.join(did(n), meta(&did(n), "member")).unwrap())
+            .collect();
+        let late = did(0xee);
+        assert_eq!(
+            room.join(late.clone(), meta(&late, "late")).unwrap_err(),
+            RoomError::RoomFull { max: 32 }
+        );
+        // Someone already inside is told so, not that the room is full.
+        assert!(matches!(
+            room.join(did(0), meta(&did(0), "again")).unwrap_err(),
+            RoomError::DuplicateDid { .. }
+        ));
+        room.leave(&ids[0]).unwrap();
+        room.join(late.clone(), meta(&late, "late")).unwrap();
     }
 
     #[test]

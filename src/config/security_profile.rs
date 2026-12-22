@@ -261,6 +261,86 @@ impl BuildIdentity {
     }
 }
 
+/// Whether this process runs under production rules for governance decisions
+/// (agent-only sign-off default, the decide route's forum gate, the elevation
+/// actors' opt-in default), and which input decided it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProductionDetermination {
+    /// Production rules apply.
+    pub production: bool,
+    /// The input that decided it, for the start-up line and the status route.
+    pub from: String,
+}
+
+/// The one production determination.
+/// In order, the first that holds decides:
+///
+/// 1. a production artefact (release build without `dev-auth`) is production;
+/// 2. [`SECURITY_PROFILE_ENV`] set to a ratified deployment profile is
+///    production: a declared `demo-open`, `single-tenant` or
+///    `multi-user-locked` deployment serves users. A value that names no
+///    ratified profile is treated as production too (it fails closed);
+/// 3. `APP_ENV` or `NODE_ENV` equal to `production` is production;
+/// 4. otherwise development.
+///
+/// Until then only 1 and 3 counted, so a development-target container
+/// (debug assertions, `dev-auth`, `NODE_ENV=development`: the compose
+/// `visionclaw` service that `launch.sh` starts by default) declared as a
+/// deployment profile still ran with agent-only sign-off on by default.
+pub fn determine_production(
+    build: BuildIdentity,
+    get: impl Fn(&str) -> Option<String>,
+) -> ProductionDetermination {
+    let set = |name: &str| {
+        get(name)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    if build.is_production_artefact() {
+        return ProductionDetermination {
+            production: true,
+            from: format!("build {} (a production artefact)", build.label()),
+        };
+    }
+    if let Some(declared) = set(SECURITY_PROFILE_ENV) {
+        return ProductionDetermination {
+            production: true,
+            from: match DeploymentProfile::parse(&declared) {
+                Some(p) => format!(
+                    "{SECURITY_PROFILE_ENV}={} (a declared deployment profile serves users)",
+                    p.as_str()
+                ),
+                None => format!(
+                    "{SECURITY_PROFILE_ENV}={declared:?} (not a ratified profile; treated as \
+                     production)"
+                ),
+            },
+        };
+    }
+    for name in ["APP_ENV", "NODE_ENV"] {
+        if set(name).is_some_and(|v| v.eq_ignore_ascii_case("production")) {
+            return ProductionDetermination {
+                production: true,
+                from: format!("{name}=production"),
+            };
+        }
+    }
+    ProductionDetermination {
+        production: false,
+        from: format!(
+            "build {}, {SECURITY_PROFILE_ENV} unset, APP_ENV={}, NODE_ENV={}",
+            build.label(),
+            set("APP_ENV").unwrap_or_else(|| "unset".into()),
+            set("NODE_ENV").unwrap_or_else(|| "unset".into()),
+        ),
+    }
+}
+
+/// [`determine_production`] for this binary and the process environment.
+pub fn production_determination() -> ProductionDetermination {
+    determine_production(BuildIdentity::current(), |name| std::env::var(name).ok())
+}
+
 /// One thing wrong with the effective profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileFinding {
@@ -1112,6 +1192,60 @@ mod tests {
             profile.observed_flags.get("RBAC_PUBLIC_READS"),
             Some(&Some("0".to_string()))
         );
+    }
+
+    #[test]
+    fn the_production_determination_names_its_input_in_order() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let dev_build = BuildIdentity {
+            debug_assertions: true,
+            dev_auth: true,
+        };
+        // The development container as launch.sh starts it by default.
+        let d = determine_production(dev_build, env(&[("NODE_ENV", "development")]));
+        assert!(!d.production);
+        assert!(d.from.contains("NODE_ENV=development"), "{}", d.from);
+        // Declaring a deployment profile makes it production, whatever NODE_ENV says.
+        for p in ["single-tenant", "demo-open", "multi-user-locked"] {
+            let d = determine_production(dev_build, move |n: &str| match n {
+                SECURITY_PROFILE_ENV => Some(p.to_string()),
+                "NODE_ENV" => Some("development".into()),
+                _ => None,
+            });
+            assert!(d.production, "{p}");
+            assert!(
+                d.from.starts_with(&format!("{SECURITY_PROFILE_ENV}={p}")),
+                "{}",
+                d.from
+            );
+        }
+        // An unknown declared value fails closed; a blank one is unset.
+        let d = determine_production(dev_build, env(&[(SECURITY_PROFILE_ENV, "staging")]));
+        assert!(
+            d.production && d.from.contains("not a ratified profile"),
+            "{}",
+            d.from
+        );
+        assert!(!determine_production(dev_build, env(&[(SECURITY_PROFILE_ENV, "  ")])).production);
+        // The release artefact is production whatever the environment says.
+        let d = determine_production(PRODUCTION, env(&[("NODE_ENV", "development")]));
+        assert!(
+            d.production && d.from.contains("release/no-dev-auth"),
+            "{}",
+            d.from
+        );
+        // NODE_ENV / APP_ENV still count, case-insensitively.
+        let d = determine_production(dev_build, env(&[("APP_ENV", "Production")]));
+        assert!(d.production && d.from == "APP_ENV=production", "{}", d.from);
+        assert!(determine_production(DEBUG, env(&[("NODE_ENV", "production")])).production);
+        assert!(!determine_production(DEBUG, env(&[("APP_ENV", "staging")])).production);
     }
 
     #[test]

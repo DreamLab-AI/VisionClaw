@@ -282,8 +282,8 @@ pub async fn answer_traverse(
 /// replaces that with a signed governance loop — `vault propose` builds a
 /// `PatchProposal`, runs Whelk and the conflict detector as *blockers*, and
 /// posts a forum kind-31402; a human's signed kind-31403 carries
-/// `Promote{iri}` or `Demote{iri}`; agentbox applies it through a guarded
-/// `vault edit`. A pull request is nobody's signature, so the PR path is not
+/// `Promote{iri}` or `Demote{iri}`; `vault apply <case>` writes the page
+/// (ADR-2234, proposed). A pull request is nobody's signature, so the PR path is not
 /// deprecated-but-working — it is gone.
 ///
 /// # Why 410, and why no auth in front of it
@@ -313,7 +313,7 @@ pub async fn propose() -> Result<HttpResponse, Error> {
         "replacement": {
             "command": "vault propose <iri> --level content|schema [--hypothesis \"…\"] [--diff <file>]",
             "decision": "forum kind-31403 ActionResponse — Promote{iri} | Demote{iri} | Reject",
-            "appliesThrough": "agentbox handleGovernanceDecision → vault edit --expect docs=1,blocks=1",
+            "appliesThrough": "vault apply <case> (ADR-2234, proposed)",
             "see": ["ADR-2116", "forum ADR-2013", "agentbox ADR-2106", "PRD-sovereign-corpus §3.3"]
         }
     })))

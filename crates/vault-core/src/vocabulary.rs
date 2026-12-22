@@ -26,7 +26,7 @@
 //! use vault_core::vocabulary::Vocabulary;
 //!
 //! let vocab = Vocabulary::from_yaml_str(r#"
-//! version: 1
+//! version: 3
 //! namespace: "urn:ngm:class:"
 //! relations:
 //!   is-a:    { owl: "rdfs:subClassOf", characteristics: [transitive] }
@@ -379,7 +379,7 @@ impl ScalarDef {
     }
 }
 
-/// What the vocabulary says about one working type (vocabulary 3,
+/// What the vocabulary says about one working type (
 /// ADR-VG-010 §6, ADR-VG-013 §1).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkingTypeDef {
@@ -396,41 +396,22 @@ pub struct WorkingTypeDef {
     pub memory: bool,
 }
 
-/// The `working_types` key in either spelling: a list of names, or a map of
-/// name to rules. Only the names are kept here; [`Vocabulary::from_yaml_str`]
-/// reads the rules.
-fn de_working_type_names<'de, D>(d: D) -> std::result::Result<IndexSet<String>, D::Error>
+/// Read `working_types`: a map of name to rules, where a name with no rules may
+/// be written with no value.
+fn de_working_types<'de, D>(d: D) -> std::result::Result<IndexMap<String, WorkingTypeDef>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    use serde::de::Error;
-    match serde_yaml::Value::deserialize(d)? {
-        serde_yaml::Value::Null => Ok(IndexSet::new()),
-        serde_yaml::Value::Sequence(items) => items
-            .into_iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| D::Error::custom("working_types entries are names"))
-            })
-            .collect(),
-        serde_yaml::Value::Mapping(map) => map
-            .keys()
-            .map(|k| {
-                k.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| D::Error::custom("working_types keys are names"))
-            })
-            .collect(),
-        _ => Err(D::Error::custom(
-            "working_types is a list of names or a map of name to rules",
-        )),
-    }
+    let raw: IndexMap<String, Option<WorkingTypeDef>> = IndexMap::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .map(|(name, def)| (name, def.unwrap_or_default()))
+        .collect())
 }
 
-/// Keys a vocabulary of version 3 or later adds to the knowledge grammar
-/// (ADR-VG-010 §2-§4). Under version 2 they are undeclared, hence `UNKNOWN_KEY`.
-const V3_KNOWLEDGE_KEYS: &[&str] = &[
+/// The time, supersession and statement keys every knowledge page may carry
+/// (ADR-VG-010 §2-§4), declared by the format rather than by the vocabulary file.
+const HEADER_KEYS: &[&str] = &[
     "valid-from",
     "valid-to",
     "supersedes",
@@ -438,8 +419,10 @@ const V3_KNOWLEDGE_KEYS: &[&str] = &[
     "statements",
 ];
 
-/// The first vocabulary version with the v3 header grammar.
-pub const V3: u32 = 3;
+/// The oldest vocabulary version read here. [`Vocabulary::from_yaml_str`]
+/// refuses an earlier one: its headers name people and publish working pages
+/// by rules no reader here implements any more (ADR-2221).
+pub const MIN_VERSION: u32 = 3;
 
 /// The parsed `ontology/vocabulary.yaml`.
 ///
@@ -448,7 +431,7 @@ pub const V3: u32 = 3;
 /// file without breaking the build.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Vocabulary {
-    /// Schema version of this file.
+    /// Schema version of this file; at least [`MIN_VERSION`].
     pub version: u32,
     /// A stable identifier for this vocabulary revision.
     #[serde(default)]
@@ -468,16 +451,11 @@ pub struct Vocabulary {
     /// OKF types permitted in `knowledge/`.
     #[serde(default)]
     pub types: IndexMap<String, TypeDef>,
-    /// OKF types permitted in `working/`. Vocabulary 2 lists the names;
-    /// vocabulary 3 maps each name to its rules ([`WorkingTypeDef`]). Either
-    /// way this is the set of names.
-    #[serde(default, deserialize_with = "de_working_type_names")]
-    pub working_types: IndexSet<String>,
-    /// Per-type rules read from the map form of `working_types` (vocabulary
-    /// 3); empty for the list form. Use [`Vocabulary::working_type`].
-    #[serde(skip)]
-    pub working_type_defs: IndexMap<String, WorkingTypeDef>,
-    /// Keys every `working/` page must carry under vocabulary 3. Absent means
+    /// OKF types permitted in `working/`, each with its rules. Use
+    /// [`Vocabulary::working_type`] to read one type's rules.
+    #[serde(default, deserialize_with = "de_working_types")]
+    pub working_types: IndexMap<String, WorkingTypeDef>,
+    /// Keys every `working/` page must carry. Absent means
     /// the ADR-VG-012 contract: `page_resource`, `visibility`, `generated`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_required: Option<Vec<String>>,
@@ -505,26 +483,6 @@ pub struct Vocabulary {
     /// Keys that are always legal: Obsidian's own plus the OKF block.
     #[serde(default = "default_reserved")]
     pub reserved: IndexSet<String>,
-}
-
-/// The per-type rules of the map form of `working_types`.
-fn working_type_defs(yaml: &str) -> std::result::Result<IndexMap<String, WorkingTypeDef>, String> {
-    let root: serde_yaml::Value = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
-    let Some(serde_yaml::Value::Mapping(map)) = root.get("working_types") else {
-        return Ok(IndexMap::new());
-    };
-    map.iter()
-        .map(|(k, v)| {
-            let name = k.as_str().unwrap_or_default().to_owned();
-            let def = if v.is_null() {
-                WorkingTypeDef::default()
-            } else {
-                serde_yaml::from_value(v.clone())
-                    .map_err(|e| format!("working_types.{name}: {e}"))?
-            };
-            Ok((name, def))
-        })
-        .collect()
 }
 
 fn default_reserved() -> IndexSet<String> {
@@ -590,14 +548,28 @@ impl Vocabulary {
     /// Parse from a YAML string and check internal consistency.
     ///
     /// # Errors
-    /// A human-readable message when the YAML is invalid, a declared inverse
+    /// A human-readable message when the YAML is invalid, the version is older
+    /// than [`MIN_VERSION`], a declared inverse
     /// or relation alias names an undeclared relation, a key is both a
     /// relation and a scalar, or an entry would emit a construct outside
     /// OWL 2 EL (a message starting [`NON_EL_VOCABULARY`]; see
     /// [`NON_EL_OWL_TERMS`]).
     pub fn from_yaml_str(yaml: &str) -> std::result::Result<Self, String> {
-        let mut vocab: Self = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
-        vocab.working_type_defs = working_type_defs(yaml)?;
+        #[derive(Deserialize)]
+        struct Versioned {
+            version: u32,
+        }
+        // The version first: an older file may differ in shape too, and the
+        // useful message is that it is old.
+        let Versioned { version } = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
+        if version < MIN_VERSION {
+            return Err(format!(
+                "vocabulary version {version} is not supported: VisionClaw reads version \
+                 {MIN_VERSION} or later; migrate the vault with \
+                 `ontomark migrate m0002-vocabulary-v3`"
+            ));
+        }
+        let vocab: Self = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
         vocab.check()?;
         Ok(vocab)
     }
@@ -766,24 +738,14 @@ impl Vocabulary {
         self.relations.contains_key(key)
             || self.scalars.contains_key(key)
             || self.reserved.contains(key)
-            || (self.is_v3() && V3_KNOWLEDGE_KEYS.contains(&key))
-    }
-
-    /// `true` for a vocabulary of version 3 or later.
-    #[must_use]
-    pub fn is_v3(&self) -> bool {
-        self.version >= V3
+            || HEADER_KEYS.contains(&key)
     }
 
     /// The rules for working type `name`, with the built-in memory kinds filled
     /// in when the vocabulary names them without rules.
     #[must_use]
     pub fn working_type(&self, name: &str) -> WorkingTypeDef {
-        let mut def = self
-            .working_type_defs
-            .get(name)
-            .cloned()
-            .unwrap_or_default();
+        let mut def = self.working_types.get(name).cloned().unwrap_or_default();
         if crate::lifecycle::is_memory_kind(name) {
             def.memory = true;
         }
@@ -857,7 +819,7 @@ impl Vocabulary {
     /// ```
     /// # use vault_core::vocabulary::Vocabulary;
     /// let v = Vocabulary::from_yaml_str(r#"
-    /// version: 1
+    /// version: 3
     /// relations:
     ///   is-a:       { owl: "rdfs:subClassOf" }
     ///   has-part:   { owl: "vc:hasPart", restriction: true }
@@ -923,7 +885,7 @@ impl Vocabulary {
     /// ```
     /// # use vault_core::vocabulary::Vocabulary;
     /// let v = Vocabulary::from_yaml_str(r#"
-    /// version: 1
+    /// version: 3
     /// relations:
     ///   requires:   { owl: vc:requires, characteristics: [transitive], sub_property_of: vc:dependsOn, restriction: true }
     ///   depends-on: { owl: vc:dependsOn, characteristics: [transitive] }
@@ -1014,11 +976,11 @@ mod tests {
     use super::*;
 
     const CORE: &str = r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status], count_2026_09_22: 8446 }
-working_types: [Note]
+working_types: { Note: {} }
 working_extensions:
   topic: { type: text }
 relations:
@@ -1087,7 +1049,7 @@ validation:
     fn only_emitted_object_properties_can_be_existentials() {
         let v = Vocabulary::from_yaml_str(
             r"
-version: 1
+version: 3
 relations:
   is-a:          { owl: rdfs:subClassOf }
   has-part:      { owl: vc:hasPart, restriction: true }
@@ -1123,7 +1085,7 @@ relations:
     fn only_restriction_relations_can_be_existentials() {
         let v = Vocabulary::from_yaml_str(
             r"
-version: 1
+version: 3
 relations:
   has-part:   { owl: vc:hasPart, restriction: true }
   related-to: { owl: vc:relatedTo }
@@ -1146,7 +1108,7 @@ relations:
     fn a_transitive_property_in_the_closure_is_found() {
         let v = Vocabulary::from_yaml_str(
             r"
-version: 1
+version: 3
 relations:
   requires:   { owl: vc:requires, characteristics: [transitive], sub_property_of: vc:dependsOn, restriction: true }
   depends-on: { owl: vc:dependsOn, characteristics: [transitive] }
@@ -1184,7 +1146,7 @@ relations:
 
     #[test]
     fn the_has_value_refusal_names_nominals_not_the_el_profile() {
-        let err = Vocabulary::from_yaml_str("version: 1\nrelations:\n  r: { owl: owl:hasValue }\n")
+        let err = Vocabulary::from_yaml_str("version: 3\nrelations:\n  r: { owl: owl:hasValue }\n")
             .unwrap_err();
         assert!(err.starts_with("NON_EL_VOCABULARY"), "{err}");
         assert!(err.contains("nominals"), "{err}");
@@ -1195,7 +1157,7 @@ relations:
     fn one_of_and_property_disjoint_with_are_refused() {
         for term in ["owl:oneOf", "owl:propertyDisjointWith"] {
             let err = Vocabulary::from_yaml_str(&format!(
-                "version: 1\nrelations:\n  r: {{ owl: \"{term}\" }}\n"
+                "version: 3\nrelations:\n  r: {{ owl: \"{term}\" }}\n"
             ))
             .unwrap_err();
             assert!(err.starts_with("NON_EL_VOCABULARY"), "{term}: {err}");
@@ -1207,7 +1169,7 @@ relations:
     fn a_relation_domain_or_range_is_el_checked() {
         for site in ["domain", "range"] {
             let err = Vocabulary::from_yaml_str(&format!(
-                "version: 1\nrelations:\n  r: {{ owl: vc:r, {site}: \"owl:unionOf\" }}\n"
+                "version: 3\nrelations:\n  r: {{ owl: vc:r, {site}: \"owl:unionOf\" }}\n"
             ))
             .unwrap_err();
             assert!(err.starts_with("NON_EL_VOCABULARY"), "{site}: {err}");
@@ -1220,7 +1182,7 @@ relations:
     #[test]
     fn a_signature_on_a_logical_relation_fails_the_load() {
         let err = Vocabulary::from_yaml_str(
-            "version: 1\nrelations:\n  is-a: { owl: rdfs:subClassOf, domain: robot }\n",
+            "version: 3\nrelations:\n  is-a: { owl: rdfs:subClassOf, domain: robot }\n",
         )
         .unwrap_err();
         assert!(err.starts_with(SIGNATURE_ON_LOGICAL_RELATION), "{err}");
@@ -1246,7 +1208,7 @@ relations:
     #[test]
     fn a_dangling_inverse_fails_the_load() {
         let err = Vocabulary::from_yaml_str(
-            "version: 1\nrelations:\n  requires: { owl: vc:requires, inverse: nowhere }\n",
+            "version: 3\nrelations:\n  requires: { owl: vc:requires, inverse: nowhere }\n",
         )
         .unwrap_err();
         assert!(err.contains("nowhere"), "{err}");
@@ -1257,7 +1219,7 @@ relations:
     #[test]
     fn a_relation_mapped_to_all_values_from_fails_the_load() {
         let err = Vocabulary::from_yaml_str(
-            "version: 1\nrelations:\n  only-has-part: { owl: owl:allValuesFrom }\n",
+            "version: 3\nrelations:\n  only-has-part: { owl: owl:allValuesFrom }\n",
         )
         .unwrap_err();
         assert!(err.starts_with("NON_EL_VOCABULARY"), "{err}");
@@ -1284,19 +1246,19 @@ relations:
         ];
         for term in terms {
             let sites = [
-                format!("version: 1\nrelations:\n  r: {{ owl: \"{term}\" }}\n"),
+                format!("version: 3\nrelations:\n  r: {{ owl: \"{term}\" }}\n"),
                 format!(
-                    "version: 1\nrelations:\n  r: {{ owl: vc:r, sub_property_of: \"{term}\" }}\n"
+                    "version: 3\nrelations:\n  r: {{ owl: vc:r, sub_property_of: \"{term}\" }}\n"
                 ),
-                format!("version: 1\nscalars:\n  s: {{ type: text, owl: \"{term}\" }}\n"),
-                format!("version: 1\ntypes:\n  T: {{ owl: \"{term}\" }}\n"),
+                format!("version: 3\nscalars:\n  s: {{ type: text, owl: \"{term}\" }}\n"),
+                format!("version: 3\ntypes:\n  T: {{ owl: \"{term}\" }}\n"),
                 format!(
-                    "version: 1\nworking_extensions:\n  w: {{ type: text, owl: \"{term}\" }}\n"
+                    "version: 3\nworking_extensions:\n  w: {{ type: text, owl: \"{term}\" }}\n"
                 ),
                 format!(
-                    "version: 1\nsuper_properties:\n  vc:p: {{ label: p, range: \"{term}\" }}\n"
+                    "version: 3\nsuper_properties:\n  vc:p: {{ label: p, range: \"{term}\" }}\n"
                 ),
-                format!("version: 1\nsuper_properties:\n  \"{term}\": {{ label: p }}\n"),
+                format!("version: 3\nsuper_properties:\n  \"{term}\": {{ label: p }}\n"),
             ];
             for yaml in &sites {
                 let err = Vocabulary::from_yaml_str(yaml)
@@ -1309,7 +1271,7 @@ relations:
     #[test]
     fn a_symmetric_characteristic_fails_the_load() {
         let err = Vocabulary::from_yaml_str(
-            "version: 1\nrelations:\n  related-to: { owl: vc:relatedTo, characteristics: [symmetric] }\n",
+            "version: 3\nrelations:\n  related-to: { owl: vc:relatedTo, characteristics: [symmetric] }\n",
         )
         .unwrap_err();
         assert!(err.starts_with("NON_EL_VOCABULARY"), "{err}");
@@ -1321,7 +1283,7 @@ relations:
         // `inverse:` is a build hint the emitter never writes as owl:inverseOf,
         // and transitive/reflexive properties are inside OWL 2 EL.
         let v = Vocabulary::from_yaml_str(
-            "version: 1\nrelations:\n  \
+            "version: 3\nrelations:\n  \
              has-part: { owl: vc:hasPart, inverse: part-of, restriction: true, characteristics: [transitive, reflexive] }\n  \
              part-of:  { owl: vc:isPartOf, inverse: has-part }\n",
         )
@@ -1399,9 +1361,8 @@ relations:
             "version: 3\nworking_types:\n  Note: { status: [draft, final] }\n  Belief: { memory: true, required: [about] }\n  Brief: {}\nworking_required: [page_resource, visibility, generated]\n",
         )
         .unwrap();
-        assert!(v.is_v3());
         assert_eq!(
-            v.working_types.iter().collect::<Vec<_>>(),
+            v.working_types.keys().collect::<Vec<_>>(),
             ["Note", "Belief", "Brief"]
         );
         assert_eq!(v.working_type("Note").status, ["draft", "final"]);
@@ -1415,16 +1376,21 @@ relations:
     }
 
     #[test]
-    fn the_list_form_still_loads() {
-        let v = Vocabulary::from_yaml_str("version: 2\nworking_types: [Note, Episode]\n").unwrap();
-        assert_eq!(v.working_types.len(), 2);
-        assert!(v.working_type_defs.is_empty());
-        assert!(!v.is_v3());
+    fn an_older_vocabulary_is_refused_whatever_else_it_holds() {
+        for old in [
+            "version: 1\n",
+            "version: 2\nworking_types: [Note, Episode]\n",
+            "working_types: [Note]\nversion: 2\n",
+        ] {
+            let err = Vocabulary::from_yaml_str(old).unwrap_err();
+            assert!(err.contains("is not supported"), "{old}: {err}");
+            assert!(err.contains("m0002-vocabulary-v3"), "{old}: {err}");
+        }
+        assert!(Vocabulary::from_yaml_str("version: 3\nworking_types: [Note]\n").is_err());
     }
 
     #[test]
-    fn the_v3_knowledge_keys_are_known_only_from_version_3() {
-        let v2 = Vocabulary::from_yaml_str("version: 2\n").unwrap();
+    fn the_time_and_supersession_keys_are_known() {
         let v3 = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         for k in [
             "valid-from",
@@ -1433,7 +1399,6 @@ relations:
             "superseded-by",
             "statements",
         ] {
-            assert!(!v2.is_known_key(k), "{k}");
             assert!(v3.is_known_key(k), "{k}");
         }
         assert!(!v3.is_known_key("owl-class"));

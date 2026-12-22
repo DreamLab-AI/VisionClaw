@@ -311,6 +311,26 @@ pub fn load_panel_secret() -> Result<Option<PanelSecret>, PanelKeyError> {
     load_panel_secret_with(|k| std::env::var(k).ok())
 }
 
+/// The service's own Nostr bridge identity (the Nostr bridge and the bead
+/// publisher), read the same way as the panel key: `VISIONCLAW_NOSTR_KEY_FILE`
+/// (a 0600 hex file, checked exactly as a panel key file is) first, then the
+/// inline `VISIONCLAW_NOSTR_PRIVKEY`. The `ACSP_PANEL_*` variables are not
+/// consulted, so the bridges keep the identity they had when only the inline
+/// variable is set (VCS-14).
+pub fn load_service_secret() -> Result<Option<PanelSecret>, PanelKeyError> {
+    load_service_secret_with(|k| std::env::var(k).ok())
+}
+
+/// [`load_service_secret`] over an arbitrary variable lookup.
+pub fn load_service_secret_with(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Option<PanelSecret>, PanelKeyError> {
+    load_panel_secret_with(|k| match k {
+        "VISIONCLAW_NOSTR_KEY_FILE" | "VISIONCLAW_NOSTR_PRIVKEY" => lookup(k),
+        _ => None,
+    })
+}
+
 /// [`load_panel_secret`] over an arbitrary variable lookup (tests inject one
 /// rather than mutating the process environment). Empty values count as
 /// unset.
@@ -419,6 +439,64 @@ mod tests {
             String::from_utf8(out).unwrap(),
             String::from_utf8(err).unwrap(),
         )
+    }
+
+    // ── service identity (VCS-14) ───────────────────────────────────────
+
+    #[test]
+    fn service_secret_reads_the_key_file_first_and_ignores_panel_variables() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, file_keys) = key_file(dir.path(), "service.key", 0o600);
+        let inline = Keys::generate();
+        let panel = Keys::generate();
+        let got = load_service_secret_with(env(&[
+            (
+                "ACSP_PANEL_NOSTR_PRIVKEY",
+                &panel.secret_key().to_secret_hex(),
+            ),
+            (
+                "VISIONCLAW_NOSTR_PRIVKEY",
+                &inline.secret_key().to_secret_hex(),
+            ),
+            ("VISIONCLAW_NOSTR_KEY_FILE", path.to_str().unwrap()),
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(got.secret_hex(), file_keys.secret_key().to_secret_hex());
+
+        // Inline only: the bridge identity is unchanged.
+        let got = load_service_secret_with(env(&[
+            (
+                "ACSP_PANEL_NOSTR_PRIVKEY",
+                &panel.secret_key().to_secret_hex(),
+            ),
+            (
+                "VISIONCLAW_NOSTR_PRIVKEY",
+                &inline.secret_key().to_secret_hex(),
+            ),
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(got.secret_hex(), inline.secret_key().to_secret_hex());
+
+        // Panel variables alone configure no bridge identity.
+        assert!(load_service_secret_with(env(&[(
+            "ACSP_PANEL_NOSTR_PRIVKEY",
+            &panel.secret_key().to_secret_hex()
+        )]))
+        .unwrap()
+        .is_none());
+    }
+
+    #[test]
+    fn service_secret_refuses_a_group_readable_key_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = key_file(dir.path(), "service.key", 0o644);
+        assert!(load_service_secret_with(env(&[(
+            "VISIONCLAW_NOSTR_KEY_FILE",
+            path.to_str().unwrap()
+        )]))
+        .is_err());
     }
 
     // ── mint ────────────────────────────────────────────────────────────

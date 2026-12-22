@@ -308,64 +308,6 @@ impl Sanitizer {
 
         Ok(sanitized)
     }
-
-    pub fn sanitize_url(url: &str) -> ValidationResult<String> {
-        let sanitized = Self::sanitize_string(url)?;
-
-        if sanitized.len() > 2048 {
-            return Err(ValidationError::too_long("url", 2048).into());
-        }
-
-        let parsed_url = url::Url::parse(&sanitized)
-            .map_err(|_| DetailedValidationError::from(ValidationError::invalid_format("url")))?;
-
-        let allowed_schemes = ["http", "https", "ftp", "ftps"];
-        if !allowed_schemes.contains(&parsed_url.scheme()) {
-            return Err(ValidationError::new(
-                "url",
-                "Only http, https, ftp, and ftps URLs are allowed",
-                "INVALID_SCHEME",
-            )
-            .into());
-        }
-
-        if let Some(host) = parsed_url.host_str() {
-            if Self::is_private_ip_or_localhost(host) {
-                return Err(ValidationError::new(
-                    "url",
-                    "Private IP addresses and localhost are not allowed",
-                    "PRIVATE_URL",
-                )
-                .into());
-            }
-        }
-
-        Ok(sanitized)
-    }
-
-    fn is_private_ip_or_localhost(host: &str) -> bool {
-        if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-            return true;
-        }
-
-        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-            match ip {
-                std::net::IpAddr::V4(ipv4) => {
-                    let octets = ipv4.octets();
-
-                    octets[0] == 10
-                        || (octets[0] == 172 && (octets[1] >= 16 && octets[1] <= 31))
-                        || (octets[0] == 192 && octets[1] == 168)
-                        || octets[0] == 127
-                }
-                std::net::IpAddr::V6(_) => {
-                    host.starts_with("::1") || host.starts_with("fc") || host.starts_with("fd")
-                }
-            }
-        } else {
-            false
-        }
-    }
 }
 
 pub struct CSPUtils;
@@ -448,15 +390,5 @@ mod tests {
 
         let safe = Sanitizer::sanitize_filename("document.pdf").unwrap();
         assert_eq!(safe, "document.pdf");
-    }
-
-    #[test]
-    fn test_sanitize_url() {
-        assert!(Sanitizer::sanitize_url("javascript:alert(1)").is_err());
-        assert!(Sanitizer::sanitize_url("http://localhost/api").is_err());
-        assert!(Sanitizer::sanitize_url("http://192.168.1.1/").is_err());
-
-        let safe = Sanitizer::sanitize_url("https://example.com/api").unwrap();
-        assert_eq!(safe, "https://example.com/api");
     }
 }

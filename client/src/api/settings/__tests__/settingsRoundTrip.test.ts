@@ -101,7 +101,7 @@ describe('visual-bucket paths outside the categories the loader reads', () => {
     expect(getNestedValue(client, 'visualisation.graphs.knowledge.tweening.responseMs')).toBe(190);
     expect(getNestedValue(client, 'visualisation.graphs.knowledge.tweening.enabled')).toBe(false);
     expect(getNestedValue(client, 'visualisation.graphs.visionclaw.nodes.baseColor')).toBe('#13579b');
-    // the stale pre-ADR-2041 subtree on the server is not resurrected
+    // the stale `logseq` subtree on the server is not resurrected
     expect(getNestedValue(client, 'visualisation.graphs.logseq')).toBeUndefined();
   });
 });

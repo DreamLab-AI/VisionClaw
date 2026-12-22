@@ -1067,6 +1067,10 @@ var _query_sent_revision: int = -1
 # pull can therefore never drive both overlapping panels.
 var _hud_owner: XRController3D = null
 var _radial_owner: XRController3D = null
+# The hand whose trigger pull went to the radial menu, until it lets go. A press
+# fires and closes the menu at once (ADR-2033), so without this the same pull
+# would go on to press the HUD, or grab a node, behind the menu.
+var _radial_click_ctrl: XRController3D = null
 
 # Semantic planes (Phase D). Execute POSTs the full pattern; each binding spawns a
 # result subgraph on a +Y-stacked plane via PlaneManager. Separate HTTPRequest so a
@@ -2865,17 +2869,15 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # Primary: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
 # the URL must be the exact request URL incl. query so the server's tag check
 # passes. This is the same signing path hud.gd's decide POST uses. Falls back to
-# the legacy dev bearer (+ X-Nostr-Pubkey, which the server's Bearer path requires)
-# only when no real secret was supplied — the dev flow. In release builds the dev
-# bearer 401s, so a real secret is mandatory there.
+# the legacy dev bearer (which the server takes as its own dev user) only when no
+# real secret was supplied — the dev flow. In release builds the dev bearer
+# 401s, so a real secret is mandatory there.
 func _auth_headers(url: String, method: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
 		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method)))
 	else:
 		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
-		if _nostr_auth != null and _nostr_auth.has_method("pubkey_hex"):
-			headers.push_back("X-Nostr-Pubkey: %s" % str(_nostr_auth.pubkey_hex()))
 	headers.push_back("Content-Type: application/json")
 	return headers
 
@@ -2907,7 +2909,7 @@ func _put_physics_params(repel_k: float, rest_length: float) -> bool:
 # the Owner or Admin role unlocks the server-routed HUD buttons (View 3D/Flat,
 # Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset) on every profile;
 # physics writes need WriteSettings, which an editor lacks. VISIONCLAW_DEV_MODE=1
-# (ADR-2039 / ADR-2108) exists on a dev-build backend only: the prod profile that
+# (ADR-2039) exists on a dev-build backend only: the prod profile that
 # client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
 func _describe_write_failure(result: int, response_code: int) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
@@ -4569,6 +4571,11 @@ func _on_graph_text(json: String) -> void:
 			var p: Variant = msg.get("payload", {})
 			if typeof(p) == TYPE_DICTIONARY:
 				_handle_broker_new_case(p)
+		"layoutWriteRefused":
+			# The operator's role does not allow the drag or pin (ADR-2010): say why.
+			var refused: Variant = msg.get("data", {})
+			if typeof(refused) == TYPE_DICTIONARY and hud != null and hud.has_method("flash_notice"):
+				hud.flash_notice(str(refused.get("message", "Your role does not allow this.")))
 		"memoryRoute":
 			# Desktop query route relayed per session (WP7); the layer gates it.
 			if _memory_cloud != null:
@@ -4921,8 +4928,9 @@ func _update_radial_menu() -> void:
 	_radial_ax_was_down = ax_down
 
 	# Drive the menu with the wand ray while it is open.
-	_radial_pointer_controller = null
+	_radial_pointer_controller = _radial_click_ctrl
 	if not _radial.visible:
+		_radial_trigger_was_down = false
 		return
 	var panel := _radial.get_node_or_null("MenuPanel") as Node3D
 	if panel == null:
@@ -4953,8 +4961,10 @@ func _update_radial_menu() -> void:
 	var click := _controller_trigger(hit_ctrl) >= 0.6
 	if QB_DEBUG and click != _radial_trigger_was_down:
 		print("[QB] radial pointer %s at uv=(%.2f,%.2f)" % ["PRESS" if click else "RELEASE", hit_uv.x, hit_uv.y])
-	_radial.pointer_input(hit_uv, click)
+	if click:
+		_radial_click_ctrl = hit_ctrl
 	_radial_trigger_was_down = click
+	_radial.pointer_input(hit_uv, click)
 
 
 # Open the radial on the node the given controller's ray is aimed at. No-op when
@@ -5348,7 +5358,9 @@ func _clear_query() -> void:
 # unassigned. Right controller is considered first for a stable tie.
 func _arbitrate_pointers() -> void:
 	_hud_owner = null
-	_radial_owner = null
+	if _radial_click_ctrl != null and _controller_trigger(_radial_click_ctrl) < GRAB_RELEASE:
+		_radial_click_ctrl = null
+	_radial_owner = _radial_click_ctrl
 	var hud_panel: Node3D = null
 	if hud != null:
 		hud_panel = hud.get_node_or_null("HudPanel") as Node3D
@@ -5359,6 +5371,8 @@ func _arbitrate_pointers() -> void:
 		return
 	for controller: XRController3D in [right_controller, left_controller]:
 		if controller == null or not controller.get_is_active():
+			continue
+		if controller == _radial_click_ctrl:
 			continue
 		var hud_d := _panel_ray_distance(controller, hud_panel, HUD_QUAD_W, HUD_QUAD_H)
 		var rad_d := _panel_ray_distance(controller, radial_panel, RADIAL_QUAD, RADIAL_QUAD)

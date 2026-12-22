@@ -11,6 +11,17 @@ not reach (a working page public under each spelling, the two keys disagreeing,
 the recall window, every principal spelling, human certification on a knowledge
 page). They are not in `UPSTREAM.sha256`.
 
+`golden.json`: produced by ontomark `v0.10.0` (commit `fa173a183e65a29944becb6eb4d55b52b9ba6b06`), SHA-256 `d315cc618c4a414e4ed7bc6496bb1f3fd10a5ef5ffd08e4e5635664df0e71e95`.
+
+That line is the provenance of the answers, and `tests/ontomark_v3_parity.rs`
+(`golden_answers_name_the_release_that_produced_them`) names the same release,
+commit and digest: regenerating `golden.json` fails the test until both say
+which ontomark produced it. Regenerate only from a released ontomark (a tag),
+never from a branch. Since v0.10.0 ontomark's publication rule has tightened
+(`decide_public`, ontomark `86196d8`); the cells where that matters are the
+`FAIL_CLOSED` list in the test, and they come off it when the answers are
+regenerated from the release that carries the rule.
+
 `golden.json` is **ontomark's** answer for every page, under vocabulary 2 and 3,
 at `now = 1794961600` (2026-11-18T00:26:40Z). It is produced by calling
 ontomark's predicates, not by reading the pages:

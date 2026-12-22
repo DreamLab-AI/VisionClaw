@@ -1,0 +1,271 @@
+{
+  "about": "One table of publication cases, under a version 3 vocabulary, that every implementation of the estate's publication rule is held to: ontomark-compile's check::v3::state::is_published_in (the build), ontomark-model's DeclarativeProfile as ontomark-cli's ingest profile builds it for each vault (ingest, ground), and ontomark-wasm's estate profile (the Obsidian engine). `path` is the page's path inside its vault; the WASM engine, which opens the repository root, reads a working page at working/<path>. `fields` are frontmatter lines added to `type` and the identity key.",
+  "cases": [
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\n",
+      "public": true,
+      "why": "a knowledge page is published by public: true"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: false\n",
+      "public": false,
+      "why": "public: false"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: \"true\"\n",
+      "public": false,
+      "why": "the string \"true\" is not publication permission"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: 1\n",
+      "public": false,
+      "why": "a number is not publication permission"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "",
+      "public": false,
+      "why": "no flag: private (fails closed)"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: public\n",
+      "public": true,
+      "why": "both fields say public"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: private\n",
+      "public": false,
+      "why": "a field says otherwise"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: shared\n",
+      "public": false,
+      "why": "shared is not public"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: null\n",
+      "public": false,
+      "why": "a null visibility is not public"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: 3\n",
+      "public": false,
+      "why": "a non-text visibility is not public"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: false\nvisibility: public\n",
+      "public": false,
+      "why": "the two fields disagree"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "visibility: public\n",
+      "public": false,
+      "why": "a knowledge page needs public: true"
+    },
+    {
+      "vault": "knowledge",
+      "path": "misc/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "misc/ is held back at any depth"
+    },
+    {
+      "vault": "knowledge",
+      "path": "a/misc/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "misc/ is held back at any depth"
+    },
+    {
+      "vault": "knowledge",
+      "path": "_misc/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "_misc/ is never published"
+    },
+    {
+      "vault": "knowledge",
+      "path": "a/_misc/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "_misc/ is held back at any depth"
+    },
+    {
+      "vault": "knowledge",
+      "path": "miscellany/X.md",
+      "fields": "public: true\n",
+      "public": true,
+      "why": "only a folder named exactly misc is held back"
+    },
+    {
+      "vault": "knowledge",
+      "path": "a/X.md",
+      "fields": "public: true\n",
+      "public": true,
+      "why": "an ordinary subfolder publishes"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "visibility: public\n",
+      "public": true,
+      "why": "a version 3 working page is published by visibility: public"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: public\n",
+      "public": true,
+      "why": "both fields say public"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "a version 3 working page must state visibility: public"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: private\n",
+      "public": false,
+      "why": "a field says otherwise"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "visibility: shared\n",
+      "public": false,
+      "why": "shared is not public"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "public: false\nvisibility: public\n",
+      "public": false,
+      "why": "the two fields disagree"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "public: \"true\"\nvisibility: public\n",
+      "public": false,
+      "why": "a non-boolean public flag says otherwise"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "",
+      "public": false,
+      "why": "no fields: private"
+    },
+    {
+      "vault": "working",
+      "path": "misc/X.md",
+      "fields": "public: true\nvisibility: public\n",
+      "public": false,
+      "why": "misc/ is held back"
+    },
+    {
+      "vault": "working",
+      "path": "a/misc/X.md",
+      "fields": "visibility: public\n",
+      "public": false,
+      "why": "misc/ is held back at any depth"
+    },
+    {
+      "vault": "working",
+      "path": "_misc/X.md",
+      "fields": "visibility: public\n",
+      "public": false,
+      "why": "_misc/ is never published"
+    },
+    {
+      "vault": "working",
+      "path": "field-notes/X.md",
+      "fields": "visibility: public\n",
+      "public": true,
+      "why": "an ordinary subfolder publishes"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: true\nvisibility: !!str public\n",
+      "public": false,
+      "why": "a tagged value is not a plain `public`, whatever the tag (the compiler read it as public, the model and the engine as private)"
+    },
+    {
+      "vault": "working",
+      "path": "X.md",
+      "fields": "visibility: !!str public\n",
+      "public": false,
+      "why": "a tagged visibility does not publish a working page"
+    },
+    {
+      "vault": "knowledge",
+      "path": "X.md",
+      "fields": "public: !!bool true\n",
+      "public": false,
+      "why": "a tagged flag is not the plain YAML boolean true"
+    },
+    {
+      "vault": "working",
+      "path": "journals/X.md",
+      "fields": "public: true\nvisibility: public\n",
+      "public": false,
+      "why": "journals are never published (the WASM engine had no such rule)"
+    },
+    {
+      "vault": "working",
+      "path": "templates/X.md",
+      "fields": "public: true\nvisibility: public\n",
+      "public": false,
+      "why": "templates are not pages"
+    },
+    {
+      "vault": "knowledge",
+      "path": "assets/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "assets are not pages"
+    },
+    {
+      "vault": "knowledge",
+      "path": ".trash/X.md",
+      "fields": "public: true\n",
+      "public": false,
+      "why": "a dot-folder is never published"
+    },
+    {
+      "vault": "knowledge",
+      "path": "sub/journals/X.md",
+      "fields": "public: true\n",
+      "public": true,
+      "why": "only a top-level journals folder is the journals; a nested one is an ordinary folder, as the compiler's walk reads it"
+    }
+  ]
+}

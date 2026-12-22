@@ -75,6 +75,31 @@ const INSECURE_DEFAULT_KEYS: &[&str] = &[
 /// ADR-2094: `pub(crate)` so `AgentMonitorActor` shares this one policy rather
 /// than carrying a laxer copy of it. Any crate-internal consumer of
 /// `MANAGEMENT_API_KEY` must validate through here.
+/// Errors for an insecure `JWT_SECRET` (`None` when unset: it is optional).
+/// Checked at boot whether or not the Management API is configured, so making
+/// that integration optional does not skip this check.
+pub(crate) fn jwt_secret_errors(jwt_secret: Option<&str>) -> Vec<String> {
+    let Some(jwt_secret) = jwt_secret else {
+        return Vec::new();
+    };
+    let jwt_lower = jwt_secret.to_lowercase();
+    if INSECURE_DEFAULT_KEYS.iter().any(|&insecure| {
+        !insecure.is_empty() && (jwt_lower == insecure || jwt_lower.contains(insecure))
+    }) {
+        return vec!["JWT_SECRET contains an insecure default value. \
+                     Please set a strong, unique secret (minimum 32 characters recommended)."
+            .to_string()];
+    }
+    if jwt_secret.len() < 32 {
+        warn!(
+            "[Security] JWT_SECRET is shorter than recommended ({} chars). \
+             Consider using at least 32 characters for production.",
+            jwt_secret.len()
+        );
+    }
+    Vec::new()
+}
+
 pub(crate) fn validate_security_env_vars(
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let mut errors: Vec<String> = Vec::new();
@@ -115,24 +140,9 @@ pub(crate) fn validate_security_env_vars(
     };
 
     // Validate JWT_SECRET if it exists (optional but must be secure if set)
-    if let Ok(jwt_secret) = std::env::var("JWT_SECRET") {
-        let jwt_lower = jwt_secret.to_lowercase();
-        if INSECURE_DEFAULT_KEYS.iter().any(|&insecure| {
-            !insecure.is_empty() && (jwt_lower == insecure || jwt_lower.contains(insecure))
-        }) {
-            errors.push(
-                "JWT_SECRET contains an insecure default value. \
-                 Please set a strong, unique secret (minimum 32 characters recommended)."
-                    .to_string(),
-            );
-        } else if jwt_secret.len() < 32 {
-            warn!(
-                "[Security] JWT_SECRET is shorter than recommended ({} chars). \
-                 Consider using at least 32 characters for production.",
-                jwt_secret.len()
-            );
-        }
-    }
+    errors.extend(jwt_secret_errors(
+        std::env::var("JWT_SECRET").ok().as_deref(),
+    ));
 
     // If there are any security errors, log them clearly and panic
     if !errors.is_empty() {
@@ -258,6 +268,12 @@ pub struct AppState {
     // Separate DB file from settings.sqlite3 to isolate the single-writer posture
     // and keep WS-9 migrations independent.
     pub sqlite_enrichment_repository: Arc<SqliteEnrichmentRepository>,
+
+    /// Headset decisions signed by the human's own remote signer (NIP-46,
+    /// owner ruling 2026-12-20): the pairing store (data/headset-signer.sqlite3,
+    /// mode 0600), the relay transport and the decisions in flight. `None` when
+    /// the store could not be opened; the headset routes then answer 503.
+    pub headset_signer: Option<Arc<crate::services::headset_signer::HeadsetSigner>>,
 
     // gap-close item 2 (ADR-130 Decision 2): optional shared ACSP client that
     // projects operator/bridge REST decisions back to the forum as kind-31403
@@ -449,6 +465,17 @@ impl AppState {
         crate::handlers::enrichment_proposals_handler::store::init(
             sqlite_enrichment_repository.clone(),
         );
+        let headset_signer = match crate::services::headset_signer::HeadsetSigner::open(
+            std::path::Path::new(&data_dir),
+        )
+        .await
+        {
+            Ok(h) => Some(Arc::new(h)),
+            Err(e) => {
+                log::warn!("headset signer pairing store unavailable: {e}");
+                None
+            }
+        };
 
         // RES-a: durable LivenessCanary store — SEPARATE db file so its
         // single-writer posture stays isolated. The harness seeds the P0-wave
@@ -508,14 +535,14 @@ impl AppState {
         // governed voice loop reads (superseding the global-toggle-only path).
         let audio_router = Arc::new(crate::services::audio_router::AudioRouter::new());
         // COM-15 / V1: the governed-voice-loop consumer. `None` when unconfigured
-        // (no AGENTBOX_VOICE_INTENT_URL/ACSP_PANEL_NOSTR_PRIVKEY) — the loop stays
+        // (no VOICE_INTENT_URL / MANAGEMENT_URL, or no ACSP_PANEL_NOSTR_PRIVKEY) — the loop stays
         // off and a spoken command falls back to the settings assistant, honestly.
         let voice_intent_client =
             crate::services::voice_intent_client::VoiceIntentClient::from_env();
         if voice_intent_client.is_some() {
             info!("[AppState::new] governed voice loop enabled (VoiceIntentClient configured)");
         } else {
-            info!("[AppState::new] governed voice loop off (VoiceIntentClient unconfigured) — spoken commands use the settings assistant");
+            info!("[AppState::new] governed voice loop not configured (set VOICE_INTENT_URL or MANAGEMENT_URL, plus the ACSP panel key) — spoken commands use the settings assistant");
         }
         // V3 (PRD-023 WP-10): the conversational-repair store + confidence gate.
         let voice_context_manager =
@@ -1102,19 +1129,27 @@ impl AppState {
         );
 
         info!("[AppState::new] Starting AgentMonitorActor for MCP monitoring");
-        let mcp_host =
-            std::env::var("MCP_HOST").unwrap_or_else(|_| "agentic-workstation".to_string());
-        let mcp_port = std::env::var("MCP_TCP_PORT")
-            .unwrap_or_else(|_| "9500".to_string())
-            .parse::<u16>()
-            .unwrap_or(9500);
-
-        info!(
-            "[AppState::new] AgentMonitorActor will poll MCP at {}:{}",
-            mcp_host, mcp_port
-        );
-        let claude_flow_client =
-            visionclaw_domain::types::claude_flow::ClaudeFlowClient::new(mcp_host, mcp_port);
+        // No default hosts: an unset MCP_HOST means no MCP monitor client, and
+        // an unset MANAGEMENT_API_HOST means no Management API polling.
+        let claude_flow_client = match crate::services::integration_config::mcp_target(
+            crate::services::integration_config::process_env,
+        ) {
+            Some((mcp_host, mcp_port)) => {
+                info!(
+                    "[AppState::new] AgentMonitorActor will poll MCP at {}:{}",
+                    mcp_host, mcp_port
+                );
+                Some(
+                    visionclaw_domain::types::claude_flow::ClaudeFlowClient::new(
+                        mcp_host, mcp_port,
+                    ),
+                )
+            }
+            None => {
+                info!("[AppState::new] MCP monitor not configured (set MCP_HOST, and MCP_TCP_PORT if not 9500) — integration off");
+                None
+            }
+        };
         let agent_monitor_addr =
             AgentMonitorActor::new(claude_flow_client, graph_service_addr.clone()).start();
 
@@ -1156,7 +1191,9 @@ impl AppState {
         // populates the agents cache behind /api/bots/agents — the beam and avatar
         // layers starve without it. Fail-open with backoff: an unreachable MCP server
         // must never block boot; CANARY-VC-D1-BEAM remains the proof that data flows.
-        {
+        if !bots_client.is_configured() {
+            info!("[AppState] BotsClient agent poll off: the MCP server is not configured (set MCP_HOST)");
+        } else {
             let bots_client_boot = bots_client.clone();
             tokio::spawn(async move {
                 let delays = [5u64, 15, 60, 300];
@@ -1185,16 +1222,31 @@ impl AppState {
         }
 
         info!("[AppState::new] Initializing TaskOrchestratorActor with Management API");
-        let mgmt_api_host = std::env::var("MANAGEMENT_API_HOST")
-            .unwrap_or_else(|_| "agentic-workstation".to_string());
-        let mgmt_api_port = std::env::var("MANAGEMENT_API_PORT")
-            .unwrap_or_else(|_| "9090".to_string())
-            .parse::<u16>()
-            .unwrap_or(9090);
-        // SECURITY: Validate all security-critical environment variables at startup
-        let mgmt_api_key = validate_security_env_vars()?;
-
-        let mgmt_client = ManagementApiClient::new(mgmt_api_host, mgmt_api_port, mgmt_api_key);
+        let mgmt_client = match crate::services::integration_config::management_api_target(
+            crate::services::integration_config::process_env,
+        ) {
+            Some((mgmt_api_host, mgmt_api_port)) => {
+                // SECURITY: Validate all security-critical environment variables at startup
+                let mgmt_api_key = validate_security_env_vars()?;
+                ManagementApiClient::new(mgmt_api_host, mgmt_api_port, mgmt_api_key)
+            }
+            None => {
+                // The JWT_SECRET check must not depend on this integration.
+                let errors = jwt_secret_errors(std::env::var("JWT_SECRET").ok().as_deref());
+                if !errors.is_empty() {
+                    for e in &errors {
+                        log::error!("[Security] {e}");
+                    }
+                    return Err(format!(
+                        "Security configuration failed: {} error(s). See logs above for details.",
+                        errors.len()
+                    )
+                    .into());
+                }
+                info!("[AppState::new] Management API not configured (set MANAGEMENT_API_HOST, and MANAGEMENT_API_PORT if not 9090, plus MANAGEMENT_API_KEY) — integration off");
+                ManagementApiClient::disabled()
+            }
+        };
         let task_orchestrator_addr = TaskOrchestratorActor::new(mgmt_client).start();
 
         // ADR-110: flagship ACSP agentic actor — knowledge elevation through
@@ -1330,6 +1382,7 @@ impl AppState {
             settings_repository,
             sqlite_settings_repository,
             sqlite_enrichment_repository,
+            headset_signer,
             acsp_client,
             liveness_harness,
             sqlite_kpi_repository,
@@ -1656,5 +1709,20 @@ impl AppState {
             .try_read()
             .ok()
             .and_then(|guard| guard.clone())
+    }
+}
+
+#[cfg(test)]
+mod jwt_secret_tests {
+    use super::jwt_secret_errors;
+
+    #[test]
+    fn an_unset_jwt_secret_is_fine_and_an_insecure_one_is_refused() {
+        assert!(jwt_secret_errors(None).is_empty());
+        assert!(jwt_secret_errors(Some(&"q7".repeat(20))).is_empty());
+        assert_eq!(
+            jwt_secret_errors(Some("changeme-changeme-changeme-changeme")).len(),
+            1
+        );
     }
 }

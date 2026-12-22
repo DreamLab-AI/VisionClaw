@@ -1,10 +1,13 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.3
+version: 0.1.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.6 (2026-12-22): no header names the caller: `X-Nostr-Pubkey` is not read; `/api/client-logs` needs a signed-in user."
+  - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
+  - "0.1.5 (2026-12-21): room admission, first step (ADR-2157 decisions 8 and 9): the RoomAdmission port exists, private rooms admit only listed keys, every room has a member cap. The NIP-29 source of membership remains proposed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157, ADR-2160 and ADR-2161 add a Proposed section: the RoomAdmission port, key pinning, the single credential path and revocation of a LiveKit token (per-SFU key custody, a reconciler), and the single node federation key held by agentbox (audit round 2). Current State and Invariants untouched; ADR-2013 reading recorded. Drafted against e74bcddc7."
   - "0.1.2 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
   - "0.1.1 — corrected three off-by-a-few-lines citations (auth.rs dev-bypass, rbac_gate.rs Viewer-write test, http_handler.rs token block/query-param)"
@@ -127,7 +130,8 @@ a Viewer→ReadOnly — this is what actually denies Viewer writes
 
 `effective_role` (`role_store.rs:194`) resolves precedence: explicit row →
 `Admin` for a legacy power user (`POWER_USER_PUBKEYS`, `nostr_service.rs:134`) →
-else `UserRole::default_authenticated()` = **Editor**. It **fails closed to
+else the configured default, `UserRole::default_authenticated()` = **Viewer**
+when `RBAC_DEFAULT_ROLE` is unset or empty (it was Editor until 2026-12-20). It **fails closed to
 Viewer** on any lookup/parse error (`:204`). Role writes go through
 `assign_checked`/`revoke_checked` (`:243`, `:310`), which enforce the `can_assign`
 lattice and the last-Owner invariant atomically inside one transaction.
@@ -139,8 +143,9 @@ the whole `/api` scope — closing the "15+ endpoints missing auth" gap in one
 place. Matching is **whole-segment** (`segments`/`has_segment_prefix`, `:61`),
 so `/api/administrator` does not inherit `/api/admin`. Policy:
 
-- Public (no auth): `/api/auth/*`, `/api/client-logs`, `/api/health[z]`,
-  `/api/readyz` (`PUBLIC_SEGMENT_PREFIXES`, `:52`).
+- Public (no auth): `/api/auth/*`, `/api/health[z]`, `/api/readyz`
+  (`PUBLIC_SEGMENT_PREFIXES`).
+- `POST /api/client-logs` → any signed-in user (`Authenticated`).
 - `/api/admin/*` → `Admin` for every method (`:147`).
 - Safe methods (GET/HEAD/OPTIONS) → public when `RBAC_PUBLIC_READS` on, else
   `ReadOnly` (`:151`).
@@ -150,8 +155,8 @@ On a gated route the middleware pulls `NostrService` from app data and calls
 `verify_access` (`rbac_gate.rs:286` → `auth.rs:191`), then injects the
 authenticated pubkey into request extensions for downstream handlers. `verify_access` accepts
 two request realms in order: NIP-98 (`Authorization: Nostr …`, primary) and, only while legacy
-sessions are enabled, the `X-Nostr-Pubkey` + `X-Nostr-Token` pair (`auth.rs:329-365`,
-`validate_session`); a request with neither gets 401, an identified caller below the level 403
+sessions are enabled, a session token in `X-Nostr-Token`, whose owner the server looks up
+(`session_user`); a request with neither gets 401, an identified caller below the level 403
 (ADR-2009).
 
 ### Shipped posture: open by default
@@ -162,10 +167,13 @@ Consequences, by code:
 - **Anonymous reads pass.** `public_reads_enabled` (`rbac_gate.rs:121`) *fails
   closed* structurally (absent flag ⇒ auth required) but the deployment sets it
   explicitly ⇒ every `/api` GET is public; startup logs a `warn!` (`:188`).
-- **Any authenticated pubkey is an Editor.** An unassigned pubkey that passes
-  NIP-98 becomes Editor — `UserRole::default_authenticated()`
-  (`src/models/rbac.rs:70`), reached from `parse_default_role` for both unset and
-  empty `RBAC_DEFAULT_ROLE` (`role_store.rs:197-198`) — i.e. can write the graph.
+- **Any authenticated pubkey is an Editor where the deployment opts in.** The
+  development compose service sets `RBAC_DEFAULT_ROLE=editor` (demo-open), so an
+  unassigned pubkey that passes NIP-98 can write the graph there. Since
+  2026-12-20 the code default for an unset or empty `RBAC_DEFAULT_ROLE` is
+  Viewer (`UserRole::default_authenticated()`, `src/models/rbac.rs`), so a
+  deployment that does not set it, such as the production service, admits
+  unknown signers read-only.
 - **Ownerless boot is allowed.** `RBAC_ALLOW_OWNERLESS=1` downgrades the
   no-Owner condition from a fail-closed startup error to a warning
   (`main.rs:717`–`737`).
@@ -175,7 +183,7 @@ they need a named security profile before multi-tenant use.
 
 ### Dev-auth triple gate
 
-`Bearer dev-session-token` (arbitrary `X-Nostr-Pubkey`) is accepted **only**
+`Bearer dev-session-token` (always the user `dev-user`, never one the request names) is accepted **only**
 when all three hold (acceptance site `auth.rs:307`, `dev_bypass_permitted_for_addr`
 `:139`, request-level gate `dev_bypass_permitted` `:164`): compile-time
 `debug_assertions`/`dev-auth` feature, runtime `DEV_AUTH_LOOPBACK=1`, **and** a
@@ -236,38 +244,37 @@ the socket is rejected in release; the insecure-allow branch is
   are frozen (2026-07-03). Pod signing can fall back unsigned (legacy agentbox
   ADR-026). Until this lands, no request can be attributed to a user *through*
   an agent.
-- **`?token=` accepted on `/wss`** (`http_handler.rs:155`) contradicts legacy
-  ADR-011's header-only stance. Medium severity, log-hygiene (tokens leak into
-  proxy/access logs). The header path exists and is preferred. Deprecated for one
-  release by ADR-2044 (2026-09-05) rather than removed, because XR and native
-  clients cannot set headers on an upgrade; retirement is that record's review
-  trigger. The pattern is systemic, not one route — it also appears in
-  `client_messages_handler.rs:127`, `mcp_relay_handler.rs:461`,
-  `multi_mcp_websocket_handler.rs:798` and
-  `socket_flow_handler/filter_auth.rs:138` (WS message body); the
-  `fastwebsockets_handler.rs` instance went with that never-routed server
-  (deleted 2026-11-06).
-- **WebSocket upgrades that accept any non-empty token** — partially resolved.
-  `client_messages_handler` checked only that a token was present, never that it
-  named a live session: **Resolved — ADR-2044 (2026-09-05)**. The same defect
-  remains in `mcp_relay_handler.rs` and `multi_mcp_websocket_handler.rs`, which
-  reference `NostrService` nowhere at all; routed to the estate lead, so ADR-2044
-  is `implementation_status: partial` until those land. `speech_socket_handler`
-  is **not** affected — it performs full NIP-98 verification (`:230`).
+- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
+  socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
+  (ADR-2058); a release build ignores it. **One path still reads it in a release
+  build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off
+  by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default it refuses every token.
+- **WebSocket upgrades that accept any non-empty token: resolved** (ADR-2044).
+  `client_messages_handler`, `mcp_relay_handler` and `multi_mcp_websocket_handler`
+  resolve the bearer token to a live session. `speech_socket_handler` verifies
+  NIP-98.
 - **Open-by-default posture** (RBAC_PUBLIC_READS, RBAC_ALLOW_OWNERLESS,
-  Editor-default) is intentional but unnamed. Needs a ratified security profile
+  and the dev service's `RBAC_DEFAULT_ROLE=editor`) is intentional but unnamed. Needs a ratified security profile
   distinguishing single-operator from multi-tenant.
 - **OIDC parked.** Legacy ADR-040 (OIDC) is superseded-in-part by ADR-142; the
   public-key identity foundation supports both signed requests and legacy session credentials (ADR-2009). Enterprise federation remains deferred for VisionClaw (ADR-2013).
-- **agentbox AoE :9095 token auth** was `--auth none` on loopback with tokenless
-  direct routes; token auth is staged for the next image rebuild (landing
-  2026-08-31, not yet in the running image).
+- **Agentbox** was retired on 19 December 2026; its open items are closed with it.
 - **PUBKEY_VISIBILITY_FILTER** default flipped ON this rebuild (privacy encoder
   existed but was inert). Landing 2026-08-31.
 
-## Proposed (ADR-2157, ADR-2160, ADR-2161; proposed, not implemented): room admission
+## XR room admission (first step of ADR-2157)
 
-Nothing below exists in code at `e74bcddc7`. Today any DID that passes the presence Schnorr handshake joins any room (`src/handlers/presence_handler.rs:273-305`).
+After the presence handshake proves a key, `handle_auth` (`src/handlers/presence_handler.rs`) asks
+the `RoomAdmission` port (`crates/visionclaw-xr-presence/src/ports/mod.rs`) whether that key may
+enter, before the room is created. The implementation today is configuration
+(`src/services/room_admission.rs`): a room is public unless the operator names it private, and a
+private room admits only the keys in the operator's list, refusing everyone if the list cannot be
+read. Each room also has a member cap, enforced inside the join. Settings and close codes:
+[`reference/websocket-protocol.md`](reference/websocket-protocol.md).
+
+## Proposed (ADR-2157, ADR-2160, ADR-2161; proposed, not implemented): room membership from the home relay
+
+Of what follows, only the port and the member cap exist in code (section above). The signed member list, re-checks of live sessions, voice and bound rooms do not.
 
 - **`RoomAdmission` port.** A second check after the existing identity check, not a replacement. The handshake proves the DID (unchanged, bespoke nonce-and-timestamp Schnorr, `IdentityVerifier`, `crates/visionclaw-xr-presence/src/ports/mod.rs:19`); `RoomAdmission` then decides whether that DID may enter a space-bound room, from the home relay's signed NIP-29 39002 member list. It **fails closed**: unknown group, unreachable relay, an unregistered `nip29-` URN, or a 39002 stale beyond L + S (lease L = 60 s, skew S = 10 s) or future-dated beyond S all deny, and a stale snapshot also closes already-joined sessions. Live sessions are re-checked every C = 10 s, and admission is re-checked after registration to close the join-versus-removal race. The end-to-end revocation guarantee for presence and dataspace streams is D = 90 s from removal at the home (voice excepted, below). Snapshots are ordered by the home's `["rev"]` for state changes; `created_at` orders only identical-content equal-`rev` heartbeats (snapshot replacement), never different revisions. The home stops re-signing when a cohort projection lags. Membership authority has two layers: zone cohorts author membership for zone-backed groups, and a standalone group uses the home's own admitted NIP-29 event stream; the home signs the projection VisionClaw consumes. It is an authorisation input, not a new principal.
 - **Credentials and pinning.** Membership authority is the home relay's signed 39002. The operator pins the home key out of band; NIP-11 `self` is discovery only. The bridge's NIP-42 AUTH proves only the bridge key and carries no user authority. Its read access to `private` or `hidden` groups is a scoped read grant, separate from membership: never write, never in 39002, issued and revoked by the forum.

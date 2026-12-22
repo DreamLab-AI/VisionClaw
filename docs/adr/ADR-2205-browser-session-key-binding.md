@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2205 — A browser binds an ephemeral session key with one real signature and signs requests with it
 
+> **Current state, 2026-12-21.** The code and its route tests exist. The header stays `proposed`: accepting the record is the owner's act, and activation waits for an observed deployment.
+
 Amends [ADR-2009](ADR-2009-dual-request-auth-realms.md).
 
 ## Context
@@ -120,3 +122,7 @@ possession, the victim-lockout case, caps, rate limit and revocation) and store 
 `activation_status` `inactive` until a deployed build is observed.
 
 > Note 2026-11-21: the open choice recorded above is settled. `GET /api/auth/nostr/api-keys` now returns `{perplexity, openai, ragflow}` as booleans saying whether a non-empty key is stored, never the key itself (`src/handlers/nostr_handler.rs`, `get_api_keys`; regression test `api_keys_route_tests::post_without_pubkey_segment_with_valid_session_succeeds`). Owner decision.
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+A session key's life now bounds the sockets it opened: within five seconds of its revocation or expiry the server ends them, and before that nothing more they send is read (`socket_flow_handler/ws_upgrade.rs`). The key cannot log in, marked or not. Quota, live-key cap and revoke-all count one principal however its key is spelled. The binding table is one process's memory (ADR-2002).

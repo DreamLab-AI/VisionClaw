@@ -32,6 +32,36 @@ const FORBIDDEN_GRAPHS: [&str; 2] = [
     "urn:ngm:graph:ontology:inferred",
 ];
 
+/// Predicates only the decide path writes into `:summary`: the decision
+/// provenance of a write-back (its outcome, its approver's label, its
+/// no-human-signer mark, the activity that generated it and the owner DID it
+/// is attributed to) and the regeneration marker. A caller of this route may
+/// not write them, so no decision, approver, activity or owner can be
+/// asserted here without a decision behind it (since
+/// 2026-12-21; the activity and owner predicates were added
+/// afterwards).
+pub(crate) const RESERVED_PREDICATES: [&str; 6] = [
+    crate::handlers::enrichment_proposals_handler::P_ENRICHMENT_DECISION,
+    crate::handlers::enrichment_proposals_handler::P_APPROVER_LABEL,
+    crate::handlers::enrichment_proposals_handler::P_NO_HUMAN_SIGNER,
+    "https://narrativegoldmine.com/ns/v1#regeneratedAt",
+    crate::adapters::oxigraph_ontology_repository::P_PROV_GENERATED_BY,
+    crate::adapters::oxigraph_ontology_repository::P_OWNER_DID,
+];
+
+/// Subject namespaces the decide path writes its write-backs under: the
+/// owner-scoped proposal URN (`urn:visionclaw:kg:<owner>:...`) and the
+/// unscoped fallback (`urn:ngm:enrichment-proposal:<case>`). Those subjects
+/// already carry a decision's provenance, so this route may add nothing to
+/// them.
+pub(crate) const RESERVED_SUBJECT_PREFIXES: [&str; 2] =
+    ["urn:visionclaw:kg:", "urn:ngm:enrichment-proposal:"];
+
+/// A term as written, without surrounding angle brackets.
+fn bare(term: &str) -> &str {
+    term.trim().trim_start_matches('<').trim_end_matches('>')
+}
+
 /// The only writable derived graphs.
 const ALLOWED_GRAPHS: [&str; 2] = [
     "urn:ngm:graph:ontology:summary",
@@ -51,6 +81,68 @@ pub struct DerivedWriteRequest {
     pub quads: Vec<DerivedQuad>,
 }
 
+/// The layer-1 checks on a derived write, before any store interaction: at
+/// least one quad, every quad in `:summary` or `:observed` (never the fenced
+/// `:assert`/`:inferred`), and no quad using a [`RESERVED_PREDICATES`]
+/// predicate. `Err` is the 400 to return.
+pub(crate) fn validate_derived_quads(quads: &[DerivedQuad]) -> Result<(), HttpResponse> {
+    if quads.is_empty() {
+        return Err(HttpResponse::BadRequest().json(json!({
+            "error": "empty quads",
+            "detail": "derived write requires at least one quad",
+        })));
+    }
+
+    // Layer-1 fence: reject before any store interaction.
+    for q in quads {
+        if FORBIDDEN_GRAPHS.contains(&q.graph.as_str()) {
+            warn!(
+                "[ontology-derived] rejected fenced graph write: {}",
+                q.graph
+            );
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "fenced graph",
+                "graph": q.graph,
+                "detail": "derived writes may not target :assert or :inferred",
+            })));
+        }
+        if RESERVED_SUBJECT_PREFIXES
+            .iter()
+            .any(|prefix| bare(&q.s).starts_with(prefix))
+        {
+            warn!(
+                "[ontology-derived] rejected write to a decision subject: {}",
+                q.s
+            );
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "reserved subject",
+                "subject": q.s,
+                "detail": "this subject is a decision's write-back; only a decision writes to it",
+            })));
+        }
+        if RESERVED_PREDICATES.contains(&bare(&q.p)) {
+            warn!(
+                "[ontology-derived] rejected reserved predicate write: {}",
+                q.p
+            );
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "reserved predicate",
+                "predicate": q.p,
+                "detail": "decision provenance is written only by a decision; this route may not assert it",
+            })));
+        }
+        if !ALLOWED_GRAPHS.contains(&q.graph.as_str()) {
+            return Err(HttpResponse::BadRequest().json(json!({
+                "error": "unsupported graph",
+                "graph": q.graph,
+                "detail": "derived writes only to :summary/:observed",
+            })));
+        }
+    }
+
+    Ok(())
+}
+
 /// `POST /api/ontology/derived` — fenced quad write to `:summary`/`:observed`.
 async fn write_derived(
     _auth: AuthenticatedUser,
@@ -59,33 +151,8 @@ async fn write_derived(
 ) -> HttpResponse {
     let body = body.into_inner();
 
-    if body.quads.is_empty() {
-        return HttpResponse::BadRequest().json(json!({
-            "error": "empty quads",
-            "detail": "derived write requires at least one quad",
-        }));
-    }
-
-    // Layer-1 fence: reject before any store interaction.
-    for q in &body.quads {
-        if FORBIDDEN_GRAPHS.contains(&q.graph.as_str()) {
-            warn!(
-                "[ontology-derived] rejected fenced graph write: {}",
-                q.graph
-            );
-            return HttpResponse::BadRequest().json(json!({
-                "error": "fenced graph",
-                "graph": q.graph,
-                "detail": "derived writes may not target :assert or :inferred",
-            }));
-        }
-        if !ALLOWED_GRAPHS.contains(&q.graph.as_str()) {
-            return HttpResponse::BadRequest().json(json!({
-                "error": "unsupported graph",
-                "graph": q.graph,
-                "detail": "derived writes only to :summary/:observed",
-            }));
-        }
+    if let Err(resp) = validate_derived_quads(&body.quads) {
+        return resp;
     }
 
     let quads: Vec<(String, String, String, String)> = body
@@ -112,12 +179,32 @@ async fn write_derived(
 pub(crate) struct RegenerateReport {
     /// PROV-O activity URN of the regeneration marker.
     pub activity_urn: String,
-    /// Approved write-backs replayed from `enrichment_decisions`.
+    /// Approved write-backs replayed from `enrichment_decisions`: those that
+    /// cite a verified signed kind-31403 (`decision_event_id`).
     pub replayed: usize,
+    /// The replayed write-backs by who signed them (human, custodial, no
+    /// human signer, unlabelled), so the report never presents a custodial
+    /// or agent-only approval as a human's.
+    pub replayed_by_signer: crate::services::kpi_compute::SignerCounts,
+    /// Committed attributed approvals that carry no signed event id (recorded
+    /// before signed decision ingest, or attributed from an authenticated
+    /// request rather than a signature). Their attribution cannot be
+    /// re-verified, so they were cleared and not replayed.
+    pub unverified_not_replayed: usize,
+    /// Unsigned administrative write-backs (`/api/ingest/writeback`, labelled
+    /// `unsigned-administrative`) replayed. They were written and audited, so
+    /// regenerate keeps them; they never claim a signer, and are counted apart
+    /// from `replayed`.
+    pub replayed_administrative: usize,
 }
 
 /// Clear `:summary` and `:observed`, replay every committed approved write-back
-/// from the persisted decisions, then write the regeneration marker.
+/// that cites a verified signed decision, then write the regeneration marker.
+///
+/// Since 2026-12-20 only decisions carrying a `decision_event_id` (a verified,
+/// bound kind-31403) are replayed. Older approvals were attributed from a
+/// request body or session and cannot be re-verified; replaying them would
+/// re-assert facts nobody signed, so they are left out and counted.
 ///
 /// The decide path writes `:summary` directly, so clearing the graph without a
 /// replay silently deleted every approved decision's write-back. The replay
@@ -143,8 +230,26 @@ pub(crate) async fn regenerate_derived(
         .await
         .map_err(|e| format!("clear observed failed: {e}"))?;
 
+    let (administrative, writebacks): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
+        !d.attributed
+            && d.approver_label.as_deref()
+                == Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL)
+    });
+    let (verified, unverified): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
+        d.decision_event_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
+    });
+    for d in &unverified {
+        warn!(
+            "[ontology-derived] regenerate: not replaying case {} (activity {}): no signed decision",
+            d.case_id, d.activity_urn
+        );
+    }
+
     let mut replayed = 0usize;
-    for d in &writebacks {
+    let mut signer_classes = Vec::with_capacity(verified.len());
+    for d in &verified {
         ontology
             .append_derived_summary(
                 d.owner_did.as_deref(),
@@ -153,11 +258,42 @@ pub(crate) async fn regenerate_derived(
                     d.proposal_urn.as_deref(),
                     &d.case_id,
                     &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
                 ),
             )
             .await
             .map_err(|e| format!("replay of write-back for case {} failed: {e}", d.case_id))?;
         replayed += 1;
+        signer_classes.push(crate::services::kpi_compute::SignerClass::of(
+            None,
+            d.approver_label.as_deref(),
+            d.no_human_signer,
+        ));
+    }
+
+    // Administrative write-backs are replayed exactly as they were written,
+    // with their `unsigned-administrative` label, and counted apart.
+    for d in &administrative {
+        ontology
+            .append_derived_summary(
+                d.owner_did.as_deref(),
+                &d.activity_urn,
+                crate::handlers::enrichment_proposals_handler::summary_triples(
+                    d.proposal_urn.as_deref(),
+                    &d.case_id,
+                    &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
+                ),
+            )
+            .await
+            .map_err(|e| {
+                format!(
+                    "replay of administrative write-back for case {} failed: {e}",
+                    d.case_id
+                )
+            })?;
     }
 
     // Provenance marker so the regeneration is observable + idempotent.
@@ -181,11 +317,18 @@ pub(crate) async fn regenerate_derived(
     Ok(RegenerateReport {
         activity_urn: activity,
         replayed,
+        replayed_by_signer: crate::services::kpi_compute::SignerCounts::tally(signer_classes),
+        unverified_not_replayed: unverified.len(),
+        replayed_administrative: administrative.len(),
     })
 }
 
 /// `POST /api/ontology/derived/regenerate` — clear `:summary`/`:observed`,
-/// replay approved write-backs from the persisted decisions, then re-mark. A
+/// replay approved write-backs that cite a verified signed decision and the
+/// unsigned administrative write-backs (counted apart in
+/// `replayed_administrative`), then re-mark. The response's
+/// `unverified_not_replayed` counts older approvals that were cleared and not
+/// replayed. A
 /// full re-derivation from a SELECT over `:assert`/`:inferred` is the WS-0
 /// LIMIT-clamp follow-on; it is deliberately NOT run unbounded here.
 async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
@@ -199,6 +342,9 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
             "success": true,
             "cleared": ["summary", "observed"],
             "replayed_writebacks": report.replayed,
+            "replayed_by_signer": report.replayed_by_signer,
+            "unverified_not_replayed": report.unverified_not_replayed,
+            "replayed_administrative": report.replayed_administrative,
             "activity_urn": report.activity_urn,
         })),
         Err(e) => {
@@ -228,6 +374,13 @@ async fn read_derived(
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/ontology/derived")
+            // Records every successful write (no signed decision is cited;
+            // the owner's decision is pending), inside the auth layer.
+            .wrap(
+                crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                    crate::middleware::unsigned_write_audit::Surface::OntologyDerived,
+                ),
+            )
             .wrap(RequireAuth::power_user())
             .route("", web::post().to(write_derived))
             .route("/regenerate", web::post().to(regenerate))
@@ -285,8 +438,28 @@ mod tests {
             proposal_urn: attributed.then(|| format!("urn:visionclaw:kg:{PK}:{case_id}")),
             owner_did: attributed.then(|| format!("did:nostr:{PK}")),
             decided_at_ms: at,
+            // An attributed decision in these fixtures came from a verified
+            // signed kind-31403 unless a test says otherwise.
+            decision_event_id: attributed.then(|| format!("{:064x}", sha2_like(case_id))),
+            decision_created_at_s: attributed.then_some(at),
+            ..Default::default()
+        }
+    }
+
+    /// A stable 64-hex stand-in for a signed event id, distinct per case.
+    fn sha2_like(case_id: &str) -> u128 {
+        case_id.bytes().fold(0xcbf29ce484222325u128, |h, b| {
+            (h ^ b as u128).wrapping_mul(0x100000001b3)
+        })
+    }
+
+    /// An attributed, committed approval recorded before signed decision
+    /// ingest existed: no signed event id, so its attribution is unverifiable.
+    fn legacy_decision(case_id: &str, at: i64) -> StoredDecision {
+        StoredDecision {
             decision_event_id: None,
             decision_created_at_s: None,
+            ..decision(case_id, true, false, at)
         }
     }
 
@@ -310,6 +483,8 @@ mod tests {
                     d.proposal_urn.as_deref(),
                     &d.case_id,
                     &d.outcome,
+                    d.approver_label.as_deref(),
+                    d.no_human_signer,
                 ),
             )
             .await
@@ -326,6 +501,216 @@ mod tests {
             .await
             .unwrap()
             .to_string()
+    }
+
+    /// Item 7 of the independent review (2026-12-21): `/api/ontology/derived`
+    /// writes caller-supplied quads into `:summary`, the graph where the decide
+    /// path records a write-back's provenance (`enrichmentDecision`,
+    /// `approverLabel`, `noHumanSigner`). A caller could forge a "human"
+    /// approval there with no decision at all.
+    #[tokio::test]
+    async fn attack_a_derived_write_forges_a_human_approval_in_summary() {
+        use crate::handlers::enrichment_proposals_handler::{P_APPROVER_LABEL, P_NO_HUMAN_SIGNER};
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, _enrich) = repos(dir.path()).await;
+        let forged = [
+            (
+                "https://narrativegoldmine.com/ns/v1#enrichmentDecision",
+                "approve",
+            ),
+            (P_APPROVER_LABEL, "human"),
+            (P_NO_HUMAN_SIGNER, "false"),
+        ];
+        for (p, o) in forged {
+            let quads = vec![DerivedQuad {
+                graph: "urn:ngm:graph:ontology:summary".into(),
+                s: "urn:ngm:enrichment-proposal:forged".into(),
+                p: p.into(),
+                o: o.into(),
+            }];
+            if validate_derived_quads(&quads).is_ok() {
+                onto.append_derived_quads(
+                    quads
+                        .into_iter()
+                        .map(|q| (q.graph, q.s, q.p, q.o))
+                        .collect(),
+                )
+                .await
+                .unwrap();
+            }
+        }
+        let summary = summary_text(&onto).await;
+        assert!(
+            !summary.contains("forged"),
+            "a decision's provenance was forged through the derived write: {summary}"
+        );
+        // The predicate in angle brackets is the same predicate.
+        let bracketed = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:summary".into(),
+            s: "urn:ngm:x".into(),
+            p: format!("<{P_APPROVER_LABEL}>"),
+            o: "human".into(),
+        }];
+        assert!(validate_derived_quads(&bracketed).is_err());
+        // An ordinary derived quad is still written.
+        let ok = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:summary".into(),
+            s: "urn:ngm:concept:x".into(),
+            p: "http://www.w3.org/2000/01/rdf-schema#comment".into(),
+            o: "a derived note".into(),
+        }];
+        assert!(validate_derived_quads(&ok).is_ok());
+    }
+
+    /// Finding 6: the decide path also
+    /// writes `prov:wasGeneratedBy <activity>` and `ownerDid`, and its
+    /// subjects carry `approverLabel "human"`. Before, this route accepted
+    /// both predicates and any triple on those subjects, so a power user could
+    /// pin a signed decision's activity and a human's DID on any subject.
+    #[tokio::test]
+    async fn attack_a_derived_write_borrows_a_decisions_activity_owner_or_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, _enrich) = repos(dir.path()).await;
+        let pk = "a".repeat(64);
+        let comment = "http://www.w3.org/2000/01/rdf-schema#comment";
+        let attempts = [
+            (
+                "urn:ngm:concept:x".to_string(),
+                "http://www.w3.org/ns/prov#wasGeneratedBy".to_string(),
+                "urn:visionclaw:execution:sha256-12-aaaaaaaaaaaa".to_string(),
+            ),
+            (
+                "urn:ngm:concept:x".to_string(),
+                "https://narrativegoldmine.com/ns/v1#ownerDid".to_string(),
+                format!("did:nostr:{pk}"),
+            ),
+            (
+                "urn:ngm:concept:x".to_string(),
+                "<http://www.w3.org/ns/prov#wasGeneratedBy>".to_string(),
+                "urn:x".to_string(),
+            ),
+            (
+                format!("urn:visionclaw:kg:{pk}:sha256-12-deadbeef0000"),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+            (
+                format!("<urn:visionclaw:kg:{pk}:sha256-12-deadbeef0000>"),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+            (
+                "urn:ngm:enrichment-proposal:case-1".to_string(),
+                comment.to_string(),
+                "added".to_string(),
+            ),
+        ];
+        for (s, p, o) in attempts {
+            let quads = vec![DerivedQuad {
+                graph: "urn:ngm:graph:ontology:summary".into(),
+                s,
+                p,
+                o,
+            }];
+            if validate_derived_quads(&quads).is_ok() {
+                onto.append_derived_quads(
+                    quads
+                        .into_iter()
+                        .map(|q| (q.graph, q.s, q.p, q.o))
+                        .collect(),
+                )
+                .await
+                .unwrap();
+            }
+        }
+        let summary = summary_text(&onto).await;
+        assert!(
+            !summary.contains("wasGeneratedBy")
+                && !summary.contains("ownerDid")
+                && !summary.contains("added"),
+            "a decision's provenance or subject was written through the derived route: {summary}"
+        );
+        // Ordinary derived quads on concept subjects still pass.
+        let ok = vec![DerivedQuad {
+            graph: "urn:ngm:graph:ontology:observed".into(),
+            s: "urn:ngm:concept:x".into(),
+            p: comment.into(),
+            o: "a derived note".into(),
+        }];
+        assert!(validate_derived_quads(&ok).is_ok());
+    }
+
+    /// Finding 9: an unsigned
+    /// administrative write-back (written and audited through
+    /// `/api/ingest/writeback`) is KEPT by regenerate and counted apart from
+    /// signed ones. Before, regenerate cleared it from `:summary` and from
+    /// every count.
+    #[tokio::test]
+    async fn regenerate_keeps_administrative_writebacks_and_counts_them_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let admin = StoredDecision {
+            attributed: false,
+            decision_event_id: None,
+            decision_created_at_s: None,
+            approver_label: Some(
+                crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL.into(),
+            ),
+            ..decision("case-admin", true, false, 10)
+        };
+        enrich
+            .create_or_update(&proposal("case-admin"))
+            .await
+            .unwrap();
+        enrich.record_decision(&admin).await.unwrap();
+        onto.append_derived_summary(
+            admin.owner_did.as_deref(),
+            &admin.activity_urn,
+            crate::handlers::enrichment_proposals_handler::summary_triples(
+                admin.proposal_urn.as_deref(),
+                &admin.case_id,
+                &admin.outcome,
+                admin.approver_label.as_deref(),
+                false,
+            ),
+        )
+        .await
+        .unwrap();
+        enrich
+            .mark_writeback_committed("case-admin", &admin.activity_urn, 1)
+            .await
+            .unwrap();
+        decide_and_write_back(&onto, &enrich, decision("case-signed", true, false, 20)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-legacy", 30)).await;
+        // An administrative row whose write never committed is not replayed.
+        let uncommitted = StoredDecision {
+            case_id: "case-admin-x".into(),
+            activity_urn: "urn:visionclaw:execution:sha256-12-adminx".into(),
+            proposal_urn: Some(format!("urn:visionclaw:kg:{PK}:case-admin-x")),
+            ..admin.clone()
+        };
+        enrich
+            .create_or_update(&proposal("case-admin-x"))
+            .await
+            .unwrap();
+        enrich.record_decision(&uncommitted).await.unwrap();
+
+        let report = regenerate_derived(&onto, &enrich).await.unwrap();
+        let after = summary_text(&onto).await;
+        assert!(
+            after.contains("case-admin"),
+            "administrative write-back lost: {after}"
+        );
+        assert!(!after.contains("case-admin-x"), "{after}");
+        assert!(
+            after.contains("unsigned-administrative"),
+            "its label must survive: {after}"
+        );
+        assert_eq!(report.replayed, 1, "signed replays");
+        assert_eq!(report.replayed_administrative, 1, "administrative replays");
+        assert_eq!(report.unverified_not_replayed, 1);
+        let again = regenerate_derived(&onto, &enrich).await.unwrap();
+        assert_eq!((again.replayed, again.replayed_administrative), (1, 1));
     }
 
     #[tokio::test]
@@ -372,6 +757,55 @@ mod tests {
         assert!(
             !after.contains("case-u") && !after.contains("case-x"),
             "{after}"
+        );
+    }
+
+    /// Replay restores only write-backs that cite a verified signed decision;
+    /// older approvals attributed from a request body cannot be re-verified,
+    /// so they are not replayed, and the report counts them.
+    #[tokio::test]
+    async fn regenerate_replays_only_verified_decisions_and_counts_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let mut custodial = decision("case-c", true, false, 15);
+        custodial.approver_label = Some("custodial".into());
+        let mut agent_only = decision("case-n", true, false, 16);
+        agent_only.approver_label = Some("custodial".into());
+        agent_only.no_human_signer = true;
+        let mut human = decision("case-v", true, false, 10);
+        human.approver_label = Some("human".into());
+        decide_and_write_back(&onto, &enrich, human).await;
+        decide_and_write_back(&onto, &enrich, custodial).await;
+        decide_and_write_back(&onto, &enrich, agent_only).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-l1", 20)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-l2", 30)).await;
+        assert!(summary_text(&onto).await.contains("case-l1"));
+
+        let report = regenerate_derived(&onto, &enrich).await.unwrap();
+
+        assert_eq!(report.replayed, 3);
+        // Custodial and agent-only approvals are replayed (they are verified
+        // decisions) but counted apart from the human one.
+        let s = report.replayed_by_signer;
+        assert_eq!(
+            (
+                s.human,
+                s.custodial,
+                s.no_human_signer,
+                s.unlabelled,
+                s.system
+            ),
+            (1, 1, 1, 0, 0)
+        );
+        assert_eq!(report.unverified_not_replayed, 2);
+        let after = summary_text(&onto).await;
+        assert!(
+            after.contains(&format!("urn:visionclaw:kg:{PK}:case-v")),
+            "{after}"
+        );
+        assert!(
+            !after.contains("case-l1") && !after.contains("case-l2"),
+            "an unverifiable approval was replayed: {after}"
         );
     }
 

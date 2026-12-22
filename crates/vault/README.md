@@ -1,22 +1,26 @@
 # `vault` — the single door onto the sovereign corpus
 
 The CLI validates, proposes against and builds the Obsidian ontology corpus.
-Agents reach the corpus through this CLI and nothing else; humans use Obsidian.
+Agents reach the corpus through this CLI and `ontomark`; humans use Obsidian.
 
 See [ADR-2113](../../docs/adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md)
 for the decision and [PRD-sovereign-corpus](../../../VisionFlow/docs/PRD-sovereign-corpus.md)
 for why.
 
-**Moved to `ontomark`.** The graph and mutation verbs — `find`, `retrieve`,
-`tree`, `edit`, `create` and `apply` — were ported to the `ontomark` CLI
-(ADR-OM-005; ontomark `docs/DEPRECATION.md` §2.1, rows VC-29/VC-30) and removed
-from this binary. `vault --help` says so in one line; invoking one of them is an
-unknown subcommand (exit 2).
+**Moved to `ontomark`.** `find`, `retrieve`, `tree`, `edit`, `create` and the
+ungoverned `apply <proposal.json>` were ported to the `ontomark` CLI (ADR-OM-005;
+ontomark `docs/DEPRECATION.md` §2.1, rows VC-29/VC-30) and removed from this
+binary. `vault apply <case>` here is a different command: it applies only a case
+decided on the forum.
+
+**Do not run `vault apply` on a real vault yet** ([ADR-2234](../../docs/adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md)).
+It waits for an independent review of the latest pass, the forum operator's prefix
+and agent registration, and a live run.
 
 ## Layout
 
 The vaults are flat (owner decision 2026-10-16): pages sit at the vault root —
-`knowledge/<Title>.md`, `working/<Title>.md`, `working/podcast-evidence/<x>.md`
+`knowledge/<Title>.md`, `working/<Title>.md`, `working/field-notes/<x>.md`
 — and a page's **id** is its path under that root without `.md`. The folders
 beside the pages are Obsidian furniture, never pages: `templates/`, `bases/`,
 `assets/`, `journals/` (`vault_core::page::FURNITURE_DIRS`) and every
@@ -172,8 +176,135 @@ non-empty `blockers` list is emitted (so the refusal is auditable) and exits 1
 **without** being posted. A `--level schema` proposal declares
 `Stakes::Critical`, which floors the panel's risk tier at High.
 
-Landing a promoted proposal — the amend (`apply`) and the creation (`create`)
-— is `ontomark`'s job now; `vault` only builds, blocks and posts the proposal.
+Each single-page proposal is filed as case `vault-<digest>` and commits, in its
+`base` field and so in its digest, to the whole page it was made against
+(`sha256:<hex>` of its bytes, or `absent` for a creation). The forum's operator
+must assign the case prefix `vault-` to the key `vault propose` signs with (and
+`vc-` to VisionClaw's panel key) before the forum's `GOVERNANCE_CASE_NAMESPACE`
+is set to `enforce`.
+
+The ungoverned verbs (`edit`, `create`, and `apply <proposal.json>`) are
+`ontomark`'s. The governed `vault apply <case>` below applies a case only once a
+human has decided it on the forum.
+
+### `vault apply` and `vault verify` (VisionClaw ADR-2234, proposed)
+
+```bash
+# Apply a decided case, with the key that proposed it (it alone may post the
+# forum's receipt).
+VAULT_NOSTR_SECRET=… VISIONCLAW_DECISION_APPROVERS=<hex>,<hex>:custodial \
+  vault apply vault-<digest> --data-dir ~/.vault-apply \
+  --forum-api https://forum-api.example --relay wss://relay.example
+
+# Check every page stamped as reviewed: offline (VERIFIED is impossible
+# offline; a consistent stamp is UNVERIFIABLE OFFLINE), or against the forum,
+# or against a directory of signed events.
+vault verify
+vault verify --forum-api https://forum-api.example --relay wss://relay.example
+vault verify --events ./saved-events "Knowledge Graph"
+```
+
+**Exit codes.** Each code means one thing, and the same thing in both commands.
+
+| Code | `vault apply` | `vault verify` |
+|---|---|---|
+| 0 | the case is applied (now or by an earlier run) | at least one page was checked and every one is `VERIFIED` |
+| 1 | the run could not be made (no key, store, lock, roster …) | the same |
+| 2 | refused: the case, or the command line | refused: the command line, or a page that is not in the vault |
+| 3 | held: the forum could not be asked, or its API is behind its relay; run it again later | `NOT CHECKED`, for the same reasons |
+| 4 | applied, but a person must look: another written case was overturned, a save was kept, or the forum's receipt is in a state running again does not change | – |
+| 10 | – | `INVALID` |
+| 11 | – | `SUPERSEDED`: the page was put back to an earlier applied version, and a later signed change to it still stands |
+| 12 | – | `CONTENT UNPROVEN`: git history does not hold the page the change was made to |
+| 13 | – | `CONTENT UNPROVEN` in a shallow clone: run `git fetch --unshallow` first |
+| 14 | – | `UNVERIFIABLE OFFLINE`: the signed events were not asked for |
+| 15 | – | a page says `status: stable` with no review stamp |
+| 16 | – | nothing to check |
+
+When several hold, `vault verify` gives the first of 10, 11, 12, 13, 3, 14, 15,
+16. A script should act on 0 alone as "verified"; a `Held` case whose reason is
+the configuration stays at 3 until that is corrected.
+
+**First trial on a real vault.**
+
+1. Commit the page before proposing, in a full clone without `core.autocrlf`.
+   If the page already has a decision stamp, run `vault verify` on it first.
+2. Compare the page with the signed diff before and after: only that diff,
+   `status` and `verified` may change.
+3. Afterwards accept only the word `VERIFIED` for that page, not exit 0 alone.
+4. One page, one case, one operator, and nobody editing the vault during the
+   run.
+
+**What is written is what was signed.** The signed diff is of the page's own
+bytes, and `vault apply` writes the text that diff gives, with the `status`
+value and the end of the `verified` list edited in place; the header is never
+rendered again. A header that cannot be edited so (YAML anchors, aliases, tags
+or duplicate keys, a `status` or `verified` in an unusual form) is blocked by
+`vault propose` (`HEADER_NOT_EDITABLE`), before anybody is asked to sign. A tab
+after a key's colon is read and kept. A space after the opening `---` is
+refused: every reader of the vault takes such a page to have no header.
+
+**A page edited by hand after its last reviewed change** is blocked
+(`EDITED_AFTER_REVIEW`), by `vault propose` and again by `vault apply`: the
+signed diff would not show that edit, and the new stamp would cover it. Put the
+page back as it was reviewed, then propose the edit.
+
+**Which verb applies what.** `approve` applies what the case proposes.
+`promote` ("raise to stable") applies a content or schema proposal and not a
+demotion; `demote` ("lower to deprecated") applies a proposal made with
+`--level demotion` and nothing else. `promote` and `demote` must name the
+proposal's subject (`iri`), byte for byte; a decision that gives the key twice
+is refused.
+
+**`vault verify`** says `VERIFIED` only when the signed change, made again to
+the page it was made to, gives the present page byte for byte. It takes that
+earlier page from the checkout's git history, so **commit a page before
+proposing a change to it**; when the history does not hold it, the verdict is
+`CONTENT UNPROVEN`. A later version must be committed too for `SUPERSEDED` to be
+seen. It also counts the pages that say `status: stable` with no review stamp.
+
+One run at a time writes a vault: `vault apply` locks the directory that holds
+`knowledge/`. A page whose decision is overturned after it was written is
+reported (`NEEDS A PERSON`) until the change is taken out: on every run while
+its receipt is outstanding, and once receipted when its case is run again. No
+other case is written over it (`OVERTURNED_BENEATH`), as far as this data
+directory's records go. If a run is killed while it exchanges a page, an
+editor's save it had taken out is kept beside the page in a hidden file ending
+`.kept`, and the next run says so.
+
+`vault apply` refuses any decision whose signer in force is not a human
+roster key. `--allow-no-human-signer` (a flag, never an environment variable)
+admits a custodial key's approval on a development vault only: it is refused
+when a production profile is declared, warns loudly, and the page's stamp and
+the case's record say "no human signer". Warnings and errors from the
+library go to stderr (`RUST_LOG` to change the level, default `warn`).
+
+**Building it.** `vault apply` and `vault verify --forum-api/--events` need
+`cargo build -p vault --features apply`, which links the whole VisionClaw
+server library. The server depends unconditionally on its GPU crates
+(`visionclaw-gpu`, `cust`, `cudarc`), so the build needs what the server's
+build needs: the CUDA toolkit headers and libraries (`CUDA_PATH`, with the
+stub `libcuda` enough to link), `nvcc` or the prebuilt PTX files, OpenSSL and
+libclang. A cargo feature that drops the GPU parts for this tool is not small
+(the dependencies are not optional anywhere in the server), so it is not
+offered. At **run** time the binary needs no CUDA library: its dynamic
+dependencies are `libstdc++`, `libssl`, `libcrypto`, `libgcc_s` and glibc
+(`readelf -d` on a debug build, 2026-12-21; no `libcuda` or `libcudart`
+entry). The default build (`vault verify` offline, and everything else here)
+needs none of this.
+
+### `vault gaps`
+
+```bash
+vault gaps                     # knowledge/; --vault working or all for the rest
+vault gaps --limit 100 --json
+```
+
+Three lists of where the corpus is thin: pages others link to that name no source (most linked
+first), pages nothing links to, and pages past `stale_after` (longest overdue first). A fourth
+counts review dates that cannot be read. Links are counted within one vault. It reads only and
+always exits 0. Public pages are named; private pages are counted, and named only with
+`--show-private`.
 
 ### `vault gate` / `vault conflicts`
 
@@ -216,10 +347,13 @@ Emits the contract-C3 bundle:
 <out>/api/pages/<slug>.json, _domain-index.json
 <out>/api/census.json, validation-report.json
 <out>/api/markdown/                          --with-markdown-mirror only
-<out>/context/v1.jsonld, <out>/api/schema/context.jsonld  and  <out>/ns/v2.jsonld
-                                             (the same document; /ns/v2.jsonld
-                                             is the served path, and the property
-                                             IRIs inside still cite ns/v1#)
+<out>/context/v1.jsonld, <out>/api/schema/context.jsonld
+                                             (the same document; the property
+                                             IRIs inside cite ns/v1#). The
+                                             versioned /ns/v2, /context/v3 and
+                                             /ns/v3 contexts are not written:
+                                             `ontomark build` is their single
+                                             producer
 <out>/okf/index.md, concepts/<slug>.md
 <out>/publish/pages/<title>.md               public knowledge pages (Quartz slug `pages/<title>`)
 <out>/publish/working/<subdir>/<title>.md    public working pages, subdirectories kept

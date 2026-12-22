@@ -3690,6 +3690,7 @@ version = "0.43.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62a97d745f1bd8d5e05a978632bbb87b0614567d5142906fe7c86fb2440faac6"
 dependencies = [
+ "aes",
  "base64 0.22.1",
  "bech32",
  "bip39",
@@ -3734,9 +3735,9 @@ dependencies = [
 
 [[package]]
 name = "nostr-bbs-core"
-version = "1.0.0-beta.19"
+version = "1.0.0-beta.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4284883374fa556052b3fd61b995113ff1fb8f65cff98db3ac99a5871df79da8"
+checksum = "207f580da75884cc78853801c9a53f9cd5b1503c9e04e0ffd2daeb016456ae6b"
 dependencies = [
  "aes",
  "async-trait",
@@ -4026,9 +4027,9 @@ checksum = "2058af92365f7da7fba44c4e6cecee871899676e39b940653e4ffcb353e5baff"
 
 [[package]]
 name = "ontomark-parse"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85ae4ad2fbec1f522a515f06669500b2e8270d059dff812d9e7375ef8416f071"
+checksum = "3b36427b67bdffc4663a8da7f49c16d4ddfcd62edff142db57bfe54d2865845f"
 dependencies = [
  "indexmap 2.10.0",
  "serde",
@@ -5165,7 +5166,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
- "futures-channel",
  "futures-core",
  "futures-util",
  "h2 0.4.12",
@@ -7220,11 +7220,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "env_logger 0.11.8",
  "hex",
  "horned-owl",
  "indexmap 2.10.0",
  "nostr-bbs-core",
  "ontomark-compile",
+ "ontomark-parse",
  "oxrdf",
  "oxttl",
  "rayon",
@@ -7243,6 +7245,7 @@ dependencies = [
  "ureq",
  "vault-core",
  "visionclaw-jev",
+ "visionclaw-server",
  "walkdir",
  "whelk",
 ]
@@ -7251,7 +7254,6 @@ dependencies = [
 name = "vault-core"
 version = "0.1.0"
 dependencies = [
- "bech32",
  "hex",
  "indexmap 2.10.0",
  "ontomark-parse",
@@ -7453,7 +7455,6 @@ dependencies = [
  "once_cell",
  "oxigraph",
  "regex",
- "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -7496,6 +7497,7 @@ dependencies = [
  "actix-web-actors",
  "anyhow",
  "async-trait",
+ "async-wsocket",
  "base64 0.22.1",
  "bcrypt",
  "blake3",
@@ -7528,6 +7530,7 @@ dependencies = [
  "lru 0.16.4",
  "mockall",
  "nalgebra",
+ "nostr 0.43.1",
  "nostr-bbs-core",
  "nostr-sdk",
  "notify",
@@ -7543,6 +7546,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
+ "rustix",
  "secp256k1",
  "serde",
  "serde_json",
@@ -7567,6 +7571,7 @@ dependencies = [
  "tokio-stream",
  "tokio-test",
  "tokio-tungstenite 0.21.0",
+ "tokio-tungstenite 0.26.2",
  "tokio-util",
  "toml 0.9.5",
  "tracing",

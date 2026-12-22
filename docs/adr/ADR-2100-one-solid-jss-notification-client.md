@@ -92,3 +92,7 @@ inspected directly).
 - `npx tsc --noEmit` → exit 0.
 - `eslint src --ext ts,tsx` → 0 errors.
 - `vitest run` → 73 files, 809 tests passed (789 before). No regressions.
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+The shared client signs its upgrade as the signed-in user, again for each reconnection, by the mechanism of the graph and speech sockets. Not changed, and seen while doing it: the client speaks the text form of the protocol (`sub <url>`) and waits for a `protocol` greeting, while the server's `/api/solid/.notifications` reads JSON frames, sends no greeting and publishes no changes (ADR-2066). The socket now opens; subscriptions made over it still do nothing.

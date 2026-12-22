@@ -3,11 +3,11 @@ id: ADR-2112
 title: "The corpus is frontmatter-only OKF governed by a versioned `ontology/vocabulary.yaml`; the json-ld fences and every Logseq construct are deleted, not tolerated"
 date: 2026-09-22
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -253,3 +253,26 @@ Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/validate.rs`: under vocabulary 3 only, a `human:` `by` is now an `INVALID_STAMP` error and certifies nobody (`Roster::under_vocabulary`); under vocabulary 2 nothing changes (no new error; the prefix rule stands). `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
+
+## Note — 2026-12-22: which inclusion rule runs
+
+`implementation_status: complete → partial`: decision 8 is not fully implemented.
+
+At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault/mod.rs`) still returns `public || owl_class.is_some()`: a page with a valid `owl-class` enters the graph whatever its publication flag says. Branch `feat/visibility-conformance-2026-12-21` did not change that. It changed what is shown: such a page's node is no longer marked public, so an anonymous reader does not see it.
+
+- **Publication: this record is right, and the code now follows it.** ontomark publishes a page by its publication key alone, and a class marker never publishes. `a_node_is_public_exactly_when_ontomarks_table_publishes_its_page` checks ontomark's 38 cases with and without an `owl-class`.
+- **Graph inclusion: the code still follows ADR-2014 and ADR-2040.** ontomark's publication rule does not settle this half, since it says nothing about which private pages a graph may hold.
+
+**For the owner.** Removing the `owl-class` half of the test is not enough to match the format document. `docs/VAULT-corpus-format.md` V4 says every valid page in `knowledge/` is a graph node and `public` decides only publication, while the code leaves out a page that is neither public nor carries `owl-class`. Either the gate goes and private pages are held in the graph but hidden, or the graph holds public pages only and V4 is corrected. Until one is chosen, ADR-2014 and ADR-2040 stay unarchived, because they describe what runs.
+
+**Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

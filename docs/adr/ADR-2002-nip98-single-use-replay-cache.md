@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: abce1099ab6b8ea8864c571e00b144f287248b6d
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -220,3 +220,103 @@ Governed-path change on branch `feat/store-backup-and-restore` (ADR-2103): `docs
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397: `git diff e1e9f9891..b188b0397 -- src/utils/nip98.rs docs/SECURITY-profiles.md`. `nip98.rs` gains only `Nip98ValidationResult.session_principal` and the parse of a signed `session` tag (ADR-2205). The replay claim this record decides is untouched: `claim_signed_id` (`nip98.rs:578`) still runs once, after every other check and before the result is built, so an event signed by a bound session key is claimed under its own id exactly like any other. `SECURITY-profiles.md` gains the "Browser session keys" section; invariant 4 is unchanged. Decision holds. Not run: cargo (no build in this pass).
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `docs/SECURITY-profiles.md` records the Viewer default role and adds a section on who may approve a change to shared knowledge (signed kind-31403 decisions, `VISIONCLAW_DECISION_APPROVERS`, the ingest write-back gate). Nothing about NIP-98 replay resistance changes; `src/utils/nip98.rs` is untouched. The decision holds.
+
+## Re-verification — 2026-12-20 (`f397dbcfd`)
+
+Governed change in `aafb185d2..f397dbcfd` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `docs/SECURITY-profiles.md` changed only in its "Who may approve a change to shared knowledge" section (approver-roster labels, the agent-only sign-off setting and its production acknowledgement, headset signing through NIP-46). The NIP-98 replay-resistance section and `src/utils/nip98.rs` are untouched. The decision holds.
+
+## Conformance corpus — 2026-12-21
+
+The forum's NIP-98 corpus (`contracts/nip98/v1`, nostr-rust-forum `8ee00aaf`, 17 signed vectors) is
+vendored at `tests/fixtures/nip98/v1/` and run by `src/utils/nip98/conformance.rs` through
+`validate_nip98_token_at`, the function every entry point now ends in, with the vector's clock and
+the production admission code.
+
+- **A route that declares its binding** (`/pay`, the session-key bind) agrees with all 17.
+- **`validate_nip98_token` given a body** accepted `payload-tag-missing`, a signed request whose
+  token does not cover its body. The verifier was wrong. The policy is now
+  `BodyBinding::RequiredWhenSupplied` (was `RequiredWhenTagged`): a supplied body must be bound.
+  It now agrees with all 17. No production caller supplied a body, so no route changes.
+- **`validate_nip98_token` given no body** still accepts `payload-tag-missing` and
+  `payload-mismatch`. This is a live gap, recorded in the test as a known difference: the REST gate
+  (`src/utils/auth.rs`), the settings extractor and the Solid proxy authenticate before the body is
+  read, so on those mutating routes a signature does not cover the body even when the client tagged
+  it. Within the freshness window, whoever can alter a request in transit can change its body.
+  Closing it means buffering the body before authentication, and refusing untagged clients is a
+  choice for the owner.
+
+The corpus does not cover `urls_match`, which is looser than the corpus's equality rule: it ignores
+the scheme, accepts an origin-form `u`, and drops an `/api` prefix and trailing slashes. The
+decision (two replay layers, one single-use cache per process) is unchanged.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits described in the section above. Both layers hold. The freshness window is still symmetric at 60 s, now against a clock passed in by the entry point; the claim is still the last step, after the signature, and goes through `admit_signed_in` under one lock. The corpus's `replay` vectors run that code. `cargo test --lib nip98`: 48 passed.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/SECURITY-profiles.md` 0.1.9: the dev bypass default, the unassigned-signer role and the query-string token items were brought to the code.
+
+The replay cache and its description are untouched. The decision holds.
+
+## Amendment — 2026-12-22: a claimed body is checked, and the address must be the server's own
+
+Two gaps named above are closed.
+
+- **Body.** `src/middleware/signed_body.rs` runs before every gate and extractor. When an
+  `Authorization: Nostr` header carries a `payload` tag it reads the body, up to 2 MiB (no route
+  accepts more), and refuses the request with 401 unless the hash matches; a larger body gets 413.
+  With it, the third caller of the corpus also answers `payload-mismatch` as the corpus does.
+- **Still open, for the owner:** a request whose event has no `payload` tag is accepted, and nothing
+  then binds its body. First-party clients that send none: the headset for every write
+  (`xr-client/rust/src/signer.rs`, used by `hud.gd` and `graph_scene.gd`), and the web client when
+  the body is not text (an upload). The web client tags text and JSON, and so do agentbox's
+  `per-user-agent.js` and `nostr-bridge.js`.
+- **Address.** `urls_match` compares scheme, host, port, path and query exactly. It no longer ignores
+  the scheme, accepts an address without a host, or drops `/api` or trailing slashes. The expected
+  address is built from configuration (`src/utils/public_origin.rs`), not from the `Host` the caller
+  sent; the public path of a Solid route comes from the proxy's `X-Forwarded-URI` and is believed only
+  as the published form of the path requested.
+- **Login** (`POST /api/auth/nostr`) now applies the same rules: a NIP-98 event for the login address,
+  fresh and single use. Any other signed event is refused.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `docs/SECURITY-profiles.md`: version 0.1.9 (the development bypass is off by default, an unassigned key is a Viewer, query-string tokens are ignored in release builds) and the two unsigned write routes that are now off by default. The NIP-98 replay section is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/nip98.rs` and `docs/SECURITY-profiles.md`, as the amendment above describes. The two replay layers, the cache and the 60 s window are unchanged. The decision holds.
+
+## Amendment and re-verification — 2026-12-22 (`e2d81189c`)
+
+**An event has one spelling and one use.** The validator computes the event id from the event's own fields, checks the signature against it, and records that id and the parsed public key; nothing the caller spelled is recorded or returned. An `id`, `pubkey` or `sig` that is not lower-case hex of the right length is refused when the event is parsed, as NIP-01 requires.
+
+**One process, now enforced.** The deployment runs one server process with four worker threads, which share the cache. Start-up takes a lock on the data directory (`src/utils/sole_process.rs`) before any store is opened, and exits if another server holds it, so the single-process assumption is a condition of starting. The lock covers containers that mount one volume on one machine; it cannot see a server with a data directory of its own or on another machine. Running several still needs a shared store first. The `redis` build feature holds legacy sessions only, is off in every shipped build, and no Redis service is deployed.
+
+The window, the cache, its limits and the order of the checks are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `docs/SECURITY-profiles.md`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/utils/nip98.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-22 (`abce1099a`)
+
+One governed path changed, `docs/SECURITY-profiles.md`: its entry on query-string tokens now says that no socket reads one, and the version line moves to 0.1.11. Its text on replay, and on a body that is unbound when the event has no `payload` tag, is unchanged. No code changed. The decision holds.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7a6adcc8383aca0742cb84f49916cc4f5c084af3
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -99,3 +99,29 @@ Governed-path changes since `93302275e`:
 ## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
 
 Governed-path change: `crates/visionclaw-ontology/src/lib.rs` changes one doc line (the deleted `ontology_pipeline_service` is no longer listed). With `qualityGates.ontologyReasoning` off (default on), the shared engine holds no inferred closure, so answers come from asserted axioms only; the not-asserted versus false distinction is unchanged. **Decision unaffected.**
+
+## 2026-12-13 amendment — inspect a private analytical answer
+
+The Query pane accepts Loom ADR-140 `grounded-task/v1` reports locally.
+A reported record is a lexical match or explicit data binding. An empty
+selection means `not_asserted` for this search. Neither outcome establishes
+an OWL entailment. The displayed count covers the selected records only.
+Truncation and the report generation remain visible.
+
+The inspector follows answer → count → record or assertion → source →
+concept. It treats the file as untrusted display data, bounds file size
+and graph depth, rejects forward edges and renders values as text. It
+does not resolve links, call a model, persist inputs, or publish them to
+the shared graph. The user can clear the in-memory selection. Replay
+belongs to the local producer with current access to the original data.
+A structurally valid report carries no proof of authenticity.
+
+The React component and tests live under
+`client/src/features/ontology/components/TaskInspector.tsx` and
+`__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `7a6adcc83..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
+
+The three-valued answers are untouched. The decision holds.

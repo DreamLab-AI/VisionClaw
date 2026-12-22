@@ -14,8 +14,8 @@
 //! A page is ingested as a knowledge-graph node iff **either** its frontmatter
 //! says it is public, **or** it carries a non-empty `owl-class` (formal
 //! data ingests unconditionally). "Public" has no context-free reading: it is
-//! `public: true` for every knowledge page and under vocabulary 2, and
-//! `visibility: public` for a working page under vocabulary 3 or later, so
+//! `public: true` for every knowledge page and for a source with no vocabulary,
+//! and `visibility: public` for a working page of a vault that has one, so
 //! [`parse`] takes the [`Rules`] of the page's vault and vocabulary
 //! ([`vault_core::visibility`]) and the answer matches ontomark's. Absence of both means private — the gate is
 //! fail-closed, and anchors on parsed metadata, never on the file path. See
@@ -76,13 +76,14 @@ pub struct PageMeta {
     pub owl_class_rejected: Option<String>,
     /// `visibility` as authored (`private`, `shared` or `public`), when the
     /// page carries the key, **whatever the rules**: under
-    /// [`Rules::PublicFlag`] it does not decide publication, but it is still
-    /// the author's text and a re-render writes it back verbatim.
+    /// [`Rules::PublicFlag`] it cannot publish a page (any value but `public`
+    /// vetoes), and it is the author's text, which a re-render writes back
+    /// verbatim.
     /// [`PageMeta::public`] is the answer under the parse rules.
     pub visibility: Option<String>,
     /// Why the `public` / `visibility` pair could not be read cleanly under the
-    /// parse rules: an unreadable `visibility`, a non-boolean `public`, or (under
-    /// [`Rules::Visibility`]) two keys that disagree. The page is not public when
+    /// parse rules: an unreadable `visibility`, a non-boolean `public`, or two
+    /// keys that disagree (under every rule, since 2026-12-20). The page is not public when
     /// two keys disagree or a value is unreadable; the reason is kept so an
     /// author can see it instead of finding the page silently excluded.
     pub visibility_problem: Option<vault_core::visibility::Problem>,
@@ -151,8 +152,8 @@ pub struct PageMeta {
 
 /// The OKF `generated` trust stamp: which actor produced this page, and when.
 ///
-/// `by` is an OKF actor — `process:<name>/<version>`, `human:<npub>`,
-/// `<producer>/<version>` or `did:<method>:<id>` (vocabulary.yaml `okf.actors`).
+/// `by` is an OKF actor — `did:nostr:<64 hex>`,
+/// `process:<name>/<version>` or `agent:<producer>/<version>` (vocabulary.yaml `okf.actors`).
 /// `at` is RFC-3339. Both are required by `vault validate` on a `knowledge/`
 /// page, so the type carries no `Option`: a stamp exists or it does not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -398,7 +399,9 @@ fn string_sequence(items: &[String]) -> serde_yaml::Value {
 /// which the gate reads as private. `key:: value` lines are body text.
 ///
 /// `rules` says which key publishes the page (see [`Rules`]); a writer that
-/// emits knowledge pages passes [`Rules::PublicFlag`].
+/// emits knowledge pages passes [`Rules::PublicFlag`]. A caller that knows the
+/// page's path passes [`Rules::for_path`], so a page whose path may not be
+/// published is never public.
 pub fn parse(content: &str, rules: Rules) -> PageMeta {
     split(content, rules).0
 }
@@ -411,7 +414,11 @@ pub fn parse(content: &str, rules: Rules) -> PageMeta {
 /// metadata without disturbing its prose (§V5).
 pub fn split(content: &str, rules: Rules) -> (PageMeta, &str) {
     if let Some((yaml, body)) = split_frontmatter(content) {
-        if let Some(meta) = parse_frontmatter(yaml, rules) {
+        if let Some(mut meta) = parse_frontmatter(yaml, rules) {
+            // Public only when the page's text says so too: the mapping no
+            // longer shows a tagged value (`!!str public`), and ontomark
+            // publishes only what both readings publish.
+            meta.public = meta.public && vault_core::visibility::source_is_public(content, rules);
             return (meta, body);
         }
         // Delimiters present but the block is not a YAML mapping: no metadata,
@@ -534,7 +541,7 @@ pub fn is_repo_path_excluded_from_ingest(path: &str, base_paths: &[String]) -> b
 /// twin resolve to the SAME node (the cross-graph join), and 254 such pairs
 /// exist in the corpus. Keeping the base prefix in the identity would split
 /// every one of them. Nested folders stay in the name
-/// (`working/podcast-evidence/x.md` ⇒ `podcast-evidence/x`).
+/// (`working/field-notes/x.md` ⇒ `field-notes/x`).
 ///
 /// `None` — the path is **not a page** and the caller must skip it — when
 ///
@@ -614,8 +621,7 @@ fn parse_frontmatter(yaml: &str, rules: Rules) -> Option<PageMeta> {
     for (key, value) in mapping {
         let Some(key) = key.as_str() else { continue };
         match key {
-            // `public` (vocabulary 2) and `visibility` (vocabulary 3) are one
-            // fact in two spellings; both are read together below, through
+            // `public` and `visibility` are one fact in two keys; both are read together below, through
             // the one shared function.
             "public" => {}
             "visibility" => meta.visibility = yaml_non_empty_string(value),
@@ -1201,7 +1207,7 @@ mod tests {
         assert_eq!(back, meta);
     }
 
-    const RICH: &str = "---\ntype: Class\ntitle: Fungible Token\nresource: urn:ngm:class:fungible-token\npublic: true\nstatus: stable\nquality: 0.72\ngenerated:\n  by: agent:ontology-mesh/1\n  process: process:vault-migrate/1.0\n  at: 2026-09-22T12:41:39Z\nsources:\n- id: origin\n  resource: '[[Token]]'\nis-a:\n- '[[Token]]'\nverified:\n- by: human:npub1x\n  at: 2026-10-05T18:59:14Z\n- by: human:npub1x\n  at: 2026-11-04T10:00:00Z\n  keys:\n  - is-a\n  - enables\n---\nBody.\n";
+    const RICH: &str = "---\ntype: Class\ntitle: Fungible Token\nresource: urn:ngm:class:fungible-token\npublic: true\nstatus: stable\nquality: 0.72\ngenerated:\n  by: agent:ontology-mesh/1\n  process: process:vault-migrate/1.0\n  at: 2026-09-22T12:41:39Z\nsources:\n- id: origin\n  resource: '[[Token]]'\nis-a:\n- '[[Token]]'\nverified:\n- by: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a\n  at: 2026-10-05T18:59:14Z\n- by: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a\n  at: 2026-11-04T10:00:00Z\n  keys:\n  - is-a\n  - enables\n---\nBody.\n";
 
     fn fm_of(page: &str) -> serde_yaml::Mapping {
         let yaml = page.split("---\n").nth(1).unwrap();
@@ -1427,8 +1433,8 @@ mod tests {
     fn repo_path_identity_strips_the_configured_base_path() {
         let bases = flat_bases();
         assert_eq!(
-            page_name_from_repo_path("working/podcast-evidence/foo.md", &bases).as_deref(),
-            Some("podcast-evidence/foo")
+            page_name_from_repo_path("working/field-notes/foo.md", &bases).as_deref(),
+            Some("field-notes/foo")
         );
         assert_eq!(
             page_name_from_repo_path("knowledge/ETSI_Domain_Governance/Economy.md", &bases)

@@ -138,11 +138,21 @@ cust_core = { version = "0.1.1" }
 # HTTP client and API
 reqwest = { version = "0.12.23", features = ["json", "stream", "multipart"] }
 nostr-sdk = "0.43.0"
+# Headset decisions signed by the human's remote signer (NIP-46, owner ruling
+# 2026-12-20): the same `nostr` that nostr-sdk 0.43 re-exports, with its
+# NIP-46 message types and NIP-44 transport switched on. No new crate: only
+# features of the version already locked.
+nostr = { version = "0.43.1", default-features = false, features = ["std", "nip44", "nip46"] }
+# The websocket nostr-sdk 0.43 itself opens, to connect a signer's relay to the
+# address that was checked (`headset_signer::PinnedTransport`). Both are the
+# versions and features nostr-sdk already locks; move them with it.
+async-wsocket = "0.13.1"
+tokio-tungstenite-026 = { package = "tokio-tungstenite", version = "0.26.2", features = ["rustls-tls-webpki-roots"] }
 # The forum core owns the governance tiers the decide gate orders (ER-7). In-
 # family crates take caret ranges, not `=` pins (ER-35, owner decision
 # 2026-10-18): Cargo.lock fixes the build, and a security release reaches us on
 # `cargo update` instead of through a republish chain.
-nostr-bbs-core = "1.0.0-beta.19"
+nostr-bbs-core = "1.0.0-beta.23"
 
 # Live memory cloud (ADR in docs/adr): read-only client for the RuVector
 # sidecar. Plain TCP on the internal network; the connection string comes
@@ -178,6 +188,9 @@ secp256k1 = { version = "0.29", features = ["rand", "global-context"] }
 hex = "0.4"
 # Advisory flock(2) for the HTTP 402 payment ledger/exchange stores (pay_handler).
 libc = "0.2"
+# `vault apply` exchanges a page and its replacement in one step
+# (services::vault_files). Already resolved transitively.
+rustix = { version = "1.1", features = ["fs"] }
 # scopeguard = "1.2"  # Unused - removed during cleanup
 url = "2.5"
 flate2 = "1.0"
@@ -246,6 +259,8 @@ solid-pod-rs-server = { version = "0.5.0-alpha.26", default-features = false, op
 
 
 [dev-dependencies]
+# Tests only: lets src/api_routes.rs list the routes the server mounts.
+actix-web = { version = "4.11.0", features = ["experimental-introspection"] }
 visionclaw-jev = { path = "crates/visionclaw-jev", features = ["test-util"] }
 tokio-test = "0.4"
 mockall = "0.13"

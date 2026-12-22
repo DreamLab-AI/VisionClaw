@@ -3,7 +3,7 @@
 export type GraphType = 'knowledge' | 'visionclaw';
 
 /**
- * The knowledge-graph type value is `knowledge` (ADR-2041); the server has
+ * The knowledge-graph type value is `knowledge` (ADR-2115); the server has
  * rejected the retired `logseq` since ADR-2115. The only remaining receive-side
  * mapping is for persisted browser settings (`migrateGraphSettingsKey`,
  * `toVisualKey`).

@@ -17,6 +17,8 @@ lineage: legacy ADR-105 (convergence); distils the agentbox bc20-provenance-brid
 
 # ADR-2023 — Content address is sha256-12, byte-identical to the agentbox sha12() contract
 
+> **Current state, 2026-12-21.** **There is no "coordinated two-repo change" to make with Agentbox.** Agentbox was retired on 19 December 2026 and I found no successor to its `sha12()` in Stratum or the operator's deployment repository. The format is unchanged and VisionClaw owns it now (`crates/visionclaw-domain/src/uri.rs`); it must stay stable because stored identifiers use it. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 Content-addressed IDs (`kg`, `bead`, `execution`, `room`) must be identical on
@@ -90,3 +92,21 @@ not done — these results are VisionClaw-side only, and the agentbox BC20 helpe
 was not re-run against them. Kind/elevation support and the complete address
 grammar beyond the content address are unaddressed. Not deployed-ingest
 certification.
+
+## Shared goldens on the VisionClaw side — 2026-12-21
+
+The "Remains open" item above asks for one versioned fixture run in both repositories. The
+VisionClaw half now runs. `crates/visionclaw-domain/src/uri.rs` carries the five `sha12` vectors
+and the address grammar cases of agentbox's `tests/fixtures/federation-identity.v1.json`
+(agentbox ADR-2025; last changed there in `91d792a1fa`, 13 September 2026), copied as Rust
+constants:
+
+- `content_address_reproduces_the_sha12_goldens`: the empty string, `hello`, a JSON string, and
+  `café` in both Unicode forms (two different addresses: the bytes are hashed, not the text).
+- `is_content_address_is_exactly_the_contract_grammar`: the validator agrees with
+  `^sha256-12-[0-9a-f]{12}$` on every case, including the empty suffix, upper-case and long bodies.
+
+`is_content_address` and `CONTENT_ADDR_HEX_LEN` moved from `src/uri/mod.rs` to the domain crate, so
+the hash and its grammar have one definition; the server re-exports them. The behaviour is
+unchanged. A change to agentbox's fixture is not noticed here until the constants are copied
+again, and `crates/visionclaw-splat/src/address.rs` still has its own copy of the hash.

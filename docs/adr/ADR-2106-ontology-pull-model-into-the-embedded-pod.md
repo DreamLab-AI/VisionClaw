@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 745a46f12c3e4faed0b10cc166d0f9e09cef8f15
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -17,6 +17,8 @@ lineage: completes ADR-2098 (SOLID_POD_URL names the in-process endpoint); relat
 ---
 
 # ADR-2106 — The published ontology is pulled into the embedded pod, not pushed from CI
+
+> **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. the operator's deployment repository, `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner. Nothing runs the build on a schedule. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -255,3 +257,67 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service (d
 ## Re-verification — 2026-11-21 (`745a46f12`)
 
 Governed-path change since `c143ef890`: `src/main.rs` drops the unused `EventBus` it handed to `PhysicsService::new` (CD-F1); nothing in this record's boot, profile or auth path moved. Re-run: `git diff c143ef890..745a46f12 -- <verified_paths>`. **Decision unaffected.**
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 745a46f12..a33927b16 -- docker-compose.unified.yml env.example` (commits `fbb46da25`, `e067fac18`). Governed changes: `docker-compose.unified.yml` drops the dev service's `agentbox/schema` bind mount (ten lines; later anchors move up), binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` estate scene; `env.example` gains a three-line `STRATUM_DECISIONS=local` comment at `:163-165`, which moves the `ONTOLOGY_PULL_*` block down to `:262-265`. No ontology-pull setting changed. Anchors at `a33927b16`: `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` `docker-compose.unified.yml:141` (the record's `:134` is stale), the read-only `agent-workspace:/vault` mount `:233`; `env.example:262` documents the same default; `src/services/ontology_pull.rs` is unchanged in the range (`DEFAULT_RELEASE_URL` `:49`, `FileFetch` `:158`, `file_url_path` `:178`, `fetcher_for` `:184`, `spawn_boot_pull` `:446`), `src/main.rs` calls it at `:911`. The pull delivery model and the local-by-default feed hold. The record's statement that `build-local-release.sh` runs "in agentbox" describes the builder's host and was not re-checked; nothing in this range touches it. Read from the diff and source only; no test was run. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-20 (`0db8c8d84`)
+
+`vault build` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld`; ontomark is the single producer of the versioned contexts (its v3 bytes and sha256 are pinned in ontomark `conformance/contexts/`). The pod release is unaffected: `scripts/ontology/pack-pod-resources.py` reads `context/v1.jsonld`, which the build still writes, byte-identical to `api/schema/context.jsonld`. **Decision unaffected.** Checked by `cargo test -p vault` (all suites pass, golden parity 15/15). `src/main.rs` changed only in how the briefing service's Management API client is built: with `MANAGEMENT_API_HOST` unset it is an explicit disabled client instead of one aimed at the retired `agentic-workstation` host (`6a498d9a7`). The security-profile, dev-mode and boot-assertion code this record governs is untouched.
+
+## Re-verification — 2026-12-20 (`aafb185d2`)
+
+Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/main.rs` adds one start-up check after the effective-profile assertion (`signed_decision::startup_check_or_exit`: an unknown approver-roster label, a malformed entry, or agent-only sign-off turned on in production without its acknowledgement exits 2; otherwise one log line when agent-only sign-off is enabled) and one request-timeout override for `/api/broker/headset-signer/pairings` (110 s). The ontology pull is untouched. The decision holds.
+
+## Re-verification — 2026-12-20 (`91313d934`)
+
+Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
+- `src/services/ontology_pull.rs` (`a514a2753`): one test added (an equal build from a changed source updates the pod); no production code changes.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`4c284ab5f`)
+
+Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
+
+- `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
+
+The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `4c284ab5f..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `src/main.rs`: the briefing service, the bead publisher and their route registration are gone (ADR-2085), and one comment changed.
+
+The ontology pull is untouched. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `src/main.rs` no longer lists the `/api` routes: the same registrations, in the same order and inside the same `PublicDemoGuard` and `RbacGate`, are in `src/api_routes.rs`, less the two MCP relay routes, which are deleted. It also reads the XR room settings (`PresenceRoomSettings::from_env`) when it builds the presence state. The start of the ontology pull is untouched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/main.rs`: the `/api` route table moved to `src/api_routes.rs` unchanged except that the retired briefing routes are gone, and presence rooms take their settings from the environment. The start-up checks, security headers and gate order are untouched.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/main.rs` gains the `SignedBody` middleware, innermost on the application (ADR-2002, 2026-12-22), and the routes outside `/api` move from it to `api_routes::configure_root` without change. The boot pull is unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`main.rs`: the data-directory lock and the one-call route mount. The ontology pull model is untouched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/main.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/services/ontology_pull.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

@@ -1,6 +1,7 @@
 use crate::config::AppFullSettings;
 use crate::time;
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio::sync::{mpsc, Mutex, RwLock};
@@ -11,7 +12,8 @@ use tungstenite::http::Request;
 use crate::actors::voice_commands::VoiceCommand;
 use crate::errors::{SpeechError as VisionSpeechError, VisionClawError, VisionClawResult};
 use crate::types::speech::{
-    STTProvider, SpeechCommand, SpeechOptions, TTSProvider, TranscriptionOptions,
+    STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
+    TranscriptionOptions,
 };
 use crate::utils::mcp_connection::{
     call_agent_list, call_agent_spawn, call_swarm_init, call_task_orchestrate,
@@ -19,10 +21,11 @@ use crate::utils::mcp_connection::{
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::{SinkExt, StreamExt};
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use tokio::net::TcpStream;
 use url::Url;
 // DEPRECATED: call_task_orchestrate_docker removed - use TaskOrchestratorActor
+use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::services::voice_context_manager::VoiceContextManager;
 use crate::services::voice_tag_manager::{TaggedVoiceResponse, VoiceTagManager};
 use chrono;
@@ -38,9 +41,9 @@ pub struct SpeechService {
 
     stt_provider: Arc<RwLock<STTProvider>>,
 
-    audio_tx: broadcast::Sender<Vec<u8>>,
+    audio_tx: broadcast::Sender<SpeechAudio>,
 
-    transcription_tx: broadcast::Sender<String>,
+    transcription_tx: broadcast::Sender<Transcript>,
 
     http_client: Arc<Client>,
 
@@ -98,7 +101,9 @@ impl SpeechService {
 
         task::spawn(async move {
             let mut ws_stream: Option<WebSocketStream<MaybeTlsStream<TcpStream>>> = None;
-            let mut tts_task: Option<tokio::task::JoinHandle<()>> = None;
+            // One playback per listener, so one user's request never cuts off
+            // another's.
+            let mut tts_tasks: HashMap<String, task::JoinHandle<()>> = HashMap::new();
 
             while let Some(command) = receiver.recv().await {
                 match command {
@@ -261,14 +266,14 @@ impl SpeechService {
                             error!("OpenAI WebSocket not initialized");
                         }
                     }
-                    SpeechCommand::StopSpeech => {
-                        if let Some(task) = tts_task.take() {
+                    SpeechCommand::StopSpeech { listener } => {
+                        if let Some(task) = tts_tasks.remove(&listener) {
                             task.abort();
                             let _ = task.await;
                         }
                     }
                     SpeechCommand::Close => {
-                        if let Some(task) = tts_task.take() {
+                        for (_, task) in tts_tasks.drain() {
                             task.abort();
                             let _ = task.await;
                         }
@@ -284,8 +289,13 @@ impl SpeechService {
                         *current_provider = provider.clone();
                         info!("TTS provider updated to: {:?}", provider);
                     }
-                    SpeechCommand::TextToSpeech(text, options) => {
-                        if let Some(task) = tts_task.take() {
+                    SpeechCommand::TextToSpeech {
+                        text,
+                        options,
+                        listener,
+                    } => {
+                        tts_tasks.retain(|_, task| !task.is_finished());
+                        if let Some(task) = tts_tasks.remove(&listener) {
                             task.abort();
                             let _ = task.await;
                         }
@@ -356,14 +366,19 @@ impl SpeechService {
                                         let stream = response.bytes_stream();
                                         let audio_broadcaster = audio_tx.clone();
 
-                                        tts_task = Some(tokio::spawn(async move {
+                                        let owner = listener.clone();
+                                        let playback = tokio::spawn(async move {
                                             let mut stream = Box::pin(stream);
 
                                             while let Some(item) = stream.next().await {
                                                 match item {
                                                     Ok(bytes) => {
+                                                        let chunk = SpeechAudio {
+                                                            listener: owner.clone(),
+                                                            bytes: bytes.to_vec(),
+                                                        };
                                                         if let Err(e) =
-                                                            audio_broadcaster.send(bytes.to_vec())
+                                                            audio_broadcaster.send(chunk)
                                                         {
                                                             error!("Failed to broadcast audio chunk: {}", e);
                                                         }
@@ -378,11 +393,15 @@ impl SpeechService {
                                                 }
                                             }
                                             debug!("Finished streaming audio from PocketTts");
-                                        }));
+                                        });
+                                        tts_tasks.insert(listener, playback);
                                     } else {
                                         match response.bytes().await {
                                             Ok(bytes) => {
-                                                if let Err(e) = audio_tx.send(bytes.to_vec()) {
+                                                if let Err(e) = audio_tx.send(SpeechAudio {
+                                                    listener,
+                                                    bytes: bytes.to_vec(),
+                                                }) {
                                                     error!("Failed to send audio data: {}", e);
                                                 } else {
                                                     debug!(
@@ -407,7 +426,8 @@ impl SpeechService {
                         *current_provider = provider.clone();
                         info!("STT provider updated to: {:?}", provider);
                     }
-                    SpeechCommand::StartTranscription(options) => {
+                    SpeechCommand::StartTranscription(options, caller) => {
+                        let notice = |text: &str| Self::notice(&caller, text);
                         let provider = stt_provider.read().await.clone();
 
                         match provider {
@@ -426,11 +446,11 @@ impl SpeechService {
                                         .unwrap_or("http://whisper-webui-backend:8000");
                                     info!("Whisper STT initialized with API URL: {}", api_url);
 
-                                    let _ = transcription_tx.send("Whisper STT ready".to_string());
+                                    let _ = transcription_tx.send(notice("Whisper STT ready"));
                                 } else {
                                     error!("Whisper configuration not found");
                                     let _ = transcription_tx
-                                        .send("Whisper STT configuration missing".to_string());
+                                        .send(notice("Whisper STT configuration missing"));
                                 }
                             }
                             STTProvider::OpenAI => {
@@ -443,25 +463,25 @@ impl SpeechService {
                                 if let Some(config) = openai_config {
                                     if config.api_key.is_some() {
                                         info!("OpenAI STT initialized with API key configured");
-                                        let _ =
-                                            transcription_tx.send("OpenAI STT ready".to_string());
+                                        let _ = transcription_tx.send(notice("OpenAI STT ready"));
                                     } else {
                                         error!("OpenAI API key not configured for STT");
                                         let _ = transcription_tx
-                                            .send("OpenAI STT API key missing".to_string());
+                                            .send(notice("OpenAI STT API key missing"));
                                     }
                                 } else {
                                     error!("OpenAI configuration not found for STT");
                                     let _ = transcription_tx
-                                        .send("OpenAI STT configuration missing".to_string());
+                                        .send(notice("OpenAI STT configuration missing"));
                                 }
                             }
                         }
                     }
-                    SpeechCommand::StopTranscription => {
+                    SpeechCommand::StopTranscription(caller) => {
                         info!("Stopping transcription");
 
-                        let _ = transcription_tx.send("Transcription stopped".to_string());
+                        let _ =
+                            transcription_tx.send(Self::notice(&caller, "Transcription stopped"));
 
                         match stt_provider.read().await.clone() {
                             STTProvider::Whisper => {
@@ -472,7 +492,7 @@ impl SpeechService {
                             }
                         }
                     }
-                    SpeechCommand::ProcessAudioChunk(audio_data) => {
+                    SpeechCommand::ProcessAudioChunk(audio_data, caller) => {
                         debug!("Processing audio chunk of size: {} bytes", audio_data.len());
 
                         let provider = stt_provider.read().await.clone();
@@ -613,8 +633,8 @@ impl SpeechService {
 
                                                                                                     let transcription_text = full_text.trim().to_string();
                                                                                                     if !transcription_text.is_empty() {
-                                                                                                        info!("Whisper transcription: {}", transcription_text);
-                                                                                                        let _ = transcription_broadcaster.send(transcription_text.clone());
+                                                                                                        info!("Whisper transcription of {} characters", transcription_text.len());
+                                                                                                        let _ = transcription_broadcaster.send(Self::spoken(&caller, &transcription_text));
 
 
                                                                                                         if Self::is_voice_command(&transcription_text) {
@@ -627,10 +647,10 @@ impl SpeechService {
 
 
                                                                                                                 let context_manager = Arc::new(VoiceContextManager::new());
-                                                                                                                let response_text = Self::execute_voice_command_with_context(voice_cmd, context_manager).await;
+                                                                                                                let response_text = Self::execute_voice_command_with_context(voice_cmd, context_manager, &caller).await;
 
 
-                                                                                                                let _ = transcription_broadcaster.send(format!("Response: {}", response_text));
+                                                                                                                let _ = transcription_broadcaster.send(Self::notice(&caller, &format!("Response: {}", response_text)));
                                                                                                             }
                                                                                                         }
                                                                                                     }
@@ -740,8 +760,7 @@ impl SpeechService {
                                                                     .and_then(|t| t.as_str())
                                                                 {
                                                                     if !text.trim().is_empty() {
-                                                                        debug!("OpenAI transcription: {}", text);
-                                                                        let _ = transcription_broadcaster.send(text.to_string());
+                                                                        let _ = transcription_broadcaster.send(Self::spoken(&caller, text));
                                                                     }
                                                                 } else {
                                                                     error!("No text field in OpenAI response: {:?}", json);
@@ -803,10 +822,18 @@ impl SpeechService {
                         tagged_response.tag.short_id()
                     );
 
-                    let tts_command = SpeechCommand::TextToSpeech(
-                        tagged_response.response.text.clone(),
-                        SpeechOptions::default(),
-                    );
+                    let Some(listener) = tagged_response.tag.owner.clone() else {
+                        warn!(
+                            "Tagged response {} names no user, so it is not spoken",
+                            tagged_response.tag.short_id()
+                        );
+                        continue;
+                    };
+                    let tts_command = SpeechCommand::TextToSpeech {
+                        text: tagged_response.response.text.clone(),
+                        options: SpeechOptions::default(),
+                        listener,
+                    };
 
                     if let Err(e) = sender.lock().await.send(tts_command).await {
                         error!("Failed to send tagged response to TTS: {}", e);
@@ -844,12 +871,18 @@ impl SpeechService {
         Ok(())
     }
 
+    /// Speak `text` to the user `listener` (a pubkey), and to nobody else.
     pub async fn text_to_speech(
         &self,
         text: String,
         options: SpeechOptions,
+        listener: &str,
     ) -> VisionClawResult<()> {
-        let command = SpeechCommand::TextToSpeech(text.clone(), options);
+        let command = SpeechCommand::TextToSpeech {
+            text: text.clone(),
+            options,
+            listener: listener.to_string(),
+        };
         self.sender.lock().await.send(command).await.map_err(|e| {
             VisionClawError::Speech(VisionSpeechError::TTSFailed {
                 text,
@@ -881,7 +914,9 @@ impl SpeechService {
         Ok(())
     }
 
-    pub fn subscribe_to_audio(&self) -> broadcast::Receiver<Vec<u8>> {
+    /// Every user's speech audio; the subscriber must pass on only what is for
+    /// the user it serves.
+    pub fn subscribe_to_audio(&self) -> broadcast::Receiver<SpeechAudio> {
         self.audio_tx.subscribe()
     }
 
@@ -900,8 +935,12 @@ impl SpeechService {
         Ok(())
     }
 
-    pub async fn start_transcription(&self, options: TranscriptionOptions) -> VisionClawResult<()> {
-        let command = SpeechCommand::StartTranscription(options);
+    pub async fn start_transcription(
+        &self,
+        options: TranscriptionOptions,
+        caller: SpeechCaller,
+    ) -> VisionClawResult<()> {
+        let command = SpeechCommand::StartTranscription(options, caller);
         self.sender.lock().await.send(command).await.map_err(|e| {
             VisionClawError::Speech(VisionSpeechError::STTFailed {
                 reason: format!("Failed to start transcription: {}", e),
@@ -910,8 +949,8 @@ impl SpeechService {
         Ok(())
     }
 
-    pub async fn stop_transcription(&self) -> VisionClawResult<()> {
-        let command = SpeechCommand::StopTranscription;
+    pub async fn stop_transcription(&self, caller: SpeechCaller) -> VisionClawResult<()> {
+        let command = SpeechCommand::StopTranscription(caller);
         self.sender.lock().await.send(command).await.map_err(|e| {
             VisionClawError::Speech(VisionSpeechError::STTFailed {
                 reason: format!("Failed to stop transcription: {}", e),
@@ -920,8 +959,13 @@ impl SpeechService {
         Ok(())
     }
 
-    pub async fn process_audio_chunk(&self, audio_data: Vec<u8>) -> VisionClawResult<()> {
-        let command = SpeechCommand::ProcessAudioChunk(audio_data);
+    /// Transcribe audio from `caller`. A command in it runs with their authority.
+    pub async fn process_audio_chunk(
+        &self,
+        audio_data: Vec<u8>,
+        caller: SpeechCaller,
+    ) -> VisionClawResult<()> {
+        let command = SpeechCommand::ProcessAudioChunk(audio_data, caller);
         self.sender.lock().await.send(command).await.map_err(|e| {
             VisionClawError::Speech(VisionSpeechError::AudioProcessingFailed {
                 reason: format!("Failed to process audio chunk: {}", e),
@@ -930,22 +974,47 @@ impl SpeechService {
         Ok(())
     }
 
-    pub async fn stop_speech(&self) -> VisionClawResult<()> {
+    /// Stop the speech being played to `listener`.
+    pub async fn stop_speech(&self, listener: &str) -> VisionClawResult<()> {
         self.sender
             .lock()
             .await
-            .send(SpeechCommand::StopSpeech)
+            .send(SpeechCommand::StopSpeech {
+                listener: listener.to_string(),
+            })
             .await
             .map_err(|e| {
                 VisionClawError::Speech(VisionSpeechError::InitializationFailed(e.to_string()))
             })
     }
 
-    pub fn subscribe_to_transcriptions(&self) -> broadcast::Receiver<String> {
+    /// Every user's transcript lines; the subscriber must pass on only those of
+    /// the user it serves.
+    pub fn subscribe_to_transcriptions(&self) -> broadcast::Receiver<Transcript> {
         self.transcription_tx.subscribe()
     }
 
-    pub async fn process_voice_command(&self, text: String) -> VisionClawResult<String> {
+    fn spoken(speaker: &SpeechCaller, text: &str) -> Transcript {
+        Transcript {
+            speaker: speaker.clone(),
+            text: text.to_string(),
+            spoken: true,
+        }
+    }
+
+    fn notice(speaker: &SpeechCaller, text: &str) -> Transcript {
+        Transcript {
+            speaker: speaker.clone(),
+            text: text.to_string(),
+            spoken: false,
+        }
+    }
+
+    pub async fn process_voice_command(
+        &self,
+        text: String,
+        caller: &SpeechCaller,
+    ) -> VisionClawResult<String> {
         let session_id = Uuid::new_v4().to_string();
 
         if Self::is_voice_command(&text) {
@@ -953,6 +1022,7 @@ impl SpeechService {
                 let response = Self::execute_voice_command_with_context(
                     voice_cmd.clone(),
                     Arc::clone(&self.context_manager),
+                    caller,
                 )
                 .await;
 
@@ -995,14 +1065,11 @@ impl SpeechService {
         Arc::clone(&self.tag_manager)
     }
 
-    pub fn get_transcription_sender(&self) -> broadcast::Sender<String> {
-        self.transcription_tx.clone()
-    }
-
     pub async fn process_voice_command_with_tags(
         &self,
         text: String,
         session_id: String,
+        caller: &SpeechCaller,
     ) -> VisionClawResult<String> {
         use crate::services::speech_voice_integration::VoiceSwarmIntegration;
 
@@ -1010,6 +1077,7 @@ impl SpeechService {
             self,
             text,
             session_id,
+            &caller.pubkey,
             Arc::clone(&self.tag_manager),
         )
         .await
@@ -1062,13 +1130,27 @@ impl SpeechService {
     async fn execute_voice_command_with_context(
         voice_cmd: VoiceCommand,
         context_manager: Arc<VoiceContextManager>,
+        caller: &SpeechCaller,
     ) -> String {
-        let mcp_host =
-            std::env::var("MCP_HOST").unwrap_or_else(|_| "multi-agent-container".to_string());
-        let mcp_port = std::env::var("MCP_TCP_PORT").unwrap_or_else(|_| "9500".to_string());
+        if let Some(action) = VoiceAction::for_intent(&voice_cmd.parsed_intent) {
+            if let Err(refusal) = authorise(caller, action) {
+                return refusal.to_string();
+            }
+            info!("Voice command {action:?} accepted from {}", caller.pubkey);
+        }
+        let Some((mcp_host, mcp_port)) = crate::services::integration_config::mcp_target(
+            crate::services::integration_config::process_env,
+        ) else {
+            info!("Voice command not executed: the MCP server is not configured (set MCP_HOST)");
+            return "Agent commands are not available: no agent runtime is configured.".to_string();
+        };
+        let mcp_port = mcp_port.to_string();
 
         let session_id = context_manager
-            .get_or_create_session(Some(voice_cmd.session_id.clone()), None)
+            .get_or_create_session(
+                Some(voice_cmd.session_id.clone()),
+                Some(caller.pubkey.clone()),
+            )
             .await;
 
         match voice_cmd.parsed_intent {

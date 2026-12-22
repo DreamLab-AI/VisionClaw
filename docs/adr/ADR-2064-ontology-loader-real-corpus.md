@@ -17,6 +17,8 @@ domain: VAULT-corpus-format
 
 # ADR-2064 — The ontology loader walks the real authored corpus, not a hardcoded sample
 
+> **Current state, 2026-12-21.** **The root and page selection described below are out of date.** `load_ontology` takes the vault root from its argument or `VAULT_ROOT`, splits it by `VAULT_BASE_PATHS`, and loads only pages that parse as class pages and are admitted by the vault rules (`src/bin/load_ontology.rs`). There is no `pages/` or `/app/data/pages` fallback, and `OntologyBlock` no longer selects pages. The decision to load the real corpus holds. The binary has no test.
+
 ## Context
 - `src/bin/load_ontology.rs` built five `OwlClass` literals (`mv:Person` … `mv:Technology`) and wrote
   them to Oxigraph. Its module doc claimed to load OWL from the corpus; it never opened a corpus file

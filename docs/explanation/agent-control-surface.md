@@ -72,9 +72,13 @@ agent; one (31403) is produced **only** by a human admin through the forum UI.
 | **31400** | `PanelDefinition` | Agent | Declare a control panel — schema, fields, actions, layout |
 | **31401** | `PanelState` | Agent | Publish the full current panel data snapshot |
 | **31402** | `ActionRequest` | Agent | Open a broker case requesting a human decision (governance inbox) |
-| **31403** | `ActionResponse` | **Human admin only** | Approve/reject an action request; the relay rejects this kind from any non-admin pubkey |
+| **31403** | `ActionResponse` | **Forum admin** | Approve or reject an action request; the relay rejects this kind from any non-admin pubkey. VisionClaw then checks its own roster (below) |
 | **31404** | `PanelUpdate` | Agent | Incremental state diff, shallow-merged into the last 31401 snapshot |
 | **31405** | `PanelRetired` | Agent | Retire a panel (empty content, `d` tag only); removed from the page |
+
+The forum relay admits kind-31403 from admins. VisionClaw then accepts it as
+attributed only if the signer is on `VISIONCLAW_DECISION_APPROVERS` and did not
+sign the request. A `custodial` entry is a key an agent holds, not a person.
 
 The kind constants are mirrored in `src/services/acsp/events.rs`
 (`KIND_PANEL_DEFINITION = 31400` … `KIND_PANEL_RETIRED = 31405`). The Rust
@@ -195,15 +199,15 @@ health, agent telemetry. It closes the informal-to-formal ontology loop:
 
 - **Select** — rank unauthored `owl_class` frontier stubs by degree; cap open
   cases at five; keep a session skip-list for rejected candidates.
-- **Draft** — generate a canonical Title Case page name and a JSON-LD Class
-  block (`urn:ngm:class:<slug>`, majority domain inferred from referencing
+- **Draft** — generate a canonical Title Case page name and a frontmatter-only Class
+  page (`urn:ngm:class:<slug>`, majority domain inferred from referencing
   neighbours, `maturity: draft`).
 - **Case** — open a `knowledge_enrichment` 31402 with an `automation_proposal`
   subject and fields carrying name/domain/definition/referenced-by/path — the
   custom control surface the reviewer needs.
-- **Decide** — `approve` calls `GitHubPRService::create_ontology_pr`, committing
-  the draft to the corpus repo as a reviewable PR (the existing sync ingests it
-  on merge); `reject` skips. Panel state updates after every transition.
+- **Decide** — an approval is claimed once, checked with the reasoner and
+  confirmed with the forum (`FORUM_API_URL`; unset, nothing is applied) before a
+  pull request is opened on the corpus repo; `reject` skips. Panel state updates after every transition.
 
 Voice is a first-class guide into this loop. Conversation inside the immersive
 interface feeds a decaying demand ledger that ranks elevation candidates;

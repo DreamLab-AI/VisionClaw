@@ -1,6 +1,7 @@
 pub mod actors;
 pub mod adapters;
 pub mod agent_events;
+pub mod api_routes;
 pub mod app_state;
 pub mod application;
 pub mod client;

@@ -897,6 +897,62 @@ mod tests {
         assert!(matches!(out, PullOutcome::Updated { .. }));
     }
 
+    /// The outcome alone is not the contract: an equal build id from a
+    /// changed source must leave the POD holding the new source's content and
+    /// manifest (the comparison at `pull_once` reads both `build_sha` and
+    /// `source_sha`).
+    #[tokio::test]
+    async fn an_equal_build_from_a_changed_source_updates_the_pod() {
+        fn with_source(build: &str, source: &str, ttl: &'static [u8]) -> HashMap<String, Bytes> {
+            let mut files = release(build);
+            files.insert("visionflow.ttl".into(), Bytes::from_static(ttl));
+            let mut m: Value = serde_json::from_slice(&files[MANIFEST]).unwrap();
+            m["visionflow:sourceSha"] = serde_json::json!(source);
+            files.insert(MANIFEST.into(), Bytes::from(m.to_string()));
+            let sums: String = files
+                .iter()
+                .filter(|(n, _)| n.as_str() != SUMS)
+                .map(|(n, b)| format!("{}  {}\n", sha256_hex(b), n))
+                .collect();
+            files.insert(SUMS.into(), Bytes::from(sums));
+            files
+        }
+        let storage = MemoryBackend::new();
+        let first = with_source("same-build", "source-a", b"@prefix a: <a> .\n");
+        pull_once(&fetcher(first), &storage, &cfg()).await.unwrap();
+
+        let second = with_source("same-build", "source-b", b"@prefix b: <b> .\n");
+        let out = pull_once(&fetcher(second), &storage, &cfg()).await.unwrap();
+        assert!(matches!(out, PullOutcome::Updated { .. }), "{out:?}");
+
+        let (ttl, _) = storage
+            .get(&format!("{POD_CONTAINER}visionflow.ttl"))
+            .await
+            .unwrap();
+        assert_eq!(
+            &ttl[..],
+            b"@prefix b: <b> .\n",
+            "the pod holds the new source's content"
+        );
+        let (manifest, _) = storage
+            .get(&format!("{POD_CONTAINER}{MANIFEST}"))
+            .await
+            .unwrap();
+        let manifest = parse_manifest(&manifest).unwrap();
+        assert_eq!(manifest.build_sha, "same-build");
+        assert_eq!(manifest.source_sha.as_deref(), Some("source-b"));
+
+        // And a third pull of that same source is now a no-op.
+        let third = with_source("same-build", "source-b", b"@prefix b: <b> .\n");
+        let out = pull_once(&fetcher(third), &storage, &cfg()).await.unwrap();
+        assert_eq!(
+            out,
+            PullOutcome::UpToDate {
+                build_sha: "same-build".into()
+            }
+        );
+    }
+
     #[tokio::test]
     async fn new_build_sha_replaces_content_but_keeps_operator_acl() {
         let storage = MemoryBackend::new();

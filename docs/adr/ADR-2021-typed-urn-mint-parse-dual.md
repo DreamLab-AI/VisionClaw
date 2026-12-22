@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -157,3 +157,37 @@ Governed-path change since `b188b0397`: `uri::content_address` and `uri::executi
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff 136db765e..7da4c1798` over the governed paths). `src/services/github_sync_service.rs`: the §V4 gate takes the page's `Rules` (`SyncScope::rules_for`, from the corpus vocabulary's version and the page path), and a corpus vocabulary that exists but will not load now stops the sync before anything is cleared or written (it used to record an error and continue). No other line of the file changed. No IRI is minted differently: `domain_root_node` still takes its IRI from `crate::uri::ngm::domain_iri` and no `format!("urn:...")` was added. Read the diff; not run.
+
+## Re-verification — 2026-12-20 (`94038d579`)
+
+**Re-verified 2026-12-20 at `94038d579`.** `git diff 7da4c1798..a33927b16 -- src/uri/mod.rs` (one commit, `fbb46da25`, federation ingest without Agentbox). The only change is the ADR-2061 federation kind artefact: `FEDERATION_KINDS_JSON` was `include_str!("../../agentbox/schema/federation-kinds.json")` and is now `include_str!("federation-kinds.json")` (`src/uri/mod.rs:636`), a version 1.1.0 snapshot tracked at `src/uri/federation-kinds.json`; doc comments and the two panic/assert messages are repointed, and the frozen-contract comment is at `:632-635`. Minting and resolve surfaces are untouched. Anchors at `a33927b16`: ad-hoc `format!()` ban in the module doc `:33-35`; typed constructors `did_nostr` `:200`, `concept` `:209`, `kg` `:222`, `bead` `:245`, `execution` (re-export of `visionclaw_domain::uri::execution`) `:274`, `group_members` `:277`, `room` `:287`, `avatar` `:292`; `parse()` `:502` returns `UriError::NotVisionclaw` for a non-`urn:visionclaw` input (`:513-514`), so `urn:ngm:*` is rejected; `parse_dual()` `:612` wraps that case as `ParsedUri::LegacyNgm` (`:615-621`) and still returns `NotVisionclaw` for anything else. `cross_from_agentbox` mints only through `did_nostr`, `execution`, `kg` and `bead_with_address` (`:817-834`); every `format!("{NS}:...")` in non-test code sits inside a typed constructor or `ParsedUri::to_string` (`:218-296`, `:479-488`). The other governed paths (`crates/visionclaw-domain/src/uri.rs`, `src/services/github_sync_service.rs`, `src/adapters/oxigraph_graph_repository.rs`) are unchanged in the range. The decision holds; `implementation_status` stays `partial` for the reasons already recorded (direct mints in `decision_service` and `nostr_identity_verifier` not re-examined here). Read from the diff and source only; no test was run. The line numbers in the Verification section (`:184-268`, `:357-369`, `:467-483`) are stale and superseded by the anchors above. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `94038d579`: the content-address grammar (`is_content_address`, `CONTENT_ADDR_HEX_LEN`) moved from `src/uri/mod.rs` to `crates/visionclaw-domain/src/uri.rs`, beside the hash, and the server re-exports it. The function accepts the same strings, no constructor changed, and no IRI is minted differently. The server's `uri::` tests (43) and the domain crate's (8) pass. The decision holds; `implementation_status` stays `partial`.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. No identifier is minted or resolved differently. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. No URN is minted or parsed differently.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

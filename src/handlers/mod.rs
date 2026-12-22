@@ -58,10 +58,6 @@ pub mod semantic_pathfinding_handler;
 pub mod tests;
 pub use semantic_pathfinding_handler::configure_pathfinding_routes;
 
-// Briefing workflow handler
-pub mod briefing_handler;
-pub use briefing_handler::configure_routes as configure_briefing_routes;
-
 // Memory flash handler (RuVector access → WS broadcast)
 pub mod memory_flash_handler;
 pub use memory_flash_handler::configure_routes as configure_memory_flash_routes;
@@ -79,6 +75,7 @@ pub use ontology_derived_handler::configure_routes as configure_ontology_derived
 
 // Broker inbox read surface (WS-12) — serves the agentbox broker-bridge
 pub mod broker_inbox_handler;
+pub mod headset_signer_handler;
 pub use broker_inbox_handler::configure_routes as configure_broker_inbox_routes;
 
 // GOV-4: git-ingest write-back (`/api/ingest/writeback`) — adapts the agentbox

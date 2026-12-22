@@ -20,6 +20,16 @@ pub trait IdentityVerifier: Send + Sync {
     fn verify_signed_challenge(&self, challenge: &SignedChallenge) -> Result<Did, RoomError>;
 }
 
+/// Decides whether an identity may enter a room (ADR-2157 decision 8).
+///
+/// Asked once per entry, with the identity the server **verified**, before the room is created or
+/// joined. An implementation that cannot reach its source of truth must refuse: `Ok` means "known
+/// to be allowed", never "not known to be forbidden".
+pub trait RoomAdmission: Send + Sync {
+    /// `Ok(())` admits `did` to `room`; otherwise [`RoomError::NotAdmitted`].
+    fn admit(&self, room: &RoomId, did: &Did) -> Result<(), RoomError>;
+}
+
 pub trait Broadcaster: Send + Sync {
     fn broadcast(&self, room: &RoomId, frame: &[u8]);
 }

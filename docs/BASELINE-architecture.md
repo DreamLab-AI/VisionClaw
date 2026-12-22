@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.7
+version: 0.4.8
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.8 (2026-12-21): Workspace count is 19 members (visionclaw-backup added); query-string token note corrected; Agentbox item removed."
   - "0.4.7 (2026-11-23): Jev note corrected: VISIONCLAW_JEV_ALLOW_CLOUD defaults to 0 since the 2026-11-16 owner ruling (local-only items fall back unless the backend is declared local), not 1. Known divergences: Oxigraph backup tool and periodic checkpoint are on main (ADR-2103). No invariant changed. Verified at 4900ec60b."
   - "0.4.6 (2026-11-07): crate census corrected: eighteen workspace members (Cargo.toml:2-21), visionclaw-splat (ADR-2170, a leaf) added to the list and to layer_direction.rs ALLOWED, where its absence had failed the rust-cpu gate. Citation refresh; no invariant changed."
   - "0.4.5 (2026-11-06): one desktop renderer: WebGPURenderer only, with its WebGL2 backend as the fallback (TSL materials only, BloomNode only, linear blend everywhere, Lightformer studio into CubeRenderTarget); splats one backend (three GaussianSplat addon; Spark removed, ADR-2170 amended); graph-view suite status per ADR (2179/2181/2182 partial) with its remaining gaps, and ADR-2187 rejected; ADR-2184 node table is typed arrays (apache-arrow removed). No invariant changed."
@@ -129,8 +130,8 @@ entrypoint (`CODESCAPE_PTX_DIR`). Status: P0, P1 and the shared-port access of A
 
 The monolith split (legacy ADR-090) is **real but incomplete**. The root binary
 is renamed `visionclaw-server` (`Cargo.toml` `[package] name = "visionclaw-server"`)
-with `src/lib.rs` + `src/main.rs`. The workspace declares **eighteen** members
-(`Cargo.toml:2-21`, `[workspace].members`) — the root `"."` plus seventeen `crates/`:
+with `src/lib.rs` + `src/main.rs`. The workspace has 19 members
+(`Cargo.toml`, `[workspace].members`): the root package and 18 crates:
 
 `visionclaw-contracts`, `visionclaw-domain`, `visionclaw-protocol`,
 `visionclaw-wire` (the frozen position wire, ADR-2143 A5), `visionclaw-adapters`,
@@ -138,7 +139,7 @@ with `src/lib.rs` + `src/main.rs`. The workspace declares **eighteen** members
 `visionclaw-xr-presence`, `visionclaw-analytics-oracle`, `vault-core`, `vault`,
 `visionclaw-integration-tests`, `visionclaw-memory-cloud` (ADR-2133) and
 `visionclaw-tri-layout` (ADR-2135) and `visionclaw-jev` (the opt-in System One typed-decision client, ADR-2148) and
-`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf). The original census (`ADR-2005`) was the root plus
+`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
 `xr-client/rust` (Godot gdext, Quest APK cdylib) and `agentbox/crates/headroom-napi`
@@ -148,7 +149,9 @@ are workspace-**excluded** so a server build does not compile them.
 `crates/visionclaw-integration-tests/tests/layer_direction.rs` reads
 `cargo metadata` and fails CI (`rust-cpu` job) on any workspace edge outside its
 allow-list, on any dependency on `visionclaw-server`, and on a member with no
-declared layer.
+declared layer. One exception stands, as an open item of ADR-2005: `vault` may use the
+server crate behind its `apply` feature, which must stay optional and off by default.
+`visionclaw-domain` may use the leaf `vault-core` (ADR-2221).
 
 **Actor extraction is unfinished**: `src/actors/*.rs` holds **25** actor
 source files while `crates/visionclaw-actors/src` holds **10** counted
@@ -278,6 +281,10 @@ owning ADR (the Protocol Registry becomes its owner).
 
 ### XR + React clients
 
+- **Private evidence (ADR-2127)**. Ontology → Query opens a local task report
+  through `TaskInspector`. Evidence stays in component state. Shared stores,
+  network requests and ontology mutations receive no report data.
+
 - **XR**: Godot 4 gdext client (`xr-client/rust`, separate workspace, Quest APK
   cdylib) forced to `gl_compatibility` — Vulkan multiview black-screens on
   SteamVR/Linux/NVIDIA (legacy ADR-136); glow/bloom off, Linear tonemap. 90fps
@@ -353,7 +360,8 @@ owning ADR (the Protocol Registry becomes its owner).
     only as a console warning, not on the canvas notice.
   - No ADR-2171 GPU-timestamp receipt exists for the suite.
 
-  ADR-2187, the cosmos.gl 2D reference spike, was rejected on 2026-11-06: the
+  [ADR-2187](archive/adr/ADR-2187-a-cosmos-gl-2d-overview-is-built-as-a-time-boxed-reference-spike.md)
+  (archived), the cosmos.gl 2D reference spike, was rejected on 2026-11-06: the
   overview-first upgrade covers the need, and a second renderer would work
   against consolidation. Sizes and widths in pixels are instanced TSL quads,
   because WebGPU has no sized point or line primitives. Performance claims use
@@ -405,10 +413,9 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
 - **Security fixes landing 2026-08-31** (write-up reflects post-fix state):
   (1) `PUBKEY_VISIBILITY_FILTER` default flipped ON (encoder existed but was
   inert); (2) NIP-98 single-use event-id replay cache added in
-  `src/utils/nip98.rs` (was ±60s window, no replay protection); (3) agentbox AoE
-  `:9095` gains token auth (was `--auth none`), staged for next image rebuild.
-- `?token=` accepted on `/wss` in release, contradicting legacy ADR-011 — medium,
-  log-hygiene; header path also exists.
+  `src/utils/nip98.rs` (was ±60s window, no replay protection).
+- `?token=` on `/wss` is read only in debug or `dev-auth` builds (ADR-2058).
+  `/wss/agent-events` still reads it for legacy sessions, which are off by default.
 - NIP-26 delegation not wired — `nostr_bridge.rs` re-signs under the bridge key;
   fail-closed NIP-26 deferred (legacy Phase 5). Pod signing can fall back unsigned
   (agentbox ADR-026).

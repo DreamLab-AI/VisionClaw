@@ -1,12 +1,12 @@
 //! Management API Client for Multi-Agent Docker Container
 //!
 //! This client provides HTTP access to the Management API (port 9090) running in the
-//! agentic-workstation container. It handles all task creation, monitoring, and control
+//! agent-runtime host named by `MANAGEMENT_API_HOST` (there is no default host). It handles all task creation, monitoring, and control
 //! operations, replacing the legacy DockerHiveMind system.
 //!
 //! ## Architecture
 //!
-//! VisionClaw Container → ManagementApiClient (HTTP) → agentic-workstation:9090 → Management API
+//! VisionClaw Container → ManagementApiClient (HTTP) → $MANAGEMENT_API_HOST:9090 → Management API
 //!
 //! ## Features
 //!
@@ -25,7 +25,10 @@ use std::time::Duration;
 
 #[derive(Clone)]
 pub struct ManagementApiClient {
-    base_url: String,
+    /// `None` is the explicit disabled state: no Management API host is
+    /// configured, so every call fails fast with
+    /// [`ManagementApiError::NotConfigured`] and nothing touches the network.
+    base_url: Option<String>,
     api_key: String,
     client: Client,
 }
@@ -136,35 +139,16 @@ pub struct GpuStatus {
     pub gpus: Option<Vec<serde_json::Value>>,
 }
 
-// --- Briefing workflow response types ---
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BriefResponse {
-    pub brief_id: String,
-    pub brief_path: String,
-    pub bead_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecuteBriefResponse {
-    pub brief_id: String,
-    pub role_tasks: Vec<crate::types::user_context::RoleTask>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DebriefResponse {
-    pub debrief_path: String,
-}
-
 #[derive(Debug)]
 pub enum ManagementApiError {
     NetworkError(String),
     ApiError(String, StatusCode),
     DeserializationError(String),
     Timeout,
+    /// No Management API host is configured (`MANAGEMENT_API_HOST` unset).
+    NotConfigured,
+    /// The id is not one the Management API mints; nothing was sent.
+    InvalidId,
 }
 
 impl std::fmt::Display for ManagementApiError {
@@ -178,6 +162,10 @@ impl std::fmt::Display for ManagementApiError {
                 write!(f, "Deserialization error: {}", msg)
             }
             ManagementApiError::Timeout => write!(f, "Request timeout"),
+            ManagementApiError::NotConfigured => {
+                write!(f, "Management API not configured (set MANAGEMENT_API_HOST)")
+            }
+            ManagementApiError::InvalidId => write!(f, "Not a Management API id"),
         }
     }
 }
@@ -212,10 +200,47 @@ impl ManagementApiClient {
         );
 
         Self {
-            base_url,
+            base_url: Some(base_url),
             api_key,
             client,
         }
+    }
+
+    /// The disabled client: every call returns
+    /// [`ManagementApiError::NotConfigured`] without any network I/O.
+    pub fn disabled() -> Self {
+        Self {
+            base_url: None,
+            api_key: String::new(),
+            client: Client::new(),
+        }
+    }
+
+    /// Whether a Management API host is configured.
+    pub fn is_configured(&self) -> bool {
+        self.base_url.is_some()
+    }
+
+    /// `id` as one segment of a request path. The API mints its ids (URNs:
+    /// letters, digits, `:`, `.`, `_`, `-`), and an id also comes from the
+    /// caller of this server, so anything else is refused rather than sent:
+    /// `../` or `?` would turn the call into another one, made with the key.
+    fn id_segment(id: &str) -> Result<String, ManagementApiError> {
+        let minted = (1..=256).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
+            && !id.bytes().all(|b| b == b'.');
+        if !minted {
+            return Err(ManagementApiError::InvalidId);
+        }
+        Ok(crate::services::github::url_path::encode_path_segment(id))
+    }
+
+    fn base(&self) -> Result<&str, ManagementApiError> {
+        self.base_url
+            .as_deref()
+            .ok_or(ManagementApiError::NotConfigured)
     }
 
     pub async fn create_task(
@@ -262,7 +287,7 @@ impl ManagementApiClient {
             with_beads,
             parent_bead_id,
         } = context;
-        let url = format!("{}/v1/tasks", self.base_url);
+        let url = format!("{}/v1/tasks", self.base()?);
 
         let mut request_body = serde_json::json!({
             "agent": agent,
@@ -334,7 +359,7 @@ impl ManagementApiClient {
     }
 
     pub async fn get_task_status(&self, task_id: &str) -> Result<TaskStatus, ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base_url, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, Self::id_segment(task_id)?);
 
         debug!("[ManagementApiClient] Getting task status: {}", task_id);
 
@@ -364,7 +389,7 @@ impl ManagementApiClient {
     }
 
     pub async fn list_tasks(&self) -> Result<TaskListResponse, ManagementApiError> {
-        let url = format!("{}/v1/tasks", self.base_url);
+        let url = format!("{}/v1/tasks", self.base()?);
 
         debug!("[ManagementApiClient] Listing tasks");
 
@@ -404,7 +429,7 @@ impl ManagementApiClient {
     {
         let url = format!(
             "{}{}",
-            self.base_url,
+            self.base()?,
             crate::services::chain_payments::CHAIN_PAYMENTS_PATH
         );
         let response = self
@@ -433,7 +458,7 @@ impl ManagementApiClient {
     }
 
     pub async fn stop_task(&self, task_id: &str) -> Result<(), ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base_url, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, Self::id_segment(task_id)?);
 
         info!("[ManagementApiClient] Stopping task: {}", task_id);
 
@@ -460,7 +485,7 @@ impl ManagementApiClient {
     }
 
     pub async fn get_system_status(&self) -> Result<SystemStatus, ManagementApiError> {
-        let url = format!("{}/v1/status", self.base_url);
+        let url = format!("{}/v1/status", self.base()?);
 
         debug!("[ManagementApiClient] Getting system status");
 
@@ -489,162 +514,8 @@ impl ManagementApiClient {
         }
     }
 
-    /// Create a brief via the Management API briefing workflow.
-    pub async fn create_brief(
-        &self,
-        content: &str,
-        roles: &[String],
-        user_context: &UserContext,
-        version: Option<&str>,
-        brief_type: Option<&str>,
-        slug: Option<&str>,
-    ) -> Result<BriefResponse, ManagementApiError> {
-        let url = format!("{}/v1/briefs", self.base_url);
-
-        let mut body = serde_json::json!({
-            "content": content,
-            "roles": roles,
-            "user_context": {
-                "user_id": user_context.user_id,
-                "pubkey": user_context.pubkey,
-                "display_name": user_context.display_name,
-                "session_id": user_context.session_id,
-                "is_power_user": user_context.is_power_user,
-            }
-        });
-
-        if let Some(v) = version {
-            body["version"] = serde_json::json!(v);
-        }
-        if let Some(bt) = brief_type {
-            body["brief_type"] = serde_json::json!(bt);
-        }
-        if let Some(s) = slug {
-            body["slug"] = serde_json::json!(s);
-        }
-
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
-
-        let status = response.status();
-        if status == StatusCode::CREATED || status == StatusCode::OK {
-            response
-                .json()
-                .await
-                .map_err(|e| ManagementApiError::DeserializationError(e.to_string()))
-        } else {
-            let err = response.text().await.unwrap_or_default();
-            Err(ManagementApiError::ApiError(err, status))
-        }
-    }
-
-    /// Execute a brief — spawn role-specific agents.
-    pub async fn execute_brief(
-        &self,
-        brief_id: &str,
-        brief_path: &str,
-        roles: &[String],
-        user_context: &UserContext,
-        epic_bead_id: Option<&str>,
-    ) -> Result<Vec<crate::types::user_context::RoleTask>, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/execute", self.base_url, brief_id);
-
-        let mut body = serde_json::json!({
-            "brief_path": brief_path,
-            "roles": roles,
-            "user_context": {
-                "user_id": user_context.user_id,
-                "pubkey": user_context.pubkey,
-                "display_name": user_context.display_name,
-                "session_id": user_context.session_id,
-                "is_power_user": user_context.is_power_user,
-            }
-        });
-
-        if let Some(eid) = epic_bead_id {
-            body["epic_bead_id"] = serde_json::json!(eid);
-        }
-
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
-
-        let status = response.status();
-        if status == StatusCode::ACCEPTED || status == StatusCode::OK {
-            let result: ExecuteBriefResponse = response
-                .json()
-                .await
-                .map_err(|e| ManagementApiError::DeserializationError(e.to_string()))?;
-            Ok(result.role_tasks)
-        } else {
-            let err = response.text().await.unwrap_or_default();
-            Err(ManagementApiError::ApiError(err, status))
-        }
-    }
-
-    /// Create a consolidated debrief from role responses.
-    pub async fn create_debrief(
-        &self,
-        brief_id: &str,
-        role_tasks: &[crate::types::user_context::RoleTask],
-        user_context: &UserContext,
-    ) -> Result<String, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/debrief", self.base_url, brief_id);
-
-        let body = serde_json::json!({
-            "role_responses": role_tasks.iter().map(|rt| serde_json::json!({
-                "role": rt.role,
-                "responsePath": rt.response_path,
-                "taskId": rt.task_id,
-                "status": if rt.bead_id.is_some() { "completed" } else { "pending" }
-            })).collect::<Vec<_>>(),
-            "user_context": {
-                "user_id": user_context.user_id,
-                "pubkey": user_context.pubkey,
-                "display_name": user_context.display_name,
-                "session_id": user_context.session_id,
-                "is_power_user": user_context.is_power_user,
-            }
-        });
-
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
-
-        let status = response.status();
-        if status == StatusCode::CREATED || status == StatusCode::OK {
-            let result: DebriefResponse = response
-                .json()
-                .await
-                .map_err(|e| ManagementApiError::DeserializationError(e.to_string()))?;
-            Ok(result.debrief_path)
-        } else {
-            let err = response.text().await.unwrap_or_default();
-            Err(ManagementApiError::ApiError(err, status))
-        }
-    }
-
     pub async fn health_check(&self) -> Result<bool, ManagementApiError> {
-        let url = format!("{}/health", self.base_url);
+        let url = format!("{}/health", self.base()?);
 
         let response = self
             .client
@@ -669,8 +540,91 @@ mod tests {
             "test-key".to_string(),
         );
 
-        assert_eq!(client.base_url, "http://agentic-workstation:9090");
+        assert_eq!(
+            client.base_url.as_deref(),
+            Some("http://agentic-workstation:9090")
+        );
         assert_eq!(client.api_key, "test-key");
+    }
+
+    #[tokio::test]
+    async fn disabled_client_fails_fast_without_network() {
+        let client = ManagementApiClient::disabled();
+        assert!(!client.is_configured());
+        assert!(matches!(
+            client.list_tasks().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(matches!(
+            client.get_system_status().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(matches!(
+            client.health_check().await,
+            Err(ManagementApiError::NotConfigured)
+        ));
+        assert!(ManagementApiClient::new("h".into(), 1, "k".into()).is_configured());
+    }
+
+    /// Ids that would leave their place in the path of a request.
+    const HOSTILE_IDS: [&str; 10] = [
+        "../status",
+        "..",
+        ".",
+        "a/../../v1/status",
+        "t1?x=1",
+        "t1#frag",
+        "a%2fb",
+        "%2e%2e",
+        "http://169.254.169.254/latest",
+        "",
+    ];
+
+    #[tokio::test]
+    async fn an_id_that_leaves_its_path_segment_is_never_sent() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = ManagementApiClient::new("127.0.0.1".into(), port, "key".into());
+        let wait = std::time::Duration::from_millis(500);
+        for id in HOSTILE_IDS {
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.get_task_status(id)) => false,
+            };
+            assert!(!sent, "task status sent {id:?}");
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.stop_task(id)) => false,
+            };
+            assert!(!sent, "stop sent {id:?}");
+        }
+    }
+
+    /// The Management API mints its ids as URNs, so a colon is part of one.
+    #[tokio::test]
+    async fn a_minted_task_id_reaches_the_api_as_it_is() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let id = format!(
+            "urn:agentbox:activity:{}:sha256-12-0a1b2c3d4e5f",
+            "0".repeat(64)
+        );
+        let served = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            stream.write_all(reply).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let client = ManagementApiClient::new("127.0.0.1".into(), port, "key".into());
+        client.stop_task(&id).await.unwrap();
+        let request = served.await.unwrap();
+        assert!(
+            request.starts_with(&format!("DELETE /v1/tasks/{id} HTTP/1.1")),
+            "{request}"
+        );
     }
 
     #[test]

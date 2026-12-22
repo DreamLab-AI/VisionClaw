@@ -26,8 +26,9 @@ use std::fmt;
 use std::path::Path;
 
 use serde::Serialize;
-use vault_core::page::{is_unpublished, Page, Vault};
+use vault_core::page::{is_held_back, Page, Vault};
 use vault_core::secrets::{self, CredentialKind};
+use vault_core::vocabulary::Vocabulary;
 
 /// One credential found in a page selected for publication.
 ///
@@ -113,30 +114,6 @@ pub struct Staging {
     pub per_vault: std::collections::BTreeMap<String, VaultPublished>,
 }
 
-/// Folders held back from publication at **any** depth, whatever the pages in
-/// them declare.
-///
-/// `_misc` is the projection's own rule ([`is_unpublished`], top level only).
-/// `misc` is the owner's 2026-09-02 scratch-tray decision, which the migration
-/// moved to `working/misc/`; the published site holds it back with the
-/// `**/misc/**` Quartz ignore pattern and the site's `stage-content.sh` with the
-/// same list. Staging a page Quartz then ignores would make the site's
-/// completeness check (`check-urls.sh` [0/7]: staged == built) fail, so the
-/// staging applies the same rule rather than relying on the renderer alone.
-const HELD_BACK_DIRS: &[&str] = &["_misc", "misc"];
-
-/// `true` when a page path (relative to its vault root) is outside the
-/// publish scope.
-fn held_back(rel: &Path) -> bool {
-    if is_unpublished(rel) {
-        return true;
-    }
-    let mut dirs: Vec<_> = rel.iter().collect();
-    dirs.pop();
-    dirs.iter()
-        .any(|d| HELD_BACK_DIRS.contains(&d.to_string_lossy().as_ref()))
-}
-
 /// The publish-tree directory a vault's pages land in.
 ///
 /// This is the published site's URL contract: knowledge pages are Quartz slug
@@ -168,13 +145,13 @@ fn render(page: &Page) -> String {
 
 /// Stage the publish tree for every vault given, scanning each staged page for
 /// credentials. A page is published by the key its vault's rules name under the
-/// vocabulary `vocabulary_version`.
+/// `vocabulary`.
 ///
 /// # Errors
 /// [`SecretsFound`] when any page selected for publication carries a
 /// credential. Nothing is staged in that case: the caller must not write a
 /// partial bundle.
-pub fn stage(vaults: &[&Vault], vocabulary_version: Option<u32>) -> Result<Staging, SecretsFound> {
+pub fn stage(vaults: &[&Vault], vocabulary: Option<&Vocabulary>) -> Result<Staging, SecretsFound> {
     let mut staging = Staging::default();
     let mut findings: Vec<SecretFinding> = Vec::new();
 
@@ -185,9 +162,12 @@ pub fn stage(vaults: &[&Vault], vocabulary_version: Option<u32>) -> Result<Stagi
         // nothing in the estate consumes it. It is still scanned by
         // `vault validate`.
         let tree = tree_dir(vault.kind);
-        let rules = vault.rules(vocabulary_version);
+        let rules = vault.rules(vocabulary);
         for page in &vault.pages {
-            if held_back(&page.rel_path) {
+            // A held-back folder (`misc` or `_misc` at any depth) is outside the
+            // publish scope and not counted as considered. `Page::is_public`
+            // holds it back too; this keeps the counts what they were.
+            if is_held_back(&page.rel_path) {
                 continue;
             }
             counts.considered += 1;
@@ -318,6 +298,10 @@ mod tests {
     use super::*;
     use vault_core::page::VaultKind;
 
+    fn vocab() -> Vocabulary {
+        Vocabulary::from_yaml_str("version: 3\n").unwrap()
+    }
+
     fn vault(kind: VaultKind, pages: Vec<(&str, &str)>) -> Vault {
         Vault {
             root: std::path::PathBuf::from("/v"),
@@ -353,12 +337,12 @@ mod tests {
             vec![
                 (
                     "Public Note",
-                    "---\ntype: Note\npublic: true\n---\nProse.\n",
+                    "---\ntype: Note\nvisibility: public\n---\nProse.\n",
                 ),
                 ("Private Note", "---\ntype: Note\n---\nProse.\n"),
             ],
         );
-        let staging = stage(&[&knowledge, &working], Some(2)).unwrap();
+        let staging = stage(&[&knowledge, &working], Some(&vocab())).unwrap();
         let paths: Vec<&str> = staging.files.iter().map(|f| f.path.as_str()).collect();
         assert!(
             paths.contains(&"publish/pages/Public Class.md"),
@@ -398,7 +382,7 @@ mod tests {
             vec![("Held", "---\ntype: Class\npublic: true\n---\nProse.\n")],
         );
         knowledge.pages[0].rel_path = std::path::PathBuf::from("_misc/Held.md");
-        let staging = stage(&[&knowledge], Some(2)).unwrap();
+        let staging = stage(&[&knowledge], Some(&vocab())).unwrap();
         assert!(
             staging.files.iter().all(|f| !f.path.contains("Held")),
             "{:?}",
@@ -416,22 +400,19 @@ mod tests {
             vec![
                 (
                     "misc/Scratch",
-                    "---\ntype: Note\npublic: true\n---\nProse.\n",
+                    "---\ntype: Note\nvisibility: public\n---\nProse.\n",
                 ),
                 (
-                    "podcast-evidence/Episode",
-                    "---\ntype: Note\npublic: true\n---\nProse.\n",
+                    "field-notes/Episode",
+                    "---\ntype: Note\nvisibility: public\n---\nProse.\n",
                 ),
             ],
         );
-        let staging = stage(&[&working], Some(2)).unwrap();
+        let staging = stage(&[&working], Some(&vocab())).unwrap();
         let paths: Vec<&str> = staging.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,
-            vec![
-                "publish/working/podcast-evidence/Episode.md",
-                "publish/index.md"
-            ]
+            vec!["publish/working/field-notes/Episode.md", "publish/index.md"]
         );
         assert_eq!(staging.per_vault["working"].considered, 1);
     }
@@ -445,7 +426,7 @@ mod tests {
                 "---\ntype: Class\npublic: true\n---\nkey: sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
             )],
         );
-        let err = stage(&[&knowledge], Some(2)).unwrap_err();
+        let err = stage(&[&knowledge], Some(&vocab())).unwrap_err();
         assert_eq!(err.findings.len(), 1);
         assert_eq!(err.findings[0].kind, CredentialKind::OpenAiKey);
         // `---`, `type`, `public`, `---` then the body: file line 5.
@@ -470,7 +451,7 @@ mod tests {
                 "---\ntype: Class\npublic: false\n---\nkey: sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
             )],
         );
-        assert!(stage(&[&knowledge], Some(2)).is_ok());
+        assert!(stage(&[&knowledge], Some(&vocab())).is_ok());
     }
 
     #[test]
@@ -479,7 +460,7 @@ mod tests {
             VaultKind::Knowledge,
             vec![("A", "---\ntype: Class\npublic: true\n---\nProse.\n")],
         );
-        let staging = stage(&[&knowledge], Some(2)).unwrap();
+        let staging = stage(&[&knowledge], Some(&vocab())).unwrap();
         let index = staging
             .files
             .iter()

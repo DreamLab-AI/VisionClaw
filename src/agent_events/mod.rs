@@ -11,8 +11,8 @@
 //! actor (`AgentBeamActor`) subscribes to the hub and is shipped; the
 //! attractive "gluon" transient edge is a separate, deferred sub-feature (see
 //! `src/actors/agent_beam_actor.rs:327`). The `:9500` state-poll path
-//! (`bots_client.rs`) remains live and load-bearing, not deprecated — cutting
-//! it over to this transport is an unbuilt, scoped follow-on (ADR-2084).
+//! (`bots_client.rs`) remains live and load-bearing, not deprecated. Moving it
+//! to this transport depended on Agentbox, which is retired; it is not planned.
 
 pub mod hub;
 pub mod ingest;

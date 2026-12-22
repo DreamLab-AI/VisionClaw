@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -17,6 +17,8 @@ lineage: "ADR-2040 (vault layout and the inclusion gate), ADR-2112 (frontmatter-
 ---
 
 # ADR-2114 — Corpus ingest is a `CorpusSource`; the local vault directory is the default source
+
+> **Current state, 2026-12-21.** **Do not create the volume `multi-agent-docker_workspace` to get past a failed start.** It was Agentbox's workspace volume; Agentbox was retired on 19 December 2026, and a new one is an empty corpus. Use the operator's deployment repository, `visionclaw/dev-overlay.yml`, which mounts the host's visionGraph checkout at `/vault/visionGraph` read-only. The rest of the decision holds. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -152,3 +154,35 @@ Re-verified at `7da4c1798` (`git diff 809a859aa..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/visionclaw-domain/src/vault/mod.rs`: a doc comment only; the `CorpusSource` port is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`940397126`)
+
+Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/page_parser.rs` changed in doc comments only (the publication rule they describe moved in `vault_core::visibility`, ADR-2221 amendment of 2026-12-20). The `CorpusSource` port and the ingest-exclusion rule are untouched: a `misc`/`_misc` page is still ingested, and is never public. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only if its own text says so as well as its mapping (`source_is_public`). `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The `CorpusSource` boundary is unchanged; a base path that lists no pages is treated as not mounted, so nothing is withdrawn for it. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/visionclaw-domain/src/vault/mod.rs` changed in comments and one test fixture, `src/services/page_parser.rs` in one test's vocabulary version (`6cca64519`). The `CorpusSource` port and its default are untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only when its text and its parsed header both say so, and the rules no longer describe vocabulary 2.
+- `src/services/page_parser.rs`: fixtures and comments written in vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `crates/visionclaw-domain/src/vault/mod.rs`: example names only: one folder and one page now have invented names.
+- `src/services/corpus_source/local.rs`: example names only: one folder and one page now have invented names.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

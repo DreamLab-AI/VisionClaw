@@ -153,6 +153,15 @@ pub struct PatchProposal {
     /// before certificates existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consequences: Option<ConsequenceDelta>,
+    /// What the page looked like when the change was proposed: the digest of
+    /// the WHOLE prior page ([`crate::apply::page_digest`]: `sha256:<hex>`
+    /// over its bytes, or `absent` for a creation). Inside the digest, so the
+    /// case id commits to it; `vault apply` refuses (`STALE`) a page whose
+    /// digest differs in any byte. Absent in a
+    /// grouped proposal, and in one made before the binding existed (which
+    /// `vault apply` refuses).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 pub use rdfs_certificate::{
@@ -199,6 +208,7 @@ impl PatchProposal {
             blockers,
             preexisting: Vec::new(),
             consequences: None,
+            base: None,
             proposer: proposer.into(),
             generation: generation.into(),
             stale_after: stale_after.into(),
@@ -239,6 +249,7 @@ impl PatchProposal {
             blockers,
             preexisting: Vec::new(),
             consequences: None,
+            base: None,
             proposer: proposer.into(),
             generation: generation.into(),
             stale_after: stale_after.into(),
@@ -274,8 +285,20 @@ impl PatchProposal {
         self
     }
 
-    fn recompute_digest(&self) -> String {
-        Self::compute_digest_of_kind(
+    /// Bind the proposal to the page it was made against (`base`, the
+    /// [`crate::apply::page_digest`] of the whole prior page, or `absent`),
+    /// recomputing the digest.
+    #[must_use]
+    pub fn with_base(mut self, base: impl Into<String>) -> Self {
+        self.base = Some(base.into());
+        self.digest = self.recompute_digest();
+        self
+    }
+
+    /// The digest over this proposal's own fields (what `digest` must equal).
+    #[must_use]
+    pub fn recompute_digest(&self) -> String {
+        Self::compute_digest_full(
             self.level,
             self.kind,
             &self.iri,
@@ -283,6 +306,7 @@ impl PatchProposal {
             &self.hypothesis,
             &self.diff,
             &self.pages,
+            self.base.as_deref(),
         )
     }
 
@@ -371,6 +395,24 @@ impl PatchProposal {
         diff: &str,
         pages: &[String],
     ) -> String {
+        Self::compute_digest_full(level, kind, iri, page, hypothesis, diff, pages, None)
+    }
+
+    /// The digest, including the prior page's digest (`base`) when there is
+    /// one: `base:<value>` is appended, so a proposal without a base hashes
+    /// exactly as [`PatchProposal::compute_digest_of_kind`] always has.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute_digest_full(
+        level: Level,
+        kind: ProposalKind,
+        iri: &str,
+        page: &str,
+        hypothesis: &str,
+        diff: &str,
+        pages: &[String],
+        base: Option<&str>,
+    ) -> String {
         let mut h = Sha256::new();
         for part in [level.as_str(), iri, page, hypothesis, diff] {
             h.update(part.as_bytes());
@@ -384,6 +426,11 @@ impl PatchProposal {
         }
         if kind == ProposalKind::Create {
             h.update(b"kind:create\n");
+        }
+        if let Some(base) = base {
+            h.update(b"base:");
+            h.update(base.as_bytes());
+            h.update(b"\n");
         }
         format!("sha256:{}", hex::encode(h.finalize()))
     }

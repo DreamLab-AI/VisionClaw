@@ -17,9 +17,7 @@ rebuild. Reach for raw `cargo` and `docker compose` for development, debugging,
 and CI.
 
 The backend package is `visionclaw-server` (a `cdylib` + `rlib`). It sits at the
-root of an eight-crate Cargo workspace (ADR-090): `visionclaw-contracts`,
-`-domain`, `-protocol`, `-adapters`, `-gpu`, `-ontology`, `-actors`, and
-`-xr-presence`. Touching one domain type recompiles only that crate plus the
+root of a Cargo workspace of 19 members: the root package and 18 crates. Touching one domain type recompiles only that crate plus the
 linker, not the whole server.
 
 ---
@@ -53,7 +51,7 @@ environment.
 | `gpu` | yes | CUDA GPU physics kernels (82 `__global__` kernels, 9 `.cu` files) |
 | `ontology` | yes | OWL 2 EL reasoning, SHACL-lite + JSON-LD validation, PROV-O |
 | `persistence-oxigraph` | yes | Oxigraph SPARQL store + SQLite (ADR-2004). Always-on; flag gates compile guards |
-| `solid-pod-embed` | yes | Embedded Solid pod (port 8484) |
+| `solid-pod-embed` | yes | Embedded Solid pod (served at `/api/solid`) |
 | `redis` | no | Optional Redis distributed caching |
 | `physics-v2` | no | Phase 5 GPU buffer/`LayoutEngine` rewrite (ADR-01); legacy path is production |
 | `dev-auth` | no | Compile-time auth-bypass surface — see warning below |
@@ -144,8 +142,10 @@ Docker-in-Docker, and picks the Cargo feature set (`gpu,ontology`, plus
 `dev-auth` for `dev`).
 
 ```bash
-./scripts/launch.sh [COMMAND] [ENVIRONMENT] [--with-agent]
+./scripts/launch.sh [COMMAND] [ENVIRONMENT] [--with-workspace]
 ```
+Workspace commands bypass deployment configuration. For [member access](../../README.md#code-from-a-laptop), set `STRATUM_ORIGIN` and `STRATUM_KEY_FILE` in your shell. For [worker builds](../../stratum/README.md#prepare-a-workspace-release), pass the SDK and toolchain inputs separately. The old `restart-agent`, `rebuild-agent` and `--with-agent` paths have been retired.
+
 
 ### Commands
 
@@ -161,8 +161,10 @@ Docker-in-Docker, and picks the Cargo feature set (`gpu,ontology`, plus
 | `restart` | `down` then `up` |
 | `status` | Show container status and service URLs |
 | `clean` | Remove all containers, volumes, and images |
-| `restart-agent` | Restart the `agentic-workstation` sidecar |
-| `rebuild-agent` | Full rebuild of `agentic-workstation` with GPU/ComfyUI/CachyOS validation |
+| `workspace [NAME]` | Open or resume a member’s private tmux session through `stratum attach` |
+| `workspace-status` | List installed services through `stratum app capabilities` |
+| `workspace-stage NEW_DIR` | Prepare the worker context and a separate skill store |
+| `workspace-build NEW_DIR` | Stage and load an untagged local worker image with Docker Buildx |
 
 ### Environments
 
@@ -181,17 +183,14 @@ instead (ADR-2119). `dev` never starts the tunnel.
 
 | Flag | Effect |
 |------|--------|
-| `--with-agent` | Also (re)start the `agentic-workstation` container |
-| `--skip-comfyui` | (`rebuild-agent`) skip the ComfyUI deployment step |
-| `--comfyui-full` | (`rebuild-agent`) build full `open3d` support (30–60 min) |
-| `--skip-cachyos` | (`rebuild-agent`) skip CachyOS CUDA builds |
+| `--with-workspace` | After `up` or `restart`, attach to `STRATUM_WORKSPACE_SESSION` (default `main`) instead of following logs |
 
 ### Examples
 
 ```bash
 ./scripts/launch.sh                       # start dev (default command + env)
 ./scripts/launch.sh up dev                # start dev explicitly
-./scripts/launch.sh up dev --with-agent   # start dev + restart the agent sidecar
+./scripts/launch.sh up dev --with-workspace   # attach on success
 ./scripts/launch.sh redeploy dev          # after a merge/pull: rebuild + restart the backend in place
 ./scripts/launch.sh build prod            # build prod images (layer cache)
 ./scripts/launch.sh rebuild prod          # prod rebuild, no cache
@@ -263,11 +262,9 @@ After `up`, the launcher prints the live endpoints:
 |---------|---------|-------|
 | Web UI (nginx) | `http://localhost:3001` | Frontend; reverse-proxies the API |
 | Backend API | `http://localhost:4000` | Actix server (proxied to `:3001` in dev) |
-| WebSocket | `ws://localhost:4000/ws` | Binary position stream (V2=36B, V3=52B, V4 delta) |
+| WebSocket | `ws://localhost:4000/wss` | Full-snapshot position stream: V3 records (52 bytes) in V5 envelopes |
 | Vite dev server | `http://localhost:5173` | Hot-module reload (HMR on `:24678`) |
-| Management API | `http://localhost:9090` | Health, metrics, control |
-| Solid pod | `http://localhost:8484` | Embedded pod (`solid-pod-embed`) |
-| Legacy MCP (TCP) | `tcp://localhost:9500` | Ontology MCP transport |
+| Solid pod | `http://localhost:3001/solid/` | Embedded pod (`solid-pod-embed`); no separate port |
 
 In `prod` with `VISIONCLAW_INGRESS=tunnel` the public URL is served through
 the `cloudflared` tunnel at `https://www.visionclaw.info`. With

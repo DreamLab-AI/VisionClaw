@@ -7,6 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-22: sign-in, sockets and shared-knowledge decisions — read before you upgrade
+
+**Rebuild and restart the server at the same time as you merge this.** Several texts in this change
+describe weaknesses in the server as it ran before, and a server that is not rebuilt still has them.
+
+#### 1. List every address people use, or they cannot sign in
+
+The server now accepts a signature only for an address it is configured with. It used to believe the
+host name in the request. Anyone who opens VisionClaw by a LAN name or address that is not listed gets
+`401` on sign-in and `403` on sockets. Add each address, exactly as the browser shows it (scheme, host
+and port), to `VISIONCLAW_PUBLIC_ORIGINS`:
+
+```bash
+VISIONCLAW_PUBLIC_ORIGINS=https://kg.example,http://desk.example:3001,http://192.0.2.10:3001
+```
+
+Entries of `CORS_ALLOWED_ORIGINS` and `VISIONCLAW_INTERNAL_URL` count as well, and loopback always does.
+
+#### 2. Settings
+
+Put these in the environment file the launcher selects (`.env.dev`, `.env.prod`, or `.env` in
+development when there is no `.env.dev`). Both server services load that file, so no compose change is
+needed.
+
+| Setting | Default | What it does, and what happens if you leave it |
+|---|---|---|
+| `VISIONCLAW_PUBLIC_ORIGINS` (new) | empty | See above. |
+| `VISIONCLAW_TRUSTED_PROXIES` (new) | empty | Proxies whose `X-Forwarded-For` is believed. Behind a tunnel, name the tunnel's own address, or all its visitors share one rate limit. |
+| `VISIONCLAW_DECISION_APPROVERS` (new) | empty | Keys that may approve a change to shared knowledge: `<key>` or `<key>:custodial`. Empty: nobody can approve by signature. A malformed entry stops the start (exit 2). |
+| `FORUM_API_URL` (new) | empty | The forum's `https` API, asked before an approved case is applied. Empty: decisions are recorded and no approved case is applied. Deploy the forum's migration `0021`, and an auth worker that serves `signed_event`, first. |
+| `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF` (new) | on in development, off in production | Lets a key held by an agent approve an agent's proposal with no human. |
+| `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION` (new) | off | Needed as well to turn the setting above on in production; without it the start is refused (exit 2). |
+| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` (new) | off | `1` enables `POST /api/ingest/writeback` and `POST /api/decisions/record`. Otherwise both answer `403`. |
+| `VISIONCLAW_HEADSET_SIGNER_TIMEOUT_SECS` (new) | `120` | How long to wait for a person's remote signer. |
+| `PRESENCE_MAX_MEMBERS_PER_ROOM` (new) | `32` | Members in one presence room. |
+| `PRESENCE_PRIVATE_ROOMS`, `PRESENCE_ROOM_MEMBERS_FILE` (new) | empty | Rooms that admit only listed keys, and the file that lists them. Empty: every room is public. |
+| `RBAC_DEFAULT_ROLE` (changed) | `viewer` in code | Role of a signed-in key with no assigned role; it was Editor. The development compose file still passes `editor`, so there any valid signer can write. |
+| `LOOM_BIND` (new) | `127.0.0.1` | The Loom's port is no longer reachable from the LAN unless you change this. |
+| `STRATUM_DECISIONS`, `STRATUM_SPEECH` | `external` | The launcher starts no local decision or speech service unless asked. |
+
+`VISIONCLAW_LEGACY_SESSIONS` and `VISIONCLAW_DEV_MODE` stay off unless set. The launcher's
+agent-container commands and `--with-agent` are gone; use `workspace` or `up dev --with-workspace`.
+
+#### 3. One server for each data directory
+
+The server locks `visionclaw-server.lock` in `DATA_DIR` before it opens any store. A second server on
+the same data logs `Refusing to start: another VisionClaw server already uses ...` and exits; the first
+is not disturbed. Development and production containers share one data volume, so they cannot run
+together. No setting turns this off.
+
+- **After a crash, a kill or a container restart** the server recovers by itself: the kernel drops the
+  lock with the process. The file stays behind, does no harm and need not be deleted.
+- **If the old server is still stopping** when the new one starts, supervisord retries quickly, 3 times
+  in development and 5 in production, and then gives up. The container stays up without a server. Run
+  `supervisorctl start rust-backend` in the container, or restart the container.
+
+#### 4. Sockets and routes
+
+- No socket path changes. No socket reads a token from the query string, in any build.
+- `/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages` and `/api/multi-mcp/ws` take a signed
+  event only; a session token no longer opens them.
+- `/ws/speech`, `/wss/agent-events`, `/ws/mcp-relay` and `/ws/client-messages` need the Editor role.
+- `POST /api/client-logs` needs a signed-in user.
+- Removed: `POST /api/health/mcp/start`, `GET /api/health/mcp/logs`, and `/api/briefs`.
+- Added: `GET /api/admin/rbac/audit`. Under `/api/broker`: `cases/lifecycle`, `cases/{id}/history`,
+  `cases/{id}/retry`, `cases/{id}/signer-decisions`, `signer-decisions/{request_id}`,
+  `decisions/agent-only`, `decisions/superseded` and `headset-signer/*`.
+
+#### 5. Data and cases
+
+- Back up the data directory first. The server applies migrations `0007` to `0010` itself.
+- Per-user settings are read under the lower-case key. A row saved under an upper-case key is not found,
+  and nothing moves it.
+- Propose older pending cases again; they cannot be decided as they are.
+- The write-back route no longer approves an elevation case; that takes a signed decision.
+- When the consistency gate refuses an approved case, the case becomes `failed` and can be retried. It
+  used to become `rejected`.
+
+#### 6. Changes to deployment files, left for the operator
+
+This change does not touch the compose files, launcher, templates or nginx files. Patches for them are
+held by the maintainers. Without each one:
+
+| Patch | Without it |
+|---|---|
+| Compose role defaults | In development any valid signer is an Editor, and the server starts with no Owner. |
+| Security profile in the templates | The production template names no profile, and a release build refuses to serve without one. |
+| Retired agent hosts in compose and the templates | The server keeps trying hosts that no longer exist. |
+| Local ontology release build | The script still calls the retired `vault` program. |
+| Docker socket | The development container keeps the host's Docker socket, which no server code uses. |
+| nginx rule for the removed MCP health routes | Nothing once the server is rebuilt; it protects a server that is not. |
+| New settings in the templates and compose (unsigned writes, forum API, presence rooms) | They work, but the templates do not show them. |
+| Launcher warning about the development decision profile | No warning when a development server is published beyond this machine. |
+| CI check for development sign-in in release binaries | No automatic check. |
+| Agent instructions and comments | Some stay out of date. |
+
+#### 7. Known not to work, as before
+
+- Signed writes to a pod, and creating a pod with a signed request, answer `401`.
+- Pod notifications in the browser connect but deliver nothing.
+- The browser's analytics socket uses a path the server does not serve.
+
 ### 2026-11-01: three.js 0.183.0 → 0.187.0 (ADR-2170 decision 2)
 
 Owner-approved ("we can bump to 187"); no splat code. `three` and `@types/three` to 0.187.0 (`client/package.json`, `overrides.three`, lockfile).

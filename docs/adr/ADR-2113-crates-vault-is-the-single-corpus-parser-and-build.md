@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: 37a08cf116d94973d44fe904e24954f10143ab60
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -15,6 +15,8 @@ repo: visionclaw
 ---
 
 # ADR-2113 — `crates/vault` is the single corpus parser and build
+
+> **Current state, 2026-12-21.** **`crates/vault` is no longer the single corpus parser and build.** `ontomark` (its own repository) builds the published corpus; `crates/vault` remains for the governed verbs (`propose`, `apply`) and `vault-core` for ingest. Also: `build --with-rvdb` sends page text to a fixed LAN address when no endpoint is given (`crates/vault/src/build/rvdb.rs`, `DEFAULT_ENDPOINT`; `ontomark` has the same default), so name the endpoint explicitly. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 > Current amendment: [ADR-2117](ADR-2117-retire-corpus-format-migration.md)
 > removes the completed one-shot converter and core fence reader. Migration
@@ -153,7 +155,7 @@ pages were never written to, and `ontology/vocabulary.yaml` was not edited.
 | `--vault all` runs **both** vaults, and `journals/` is reachable | **10,458** files examined where the old `--vault all` silently examined 8,457: `knowledge` 8,457 + **125** journals, `working` 771 + **1,105** journals. Per-vault counts are in `--report` and on stdout |
 | `UNPUBLISHED_DIRS` moved out of enumeration into publish scope; every skip reported | `_misc/` pages are loaded, validated and migrated, and still never published. The **28** `pages/.deleted/` files are reported as skips with a reason — matching `migration.excluded_paths` exactly |
 | a `.deleted/` tombstone is no longer treated as a held page | the build had refused the whole bundle over `public/private identity collision on recurrent-neural-network`: the live public page and its own tombstone slugify alike. Deletion is not a publication hold |
-| `SECRET_DETECTED` (`vault_core::secrets`) | one **genuine** live `sk-proj-…` OpenAI key found at `working/pages/2026 links.md:1854`. Reported as `file:line` + credential *type*, never the value; `$ENV_VAR` never matches. `vault build` exits **2** and writes nothing if a page selected for publication matches |
+| `SECRET_DETECTED` (`vault_core::secrets`) | credentials were found; see the private register detail. Reported as `file:line` + credential *type*, never the value; `$ENV_VAR` never matches. `vault build` exits **2** and writes nothing if a page selected for publication matches |
 | `vault repair fences` | **462** pages repaired (461 stray markers removed, 1 closer inserted) and **52 reported as ambiguous and left untouched**; a second run reports `0 repaired`. `UNTERMINATED_FENCE` falls to the 52 ambiguous pages, not to 0 — see the correction below |
 
 After `migrate --vault all` then `repair fences --vault all` on the scratch copy,
@@ -257,7 +259,7 @@ Also added, unblocking ws-d2's steps 5 and 6: `migrate --only pages|journals|all
 (so the journals can take a first pass without touching `pages/`) and
 `build --publish-out <dir>` (promote the markdown separately from the C3 bundle;
 the credential gate applies either way). The credential check earned itself on
-day one — ws-d2 confirms it caught the live `sk-proj-` key that a manual
+day one — ws-d2 confirms it caught a credential that a manual
 redaction pass had declared clean.
 
 ### Fourth pass: the `migrate` "silent no-op", and what `whelk::reason` actually is
@@ -475,3 +477,29 @@ Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed pa
 ## Re-verification — 2026-11-25 (roster, stamps, second pass)
 
 Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs`: the build loads the roster with `Roster::load`, so a roster that exists and will not parse stops it (an absent one is empty). Still one parser and one build. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
+
+## Re-verification — 2026-12-20 (`6a498d9a7`)
+
+`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
+
+## Re-verification — 2026-12-21 (`1d2f92230`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault/src/nostr.rs`: `vault propose` files requests under `vc-vault-<digest>` and no longer adds a NIP-40 `expiration` tag (ADR-2234). `vault` is still the single corpus parser and build; the governed `vault apply` writes pages through `vault-core`'s parser and renderer. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`90bac7b14`)
+
+Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`. Pages are still parsed by the one parser. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `a12e720ee..fc5075037`:
+
+- `crates/vault/src/build/mod.rs`: comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

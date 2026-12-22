@@ -56,3 +56,5 @@ JavaScriptSolidServer/
 !client/**/*.md
 # Codescape is a submodule with its own build tree; never send it with an image build.
 codescape/
+# Historical bridge sources and local runtime settings stay outside the build.
+agentbox/

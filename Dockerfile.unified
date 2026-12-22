@@ -192,12 +192,6 @@ FROM rust-deps AS rust-builder
 # Copy actual source code
 COPY src ./src
 COPY data/schema ./data/schema
-# src/uri/mod.rs embeds agentbox/schema/federation-kinds.json via include_str! at
-# compile time (the single versioned authority for federation kinds), exactly as
-# visionclaw-ontology embeds docs/data-sprint above. agentbox is a git submodule,
-# so without this COPY the build dies with
-#   error: couldn't read `src/uri/../../agentbox/schema/federation-kinds.json`
-COPY agentbox/schema ./agentbox/schema
 
 # Force cargo to recompile: Docker COPY preserves host mtimes which may be
 # older than Stage 2 build artifacts, causing cargo to skip recompilation

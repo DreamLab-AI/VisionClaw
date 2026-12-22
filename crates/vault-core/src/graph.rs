@@ -123,7 +123,7 @@ impl VaultGraph {
     #[must_use]
     pub fn build(vault: &Vault, vocab: &Vocabulary) -> Self {
         let relation_keys: Vec<&str> = vocab.relations.keys().map(String::as_str).collect();
-        let rules = vault.rules(Some(vocab.version));
+        let rules = vault.rules(Some(vocab));
         let mut nodes = IndexMap::new();
         let mut by_name = HashMap::new();
         for page in &vault.pages {
@@ -432,7 +432,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:     { owl: "rdfs:subClassOf", characteristics: [transitive] }

@@ -60,7 +60,7 @@ A 6-agent QE fleet was deployed to validate PRD-014 findings and identify gaps t
 
 | ID | Finding | Substrate | File | Detail |
 |----|---------|-----------|------|--------|
-| **NEW-S1** | Live API keys on disk | VisionClaw | `.env:152,161` | `OPENAI_API_KEY=sk-proj-5H1QNQ...` and `DEEPSEEK_API_KEY=sk-d76e012d...` in plaintext. Any agent/subprocess/container escape exposes them. Rotate immediately. |
+| **NEW-S1** | API keys on disk | VisionClaw | see the private register detail | Credentials were found in plaintext. Any agent, subprocess or container escape exposes them. Rotate immediately. |
 | ~~NEW-S2~~ | ~~AGPL→MIT licence~~ | ~~solid-pod-rs → VisionClaw~~ | — | **ACCEPTED.** DreamLab owns both repos. Internal licence choice, not a compliance issue. No action needed. |
 | **NEW-R1** | Poisoning-hazard global RwLock | VisionClaw | `src/connectors/mod.rs:45,79,94,107` | `lazy_static! RwLock<Vec<ConnectorEntry>>` — if any thread panics while holding the lock, ALL subsequent connector API calls panic permanently. Cascading failure vector. |
 

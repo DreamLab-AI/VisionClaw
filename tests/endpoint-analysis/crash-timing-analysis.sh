@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# shellcheck source=../../scripts/tests/lib/stand-ins.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../scripts/tests/lib/stand-ins.sh"
+needs_real_docker "it sends requests to the server inside visionclaw_container, some of which have crashed it."
+
 echo "===== CRASH TIMING ANALYSIS ====="
 echo ""
 

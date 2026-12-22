@@ -96,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Some(parsed))
                 if visionclaw_domain::vault::parse(
                     &content,
-                    visionclaw_domain::vault::Rules::for_path(&page.path, Some(vocabulary.version)),
+                    visionclaw_domain::vault::Rules::for_path(&page.path, Some(&vocabulary)),
                 )
                 .is_kg_included() =>
             {

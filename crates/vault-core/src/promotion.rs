@@ -15,8 +15,9 @@
 //!    relation contradiction or a vocabulary violation *prevents* a transition;
 //!    it is never something a human can wave through (decision Q6).
 //! 2. **Only a human promotes.** [`Transition::Approve`] and
-//!    [`Transition::Demote`] require an [`Actor::Human`]; a process stamp can
-//!    reach `machine-confirmed` and no further (decision Q7).
+//!    [`Transition::Demote`] require a signer the roster says is human
+//!    ([`Roster::is_human`]); a process stamp can reach `machine-confirmed` and
+//!    no further (decision Q7).
 
 use std::fmt;
 
@@ -67,20 +68,15 @@ impl PromotionState {
     /// `human-reviewed`, any other attestation means `machine-confirmed`, and
     /// nothing means `draft`. `status: stable` without any attestation is
     /// reported as `draft` — the attestation, not the label, is the evidence.
+    ///
+    /// An attestation is a human's when `roster` resolves its key to a principal
+    /// of kind human (ruling B8).
     #[must_use]
-    pub fn of(okf: &OkfBlock) -> Self {
-        Self::of_with(okf, &Roster::default())
-    }
-
-    /// [`PromotionState::of`] with the principal roster, so a `did:nostr:`
-    /// attestation by a principal of kind human counts as a human's
-    /// (vocabulary 3, ruling B8). With an empty roster this is `of`.
-    #[must_use]
-    pub fn of_with(okf: &OkfBlock, roster: &Roster) -> Self {
+    pub fn of(okf: &OkfBlock, roster: &Roster) -> Self {
         if okf.status == Some(Status::Deprecated) {
             return Self::Deprecated;
         }
-        if okf.is_human_verified_with(roster) {
+        if okf.is_human_verified(roster) {
             Self::HumanReviewed
         } else if okf.verified.is_empty() {
             Self::Draft
@@ -109,14 +105,14 @@ pub enum Transition {
     },
     /// A human 31403 `Promote`.
     Approve {
-        /// Must be [`Actor::Human`].
+        /// Must be human in the roster.
         by: Actor,
         /// ISO-8601 instant.
         at: String,
     },
     /// A human 31403 `Demote`.
     Demote {
-        /// Must be [`Actor::Human`].
+        /// Must be human in the roster.
         by: Actor,
         /// ISO-8601 instant.
         at: String,
@@ -227,7 +223,9 @@ pub struct Outcome {
 }
 
 /// Apply `transition` to `from`, refusing on an illegal edge, a non-human
-/// signer, or any outstanding `blockers`.
+/// signer, or any outstanding `blockers`. A signer is human only if `roster`
+/// resolves its key to a principal of kind human; an organisation, an unknown
+/// key, an agent and a process are not.
 ///
 /// Blockers are checked **first and unconditionally**: no transition, not even
 /// an expiry, proceeds while the graph is known-broken.
@@ -240,34 +238,24 @@ pub struct Outcome {
 /// ```
 /// use vault_core::okf::{Actor, Status};
 /// use vault_core::promotion::{apply, PromotionState, Transition};
+/// use vault_core::roster::Roster;
 ///
-/// let human = Actor::Human("npub1abc".into());
+/// const KEY: &str = "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
+/// let roster = Roster::from_yaml_str(&format!(
+///     "principals:\n  - did: {KEY}\n    label: owner\n    kind: human\n"
+/// ));
+/// let human: Actor = KEY.parse().unwrap();
 /// let out = apply(
 ///     PromotionState::MachineConfirmed,
-///     &Transition::Approve { by: human, at: "2026-09-22T00:00:00Z".into() },
+///     &Transition::Approve { by: human.clone(), at: "2026-09-22T00:00:00Z".into() },
 ///     &[],
+///     &roster,
 /// ).unwrap();
 /// assert_eq!(out.state, PromotionState::HumanReviewed);
 /// assert_eq!(out.status, Status::Stable);
-/// assert!(out.stamp.unwrap().by.is_human());
+/// assert_eq!(out.stamp.unwrap().by, human);
 /// ```
 pub fn apply(
-    from: PromotionState,
-    transition: &Transition,
-    blockers: &[Blocker],
-) -> Result<Outcome, PromotionError> {
-    apply_with(from, transition, blockers, &Roster::default())
-}
-
-/// [`apply`] with the principal roster: a `did:nostr:` signer is human only if
-/// the roster resolves it to a principal of kind human (an organisation, an
-/// unknown key, an agent and a process are not), so a human's approval signed
-/// with their canonical key is accepted and an organisation's is refused. With
-/// an empty roster this is [`apply`], the vocabulary 2 rule.
-///
-/// # Errors
-/// [`PromotionError`], as for [`apply`].
-pub fn apply_with(
     from: PromotionState,
     transition: &Transition,
     blockers: &[Blocker],
@@ -345,7 +333,7 @@ mod tests {
     use crate::frontmatter::Frontmatter;
 
     fn human() -> Actor {
-        Actor::Human("npub1abc".into())
+        did(B41)
     }
 
     fn process() -> Actor {
@@ -361,15 +349,15 @@ mod tests {
     fn state_is_read_from_attestations_not_from_the_label() {
         let fm = Frontmatter::parse("status: stable\n").unwrap();
         assert_eq!(
-            PromotionState::of(&OkfBlock::from_frontmatter(&fm)),
+            PromotionState::of(&OkfBlock::from_frontmatter(&fm), &roster()),
             PromotionState::Draft
         );
         let fm = Frontmatter::parse(
-            "status: stable\nverified: [{ by: human:npub1, at: 2026-01-01T00:00:00Z }]\n",
+            "status: stable\nverified: [{ by: 'did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a', at: 2026-01-01T00:00:00Z }]\n",
         )
         .unwrap();
         assert_eq!(
-            PromotionState::of(&OkfBlock::from_frontmatter(&fm)),
+            PromotionState::of(&OkfBlock::from_frontmatter(&fm), &roster()),
             PromotionState::HumanReviewed
         );
     }
@@ -377,11 +365,11 @@ mod tests {
     #[test]
     fn deprecated_wins_over_any_attestation() {
         let fm = Frontmatter::parse(
-            "status: deprecated\nverified: [{ by: human:npub1, at: 2026-01-01T00:00:00Z }]\n",
+            "status: deprecated\nverified: [{ by: 'did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a', at: 2026-01-01T00:00:00Z }]\n",
         )
         .unwrap();
         assert_eq!(
-            PromotionState::of(&OkfBlock::from_frontmatter(&fm)),
+            PromotionState::of(&OkfBlock::from_frontmatter(&fm), &roster()),
             PromotionState::Deprecated
         );
     }
@@ -395,11 +383,12 @@ mod tests {
                 at: NOW.into(),
             },
             &[],
+            &roster(),
         )
         .unwrap();
         assert_eq!(out.state, PromotionState::MachineConfirmed);
         assert_eq!(out.status, Status::Draft);
-        assert!(!out.stamp.unwrap().by.is_human());
+        assert_eq!(out.stamp.unwrap().by, process());
     }
 
     #[test]
@@ -411,6 +400,7 @@ mod tests {
                 at: NOW.into(),
             },
             &[],
+            &roster(),
         )
         .unwrap_err();
         assert!(matches!(err, PromotionError::NotHuman { .. }));
@@ -430,14 +420,21 @@ mod tests {
             },
             Transition::Expire,
         ] {
-            let err = apply(PromotionState::MachineConfirmed, &t, &blockers).unwrap_err();
+            let err =
+                apply(PromotionState::MachineConfirmed, &t, &blockers, &roster()).unwrap_err();
             assert!(matches!(err, PromotionError::Blocked(_)), "{err}");
         }
     }
 
     #[test]
     fn expiry_returns_a_proposal_to_draft() {
-        let out = apply(PromotionState::MachineConfirmed, &Transition::Expire, &[]).unwrap();
+        let out = apply(
+            PromotionState::MachineConfirmed,
+            &Transition::Expire,
+            &[],
+            &roster(),
+        )
+        .unwrap();
         assert_eq!(out.state, PromotionState::Draft);
         assert!(out.stamp.is_none());
     }
@@ -451,6 +448,7 @@ mod tests {
                 at: NOW.into(),
             },
             &[],
+            &roster(),
         )
         .unwrap();
         assert_eq!(out.state, PromotionState::Deprecated);
@@ -466,6 +464,7 @@ mod tests {
                 at: NOW.into(),
             },
             &[],
+            &roster(),
         )
         .unwrap_err();
         assert!(matches!(err, PromotionError::IllegalTransition { .. }));
@@ -480,6 +479,7 @@ mod tests {
                 at: NOW.into(),
             },
             &[],
+            &roster(),
         )
         .unwrap();
         assert_eq!(out.state, PromotionState::HumanReviewed);
@@ -506,11 +506,11 @@ mod tests {
         .unwrap();
         let okf = OkfBlock::from_frontmatter(&fm);
         assert_eq!(
-            PromotionState::of_with(&okf, &roster()),
+            PromotionState::of(&okf, &roster()),
             PromotionState::HumanReviewed
         );
         assert_eq!(
-            PromotionState::of(&okf),
+            PromotionState::of(&okf, &Roster::default()),
             PromotionState::MachineConfirmed,
             "without the roster a did is not known to be human"
         );
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn a_did_nostr_human_approval_is_accepted_and_an_organisations_is_refused() {
         let approve = |by: Actor| Transition::Approve { by, at: NOW.into() };
-        let out = apply_with(
+        let out = apply(
             PromotionState::MachineConfirmed,
             &approve(did(B41)),
             &[],
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(out.state, PromotionState::HumanReviewed);
         assert_eq!(out.stamp.unwrap().by, did(B41));
         assert!(matches!(
-            apply_with(
+            apply(
                 PromotionState::MachineConfirmed,
                 &approve(did(EA3)),
                 &[],
@@ -539,10 +539,15 @@ mod tests {
         ));
         assert!(
             matches!(
-                apply(PromotionState::MachineConfirmed, &approve(did(B41)), &[]),
+                apply(
+                    PromotionState::MachineConfirmed,
+                    &approve(did(B41)),
+                    &[],
+                    &Roster::default()
+                ),
                 Err(PromotionError::NotHuman { .. })
             ),
-            "the roster-less entry point keeps the vocabulary 2 rule"
+            "a key no roster names is nobody's approval"
         );
     }
 
@@ -553,7 +558,7 @@ mod tests {
             at: NOW.into(),
         };
         assert!(matches!(
-            apply_with(PromotionState::Draft, &propose, &[], &roster()),
+            apply(PromotionState::Draft, &propose, &[], &roster()),
             Err(PromotionError::IllegalTransition { .. })
         ));
     }
