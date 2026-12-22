@@ -23,7 +23,8 @@
 //!   but explicit and visible) keeps those reads public; set it to `0` to
 //!   require authentication on every read.
 //! - **Mutating methods** (POST/PUT/PATCH/DELETE) elsewhere →
-//!   `AccessLevel::WriteSettings` under `/api/settings`, otherwise
+//!   `AccessLevel::WriteSettings` under `/api/settings` and for
+//!   `/api/bots/settings-command` (an agent writes them), otherwise
 //!   `AccessLevel::Authenticated` (any Editor+).
 //!
 //! ## Enforcement mode
@@ -185,7 +186,12 @@ pub(crate) fn required_level(
     // `Authenticated` as "any authenticated user" (a Viewer would pass), whereas
     // `WriteGraph` is satisfied by Editor(→Authenticated)/Admin but NOT by a
     // Viewer(→ReadOnly). This is what actually denies Viewer writes.
-    if has_segment_prefix(&segs, &["api", "settings"]) {
+    //
+    // The settings assistant is told to write settings, so asking it to is a
+    // settings write, whoever's authority the agent then uses.
+    if has_segment_prefix(&segs, &["api", "settings"])
+        || segs == ["api", "bots", "settings-command"]
+    {
         Some(AccessLevel::WriteSettings)
     } else {
         Some(AccessLevel::WriteGraph)
@@ -504,6 +510,15 @@ mod tests {
         assert_eq!(
             lvl(Method::PUT, "/api/settings/physics"),
             Some(AccessLevel::WriteSettings)
+        );
+        // An agent told to change the settings is one more way of doing it.
+        assert_eq!(
+            lvl(Method::POST, "/api/bots/settings-command"),
+            Some(AccessLevel::WriteSettings)
+        );
+        assert_eq!(
+            lvl(Method::POST, "/api/bots/submit-task"),
+            Some(AccessLevel::WriteGraph)
         );
         // But reading settings stays open (public reads on).
         assert_eq!(lvl(Method::GET, "/api/settings/all"), None);

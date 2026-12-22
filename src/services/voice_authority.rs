@@ -59,12 +59,7 @@ impl VoiceAction {
             ],
             Self::SubmitTask | Self::AddressAgent => vec![(Method::POST, "/api/bots/submit-task")],
             Self::ListAgents => vec![(Method::GET, "/api/bots/agents")],
-            // The assistant answers with settings writes, so the speaker needs
-            // the authority to make those writes as well.
-            Self::ChangeSettings => vec![
-                (Method::POST, "/api/bots/settings-command"),
-                (Method::PUT, "/api/settings"),
-            ],
+            Self::ChangeSettings => vec![(Method::POST, "/api/bots/settings-command")],
             // No route opens an elevation case or feeds its ranking.
             Self::OpenElevationCase | Self::RankElevation => vec![],
         }
