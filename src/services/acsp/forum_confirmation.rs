@@ -53,7 +53,8 @@
 //! | `not-configured` | no or a refused `FORUM_API_URL`; the API refuses this server's NIP-98 token (401/403, typically clock skew beyond the forum's 60 s window) or has no decisions route (404) | applying is disabled process-wide ([`ForumHealth`]); nothing is claimed while it stands; never counts towards STUCK; released by itself when a probe succeeds |
 //! | `unreachable` | transport failure, timeout, 5xx or 429, a relay that cannot supply a row's event | back-off, STUCK after 24 hours, STUCK cases probed and released when the forum answers |
 //! | `disagreement` | the forum's VERIFIED chain says the approval is not in force, names another first decision, holds a link signed off VisionClaw's roster, or never stored the approval | `failed`, "a person must look", logged at ERROR, not retried by itself |
-//! | `invalid-response` | a link that fails signature or binding checks, a malformed body, a stated chain that is not the verified one, a decision on the relay the API omits, a chain deeper than the store can evaluate | logged at ERROR, counted, shown as possible tampering, retried every 30 minutes |
+//! | `invalid-response` | a link that fails signature or binding checks, a malformed body, a stated chain that is not the verified one, a chain deeper than the store can evaluate | logged at ERROR, counted, shown as possible tampering, retried every 30 minutes |
+//! | `not-yet-consistent` | the relay holds a decision the API does not list yet: the API is behind its relay, or leaves the decision out | held, retried every 30 minutes; needs a person once it has lasted 24 hours |
 //!
 //! When the relay's cross-read fails the case proceeds on the API's answer
 //! alone, and the case records that it was "confirmed by API only": the
@@ -167,6 +168,10 @@ pub enum FailureClass {
     NotHeld,
     /// What the forum served does not verify: possible tampering.
     InvalidResponse,
+    /// The forum's relay holds a decision its API does not list. The API is
+    /// projected from the relay, so this is what a moment's lag looks like;
+    /// it is held and asked again, and needs a person when it lasts a day.
+    NotYetConsistent,
 }
 
 impl FailureClass {
@@ -178,14 +183,22 @@ impl FailureClass {
             Self::Disagreement => "disagreement",
             Self::NotHeld => "not-held",
             Self::InvalidResponse => "invalid-response",
+            Self::NotYetConsistent => "not-yet-consistent",
         }
     }
 
     /// Read a class back from [`Self::as_str`].
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::NotConfigured, Self::Unreachable, Self::Disagreement, Self::NotHeld, Self::InvalidResponse]
-            .into_iter()
-            .find(|c| c.as_str() == s)
+        [
+            Self::NotConfigured,
+            Self::Unreachable,
+            Self::Disagreement,
+            Self::NotHeld,
+            Self::InvalidResponse,
+            Self::NotYetConsistent,
+        ]
+        .into_iter()
+        .find(|c| c.as_str() == s)
     }
 }
 
@@ -785,10 +798,14 @@ fn relay_omission(
             );
             continue;
         }
-        return Err(ForumFailure::invalid(format!(
-            "the relay holds decision {} on case {case_id} (signed by {}) that the forum's decisions API does not list",
-            e.id, e.pubkey
-        )));
+        return Err(ForumFailure::new(
+            FailureClass::NotYetConsistent,
+            format!(
+                "the forum is not yet consistent: its relay holds decision {} on case {case_id} (signed by {}) that its \
+                 decisions API does not list",
+                e.id, e.pubkey
+            ),
+        ));
     }
     Ok(())
 }
@@ -2658,9 +2675,9 @@ mod tests {
     }
 
     /// Review 25, finding 9: "not held" is only said when the API and the
-    /// relay are both empty. A superseding decision served without its first,
-    /// or a decision the relay holds and the API leaves out, is an answer that
-    /// does not verify; a relay that cannot be asked leaves it unknown.
+    /// relay are both empty. A superseding decision served without its first is
+    /// an answer that does not verify; a decision the relay holds and the API
+    /// does not list is an API behind its relay, held and not called tampering.
     #[tokio::test]
     async fn an_omission_is_not_taken_for_not_held() {
         // Only the superseding rejection.
@@ -2683,7 +2700,22 @@ mod tests {
         w.publish(&d);
         w.forum.lock().unwrap().rows.clear();
         let f = held_failure(&w.confirm(&case).await).clone();
-        assert_eq!(f.class, FailureClass::InvalidResponse, "{f}");
+        assert_eq!(f.class, FailureClass::NotYetConsistent, "{f}");
+        assert!(f.why.contains("not yet consistent"), "{f}");
+        let mut log = w.repo.transitions_for("vc-elev-omit").await.unwrap();
+        for (hours, needs_person) in [(0, false), (23, false), (25, true)] {
+            let now = wall_ms();
+            log.last_mut().unwrap().at_ms = now - hours * 3_600_000 - 1_000;
+            let plan = unconfirmed_plan(&log, now).unwrap();
+            assert!(!plan.possible_tampering, "{plan:?}");
+            assert_eq!(plan.needs_person, needs_person, "{plan:?}");
+        }
+        let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
+        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live).await.is_empty());
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await,
+            vec!["vc-elev-omit".to_string()]
+        );
     }
 
     /// Independent review 19, A (R16-2): the forum's API clients follow no

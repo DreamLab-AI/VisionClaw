@@ -539,3 +539,12 @@ A module-level type and functions in `services::acsp::forum_confirmation`: `Fail
 **Tests.** `a_decision_not_held_for_a_day_needs_a_person`, `an_omission_is_not_taken_for_not_held`. Nobody has run this against a live relay or forum.
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Note — 2026-12-22 (second): a forum API behind its relay is `not-yet-consistent`
+
+**Who decided.** The second read of the twenty-fifth independent review (`r25-review-2026-12-21.md`, S5), under the owner's general instruction of 2026-12-21. This replaces the "Consequence" of the note above, and "a decision on the relay the API omits" in the class table.
+
+- A decision the relay holds and the API does not list was `invalid-response`, shown as possible tampering, although a moment's lag looks the same. It is now its own class, `not-yet-consistent`: held, never applied, asked again every 30 min, not counted as tampering, and needing a person once it has lasted 24 h.
+- **What this gives up.** A forum that withholds a decision from its API is now called behind, not tampering, for its first day. It is held all the same.
+
+**Tests.** `an_omission_is_not_taken_for_not_held`, `a_change_is_not_written_over_an_overturned_one`. Nobody has run this against a live relay or forum.

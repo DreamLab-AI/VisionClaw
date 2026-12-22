@@ -598,8 +598,9 @@ struct Streak {
     /// When the first unreachable one failed (the STUCK clock counts only
     /// those: a configuration fault never ages a case, R16-3).
     first_unreachable: Option<i64>,
-    /// When the forum first said it does not hold the decision.
-    first_not_held: Option<i64>,
+    /// When the forum first did not hold the decision, or was first behind its
+    /// own relay.
+    first_waiting: Option<i64>,
 }
 
 /// The [`Streak`] of `log`. A claim, or an automatic
@@ -622,7 +623,9 @@ fn unconfirmed_streak(
                     streak.unreachable += 1;
                     streak.first_unreachable = Some(t.at_ms);
                 }
-                FailureClass::NotHeld => streak.first_not_held = Some(t.at_ms),
+                FailureClass::NotHeld | FailureClass::NotYetConsistent => {
+                    streak.first_waiting = Some(t.at_ms)
+                }
                 _ => {}
             }
         } else if t.cause == Cause::Claim.as_str()
@@ -644,8 +647,8 @@ pub(crate) struct UnconfirmedPlan {
     /// Unconfirmed tries in a row.
     pub attempts: u32,
     /// When the first of them failed (the first unreachable one, for the
-    /// STUCK clock; the first `not-held` one, for its own; else the last
-    /// failure).
+    /// STUCK clock; the first `not-held` or `not-yet-consistent` one, for
+    /// theirs; else the last failure).
     pub first_at_ms: i64,
     /// When the last of them failed.
     pub last_at_ms: i64,
@@ -658,8 +661,9 @@ pub(crate) struct UnconfirmedPlan {
     /// Unreachable for [`FORUM_RETRY_GIVE_UP`]: shown for a person.
     pub stuck: bool,
     /// A verified disagreement, which is not retried by itself; or a forum
-    /// that has not held the decision for [`FORUM_RETRY_GIVE_UP`], which is
-    /// still asked again (review 25, finding 9).
+    /// that has not held the decision, or has been behind its own relay, for
+    /// [`FORUM_RETRY_GIVE_UP`], which is still asked again (review 25, finding
+    /// 9).
     pub needs_person: bool,
     /// An answer that did not verify.
     pub possible_tampering: bool,
@@ -679,8 +683,9 @@ pub(crate) fn unconfirmed_plan(
     }
     let class = last.reason.as_deref().and_then(unconfirmed_class)?;
     let streak = unconfirmed_streak(log);
-    let first = if class == FailureClass::NotHeld {
-        streak.first_not_held
+    let waiting = matches!(class, FailureClass::NotHeld | FailureClass::NotYetConsistent);
+    let first = if waiting {
+        streak.first_waiting
     } else {
         streak.first_unreachable
     };
@@ -693,7 +698,9 @@ pub(crate) fn unconfirmed_plan(
         FailureClass::Unreachable if !stuck => {
             Some(last.at_ms + forum_retry_backoff(streak.unreachable).as_millis() as i64)
         }
-        FailureClass::InvalidResponse => Some(last.at_ms + every),
+        FailureClass::InvalidResponse | FailureClass::NotYetConsistent => {
+            Some(last.at_ms + every)
+        }
         // The next read after now.
         FailureClass::NotHeld => {
             Some(last.at_ms + every * (now_ms.saturating_sub(last.at_ms).max(0) / every + 1))
@@ -708,7 +715,7 @@ pub(crate) fn unconfirmed_plan(
         next_at_ms,
         stuck,
         needs_person: class == FailureClass::Disagreement
-            || (class == FailureClass::NotHeld && now_ms.saturating_sub(first_at_ms) >= give_up),
+            || (waiting && now_ms.saturating_sub(first_at_ms) >= give_up),
         possible_tampering: class == FailureClass::InvalidResponse,
     })
 }
@@ -911,6 +918,12 @@ async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumF
             FORUM_RETRY_GIVE_UP.as_secs() / 3600,
             forum_confirmation::FORUM_API_URL_ENV
         ),
+        FailureClass::NotYetConsistent => format!(
+            "the API is read again every {} min and the case is applied once it agrees with the relay (never before); \
+             after {} h it is shown as needing a person: check that the forum projects its relay's decisions",
+            FORUM_RETRY_MAX.as_secs() / 60,
+            FORUM_RETRY_GIVE_UP.as_secs() / 3600
+        ),
         FailureClass::InvalidResponse => {
             if let Some(h) = health {
                 h.note_invalid(case_id, &failure.why);
@@ -998,7 +1011,8 @@ async fn probe_case(repo: &SqliteEnrichmentRepository, prefix: &str) -> Option<S
 /// approval still in force, its signed event kept, not re-proposed). Which
 /// may be tried again, by class: `unreachable` once its back-off has run out,
 /// and a STUCK one when a probe (a read only, every [`FORUM_RETRY_MAX`])
-/// finds the forum answering; `invalid-response` every [`FORUM_RETRY_MAX`];
+/// finds the forum answering; `invalid-response` and `not-yet-consistent`
+/// every [`FORUM_RETRY_MAX`];
 /// `not-configured` as soon as applying is enabled again; `disagreement`
 /// never (a person). Returns the ids moved. `now_ms` is the clock (tests
 /// drive it); [`prepare_drive`] runs it at the wall clock.
@@ -1037,7 +1051,9 @@ pub(crate) async fn release_unconfirmed_at(
                         }
                     }
             }
-            FailureClass::InvalidResponse => enabled && plan.next_at_ms.is_some_and(|n| now_ms >= n),
+            FailureClass::InvalidResponse | FailureClass::NotYetConsistent => {
+                enabled && plan.next_at_ms.is_some_and(|n| now_ms >= n)
+            }
             FailureClass::Unreachable => match plan.next_at_ms {
                 Some(n) => enabled && now_ms >= n,
                 None => {
