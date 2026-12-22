@@ -84,6 +84,11 @@ Do this for every pod store before the first start of the new release. Both comm
 (default `./data`, from the current directory) and `SOLID_DATA_ROOT` (default `/data/solid`) as the
 server does.
 
+**The Docker commands in this section have not been run.** They were written from the compose file and
+the Dockerfile; each is marked `# not run`. Read what a command does before you run it, and stop if it
+answers otherwise than is said here. The commands of the program itself, and the search script, have
+been tried on made-up stores outside Docker.
+
 **Where full public keys end up.** Both commands print them, with setting names and pod paths, on
 standard output; so does the copy `--apply` keeps under `DATA_DIR`. While a root rule is in place, the
 server also names everyone in it in its log at each start. Keep these out of shared logs.
@@ -91,7 +96,9 @@ server also names everyone in it in its log at each start. Keep these out of sha
 1. **Find the stores of the running container.** `printenv` and `inspect` change nothing.
 
    ```bash
+   # not run
    docker exec <container> printenv DATA_DIR SOLID_DATA_ROOT
+   # not run
    docker inspect -f '{{range .Mounts}}{{.Name}}{{.Source}} at {{.Destination}}{{println}}{{end}}' <container>
    ```
 
@@ -105,7 +112,9 @@ server also names everyone in it in its log at each start. Keep these out of sha
    program: stop here.
 
    ```bash
+   # not run
    docker build -f Dockerfile.production -t visionclaw-check .
+   # not run
    docker run --rm --entrypoint grep visionclaw-check -c root-access-rule /app/visionclaw-server
    ```
 
@@ -114,13 +123,13 @@ server also names everyone in it in its log at each start. Keep these out of sha
    load without the driver's library.
 
    ```bash
-   # production
+   # production (not run)
    docker run --rm --network none --runtime nvidia \
      -e DATA_DIR=/app/data -e SOLID_DATA_ROOT=/app/data/solid \
      -v visionclaw-data:/app/data:ro \
      --entrypoint /app/visionclaw-server visionclaw-check root-access-rule
 
-   # development, whose files belong to root
+   # development, whose files belong to root (not run)
    docker run --rm --network none --runtime nvidia --user 0:0 \
      -e DATA_DIR=/app/data -e SOLID_DATA_ROOT=/data/solid \
      -v visionclaw-data:/app/data:ro -v visionclaw-solid:/data/solid:ro \
@@ -129,7 +138,10 @@ server also names everyone in it in its log at each start. Keep these out of sha
 
    You want `fine: /.acl is not there`, and every `check:` line to be a sharing its owner meant.
    `no pods at …` means the wrong directory. `left: …` means that whatever has no nearer rule is open
-   to those it names.
+   to those it names. If the command stops with `Permission denied`, there is a rule file that the
+   user it runs as may not open. It does not say which; the search of step 4 does, and so does the
+   server's log when somebody asks for what the rule covers. Put it right before the new release
+   starts, or [its owner is shut out](#an-owner-who-is-locked-out).
 
 4. **[Search for outsiders who may write](#who-else-may-write).**
 
@@ -138,7 +150,9 @@ server also names everyone in it in its log at each start. Keep these out of sha
    see it**. This must list no container, for each volume:
 
    ```bash
+   # not run
    docker ps --filter volume=visionclaw-data
+   # not run
    docker ps --filter volume=visionclaw-solid
    ```
 
@@ -168,38 +182,63 @@ Or restore the backup.
 #### Who else may write
 
 This prints, for every rule in the store that gives Write or Append, the key its pod names as its own,
-then each key, class of people and mode in the rule. It reads only.
+and then on one line, in the order of the file, each `Authorization` with its keys, classes of people and
+modes. It names each rule it cannot open. It reads only.
 
 ```bash
+# not run: the docker part; the script has been
 docker run --rm -i --network none -v visionclaw-data:/app/data:ro --entrypoint sh \
   visionclaw-check -s /app/data/solid <<'SEARCH'
 cd "$1" || exit 1
-find . -iname '*.acl' -type f | sort | while IFS= read -r rule; do
+find . -iname '*.acl' ! -type d | sort | while IFS= read -r rule; do
+  [ -r "$rule" ] || { echo "== $rule  CANNOT BE OPENED"; continue; }
   grep -qE 'Write|Append' "$rule" || continue
   pod=$(printf '%s' "$rule" | cut -d/ -f2)
   own=$(grep -oE 'nostr:pubkey "[0-9a-f]{64}"' "$pod/profile/card" 2>/dev/null | head -n 1)
   echo "== $rule  (pod of ${own:-unknown})"
-  grep -oE 'did:nostr:[0-9A-Za-z]+|foaf:Agent|foaf/0\.1/Agent|AuthenticatedAgent|agentGroup|Read|Write|Append|Control' \
-    "$rule" | sort | uniq -c
+  grep -oE 'Authorization|did:nostr:[0-9A-Za-z]+|foaf:Agent|foaf/0\.1/Agent|AuthenticatedAgent|agentGroup|Read|Write|Append|Control' \
+    "$rule" | tr '\n' ' '
+  echo
 done
 SEARCH
 ```
 
 For development add `--user 0:0`, mount `visionclaw-solid:/data/solid:ro` and give `/data/solid`. The
-rule the server writes for a pod names one key, the pod's own, with Read, Write and Control, and
-`foaf:Agent` with Read. Open and read any rule that names another key, or that has Write or Append more
-than once. A profile card is its owner's to edit; where it matters, compare the pod's `npub` instead.
-To withdraw a right, the owner stores a corrected rule.
+rule the server writes for a pod prints exactly this, with the pod's own key:
+
+```text
+Authorization did:nostr:<key> Read Write Control Authorization foaf:Agent Read
+```
+
+**Open and read every rule that prints anything else**, even one that names no other key: in
+`Authorization did:nostr:<key> Read Control Authorization foaf:Agent Read Write` everybody may write.
+`foaf:Agent` is everybody, `AuthenticatedAgent` everybody who signs in. The line follows the order of the
+file, and somebody who writes a rule by hand may put the modes before the people; so open a rule that
+prints the line above, too, if the server did not write it. The server's is a single line of JSON that begins
+`{"@graph":[{"@id":"#owner"`. A profile card is its owner's to edit; where it matters, compare the pod's
+`npub` instead. To withdraw a right, the owner stores a corrected rule.
 
 #### An owner who is locked out
 
-A valid rule that leaves its owner out keeps them out, and no Admin can change it through the server.
-With the server stopped, move `$SOLID_DATA_ROOT/<npub>/.acl` out of the pod store (not to another name
-inside it, where it would be served as a document), then start the server. The pod is closed to
-everyone, unless there is a root rule, until its owner opens it: signing in and opening the pod (`POST /api/solid/pods/init-nip98`)
-writes a new rule that gives it to them. What they had shared at the top of the pod must be shared
-again. For a rule further down, such as `<npub>/box/.acl`, moving it away is enough: the rule above
-it then holds.
+Only the operator can let them back in; no Admin can do it through the server. There are two causes.
+
+**The server cannot open the rule file**, because it belongs to another user or its mode forbids it (for
+example after `--apply` was run as the wrong user). The rule above it does not take its place, so the
+owner gets `403` for everything the rule covers: for a pod's own `.acl` the whole pod, the rule itself
+included. Opening the pod (`POST /api/solid/pods/init-nip98`) answers `200` and repairs nothing. The
+server's log names the file: `The access rule … cannot be read, so it lets nobody in`. Give the file the
+owner and mode of the files beside it, and access is back at the next request. If that is not possible,
+move it away as described below. A file that opens but holds no rule the server understands has the same
+effect, and `root-access-rule` lists it (`check: … holds no rule that can be read`); move that one away.
+
+**A valid rule leaves its owner out.** Move it away.
+
+To move a rule away, stop the server and move `$SOLID_DATA_ROOT/<npub>/.acl` out of the pod store (not to
+another name inside it, where it would be served as a document), then start the server. The pod is closed
+to everyone, unless there is a root rule, until its owner opens it: signing in and opening the pod
+(`POST /api/solid/pods/init-nip98`) writes a new rule that gives it to them. What they had shared at the
+top of the pod must be shared again. For a rule further down, such as `<npub>/box/.acl`, moving it away
+is enough: the rule above it then holds.
 
 ### Feature flags
 

@@ -21,7 +21,9 @@ every other rule that gives Control to somebody outside their own pod, and with 
 `fold-respelt-keys` does the same service for settings, profiles and pod rules stored under a key in capitals.
 Both only print unless told to apply. **Run them from the new image in a one-off container, never with
 `docker exec` in the running one**: an earlier release ignores the word and starts a second server. Rules
-that let an outsider only write are not listed and have to be searched for. Steps, the search, backup, undo
+that let an outsider only write are not listed and have to be searched for. **A rule file the server cannot
+open (wrong owner or mode) now shuts the pod's owner out as well**, with `403`, and only the operator can
+repair it: look for such files before the first start. The Docker commands given have not been run. Steps, the search, backup, undo
 and the way back for a locked-out owner:
 [`docs/reference/cli.md`](docs/reference/cli.md#running-them-on-a-deployment).
 
@@ -34,6 +36,8 @@ and the way back for a locked-out owner:
 - Adding to a folder never replaces what is there unless the caller may write to it; the new resource gets another name.
 - A folder's own rule holds with and without the trailing `/` in the address. `POST` to a file answers `405`.
 - A rule that is there and cannot be read lets nobody in; the one above it does not take its place.
+- `PUT` over a document the server cannot open answers `500` and leaves it; it used to replace it. Its owner
+  can `DELETE` it and store it again.
 - `PATCH` changes N-Triples only. Any other stored document, the server's own `.acl` and `profile/card`
   included, answers `409` and stays as it is; it used to be replaced by what the patch added.
 - The notification socket announces changes, to those who may read what changed.
