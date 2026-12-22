@@ -57,6 +57,8 @@ fn a_page_with_any_human_review_is_left_alone() {
     for status in ["draft", "stable", "deprecated"] {
         for by in [
             format!("did:nostr:{HUMAN}"),
+            // A key the roster does not hold, or holds no longer.
+            format!("did:nostr:{}", "7".repeat(64)),
             "human:somebody".into(),
             "\"\"".into(),
             "Somebody".into(),
@@ -71,9 +73,19 @@ fn a_page_with_any_human_review_is_left_alone() {
             }
         }
     }
-    // Control: a page only programs have stamped.
-    let page = "---\ntype: Class\nstatus: draft\nverified:\n- by: process:vault/1.0\n  at: 2026-01-01T00:00:00Z\n---\nold\n";
-    assert_eq!(custodial(page, &page.replace("old", "new")), "written");
+    // Control: a page only programs have stamped, or a decision applied with
+    // no human signer.
+    for by in [
+        "process:vault/1.0".to_owned(),
+        format!("did:nostr:{CUSTODIAN}\n  signer: no human signer"),
+    ] {
+        let page = format!("---\ntype: Class\nstatus: draft\nverified:\n- by: {by}\n  at: 2026-01-01T00:00:00Z\n---\nold\n");
+        assert_eq!(
+            custodial(&page, &page.replace("old", "new")),
+            "written",
+            "{page}"
+        );
+    }
 }
 
 #[test]

@@ -924,14 +924,20 @@ fn put(stamp: &mut Stamp, key: &str, value: &str) {
 
 /// Whether a `verified` entry may be a human's review: its `by` is a person
 /// (whatever its date, and whether or not the roster still takes the `human:`
-/// spelling), or cannot be read.
+/// spelling), a key the roster does not list as something else (it may have
+/// been a person's when it signed; `vault apply` marks the stamps that are not
+/// a human's), or cannot be read.
 fn may_be_human(entry: &Yaml, roster: &Roster) -> bool {
     match entry
         .get("by")
         .and_then(Yaml::as_str)
         .map(str::parse::<Actor>)
     {
-        Some(Ok(actor)) => matches!(actor, Actor::Human(_)) || roster.is_human(&actor),
+        Some(Ok(actor @ Actor::Did(_))) => {
+            let marked = entry.get("signer").and_then(Yaml::as_str) == Some("no human signer");
+            roster.is_human(&actor) || (roster.resolve(&actor).is_none() && !marked)
+        }
+        Some(Ok(actor)) => matches!(actor, Actor::Human(_)),
         Some(Err(_)) | None => true,
     }
 }
