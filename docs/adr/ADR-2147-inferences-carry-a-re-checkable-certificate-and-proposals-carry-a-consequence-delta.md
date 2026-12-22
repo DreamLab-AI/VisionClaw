@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: 3c649bac5f531a978d4edffb77677919c358a25e
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -112,3 +112,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/proposal.rs` adds the field `base` (the prior page's digest), which is inside the digest; the consequence delta stays outside it and informational, and `crates/vault/src/propose.rs` still attaches it. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault/Cargo.toml` adds `ontomark-parse` as a development dependency; `crates/vault/src/propose.rs` diffs the page's own bytes and adds the blocker `HEADER_NOT_EDITABLE`; `crates/vault/src/main.rs` changes only `vault verify`. The certificate and the consequence delta are untouched, and the delta is still no blocker. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

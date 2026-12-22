@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: 3c649bac5f531a978d4edffb77677919c358a25e
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -192,3 +192,7 @@ Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/handlers/enrichment_proposals_handler.rs` changes only the lifecycle view (`lifecycle_status_body_with`, a top-level `forum_confirmation` block and per-case failure classes). The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `src/handlers/enrichment_proposals_handler.rs` checks the signed subject of a vault case and passes the clock to the lifecycle view. The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
