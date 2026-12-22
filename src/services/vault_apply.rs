@@ -72,6 +72,9 @@ use crate::services::signed_decision::{AgentOnlyPolicy, ApproverLabel, ApproverR
 /// The category a vault case is stored under.
 pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
 
+/// The class of a page written whose receipt the forum refuses as a repeat.
+const RECEIPT_UNKNOWN: &str = "receipt-unknown";
+
 /// The case-body key holding the receipt stages the forum has accepted.
 pub const RECEIPT_STAGES_KEY: &str = "forum_receipt_stages";
 
@@ -223,11 +226,15 @@ impl VaultApplyReport {
 }
 
 impl VaultApplyOutcome {
-    /// The command line's exit status: 0 applied, 2 refused, 3 held.
+    /// The command line's exit status: 0 applied, 2 refused, 3 held (the
+    /// forum could not be asked, or has not settled: run again later), 4
+    /// applied, but the forum's receipt is in a state running again does not
+    /// change.
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Applied { .. } | Self::AlreadyApplied { .. } => 0,
             Self::Refused { .. } => 2,
+            Self::Held { class, .. } if class == RECEIPT_UNKNOWN => 4,
             Self::Held { .. } => 3,
         }
     }
@@ -1137,7 +1144,7 @@ impl VaultApplier<'_> {
                     warn!("[vault apply] case {case_id}: the forum refused '{stage}' as a regression or repeat: {answer}");
                     return Ok(VaultApplyOutcome::Held {
                         case_id: case_id.to_string(),
-                        class: "receipt-unknown".to_string(),
+                        class: RECEIPT_UNKNOWN.to_string(),
                         reason: format!(
                             "receipt state unknown; the page is written; a person must read the forum's receipt (the forum refused \
                              '{stage}' for decision {decision} as a regression or repeat: it already holds a final stage \

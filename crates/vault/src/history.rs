@@ -1,42 +1,81 @@
 //! A page as it was, from the corpus's git history: `vault verify` makes a
 //! signed change again from the page it was made to, which the proposal names
-//! by its digest.
+//! by its digest; and a later version of a page says it was changed again.
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
-use vault_core::apply::page_digest;
+use vault_core::apply::{decision_stamps, page_digest, DecisionStamp};
+
+/// What `git <args>` prints in `path`'s directory, when it succeeds.
+fn git(path: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    Command::new("git")
+        .arg("--literal-pathspecs")
+        .arg("-C")
+        .arg(path.parent()?)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| o.stdout)
+}
+
+/// Whether the git checkout that holds `path` is shallow: its history has
+/// been cut off, so a page not found in it may still have existed.
+#[must_use]
+pub fn is_shallow(path: &Path) -> bool {
+    git(path, &["rev-parse", "--is-shallow-repository"])
+        .is_some_and(|out| out.trim_ascii() == b"true")
+}
 
 /// The text of the file at `path` whose [`page_digest`] is `digest`, from any
 /// commit of any ref of the git checkout that holds it. `None` when no commit
 /// holds it, `path` is not in a checkout, or git is unavailable.
 #[must_use]
 pub fn page_with_digest(path: &Path, digest: &str) -> Option<String> {
-    let dir = path.parent()?;
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .arg("--literal-pathspecs")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| o.stdout)
-    };
-    let log = git(&[
-        "log",
-        "--all",
-        "--full-history",
-        "-m",
-        "--no-renames",
-        "--raw",
-        "--no-abbrev",
-        "--format=",
-        "--",
-        path.file_name()?.to_str()?,
-    ])?;
+    find_version(path, |text| {
+        (page_digest(Some(&text)) == digest).then_some(text)
+    })
+}
+
+/// The decision stamps, in any commit of any ref, of a change made to exactly
+/// the version of the file at `path` whose [`page_digest`] is `digest`.
+#[must_use]
+pub fn changes_made_to(path: &Path, digest: &str) -> Vec<DecisionStamp> {
+    let mut out: Vec<DecisionStamp> = Vec::new();
+    find_version(path, |text| {
+        for stamp in decision_stamps(&text).unwrap_or_default() {
+            if stamp.base.as_deref() == Some(digest)
+                && stamp.well_formed().is_ok()
+                && !out.iter().any(|s| s.decision == stamp.decision)
+            {
+                out.push(stamp);
+            }
+        }
+        None::<()>
+    });
+    out
+}
+
+/// The first answer `look` gives for a version of the file at `path`, over
+/// every commit of every ref.
+fn find_version<T>(path: &Path, mut look: impl FnMut(String) -> Option<T>) -> Option<T> {
+    let log = git(
+        path,
+        &[
+            "log",
+            "--all",
+            "--full-history",
+            "-m",
+            "--no-renames",
+            "--raw",
+            "--no-abbrev",
+            "--format=",
+            "--",
+            path.file_name()?.to_str()?,
+        ],
+    )?;
     // `:<old mode> <new mode> <old blob> <new blob> <status>\t<path>`
     let mut seen = HashSet::new();
     let log = String::from_utf8_lossy(&log);
@@ -48,9 +87,10 @@ pub fn page_with_digest(path: &Path, digest: &str) -> Option<String> {
         if blob.bytes().all(|b| b == b'0') || !seen.insert(blob) {
             continue;
         }
-        let text = git(&["cat-file", "blob", blob]).and_then(|bytes| String::from_utf8(bytes).ok());
-        if let Some(text) = text.filter(|t| page_digest(Some(t)) == digest) {
-            return Some(text);
+        let text =
+            git(path, &["cat-file", "blob", blob]).and_then(|bytes| String::from_utf8(bytes).ok());
+        if let Some(found) = text.and_then(&mut look) {
+            return Some(found);
         }
     }
     None

@@ -32,9 +32,14 @@
 //! The verdicts are [`Verdict::Verified`] (all of it),
 //! [`Verdict::ContentUnproven`] (the signed events back the stamp, but the
 //! prior page was not found, so the content was compared with nothing),
+//! [`Verdict::Superseded`] (all of it, but git history holds a later change
+//! made to exactly this page whose decision stands: the page was put back),
+//! [`Verdict::NotChecked`] (the forum could not be asked),
 //! [`Verdict::UnverifiableOffline`] (the stamp is consistent with the page
 //! and the roster, but no events were checked: it is still only a claim) and
 //! [`Verdict::Invalid`] (with the reason).
+//!
+//! [`exit_code`] is what the command line says of a whole run.
 //!
 //! `Verified` is about the latest signed change. What the page already held
 //! before it is what the proposal's `base` was, whoever wrote that.
@@ -64,7 +69,19 @@ pub enum Verdict {
     ContentUnproven {
         /// Where the events came from.
         source: String,
+        /// The checkout is a shallow clone, which may be all that is wrong.
+        shallow: bool,
     },
+    /// The page is what a signed change gave, and a later change made to
+    /// exactly this page was signed and still stands: the page was put back to
+    /// an earlier version.
+    Superseded {
+        /// The later change's decision.
+        by: String,
+    },
+    /// The forum could not be asked, or has not settled: nothing is known.
+    /// Ask again.
+    NotChecked(Reason),
     /// The stamp is consistent with the page and the roster; its events were
     /// not checked. A claim, not yet established.
     UnverifiableOffline,
@@ -108,17 +125,51 @@ impl Reason {
 }
 
 impl Verdict {
-    /// The verdict's label: `VERIFIED`, `CONTENT UNPROVEN`, `UNVERIFIABLE
-    /// OFFLINE` or `INVALID`.
+    /// The verdict's label: `VERIFIED`, `CONTENT UNPROVEN`, `SUPERSEDED`,
+    /// `NOT CHECKED`, `UNVERIFIABLE OFFLINE` or `INVALID`.
     #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
             Self::Verified { .. } => "VERIFIED",
             Self::ContentUnproven { .. } => "CONTENT UNPROVEN",
+            Self::Superseded { .. } => "SUPERSEDED",
+            Self::NotChecked(_) => "NOT CHECKED",
             Self::UnverifiableOffline => "UNVERIFIABLE OFFLINE",
             Self::Invalid(_) => "INVALID",
         }
     }
+
+    /// What this verdict alone makes [`exit_code`]; 0 only for `VERIFIED`.
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Verified { .. } => 0,
+            Self::NotChecked(_) => 3,
+            Self::Invalid(_) => 10,
+            Self::Superseded { .. } => 11,
+            Self::ContentUnproven { shallow: false, .. } => 12,
+            Self::ContentUnproven { shallow: true, .. } => 13,
+            Self::UnverifiableOffline => 14,
+        }
+    }
+}
+
+/// The exit status of `vault verify`: 0 only when at least one page was
+/// checked, every one is `VERIFIED`, and no page is `status: stable` with no
+/// review stamp (`unreviewed`, 15). 16 is nothing to check. Of several, the
+/// first in the order 10, 11, 12, 13, 3, 14, 15, 16. (1 is a run that could not
+/// be made and 2 a command refused, as for every subcommand.)
+#[must_use]
+pub fn exit_code(reports: &[PageReport], unreviewed: usize) -> u8 {
+    const WORST_FIRST: [u8; 6] = [10, 11, 12, 13, 3, 14];
+    WORST_FIRST
+        .into_iter()
+        .find(|code| reports.iter().any(|r| r.verdict.exit_code() == *code))
+        .unwrap_or(match (unreviewed, reports.is_empty()) {
+            (0, false) => 0,
+            (0, true) => 16,
+            _ => 15,
+        })
 }
 
 /// One page's result.
@@ -144,17 +195,34 @@ pub struct Backing {
     pub citation: Citation,
 }
 
-/// A check of the signed events a stamp cites.
+/// Why an [`EventCheck`] does not back a stamp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotBacked {
+    /// The events say otherwise.
+    Refuted(Reason),
+    /// The events could not be read, so they say nothing.
+    Unanswered(Reason),
+}
+
+/// A check of the signed events a stamp cites, and the page's history.
 pub trait EventCheck {
-    /// Check `stamp`, the latest decision stamp of page `page_id`.
+    /// Check `stamp`, a decision stamp of page `page_id`.
     ///
     /// # Errors
     /// Why the events do not back the stamp.
-    fn check(&mut self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, Reason>;
+    fn check(&mut self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked>;
 
     /// The text `page` had when its [`vault_core::apply::page_digest`] was
     /// `base`, if it can be found ([`crate::history::page_with_digest`]).
     fn prior(&mut self, page: &Page, base: &str) -> Option<String>;
+
+    /// Whether the page's history has been cut off
+    /// ([`crate::history::is_shallow`]).
+    fn shallow(&mut self, page: &Page) -> bool;
+
+    /// The stamps of later changes made to exactly this version of `page`
+    /// ([`crate::history::changes_made_to`]).
+    fn later(&mut self, page: &Page) -> Vec<DecisionStamp>;
 }
 
 /// A page file that cannot be read as a page.
@@ -242,18 +310,29 @@ pub fn verify_page(page: &Page, roster: &Roster, events: Option<&mut (dyn EventC
     };
     let Backing { source, proposal, citation } = match events.check(&page.id, stamp) {
         Ok(backing) => backing,
-        Err(reason) => return Verdict::Invalid(reason),
+        Err(NotBacked::Refuted(reason)) => return Verdict::Invalid(reason),
+        Err(NotBacked::Unanswered(reason)) => return Verdict::NotChecked(reason),
     };
     // The signed change, made again to the page it was made to.
     let prior = match proposal.base.as_deref() {
         Some(PAGE_ABSENT) => None,
         base => match base.and_then(|b| events.prior(page, b)) {
             Some(prior) => Some(prior),
-            None => return Verdict::ContentUnproven { source },
+            None => return Verdict::ContentUnproven { source, shallow: events.shallow(page) },
         },
     };
     match apply_promotion(&page.id, prior.as_deref(), &proposal, &citation, roster) {
-        Ok(applied) if applied.text == text => Verdict::Verified { source },
+        Ok(applied) if applied.text == text => {
+            // Whether it was changed again since, by a change that stands.
+            for later in events.later(page) {
+                match events.check(&page.id, &later) {
+                    Ok(_) => return Verdict::Superseded { by: later.decision },
+                    Err(NotBacked::Unanswered(reason)) => return Verdict::NotChecked(reason),
+                    Err(NotBacked::Refuted(_)) => {}
+                }
+            }
+            Verdict::Verified { source }
+        }
         Ok(_) => invalid(
             "it is not what the signed change gives: its content was edited, and the stamp's digests made to match",
             String::new(),
@@ -335,6 +414,7 @@ mod tests {
 
     const HUMAN: &str = "b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a";
     const BEFORE: &str = "---\ntype: Class\nquality: 0.35\n---\nbody\n";
+    const LATER: &str = "the later decision";
 
     fn roster() -> Roster {
         Roster::from_yaml_str(&format!("principals:\n  - did: did:nostr:{HUMAN}\n    label: owner\n    kind: human\n"))
@@ -365,10 +445,20 @@ mod tests {
         apply_promotion("Golden", Some(BEFORE), &b.proposal, &b.citation, &roster()).unwrap().text
     }
 
-    struct Fixed(Result<Backing, Reason>, Option<&'static str>);
+    /// The answer for the page's stamp, its prior text, and a later change
+    /// with the answer for that.
+    struct Fixed(Result<Backing, NotBacked>, Option<&'static str>, Option<Result<Backing, NotBacked>>);
     impl EventCheck for Fixed {
-        fn check(&mut self, _: &str, _: &DecisionStamp) -> Result<Backing, Reason> {
-            self.0.clone()
+        fn check(&mut self, _: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
+            if stamp.decision == LATER { self.2.clone().unwrap() } else { self.0.clone() }
+        }
+        fn shallow(&mut self, _: &Page) -> bool {
+            true
+        }
+        fn later(&mut self, page: &Page) -> Vec<DecisionStamp> {
+            let mut stamp = decision_stamps(&page.source).unwrap().pop().unwrap();
+            stamp.decision = LATER.into();
+            self.2.iter().map(|_| stamp.clone()).collect()
         }
         fn prior(&mut self, _: &Page, base: &str) -> Option<String> {
             assert_eq!(base, page_digest(Some(BEFORE)));
@@ -387,10 +477,49 @@ mod tests {
         };
         let source = "events".to_owned();
         assert_eq!(verdict(&text, None), Verdict::UnverifiableOffline);
-        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE)))), Verdict::Verified { source: source.clone() });
-        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), None))), Verdict::ContentUnproven { source });
+        let verified = Verdict::Verified { source: source.clone() };
+        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), None))), verified);
+        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), None, None))), Verdict::ContentUnproven { source, shallow: true });
         let why = Reason::new("no", "the decision is not in force");
-        assert_eq!(verdict(&text, Some(Fixed(Err(why.clone()), None))), Verdict::Invalid(why));
+        let (refuted, unanswered) = (NotBacked::Refuted(why.clone()), NotBacked::Unanswered(why.clone()));
+        assert_eq!(verdict(&text, Some(Fixed(Err(refuted.clone()), None, None))), Verdict::Invalid(why.clone()));
+        assert_eq!(verdict(&text, Some(Fixed(Err(unanswered.clone()), None, None))), Verdict::NotChecked(why.clone()));
+        // A later change to this very page: it counts when it stands.
+        for (later, expected) in [
+            (Ok(backing(HUMAN)), Verdict::Superseded { by: LATER.into() }),
+            (Err(refuted), verified),
+            (Err(unanswered), Verdict::NotChecked(why)),
+        ] {
+            assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), Some(later)))), expected);
+        }
+    }
+
+    /// Every condition has its own exit code, the worst one wins, and 0 is
+    /// only for a run in which every page checked is verified.
+    #[test]
+    fn exit_codes() {
+        let report = |verdict: Verdict| PageReport { id: "Golden".into(), public: true, verdict };
+        let why = || Reason::new("no", "");
+        let source = String::new;
+        let worst_first = [
+            (Verdict::Invalid(why()), 10),
+            (Verdict::Superseded { by: String::new() }, 11),
+            (Verdict::ContentUnproven { source: source(), shallow: false }, 12),
+            (Verdict::ContentUnproven { source: source(), shallow: true }, 13),
+            (Verdict::NotChecked(why()), 3),
+            (Verdict::UnverifiableOffline, 14),
+        ];
+        let verified = report(Verdict::Verified { source: source() });
+        let mut all = vec![verified.clone()];
+        for (verdict, code) in worst_first.into_iter().rev() {
+            assert_eq!(exit_code(&[verified.clone(), report(verdict.clone())], 1), code);
+            all.push(report(verdict));
+            assert_eq!(exit_code(&all, 0), code);
+        }
+        assert_eq!(exit_code(&[verified.clone()], 0), 0);
+        assert_eq!(exit_code(&[verified], 1), 15);
+        assert_eq!(exit_code(&[], 1), 15);
+        assert_eq!(exit_code(&[], 0), 16);
     }
 
     /// What a reason shows of a private page, and of another page.
