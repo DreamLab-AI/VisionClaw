@@ -415,6 +415,29 @@ impl SqliteSettingsRepository {
             .map_err(map_db_err)
     }
 
+    /// Forget the recorded hashes of `files` (pages no longer in the corpus).
+    pub async fn remove_file_sha1s(&self, files: &[String]) -> Result<(), SettingsRepositoryError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let files_owned: Vec<String> = files.to_vec();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                let tx = c.transaction()?;
+                {
+                    let mut stmt =
+                        tx.prepare_cached("DELETE FROM sync_file_metadata WHERE file_name = ?1")?;
+                    for name in &files_owned {
+                        stmt.execute(rusqlite::params![name])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
+    }
+
     /// Read a sync config value by key.
     pub async fn get_sync_config(
         &self,

@@ -64,6 +64,16 @@ const BATCH_SIZE: usize = 50;
 /// source the current store was built from.
 const SOURCE_IDENTITY_KEY: &str = "corpus_source_identity";
 
+/// Sync-database key holding the publication rule the stored graph was judged
+/// by: [`PUBLICATION_RULE`] and the corpus vocabulary's version. When either
+/// changes, a sync reads every page again, changed or not.
+const PUBLICATION_RULE_KEY: &str = "corpus_publication_rule";
+
+/// Names the current publication rule. Change it with any change to which
+/// pages are public, or stored nodes keep the old answer until their page is
+/// edited. `the_publication_rule_name_changes_with_the_rule` fails otherwise.
+const PUBLICATION_RULE: &str = "2026-12-21";
+
 // Predicate → relation routing, weights, the co-citation value and the
 // fan-out bound all live in `crates/visionclaw-domain/data/relations.yaml` (ADR-2204 D1), read through
 // `visionclaw_domain::relations`.
@@ -433,31 +443,50 @@ impl GitHubSyncService {
                 .map(|v| v == "1" || v.to_lowercase() == "true")
                 .unwrap_or(false);
 
-        let files_to_process = if force_full_sync {
+        // Which pages are public is decided by the rule as well as by the page,
+        // so a new rule re-reads every page. The store is NOT cleared for it:
+        // a clear also drops governed classes and agent nodes.
+        let publication_rule = format!(
+            "{PUBLICATION_RULE};vocabulary={:?}",
+            vocabulary.as_ref().map(|v| v.version)
+        );
+        let rule_changed = match self.sync_db.get_sync_config(PUBLICATION_RULE_KEY).await {
+            Ok(stored) => stored.as_deref() != Some(publication_rule.as_str()),
+            Err(e) => {
+                warn!("Failed to read the recorded publication rule: {}", e);
+                true
+            }
+        };
+        let recorded = match self.get_existing_file_metadata().await {
+            Ok(recorded) => recorded,
+            Err(e) => {
+                error!("Reading the recorded page markers failed: {}", e);
+                stats.errors.push(format!("recorded markers: {}", e));
+                std::collections::HashMap::new()
+            }
+        };
+
+        let files_to_process = if force_full_sync || rule_changed {
             info!(
-                "Full sync — processing ALL {} files (bypassing SHA1 filter)",
+                "{} — processing ALL {} files (bypassing SHA1 filter)",
+                if force_full_sync {
+                    "Full sync"
+                } else {
+                    "Publication rule changed"
+                },
                 files.len()
             );
             files.clone()
         } else {
-            match self.filter_changed_files(&files).await {
-                Ok(filtered) => {
-                    info!(
-                        "Processing {} changed files ({} unchanged)",
-                        filtered.len(),
-                        files.len() - filtered.len()
-                    );
-                    stats.skipped_files = files.len() - filtered.len();
-                    filtered
-                }
-                Err(e) => {
-                    error!("SHA1 filter failed: {}", e);
-                    files.clone()
-                }
-            }
+            let filtered = changed_files(&files, &recorded);
+            info!(
+                "Processing {} changed files ({} unchanged)",
+                filtered.len(),
+                files.len() - filtered.len()
+            );
+            stats.skipped_files = files.len() - filtered.len();
+            filtered
         };
-
-        let all_files_to_process = files_to_process.clone();
 
         // One history read per sync, for the pages this sync builds (none when nothing changed).
         let history = if files_to_process.is_empty() {
@@ -488,6 +517,8 @@ impl GitHubSyncService {
         // These reference nodes that may live in different batches, so we write
         // them in a final pass after every node is in the store.
         let mut deferred_edges: Vec<Edge> = Vec::new();
+        // The gate's answer for every page read and stored this sync.
+        let mut verdicts = PageVerdicts::new();
 
         for (batch_idx, batch) in files_to_process.chunks(BATCH_SIZE).enumerate() {
             let batch_start = Instant::now();
@@ -502,7 +533,8 @@ impl GitHubSyncService {
                 .process_batch_incremental(batch, &mut stats, &mut deferred_edges, scope)
                 .await
             {
-                Ok(_) => {
+                Ok(batch_verdicts) => {
+                    verdicts.extend(batch_verdicts);
                     info!(
                         "Batch {} completed in {:?}",
                         batch_idx + 1,
@@ -515,6 +547,35 @@ impl GitHubSyncService {
                 }
             }
         }
+
+        // A page the gate now refuses, or that left the corpus, must not go on
+        // being served from what an earlier sync stored.
+        let vanished = vanished_pages(&recorded, &files, &base_paths);
+        let withdrawn = match self
+            .withdraw_held_back(
+                &files,
+                &vanished,
+                &verdicts,
+                &mut stats,
+                &mut deferred_edges,
+                scope,
+            )
+            .await
+        {
+            Ok(n) => {
+                if n > 0 {
+                    info!("Withdrew {} nodes whose page is held back or gone", n);
+                }
+                true
+            }
+            Err(e) => {
+                error!("Withdrawing held-back pages failed: {}", e);
+                stats
+                    .errors
+                    .push(format!("withdraw held-back pages: {}", e));
+                false
+            }
+        };
 
         // Final pass: resolve deferred edges now that every authored node is
         // present. Wikilink stubs are no longer materialised, so a deferred
@@ -729,8 +790,26 @@ impl GitHubSyncService {
             }
         }
 
-        if let Err(e) = self.update_file_metadata(&all_files_to_process).await {
-            warn!("Failed to update file_metadata: {}", e);
+        // Record the outcome last, and only what happened: a page that was not
+        // read or stored gets an empty marker, so the next sync reads it again.
+        // After a failed withdrawal nothing is recorded, so all of it repeats.
+        if withdrawn {
+            let marks: Vec<(String, String)> = files_to_process
+                .iter()
+                .map(|f| {
+                    let marker = verdicts
+                        .contains_key(&f.path)
+                        .then(|| f.change_marker.clone());
+                    (f.path.clone(), marker.unwrap_or_default())
+                })
+                .collect();
+            if let Err(e) = self
+                .record_outcome(&marks, &vanished, &publication_rule)
+                .await
+            {
+                warn!("Failed to record the sync outcome: {}", e);
+                stats.errors.push(format!("record outcome: {}", e));
+            }
         }
 
         // ADR-114 seed leg (deliverable 2 — the trigger). When the ontology
@@ -1785,7 +1864,8 @@ impl GitHubSyncService {
         stats: &mut SyncStatistics,
         deferred_edges: &mut Vec<Edge>,
         scope: SyncScope<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<PageVerdicts, String> {
+        let mut verdicts = PageVerdicts::new();
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
         let mut public_pages = std::collections::HashSet::new();
@@ -1854,6 +1934,10 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
+                            verdicts.insert(
+                                file.path.clone(),
+                                page_is_admitted(&content, &file, scope),
+                            );
                         }
                         Err(e) => {
                             warn!("Error processing {}: {}", file.name, e);
@@ -1944,7 +2028,138 @@ impl GitHubSyncService {
             warn!("Batch is empty after processing — nothing to save");
         }
 
-        Ok(())
+        Ok(verdicts)
+    }
+
+    /// Take out of the stores every page an earlier sync put there that the
+    /// gate refused in this one (`verdicts`), or that left the corpus
+    /// (`vanished`). Returns the number of nodes removed.
+    ///
+    /// A `knowledge/` and a `working/` page of one name share a node. When the
+    /// other page is public it takes the node over, with its own content;
+    /// otherwise the node goes, with its edges and its ontology class. The
+    /// class goes first: the ontology routes hide a class because its node is
+    /// hidden, so a class left behind by its node would be shown to everyone.
+    async fn withdraw_held_back(
+        &self,
+        files: &[CorpusPage],
+        vanished: &[String],
+        verdicts: &PageVerdicts,
+        stats: &mut SyncStatistics,
+        deferred_edges: &mut Vec<Edge>,
+        scope: SyncScope<'_>,
+    ) -> Result<usize, String> {
+        use std::collections::HashSet;
+        let node_id = |path: &str| {
+            let identity = scope.vault.identity_of(path)?;
+            Some(self.kg_parser.page_name_to_id(&identity))
+        };
+        let refused: HashSet<u32> = verdicts
+            .iter()
+            .filter(|(_, admitted)| !**admitted)
+            .map(|(path, _)| path)
+            .chain(vanished)
+            .filter_map(|path| node_id(path))
+            .collect();
+        if refused.is_empty() {
+            return Ok(0);
+        }
+        let graph = self
+            .kg_repo
+            .load_graph()
+            .await
+            .map_err(|e| format!("load_graph: {}", e))?;
+        let mut remove: HashSet<u32> = graph
+            .nodes
+            .iter()
+            .map(|n| n.id)
+            .filter(|id| refused.contains(id))
+            .collect();
+        if remove.is_empty() {
+            return Ok(0);
+        }
+
+        // The surviving twins, a knowledge page before a working one.
+        let mut twins: Vec<(u32, &CorpusPage)> = files
+            .iter()
+            .filter(|f| verdicts.get(&f.path) != Some(&false))
+            .filter_map(|f| Some((node_id(&f.path)?, f)))
+            .filter(|(id, _)| remove.contains(id))
+            .collect();
+        twins.sort_by_key(|(_, f)| !is_knowledge_path(&f.path));
+        // No knowledge page holds these ids any more unless it is itself among
+        // the twins, so a working twin writes over the stored node.
+        let knowledge_ids: HashSet<u32> =
+            scope.knowledge_ids.difference(&remove).copied().collect();
+        let twin_scope = SyncScope {
+            knowledge_ids: &knowledge_ids,
+            ..scope
+        };
+        for (id, twin) in twins {
+            if !remove.contains(&id) {
+                continue;
+            }
+            // A knowledge page stored in this sync already holds the node.
+            if is_knowledge_path(&twin.path) && verdicts.contains_key(&twin.path) {
+                remove.remove(&id);
+                continue;
+            }
+            let stored = self
+                .process_batch_incremental(
+                    std::slice::from_ref(twin),
+                    stats,
+                    deferred_edges,
+                    twin_scope,
+                )
+                .await?;
+            match stored.get(&twin.path) {
+                Some(true) => {
+                    remove.remove(&id);
+                }
+                Some(false) => {}
+                // Not read: fail, so that nothing is recorded and the next
+                // sync settles this node.
+                None => return Err(format!("{} could not be read", twin.path)),
+            }
+        }
+
+        // A twin read twice in this sync must not count its links twice.
+        let mut seen = HashSet::new();
+        deferred_edges.retain(|e| seen.insert(e.id.clone()));
+
+        let kept_classes: HashSet<&str> = graph
+            .nodes
+            .iter()
+            .filter(|n| !remove.contains(&n.id))
+            .filter_map(|n| n.owl_class_iri.as_deref())
+            .collect();
+        for node in graph.nodes.iter().filter(|n| remove.contains(&n.id)) {
+            if let Some(iri) = node.owl_class_iri.as_deref() {
+                if !kept_classes.contains(iri) {
+                    self.onto_repo
+                        .remove_owl_class(iri)
+                        .await
+                        .map_err(|e| format!("remove_owl_class: {}", e))?;
+                }
+            }
+        }
+        let edges: Vec<String> = graph
+            .edges
+            .iter()
+            .filter(|e| remove.contains(&e.source) || remove.contains(&e.target))
+            .map(|e| e.id.clone())
+            .collect();
+        if !edges.is_empty() {
+            self.kg_repo
+                .batch_remove_edges(edges)
+                .await
+                .map_err(|e| format!("batch_remove_edges: {}", e))?;
+        }
+        self.kg_repo
+            .batch_remove_nodes(remove.iter().copied().collect())
+            .await
+            .map_err(|e| format!("batch_remove_nodes: {}", e))?;
+        Ok(remove.len())
     }
 
     /// Process one pre-fetched file, populating nodes/edges in-place.
@@ -2300,27 +2515,6 @@ impl GitHubSyncService {
     }
 
     // ------------------------------------------------------------------
-    // File listing + SHA1 change detection
-    // ------------------------------------------------------------------
-
-    async fn filter_changed_files(&self, files: &[CorpusPage]) -> Result<Vec<CorpusPage>, String> {
-        let existing = self.get_existing_file_metadata().await?;
-
-        // Key on the full repo path, NOT the basename: the source dirs
-        // (e.g. mainKnowledgeGraph/pages/ + workingGraph/pages/) share
-        // hundreds of basenames, and a shared key makes each pair overwrite
-        // the other's SHA1 every sync — those files then re-process forever,
-        // re-stamping their (id-colliding) node triples on every run.
-        Ok(files
-            .iter()
-            .filter(
-                |f| !matches!(existing.get(&f.path), Some(marker) if marker == &f.change_marker),
-            )
-            .cloned()
-            .collect())
-    }
-
-    // ------------------------------------------------------------------
     // SHA1 / SyncConfig persistence via SQLite
     // ------------------------------------------------------------------
 
@@ -2339,24 +2533,28 @@ impl GitHubSyncService {
         Ok(map)
     }
 
-    async fn update_file_metadata(&self, files: &[CorpusPage]) -> Result<(), String> {
-        if files.is_empty() {
-            return Ok(());
-        }
-
-        info!("[SHA1] Updating {} file SHA1 hashes in SQLite", files.len());
-
-        // Full path as key — see filter_changed_files for why basenames
-        // collide across source dirs.
-        let pairs: Vec<(String, String)> = files
-            .iter()
-            .map(|f| (f.path.clone(), f.change_marker.clone()))
-            .collect();
-
+    /// Record what this sync settled: each page's marker, the pages that left
+    /// the corpus, and last the publication rule all of it was judged by.
+    async fn record_outcome(
+        &self,
+        marks: &[(String, String)],
+        vanished: &[String],
+        publication_rule: &str,
+    ) -> Result<(), String> {
+        info!("[SHA1] Updating {} file SHA1 hashes in SQLite", marks.len());
+        let failed = |e| format!("SQLite update error: {}", e);
         self.sync_db
-            .upsert_file_sha1s(&pairs)
+            .upsert_file_sha1s(marks)
             .await
-            .map_err(|e| format!("SQLite update error: {}", e))
+            .map_err(failed)?;
+        self.sync_db
+            .remove_file_sha1s(vanished)
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(PUBLICATION_RULE_KEY, publication_rule)
+            .await
+            .map_err(failed)
     }
 
     /// Detect a change of corpus source (kind, location or base paths) and
@@ -2440,6 +2638,63 @@ impl GitHubSyncService {
 // ------------------------------------------------------------------
 // Free functions
 // ------------------------------------------------------------------
+
+/// Repo path -> whether the §V4 gate admitted the page, for the pages a sync
+/// read and stored. A page that failed on the way is absent.
+type PageVerdicts = std::collections::HashMap<String, bool>;
+
+/// Whether `process_fetched_file` puts this page in the graph.
+fn page_is_admitted(content: &str, file: &CorpusPage, scope: SyncScope<'_>) -> bool {
+    parse_page(content, &file.path, scope.vault.base_paths()).is_ok()
+        && page_is_kg_included(content, scope.rules_for(&file.path))
+}
+
+/// The pages whose change marker is not the recorded one.
+///
+/// Keyed on the full repo path, NOT the basename: the base paths share hundreds
+/// of basenames, and a shared key makes each pair overwrite the other's marker
+/// every sync, so those files would be processed for ever.
+fn changed_files(
+    files: &[CorpusPage],
+    recorded: &std::collections::HashMap<String, String>,
+) -> Vec<CorpusPage> {
+    files
+        .iter()
+        .filter(|f| recorded.get(&f.path) != Some(&f.change_marker) || f.change_marker.is_empty())
+        .cloned()
+        .collect()
+}
+
+/// Recorded pages the corpus no longer lists. A base path that lists no page at
+/// all is taken as not mounted (the local source allows that), so its pages
+/// are left alone.
+fn vanished_pages(
+    recorded: &std::collections::HashMap<String, String>,
+    files: &[CorpusPage],
+    base_paths: &[String],
+) -> Vec<String> {
+    let base_of = |path: &str| {
+        let path = path.trim_start_matches("./").trim_start_matches('/');
+        base_paths.iter().position(|b| {
+            let b = b.trim_matches('/');
+            b.is_empty()
+                || path
+                    .strip_prefix(b)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
+    let listed: std::collections::HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let mounted: std::collections::HashSet<usize> =
+        files.iter().filter_map(|f| base_of(&f.path)).collect();
+    let mut gone: Vec<String> = recorded
+        .keys()
+        .filter(|path| !listed.contains(path.as_str()))
+        .filter(|path| base_of(path).is_some_and(|b| mounted.contains(&b)))
+        .cloned()
+        .collect();
+    gone.sort_unstable();
+    gone
+}
 
 /// The ADR-2040 §V4 inclusion gate, shared by the ontology and plain paths:
 /// frontmatter `public: true`, or a non-empty `owl-class`. Absence of both
@@ -3602,6 +3857,31 @@ mod adr_2071_inferred_edge_tests {
 mod sovereign_corpus_scope_tests {
     use super::*;
 
+    /// A changed rule under an unchanged name would leave stored nodes with the
+    /// old answer. When this fails, change `PUBLICATION_RULE` and both values.
+    #[test]
+    fn the_publication_rule_name_changes_with_the_rule() {
+        use sha2::{Digest, Sha256};
+        let rows: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../crates/vault-core/tests/fixtures/ontomark-visibility/generated.json"
+        ))
+        .unwrap();
+        let mut answers = Sha256::new();
+        for row in &rows {
+            let (path, text) = (row["path"].as_str().unwrap(), row["text"].as_str().unwrap());
+            for version in [Some(3), Some(2), None] {
+                let rules = visionclaw_domain::vault::Rules::for_path(path, version);
+                let meta = visionclaw_domain::vault::parse(text, rules);
+                answers.update([u8::from(meta.public), u8::from(meta.is_kg_included())]);
+            }
+        }
+        let answers = format!("{:x}", answers.finalize());
+        assert_eq!(
+            (PUBLICATION_RULE, &answers[..16]),
+            ("2026-12-21", "df84f92694c5fd8f")
+        );
+    }
+
     /// The ontology type the ingest seam reports for a page, if any.
     fn declared_ontology_type(path: &str, content: &str) -> Option<String> {
         let bases = vec!["knowledge".to_string(), "working".to_string()];
@@ -3670,14 +3950,12 @@ mod sovereign_corpus_scope_tests {
                     "case {} {class}",
                     i + 1
                 );
-                let graph = KnowledgeGraphParser::new().parse_with_index(
-                    &page,
-                    text("path"),
+                let graph =
+                    KnowledgeGraphParser::new().parse_with_index(&page, text("path"), None, rules);
+                let shown = visionclaw_domain::utils::visibility_filter::node_is_visible(
+                    &graph.nodes[0],
                     None,
-                    rules,
                 );
-                let shown =
-                    visionclaw_domain::utils::visibility_filter::node_is_visible(&graph.nodes[0], None);
                 if shown != public {
                     wrong.push(format!("case {} {class:?}: {}", i + 1, text("why")));
                 }
