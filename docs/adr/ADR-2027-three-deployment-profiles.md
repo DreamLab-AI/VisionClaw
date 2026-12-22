@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
+verified_commit: f58d843b8086ca2ba3a01ad689be10840c2ea284
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -460,3 +460,5 @@ The decision holds.
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. `position_updates.rs` (`33aeaec2a`) reads the role for each drag and pin message and tells a refused client why. The profiles and the default role each one sets are unchanged.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+Re-verified at `f58d843b8`: `src/services/role_store.rs` changed after that only in its tests. The decision holds.
