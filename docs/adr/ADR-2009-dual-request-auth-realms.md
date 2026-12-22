@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8ee26bea9d9b491a3f439e6f426985364b4f654a
+verified_commit: ec434f62fc6237ae92b0f56e47e763c5a76c40d1
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -201,3 +201,7 @@ The decision holds.
 `nostr_service.rs`: identities are the parsed, lower-case key wherever they are stored or compared; a browser session key cannot log in, whether or not its event names the user it is bound to; an open socket can ask whether a session key is still bound. `rbac_gate.rs`: as recorded in ADR-2011. Both realms and their order are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
 
 At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `redis` feature compiles; `cargo check --features redis` passes. No behaviour changes.
+
+## Re-verification — 2026-12-22 (`ec434f62f`)
+
+`src/services/nostr_service.rs`: a logout now signals the open sockets to look at their caller again (`src/services/standing.rs`). One added line; both realms and their order are unchanged. The decision holds. Checked by reading the diff, and by the socket test that logs a session out.
