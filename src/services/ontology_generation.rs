@@ -20,6 +20,11 @@ const NAMES: [&str; 5] = [
     "visionflow.stats.json",
     "index.jsonld",
 ];
+/// Whether `name` is a file of the server's own, which no pod request reaches.
+fn reserved(name: &str) -> bool {
+    name.starts_with(".ontology-")
+        || name.eq_ignore_ascii_case(crate::utils::sole_process::PODS_LOCK_FILE)
+}
 pub type PublishedFile = (String, String, Bytes);
 
 #[async_trait]
@@ -106,7 +111,7 @@ impl PublishedStorage {
     async fn resolve(&self, path: &str) -> Result<String, PodError> {
         if path
             .split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
+            .any(|s| reserved(s) || s == "." || s == "..")
         {
             return Err(PodError::Forbidden);
         }
@@ -130,7 +135,7 @@ impl PublishedStorage {
     fn writable(path: &str) -> Result<(), PodError> {
         if path
             .split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
+            .any(|s| reserved(s) || s == "." || s == "..")
             || path
                 .strip_prefix(PREFIX)
                 .is_some_and(|p| NAMES.contains(&p) || p.starts_with('@'))
@@ -260,13 +265,11 @@ impl Storage for PublishedStorage {
         Ok(())
     }
     async fn list(&self, p: &str) -> Result<Vec<String>, PodError> {
-        if p.split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
-        {
+        if p.split('/').any(|s| reserved(s) || s == "." || s == "..") {
             return Err(PodError::Forbidden);
         }
         let mut list = self.inner.list(p).await?;
-        list.retain(|s| !s.starts_with(".ontology-"));
+        list.retain(|s| !reserved(s.trim_end_matches('/')));
         if p.trim_end_matches('/') == PREFIX.trim_end_matches('/')
             && self.generation().await?.is_some()
         {
@@ -307,6 +310,18 @@ mod tests {
                 )
             })
             .collect()
+    }
+    #[tokio::test]
+    async fn the_servers_lock_is_out_of_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        let _claimed = crate::utils::sole_process::claim_pods(dir.path()).unwrap();
+        let store = PublishedStorage::new(dir.path()).await.unwrap();
+        assert!(store.list("/").await.unwrap().is_empty());
+        for path in ["/.visionclaw-pods.lock", "/.VisionClaw-Pods.lock"] {
+            assert!(store.get(path).await.is_err());
+            assert!(store.put(path, Bytes::new(), "text/plain").await.is_err());
+            assert!(store.delete(path).await.is_err());
+        }
     }
     #[tokio::test]
     async fn every_pre_activation_failure_preserves_prior_generation_after_restart() {

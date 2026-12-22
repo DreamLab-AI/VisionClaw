@@ -141,10 +141,12 @@ the same process. The deployment runs one server process (four worker threads,
 one cache), and start-up holds it to that: the server locks its data directory
 (`src/utils/sole_process.rs`) and a second one that finds it locked exits.
 
-The lock is on the file `visionclaw-server.lock` in `DATA_DIR`, so it cannot see:
+The lock is on the file `visionclaw-server.lock` in `DATA_DIR`. A second lock, on
+`.visionclaw-pods.lock` in `SOLID_DATA_ROOT`, stops a server or a command that has another
+`DATA_DIR` but the same pods. Neither lock can see:
 
-- a server whose `DATA_DIR` is another directory, even one whose files are links to
-  the first one's, or a copy of it, or one on another machine;
+- a server whose `DATA_DIR` and `SOLID_DATA_ROOT` are both other directories, even ones whose
+  files are links to the first one's, or copies, or on another machine;
 - a server that started before the lock file was deleted. The first keeps its lock on
   the deleted file and the second makes a new one. Never delete it: it is empty, and a
   stopped server leaves no lock behind.

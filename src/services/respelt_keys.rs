@@ -17,15 +17,15 @@
 //!
 //! Without `--apply` nothing is written. With it, the previous row is kept in
 //! `settings_archive` and the previous rules under
-//! `$DATA_DIR/respelt-keys-archive/`. The server must be stopped: both claim
-//! `$DATA_DIR` (`utils::sole_process`).
+//! `$DATA_DIR/respelt-keys-archive/`. The server must be stopped ([`claim_offline`]).
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OpenFlags};
 
 use super::role_store::canonicalise_pubkey;
+use crate::utils::sole_process::{self, SoleProcess};
 
 /// The first argument that selects this command.
 pub const SUBCOMMAND: &str = "fold-respelt-keys";
@@ -255,12 +255,29 @@ mod pods {
     }
 }
 
+/// The server's stores, for a command that changes them while it is stopped.
+///
+/// `data` must hold the settings database: `DATA_DIR` has a default relative to
+/// the current directory, so a command run from elsewhere would find an empty
+/// one, and would not meet the server's lock.
+pub(super) fn claim_offline(data: &Path, solid: &Path) -> Result<Vec<SoleProcess>> {
+    let database = data.join("settings.sqlite3");
+    if !database.is_file() {
+        bail!(
+            "{} is not there, so DATA_DIR is not the server's; nothing was changed",
+            database.display()
+        );
+    }
+    let mut claims = vec![sole_process::claim(data).context("stop the server first")?];
+    if solid.is_dir() {
+        claims.push(sole_process::claim_pods(solid).context("stop the server first")?);
+    }
+    Ok(claims)
+}
+
 /// Fold everything under `data` and, if this build has pods, `solid`.
 pub async fn run(data: &Path, solid: &Path, apply: bool, log: &mut Vec<String>) -> Result<()> {
-    let _sole = apply
-        .then(|| crate::utils::sole_process::claim(data))
-        .transpose()
-        .context("stop the server first")?;
+    let _sole = apply.then(|| claim_offline(data, solid)).transpose()?;
     fold_settings(&data.join("settings.sqlite3"), apply, log)?;
     #[cfg(feature = "solid-pod-embed")]
     pods::fold(solid, &data.join("respelt-keys-archive"), apply, log).await?;
@@ -421,6 +438,19 @@ mod tests {
         run(&data, &solid, false, &mut dry).await.unwrap();
         assert_eq!(read(&root), rules(&shout(&owner)));
         assert!(!data.exists(), "a dry run writes nothing");
+        let refused = run(&data, &solid, true, &mut Vec::new()).await.unwrap_err();
+        assert!(refused.to_string().contains("DATA_DIR"), "{refused}");
+        assert_eq!(read(&root), rules(&shout(&owner)), "not without settings");
+        assert!(!data.exists(), "and no directory is made");
+        std::fs::create_dir(&data).unwrap();
+        database(&data, &[]).await;
+        // A server on these pods, with a data directory of its own.
+        let server = sole_process::claim_pods(&solid).unwrap();
+        assert!(run(&data, &solid, true, &mut Vec::new()).await.is_err());
+        assert_eq!(read(&root), rules(&shout(&owner)), "not beside a server");
+        drop(server);
+        dry.clear();
+        run(&data, &solid, false, &mut dry).await.unwrap();
         run(&data, &solid, true, &mut log).await.unwrap();
         assert_eq!(dry, log);
 
@@ -440,7 +470,7 @@ mod tests {
         run(&data, &solid, true, &mut log).await.unwrap();
         assert!(!log.iter().any(|l| l.starts_with("fold")), "{log:?}");
 
-        let _server = crate::utils::sole_process::claim(&data).unwrap();
+        let _server = sole_process::claim(&data).unwrap();
         assert!(run(&data, &solid, true, &mut log).await.is_err());
     }
 }

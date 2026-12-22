@@ -129,6 +129,11 @@ fn signer_known_to_the_gate(req: &HttpRequest) -> GateSigner {
     }
 }
 
+/// Where the pods are kept: `SOLID_DATA_ROOT`.
+pub fn data_root() -> PathBuf {
+    std::env::var_os("SOLID_DATA_ROOT").map_or_else(|| "/data/solid".into(), PathBuf::from)
+}
+
 /// Shared state for the embedded Solid pod backend
 pub struct SolidPodState {
     /// Filesystem-backed Solid storage
@@ -147,9 +152,7 @@ impl SolidPodState {
     /// because FsBackend::new is async.
     #[cfg(feature = "solid-pod-embed")]
     pub async fn new_async() -> Self {
-        let data_root = PathBuf::from(
-            std::env::var("SOLID_DATA_ROOT").unwrap_or_else(|_| "/data/solid".to_string()),
-        );
+        let data_root = data_root();
 
         let server_keys = std::env::var("SOLID_PROXY_SECRET_KEY")
             .ok()

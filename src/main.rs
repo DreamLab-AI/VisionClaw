@@ -245,12 +245,19 @@ async fn main() -> std::io::Result<()> {
     // up to this point on a machine without a GPU.
     visionclaw_server::services::signed_decision::startup_check_or_exit();
 
-    // One server per data directory, held until this process ends: what makes a
-    // signature single-use is in memory. Before any store is opened.
+    // One server per data directory and per pod store, held until this process
+    // ends: what makes a signature single-use is in memory. Before any store is
+    // opened.
     let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
-    let _sole_process =
-        visionclaw_server::utils::sole_process::claim(std::path::Path::new(&data_dir))
-            .inspect_err(|e| error!("Refusing to start: {e}"))?;
+    #[cfg(feature = "solid-pod-embed")]
+    let pods = Some(visionclaw_server::handlers::solid_proxy_handler::data_root());
+    #[cfg(not(feature = "solid-pod-embed"))]
+    let pods: Option<std::path::PathBuf> = None;
+    let _sole_process = visionclaw_server::utils::sole_process::claim_all(
+        std::path::Path::new(&data_dir),
+        pods.as_deref(),
+    )
+    .inspect_err(|e| error!("Refusing to start: {e}"))?;
 
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
