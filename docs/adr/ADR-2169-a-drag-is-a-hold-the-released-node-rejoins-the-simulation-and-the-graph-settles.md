@@ -141,3 +141,9 @@ The decision holds.
 Governed change in `91313d934..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. Socket handlers: a session now also carries what it may be sent of a restricted broadcast, computed from its server-side access level (ADR-2136). Authentication itself is unchanged.
 
 The drag hold is untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/handlers/socket_flow_handler/position_updates.rs` and `types.rs` (`33aeaec2a`): the drag and pin handlers are reached only through `handle_layout_write`, which reads the caller's role first (ADR-2010). A hold now also ends when its owner may no longer drag, beside `nodeDragEnd`, the timeout and a disconnect; the node rejoins the simulation as in those cases. Message order, the two-node limit, coalescing and the pin messages are unchanged.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

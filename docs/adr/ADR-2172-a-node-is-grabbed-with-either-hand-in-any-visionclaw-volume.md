@@ -148,3 +148,9 @@ Re-verified 2026-11-20 at b188b0397: `git diff f6fcca7e8..b188b0397 -- xr-client
 Governed change in `b188b0397..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
 
 Grabbing is unchanged, except that the hand that has just clicked the radial menu cannot grab until its trigger is released, which keeps decision 5 (the radial pointer does not grab). The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. Which hand may grab which node is untouched; the server now lets go of a node whose holder may no longer drag. Read only: no Godot binary was available to run the headset tests.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -48,20 +48,13 @@ impl SocketFlowServer {
                 Some("ontology_reasoning") => {
                     super::filter_auth::handle_ontology_reasoning(self, &msg, ctx);
                 }
-                Some("nodeDragStart") => {
-                    super::position_updates::handle_node_drag_start(self, &msg, ctx);
-                }
-                Some("nodeDragEnd") => {
-                    super::position_updates::handle_node_drag_end(self, &msg, ctx);
-                }
-                Some("nodeDragUpdate") => {
-                    super::position_updates::handle_node_drag_update(self, &msg, ctx);
-                }
-                Some("nodePin") => {
-                    super::position_updates::handle_node_pin(self, &msg, ctx);
-                }
-                Some("nodeUnpin") => {
-                    super::position_updates::handle_node_unpin(self, &msg, ctx);
+                Some(
+                    t @ ("nodeDragStart" | "nodeDragUpdate" | "nodeDragEnd" | "nodePin"
+                    | "nodeUnpin"),
+                ) => {
+                    if let Some(write) = super::position_updates::LayoutWrite::from_type(t) {
+                        super::position_updates::handle_layout_write(self, write, msg, ctx);
+                    }
                 }
                 Some(t @ ("beatClock" | "memoryRoute")) => {
                     if let Some(kind) = super::session_relay::RelayKind::from_type(t) {

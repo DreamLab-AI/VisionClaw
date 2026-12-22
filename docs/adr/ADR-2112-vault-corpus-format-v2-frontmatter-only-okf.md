@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -270,3 +270,9 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 **For the owner.** Removing the `owl-class` half of the test is not enough to match the format document. `docs/VAULT-corpus-format.md` V4 says every valid page in `knowledge/` is a graph node and `public` decides only publication, while the code leaves out a page that is neither public nor carries `owl-class`. Either the gate goes and private pages are held in the graph but hidden, or the graph holds public pages only and V4 is corrected. Until one is chosen, ADR-2014 and ADR-2040 stay unarchived, because they describe what runs.
 
 **Who decided.** This is the coordinator's recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

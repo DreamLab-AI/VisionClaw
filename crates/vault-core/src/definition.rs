@@ -39,7 +39,7 @@
 //! use vault_core::vocabulary::Vocabulary;
 //!
 //! let vocab = Vocabulary::from_yaml_str(r#"
-//! version: 1
+//! version: 3
 //! relations:
 //!   is-a:       { owl: "rdfs:subClassOf" }
 //!   has-part:   { owl: "vc:hasPart", restriction: true }
@@ -296,7 +296,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 relations:
   is-a:          { owl: "rdfs:subClassOf" }
   has-part:      { owl: "vc:hasPart", restriction: true }

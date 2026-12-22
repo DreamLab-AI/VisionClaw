@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use crate::error::{Result, VaultError};
 use crate::frontmatter::{self, Frontmatter, Wikilink};
 use crate::okf::OkfBlock;
+use crate::roster::Roster;
 use crate::slug::slugify;
+use crate::vocabulary::Vocabulary;
 
 /// Namespace folders that are **not published**. These pages stay in the
 /// vault, are loaded by [`Vault::load`] and are ingested by `VisionClaw` —
@@ -209,19 +211,22 @@ impl Page {
         })
     }
 
-    /// Assess human review against the exact current source using Ontomark.
+    /// Assess human review against the exact current source using Ontomark. A
+    /// `verified` entry is a human's when `roster` says its `by` is
+    /// ([`Roster::is_human`]), the rule that certifies a page everywhere else.
     #[must_use]
-    pub fn review_assessment(&self) -> ontomark_parse::certification::Assessment {
-        ontomark_parse::certification::assess(
+    pub fn review_assessment(&self, roster: &Roster) -> ontomark_parse::certification::Assessment {
+        ontomark_parse::certification::assess_with(
             &ontomark_parse::Document::parse(&self.source),
             "verified",
+            &|by| by.parse().is_ok_and(|actor| roster.is_human(&actor)),
         )
     }
 
     /// Source review freshness, without inferring content authorship or authority.
     #[must_use]
-    pub fn review_summary(&self) -> ontomark_parse::provenance::ReviewSummary {
-        let assessment = self.review_assessment();
+    pub fn review_summary(&self, roster: &Roster) -> ontomark_parse::provenance::ReviewSummary {
+        let assessment = self.review_assessment(roster);
         ontomark_parse::provenance::ReviewSummary {
             current: assessment.current,
             stale: assessment.stale,
@@ -264,8 +269,8 @@ impl Page {
     }
 
     /// Is the page public under `rules`? There is no context-free answer:
-    /// `public: true` decides for knowledge pages and under vocabulary 2,
-    /// `visibility: public` for working pages under vocabulary 3 or later
+    /// `public: true` decides for knowledge pages and with no vocabulary,
+    /// `visibility: public` for working pages of a vault that has one
     /// (see [`crate::visibility::Rules`]), any field that says otherwise
     /// vetoes, and a page whose [`Page::rel_path`] may not be published
     /// ([`is_publishable_path`]) is never public. Absent, unknown or
@@ -534,16 +539,16 @@ impl Vault {
         self.pages.iter().chain(&self.journals)
     }
 
-    /// The visibility rules for this vault's pages under a vocabulary of
-    /// `version` (`None`: no vocabulary, read as version 2).
+    /// The visibility rules for this vault's pages under `vocabulary`
+    /// (`None`: the source supplies none).
     #[must_use]
-    pub fn rules(&self, version: Option<u32>) -> crate::visibility::Rules {
-        crate::visibility::Rules::for_page(self.kind, version)
+    pub fn rules(&self, vocabulary: Option<&Vocabulary>) -> crate::visibility::Rules {
+        crate::visibility::Rules::for_page(self.kind, vocabulary)
     }
 
-    /// Only the public pages, under the vocabulary `version`.
-    pub fn public(&self, version: Option<u32>) -> impl Iterator<Item = &Page> {
-        let rules = self.rules(version);
+    /// Only the public pages, under `vocabulary`.
+    pub fn public(&self, vocabulary: Option<&Vocabulary>) -> impl Iterator<Item = &Page> {
+        let rules = self.rules(vocabulary);
         self.pages.iter().filter(move |p| p.is_public(rules))
     }
 }

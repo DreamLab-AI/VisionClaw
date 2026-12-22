@@ -20,7 +20,7 @@ use vault_core::page::{Page, Vault, VaultKind};
 use vault_core::vocabulary::Vocabulary;
 
 const VOCABULARY: &str = r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }

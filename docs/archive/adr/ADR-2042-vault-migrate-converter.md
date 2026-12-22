@@ -267,3 +267,9 @@ Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2
 ## Archived — 2026-12-21
 
 Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is done. The truth now lives in: [ADR-2113](../../adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `docs/VAULT-corpus-format.md` (`6cca64519`) now describes vocabulary 3 only (version 4.0.0). The converter is not touched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

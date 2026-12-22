@@ -147,3 +147,9 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
 Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `crates/vault/src/projection.rs`: the count of public pages uses the same two-reading rule as the build. Defined classes are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

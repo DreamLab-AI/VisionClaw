@@ -146,3 +146,9 @@ The proposal route still answers 410 to every caller. The decision holds.
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. The propose path is untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

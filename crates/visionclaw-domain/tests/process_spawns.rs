@@ -54,6 +54,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         2,
         "git hash-object, to check our blob hash in a unit test",
     ),
+    (
+        "src/services/role_store.rs",
+        1,
+        "the test binary itself, as the second process in the role-change race tests",
+    ),
 ];
 
 const SPAWN_CALLS: &[&str] = &["Command::new(", "libc::fork(", "libc::exec", ".exec()"];

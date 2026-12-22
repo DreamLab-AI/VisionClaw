@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
-verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs]
+verified_commit: f58d843b8086ca2ba3a01ad689be10840c2ea284
+verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
 repo: visionclaw
@@ -249,3 +249,25 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source; parsing, the fail-closed rule, role resolution and mutations are unchanged.
 
 The decision holds.
+
+## Amendment — 2026-12-22: two processes on one role store, a route to read the audit, and role changes on open sockets (`a12e720ee`)
+
+This closes the two gaps the amendment of 2026-12-20 named under "Still not covered".
+
+**Two processes (`1a4a51592`).** Five tests in `src/services/role_store.rs` (`two_processes_*`) start two more copies of the test binary, each with its own `RoleStore` on one SQLite file, and release them together round by round. On the previous code all five failed. What they found:
+
+- Role changes ran in deferred transactions that read and then wrote. When the other process committed in between, SQLite refused the write at once with "database is locked", whatever the busy timeout. Two processes changing one target failed in 8 rounds of 8; two Owners removing each other, in 37 to 39 of 40.
+- `bootstrap_owner_from_env` looked for a role and then set one in a second transaction. An explicit role assigned by another process in between was overwritten with Owner, or the start failed on the lock (197 to 199 rounds of 200).
+- Two processes creating the store on a new file could collide ("table user_roles already exists", 0 to 3 of 200).
+
+The invariants held even so: no run removed the last Owner, and the audit records chained. The loss was refused operations, including an Owner's demotion of an Admin who was granting a role at that moment. Every role write and the store's set-up now take the write lock at the start (`BEGIN IMMEDIATE`), and the bootstrap grants Owner in one transaction only if the key has no role. A second writer waits for the first, up to the connection's 5 s busy timeout, and then reads what it committed. On a deliberately saturated disk that wait can run out (measured: refused after 5,006 ms and more; before the change, after 0 ms), so a caller must still be ready for a storage error; the change is then not made. The racing stores in the tests do not wait for the disk (`f58d843b8`).
+
+**`GET /api/admin/rbac/audit?target=&before=&limit=`.** Read-only and Admin or Owner, by the same `verify_admin` call as `GET /api/admin/rbac/users`, before the query is read. Newest first, 50 records by default and 200 at most; `next_before` reads the next page. A record is `id`, `actor`, `target`, `old_role`, `new_role` and `at`: public keys, role names and a time. A storage failure answers 500 with no detail. `tests/rbac_audit_http_test.rs` covers anonymous (401), unassigned, Viewer and Editor (403), and Admin and Owner (200) callers, each with the route gate in front and with the handler alone, so removing the handler's own check fails the test although the gate would still refuse.
+
+**Open sockets (review r26, findings 3 and 4).** `/wss` read the role once, when the socket authenticated, so an Editor demoted to Viewer went on dragging. Now every drag and pin message reads it first, through `effective_access_level`, the function REST uses; `handle_layout_write` is the only way to those handlers. Reading per message was chosen over closing the sockets of a changed key because it also sees a change made by another process or by editing the store, it needs no register of sockets by key, and a demoted user keeps the read-only view they are still entitled to. The cost is one indexed SQLite read per message, about 60 a second for each held node from our own clients, during which that one connection waits. A hold ends when its owner may no longer drag.
+
+A refusal used to be only logged. The client now receives `layoutWriteRefused` with its role, what is missing and a sentence for the user, which the web client and the headset show. This matters because unlisted signers have been Viewers since 2026-12-20: in production, where nothing sets `RBAC_DEFAULT_ROLE`, they can look but not drag. The server logs the default in force once at start-up ("RBAC: unassigned-signer default role is ..."). `tests/wss_layout_write_roles.rs` drives the real handler over real sockets; on the code before it failed because a demoted Editor was still answered `nodeDragStartAck`. The headset part was written without a Godot binary and has not been run. Not covered: revoking a key or ending a session does not close an open socket.
+
+`unsigned_write_audit` has no read route; this one does not show it.
+
+**Evidence.** Library tests at the code tip, with 8 test threads and the two-process tests among them: 2180 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The two-process tests also passed alone. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.

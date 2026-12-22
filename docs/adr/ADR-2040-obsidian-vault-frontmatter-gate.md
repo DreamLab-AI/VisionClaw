@@ -289,3 +289,9 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 For publication the class marker has no effect, as ontomark requires; `a_node_is_public_exactly_when_ontomarks_table_publishes_its_page` checks ontomark's 38 cases with and without an `owl-class`. Archive this record and ADR-2014 when `is_kg_included()` no longer reads `owl_class`.
 
 **Who decided.** This is the coordinator's recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` (ADR-2221, vocabulary 3 only) changes `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` in comments and one test fixture, `github_sync_service.rs` in the argument to `Rules::for_path`, and rewrites section V10 of `docs/VAULT-corpus-format.md`. The gate (public, or a non-empty `owl-class`) is unchanged for a source with no vocabulary and for the vocabulary 3 corpus. This record's earlier notes on vocabulary 2 no longer apply: such a vocabulary is refused.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

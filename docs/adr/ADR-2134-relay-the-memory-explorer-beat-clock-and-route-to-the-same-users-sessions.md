@@ -152,3 +152,9 @@ Governed-path change: `src/actors/client_coordinator_actor.rs` applies the parse
 Governed change in `01196ca74..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `client_coordinator_actor.rs`: each broadcast names its audience, and four text frames now go only to sessions that may read their source (ADR-2136).
 
 The relay to the same user's other sessions is untouched, and its test passes. The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/handlers/socket_flow_handler/message_routing.rs` (`33aeaec2a`): the five drag and pin arms became one. The `beatClock` and `memoryRoute` relay arm is untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

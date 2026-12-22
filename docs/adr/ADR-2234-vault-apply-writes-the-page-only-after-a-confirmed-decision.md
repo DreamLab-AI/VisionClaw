@@ -116,3 +116,9 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. `apply`, `verify` and the pages they read or write are untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519`: `apply_promotion`, `vault verify` and the server's applier call `promotion::apply` and `PromotionState::of`, the roster-taking functions under their plain names (they were `apply_with` and `of_with`); the roster-less versions are deleted. `page.rs` takes the vocabulary where it took its version, and its review counts follow the roster (`1b98e6c6b`). The order (decision admitted, confirmed with the forum, then the page written) and every refusal are unchanged; `apply_cli` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -134,3 +134,9 @@ The dev-mode default is untouched. The decision holds.
 ## Archived — 2026-12-21
 
 Superseded by ADR-2039: the development bypass is off unless the operator sets it (owner ruling, 2026-11-16). The truth now lives in: [ADR-2039](../../adr/ADR-2039-visionclaw-dev-mode-lan-local-bypass.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. What the development profile arms is untouched. Read only: no Godot binary was available to run the headset tests.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

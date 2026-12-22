@@ -324,7 +324,7 @@ impl Corpus {
     #[allow(clippy::too_many_lines)] // One pass over the vault, in corpus order.
     pub fn build(vault: &Vault, vocab: &Vocabulary) -> Self {
         let names = NameIndex::build(&vault.pages);
-        let rules = vault.rules(Some(vocab.version));
+        let rules = vault.rules(Some(vocab));
         let resources: Vec<String> = vault
             .pages
             .iter()
@@ -502,7 +502,7 @@ mod tests {
             .collect(),
         };
         let vocab =
-            Vocabulary::from_yaml_str("version: 1\nnamespace: \"urn:ngm:class:\"\n").unwrap();
+            Vocabulary::from_yaml_str("version: 3\nnamespace: \"urn:ngm:class:\"\n").unwrap();
         let corpus = Corpus::build(&vault, &vocab);
         let slug_of = |id: &str| {
             corpus
@@ -523,7 +523,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 relations:
   is-a:      { owl: "rdfs:subClassOf" }

@@ -1,8 +1,8 @@
 ---
 title: VAULT — authored corpus format (Obsidian vault)
-version: 3.1.2
+version: 4.0.0
 status: living
-verified_commit: 6775a789cbbf3b56d645bcee7dc08815fbe18548
+verified_commit: 6cca64519e23585ebe2c99adb4080f5ce9f19a9b
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
 owner: jjohare
 domain: VAULT-corpus-format
@@ -93,7 +93,7 @@ call it; nothing else parses the corpus.
 
 | Component | Role | Contract |
 |---|---|---|
-| `vault-core::parse` | the one parser: frontmatter → `Page { type, title, resource, public, status, generated, verified, sources, relations, scalars }`. Visibility, stamps, the principal roster and recall are read by `vault_core::{visibility, okf, roster, lifecycle}`, which `visionclaw-domain` calls too, so the two parsers share one reading of both vocabulary 2 and vocabulary 3 headers (V10) | ADR-2113, ADR-2221 |
+| `vault-core::parse` | the one parser: frontmatter → `Page { type, title, resource, public, status, generated, verified, sources, relations, scalars }`. Visibility, stamps, the principal roster and recall are read by `vault_core::{visibility, okf, roster, lifecycle}`, which `visionclaw-domain` calls too, so the two parsers share one reading of the headers (V10) | ADR-2113, ADR-2221 |
 | `vault validate` | OKF conformance + `vocabulary.yaml` + `types.json` agreement + link integrity + public gate | C2 |
 | `ontomark find / retrieve / tree` | graph over frontmatter wikilinks, per-edge-type expansion depth, `max_documents` cap (ported from `vault`, ADR-OM-005) | C2 |
 | `ontomark edit --expect docs=N blocks=M` / `create` / `apply` | guarded mutation; refused without a declared blast radius (ported from `vault`, ADR-OM-005) | C2 |
@@ -105,7 +105,7 @@ call it; nothing else parses the corpus.
 | `vault build` | the bundle (C3), Quartz `static/`, the Loom bundle | C3 |
 | `CorpusSource::LocalDirectory` | VisionClaw ingest over the mounted named volume, via `vault-core` | ADR-2114 |
 | Loom | consumes the `vault build` bundle; generation `visionGraph@<sha>` | Loom ADR-141 |
-| Quartz v4 | renders narrativegoldmine.com from `knowledge/`, ExplicitPublish ⇐ `public` (the working half is staged by ontomark, which reads `visibility` under vocabulary 3) | PRD Q13 |
+| Quartz v4 | renders narrativegoldmine.com from `knowledge/`, ExplicitPublish ⇐ `public` (the working half is staged by ontomark, which reads `visibility`) | PRD Q13 |
 | agentbox skills (`ontology-augment`, `podcast-knowledge-ingest`, `ontology-curator`) | read and write via the `vault` binary; **no MCP server** | ADR-2107 |
 
 Deleted by this change: `pipeline/*.py`, `publishing-tools/`,
@@ -196,18 +196,18 @@ the *shape*:
 | Group | Keys | Type | Source of truth |
 |---|---|---|---|
 | Identity | `type`, `title`, `resource` | text | `vocabulary.types`, `vocabulary.identity` |
-| Gate | `public` (vocabulary 2); `visibility` (vocabulary 3, working pages) | boolean; `private` \| `shared` \| `public` | `vocabulary.scalars.public`, V10 |
+| Gate | `public` (knowledge pages); `visibility` (working pages) | boolean; `private` \| `shared` \| `public` | `vocabulary.scalars.public`, V10 |
 | Classification | `domain`, `maturity`, `quality`, `authority`, `gloss`, `aliases`, `tags`, `legacy-term-id` | per vocabulary | `vocabulary.scalars` |
 | Relations | `is-a`, `requires`, `enables`, `uses`, `supports`, `has-part`, `part-of`, `related-to`, `depends-on`, `bridges-to`, `contrasts-with`, `implements`, `standardized-by`, `same-as`, + 35 provisional | list of wikilink strings | `vocabulary.relations` |
 | OKF lifecycle | `status`, `stale_after` | text, date | `vocabulary.okf.lifecycle` |
-| OKF trust | `generated {by, at, rule}`, `verified [{by, at}]`; vocabulary 3 adds `via` and a `did:nostr:` `by` (V10) | mapping, list | `vocabulary.okf.trust` |
-| OKF provenance | `sources [{id, resource}]`; vocabulary 3 adds `rel`, `at`, `locator` (V10) | list | `vocabulary.okf.sources` |
+| OKF trust | `generated {by, via, at, rule}`, `verified [{by, via, at}]`; `by` is a `did:nostr:` key (V10) | mapping, list | `vocabulary.okf.trust` |
+| OKF provenance | `sources [{id, resource, rel, at, locator}]` (V10) | list | `vocabulary.okf.sources` |
 
 Rules:
 
 1. **Every relation value is a list of wikilink strings**, even a single target:
    `is-a: ["[[Algorithm]]"]`. Wikilinks in property values are quoted.
-2. `public` is a real YAML boolean, never `"true"`. Under vocabulary 3 a working page says `visibility: public` instead (V10); under vocabulary 2, and on every knowledge page, `visibility` is ignored.
+2. `public` is a real YAML boolean, never `"true"`. A working page says `visibility: public` instead (V10). On a knowledge page `visibility` cannot publish, and any value but `public` withholds.
 3. `resource` is minted once from `namespace + slug(title)` and is **immutable
    thereafter**. It is never recomputed: 412 existing IRIs come from a
    case/digit-boundary slugifier (`3D Asset` → `3-d-asset`), they are the subject
@@ -260,13 +260,12 @@ Two gates, and they are now the same gate:
    and published at once. `type` and `resource` make a page a class; `public`
    decides only whether it is *published*.
 2. **Publish.** A page publishes to narrativegoldmine.com iff `public: true`
-   (Quartz ExplicitPublish) or, for a working page under vocabulary 3,
-   `visibility: public` — one reading, V10, chosen by vault and vocabulary
-   version. Fail-closed: absent, unknown, unreadable or contradictory means private.
+   (Quartz ExplicitPublish) or, for a working page,
+   `visibility: public` — one reading, V10, chosen by vault. Fail-closed: absent, unknown, unreadable or contradictory means private.
 
 `working/` is never ingested into the governed graph. It is not published as a
-folder: a working page publishes only under the rule in item 2 (vocabulary 3 or
-later, `visibility: public`, no field saying otherwise, and never under
+folder: a working page publishes only under the rule in item 2
+(`visibility: public`, no field saying otherwise, and never under
 `working/misc/`, `crates/vault-core/src/visibility.rs`). It is read by
 `vault propose` to build proposals and by the curator in Obsidian.
 
@@ -328,7 +327,7 @@ that disagrees with `vocabulary.yaml` is a validation failure.
 
 | | `knowledge/` | `working/` |
 |---|---|---|
-| Types | `Class`, `Property`, `Individual` | `Note`, `Episode`, `Transcript`, `Draft Concept`, `Journal`, `Canvas`; vocabulary 3 adds `Brief`, `Proposal`, `Belief`, `Procedure` (V10) |
+| Types | `Class`, `Property`, `Individual` | `Note`, `Episode`, `Transcript`, `Draft Concept`, `Journal`, `Canvas`, `Brief`, `Proposal`, `Belief`, `Procedure` (V10) |
 | Unknown keys | fail | allow |
 | Required | `type`, `title`, `resource`, `public`, `status`, `generated` | `type`, `title` |
 | Reasoned | yes (Whelk EL++) | no |
@@ -348,61 +347,54 @@ two divergent multi-hundred-megabyte trees. `vault validate` follows the symlink
 for link integrity, `vault build` resolves it, Quartz copies through it, and asset
 links are always vault-root-relative `assets/<file>`.
 
-### V10 — Vocabulary 3 headers (decided, being rolled out)
+### V10 — Vocabulary 3 headers
 
-Vocabulary 3 is decided (visionGraph ADR-VG-010 to ADR-VG-013, ruled on in the
-estate plan of 2026-11-25) and is **being rolled out**: ontomark's reader and
-the migration (`m0002`) are built on a branch and unreleased, and the corpus is
-still written in vocabulary 2. This section records what VisionClaw's readers do
-now, so that they accept both forms and give the same answer for a page before
-and after it is migrated (ADR-2221). It is not a statement that the corpus has
-moved.
+The corpus is written in vocabulary 3 (visionGraph ADR-VG-010 to ADR-VG-013).
+VisionClaw reads version 3 or later and nothing older (ADR-2221, amendment of
+2026-12-22): a vocabulary file of version 1 or 2 is refused when it is loaded,
+which stops the `vault` command, the build and the corpus sync, and the message
+names the migration, `ontomark migrate m0002-vocabulary-v3`.
 
-| Fact | Vocabulary 2 | Vocabulary 3 | One reading |
-|---|---|---|---|
-| Public | `public: true` (every page) | working pages: `visibility: public` (`private`, `shared`, default `shared`); knowledge pages stay on `public: true` | `vault_core::visibility::read(map, Rules)` |
-| Who answers for a stamp | `by: human:<npub>`, `process:`, `agent:` | `by: did:nostr:<64 lowercase hex>`; the instrument that did the work is `via: agent:…` or `process:…` | `vault_core::okf::{Actor, Stamp}` |
-| Who is human | the `human:` prefix | the roster: a `did:nostr:` principal of `kind: human`, canonical or listed under `also` | `vault_core::roster::Roster::is_human` |
-| Sources | `{id, resource}` | `{id, resource?, rel, at, locator}`, `locator` carrying `fp:` or `sha256-v1:` pins | `vault_core::okf::Source` |
-| Working types | `Note`, `Episode`, `Transcript`, `Draft Concept`, `Journal`, `Canvas` | adds `Brief`, `Proposal`, `Belief`, `Procedure` | `vault_core::lifecycle` |
-| `status` | `draft`, `stable`, `deprecated` | memory kinds (`Episode`, `Belief`, `Procedure`): `draft`, `approved`, `superseded`, `invalidated`, `archived`; the rest as before unless the vocabulary states a set for the type | `lifecycle::status_is_valid` |
+| Fact | Header | One reading |
+|---|---|---|
+| Public | working pages: `visibility: public` (`private`, `shared`, default `shared`); knowledge pages: `public: true` | `vault_core::visibility::read(map, Rules)` |
+| Who answers for a stamp | `by: did:nostr:<64 lowercase hex>`; the instrument that did the work is `via: agent:…` or `process:…` | `vault_core::okf::{Actor, Stamp}` |
+| Who is human | the roster: a `did:nostr:` principal of `kind: human`, canonical or listed under `also` | `vault_core::roster::Roster::is_human` |
+| Sources | `{id, resource?, rel, at, locator}`, `locator` carrying `fp:` or `sha256-v1:` pins | `vault_core::okf::Source` |
+| Working types | `Note`, `Episode`, `Transcript`, `Draft Concept`, `Journal`, `Canvas`, `Brief`, `Proposal`, `Belief`, `Procedure` | `vault_core::lifecycle` |
+| `status` | memory kinds (`Episode`, `Belief`, `Procedure`): `draft`, `approved`, `superseded`, `invalidated`, `archived`; every other type `draft`, `stable`, `deprecated`, unless the vocabulary states a set for the type | `lifecycle::status_is_valid` |
 
 Rules:
 
-1. **Which key publishes a page depends on the vault and the vocabulary
-   version** (`vault_core::visibility::Rules`, the same choice as ontomark's
-   `is_public_under`). `visibility` is honoured **only** for a working page whose
-   vault vocabulary declares version 3 or later; then it decides, and `public`
-   can only veto: `public: false` with `visibility: public` is **not public**
-   (fail closed; ontomark reads that page as public, VisionClaw deliberately
-   does not) and `public: true` with `visibility: shared` or `private` is not
-   public, both reported as `Problem::Conflict`, on which the publication census
-   refuses to build. For every knowledge page, at any version, and for every page
-   under vocabulary 2 (or a source with no vocabulary), `public: true` alone
-   decides and `visibility` is ignored. The KG gate (`is_kg_included`),
-   `is_publishable`, `Page::is_public`, corpus history (through the node's
-   `public` flag), the page API and the census all take a `Rules` and call
-   `vault_core::visibility`; there is no context-free reading. A writer that
-   re-renders a page writes each key as authored, never derives one from the
-   other, and never adds `public` beside `visibility`; a conflicting page keeps
-   both keys.
-2. **Both stamp grammars name one principal.** `human:<npub>` and
-   `did:nostr:<hex>` spell the same key; the roster
-   (`ontology/attribution.yaml`: `principals` with `kind` and `also`, and the
-   vocabulary 2 `generators`) resolves either, and an `also` key, to the canonical
-   DID. A `human:<name>` resolves through the label of a human principal.
+1. **Which key publishes a page depends on the vault**
+   (`vault_core::visibility::Rules`, the same choice as ontomark's
+   `is_public_under`). `visibility: public` publishes a working page and
+   `public: true` a knowledge page. A source that supplies no vocabulary has no
+   such distinction, and `public: true` publishes every page of it. Everywhere
+   the other key can only veto: a `public` that is not `true`, or a `visibility`
+   that is not `public`, makes the page **not public**, and two keys that
+   disagree are reported as `Problem::Conflict`, on which the publication census
+   refuses to build. A page in a `misc` or `_misc` folder at any depth is never
+   public. The KG gate (`is_kg_included`), `is_publishable`, `Page::is_public`,
+   corpus history (through the node's `public` flag), the page API and the census
+   all take a `Rules` and call `vault_core::visibility`; there is no context-free
+   reading. A writer that re-renders a page writes each key as authored, never
+   derives one from the other, and never adds `public` beside `visibility`; a
+   conflicting page keeps both keys.
+2. **A stamp names a principal by key.** The roster (`ontology/attribution.yaml`:
+   `principals` with `kind` and `also`, and the `generators` that act for them)
+   resolves a key, and an `also` key, to the canonical DID. The `human:<npub>`
+   and `human:<name>` spellings of vocabulary 2 name nobody: the stamp is
+   unreadable (rule 4).
 3. **Human certification follows the roster kind.** A `verified` entry is human
-   if its `by` is a `human:` actor, or a `did:nostr:` principal the roster says is
-   a human. An organisation, an unknown key, an agent and a process are not.
-   A page's `verified` therefore keeps its weight when its stamp is rewritten,
-   and the promotion state machine (`PromotionState::of_with`,
-   `promotion::apply_with`) accepts a human's `did:nostr:` approval and refuses an
-   organisation's.
+   if its `by` is a `did:nostr:` principal the roster says is a human. An
+   organisation, an unknown key, a generator, an agent and a process are not. The
+   promotion state machine (`PromotionState::of`, `promotion::apply`) applies the
+   same rule to an approval.
 4. **Nothing is dropped silently.** A `generated`, `verified` or `sources` value
    the reader cannot parse stays out of the typed fields and is listed in
    `OkfBlock::problems` (and `PageMeta::stamp_problems`); `vault validate`
-   reports it as `INVALID_STAMP` or `INVALID_SOURCE` (a warning under vocabulary 2,
-   an error under 3). `via`, `rel`, `at`, `locator`, pins and unknown keys survive a read and a
+   reports it as `INVALID_STAMP` or `INVALID_SOURCE`, both errors. `via`, `rel`, `at`, `locator`, pins and unknown keys survive a read and a
    write.
 5. **Current recall is one function.** `lifecycle::is_recallable` returns true
    only for an `approved` `Episode`, `Belief` or `Procedure` whose `valid-from`
@@ -412,13 +404,13 @@ Rules:
 6. **Drift from ontomark is a test failure.** `vault-core/tests/ontomark_v3_parity.rs`
    and `visionclaw-domain/tests/ontomark_v3_parity.rs` assert the readers equal
    ontomark's answers over its vocabulary 3 fixture vault, vendored with a hash
-   manifest. The one difference, a `human:<name>` resolved through the roster
-   label, is named in the test.
+   manifest. The differences are named in the tests: pages where VisionClaw fails
+   closed, and stamps in the retired `human:` spelling, which ontomark still
+   parses so that it can migrate them.
 
 What the readers do **not** yet do: the corpus sync does not honour the authored
 clocks of a page (`world-changed` / `corrected` / `withdrawn`); that is the
-planned ADR-2022 P2 amendment, scoped in ADR-2221. When the vault is fully on
-vocabulary 3 the vocabulary 2 reading paths listed in ADR-2221 are deleted.
+planned ADR-2022 P2 amendment, scoped in ADR-2221.
 
 ## Worked example
 
@@ -440,7 +432,7 @@ enables: ["[[Reasoning]]", "[[Knowledge Discovery]]", "[[Recommendation System]]
 part-of: ["[[Semantic Web Infrastructure]]", "[[Knowledge Management System]]"]
 status: stable
 generated: { by: process:vault-migrate/1.0, at: 2026-09-22T00:00:00Z }
-verified: [{ by: human:<npub>, at: 2026-09-22T00:00:00Z }]
+verified: [{ by: 'did:nostr:<64 hex>', at: 2026-09-22T00:00:00Z }]
 sources: [{ id: origin, resource: "[[working/Knowledge graph notes]]" }]
 ---
 
@@ -477,11 +469,10 @@ leading paragraph. `resource` was copied from the fence's `@id`, not recomputed.
    property emits `rdfs:domain`/`rdfs:range` only when its vocabulary entry
    declares one.
 7. **Fail-closed publish.** `public` absent or false (for a working page
-   under vocabulary 3, `visibility` absent, `shared`, `private`, unreadable or
+   `visibility` absent, `shared`, `private`, unreadable or
    contradicted by `public`) means the page does not reach narrativegoldmine.com.
-   Under vocabulary 3 removing `public` from a working page that says
-   `visibility: public` does not unpublish it; under vocabulary 2 that same
-   `visibility: public` publishes nothing.
+   Removing `public` from a working page that says `visibility: public` does not
+   unpublish it.
 8. **Derived data is never stored in a page.** Inferred closure, backlinks,
    outbound wikilinks, link resolutions and the OKF index are build outputs.
 9. **Blockers are never approvable.** Whelk inconsistency, subclass cycles,
@@ -573,6 +564,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
+| 4.0.0 | 2026-12-21 | ADR-2221 amendment: VisionClaw refuses a vocabulary older than version 3, and reads the `human:` stamp spelling as unreadable, now that the corpus holds neither. V10 describes one header form. V2 rule 2 also says, as ADR-2221 has since 2026-12-20, that a `visibility` other than `public` withholds a knowledge page. |
 | 3.1.2 | 2026-12-21 | Readers and writers table names vault apply and vault verify (ADR-2234, proposed). No format change. |
 | 3.1.1 | 2026-11-25 | V10 rule 1 corrected after the independent review: `visibility` is honoured only for working pages under vocabulary 3 or later; vocabulary 2 and knowledge pages read `public: true` alone, as ontomark does; a conflict fails closed. |
 | 3.1.0 | 2026-11-25 | ADR-2221: V10 records vocabulary 3 (decided, being rolled out) and how VisionClaw reads both header forms: one visibility reading, `did:nostr:` stamps with `via`, the roster and human certification by kind, typed sources, the new working kinds and per-type statuses, one recall rule, and the ontomark parity fixture. The corpus is still written in vocabulary 2; no rule of vocabulary 2 was loosened. |

@@ -34,7 +34,7 @@ const HUMAN: &str = "7f3b6c1a2d4e5f60718293a4b5c6d7e8f90112233445566778899aabbcc
 /// A roster key labelled custodial (an agent's).
 const CUSTODIAN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
 
-const VOCABULARY: &str = r#"version: 1
+const VOCABULARY: &str = r#"version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }

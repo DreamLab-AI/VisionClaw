@@ -25,7 +25,7 @@ use vault_core::vocabulary::Vocabulary;
 /// ADR-2125 item 1 names; if the signed registration settles on a different
 /// shape, this line follows it — the probe's assertions do not change.
 const VOCABULARY: &str = r#"
-version: 1
+version: 3
 namespace: "urn:ngm:class:"
 types:
   Class: { owl: "owl:Class", required: [resource, status] }

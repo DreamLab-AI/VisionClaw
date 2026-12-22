@@ -14,8 +14,8 @@
 //! A page is ingested as a knowledge-graph node iff **either** its frontmatter
 //! says it is public, **or** it carries a non-empty `owl-class` (formal
 //! data ingests unconditionally). "Public" has no context-free reading: it is
-//! `public: true` for every knowledge page and under vocabulary 2, and
-//! `visibility: public` for a working page under vocabulary 3 or later, so
+//! `public: true` for every knowledge page and for a source with no vocabulary,
+//! and `visibility: public` for a working page of a vault that has one, so
 //! [`parse`] takes the [`Rules`] of the page's vault and vocabulary
 //! ([`vault_core::visibility`]) and the answer matches ontomark's. Absence of both means private — the gate is
 //! fail-closed, and anchors on parsed metadata, never on the file path. See
@@ -152,8 +152,8 @@ pub struct PageMeta {
 
 /// The OKF `generated` trust stamp: which actor produced this page, and when.
 ///
-/// `by` is an OKF actor — `process:<name>/<version>`, `human:<npub>`,
-/// `<producer>/<version>` or `did:<method>:<id>` (vocabulary.yaml `okf.actors`).
+/// `by` is an OKF actor — `did:nostr:<64 hex>`,
+/// `process:<name>/<version>` or `agent:<producer>/<version>` (vocabulary.yaml `okf.actors`).
 /// `at` is RFC-3339. Both are required by `vault validate` on a `knowledge/`
 /// page, so the type carries no `Option`: a stamp exists or it does not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -621,8 +621,7 @@ fn parse_frontmatter(yaml: &str, rules: Rules) -> Option<PageMeta> {
     for (key, value) in mapping {
         let Some(key) = key.as_str() else { continue };
         match key {
-            // `public` (vocabulary 2) and `visibility` (vocabulary 3) are one
-            // fact in two spellings; both are read together below, through
+            // `public` and `visibility` are one fact in two keys; both are read together below, through
             // the one shared function.
             "public" => {}
             "visibility" => meta.visibility = yaml_non_empty_string(value),
@@ -1208,7 +1207,7 @@ mod tests {
         assert_eq!(back, meta);
     }
 
-    const RICH: &str = "---\ntype: Class\ntitle: Fungible Token\nresource: urn:ngm:class:fungible-token\npublic: true\nstatus: stable\nquality: 0.72\ngenerated:\n  by: agent:ontology-mesh/1\n  process: process:vault-migrate/1.0\n  at: 2026-09-22T12:41:39Z\nsources:\n- id: origin\n  resource: '[[Token]]'\nis-a:\n- '[[Token]]'\nverified:\n- by: human:npub1x\n  at: 2026-10-05T18:59:14Z\n- by: human:npub1x\n  at: 2026-11-04T10:00:00Z\n  keys:\n  - is-a\n  - enables\n---\nBody.\n";
+    const RICH: &str = "---\ntype: Class\ntitle: Fungible Token\nresource: urn:ngm:class:fungible-token\npublic: true\nstatus: stable\nquality: 0.72\ngenerated:\n  by: agent:ontology-mesh/1\n  process: process:vault-migrate/1.0\n  at: 2026-09-22T12:41:39Z\nsources:\n- id: origin\n  resource: '[[Token]]'\nis-a:\n- '[[Token]]'\nverified:\n- by: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a\n  at: 2026-10-05T18:59:14Z\n- by: did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a\n  at: 2026-11-04T10:00:00Z\n  keys:\n  - is-a\n  - enables\n---\nBody.\n";
 
     fn fm_of(page: &str) -> serde_yaml::Mapping {
         let yaml = page.split("---\n").nth(1).unwrap();

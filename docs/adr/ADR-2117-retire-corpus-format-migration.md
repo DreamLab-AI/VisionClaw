@@ -102,3 +102,9 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. It converts nothing; no migration verb returns. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault-core/Cargo.toml`: `ontomark-parse` 0.1.4 to 0.1.5 and `bech32` removed; `crates/vault/src/main.rs`: one argument (`1b98e6c6b`, `6cca64519`). No migration command returned; an old vocabulary is refused with the name of ontomark's migration.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -162,3 +162,9 @@ Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
 Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only if its own text says so as well as its mapping (`source_is_public`). `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The `CorpusSource` boundary is unchanged; a base path that lists no pages is treated as not mounted, so nothing is withdrawn for it. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/visionclaw-domain/src/vault/mod.rs` changed in comments and one test fixture, `src/services/page_parser.rs` in one test's vocabulary version (`6cca64519`). The `CorpusSource` port and its default are untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

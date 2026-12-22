@@ -679,11 +679,11 @@ mod tests {
         std::fs::write(pages.join("V2.md"), "---\npublic: true\n---\n").unwrap();
         std::fs::write(pages.join("V3.md"), "---\nvisibility: public\n---\n").unwrap();
         std::fs::write(pages.join("S.md"), "---\nvisibility: shared\n---\n").unwrap();
-        // Under vocabulary 3 a working page is public by `visibility` alone.
+        // In a vault a working page is public by `visibility` alone.
         let census = inspect_inputs(&pages, vault_core::visibility::Rules::Visibility).unwrap();
         assert_eq!((census.public_pages, census.non_public_pages), (1, 2));
         assert!(census.balanced);
-        // Under vocabulary 2 it is the other way round: `public: true` alone.
+        // With no vocabulary it is the other way round: `public: true` alone.
         let census = inspect_inputs(&pages, vault_core::visibility::Rules::PublicFlag).unwrap();
         assert_eq!((census.public_pages, census.non_public_pages), (1, 2));
         std::fs::write(

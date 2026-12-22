@@ -75,7 +75,7 @@ mod tests {
     fn vocab() -> Vocabulary {
         Vocabulary::from_yaml_str(
             r#"
-version: 1
+version: 3
 types:
   Class: { owl: owl:Class }
   Individual: { owl: owl:NamedIndividual }

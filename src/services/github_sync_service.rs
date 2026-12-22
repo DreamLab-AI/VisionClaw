@@ -401,7 +401,7 @@ impl GitHubSyncService {
 
         // The relation vocabulary: frontmatter relation key -> OWL property.
         // A source that cannot supply one still ingests pages and wikilinks
-        // (publication then reads as vocabulary 2); a vocabulary that exists
+        // (and `public: true` alone publishes); a vocabulary that exists
         // but will not load stops the sync.
         let vocabulary = match self.source.vocabulary().await {
             Ok(Some(vocab)) => {
@@ -2762,12 +2762,11 @@ struct SyncScope<'a> {
 
 impl SyncScope<'_> {
     /// The publication rules for the page at `repo_path`: `visibility` for a
-    /// `working/` page when the corpus vocabulary is version 3 or later,
-    /// `public: true` alone otherwise (ontomark's `is_public_in`). A source that
-    /// supplies no vocabulary reads as version 2; one whose vocabulary will not
-    /// load never reaches here, the sync stops first.
+    /// `working/` page, `public: true` for every other page and for a source
+    /// that supplies no vocabulary (ontomark's `is_public_in`). A vocabulary
+    /// that will not load, or is too old, stops the sync before this.
     fn rules_for(&self, repo_path: &str) -> visionclaw_domain::vault::Rules {
-        visionclaw_domain::vault::Rules::for_path(repo_path, self.vocabulary.map(|v| v.version))
+        visionclaw_domain::vault::Rules::for_path(repo_path, self.vocabulary)
     }
 
     /// A page outside `knowledge/` whose node id a knowledge page also owns
@@ -3866,11 +3865,12 @@ mod sovereign_corpus_scope_tests {
             "../../crates/vault-core/tests/fixtures/ontomark-visibility/generated.json"
         ))
         .unwrap();
+        let vocabulary = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         let mut answers = Sha256::new();
         for row in &rows {
             let (path, text) = (row["path"].as_str().unwrap(), row["text"].as_str().unwrap());
-            for version in [Some(3), Some(2), None] {
-                let rules = visionclaw_domain::vault::Rules::for_path(path, version);
+            for vocabulary in [Some(&vocabulary), None] {
+                let rules = visionclaw_domain::vault::Rules::for_path(path, vocabulary);
                 let meta = visionclaw_domain::vault::parse(text, rules);
                 answers.update([u8::from(meta.public), u8::from(meta.is_kg_included())]);
             }
@@ -3878,7 +3878,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-21", "df84f92694c5fd8f")
+            ("2026-12-21", "65369c7a2e760489")
         );
     }
 
@@ -3936,12 +3936,13 @@ mod sovereign_corpus_scope_tests {
         .unwrap();
         let cases = table["cases"].as_array().unwrap();
         assert_eq!(cases.len(), 38);
+        let vocabulary = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         let mut wrong = Vec::new();
         for (i, case) in cases.iter().enumerate() {
             let text = |k: &str| case[k].as_str().unwrap();
             let public = case["public"].as_bool().unwrap();
             let repo_path = format!("{}/{}", text("vault"), text("path"));
-            let rules = visionclaw_domain::vault::Rules::for_path(&repo_path, Some(3));
+            let rules = visionclaw_domain::vault::Rules::for_path(&repo_path, Some(&vocabulary));
             for class in ["", "owl-class: mv:Thing\n"] {
                 let page = format!("---\ntype: Note\n{class}{}---\nBody.\n", text("fields"));
                 assert_eq!(

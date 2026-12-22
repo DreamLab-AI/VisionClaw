@@ -1,10 +1,11 @@
 //! Page visibility: which key decides, and when (ADR-VG-012 §5, ruling B9).
 //!
-//! Two spellings state the same fact. Vocabulary 2 publishes a page with
-//! `public: true`. Vocabulary 3 states it as `visibility: public` (`private`,
-//! `shared` or `public`, default `shared`), **on working pages only**. The
-//! publisher and the gate (ontomark `is_public_under`) decide by the vault, the
-//! vocabulary version and the page's folder, so this reader must too, or
+//! Two keys state publication. A knowledge page says `public: true`. A working
+//! page says `visibility: public` (`private`, `shared` or `public`, default
+//! `shared`). A corpus that supplies no vocabulary has no such distinction and
+//! publishes every page by `public: true`. The publisher and the gate (ontomark
+//! `is_public_under`) decide by the vault, whether there is a vocabulary, and
+//! the page's folder, so this reader must too, or
 //! `VisionClaw` would serve on the anonymous wire a page ontomark keeps
 //! private. [`Rules`] carries that choice and every caller passes one; there
 //! is no context-free reading.
@@ -16,8 +17,8 @@
 //! - `public`, when present, must be the YAML boolean `true`; `false`, null, a
 //!   string or anything else makes the page not public.
 //! - `visibility`, when present, must be `public`; `shared`, `private`, null or
-//!   an unknown value makes the page not public. This holds under vocabulary 2
-//!   and on knowledge pages too.
+//!   an unknown value makes the page not public. This holds on knowledge pages
+//!   too.
 //! - A page whose path may not be published
 //!   ([`crate::page::is_publishable_path`]) is never public, whatever its
 //!   header says ([`Rules::HeldBack`]): a `misc` or `_misc` folder at any
@@ -36,8 +37,8 @@
 //!
 //! | rules | the page is public when, besides the above |
 //! |---|---|
-//! | [`Rules::PublicFlag`] (every knowledge page, any vocabulary; every page under vocabulary 2; a source with no vocabulary) | `public: true` |
-//! | [`Rules::Visibility`] (a working page under vocabulary 3 or later) | `visibility: public`; `public: true` alone is an unmigrated page and is not public |
+//! | [`Rules::PublicFlag`] (every knowledge page; every page of a source with no vocabulary) | `public: true` |
+//! | [`Rules::Visibility`] (a working page) | `visibility: public`; `public: true` alone is an unmigrated page and is not public |
 //! | [`Rules::HeldBack`] (a page whose path may not be published) | never |
 //!
 //! Two readable keys that disagree are reported as [`Problem::Conflict`], an
@@ -48,26 +49,24 @@
 //! ```
 //! use vault_core::visibility::{is_public, Rules};
 //!
-//! let v2: serde_yaml::Mapping = serde_yaml::from_str("public: true").unwrap();
-//! let v3: serde_yaml::Mapping = serde_yaml::from_str("visibility: public").unwrap();
-//! assert!(is_public(&v2, Rules::PublicFlag));
-//! assert!(is_public(&v3, Rules::Visibility));
-//! // `visibility: public` alone does not publish under vocabulary 2 ...
-//! assert!(!is_public(&v3, Rules::PublicFlag));
+//! let knowledge: serde_yaml::Mapping = serde_yaml::from_str("public: true").unwrap();
+//! let working: serde_yaml::Mapping = serde_yaml::from_str("visibility: public").unwrap();
+//! assert!(is_public(&knowledge, Rules::PublicFlag));
+//! assert!(is_public(&working, Rules::Visibility));
+//! // `visibility: public` alone does not publish a knowledge page ...
+//! assert!(!is_public(&working, Rules::PublicFlag));
 //! // ... and any field that says otherwise keeps the page private.
 //! let diary: serde_yaml::Mapping =
 //!     serde_yaml::from_str("public: true\nvisibility: private").unwrap();
 //! assert!(!is_public(&diary, Rules::PublicFlag));
 //! // A held-back folder keeps the page private whatever it says.
-//! assert!(!is_public(&v3, Rules::for_path("working/misc/Held Scratch.md", Some(3))));
+//! assert!(!is_public(&working, Rules::for_path("working/misc/Held Scratch.md", None)));
 //! ```
 
 use serde_yaml::{Mapping, Value};
 
 use crate::page::VaultKind;
-
-/// The first vocabulary version that reads `visibility` on working pages.
-pub const VISIBILITY_FROM_VERSION: u32 = 3;
+use crate::vocabulary::Vocabulary;
 
 /// Which key decides a page's publication (see the module table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -81,18 +80,18 @@ pub enum Rules {
 }
 
 impl Rules {
-    /// The rules for a page of `kind` under a vocabulary of `version`, as
-    /// ontomark's `is_public_in` decides them: `visibility` only for a working
-    /// page under version 3 or later. `version` is `None` when the source
-    /// supplies no vocabulary, which reads as version 2.
+    /// The rules for a page of `kind`, as ontomark's `is_public_in` decides
+    /// them: `visibility` for a working page, `public` for a knowledge page.
+    /// `vocabulary` is `None` when the source supplies none, and then `public`
+    /// decides every page.
     ///
     /// These are a vault's rules, before any page's folder is known; a caller
     /// with a page applies [`Rules::at`] (as [`crate::page::Page::is_public`]
     /// does), or starts from [`Rules::for_path`].
     #[must_use]
-    pub fn for_page(kind: VaultKind, version: Option<u32>) -> Self {
-        match (kind, version) {
-            (VaultKind::Working, Some(v)) if v >= VISIBILITY_FROM_VERSION => Self::Visibility,
+    pub fn for_page(kind: VaultKind, vocabulary: Option<&Vocabulary>) -> Self {
+        match (kind, vocabulary) {
+            (VaultKind::Working, Some(_)) => Self::Visibility,
             _ => Self::PublicFlag,
         }
     }
@@ -102,15 +101,22 @@ impl Rules {
     /// vault-relative path: only a page under `working/` is a working page,
     /// and the rest of the path goes through [`Rules::at`].
     #[must_use]
-    pub fn for_path(path: &str, version: Option<u32>) -> Self {
-        let path = path.trim_start_matches("./").trim_start_matches('/');
-        let (kind, rel) = if let Some(rel) = path.strip_prefix("working/") {
-            (VaultKind::Working, rel)
-        } else {
-            let rel = path.strip_prefix("knowledge/").unwrap_or(path);
-            (VaultKind::Knowledge, rel)
-        };
-        Self::for_page(kind, version).at(rel)
+    pub fn for_path(path: &str, vocabulary: Option<&Vocabulary>) -> Self {
+        let (kind, rel) = split_vault(path);
+        Self::for_page(kind, vocabulary).at(rel)
+    }
+
+    /// [`Rules::for_path`] for a caller that cannot load the vault's
+    /// vocabulary: a working page is held to `visibility: public`, as it is
+    /// in every vault that has one.
+    #[must_use]
+    pub fn strictest_for_path(path: &str) -> Self {
+        let (kind, rel) = split_vault(path);
+        match kind {
+            VaultKind::Working => Self::Visibility,
+            VaultKind::Knowledge => Self::PublicFlag,
+        }
+        .at(rel)
     }
 
     /// These rules for the page at `path`, relative to its **vault's** root:
@@ -124,6 +130,21 @@ impl Rules {
             Self::HeldBack
         }
     }
+}
+
+/// The vault a repository path names, and the rest of the path. Only a page
+/// under `working/` is a working page.
+fn split_vault(path: &str) -> (VaultKind, &str) {
+    let path = path.trim_start_matches("./").trim_start_matches('/');
+    path.strip_prefix("working/").map_or_else(
+        || {
+            (
+                VaultKind::Knowledge,
+                path.strip_prefix("knowledge/").unwrap_or(path),
+            )
+        },
+        |rel| (VaultKind::Working, rel),
+    )
 }
 
 /// A page's visibility (ADR-VG-012 §5).
@@ -165,7 +186,7 @@ impl Visibility {
 pub enum Form {
     /// `visibility:` (vocabulary 3).
     Visibility,
-    /// `public:` (vocabulary 2).
+    /// `public:`.
     LegacyPublic,
     /// Neither key; the default applies.
     Default,
@@ -232,7 +253,7 @@ pub fn read(map: &Mapping, rules: Rules) -> Reading {
     let get = |k: &str| map.get(Value::String(k.to_owned()));
     let (vis, legacy) = (get("visibility"), get("public"));
 
-    // `public`: a real YAML boolean, never the string "true" (§V2).
+    // `public`: a real YAML boolean, never the string "true" (§FLAG).
     let (legacy_bool, legacy_problem) = match legacy {
         Some(Value::Bool(b)) => (Some(*b), None),
         Some(Value::Null) | None => (None, None),
@@ -336,30 +357,29 @@ mod tests {
     fn r(yaml: &str, rules: Rules) -> Reading {
         read(&serde_yaml::from_str::<Mapping>(yaml).unwrap(), rules)
     }
-    const V2: Rules = Rules::PublicFlag;
-    const V3: Rules = Rules::Visibility;
+    const FLAG: Rules = Rules::PublicFlag;
+    const VIS: Rules = Rules::Visibility;
 
     #[test]
-    fn the_rules_follow_the_vault_and_the_vocabulary_version() {
+    fn the_rules_follow_the_vault_and_whether_there_is_a_vocabulary() {
         use VaultKind::{Knowledge, Working};
-        assert_eq!(Rules::for_page(Working, Some(3)), V3);
-        assert_eq!(Rules::for_page(Working, Some(4)), V3);
-        assert_eq!(Rules::for_page(Working, Some(2)), V2);
-        assert_eq!(Rules::for_page(Working, None), V2);
-        assert_eq!(
-            Rules::for_page(Knowledge, Some(3)),
-            V2,
-            "knowledge: public alone"
-        );
-        assert_eq!(Rules::for_path("working/A.md", Some(3)), V3);
-        assert_eq!(Rules::for_path("./working/A.md", Some(3)), V3);
-        assert_eq!(Rules::for_path("knowledge/A.md", Some(3)), V2);
-        assert_eq!(Rules::for_path("A.md", Some(3)), V2);
-        assert_eq!(Rules::for_path("working/A.md", Some(2)), V2);
+        let vocab = Vocabulary::from_yaml_str("version: 3\n").unwrap();
+        let some = Some(&vocab);
+        assert_eq!(Rules::for_page(Working, some), VIS);
+        assert_eq!(Rules::for_page(Working, None), FLAG);
+        assert_eq!(Rules::for_page(Knowledge, some), FLAG);
+        assert_eq!(Rules::for_path("working/A.md", some), VIS);
+        assert_eq!(Rules::for_path("./working/A.md", some), VIS);
+        assert_eq!(Rules::for_path("knowledge/A.md", some), FLAG);
+        assert_eq!(Rules::for_path("A.md", some), FLAG);
+        assert_eq!(Rules::for_path("working/A.md", None), FLAG);
+        for path in ["working/A.md", "./working/A.md", "knowledge/A.md", "A.md", "working/misc/A.md"] {
+            assert_eq!(Rules::strictest_for_path(path), Rules::for_path(path, some));
+        }
     }
 
     #[test]
-    fn under_vocabulary_2_public_decides_and_any_other_field_vetoes() {
+    fn the_public_flag_decides_and_any_other_field_vetoes() {
         // ontomark's `decide_public` since 2026-12-20: a page is public only
         // if no field says otherwise, on every vocabulary.
         for (y, public, problem) in [
@@ -391,17 +411,17 @@ mod tests {
             ),
             ("public: true\nvisibility:", false, None),
         ] {
-            let x = r(y, V2);
+            let x = r(y, FLAG);
             assert_eq!(x.public, public, "{y}");
             assert_eq!(x.problem, problem, "{y}");
         }
-        let x = r("public: 'true'", V2);
+        let x = r("public: 'true'", FLAG);
         assert!(!x.public);
         assert!(matches!(x.problem, Some(Problem::InvalidPublic(_))));
     }
 
     #[test]
-    fn under_vocabulary_3_visibility_decides_and_a_conflict_fails_closed() {
+    fn visibility_decides_and_a_conflict_fails_closed() {
         for (y, public, conflict) in [
             ("visibility: public", true, false),
             ("public: true\nvisibility: public", true, false),
@@ -412,14 +432,14 @@ mod tests {
             ("public: false\nvisibility: public", false, true),
             ("public: true\nvisibility: shared", false, true),
             ("public: true\nvisibility: private", false, true),
-            // An unmigrated page is not public under 3.
+            // A working page that never says `visibility` is not public.
             ("public: true", false, false),
             ("type: Note", false, false),
             // A `public` with no value or a string value vetoes too.
             ("public:\nvisibility: public", false, false),
             ("public: 'true'\nvisibility: public", false, false),
         ] {
-            let x = r(y, V3);
+            let x = r(y, VIS);
             assert_eq!(x.public, public, "{y}");
             assert_eq!(x.problem == Some(Problem::Conflict), conflict, "{y}");
         }
@@ -427,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_held_back_folder_is_never_public_and_its_header_is_still_read() {
-        let held = Rules::for_path("working/misc/Held Scratch.md", Some(3));
+        let held = Rules::for_path("working/misc/Held Scratch.md", None);
         assert_eq!(held, Rules::HeldBack);
         assert_eq!(
             Rules::for_path("knowledge/_misc/A.md", None),
@@ -455,7 +475,7 @@ mod tests {
             "visibility: 1",
             "public: true\nvisibility: world",
         ] {
-            let x = r(y, V3);
+            let x = r(y, VIS);
             assert!(!x.public, "{y}");
             assert!(
                 matches!(x.problem, Some(Problem::InvalidVisibility(_))),
@@ -463,7 +483,7 @@ mod tests {
             );
         }
         for y in ["public: 'true'", "public: yes please", "public: 1"] {
-            let x = r(y, V2);
+            let x = r(y, FLAG);
             assert!(!x.public, "{y}");
             assert!(matches!(x.problem, Some(Problem::InvalidPublic(_))), "{y}");
         }
@@ -471,26 +491,29 @@ mod tests {
 
     #[test]
     fn private_and_shared_are_not_public() {
-        assert_eq!(r("visibility: private", V3).visibility, Visibility::Private);
-        assert_eq!(r("type: Note", V3).visibility, Visibility::Shared);
-        assert_eq!(r("type: Note", V2).visibility, Visibility::Shared);
+        assert_eq!(
+            r("visibility: private", VIS).visibility,
+            Visibility::Private
+        );
+        assert_eq!(r("type: Note", VIS).visibility, Visibility::Shared);
+        assert_eq!(r("type: Note", FLAG).visibility, Visibility::Shared);
     }
 
     #[test]
     fn explicit_false_is_distinct_from_absent() {
-        assert!(r("public: false", V2).declared_not_public);
-        assert!(!r("type: Note", V2).declared_not_public);
-        assert!(!r("public: true", V2).declared_not_public);
+        assert!(r("public: false", FLAG).declared_not_public);
+        assert!(!r("type: Note", FLAG).declared_not_public);
+        assert!(!r("public: true", FLAG).declared_not_public);
         // `visibility: shared` is the same declaration under every vocabulary,
         // now that it vetoes publication on every vocabulary.
-        assert!(r("visibility: shared", V2).declared_not_public);
-        assert!(r("visibility: shared", V3).declared_not_public);
+        assert!(r("visibility: shared", FLAG).declared_not_public);
+        assert!(r("visibility: shared", VIS).declared_not_public);
     }
 
     #[test]
     fn the_form_names_the_key_that_answered() {
-        assert_eq!(r("public: true", V2).form, Form::LegacyPublic);
-        assert_eq!(r("visibility: public", V3).form, Form::Visibility);
-        assert_eq!(r("type: Note", V3).form, Form::Default);
+        assert_eq!(r("public: true", FLAG).form, Form::LegacyPublic);
+        assert_eq!(r("visibility: public", VIS).form, Form::Visibility);
+        assert_eq!(r("type: Note", VIS).form, Form::Default);
     }
 }

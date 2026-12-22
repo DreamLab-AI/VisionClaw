@@ -45,9 +45,9 @@ pub const MEMORY_KINDS: [&str; 3] = ["Episode", "Belief", "Procedure"];
 pub const MEMORY_STATUSES: [&str; 5] =
     ["draft", "approved", "superseded", "invalidated", "archived"];
 
-/// The lifecycle every other type uses (vocabulary 2's, kept for `Brief`,
-/// `Proposal`, `Note` and the knowledge types).
-pub const LEGACY_STATUSES: [&str; 3] = ["draft", "stable", "deprecated"];
+/// The lifecycle every other type uses (`Brief`, `Proposal`, `Note` and the
+/// knowledge types).
+pub const PAGE_STATUSES: [&str; 3] = ["draft", "stable", "deprecated"];
 
 /// The working types vocabulary 3 recognises. `Draft Concept` is retiring into
 /// `Proposal` (ruling B2) and `Retraction` is not admitted.
@@ -75,7 +75,7 @@ pub fn builtin_statuses(ty: &str) -> &'static [&'static str] {
     if is_memory_kind(ty) {
         &MEMORY_STATUSES
     } else {
-        &LEGACY_STATUSES
+        &PAGE_STATUSES
     }
 }
 

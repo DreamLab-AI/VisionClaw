@@ -7,7 +7,7 @@ fn fixture(root: &Path) {
     fs::create_dir_all(root.join("knowledge/nested")).unwrap();
     fs::write(
         root.join("ontology/vocabulary.yaml"),
-        "version: 1\nnamespace: 'urn:test:'\ntypes: {}\nrelations: {}\n",
+        "version: 3\nnamespace: 'urn:test:'\ntypes: {}\nrelations: {}\n",
     )
     .unwrap();
     fs::write(

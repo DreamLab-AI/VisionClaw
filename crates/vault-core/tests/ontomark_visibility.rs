@@ -11,6 +11,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use vault_core::page::{parse_page, VaultKind};
 use vault_core::visibility::Rules;
+use vault_core::vocabulary::Vocabulary;
 
 const CASES: &str = include_str!("fixtures/ontomark-visibility/cases.json");
 const UPSTREAM: &str = include_str!("fixtures/ontomark-visibility/UPSTREAM.sha256");
@@ -29,6 +30,10 @@ struct Case {
     why: String,
 }
 
+fn vocab() -> Vocabulary {
+    Vocabulary::from_yaml_str("version: 3\n").unwrap()
+}
+
 fn table() -> Vec<Case> {
     serde_json::from_str::<Table>(CASES).unwrap().cases
 }
@@ -44,8 +49,8 @@ fn verdicts(case: &Case) -> (bool, bool) {
     let text = format!("---\ntype: Note\n{}---\nBody.\n", case.fields);
     let page = parse_page(&case.vault, &repo_path, &text).unwrap();
     (
-        page.is_public(Rules::for_page(kind, Some(3))),
-        page.is_public(Rules::for_path(&repo_path, Some(3))),
+        page.is_public(Rules::for_page(kind, Some(&vocab()))),
+        page.is_public(Rules::for_path(&repo_path, Some(&vocab()))),
     )
 }
 
@@ -111,7 +116,7 @@ fn every_generated_page_reads_as_ontomark_reads_it() {
     for row in &rows {
         let vault = row.path.split('/').next().unwrap();
         let public = parse_page(vault, &row.path, &row.text)
-            .is_ok_and(|page| page.is_public(Rules::for_path(&row.path, Some(3))));
+            .is_ok_and(|page| page.is_public(Rules::for_path(&row.path, Some(&vocab()))));
         if public != row.public {
             differ.push(format!(
                 "{}: ontomark {}, here {public}: {:?}",

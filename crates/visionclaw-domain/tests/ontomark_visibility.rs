@@ -3,7 +3,12 @@
 //! `Rules::for_path` picks. The table is vendored by hash in `vault-core`,
 //! whose own test pins the digest.
 
+use vault_core::Vocabulary;
 use visionclaw_domain::vault::{parse, Rules};
+
+fn vocab() -> Vocabulary {
+    Vocabulary::from_yaml_str("version: 3\n").unwrap()
+}
 
 #[test]
 fn the_domain_reader_agrees_with_every_case_of_ontomarks_table() {
@@ -19,7 +24,7 @@ fn the_domain_reader_agrees_with_every_case_of_ontomarks_table() {
         let public = case["public"].as_bool().unwrap();
         let repo_path = format!("{}/{}", text("vault"), text("path"));
         let page = format!("---\ntype: Note\n{}---\nBody.\n", text("fields"));
-        let meta = parse(&page, Rules::for_path(&repo_path, Some(3)));
+        let meta = parse(&page, Rules::for_path(&repo_path, Some(&vocab())));
         if meta.public != public
             || meta.is_kg_included() != public
             || meta.is_publishable() != public
@@ -43,7 +48,7 @@ fn the_domain_reader_publishes_no_generated_page_ontomark_holds_back() {
     for row in &rows {
         let (path, text) = (row["path"].as_str().unwrap(), row["text"].as_str().unwrap());
         let expected = row["public"].as_bool().unwrap() && !text.starts_with('\u{feff}');
-        let public = parse(text, Rules::for_path(path, Some(3))).public;
+        let public = parse(text, Rules::for_path(path, Some(&vocab()))).public;
         assert_eq!(public, expected, "{path}: {text:?}");
     }
 }

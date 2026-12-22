@@ -58,7 +58,7 @@ pub struct Gaps {
 #[must_use]
 pub fn find(vault: &Vault, vocab: &Vocabulary, now: OffsetDateTime) -> Gaps {
     let graph = VaultGraph::build(vault, vocab);
-    let rules = vault.rules(Some(vocab.version));
+    let rules = vault.rules(Some(vocab));
     let mut gaps = Gaps {
         pages: vault.pages.len(),
         ..Gaps::default()

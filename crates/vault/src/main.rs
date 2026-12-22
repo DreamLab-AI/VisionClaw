@@ -517,7 +517,7 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
 fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
     let vault = load(root, &[VaultKind::Knowledge])?.into_iter().next().context("no knowledge vault")?;
     let roster = vault_core::roster::Roster::load(root).map_err(anyhow::Error::msg)?;
-    let rules = vault.rules(Some(vocab.version));
+    let rules = vault.rules(Some(vocab));
     let is_public = |p: &vault_core::page::Page| p.is_public(rules);
     let reports = match (&args.forum_api, &args.events) {
         (None, None) => vault::verify::verify_pages(&vault.pages, &args.pages, &roster, is_public, None),

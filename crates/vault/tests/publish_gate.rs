@@ -213,7 +213,7 @@ fn publish_out_matches_the_site_url_contract() {
         .file_name()
         .expect("a file name")
         .to_owned();
-    let note = "---\ntype: Note\nstatus: draft\npublic: true\n---\nA public working note.\n";
+    let note = "---\ntype: Note\nstatus: draft\nvisibility: public\n---\nA public working note.\n";
     for rel in ["podcast-evidence/Episode One.md", "misc/Scratch Note.md"] {
         let path = repo.join("working").join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
