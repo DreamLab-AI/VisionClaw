@@ -403,7 +403,7 @@ mod tests {
                     "---\ntype: Note\nvisibility: public\n---\nProse.\n",
                 ),
                 (
-                    "podcast-evidence/Episode",
+                    "field-notes/Episode",
                     "---\ntype: Note\nvisibility: public\n---\nProse.\n",
                 ),
             ],
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(
             paths,
             vec![
-                "publish/working/podcast-evidence/Episode.md",
+                "publish/working/field-notes/Episode.md",
                 "publish/index.md"
             ]
         );

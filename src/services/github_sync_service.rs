@@ -3965,10 +3965,10 @@ mod sovereign_corpus_scope_tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// A public `working/` Episode — exactly the 188 podcast-evidence pages
+    /// A public `working/` Episode — exactly the 188 field-notes pages
     /// PRD-sovereign-corpus Q16 relocates out of `knowledge/`.
     fn working_episode_page() -> &'static str {
-        "---\ntype: Episode\npublic: true\ntitle: Black Friday GPT\nsource: The Podcast\nepisode-date: 2026-08-01\ntier: '2'\n---\n\n# Black Friday GPT\n\nEvidence body.\n"
+        "---\ntype: Episode\npublic: true\ntitle: Invented Episode\nsource: The Podcast\nepisode-date: 2026-08-01\ntier: '2'\n---\n\n# Invented Episode\n\nEvidence body.\n"
     }
 
     fn knowledge_class_page() -> &'static str {
@@ -3989,7 +3989,7 @@ mod sovereign_corpus_scope_tests {
         // It is NOT part of the ontology bundle — it declares no ontology type,
         // so nothing stamps it and the assert-graph rebuild cannot see it.
         assert_eq!(
-            declared_ontology_type("working/podcast-evidence/black-friday-gpt.md", episode),
+            declared_ontology_type("working/field-notes/invented-episode.md", episode),
             None,
             "an Episode is not a Class, Property or Individual"
         );
@@ -3997,7 +3997,7 @@ mod sovereign_corpus_scope_tests {
         // …and the same page is still not ontology if it were misfiled under
         // knowledge/: the `type` is the declaration, not the directory.
         assert_eq!(
-            declared_ontology_type("knowledge/black-friday-gpt.md", episode),
+            declared_ontology_type("knowledge/invented-episode.md", episode),
             None
         );
     }

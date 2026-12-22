@@ -541,7 +541,7 @@ pub fn is_repo_path_excluded_from_ingest(path: &str, base_paths: &[String]) -> b
 /// twin resolve to the SAME node (the cross-graph join), and 254 such pairs
 /// exist in the corpus. Keeping the base prefix in the identity would split
 /// every one of them. Nested folders stay in the name
-/// (`working/podcast-evidence/x.md` ⇒ `podcast-evidence/x`).
+/// (`working/field-notes/x.md` ⇒ `field-notes/x`).
 ///
 /// `None` — the path is **not a page** and the caller must skip it — when
 ///
@@ -1433,8 +1433,8 @@ mod tests {
     fn repo_path_identity_strips_the_configured_base_path() {
         let bases = flat_bases();
         assert_eq!(
-            page_name_from_repo_path("working/podcast-evidence/foo.md", &bases).as_deref(),
-            Some("podcast-evidence/foo")
+            page_name_from_repo_path("working/field-notes/foo.md", &bases).as_deref(),
+            Some("field-notes/foo")
         );
         assert_eq!(
             page_name_from_repo_path("knowledge/ETSI_Domain_Governance/Economy.md", &bases)

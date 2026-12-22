@@ -214,7 +214,7 @@ fn publish_out_matches_the_site_url_contract() {
         .expect("a file name")
         .to_owned();
     let note = "---\ntype: Note\nstatus: draft\nvisibility: public\n---\nA public working note.\n";
-    for rel in ["podcast-evidence/Episode One.md", "misc/Scratch Note.md"] {
+    for rel in ["field-notes/Episode One.md", "misc/Scratch Note.md"] {
         let path = repo.join("working").join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, note).unwrap();
@@ -229,7 +229,7 @@ fn publish_out_matches_the_site_url_contract() {
 
     assert!(published.join("pages").join(&public_title).is_file());
     assert!(published
-        .join("working/podcast-evidence/Episode One.md")
+        .join("working/field-notes/Episode One.md")
         .is_file());
     assert!(published.join("index.md").is_file());
     assert!(!published.join("knowledge").exists());

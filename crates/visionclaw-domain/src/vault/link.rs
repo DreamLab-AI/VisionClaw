@@ -239,7 +239,7 @@ mod tests {
             "ETSI_Domain_Infrastructure/Security",
             "ETSI_Domain_Governance/Economy",
             "ETSI_Domain_Governance/Society",
-            "podcast-evidence/black-friday-gpt",
+            "field-notes/invented-episode",
         ])
     }
 
@@ -269,8 +269,8 @@ mod tests {
         // The defect: the corpus links BARE, the page lives in a folder. Without
         // basename resolution this minted a stub beside the real node.
         assert_eq!(
-            vault().resolve("[[black-friday-gpt]]", "AI Daily Brief"),
-            LinkResolution::Resolved("podcast-evidence/black-friday-gpt".to_string())
+            vault().resolve("[[invented-episode]]", "AI Daily Brief"),
+            LinkResolution::Resolved("field-notes/invented-episode".to_string())
         );
     }
 
@@ -324,7 +324,7 @@ mod tests {
 
         // From a third folder, neither matches, so sorted order decides —
         // deterministically, so the same sync twice gives the same graph.
-        let resolved = vault().resolve("[[Security]]", "podcast-evidence/x");
+        let resolved = vault().resolve("[[Security]]", "field-notes/x");
         assert_eq!(resolved.target(), "ETSI_Domain_Infrastructure/Security");
         match resolved {
             LinkResolution::Ambiguous { alternatives, .. } => assert_eq!(alternatives.len(), 2),
@@ -392,19 +392,19 @@ mod context_tests {
 
     #[test]
     fn context_derives_identity_and_resolves_against_the_index() {
-        let index = VaultIndex::from_identities(["podcast-evidence/black-friday-gpt"]);
+        let index = VaultIndex::from_identities(["field-notes/invented-episode"]);
         let bases = vec!["working".to_string()];
         let ctx = VaultContext::new(&index, &bases);
 
         assert_eq!(
-            ctx.identity_of("working/podcast-evidence/black-friday-gpt.md")
+            ctx.identity_of("working/field-notes/invented-episode.md")
                 .as_deref(),
-            Some("podcast-evidence/black-friday-gpt")
+            Some("field-notes/invented-episode")
         );
         assert_eq!(ctx.identity_of("working/templates/Episode.md"), None);
         assert_eq!(
-            ctx.resolve("[[black-friday-gpt]]", "AI Daily Brief"),
-            LinkResolution::Resolved("podcast-evidence/black-friday-gpt".to_string())
+            ctx.resolve("[[invented-episode]]", "AI Daily Brief"),
+            LinkResolution::Resolved("field-notes/invented-episode".to_string())
         );
         assert_eq!(ctx.index().len(), 1);
     }

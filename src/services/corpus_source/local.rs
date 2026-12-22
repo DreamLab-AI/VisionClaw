@@ -342,7 +342,7 @@ mod tests {
         write("knowledge/assets/diagram.png", "not markdown");
         write("knowledge/.hidden.md", "hidden");
         write("working/Journal Entry.md", "working page\n");
-        write("working/podcast-evidence/Episode One.md", "evidence\n");
+        write("working/field-notes/Episode One.md", "evidence\n");
         write("working/journals/2026-09-22.md", "journal");
         write("working/templates/Daily.md", "template");
         write("elsewhere/Unreachable.md", "outside the base paths");
@@ -370,7 +370,7 @@ mod tests {
                 "knowledge/nested/Gamma.md",
                 "knowledge/_misc/Scratch.md",
                 "working/Journal Entry.md",
-                "working/podcast-evidence/Episode One.md",
+                "working/field-notes/Episode One.md",
             ]),
             "both vaults ingest with nested namespaces and _misc kept; .obsidian, \
              the furniture folders, dotfiles, non-markdown and out-of-base paths do not"

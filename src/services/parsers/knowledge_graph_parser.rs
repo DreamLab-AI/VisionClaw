@@ -454,8 +454,8 @@ mod tests {
         // Obsidian displays `Ns/Title` as `Title`; the full path in a label is
         // noise, and 203 converted pages hit this branch.
         assert_eq!(
-            label_of("podcast-evidence/black-friday-gpt.md", ""),
-            "black-friday-gpt"
+            label_of("field-notes/invented-episode.md", ""),
+            "invented-episode"
         );
     }
 
@@ -463,10 +463,10 @@ mod tests {
     fn a_subfolder_page_with_a_title_is_labelled_by_that_title() {
         assert_eq!(
             label_of(
-                "podcast-evidence/black-friday-gpt.md",
-                "title: Black Friday GPT\n"
+                "field-notes/invented-episode.md",
+                "title: Invented Episode\n"
             ),
-            "Black Friday GPT"
+            "Invented Episode"
         );
     }
 
@@ -475,10 +475,10 @@ mod tests {
         // What `vault-migrate` actually writes today.
         assert_eq!(
             label_of(
-                "podcast-evidence/black-friday-gpt.md",
-                "title: podcast-evidence/black-friday-gpt\n"
+                "field-notes/invented-episode.md",
+                "title: field-notes/invented-episode\n"
             ),
-            "black-friday-gpt"
+            "invented-episode"
         );
     }
 
@@ -495,14 +495,14 @@ mod tests {
     fn identity_is_not_affected_by_the_label_rule() {
         let content = "---\npublic: true\n---\n\n# Body\n";
         let graph =
-            KnowledgeGraphParser::new().parse(content, "podcast-evidence/black-friday-gpt.md");
+            KnowledgeGraphParser::new().parse(content, "field-notes/invented-episode.md");
         let node = &graph.nodes[0];
 
-        assert_eq!(node.label, "black-friday-gpt");
-        assert_eq!(node.metadata_id, "podcast-evidence/black-friday-gpt");
+        assert_eq!(node.label, "invented-episode");
+        assert_eq!(node.metadata_id, "field-notes/invented-episode");
         assert_eq!(
             node.metadata.get("source_file").map(String::as_str),
-            Some("podcast-evidence/black-friday-gpt.md")
+            Some("field-notes/invented-episode.md")
         );
     }
 

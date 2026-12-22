@@ -45,7 +45,7 @@ two vault roots, where the pages sit (the flat Obsidian layout; the Logseq-era
 `templates/`, `bases/`, `assets/`, `journals/` — plus `.obsidian/`, `.trash/`,
 `_misc`, `bak/`, dot-files and anything that is not `.md` are skipped at
 listing time. A page's identity is its path relative to the base
-(`working/podcast-evidence/x.md` ⇒ `podcast-evidence/x`). The incremental
+(`working/field-notes/x.md` ⇒ `field-notes/x`). The incremental
 filter keys on `mtime:size` per page instead of a blob SHA; an untouched vault
 re-syncs nothing.
 

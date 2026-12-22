@@ -216,7 +216,7 @@ fn logseq_format_data_model_fixtures_are_private() {
 //
 // The corpus links to pages BARE (`[[Title]]`) while page identity is the
 // vault-relative path. Without Obsidian's basename rule every such link minted
-// a phantom `linked_page` stub beside the real node — 188 podcast-evidence
+// a phantom `linked_page` stub beside the real node — 188 field-notes
 // pages and 248 subfolder pages' worth of them.
 
 /// The vault the resolution tests run against: two pages in folders, one at the
@@ -227,7 +227,7 @@ fn indexed_vault() -> VaultIndex {
         "Security",
         "ETSI_Domain_Infrastructure/Security",
         "ETSI_Domain_Governance/Economy",
-        "podcast-evidence/black-friday-gpt",
+        "field-notes/invented-episode",
     ])
 }
 
@@ -239,7 +239,7 @@ fn page(body: &str) -> String {
 fn a_bare_link_to_a_subfolder_page_joins_the_real_node() {
     let parser = KnowledgeGraphParser::new();
     let index = indexed_vault();
-    let content = page("# AI Daily Brief\n\nCovered in [[black-friday-gpt]].");
+    let content = page("# AI Daily Brief\n\nCovered in [[invented-episode]].");
 
     let graph = parser.parse_with_index(
         &content,
@@ -251,12 +251,12 @@ fn a_bare_link_to_a_subfolder_page_joins_the_real_node() {
     assert_eq!(graph.edges.len(), 1);
     assert_eq!(
         graph.edges[0].target,
-        parser.page_name_to_id("podcast-evidence/black-friday-gpt"),
+        parser.page_name_to_id("field-notes/invented-episode"),
         "the bare link must land on the page's full vault identity"
     );
     assert_ne!(
         graph.edges[0].target,
-        parser.page_name_to_id("black-friday-gpt"),
+        parser.page_name_to_id("invented-episode"),
         "hashing the bare link text is what minted the phantom stub"
     );
 }
@@ -328,47 +328,47 @@ fn a_subfolder_pages_identity_label_and_source_file_agree() {
     // display title, so it must not produce a label inconsistent with
     // `source_file`.
     let content =
-        "---\npublic: true\ntitle: podcast-evidence/black-friday-gpt\n---\n\n# Black Friday GPT\n";
+        "---\npublic: true\ntitle: field-notes/invented-episode\n---\n\n# Invented Episode\n";
 
     let graph = parser.parse_with_index(
         content,
-        "podcast-evidence/black-friday-gpt.md",
+        "field-notes/invented-episode.md",
         Some(&index),
         vault::Rules::PublicFlag,
     );
     let node = &graph.nodes[0];
 
-    assert_eq!(node.metadata_id, "podcast-evidence/black-friday-gpt");
+    assert_eq!(node.metadata_id, "field-notes/invented-episode");
     assert_eq!(
         node.metadata.get("source_file").map(String::as_str),
-        Some("podcast-evidence/black-friday-gpt.md"),
+        Some("field-notes/invented-episode.md"),
         "source_file must carry the identity, not a bare basename"
     );
     // Obsidian displays a namespaced page by its leaf, so the label is the
     // basename while identity keeps the full path.
-    assert_eq!(node.label, "black-friday-gpt");
+    assert_eq!(node.label, "invented-episode");
     assert_eq!(
         node.id,
-        parser.page_name_to_id("podcast-evidence/black-friday-gpt")
+        parser.page_name_to_id("field-notes/invented-episode")
     );
 }
 
 #[test]
 fn a_genuine_display_title_still_becomes_the_label() {
     let parser = KnowledgeGraphParser::new();
-    let content = "---\npublic: true\ntitle: Black Friday GPT\n---\n\n# Body\n";
+    let content = "---\npublic: true\ntitle: Invented Episode\n---\n\n# Body\n";
 
     let graph = parser.parse_with_index(
         content,
-        "podcast-evidence/black-friday-gpt.md",
+        "field-notes/invented-episode.md",
         None,
         vault::Rules::PublicFlag,
     );
 
-    assert_eq!(graph.nodes[0].label, "Black Friday GPT");
+    assert_eq!(graph.nodes[0].label, "Invented Episode");
     assert_eq!(
         graph.nodes[0].metadata_id,
-        "podcast-evidence/black-friday-gpt"
+        "field-notes/invented-episode"
     );
 }
 

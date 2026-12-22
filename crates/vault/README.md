@@ -20,7 +20,7 @@ and agent registration, and a live run.
 ## Layout
 
 The vaults are flat (owner decision 2026-10-16): pages sit at the vault root —
-`knowledge/<Title>.md`, `working/<Title>.md`, `working/podcast-evidence/<x>.md`
+`knowledge/<Title>.md`, `working/<Title>.md`, `working/field-notes/<x>.md`
 — and a page's **id** is its path under that root without `.md`. The folders
 beside the pages are Obsidian furniture, never pages: `templates/`, `bases/`,
 `assets/`, `journals/` (`vault_core::page::FURNITURE_DIRS`) and every
