@@ -360,8 +360,8 @@ impl World {
                 .app_data(features.clone())
                 .app_data(presence.clone())
                 .app_data(solid.clone())
-                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
                 .route("/routes", web::get().to(list_routes))
+                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
         })
         .workers(1)
         .bind("127.0.0.1:0")
@@ -439,11 +439,13 @@ impl World {
     }
 
     /// The status with which `path` answers a plain HTTP request to upgrade,
-    /// signed by `keys` if given. `None` when it does not answer.
-    async fn upgrade(&self, path: &str, keys: Option<&Keys>) -> Option<u16> {
+    /// signed by `keys` if given, and why if it is not 101. `None` when it does
+    /// not answer.
+    async fn upgrade(&self, path: &str, keys: Option<&Keys>) -> Option<(u16, String)> {
         let mut request = reqwest::Client::new()
             .get(format!("{}{path}", self.own_origin()))
-            .timeout(Duration::from_secs(20))
+            // The first ones wait for the actors, which start on the same thread.
+            .timeout(Duration::from_secs(120))
             .header("X-Real-IP", own_address())
             .header("Origin", self.own_origin())
             .header("Connection", "Upgrade")
@@ -453,7 +455,11 @@ impl World {
         if let Some(keys) = keys {
             request = request.header("Authorization", as_header(&self.signed_event(keys, path)));
         }
-        Some(request.send().await.ok()?.status().as_u16())
+        let reply = request.send().await.ok()?;
+        match reply.status().as_u16() {
+            101 => Some((101, String::new())),
+            code => Some((code, reply.text().await.ok()?)),
+        }
     }
 
     async fn status(&self, path: &str, headers: &[(&str, String)]) -> u16 {
@@ -1087,8 +1093,9 @@ async fn every_socket_refuses_a_foreign_or_missing_origin() {
 }
 
 /// Whatever a handler is called and however it opens its socket: every route
-/// the running server lists is asked for an upgrade, and what answers is a
-/// socket of `ROUTES`, closed to a caller who proves nothing.
+/// the running server lists is asked for an upgrade. A socket of `ROUTES` opens,
+/// though not to a caller who proves nothing, and everything else gives the one
+/// refusal that is made before any handler runs.
 #[actix_web::test]
 async fn no_other_route_opens_a_socket() {
     let _one = SERIAL.lock().await;
@@ -1100,6 +1107,9 @@ async fn no_other_route_opens_a_socket() {
     let mut paths = std::collections::BTreeSet::new();
     for item in list.iter().filter(|i| i["resource_type"] == "resource") {
         let methods = item["methods"].as_array().unwrap();
+        if item["full_path"] == "/routes" {
+            continue; // this test's own, outside `mount`
+        }
         if methods.is_empty() || methods.iter().any(|m| m == "GET") {
             paths.insert(item["full_path"].as_str().unwrap().to_string());
         }
@@ -1119,20 +1129,27 @@ async fn no_other_route_opens_a_socket() {
         .buffer_unordered(16)
         .collect()
         .await;
-    let (mut wrong, mut opened, mut unwired) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut wrong, mut opened) = (Vec::new(), Vec::new());
     for (path, unsigned, signed) in answers {
         let known = ROUTES.iter().find(|r| r.path == path);
-        if unsigned == Some(101) && !known.is_some_and(|r| r.signs_in_later) {
-            wrong.push(format!("{path} opens to a caller who proves nothing"));
-        }
-        match signed {
-            Some(101) if known.is_none() => wrong.push(format!("{path} is a socket not in ROUTES")),
-            Some(101) => opened.push(path),
-            None | Some(429 | 500) => unwired.push(path),
+        let refused = |answer: &Option<(u16, String)>| {
+            let Some((400, why)) = answer else {
+                return false;
+            };
+            why.contains("not_a_socket_route")
+        };
+        let opens = |answer: &Option<(u16, String)>| matches!(answer, Some((101, _)));
+        match known {
+            None if !refused(&unsigned) || !refused(&signed) => {
+                wrong.push(format!("{path} is not refused: {unsigned:?}, {signed:?}"))
+            }
+            Some(r) if opens(&unsigned) && !r.signs_in_later => {
+                wrong.push(format!("{path} opens to a caller who proves nothing"))
+            }
+            Some(_) if opens(&signed) => opened.push(path),
             _ => {}
         }
     }
-    unwired.retain(|path| !UNWIRED.contains(path));
     // Behind its feature flag, which is off.
     let flagged = "/api/ontology/ws";
     for r in ROUTES.iter().filter(|r| r.path != flagged) {
@@ -1140,62 +1157,8 @@ async fn no_other_route_opens_a_socket() {
             wrong.push(format!("{} did not open", r.path));
         }
     }
-    // Such an answer does not say whether the route is a socket, so it must be
-    // one that has been read.
-    if !unwired.is_empty() {
-        wrong.push(format!("no answer, or 429 or 500: {unwired:#?}"));
-    }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
-
-/// Reads that may answer 500 or nothing here, for want of a GPU, of state only
-/// `main.rs` sets up, or of an end to the request body. None is a socket: only
-/// `ws_upgrade` opens one, as a test there checks by reading the source.
-const UNWIRED: &[&str] = &[
-    "/api/analytics/stress-majorization/config",
-    "/api/analytics/stress-majorization/stats",
-    "/api/canary/status",
-    "/api/decisions/{urn}/trace",
-    "/api/files/get_content/{filename}",
-    "/api/graph/positions",
-    "/api/jev/status",
-    "/api/kpi/lineage/{snapshot_id}",
-    "/api/kpi/summary",
-    "/api/memory-cloud",
-    "/api/memory-cloud/health",
-    "/api/memory-cloud/vectors",
-    "/api/metrics",
-    "/api/ontology/classes/{iri}",
-    "/api/ontology/classes/{iri}/axioms",
-    "/api/ontology/properties/{iri}",
-    "/api/schema",
-    "/api/schema/edge-types",
-    "/api/schema/edge-types/{type}",
-    "/api/schema/llm-context",
-    "/api/schema/node-types",
-    "/api/schema/node-types/{type}",
-    "/api/semantic-forces/hierarchy-levels",
-    "/api/semantic/statistics",
-    "/api/settings/all",
-    "/api/settings/constraints",
-    "/api/settings/node-filter",
-    "/api/settings/physics",
-    "/api/settings/quality-gates",
-    "/api/settings/user/filter",
-    "/api/settings/visual",
-    "/api/solid/{tail:.*}",
-    "/api/splats",
-    "/api/splats/blob/{address}",
-    "/api/workspace/count",
-    "/api/workspace/list",
-    "/api/workspace/{id}",
-    "/pay/.balance",
-    "/pay/.costs",
-    "/pay/.info",
-    "/pay/.offers",
-    "/pay/.pool",
-    "/pay/{resource_path:.*}",
-];
 
 /// Without `ORCHESTRATOR_WS_URL` the relay connects nowhere and says so, after
 /// the sign-in, which still comes first.

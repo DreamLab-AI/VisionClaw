@@ -332,6 +332,9 @@ server is configured to have: `VISIONCLAW_PUBLIC_ORIGINS`, `CORS_ALLOWED_ORIGINS
 port. The `Host` and `X-Forwarded-Host` of a request never add an address. A program
 sends no Origin, so the routes programs use refuse only a foreign one.
 
+**Any other route.** An upgrade to a route that is not in this table is answered 400
+`{"error":"not_a_socket_route"}` before its handler runs.
+
 **While a socket is open.** The server looks again at what the caller signed in with,
 and at their role, before each piece of data the client sends and every five seconds.
 The connection ends, without a close frame, when the browser session key is revoked
