@@ -32,15 +32,34 @@ pub enum Nip98Error {
     Serialization(#[from] serde_json::Error),
 }
 
+/// Hex as NIP-01 writes it: exactly `LEN` characters, lower case. Hex decoders
+/// accept both cases, so any other spelling is refused before it is decoded.
+fn lower_hex<'de, const LEN: usize, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let text = String::deserialize(deserializer)?;
+    if text.len() == LEN && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(text)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "expected {LEN} lower-case hex characters"
+        )))
+    }
+}
+
 /// NIP-98 event structure for serialization
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Nip98Event {
+    #[serde(deserialize_with = "lower_hex::<64, _>")]
     pub id: String,
+    #[serde(deserialize_with = "lower_hex::<64, _>")]
     pub pubkey: String,
     pub created_at: i64,
     pub kind: u16,
     pub tags: Vec<Vec<String>>,
     pub content: String,
+    #[serde(deserialize_with = "lower_hex::<128, _>")]
     pub sig: String,
 }
 
@@ -575,28 +594,39 @@ fn validate_nip98_token_at(
         (BodyBinding::RequiredWhenSupplied, None, _) => {}
     }
 
-    // Verify the Nostr event signature
+    // Verify the Nostr event signature, over the id computed from the event's
+    // own fields; the id the token carries is only compared with it.
     let nostr_event = Event::from_json(&json_str)
         .map_err(|e| Nip98ValidationError::VerificationFailed(e.to_string()))?;
-
-    nostr_event
-        .verify()
-        .map_err(|_| Nip98ValidationError::InvalidSignature)?;
+    let computed_id = EventId::new(
+        &nostr_event.pubkey,
+        &nostr_event.created_at,
+        &nostr_event.kind,
+        &nostr_event.tags,
+        &nostr_event.content,
+    );
+    if nostr_event.id != computed_id || !nostr_event.verify_signature() {
+        return Err(Nip98ValidationError::InvalidSignature);
+    }
+    // From here on the event is known by what was verified, not by the token's
+    // text.
+    let event_id = computed_id.to_hex();
+    let pubkey = nostr_event.pubkey.to_hex();
 
     // Single-use enforcement (layer 2 of replay resistance). Only claim the id
     // once every other check has passed, so a malformed/forged token can never
     // burn a legitimate id.
-    claim(&nip98_event.id, &nip98_event.pubkey)?;
+    claim(&event_id, &pubkey)?;
 
     debug!(
         "Validated NIP-98 token for {} {} (pubkey: {}...)",
         method,
         url,
-        &nip98_event.pubkey[..16.min(nip98_event.pubkey.len())]
+        &pubkey[..16]
     );
 
     Ok(Nip98ValidationResult {
-        pubkey: nip98_event.pubkey,
+        pubkey,
         url,
         method,
         created_at: nip98_event.created_at,
@@ -714,6 +744,115 @@ mod tests {
             Err(Nip98ValidationError::TokenReplayed)
         ));
         assert!(websocket_auth_header(&format!("nostr.{carrier},nostr.{carrier}")).is_err());
+    }
+
+    /// `token` with one top-level string field put through `edit`.
+    fn with_field(token: &str, field: &str, edit: impl Fn(&str) -> String) -> String {
+        let mut event: serde_json::Value =
+            serde_json::from_slice(&BASE64.decode(token).unwrap()).unwrap();
+        event[field] = edit(event[field].as_str().unwrap()).into();
+        BASE64.encode(event.to_string())
+    }
+
+    /// Lower-case hex with its first letter in upper case.
+    fn one_letter_up(hex: &str) -> String {
+        let at = hex
+            .find(|c: char| c.is_ascii_lowercase())
+            .expect("a letter");
+        format!(
+            "{}{}{}",
+            &hex[..at],
+            hex[at..=at].to_ascii_uppercase(),
+            &hex[at + 1..]
+        )
+    }
+
+    #[test]
+    fn an_event_has_one_spelling_and_one_use() {
+        let url = "https://example.test/one-spelling";
+        for field in ["id", "pubkey", "sig"] {
+            let token = token_for(&Keys::generate(), url, "GET", None);
+            let spellings: [(&str, String); 4] = [
+                ("one letter up", with_field(&token, field, one_letter_up)),
+                (
+                    "upper case",
+                    with_field(&token, field, |v| v.to_ascii_uppercase()),
+                ),
+                ("a space", with_field(&token, field, |v| format!("{v} "))),
+                ("too short", with_field(&token, field, |v| v[2..].into())),
+            ];
+            for (what, other) in &spellings {
+                assert!(
+                    matches!(
+                        validate_nip98_token(other, url, "GET", None),
+                        Err(Nip98ValidationError::InvalidJson(_))
+                    ),
+                    "{field}, {what}, before use"
+                );
+            }
+            // A refused spelling has not used the event up.
+            validate_nip98_token(&token, url, "GET", None).expect(field);
+            for (what, other) in std::iter::once(&("as sent", token.clone())).chain(&spellings) {
+                assert!(
+                    validate_nip98_token(other, url, "GET", None).is_err(),
+                    "{field}, {what}, after use"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_key_has_one_quota_however_it_is_spelled() {
+        let keys = Keys::generate();
+        let mut state = ReplayState::default();
+        let mut present = |path: &str, respell: bool| {
+            let url = format!("https://example.test/{path}");
+            let mut token = token_for(&keys, &url, "GET", None);
+            if respell {
+                token = with_field(&token, "pubkey", |v| v.to_ascii_uppercase());
+            }
+            let now = Timestamp::now().as_u64() as i64;
+            let claim =
+                |id: &str, pubkey: &str| admit_signed_in(&mut state, id, pubkey, Instant::now(), 2);
+            validate_nip98_token_at(&token, &url, "GET", None, BodyBinding::NoBody, now, claim)
+                .is_ok()
+        };
+        assert!(present("first", false) && present("second", false));
+        assert!(!present("third", false), "the quota is spent");
+        assert!(!present("fourth", true), "and not renewed by a respelling");
+        assert_eq!(state.signers.len(), 1);
+    }
+
+    #[test]
+    fn single_use_and_identity_rest_on_computed_values() {
+        let keys = Keys::generate();
+        let url = "https://example.test/computed";
+        let token = token_for(&keys, url, "GET", None);
+        let event = Event::from_json(BASE64.decode(&token).unwrap()).unwrap();
+        let computed = EventId::new(
+            &keys.public_key(),
+            &event.created_at,
+            &event.kind,
+            &event.tags,
+            &event.content,
+        );
+        let mut claimed = None;
+        let checked = validate_nip98_token_at(
+            &token,
+            url,
+            "GET",
+            None,
+            BodyBinding::NoBody,
+            event.created_at.as_u64() as i64,
+            |id, pubkey| {
+                claimed = Some((id.to_string(), pubkey.to_string()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let signer = keys.public_key().to_hex();
+        assert_eq!(claimed, Some((computed.to_hex(), signer.clone())));
+        assert_eq!(checked.pubkey, signer);
     }
 
     #[test]

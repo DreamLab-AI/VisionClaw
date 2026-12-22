@@ -249,11 +249,9 @@ pub struct NostrService {
 
 impl NostrService {
     pub fn new() -> Self {
-        let power_users = std::env::var("POWER_USER_PUBKEYS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
+        let power_users = crate::config::feature_access::parse_pubkeys(
+            &std::env::var("POWER_USER_PUBKEYS").unwrap_or_default(),
+        );
 
         let token_expiry = std::env::var("AUTH_TOKEN_EXPIRY")
             .unwrap_or_else(|_| "3600".to_string())
@@ -345,7 +343,7 @@ impl NostrService {
                     Ok(user) => {
                         // Check if session is still valid (not expired)
                         let now = time::timestamp_seconds();
-                        if now - user.last_seen <= self.token_expiry {
+                        if Self::restorable(&user, now, self.token_expiry) {
                             info!(
                                 "[NostrService] Restored session for user: {}",
                                 &user.pubkey[..16.min(user.pubkey.len())]
@@ -354,7 +352,7 @@ impl NostrService {
                             restored_count += 1;
                         } else {
                             debug!(
-                                "[NostrService] Skipping expired session for user: {}",
+                                "[NostrService] Skipping expired or misnamed session for user: {}",
                                 &key[redis_keys::USER_DATA.len()..]
                             );
                         }
@@ -374,6 +372,13 @@ impl NostrService {
             restored_count
         );
         Ok(restored_count)
+    }
+
+    /// Whether a session read back from Redis may be used again: it is still
+    /// fresh, and stored under the canonical key that logout and refresh use.
+    #[cfg(any(feature = "redis", test))]
+    fn restorable(user: &NostrUser, now: i64, token_expiry: i64) -> bool {
+        crate::uri::is_pubkey_hex(&user.pubkey) && now - user.last_seen <= token_expiry
     }
 
     /// Persist user session to Redis
@@ -519,17 +524,17 @@ impl NostrService {
             .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
 
         let mut feature_access = self.feature_access.write().await;
-        if feature_access.register_new_user(&event.pubkey) {
-            info!("Registered new user with basic access: {}", event.pubkey);
+        if feature_access.register_new_user(&checked.pubkey) {
+            info!("Registered new user with basic access: {}", checked.pubkey);
         }
 
         let now = time::now();
-        let is_power_user = self.power_user_pubkeys.contains(&event.pubkey);
+        let is_power_user = self.power_user_pubkeys.contains(&checked.pubkey);
 
         let session_token = Uuid::new_v4().to_string();
 
         let user = NostrUser {
-            pubkey: event.pubkey.clone(),
+            pubkey: checked.pubkey.clone(),
             npub: pubkey
                 .to_bech32()
                 .map_err(|_| NostrError::NostrError(EventError::InvalidId))?,
@@ -719,7 +724,10 @@ impl NostrService {
     }
 
     pub async fn is_power_user(&self, pubkey: &str) -> bool {
-        if let Some(user) = self.get_user(pubkey).await {
+        // Asked about keys named in requests as well as verified ones; users
+        // are held by canonical key.
+        let pubkey = crate::services::role_store::canonicalise_pubkey(pubkey);
+        if let Some(user) = self.get_user(&pubkey).await {
             user.is_power_user
         } else {
             false
@@ -1207,5 +1215,74 @@ mod session_sunset_tests {
         assert!(service.refresh_session(&pubkey).await.is_err());
         service.legacy_sessions_enabled = true;
         assert!(service.validate_session(&pubkey, "old-token").await);
+    }
+}
+
+#[cfg(test)]
+mod key_spelling_tests {
+    use super::*;
+
+    fn key() -> String {
+        Keys::generate().public_key().to_hex()
+    }
+
+    #[test]
+    fn a_configured_key_counts_however_it_is_spelled() {
+        let key = key();
+        for configured in [key.clone(), format!(" {} ", key.to_ascii_uppercase())] {
+            let list = crate::config::feature_access::parse_pubkeys(&format!(",{configured},"));
+            assert_eq!(list, [key.clone()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_power_user_is_one_user_however_the_question_is_spelled() {
+        let key = key();
+        let service = NostrService::new().with_power_users(vec![key.clone()]);
+        service.create_user_for_test(&key).await.unwrap();
+        assert!(service.is_power_user(&key).await);
+        assert!(service.is_power_user(&key.to_ascii_uppercase()).await);
+    }
+
+    #[test]
+    fn a_stored_session_is_restored_only_under_the_canonical_key() {
+        let stored = |pubkey: String, last_seen: i64| NostrUser {
+            pubkey,
+            npub: String::new(),
+            is_power_user: false,
+            api_keys: ApiKeys::default(),
+            last_seen,
+            session_token: Some("token".into()),
+        };
+        let key = key();
+        assert!(NostrService::restorable(
+            &stored(key.clone(), 100),
+            100,
+            3600
+        ));
+        assert!(!NostrService::restorable(
+            &stored(key.clone(), 100),
+            9_000,
+            3600
+        ));
+        assert!(!NostrService::restorable(
+            &stored(key.to_ascii_uppercase(), 100),
+            100,
+            3600
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_session_answers_only_to_the_stored_key() {
+        let mut service = NostrService::new();
+        service.legacy_sessions_enabled = true;
+        let key = key();
+        let mut user = service.create_user_for_test(&key).await.unwrap();
+        user.session_token = Some("token".into());
+        service.users.write().await.insert(key.clone(), user);
+        assert!(service.validate_session(&key, "token").await);
+        let shouted = key.to_ascii_uppercase();
+        assert!(!service.validate_session(&shouted, "token").await);
+        assert!(service.refresh_session(&shouted).await.is_err());
     }
 }

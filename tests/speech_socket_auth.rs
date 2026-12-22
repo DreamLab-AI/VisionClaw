@@ -1187,6 +1187,106 @@ async fn a_login_needs_a_fresh_event_made_for_it() {
     assert!(accepted.is_empty(), "accepted: {accepted:?}");
 }
 
+/// `event` respelled three ways that decode to the same bytes: its `id`,
+/// `pubkey` or `sig` in upper-case hex.
+fn respelled(event: &str) -> Vec<(&'static str, String)> {
+    ["id", "pubkey", "sig"]
+        .into_iter()
+        .map(|field| {
+            let mut v: Value = serde_json::from_str(event).unwrap();
+            v[field] = v[field].as_str().unwrap().to_ascii_uppercase().into();
+            (field, v.to_string())
+        })
+        .collect()
+}
+
+#[actix_web::test]
+async fn a_used_event_stays_used_however_it_is_spelled() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    let b64 = |event: &str| base64::engine::general_purpose::STANDARD.encode(event);
+
+    // Every socket, by both carriers.
+    for r in ROUTES.iter().filter(|r| r.path != "/ws/presence") {
+        let own = ("Origin", w.own_origin());
+        let event = w.signed_event(&w.editor, r.path);
+        let got = w
+            .status(r.path, &[own.clone(), World::as_protocol(&event)])
+            .await;
+        v.expect(r.path, "first use", got, 101);
+        for (field, again) in respelled(&event) {
+            let header = ("Authorization", format!("Nostr {}", b64(&again)));
+            for (carrier, credential) in
+                [("protocol", World::as_protocol(&again)), ("header", header)]
+            {
+                let got = w.status(r.path, &[own.clone(), credential]).await;
+                v.expect(r.path, &format!("{field} respelled, {carrier}"), got, 401);
+            }
+        }
+    }
+
+    // The sign-in frame.
+    let event = w.signed_event(&w.editor, "/ws/speech");
+    let frame =
+        |event: &str| M::Text(json!({"type": "authenticate", "event": b64(event)}).to_string());
+    let mut ws = w.unsigned_speech().await;
+    ws.send(frame(&event)).await.unwrap();
+    wait_text(&mut ws, "authenticate_success").await;
+    for (field, again) in respelled(&event) {
+        let mut ws = w.unsigned_speech().await;
+        ws.send(frame(&again)).await.unwrap();
+        let heard = overheard(&mut ws, QUIET).await;
+        if heard.iter().any(|t| t.contains("authenticate_success")) {
+            v.0.push(format!("/ws/speech: {field} respelled, frame: signed in"));
+        }
+    }
+
+    // A read and a write over HTTP.
+    for (method, path) in [
+        ("GET", "/api/auth/nostr/features"),
+        ("POST", "/api/auth/nostr/api-keys"),
+    ] {
+        let url = format!("{}{path}", w.own_origin());
+        let send = |event: String| {
+            reqwest::Client::new()
+                .request(method.parse().unwrap(), &url)
+                .header("Authorization", format!("Nostr {}", b64(&event)))
+                .header("Content-Type", "application/json")
+                .body(if method == "POST" { "{}" } else { "" })
+                .send()
+        };
+        let event = World::event(&w.editor, Kind::HttpAuth, method, &url, 0);
+        for (field, fresh) in respelled(&World::event(&w.editor, Kind::HttpAuth, method, &url, 0)) {
+            let got = send(fresh).await.unwrap().status().as_u16();
+            v.expect(
+                path,
+                &format!("{method}, {field} respelled, unused"),
+                got,
+                401,
+            );
+        }
+        let first = send(event.clone()).await.unwrap().status().as_u16();
+        if first == 401 || first == 404 {
+            v.0.push(format!("{method} {path}: first use: {first}"));
+        }
+        for (field, again) in respelled(&event) {
+            let got = send(again).await.unwrap().status().as_u16();
+            v.expect(path, &format!("{method}, {field} respelled"), got, 401);
+        }
+    }
+
+    // The login.
+    let event = w.login_event(&w.editor);
+    assert!(w.login(&event).await.is_some(), "a fresh login event works");
+    for (field, again) in respelled(&event) {
+        if w.login(&again).await.is_some() {
+            v.0.push(format!("login: {field} respelled: a session"));
+        }
+    }
+    v.done();
+}
+
 // ---- 6. Limits -------------------------------------------------------------
 
 #[actix_web::test]

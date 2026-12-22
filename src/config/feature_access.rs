@@ -1,3 +1,4 @@
+use crate::services::role_store::canonicalise_pubkey;
 use log::info;
 use std::env;
 
@@ -10,6 +11,14 @@ pub struct FeatureAccess {
 
     pub power_users: Vec<String>,
     pub settings_sync_enabled: Vec<String>,
+}
+
+/// The keys in a comma-separated setting, in the form keys are compared in.
+pub(crate) fn parse_pubkeys(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(canonicalise_pubkey)
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 impl FeatureAccess {
@@ -27,16 +36,11 @@ impl FeatureAccess {
     }
 
     fn load_pubkeys_from_env(var_name: &str) -> Vec<String> {
-        env::var(var_name)
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
+        parse_pubkeys(&env::var(var_name).unwrap_or_default())
     }
 
     pub fn register_new_user(&mut self, pubkey: &str) -> bool {
-        let pubkey = pubkey.to_string();
+        let pubkey = canonicalise_pubkey(pubkey);
 
         if self.approved_pubkeys.contains(&pubkey) {
             return false;
@@ -55,27 +59,31 @@ impl FeatureAccess {
     }
 
     pub fn has_access(&self, pubkey: &str) -> bool {
-        self.approved_pubkeys.contains(&pubkey.to_string())
+        self.approved_pubkeys.contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn has_perplexity_access(&self, pubkey: &str) -> bool {
-        self.perplexity_enabled.contains(&pubkey.to_string())
+        self.perplexity_enabled
+            .contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn has_openai_access(&self, pubkey: &str) -> bool {
-        self.openai_enabled.contains(&pubkey.to_string())
+        self.openai_enabled.contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn has_ragflow_access(&self, pubkey: &str) -> bool {
-        self.ragflow_enabled.contains(&pubkey.to_string())
+        self.ragflow_enabled.contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn is_power_user(&self, pubkey: &str) -> bool {
-        self.power_users.contains(&pubkey.to_string())
+        self.power_users.contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn can_sync_settings(&self, pubkey: &str) -> bool {
-        self.is_power_user(pubkey) || self.settings_sync_enabled.contains(&pubkey.to_string())
+        self.is_power_user(pubkey)
+            || self
+                .settings_sync_enabled
+                .contains(&canonicalise_pubkey(pubkey))
     }
 
     pub fn has_feature_access(&self, pubkey: &str, feature: &str) -> bool {
@@ -122,6 +130,27 @@ mod tests {
         env::set_var("PERPLEXITY_ENABLED_PUBKEYS", "pub1,pub2");
         env::set_var("OPENAI_ENABLED_PUBKEYS", "pub1");
         env::set_var("SETTINGS_SYNC_ENABLED_PUBKEYS", "pub2");
+    }
+
+    #[test]
+    fn a_configured_key_counts_however_it_is_spelled() {
+        let key = "ab".repeat(32);
+        let shouted = key.to_ascii_uppercase();
+        for configured in [&key, &shouted] {
+            let mut access = FeatureAccess {
+                approved_pubkeys: parse_pubkeys(configured),
+                perplexity_enabled: parse_pubkeys(configured),
+                openai_enabled: parse_pubkeys(configured),
+                ragflow_enabled: parse_pubkeys(configured),
+                power_users: parse_pubkeys(configured),
+                settings_sync_enabled: parse_pubkeys(configured),
+            };
+            for asked in [&key, &shouted] {
+                assert!(access.has_access(asked));
+                assert_eq!(access.get_available_features(asked).len(), 5);
+                assert!(!access.register_new_user(asked), "already registered");
+            }
+        }
     }
 
     #[test]
