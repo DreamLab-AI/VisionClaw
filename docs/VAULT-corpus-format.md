@@ -2,7 +2,7 @@
 title: VAULT — authored corpus format (Obsidian vault)
 version: 4.0.0
 status: living
-verified_commit: 6775a789cbbf3b56d645bcee7dc08815fbe18548
+verified_commit: 6cca64519e23585ebe2c99adb4080f5ce9f19a9b
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
 owner: jjohare
 domain: VAULT-corpus-format
@@ -349,7 +349,7 @@ links are always vault-root-relative `assets/<file>`.
 
 The corpus is written in vocabulary 3 (visionGraph ADR-VG-010 to ADR-VG-013).
 VisionClaw reads version 3 or later and nothing older (ADR-2221, amendment of
-2026-12-21): a vocabulary file of version 1 or 2 is refused when it is loaded,
+2026-12-22): a vocabulary file of version 1 or 2 is refused when it is loaded,
 which stops the `vault` command, the build and the corpus sync, and the message
 names the migration, `ontomark migrate m0002-vocabulary-v3`.
 
