@@ -525,7 +525,10 @@ mod tests {
         assert_eq!(from("127.0.0.1", &[real]), "198.51.100.9");
         // The caller wrote the first entry, our proxy the last.
         assert_eq!(
-            from("127.0.0.1", &[("X-Forwarded-For", "192.0.2.1, 198.51.100.9")]),
+            from(
+                "127.0.0.1",
+                &[("X-Forwarded-For", "192.0.2.1, 198.51.100.9")]
+            ),
             "198.51.100.9"
         );
         assert_eq!(from("127.0.0.1", &[("X-Real-IP", "junk")]), "127.0.0.1");

@@ -7,11 +7,8 @@ use visionclaw_server::{
     api_routes,
     config::AppFullSettings,
     handlers::{
-        graph_export_handler,
-        metrics_handler, nostr_handler,
-        presence_handler::{
-            new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
-        },
+        graph_export_handler, metrics_handler, nostr_handler,
+        presence_handler::{new_room_registry, new_seen_nonce_cache, PresenceHandlerState},
         validation_handler,
     },
     services::nostr_bridge::NostrBridge,

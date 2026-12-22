@@ -799,8 +799,14 @@ mod tests {
             ("host", "https://evil.example/api/solid/pods/init?a=1"),
             ("port", "https://kg.example:8443/api/solid/pods/init?a=1"),
             ("no /api", "https://kg.example/solid/pods/init?a=1"),
-            ("more /api", "https://kg.example/api/api/solid/pods/init?a=1"),
-            ("trailing slash", "https://kg.example/api/solid/pods/init/?a=1"),
+            (
+                "more /api",
+                "https://kg.example/api/api/solid/pods/init?a=1",
+            ),
+            (
+                "trailing slash",
+                "https://kg.example/api/solid/pods/init/?a=1",
+            ),
             ("path case", "https://kg.example/api/solid/pods/Init?a=1"),
             ("query", "https://kg.example/api/solid/pods/init?a=2"),
             ("no query", "https://kg.example/api/solid/pods/init"),

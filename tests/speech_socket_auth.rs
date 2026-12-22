@@ -31,17 +31,19 @@ use tokio_tungstenite::tungstenite::{
     Error as WsError, Message as M,
 };
 
+use visionclaw_server::api_routes;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::handlers;
 use visionclaw_server::handlers::presence_handler::{
-    new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+    new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
 };
 use visionclaw_server::middleware::RbacGate;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
+use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::services::speech_service::SpeechService;
 
 type Ws =
@@ -290,12 +292,15 @@ impl World {
         let nostr_data = web::Data::new(NostrService::new());
         state.nostr_service = Some(nostr_data.clone());
         let features = state.feature_access.clone();
+        let rooms = PresenceRoomSettings::from_values(None, None, None);
         let presence = web::Data::new(PresenceHandlerState {
             registry: new_room_registry(),
             identity_verifier: Arc::new(
                 visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier::new(),
             ),
             seen_nonces: new_seen_nonce_cache(),
+            max_members_per_room: rooms.max_members_per_room,
+            admission: Arc::new(ConfiguredRoomAdmission::new(rooms)),
         });
         let solid = handlers::init_solid_state().await;
         let state = web::Data::new(state);
@@ -306,27 +311,7 @@ impl World {
                 .app_data(features.clone())
                 .app_data(presence.clone())
                 .app_data(solid.clone())
-                .route(
-                    "/wss",
-                    web::get().to(handlers::socket_flow_handler::socket_flow_handler),
-                )
-                .route(
-                    "/wss/agent-events",
-                    web::get().to(visionclaw_server::agent_events::agent_events_ws),
-                )
-                .route("/ws/presence", web::get().to(ws_presence))
-                .route(
-                    "/ws/speech",
-                    web::get().to(handlers::speech_socket_handler::speech_socket_handler),
-                )
-                .route(
-                    "/ws/mcp-relay",
-                    web::get().to(handlers::mcp_relay_handler::mcp_relay_handler),
-                )
-                .route(
-                    "/ws/client-messages",
-                    web::get().to(handlers::client_messages_handler::websocket_client_messages),
-                )
+                .configure(api_routes::configure_root)
                 .service(
                     web::scope("/api")
                         .wrap(RbacGate::from_env())
@@ -898,6 +883,20 @@ async fn every_socket_refuses_a_foreign_or_missing_origin() {
         v.expect(r.path, "no origin", got, want);
     }
     v.done();
+}
+
+/// Without `ORCHESTRATOR_WS_URL` the relay connects nowhere and says so, after
+/// the sign-in, which still comes first.
+#[actix_web::test]
+async fn the_relay_without_a_target_answers_503() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    std::env::remove_var("ORCHESTRATOR_WS_URL");
+    let path = "/ws/mcp-relay";
+    let own = ("Origin", w.own_origin());
+    assert_eq!(w.status(path, &[own.clone()]).await, 401);
+    let signed = w.signed_protocol(&w.editor, path);
+    assert_eq!(w.status(path, &[own, signed]).await, 503);
 }
 
 #[actix_web::test]

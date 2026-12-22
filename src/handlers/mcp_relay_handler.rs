@@ -439,9 +439,11 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for MCPRelayActor {
     }
 }
 
-/// Where the relay connects, from `ORCHESTRATOR_WS_URL`.
+/// Where the relay connects, from `ORCHESTRATOR_WS_URL`. There is no default:
+/// without an address the relay answers 503.
 fn target(configured: Option<String>) -> Option<String> {
-    Some(configured.unwrap_or_else(|| "ws://multi-agent-container:3002/ws".to_string()))
+    let url = configured?.trim().to_string();
+    (url.starts_with("ws://") || url.starts_with("wss://")).then_some(url)
 }
 
 pub async fn mcp_relay_handler(
@@ -474,7 +476,13 @@ mod tests {
 
     #[test]
     fn the_relay_connects_only_where_it_is_configured_to() {
-        for unset in [None, Some(""), Some("  "), Some("orchestrator:3002"), Some("http://a/ws")] {
+        for unset in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("orchestrator:3002"),
+            Some("http://a/ws"),
+        ] {
             assert_eq!(target(unset.map(String::from)), None, "{unset:?}");
         }
         for set in ["ws://10.0.0.2:3002/ws", "wss://relay.example/ws"] {
