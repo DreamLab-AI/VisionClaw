@@ -292,8 +292,11 @@ file `PRESENCE_ROOM_MEMBERS_FILE` names:
 { "urn:visionclaw:room:sha256-12-0123456789ab": ["did:nostr:<64 hex>"] }
 ```
 
-The file is read at each entry to a private room, so a change needs no restart. If it is unset,
-unreadable or malformed, private rooms refuse everyone and public rooms are unaffected. If
+The file is read at each entry to a private room and once a second for each member in one, so a
+change needs no restart, and whoever is taken off the list is put out within about a second (close
+code 4403). If it is unset, unreadable or malformed, private rooms refuse everyone, those inside
+included, and public rooms are unaffected. Replace the file in one step (write a new one beside it
+and rename it), so that a half-written list empties no room. If
 `PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
 corrected, because the server cannot tell which room was meant.
 
@@ -345,7 +348,9 @@ or expired, when the session is logged out or expired, when the role falls below
 route's level, and when a caller who signed in with power-user rights loses them. The
 client reconnects with a new signature if it may. A caller who signed with their own
 key keeps the socket while the role holds: the server issued them nothing it could
-withdraw. `/ws/presence` is not watched: its challenge proves only the key.
+withdraw. `/ws/presence` is watched for the list of a private room only: its challenge
+proves the key, and no role is asked for. An Editor who becomes a Viewer keeps `/wss`,
+and each layout write is answered `layoutWriteRefused` with the role.
 
 **Speech (`/ws/speech`).** Without a credential the socket opens, but accepts nothing
 except `authenticate`, is sent nothing but the greeting, and is closed with code

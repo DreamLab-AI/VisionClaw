@@ -233,6 +233,49 @@ async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
     assert_eq!(removed.close_code(), Some(4403), "{removed:?}");
 }
 
+/// Whoever is taken off the list leaves the room, though they say nothing; those
+/// still on it and those in a public room stay.
+#[actix_web::test]
+async fn a_member_taken_off_the_list_is_put_out_of_the_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stays, goes) = (key(), key());
+    let list = |keys: &[&Keypair]| {
+        let dids: Vec<_> = keys
+            .iter()
+            .map(|k| format!("did:nostr:{}", pubkey(k)))
+            .collect();
+        serde_json::json!({ PRIVATE_ROOM: dids }).to_string()
+    };
+    let file = members_file(&dir, &list(&[&stays, &goes]));
+    let url = serve(None, Some(PRIVATE_ROOM), Some(&file)).await;
+    let mut inside = Vec::new();
+    for (k, room) in [
+        (&goes, PRIVATE_ROOM),
+        (&stays, PRIVATE_ROOM),
+        (&goes, DEMO_ROOM),
+    ] {
+        let Entry::Joined(socket, _) = enter(&url, room, k).await else {
+            panic!("{room} admits them")
+        };
+        inside.push(socket);
+    }
+    std::fs::write(&file, list(&[&stays])).unwrap();
+    // How each socket ends within three seconds, if it does.
+    let ending = |mut socket: Box<Socket>| async move {
+        let end = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            match tokio::time::timeout_at(end, socket.next()).await {
+                Err(_) => return None,
+                Ok(Some(Ok(Message::Close(frame)))) => return frame.map(|f| u16::from(f.code)),
+                Ok(Some(Ok(_))) => {}
+                Ok(_) => return Some(0),
+            }
+        }
+    };
+    let endings = futures::future::join_all(inside.into_iter().map(ending)).await;
+    assert_eq!(endings, [Some(4403), None, None]);
+}
+
 /// Every way of not knowing the list refuses the private room and leaves the public one alone.
 #[actix_web::test]
 async fn a_list_that_cannot_be_read_refuses_the_private_room_only() {

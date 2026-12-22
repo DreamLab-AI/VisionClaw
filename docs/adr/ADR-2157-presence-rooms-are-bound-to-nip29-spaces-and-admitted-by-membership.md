@@ -102,3 +102,7 @@ Evidence: `tests/xr_room_admission.rs`, over a real server and real signatures. 
 ## Note — 2026-12-22 (`e2d81189c`)
 
 A room id and a DID are parsed to lower case, so a room has one member limit however its id is spelled.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+A live session in a private room is asked about again every second, and closed with 4403 when its key is no longer on the operator's list or the list cannot be read. This corrects "no re-check of a live session" above for the configured implementation. The signed 39002 list, and with it D = 90 s, is still not implemented.

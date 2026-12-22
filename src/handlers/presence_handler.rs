@@ -34,6 +34,10 @@ const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
+/// How often a room is asked whether it still admits a member who is in it: the
+/// longest a removed member stays.
+const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
+
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
 /// The room is private and this key is not on its list, or the list could not be read.
 const CLOSE_CODE_NOT_ADMITTED: u16 = 4403;
@@ -145,6 +149,8 @@ enum SessionPhase {
     Joined {
         avatar_id: AvatarId,
         room_addr: actix::Addr<PresenceActor>,
+        room: RoomId,
+        member: Did,
     },
 }
 
@@ -357,7 +363,9 @@ impl PresenceSession {
                         }
                         act.phase = SessionPhase::Joined {
                             avatar_id: ack.avatar_id,
-                            room_addr: room_addr_for_state.clone(),
+                            room_addr: room_addr_for_state,
+                            room: room_for_join.clone(),
+                            member: verified,
                         };
                         info!(room = %room_for_join, "presence session joined");
                     }
@@ -383,6 +391,7 @@ impl PresenceSession {
             SessionPhase::Joined {
                 avatar_id,
                 room_addr,
+                ..
             } => (avatar_id.clone(), room_addr.clone()),
             _ => {
                 close_with(ctx, CLOSE_CODE_VALIDATION, "binary before auth");
@@ -426,6 +435,20 @@ impl PresenceSession {
         }
     }
 
+    /// End the session of a member the room no longer admits.
+    fn check_membership(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        if let SessionPhase::Joined { room, member, .. } = &self.phase {
+            if self.state.admission.admit(room, member).is_err() {
+                info!(%room, %member, "no longer admitted; closing");
+                close_with(
+                    ctx,
+                    CLOSE_CODE_NOT_ADMITTED,
+                    "no longer admitted to this room",
+                );
+            }
+        }
+    }
+
     fn heartbeat(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
         if Instant::now().duration_since(self.last_heartbeat) > HEARTBEAT_INTERVAL * 2 {
             warn!("client heartbeat missed; closing");
@@ -465,12 +488,14 @@ impl Actor for PresenceSession {
             act.heartbeat(ctx);
             act.enforce_handshake_deadline(ctx);
         });
+        ctx.run_interval(MEMBERSHIP_CHECK, Self::check_membership);
     }
 
     fn stopping(&mut self, _ctx: &mut Self::Context) -> actix::Running {
         if let SessionPhase::Joined {
             avatar_id,
             room_addr,
+            ..
         } = &self.phase
         {
             room_addr.do_send(LeaveRoom {
