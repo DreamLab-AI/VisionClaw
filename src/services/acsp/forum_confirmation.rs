@@ -161,7 +161,9 @@ pub enum FailureClass {
     /// The forum answers, but holds no decision on a case whose approval
     /// VisionClaw holds (and whose forward it did not refuse): retried
     /// slowly, as an outage, never applied, and released by itself when the
-    /// forum serves the decision (independent review 19, A-1).
+    /// forum serves the decision. After a day it also asks
+    /// for a person. Both the API and the relay must have been read and be
+    /// empty; an omission by one of them is another class.
     NotHeld,
     /// What the forum served does not verify: possible tampering.
     InvalidResponse,
@@ -575,7 +577,19 @@ pub(crate) fn verify_forum_view(
     // 2. Exactly one first-order decision; at most one successor of each.
     let roots: Vec<&NostrEvent> = events.iter().filter(|e| supersedes_target(&e.tags).is_none()).collect();
     let root = match roots.as_slice() {
-        [] => return Err(ForumFailure::disagreement(format!("the forum holds no decision on case {case_id}"))),
+        // Not "no decision": the forum serves a part of the chain, or its
+        // relay holds what the API leaves out (review 25, finding 9).
+        [] if !events.is_empty() => {
+            return Err(ForumFailure::invalid(format!(
+                "the forum serves {} superseding decision(s) on case {case_id} without the first-order decision they \
+                 start from",
+                events.len()
+            )))
+        }
+        [] => {
+            relay_omission(case_id, relay_events, &by_decision, &HashSet::new(), authority)?;
+            return Err(ForumFailure::disagreement(format!("the forum holds no decision on case {case_id}")));
+        }
         [one] => *one,
         many => {
             return Err(ForumFailure::disagreement(format!(
@@ -720,6 +734,36 @@ pub(crate) fn verify_forum_view(
     // chain. Anything else on the relay for this `d` is ignored, so nobody
     // can deny a case by publishing junk under its id.
     let chain_signers: HashSet<String> = events.iter().map(|e| e.pubkey.to_ascii_lowercase()).collect();
+    relay_omission(case_id, relay_events, &by_decision, &chain_signers, authority)?;
+    // 6. The outcome in force, by THE statement over the verified links.
+    let in_force = outcome_in_force_of_chain(case_id, &stored.proposal_json, &links)
+        .map_err(|e| {
+            ForumFailure::unreachable(format!(
+                "the forum's chain could not be evaluated here: {e}"
+            ))
+        })?
+        .ok_or_else(|| {
+            ForumFailure::disagreement(format!(
+                "the forum's chain on case {case_id} has no first-order decision"
+            ))
+        })?;
+    Ok(VerifiedChain {
+        links,
+        supersessions,
+        in_force,
+    })
+}
+
+/// `Err` when the relay holds a decision on `case_id` that VisionClaw could
+/// admit (it verifies, and its signer is on the roster or among
+/// `chain_signers`) and the API did not serve.
+fn relay_omission(
+    case_id: &str,
+    relay_events: &[NostrEvent],
+    by_decision: &HashMap<String, &ForumDecisionRow>,
+    chain_signers: &HashSet<String>,
+    authority: &DecisionAuthority,
+) -> Result<(), ForumFailure> {
     for e in relay_events {
         let decision = decision_id_for_event(&e.id);
         if e.kind != crate::services::acsp::events::KIND_ACTION_RESPONSE as u64
@@ -746,11 +790,7 @@ pub(crate) fn verify_forum_view(
             e.id, e.pubkey
         )));
     }
-    // 6. The outcome in force, by THE statement over the verified links.
-    let in_force = outcome_in_force_of_chain(case_id, &stored.proposal_json, &links)
-        .map_err(|e| ForumFailure::unreachable(format!("the forum's chain could not be evaluated here: {e}")))?
-        .ok_or_else(|| ForumFailure::disagreement(format!("the forum's chain on case {case_id} has no first-order decision")))?;
-    Ok(VerifiedChain { links, supersessions, in_force })
+    Ok(())
 }
 
 /// The failure of a forum chain that holds a link signed by a key
@@ -865,7 +905,20 @@ pub(crate) async fn ask_forum(
         }
         Err(e) if e.why.starts_with("the forum holds no decision") => {
             let refused_forward = forward.is_some_and(|f| !f.starts_with("published"));
-            let class = if refused_forward { FailureClass::Disagreement } else { FailureClass::NotHeld };
+            // "The forum does not hold it" takes both answers, API and relay.
+            let class = match &view.relay {
+                _ if refused_forward => FailureClass::Disagreement,
+                Ok(_) => FailureClass::NotHeld,
+                Err(why) => {
+                    return ForumAnswer {
+                        verdict: Err(ForumFailure::unreachable(format!(
+                            "{}, and the relay could not be asked whether it does ({why})",
+                            e.why
+                        ))),
+                        chain: None,
+                    }
+                }
+            };
             let why = match (&local.signer, refused_forward) {
                 (Some(signer), true) => format!(
                     "{}: the forum refused to store the approval {} of roster key {signer}{} (a roster key must be a \
@@ -1891,7 +1944,7 @@ mod tests {
         let reason = w.last_reason("vc-elev-a").await;
         assert!(reason.starts_with(FORUM_UNCONFIRMED) && reason.contains("tried again automatically in 60 s"), "{reason}");
         let log = w.repo.transitions_for("vc-elev-a").await.unwrap();
-        let plan = unconfirmed_plan(&log).unwrap();
+        let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
         assert_eq!(plan.attempts, 1);
         let next = plan.next_at_ms.unwrap();
         // The lifecycle view shows it, with when it is tried again.
@@ -2016,7 +2069,7 @@ mod tests {
         );
         let reason = w.last_reason("vc-elev-outsider").await;
         assert!(reason.contains("[disagreement]") && reason.contains("a person must look"), "{reason}");
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-outsider").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-outsider").await.unwrap(), wall_ms()).unwrap();
         assert!(plan.needs_person && plan.next_at_ms.is_none(), "{plan:?}");
         // Never released by the drive, however long it waits.
         assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 7 * 86_400_000, &w.live).await.is_empty());
@@ -2229,7 +2282,7 @@ mod tests {
         loop {
             log.push(t("claim", "applying", None, at));
             log.push(t("application_failed", "failed", Some(&held), at));
-            let plan = unconfirmed_plan(&log).unwrap();
+            let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
             match plan.next_at_ms {
                 Some(next) => {
                     waits.push((next - at) / 60_000);
@@ -2241,18 +2294,18 @@ mod tests {
         }
         assert_eq!(&waits[..6], &[1, 2, 4, 8, 16, 30]);
         assert!(waits[6..].iter().all(|w| *w == 30));
-        let plan = unconfirmed_plan(&log).unwrap();
+        let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
         assert!(plan.last_at_ms - plan.first_at_ms >= 24 * 3_600_000, "{plan:?}");
         // A person's retry starts a new run.
         log.push(t("retry", "approved", Some("retry requested by npub-admin"), at + 1));
         log.push(t("claim", "applying", None, at + 2));
         log.push(t("application_failed", "failed", Some(&held), at + 3));
-        let plan = unconfirmed_plan(&log).unwrap();
+        let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
         assert_eq!(plan.attempts, 1);
         assert_eq!(plan.next_at_ms, Some(at + 3 + 60_000));
         // Any other failure is not an unconfirmed one.
         log.push(t("application_failed", "failed", Some("no GitHub token"), at + 4));
-        assert!(unconfirmed_plan(&log).is_none());
+        assert!(unconfirmed_plan(&log, wall_ms()).is_none());
     }
 
     // -----------------------------------------------------------------------
@@ -2347,7 +2400,7 @@ mod tests {
         assert_eq!(w.status("vc-elev-skew").await, "failed");
         // A day of the same fault never makes it STUCK.
         w.repo.backdate_transitions("vc-elev-skew", 25 * 3_600_000).await.unwrap();
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-skew").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-skew").await.unwrap(), wall_ms()).unwrap();
         assert!(!plan.stuck && plan.class == FailureClass::NotConfigured, "{plan:?}");
         // The forum accepts the token again: the next drive's probe clears it.
         {
@@ -2377,7 +2430,11 @@ mod tests {
         assert_eq!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live).await, vec!["vc-elev-stuck".to_string()]);
         let case = w.claim("vc-elev-stuck").await;
         w.confirm(&case).await;
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-stuck").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-stuck").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
         assert!(plan.stuck && plan.next_at_ms.is_none(), "{plan:?}");
         assert!(w.last_reason("vc-elev-stuck").await.contains("STUCK"));
         // Still down at the next probe: still stuck.
@@ -2412,7 +2469,11 @@ mod tests {
         let case = w.claim("vc-elev-tamper").await;
         let p = w.confirm(&case).await;
         assert_eq!(held_failure(&p).class, FailureClass::InvalidResponse);
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-tamper").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-tamper").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
         assert!(plan.possible_tampering, "{plan:?}");
         assert_eq!(plan.next_at_ms, Some(plan.last_at_ms + FORUM_RETRY_MAX.as_millis() as i64));
         let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(&w.repo, &w.live.health)
@@ -2440,7 +2501,7 @@ mod tests {
         let case = w.claim("vc-elev-disagree").await;
         let p = w.confirm(&case).await;
         assert_eq!(held_failure(&p).class, FailureClass::Disagreement);
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-disagree").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-disagree").await.unwrap(), wall_ms()).unwrap();
         assert!(plan.needs_person && plan.next_at_ms.is_none() && !plan.stuck, "{plan:?}");
         assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 86_400_000, &w.live).await.is_empty());
     }
@@ -2488,7 +2549,9 @@ mod tests {
             action: "reject".into(),
             signed_at_s: 1 + n as i64,
         });
-        let in_force = outcome_in_force_of_chain("vc-elev-deep", &serde_json::json!({}), &links).unwrap().unwrap();
+        let in_force = outcome_in_force_of_chain("vc-elev-deep", &serde_json::json!({}), &links)
+            .unwrap()
+            .unwrap();
         assert!(in_force.depth >= CHAIN_DEPTH_BOUND, "{}", in_force.depth);
         assert!(!in_force.permits_application(), "a truncated chain permitted the application");
         let chain = VerifiedChain { links, supersessions: Vec::new(), in_force };
@@ -2546,9 +2609,10 @@ mod tests {
         let f = held_failure(&w.confirm(&case).await).clone();
         assert_eq!(f.class, FailureClass::NotHeld, "{f}");
         assert!(f.why.contains("the forum does not hold this decision"), "{f}");
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-empty").await.unwrap()).unwrap();
+        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-empty").await.unwrap(), wall_ms()).unwrap();
         assert!(!plan.needs_person && !plan.stuck && !plan.possible_tampering, "{plan:?}");
         let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
+        assert_eq!(plan.next_at_ms, Some(plan.last_at_ms + half_hour));
         // Still empty at the next probe: not released.
         assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await.is_empty());
         assert_eq!(w.status("vc-elev-empty").await, "failed");
@@ -2560,6 +2624,66 @@ mod tests {
         );
         let case = w.claim("vc-elev-empty").await;
         assert!(matches!(w.confirm(&case).await, PointOfUse::Proceed | PointOfUse::ProceedApiOnly(_)));
+    }
+
+    /// Review 25, finding 9: a forum that has not held the decision for a day
+    /// asks for a person, though nothing is added to the case's log while it
+    /// is only read again; and it says when it is read next.
+    #[tokio::test]
+    async fn a_decision_not_held_for_a_day_needs_a_person() {
+        let w = World::new().await;
+        let r = w.open("vc-elev-day", 1_000).await;
+        assert!(w
+            .intake()
+            .accept_for_test(&decide(&approver(), &r, "approve", 1_010))
+            .await
+            .is_some());
+        let case = w.claim("vc-elev-day").await;
+        assert_eq!(
+            held_failure(&w.confirm(&case).await).class,
+            FailureClass::NotHeld
+        );
+        let mut log = w.repo.transitions_for("vc-elev-day").await.unwrap();
+        for (hours, needs_person) in [(23, false), (25, true)] {
+            let now = wall_ms();
+            log.last_mut().unwrap().at_ms = now - hours * 3_600_000 - 1_000;
+            let plan = unconfirmed_plan(&log, now).unwrap();
+            assert_eq!(plan.needs_person, needs_person, "{plan:?}");
+            let next = plan.next_at_ms.expect("when it is read next");
+            assert!(
+                next > now && next <= now + FORUM_RETRY_MAX.as_millis() as i64,
+                "{plan:?}"
+            );
+        }
+    }
+
+    /// Review 25, finding 9: "not held" is only said when the API and the
+    /// relay are both empty. A superseding decision served without its first,
+    /// or a decision the relay holds and the API leaves out, is an answer that
+    /// does not verify; a relay that cannot be asked leaves it unknown.
+    #[tokio::test]
+    async fn an_omission_is_not_taken_for_not_held() {
+        // Only the superseding rejection.
+        let w = World::new().await;
+        let r = w.open("vc-elev-part", 1_000).await;
+        let d = decide(&approver(), &r, "approve", 1_010);
+        assert!(w.intake().accept_for_test(&d).await.is_some());
+        let case = w.claim("vc-elev-part").await;
+        let s = supersede(&approver(), "vc-elev-part", &d, "reject", 1_020);
+        w.forum.lock().unwrap().project(&s);
+        let f = held_failure(&w.confirm(&case).await).clone();
+        assert_eq!(f.class, FailureClass::InvalidResponse, "{f}");
+
+        // The relay holds the approval; the API serves nothing.
+        let w = World::new().await;
+        let r = w.open("vc-elev-omit", 1_000).await;
+        let d = decide(&approver(), &r, "approve", 1_010);
+        assert!(w.intake().accept_for_test(&d).await.is_some());
+        let case = w.claim("vc-elev-omit").await;
+        w.publish(&d);
+        w.forum.lock().unwrap().rows.clear();
+        let f = held_failure(&w.confirm(&case).await).clone();
+        assert_eq!(f.class, FailureClass::InvalidResponse, "{f}");
     }
 
     /// Independent review 19, A (R16-2): the forum's API clients follow no

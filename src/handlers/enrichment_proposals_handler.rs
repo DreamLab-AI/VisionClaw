@@ -2076,7 +2076,7 @@ pub(crate) async fn lifecycle_status_body_with(
                     // a configuration fault (not aged), a verified
                     // disagreement (a person must look) or an answer that
                     // did not verify (possible tampering).
-                    let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions).map(|plan| {
+                    let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions, crate::services::acsp::forum_confirmation::wall_ms()).map(|plan| {
                         serde_json::json!({
                             "class": plan.class,
                             "attempts": plan.attempts,
