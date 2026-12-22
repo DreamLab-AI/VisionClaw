@@ -1420,6 +1420,40 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
     v.done();
 }
 
+#[actix_web::test]
+async fn pod_subscriptions_leave_no_client_text_in_the_log() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let path = "/api/solid/.notifications";
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    let text = "https://pod.example/x\n[ERROR] marked-by-the-client";
+    for kind in ["sub", "unsub", "ack", "marked-by-the-client"] {
+        let frame = json!({"type": kind, "resource": text}).to_string();
+        ws.send(M::Text(frame)).await.unwrap();
+    }
+    ws.send(M::Text("marked-by-the-client".into()))
+        .await
+        .unwrap();
+    ws.send(M::Close(Some(CloseFrame {
+        code: 1000.into(),
+        reason: "marked-by-the-client".into(),
+    })))
+    .await
+    .unwrap();
+    assert!(ends(&mut ws, PATIENT).await);
+    let log = LOGGED.lock().unwrap().clone();
+    let marked: Vec<_> = log.iter().filter(|l| l.contains("marked-by")).collect();
+    assert!(marked.is_empty(), "{marked:#?}");
+    let user = w.editor.public_key().to_hex();
+    let named = log
+        .iter()
+        .filter(|l| l.contains("subscri") && l.contains(&user));
+    assert!(named.count() >= 2, "the log says who subscribed");
+}
+
 /// A browser session key signs requests for its owner; it may not trade itself
 /// for a session, neither the owner's nor one of its own.
 #[actix_web::test]

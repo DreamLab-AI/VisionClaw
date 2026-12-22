@@ -1449,6 +1449,11 @@ impl SolidNotificationWs {
             subscriptions: Vec::new(),
         }
     }
+
+    /// The user, for the log. What the client sends is never logged.
+    fn user(&self) -> &str {
+        self.pubkey.as_deref().unwrap_or("anonymous")
+    }
 }
 
 impl Actor for SolidNotificationWs {
@@ -1498,12 +1503,19 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
 
                 match serde_json::from_str::<SolidNotificationMessage>(&text) {
                     Ok(SolidNotificationMessage::Subscribe { resource }) => {
-                        info!("Client subscribing to: {}", resource);
                         if self.subscriptions.len() >= MAX_SUBSCRIPTIONS {
-                            warn!("Solid notifications: subscription limit reached");
+                            warn!(
+                                "Solid notifications: {} reached the subscription limit",
+                                self.user()
+                            );
                             return;
                         }
                         self.subscriptions.push(resource.clone());
+                        info!(
+                            "Solid notifications: {} subscribed, {} in all",
+                            self.user(),
+                            self.subscriptions.len()
+                        );
 
                         // ADR-2066: no storage watcher is registered anywhere for
                         // this resource — there was never any handler-level wiring
@@ -1511,16 +1523,18 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                         // `storage_rx` field this comment used to justify has been
                         // removed). This actor only tracks subscriptions for
                         // client-side filtering; it does not push change events.
-                        debug!("Subscription registered for: {}", resource);
-
                         let ack = SolidNotificationMessage::Ack { resource };
                         if let Ok(json) = serde_json::to_string(&ack) {
                             ctx.text(json);
                         }
                     }
                     Ok(SolidNotificationMessage::Unsubscribe { resource }) => {
-                        info!("Client unsubscribing from: {}", resource);
                         self.subscriptions.retain(|r| r != &resource);
+                        info!(
+                            "Solid notifications: {} unsubscribed, {} left",
+                            self.user(),
+                            self.subscriptions.len()
+                        );
                     }
                     Ok(SolidNotificationMessage::Ping) => {
                         let pong = SolidNotificationMessage::Pong;
@@ -1528,11 +1542,15 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                             ctx.text(json);
                         }
                     }
-                    Ok(msg) => {
-                        debug!("Received other solid message: {:?}", msg);
+                    Ok(_) => {
+                        debug!("Solid notifications: a message only the server sends");
                     }
                     Err(e) => {
-                        warn!("Failed to parse solid notification message: {}", e);
+                        warn!(
+                            "Solid notifications: unreadable message from {} ({:?} error)",
+                            self.user(),
+                            e.classify()
+                        );
                     }
                 }
             }
@@ -1544,7 +1562,8 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                 warn!("Binary messages not supported for solid notifications");
             }
             Ok(ws::Message::Close(reason)) => {
-                info!("WebSocket close requested: {:?}", reason);
+                let code = reason.map(|r| u16::from(r.code));
+                info!("Solid notifications: {} closed ({code:?})", self.user());
                 ctx.stop();
             }
             Ok(ws::Message::Continuation(_)) => {

@@ -78,8 +78,15 @@ fn clean(text: &str, max: usize) -> String {
     out
 }
 
-/// The lines an entry adds to `client.log`, each with its newline.
-fn file_lines(entry: &LogEntry, session: &str, correlation: &Uuid, timestamp: &str) -> Vec<String> {
+/// The lines `user`'s entry adds to `client.log`, each with its newline. The
+/// user is the verified one; everything after is what the client said.
+fn file_lines(
+    entry: &LogEntry,
+    user: &str,
+    session: &str,
+    correlation: &Uuid,
+    timestamp: &str,
+) -> Vec<String> {
     let session = clean(session, MAX_NAME);
     let optional = |text: &Option<String>| match text {
         Some(text) => clean(text, MAX_NAME),
@@ -90,7 +97,7 @@ fn file_lines(entry: &LogEntry, session: &str, correlation: &Uuid, timestamp: &s
         None => String::new(),
     };
     let mut lines = vec![format!(
-        "[{timestamp}] [{}] [{}] [corr:{correlation}] {session} - {} | UA: {} | URL: {}{data}\n",
+        "[{timestamp}] [user:{user}] [{}] [{}] [corr:{correlation}] {session} - {} | UA: {} | URL: {}{data}\n",
         clean(&entry.level, 16).to_uppercase(),
         clean(&entry.namespace, MAX_NAME),
         clean(&entry.message, MAX_TEXT),
@@ -99,17 +106,17 @@ fn file_lines(entry: &LogEntry, session: &str, correlation: &Uuid, timestamp: &s
     )];
     if let Some(stack) = &entry.stack {
         lines.push(format!(
-            "[{timestamp}] [STACK] [corr:{correlation}] {session} {}\n",
+            "[{timestamp}] [user:{user}] [STACK] [corr:{correlation}] {session} {}\n",
             clean(stack, MAX_TEXT)
         ));
     }
     lines
 }
 
-/// The line an entry adds to the server log.
-fn server_line(entry: &LogEntry, correlation: &Uuid) -> String {
+/// The line `user`'s entry adds to the server log.
+fn server_line(entry: &LogEntry, user: &str, correlation: &Uuid) -> String {
     format!(
-        "[CLIENT:{correlation}] {} - {}",
+        "[CLIENT:{correlation}] [user:{user}] {} - {}",
         clean(&entry.namespace, MAX_NAME),
         clean(&entry.message, MAX_TEXT)
     )
@@ -131,10 +138,10 @@ fn write_entries(
             break;
         }
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
-        for line in file_lines(entry, session, correlation, &timestamp) {
+        for line in file_lines(entry, user, session, correlation, &timestamp) {
             file.write_all(line.as_bytes())?;
         }
-        let line = server_line(entry, correlation);
+        let line = server_line(entry, user, correlation);
         match entry.level.as_str() {
             "error" => error!("{line}"),
             "warn" => warn!("{line}"),
@@ -262,8 +269,8 @@ mod tests {
     }
 
     fn all_lines(entry: &LogEntry, session: &str) -> Vec<String> {
-        let mut lines = file_lines(entry, session, &Uuid::nil(), "now");
-        lines.push(server_line(entry, &Uuid::nil()) + "\n");
+        let mut lines = file_lines(entry, "u", session, &Uuid::nil(), "now");
+        lines.push(server_line(entry, "u", &Uuid::nil()) + "\n");
         lines
     }
 
@@ -303,8 +310,8 @@ mod tests {
         for line in all_lines(&e, &long) {
             assert!(line.len() <= 16 * 1024, "{} bytes", line.len());
         }
-        let line = server_line(&entry("short"), &Uuid::nil());
-        assert!(line.ends_with("ui - short"), "{line}");
+        let line = server_line(&entry("short"), "u", &Uuid::nil());
+        assert!(line.ends_with("[user:u] ui - short"), "{line}");
     }
 
     #[actix_web::test]
@@ -321,6 +328,20 @@ mod tests {
         assert_eq!(write("log-test-two", 5), 5);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.lines().count() < 1105 + 100);
+    }
+
+    #[actix_web::test]
+    async fn every_line_names_the_verified_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("client.log");
+        let mut e = entry("m");
+        e.stack = Some("at x".into());
+        write_entries(&path, "log-test-named", &[e], "s", &Uuid::nil()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        for line in text.lines() {
+            assert!(line.contains("[user:log-test-named]"), "{line}");
+        }
     }
 
     #[actix_web::test]
