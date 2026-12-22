@@ -112,6 +112,12 @@ const ACSP_GLOW_COLOR: Color = Color(1.0, 0.62, 0.12, 1.0)
 # Hard cap on a single decide POST. A stalled request fires request_completed with
 # RESULT_TIMEOUT at this point, releasing the single-in-flight decision gate.
 const DECIDE_TIMEOUT_SEC: float = 10.0
+## Approve and Deny ask for a second press, because a button fires the moment the
+## trigger is pulled (ADR-2033) and a slipped ray cannot slide off to cancel. The
+## second press counts from CONFIRM_MIN_GAP_MS (sooner is one trigger bouncing)
+## until CONFIRM_SECONDS after the first.
+const CONFIRM_MIN_GAP_MS: int = 400
+const CONFIRM_SECONDS: float = 6.0
 
 var _avatar_count: int = 0
 var _mtp_ms: float = 0.0
@@ -130,6 +136,10 @@ var _pending_case_id: String = ""
 # decision, and the server's id for a decision awaiting the human's signer.
 var _decision_reasoning: String = ""
 var _signer_request_id: String = ""
+# The outcome whose button was pressed once and waits for its second press.
+var _confirm_outcome: String = ""
+var _confirm_armed_ms: int = 0
+var _confirm_timer: Timer = null
 var _open_case_count: int = 0
 var _pulse_time: float = 0.0
 
@@ -402,6 +412,10 @@ func _ready() -> void:
 	# Overlay wiring (nodes from HUD.tscn).
 	approve_button.pressed.connect(_on_approve_pressed)
 	deny_button.pressed.connect(_on_deny_pressed)
+	_confirm_timer = Timer.new()
+	_confirm_timer.one_shot = true
+	_confirm_timer.timeout.connect(_disarm_confirmation)
+	add_child(_confirm_timer)
 	if decide_http != null:
 		decide_http.request_completed.connect(_on_decide_completed)
 		# Bound every decide POST: without a finite timeout a stalled connection
@@ -418,8 +432,8 @@ func _ready() -> void:
 	scroll_up_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical -= DOC_SCROLL_STEP)
 	scroll_down_button.pressed.connect(func() -> void: doc_scroll.scroll_vertical += DOC_SCROLL_STEP)
 	# Hints on the overlay controls too (their hover-hints resolve the same way).
-	approve_button.set_meta(HINT_META, "Approve this case")
-	deny_button.set_meta(HINT_META, "Deny this case")
+	approve_button.set_meta(HINT_META, "Approve this case (press twice)")
+	deny_button.set_meta(HINT_META, "Deny this case (press twice)")
 	close_doc_button.set_meta(HINT_META, "Close the page card")
 	scroll_up_button.set_meta(HINT_META, "Scroll the page up")
 	scroll_down_button.set_meta(HINT_META, "Scroll the page down")
@@ -2633,6 +2647,9 @@ func configure_intervention(http_base: String, nostr_auth: RefCounted) -> void:
 
 ## Show the intervention panel for a broker case awaiting the operator's approval.
 func show_case(case_id: String, summary: String) -> void:
+	# A first press answers what was on the panel then, nothing shown since.
+	if case_id != _current_case_id or (case_summary != null and case_summary.text != summary):
+		_disarm_confirmation()
 	_current_case_id = case_id
 	if case_title != null:
 		case_title.text = "Awaiting approval — %s" % case_id
@@ -2647,6 +2664,7 @@ func show_case(case_id: String, summary: String) -> void:
 
 
 func clear_case() -> void:
+	_disarm_confirmation()
 	_current_case_id = ""
 	_close_reasoning_keyboard()
 	if intervention_panel != null:
@@ -2668,13 +2686,46 @@ func set_dwell_charge(ratio: float) -> void:
 
 
 func _on_approve_pressed() -> void:
-	_submit_decision("approve")
+	_press_decision("approve")
 
 
 func _on_deny_pressed() -> void:
-	_submit_decision("reject")
+	_press_decision("reject")
 
 
+# The first press of a decision button arms it; the second, on the same button
+# and for the same case, submits.
+func _press_decision(outcome: String) -> void:
+	if _confirm_outcome == outcome:
+		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
+			return
+		_disarm_confirmation()
+		_submit_decision(outcome)
+		return
+	_disarm_confirmation()
+	if _current_case_id.is_empty():
+		return
+	_confirm_outcome = outcome
+	_confirm_armed_ms = Time.get_ticks_msec()
+	_refresh_decision_buttons()
+	_confirm_timer.start(CONFIRM_SECONDS)
+
+
+func _disarm_confirmation() -> void:
+	if _confirm_timer != null:
+		_confirm_timer.stop()
+	_confirm_outcome = ""
+	_refresh_decision_buttons()
+
+
+func _refresh_decision_buttons() -> void:
+	if approve_button != null:
+		approve_button.text = "Press again to approve" if _confirm_outcome == "approve" else "Approve"
+	if deny_button != null:
+		deny_button.text = "Press again to deny" if _confirm_outcome == "reject" else "Deny"
+
+
+## Decide the selected case at once, for a caller that has asked already.
 func approve_selected_case() -> void:
 	_submit_decision("approve")
 
@@ -2763,6 +2814,7 @@ func _reasoning_key(key: String, label: String, hint: String, stretch: float) ->
 func open_reasoning_keyboard() -> void:
 	if _reasoning_keyboard_box == null or _current_case_id.is_empty():
 		return
+	_disarm_confirmation()
 	_reasoning_keyboard.text = _decision_reasoning.substr(0, OnscreenKeyboard.MAX_CHARS)
 	_set_reasoning_typing(true)
 	_refresh_reasoning_entry()

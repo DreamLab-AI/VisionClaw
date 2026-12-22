@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.36
+version: 0.1.37
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
   - "0.1.36 (2026-12-21): Invariant 4 holds for every ray-driven button (ADR-2033): the radial menu and the five buttons HUD.tscn declares fire on press; the hand that clicks the menu stays claimed until its trigger is released. Headless GUT evidence only, no headset."
   - "0.1.35 (2026-11-06): headset receipt for the overview-first client (ADR-2188): live on the HP at 88-90 fps with all three volumes (knowledge 84, ontology 9,604, Codescape 4,817 nodes), OpenXR focused, zero script/shader/heartbeat/reconnect errors over 15 minutes, on main 809a859aa. ADR-2188 activation is now active."
   - "0.1.34 (2026-11-06): live HP launch: graph and presence stay on the backend :4000 directly; Codescape is reached through `XR_CODESCAPE_WS=ws://10.10.10.2:3001` (nginx routes `/codescape/` only on :3001; the client appends `/codescape`, graph_scene.gd `_cs_base`). `~/restart-xr.sh` now defaults to that, to the per-commit snapshot `~/mce-xr/vc-<sha>/xr-client` and to Godot 4.8-beta2. nginx :3001 now upgrades `/ws/presence` too (verified 101), so the earlier 'does not proxy presence' note is retired. Legacy HP trees (`~/mce-xr/live`, `godot48`, older `vc-*`) were removed; the cited test reports are in `~/mce-xr/evidence-archive-2026-11-06.tar.gz`."

@@ -115,3 +115,13 @@ behavioural half stays open. The receipt to fill is specified in
 **Behaviour to know about.** Approve and Deny now act the moment the trigger is pulled, with no chance to slide off and cancel. That is this record's rule; whether a decision should ask for a second press is a separate question for the owner.
 
 **Tests.** `xr-client/rust/tests/ray_button_press_mode.rs` reads every script and scene; `xr-client/tests/unit/test_radial_menu.gd` drives the real menu scene headless. Both failed before the change. **Not tested:** anything on a headset, real trigger jitter, or the claim with tracked controllers. `implementation_status` stays `partial` for that.
+
+## Note — 2026-12-22: Approve and Deny take a second press
+
+**Changed.** A press on Approve or Deny in the headset's case panel no longer decides. It arms that button, which then reads "Press again to approve" (or "to deny"); a second press on the same button submits. The buttons still fire on press, so this record's rule is unchanged: the second press replaces the chance to slide off that firing on press took away.
+
+**When the first press lapses:** after 6 seconds; when the other button is pressed (that button is armed instead); when the case or its summary on the panel changes, or the panel closes; when the reasoning keyboard opens. A second press within 0.4 seconds is ignored, as one trigger bouncing.
+
+**The owner may reverse this.** It was recommended by the coordinator of the December review, not ruled on by the owner. To reverse it, let `_on_approve_pressed` and `_on_deny_pressed` in `xr-client/scripts/hud.gd` call `_submit_decision` directly. Either way the human still approves each decision on their own signer (ADR-2233).
+
+**Tests.** `xr-client/tests/unit/test_hud_intervention.gd`, seven tests, headless; all seven failed before the change. **Not tested:** a headset, or whether 6 and 0.4 seconds feel right in the hand.

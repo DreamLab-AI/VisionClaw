@@ -77,6 +77,114 @@ func test_deny_emits_reject_intent():
 	await get_tree().process_frame
 
 
+# A press fires the moment the trigger is pulled (ADR-2033), so a slipped ray must
+# not decide a case: the first press arms the button, the second decides.
+
+func _buttons(hud: Node3D) -> Array[Button]:
+	var row: Node = hud.get_node("HudViewport/HudControl/InterventionPanel/IVBox/Buttons")
+	return [row.get_node("ApproveButton") as Button, row.get_node("DenyButton") as Button]
+
+
+# Make the armed press old enough to be answered by a deliberate second one.
+func _settle(hud: Node3D) -> void:
+	hud._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
+
+
+func test_one_press_decides_nothing_and_the_second_decides():
+	for i: int in 2:
+		var hud: Node3D = await _make_hud()
+		var b: Button = _buttons(hud)[i]
+		var plain: String = b.text
+		hud.show_case("case-20", "x")
+		watch_signals(hud)
+		b.pressed.emit()
+		assert_signal_not_emitted(hud, "decision_submitted", "%s: one press decides nothing" % plain)
+		assert_ne(b.text, plain, "%s: the button asks for the second press" % plain)
+		_settle(hud)
+		b.pressed.emit()
+		assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-20", ["approve", "reject"][i]])
+		assert_signal_emit_count(hud, "decision_submitted", 1)
+		assert_eq(b.text, plain, "%s: the button is plain again" % plain)
+		hud.queue_free()
+		await get_tree().process_frame
+
+
+func test_a_bounce_of_the_trigger_is_not_a_second_press():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-21", "x")
+	watch_signals(hud)
+	_buttons(hud)[0].pressed.emit()
+	_buttons(hud)[0].pressed.emit()
+	assert_signal_not_emitted(hud, "decision_submitted", "two presses at once are one press")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_other_button_starts_its_own_confirmation():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-22", "x")
+	watch_signals(hud)
+	var b: Array[Button] = _buttons(hud)
+	b[0].pressed.emit()
+	_settle(hud)
+	b[1].pressed.emit()
+	assert_signal_not_emitted(hud, "decision_submitted", "approve then deny decides nothing")
+	assert_eq(b[0].text, "Approve", "approve is no longer armed")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+# The case can be swapped under the pointer between the two presses.
+func test_another_case_disarms_the_confirmation():
+	await _check_a_changed_case_disarms("case-24", "x")
+
+
+func test_another_summary_disarms_the_confirmation():
+	await _check_a_changed_case_disarms("case-23", "another summary")
+
+
+# One HUD per test: GUT 9.6.1 never returns from a test that watched two freed
+# objects that emitted nothing.
+func _check_a_changed_case_disarms(case_id: String, summary: String) -> void:
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-23", "x")
+	watch_signals(hud)
+	_buttons(hud)[0].pressed.emit()
+	_settle(hud)
+	hud.show_case(case_id, summary)
+	_buttons(hud)[0].pressed.emit()
+	assert_signal_not_emitted(hud, "decision_submitted", "the new content needs its own two presses")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_the_same_case_shown_again_keeps_the_confirmation():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-25", "x")
+	watch_signals(hud)
+	_buttons(hud)[0].pressed.emit()
+	_settle(hud)
+	hud.show_case("case-25", "x")
+	_buttons(hud)[0].pressed.emit()
+	assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-25", "approve"])
+	hud.queue_free()
+	await get_tree().process_frame
+
+
+func test_an_unanswered_confirmation_lapses():
+	var hud: Node3D = await _make_hud()
+	hud.show_case("case-26", "x")
+	watch_signals(hud)
+	_buttons(hud)[0].pressed.emit()
+	_settle(hud)
+	hud._confirm_timer.timeout.emit()
+	assert_eq(_buttons(hud)[0].text, "Approve", "the button is plain again")
+	_buttons(hud)[0].pressed.emit()
+	assert_signal_not_emitted(hud, "decision_submitted", "a late press starts again")
+	hud.queue_free()
+	await get_tree().process_frame
+
+
 func test_decision_without_case_is_a_noop():
 	var hud: Node3D = await _make_hud()
 	watch_signals(hud)
