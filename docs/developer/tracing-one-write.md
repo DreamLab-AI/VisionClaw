@@ -69,11 +69,11 @@ docker exec visionclaw_container sh -c 'echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"me
 
 There is a second consumer of the roster: `AgentMonitorActor` builds its own agent list and sends `UpdateBotsGraph` (`src/actors/agent_monitor_actor.rs:714`). It suppresses empty rosters to avoid clobbering: `Suppressing empty UpdateBotsGraph (no information; ...)` (`agent_monitor_actor.rs:719`, guard `decide_bots_graph_emit` at `:143`). So two producers write the same `bots_graph_data`; the last one wins.
 
-Door C, the action stream. The upgrade at `/wss/agent-events` (`src/main.rs:1097`) needs a session token, as a Bearer header or `?token=`, checked by `NostrService::get_session` (`src/agent_events/ingest.rs:255-291`); subprotocol `vc-agent-events.v1` (`ingest.rs:54`, `:316`).
+Door C, the action stream. The upgrade at `/wss/agent-events` (`src/main.rs:1097`) needs `Authorization: Nostr <event>`, a NIP-98 event for the socket's URL, from an editor or above. The check is the one every socket passes (`src/handlers/socket_flow_handler/ws_upgrade.rs`, `admit`); subprotocol `vc-agent-events.v1`.
 
-- No or bad token: HTTP 401 `Invalid or expired authentication token` (`ingest.rs:284`) or the "no token" 401 at `:291`.
+- No signed event: HTTP 401 `Authentication required`. One that does not verify, or a session token: 401 `Invalid or expired WebSocket credential`. Signed by an account below editor: 403.
 - Frame rejected: `agent-events: malformed frame rejected` (`ingest.rs:230`), `agent-events: non-canonical envelope rejected` (`:226`), `agent-events: binary frames not accepted on ingest socket` (`:237`).
-- A working reference producer, with its login and stream steps, is `scripts/dev/agent-beams-driver.cjs` (documented in `docs/how-to/operations/agent-beams-dev-driver.md`). Running it is the quickest way to prove door C end to end.
+- A working reference producer, with its signing and streaming steps, is `scripts/dev/agent-beams-driver.cjs` (documented in `docs/how-to/operations/agent-beams-dev-driver.md`). Running it is the quickest way to prove door C end to end.
 
 Note the hub is an in-process `tokio::sync::broadcast` of capacity 256 (`src/agent_events/hub.rs:22-25`). Under load it drops the oldest frames; the consumer logs `AgentBeamActor: hub lagged, N frame(s) skipped — resyncing` (`src/actors/agent_beam_actor.rs:231`, `:247`). Loss under a burst is by design, so a missing single beam is not necessarily a bug.
 
@@ -83,7 +83,7 @@ Question answered: did the request authenticate, and was its token spent?
 
 Every mutating `/api` request passes `PublicDemoGuard` then `RbacGate` (`src/main.rs:1110-1121`), which calls `verify_access` (`src/middleware/rbac_gate.rs:270`; `src/utils/auth.rs:191`). Some scopes add `RequireAuth` (`src/middleware/auth.rs:134-170`), which also calls `verify_access`. The NIP-98 path is `verify_access` -> `NostrService::verify_nip98_auth` (`src/services/nostr_service.rs:628`) -> `validate_nip98_token` -> `validate_nip98_token_inner` (`src/utils/nip98.rs:443`).
 
-What the validator checks, in order (`nip98.rs:443-575`): base64, UTF-8, JSON, kind 27235 (`:20`), age (stale: `TokenExpired`; future: `TokenFromFuture`, `:483`), signature, then, last, the single-use claim (`claim_signed_id`, `:573`). Constants: freshness window 60 s (`:169`), replay TTL 120 s (`:178`), 100,000 total entries (`:198`), 1,000 per pubkey (`:215`). The URL the token is checked against is rebuilt from `X-Forwarded-Proto` and `X-Forwarded-Host` first (`src/utils/auth.rs:170-189`), so a token signed for a different host or port will not match.
+What the validator checks, in order (`nip98.rs:443-575`): base64, UTF-8, JSON, kind 27235 (`:20`), age (stale: `TokenExpired`; future: `TokenFromFuture`, `:483`), signature, then, last, the single-use claim (`claim_signed_id`, `:573`). Constants: freshness window 60 s (`:169`), replay TTL 120 s (`:178`), 100,000 total entries (`:198`), 1,000 per pubkey (`:215`). The URL the token is checked against is built from the server's configured addresses (`src/utils/public_origin.rs`: `VISIONCLAW_PUBLIC_ORIGINS`, `CORS_ALLOWED_ORIGINS`, `VISIONCLAW_INTERNAL_URL`, loopback). The `Host` or `X-Forwarded-Host` of the request only chooses among them, so a token signed for any other host or port will not match.
 
 Show whether it got through:
 
@@ -93,7 +93,7 @@ curl -i -X POST http://localhost:4000/api/bots/update -H 'Content-Type: applicat
 docker logs visionclaw_container 2>&1 | grep -E "NIP-98 (validation failed|auth successful|identity reused)|lacks required|RBAC_GATE"
 ```
 
-Minting `$TOKEN` needs a NIP-98 signer. No CLI signer is shipped in the repo that I could confirm (the browser uses `computeAuthHeaders`, `client/src/services/api/authInterceptor.ts`, per ADR-2074). **UNVERIFIED**: a standalone command to mint a kind-27235 token. `scripts/dev/agent-beams-driver.cjs` instead logs in to `/api/auth/nostr` for a session token, which is a different realm (ADR-2009).
+Minting `$TOKEN` needs a NIP-98 signer. No CLI signer is shipped in the repo that I could confirm (the browser uses `computeAuthHeaders`, `client/src/services/api/authInterceptor.ts`, per ADR-2074). **UNVERIFIED**: a standalone command to mint a kind-27235 token. `scripts/dev/agent-beams-driver.cjs` signs its own requests and shows how.
 
 Failure signatures (the 401 body is `NIP-98 auth failed: <error>`, `src/utils/auth.rs:320-323`):
 

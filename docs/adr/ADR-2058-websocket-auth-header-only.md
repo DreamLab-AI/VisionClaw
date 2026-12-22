@@ -112,3 +112,19 @@ at the landing commit; `verified_paths` is empty for that reason.
   so the reason for this record (no reusable secret in a URL) holds; "the only accepted carrier for
   WebSocket authentication" does not.
 - `fastwebsockets_handler.rs`, one of the four sites, was deleted in `7a0674e79`.
+
+## Amendment — 2026-12-22: no query token on any socket, in any build
+
+This replaces the Current state note of 2026-12-21 at the top, and closes the first point of the
+Correction above. No socket reads `?token=`, in a release
+or a development build; the reader is deleted. `/wss/agent-events`, which was in neither list above and
+read it in every build, now takes a signed event only, as do `/ws/mcp-relay`, `/ws/client-messages` and
+`/api/multi-mcp/ws`: a legacy session token no longer opens those four.
+
+All eleven socket routes are rows of one table (`src/handlers/socket_flow_handler/ws_upgrade.rs`) and
+pass one check: rate limit, Origin, credential, role. Only the result of that check can start a socket,
+and a test fails if a route is registered outside the table. A program that cannot offer a subprotocol
+may send the signed event as `Authorization: Nostr <base64>`.
+
+The signed URL and the Origin are compared with the server's configured addresses
+(`src/utils/public_origin.rs`), here and on every HTTP route, never with the `Host` a request carries.

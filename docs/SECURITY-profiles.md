@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.9
+version: 0.1.10
 status: draft-for-ratification
 changelog:
+  - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
   - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
 verified_commit: 
 sources:
@@ -124,6 +125,10 @@ a hard `REPLAY_CACHE_MAX_ENTRIES` ceiling (100 000): once full, new auth is
 rejected fail-closed with `ReplayCacheFull` (mapped to 503) rather than evicting
 a live id — evict-oldest would let a signature flooder purge a genuine id and
 re-enable replay.
+
+**Body.** When an event carries a `payload` tag, `src/middleware/signed_body.rs`
+compares it with the body (at most 2 MiB) before any gate runs. A write whose event
+has no such tag is still accepted, with its body unbound (ADR-2002, open).
 
 **Process-local scope:** the cache lives in one process's memory. Replay
 protection does **not** span replicas; horizontal scaling requires shared
@@ -363,7 +368,9 @@ checks alone do not certify every published image's feature configuration.
 Opaque session issuance, lookup and refresh default to disabled. An operator can
 explicitly set `VISIONCLAW_LEGACY_SESSIONS=1` (or `true`) during migration; this
 only restores validation of issued, unexpired sessions. It does not enable
-`dev-session-token`, unsigned identities or the query-token release bypass.
+`dev-session-token` or unsigned identities. No socket reads a token from the query
+string in any build, and the agent, relay, client-message and multi-MCP sockets
+take a signed event only.
 The flag has the same strict parsing in debug and release and is captured when
 the service is constructed. Remove it after migrating remaining MCP/session clients.
 
@@ -373,9 +380,10 @@ the server verifies the latter before upgrading and negotiates only `visionclaw`
 (or the existing compatibility protocol), never the signed event. Signed events
 include a fresh nonce so requests within one second remain distinct. Missing or
 declined browser signers abort connection. The browser signs the public HTTP(S)
-URL corresponding to its WS(S) URL, including its query. The edge must strip
-untrusted forwarding headers and supply the public host/scheme consistently with
-REST verification. Do not log the authentication subprotocol header.
+URL corresponding to its WS(S) URL, including its query. The server compares it,
+exactly, with its configured addresses (`VISIONCLAW_PUBLIC_ORIGINS`,
+`CORS_ALLOWED_ORIGINS`, `VISIONCLAW_INTERNAL_URL`, loopback); a forwarded host only
+chooses among them, for sockets and REST alike. Do not log the authentication subprotocol header.
 
 Synthetic signing/replay tests do not prove a deployed proxy's forwarding policy
 or reconnect flow. Remaining session-based MCP clients require migration or the

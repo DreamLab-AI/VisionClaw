@@ -292,20 +292,14 @@ HTTP redirects 80 → 443; WebSocket is `wss://` only (`ws://` permitted for
 
 ### WebSocket upgrade
 
-The upgrade is validated before the connection is accepted:
-
-1. `Upgrade: websocket` header present and correct.
-2. Bearer token in the query string (`?token=…`) — the WebSocket API forbids
-   custom headers at upgrade time.
-3. `validate_session()` checks the token against the session store; invalid or
-   expired tokens are rejected with 401 **before** the upgrade completes.
-4. After upgrade the client sends an explicit `authenticate` message
-   `{token, pubkey}`, re-validated server-side.
-5. Connections that fail to authenticate within 5 seconds are closed.
-
-Passing the token in the URL means it can appear in access logs and history.
-Mitigation: short-lived tokens (`AUTH_TOKEN_EXPIRY=300` for WS sessions) and
-strict WSS so the URL is never visible in transit.
+Every socket route is one row of a table, and one function checks each upgrade
+before the connection is accepted (`src/handlers/socket_flow_handler/ws_upgrade.rs`):
+the rate limit, the Origin, the caller's signature and the caller's role. The
+signature is a single-use NIP-98 event for this server's own address, carried in a
+header, so nothing secret is in the URL. What counts as this server's address is
+configured (`VISIONCLAW_PUBLIC_ORIGINS`), never read from the request. The table, and
+the exceptions for speech and presence, are in the
+[WebSocket protocol](../reference/websocket-protocol.md#authentication).
 
 ### BIP-340 presence auth
 

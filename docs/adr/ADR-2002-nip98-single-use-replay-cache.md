@@ -262,3 +262,24 @@ decision (two replay layers, one single-use cache per process) is unchanged.
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits described in the section above. Both layers hold. The freshness window is still symmetric at 60 s, now against a clock passed in by the entry point; the claim is still the last step, after the signature, and goes through `admit_signed_in` under one lock. The corpus's `replay` vectors run that code. `cargo test --lib nip98`: 48 passed.
+
+## Amendment — 2026-12-22: a claimed body is checked, and the address must be the server's own
+
+Two gaps named above are closed.
+
+- **Body.** `src/middleware/signed_body.rs` runs before every gate and extractor. When an
+  `Authorization: Nostr` header carries a `payload` tag it reads the body, up to 2 MiB (no route
+  accepts more), and refuses the request with 401 unless the hash matches; a larger body gets 413.
+  With it, the third caller of the corpus also answers `payload-mismatch` as the corpus does.
+- **Still open, for the owner:** a request whose event has no `payload` tag is accepted, and nothing
+  then binds its body. First-party clients that send none: the headset for every write
+  (`xr-client/rust/src/signer.rs`, used by `hud.gd` and `graph_scene.gd`), and the web client when
+  the body is not text (an upload). The web client tags text and JSON, and so do agentbox's
+  `per-user-agent.js` and `nostr-bridge.js`.
+- **Address.** `urls_match` compares scheme, host, port, path and query exactly. It no longer ignores
+  the scheme, accepts an address without a host, or drops `/api` or trailing slashes. The expected
+  address is built from configuration (`src/utils/public_origin.rs`), not from the `Host` the caller
+  sent; the public path of a Solid route comes from the proxy's `X-Forwarded-URI` and is believed only
+  as the published form of the path requested.
+- **Login** (`POST /api/auth/nostr`) now applies the same rules: a NIP-98 event for the login address,
+  fresh and single use. Any other signed event is refused.

@@ -98,3 +98,35 @@ and must be re-run at the landing commit.
   that records why the old path was removed — no code reads a query token.
 - `grep -rn "dev_full_bypass_active\|dev_bypass_permitted" src/handlers/speech_socket_handler.rs`
   → both sites present and both inside `#[cfg(any(debug_assertions, feature = "dev-auth"))]`.
+
+## Amendment — 2026-12-22: the upgrade is signed, and speech belongs to its speaker
+
+The decision above stands: `/ws/speech` verifies a real identity, by the graph socket's
+mechanism, and reads no query token. This section replaces its terms where they differ. It also closes the
+Current state note of 2026-12-21 at the top.
+
+- **Sign-in.** The upgrade takes the credentials `/wss` takes, through the same code
+  (`socket_flow_handler/ws_auth.rs`), and refuses one that does not verify. The web client signs
+  its upgrade. The `authenticate` frame remains for a client that cannot. The deadline is 10 seconds,
+  not 30, and the close carries code 1008 and a reason.
+- **Before sign-in** nothing but `authenticate` is accepted, audio included; nothing is kept for
+  later; and no transcript or speech is sent. The refusal covers every frame, not only commands.
+- **Role.** Speech needs the Editor role, read again for every frame: it uses the transcription and
+  synthesis services and passes tasks to agents, which over HTTP is a write. A key without that role is
+  refused.
+- **Origin** is checked on the upgrade by the check every socket passes (`socket_flow_handler/ws_upgrade.rs`).
+- **Scope.** Each transcript and each chunk of speech names its user, and a socket forwards only its
+  own user's. The unit is the user, not the connection: two tabs of one user both hear a reply. No
+  shared speech session exists on this path (`audio_router.rs` planes 1 and 2 are private to a user;
+  shared voice is LiveKit).
+- **Authority.** A voice command needs what the equivalent HTTP request needs, read from the central
+  gate's policy when the command is spoken (`src/services/voice_authority.rs`). Opening or ranking an
+  elevation case has no such route, so voice may do neither. Changing settings by voice needs the
+  settings-write level.
+- **Limits.** 1 MiB a frame; 200 frames or 4 MiB in 10 seconds.
+
+The gap recorded under Verification, that no test drives the socket end to end, is closed by
+`tests/speech_socket_auth.rs`.
+
+Not covered: the agent runtime is told who asked only on the addressed-agent path (`requested_by`).
+Its other tools take no user, so this server's check is the only one.
