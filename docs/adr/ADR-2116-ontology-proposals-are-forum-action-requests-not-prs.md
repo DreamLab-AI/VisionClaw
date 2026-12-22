@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c649bac5f531a978d4edffb77677919c358a25e
+verified_commit: 527657593dc924f66adc3ece9a5070b7fd5610f1
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -140,3 +140,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
 Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault/src/propose.rs` diffs the page's own bytes and blocks a header the applier cannot edit in place; `crates/vault/src/main.rs` changes only `vault verify`. Proposals are still forum ActionRequests and no route writes a page. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`527657593`)
+
+Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `vault propose` blocks a page that was edited after its last reviewed change (`EDITED_AFTER_REVIEW`), and `vault verify` has new verdicts and exit codes. Proposals are still forum action requests, and the retired route is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
