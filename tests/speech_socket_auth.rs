@@ -1420,6 +1420,19 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
     v.done();
 }
 
+/// A browser session key signs requests for its owner; it may not trade itself
+/// for a session, neither the owner's nor one of its own.
+#[actix_web::test]
+async fn a_session_key_cannot_log_in() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let key = w.bind_session_key(&w.editor, 600).await;
+    let marked = w.signed_by_session_key(&key, &w.editor, "POST", "/api/auth/nostr");
+    assert_eq!(w.login(&marked).await, None, "for its owner");
+    assert_eq!(w.login(&w.login_event(&key)).await, None, "for itself");
+    assert!(w.login(&w.login_event(&w.editor)).await.is_some());
+}
+
 // ---- 6. An open socket follows its caller's standing ------------------------
 
 /// How soon an idle socket must notice: the server looks every five seconds.

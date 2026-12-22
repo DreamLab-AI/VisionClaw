@@ -515,7 +515,9 @@ impl NostrService {
         let token = base64::engine::general_purpose::STANDARD.encode(json_str);
         let checked = validate_nip98_token(&token, login_url, "POST", None)
             .map_err(|e| NostrError::InvalidEvent(e.to_string()))?;
-        if checked.session_principal.is_some() {
+        if checked.session_principal.is_some()
+            || self.session_key_principal(&checked.pubkey).is_some()
+        {
             return Err(NostrError::InvalidEvent(
                 "a session key cannot log in".to_string(),
             ));
