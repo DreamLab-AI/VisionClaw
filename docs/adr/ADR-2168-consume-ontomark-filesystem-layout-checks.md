@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 527657593dc924f66adc3ece9a5070b7fd5610f1
+verified_commit: 5278ea7458f7209dcbfd4b0db88bc078e6163154
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -143,3 +143,7 @@ Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6`
 ## Re-verification — 2026-12-22 (`527657593`)
 
 Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `crates/vault/src/main.rs` changes `vault verify`'s verdicts and exit codes and one line `vault apply` prints. A layout refusal still exits 2; `vault verify` now also exits 2 for a page name the vault does not hold. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`5278ea745`)
+
+Governed-path change on branch `fix/vault-apply-followups-2-2026-12-22` (`c7d0ae9f5` … `5278ea745`): `crates/vault/src/main.rs` changes `vault propose`, `vault apply`'s output and `vault verify`. The repository root is resolved, and its layout checked, first, as before; a layout refusal still exits 2. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 702 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 43 of 43 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).

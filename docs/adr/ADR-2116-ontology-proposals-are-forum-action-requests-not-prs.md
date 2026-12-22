@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 527657593dc924f66adc3ece9a5070b7fd5610f1
+verified_commit: 5278ea7458f7209dcbfd4b0db88bc078e6163154
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -144,3 +144,7 @@ Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6`
 ## Re-verification — 2026-12-22 (`527657593`)
 
 Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `vault propose` blocks a page that was edited after its last reviewed change (`EDITED_AFTER_REVIEW`), and `vault verify` has new verdicts and exit codes. Proposals are still forum action requests, and the retired route is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`5278ea745`)
+
+Governed-path change on branch `fix/vault-apply-followups-2-2026-12-22` (`c7d0ae9f5` … `5278ea745`): `vault propose` blocks a diff that writes or removes a review stamp, can show the whole page (`--whole-page`), and warns when a reviewed change is missing from the page; `vault apply` and `vault verify` have new refusals and exit codes. Proposals are still forum action requests, and the retired route is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 702 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 43 of 43 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).

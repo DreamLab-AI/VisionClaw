@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 527657593dc924f66adc3ece9a5070b7fd5610f1
+verified_commit: 5278ea7458f7209dcbfd4b0db88bc078e6163154
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -120,3 +120,7 @@ Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6`
 ## Re-verification — 2026-12-22 (`527657593`)
 
 Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `crates/vault/src/propose.rs` adds one blocker (`EDITED_AFTER_REVIEW`), and `main.rs` changes `vault verify` and one line `vault apply` prints. Certificates and the consequence delta are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Re-verification — 2026-12-22 (`5278ea745`)
+
+Governed-path change on branch `fix/vault-apply-followups-2-2026-12-22` (`c7d0ae9f5` … `5278ea745`): `crates/vault/src/propose.rs` adds two blockers and `--whole-page`, which changes how much of the page the diff shows and nothing the certificates are computed from. Certificates and the consequence delta are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 702 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 43 of 43 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).

@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 527657593dc924f66adc3ece9a5070b7fd5610f1
-verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
+verified_commit: 5278ea7458f7209dcbfd4b0db88bc078e6163154
+verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault-core/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault-core/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
 repo: visionclaw
@@ -171,3 +171,28 @@ Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: 
 ## Re-verification — 2026-12-22 (`527657593`)
 
 Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): the changes are those of the second note of 2026-12-22 above. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
+
+## Note — 2026-12-22 (third): after the third read of the same review — the whole check before writing, and what it cannot prove
+
+**Who decided.** The third read in `r25-review-2026-12-21.md` (findings T1 to T5). Where a finding left a choice, the choice is the coordinator's or the engineer's, under the owner's general instruction of 2026-12-21; the owner may reverse it. The record stays `proposed`.
+
+1. **`vault apply` makes the whole of `vault verify`'s check before it writes (T1).** The digests in a stamp use no key, so matching them (S1 above) shows only that nobody was careless. The check now lives in `vault-core` (`verify`, `history`) and both commands use it. A page that is neither `VERIFIED` nor never reviewed is refused `PAGE_NOT_VERIFIED`. The page as last applied must therefore be committed before the next change to it.
+2. **The check goes back through every signed change, not only the latest (T1).** Each earlier version a change was made to is checked in the same way, back to the page before its first signed change, its creation, or a change whose diff showed the whole page. This replaces "`VERIFIED` is about the latest signed change" under "What remains" above. A page changed over a hidden edit before this rule reads `INVALID`.
+3. **A page counts as never reviewed only when no record of a review is found (T1, T3).** Git history over every ref, and the applier's own record of the stamps it wrote, are read for decision stamps that are not on the page. One whose decision stands makes the page `SUPERSEDED`, whether the stamp was removed, its key renamed, or the page put back to an earlier version or to its draft. This replaces "a stamp taken away is only counted" above. A change on one branch is thus also missing from the page on another.
+4. **A page that cannot be verified is changed by showing all of it.** `vault propose --whole-page` puts every line in the signed diff. Its signer has then seen what the stamp covers, so the check of what lies beneath is not needed, and the line of changes starts again there. Without it, a page whose history or events are lost could never be changed.
+5. **A case killed while writing counts (T2).** `OVERTURNED_BENEATH` and the reports for a person consider every case that noted what it was about to write, whatever state it reached.
+6. **What is missing is told from what is wrong (T4, T5).** `vault verify` adds 17 (`SIGNER UNKNOWN`: a signer who left a roster, or no roster), 18 (`EVENTS MISSING`) and 19 (`NOT REVIEWED`: a page named that nobody reviewed). `vault apply` adds 5: the page is written and only the receipt is outstanding; 3 now always means nothing was written. `status` is read in any letter case. A page that does not parse is `MALFORMED`.
+7. **No diff writes a review (T5).** A signed diff may not add or alter a stamp that cites a decision or may be a person's, nor take away one that cites a decision (`REVIEW_STAMP_CHANGED`), whoever approves it. A process's attestation, and removing an old stamp that cites no decision, stay allowed.
+
+### The trust boundary
+
+An attacker who can write files and commit can forge everything in the checkout, but not the signed events, nor the approvers in the operator's environment. `VERIFIED` rests on those two. The tool does not prove that a page was never reviewed (history can be rewritten, or the review never committed), who wrote what an unreviewed page held before its first signed change, or that a made-up stamp will not hold a page up until a person looks. The full statement is in `crates/vault/README.md`.
+
+### What remains
+
+- The replay is still the present code's: a later change to how `apply_promotion` writes a page can make an honest older page `INVALID`, now for every link of its line.
+- The other items under "What remains" above, except those replaced here.
+
+## Re-verification — 2026-12-22 (`5278ea745`)
+
+Governed-path change on branch `fix/vault-apply-followups-2-2026-12-22` (`c7d0ae9f5` … `5278ea745`): the changes are those of the third note of 2026-12-22 above. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 702 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 43 of 43 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
