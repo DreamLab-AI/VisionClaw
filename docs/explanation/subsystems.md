@@ -45,7 +45,7 @@ Every arrow carries the same `did:nostr` identity primitive. No arrow carries a 
 
 ## agentbox — the agent container
 
-**Repository:** [github.com/DreamLab-AI/agentbox](https://github.com/DreamLab-AI/agentbox) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
+**Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** git submodule at `agentbox/` ([agentbox ADR-004: upstream sync](../../agentbox/docs/archive/adr/ADR-004-upstream-sync.md))
 
 > **Agentbox was retired on 19 December 2026. Stratum is the current agent runtime.** The rest of this section describes the seam as it was. VisionClaw still accepts these contracts, and still parses `urn:agentbox:*` as a historical wire grammar.
 

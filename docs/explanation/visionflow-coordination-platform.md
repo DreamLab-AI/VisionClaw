@@ -261,7 +261,7 @@ The Judgment Broker isn't a bottleneck — it's a filter that lets everything el
 | Repository | Role | Key Technology |
 |---|---|---|
 | [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | Knowledge engineering substrate | OWL 2 EL, 92 CUDA kernels, multi-user XR, 7 MCP tools |
-| [Agentbox](https://github.com/DreamLab-AI/agentbox) | Harness engineering runtime | Nix flakes, 88 skills, 180+ tools, sovereign Solid pods |
+| Agentbox (a private repository since 19 December 2026; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) | Harness engineering runtime | Nix flakes, 88 skills, 180+ tools, sovereign Solid pods |
 | [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) | Cryptographic foundation | JSS Rust port, DID:Nostr, WAC, Web Ledgers, HTTP 402 |
 | [nostr-rust-forum](https://github.com/DreamLab-AI/nostr-rust-forum) | Forum kit | 11 crates, passkey auth, governance event routing |
 | [dreamlab-ai-website](https://github.com/DreamLab-AI/dreamlab-ai-website) | Branded deployment | React SPA, WASM forum, operator overlay |
