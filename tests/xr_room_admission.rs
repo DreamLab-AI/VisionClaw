@@ -10,7 +10,7 @@ use actix_web::{web, App, HttpServer};
 use futures::{SinkExt, StreamExt};
 use secp256k1::{rand::thread_rng, Keypair, Message as SignedMessage, SECP256K1};
 use sha2::{Digest, Sha256};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
@@ -75,7 +75,13 @@ async fn serve(max_members: Option<&str>, private: Option<&str>, members: Option
 
 /// Answer the challenge as `key`, naming the identity `did`, and report what the server did.
 async fn enter_as(url: &str, room: &str, key: &Keypair, did: &str) -> Entry {
-    let (mut socket, _) = connect_async(url).await.unwrap();
+    let mut request = url.into_client_request().unwrap();
+    // Each visitor dials from an address of its own: upgrades are limited per address.
+    let address = std::net::Ipv6Addr::from(uuid::Uuid::new_v4().into_bytes()).to_string();
+    request
+        .headers_mut()
+        .insert("X-Real-IP", address.parse().unwrap());
+    let (mut socket, _) = connect_async(request).await.unwrap();
     let challenge = socket.next().await.unwrap().unwrap().into_text().unwrap();
     let challenge: serde_json::Value = serde_json::from_str(&challenge).unwrap();
     let mut hasher = Sha256::new();

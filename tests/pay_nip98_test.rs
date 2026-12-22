@@ -61,7 +61,9 @@ async fn raw_body_auth_preserves_json_content_type_and_size_limits() {
 }
 
 #[actix_web::test]
-async fn balance_accepts_external_url_and_rejects_replay() {
+async fn balance_accepts_our_public_url_once_and_no_other_host() {
+    // The proxy's headers name the public address; only configuration makes it ours.
+    std::env::set_var("VISIONCLAW_PUBLIC_ORIGINS", "https://public.test:3001");
     let dir = tempfile::tempdir().unwrap();
     let app = test::init_service(
         App::new()
@@ -91,6 +93,20 @@ async fn balance_accepts_external_url_and_rejects_replay() {
             .to_request();
         assert_eq!(test::call_service(&app, req).await.status(), expected);
     }
+    let elsewhere = auth(
+        &Keys::generate(),
+        "https://other.test/pay/.balance",
+        "GET",
+        None,
+    );
+    let req = test::TestRequest::get()
+        .uri("/pay/.balance")
+        .insert_header(("X-Forwarded-Host", "other.test"))
+        .insert_header(("X-Forwarded-Proto", "https"))
+        .insert_header(("Authorization", elsewhere))
+        .to_request();
+    let status = test::call_service(&app, req).await.status();
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[actix_web::test]
