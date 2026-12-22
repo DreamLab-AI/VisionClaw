@@ -38,6 +38,7 @@ struct SetOrchestratorTx(OrchestratorSink);
 
 pub struct MCPRelayActor {
     client_id: String,
+    target: String,
     orchestrator_tx: Option<OrchestratorSink>,
     self_addr: Option<Addr<Self>>,
 
@@ -50,7 +51,7 @@ pub struct MCPRelayActor {
 }
 
 impl MCPRelayActor {
-    fn new() -> Self {
+    fn new(target: String) -> Self {
         let client_id = uuid::Uuid::new_v4().to_string();
         let circuit_breaker = Arc::new(CircuitBreaker::mcp_operations());
         let health_manager = Arc::new(HealthCheckManager::new());
@@ -63,6 +64,7 @@ impl MCPRelayActor {
 
         Self {
             client_id,
+            target,
             orchestrator_tx: None,
             self_addr: None,
             circuit_breaker,
@@ -75,8 +77,7 @@ impl MCPRelayActor {
     }
 
     fn connect_to_orchestrator(&mut self, ctx: &mut <Self as Actor>::Context) {
-        let orchestrator_url = std::env::var("ORCHESTRATOR_WS_URL")
-            .unwrap_or_else(|_| "ws://multi-agent-container:3002/ws".to_string());
+        let orchestrator_url = self.target.clone();
 
         self.connection_attempts += 1;
         info!(
@@ -438,6 +439,11 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for MCPRelayActor {
     }
 }
 
+/// Where the relay connects, from `ORCHESTRATOR_WS_URL`.
+fn target(configured: Option<String>) -> Option<String> {
+    Some(configured.unwrap_or_else(|| "ws://multi-agent-container:3002/ws".to_string()))
+}
+
 pub async fn mcp_relay_handler(
     req: HttpRequest,
     stream: web::Payload,
@@ -454,5 +460,25 @@ pub async fn mcp_relay_handler(
         Ok(admission) => admission,
         Err(refused) => return Ok(refused),
     };
-    admission.start(MCPRelayActor::new(), &req, stream)
+    let Some(target) = target(std::env::var("ORCHESTRATOR_WS_URL").ok()) else {
+        warn!("[MCP Relay] refused: ORCHESTRATOR_WS_URL is not set to a ws:// or wss:// address");
+        return Ok(HttpResponse::ServiceUnavailable()
+            .json(serde_json::json!({"error": "MCP relay is not configured"})));
+    };
+    admission.start(MCPRelayActor::new(target), &req, stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target;
+
+    #[test]
+    fn the_relay_connects_only_where_it_is_configured_to() {
+        for unset in [None, Some(""), Some("  "), Some("orchestrator:3002"), Some("http://a/ws")] {
+            assert_eq!(target(unset.map(String::from)), None, "{unset:?}");
+        }
+        for set in ["ws://10.0.0.2:3002/ws", "wss://relay.example/ws"] {
+            assert_eq!(target(Some(set.into())).as_deref(), Some(set));
+        }
+    }
 }

@@ -1,11 +1,13 @@
-//! The `/api` route table: every route the server mounts under `/api`, in registration order.
+//! The route table: every route the server mounts, in registration order.
 //!
-//! `main.rs` wraps the scope in the public-demo guard and the RBAC gate and then calls
-//! [`configure`]. The table lives in the library, not in the binary, so that the tests below can
+//! `main.rs` calls [`configure_root`] for the routes outside `/api`, then wraps the `/api` scope
+//! in the public-demo guard and the RBAC gate and calls [`configure`]. The table lives in the library, not in the binary, so that the tests below can
 //! enumerate the very tree the server mounts and refuse a route that would be open to an unsigned
 //! caller by accident of its prefix.
 
 use actix_web::web;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
 
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
@@ -13,6 +15,55 @@ use crate::handlers::{
     multi_mcp_websocket_handler, pages_handler, validation_handler, workspace_handler,
 };
 use crate::middleware::RateLimit;
+
+/// Mount every route outside `/api` on `cfg`. The RBAC gate does not cover these: a socket is
+/// admitted by `ws_upgrade::admit`, a payment route checks its caller itself, and the rest are
+/// listed in the tests below with the reason they are open.
+pub fn configure_root(cfg: &mut web::ServiceConfig) {
+    #[cfg(feature = "solid-pod-embed")]
+    cfg.configure(handlers::pay_handler::configure_pay_routes);
+    cfg
+        // Root-level k8s/Docker probes (the /api/* variants are kept for back-compat)
+        .route(
+            "/healthz",
+            web::get().to(consolidated_health_handler::liveness_probe),
+        )
+        .route(
+            "/readyz",
+            web::get().to(consolidated_health_handler::readiness_probe),
+        )
+        .route(
+            "/wss",
+            web::get().to(handlers::socket_flow_handler::socket_flow_handler),
+        )
+        // ADR-059 §1: signed inbound agent_action ingest
+        .route(
+            "/wss/agent-events",
+            web::get().to(crate::agent_events::agent_events_ws),
+        )
+        .route(
+            "/ws/speech",
+            web::get().to(handlers::speech_socket_handler::speech_socket_handler),
+        )
+        .route(
+            "/ws/mcp-relay",
+            web::get().to(handlers::mcp_relay_handler::mcp_relay_handler),
+        )
+        .route(
+            "/ws/client-messages",
+            web::get().to(handlers::client_messages_handler::websocket_client_messages),
+        )
+        // PRD-008 §5.3: XR presence, multi-user sync for the headset client
+        .route(
+            "/ws/presence",
+            web::get().to(handlers::presence_handler::ws_presence),
+        )
+        // OpenAPI/Swagger documentation
+        .service(
+            SwaggerUi::new("/swagger-ui/{_:.*}")
+                .url("/api-docs/openapi.json", crate::openapi::ApiDoc::openapi()),
+        );
+}
 
 /// Mount every `/api` route on `cfg`. `graph_export` and `memory_cloud_query_limit` hold state
 /// shared by all workers, so the caller builds them once.

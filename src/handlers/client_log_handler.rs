@@ -36,6 +36,40 @@ pub struct ClientLogsPayload {
 /// Maximum number of log entries accepted per request to prevent DoS
 const MAX_LOG_ENTRIES: usize = 1000;
 
+/// The lines an entry adds to `client.log`, each with its newline.
+fn file_lines(entry: &LogEntry, session: &str, correlation: &Uuid, timestamp: &str) -> Vec<String> {
+    let unknown = "unknown".to_string();
+    let data = match &entry.data {
+        Some(data) => format!(
+            " | Data: {}",
+            serde_json::to_string(data).unwrap_or_default()
+        ),
+        None => String::new(),
+    };
+    let mut lines = vec![format!(
+        "[{timestamp}] [{}] [{}] [corr:{correlation}] {session} - {} | UA: {} | URL: {}{data}\n",
+        entry.level.to_uppercase(),
+        entry.namespace,
+        entry.message,
+        entry.user_agent.as_ref().unwrap_or(&unknown),
+        entry.url.as_ref().unwrap_or(&unknown),
+    )];
+    if let Some(stack) = &entry.stack {
+        lines.push(format!(
+            "[{timestamp}] [STACK] [corr:{correlation}] {session}\n{stack}\n"
+        ));
+    }
+    lines
+}
+
+/// The line an entry adds to the server log.
+fn server_line(entry: &LogEntry, correlation: &Uuid) -> String {
+    format!(
+        "[CLIENT:{correlation}] {} - {}",
+        entry.namespace, entry.message
+    )
+}
+
 pub async fn handle_client_logs(
     req: HttpRequest,
     payload: web::Json<ClientLogsPayload>,
@@ -109,63 +143,19 @@ pub async fn handle_client_logs(
         })?;
 
     for entry in &payload.logs {
-        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
-
-        let log_line = format!(
-            "[{}] [{}] [{}] [corr:{}] {} - {} | UA: {} | URL: {}{}\n",
-            timestamp,
-            entry.level.to_uppercase(),
-            entry.namespace,
-            correlation_id,
-            payload.session_id,
-            entry.message,
-            entry.user_agent.as_ref().unwrap_or(&"unknown".to_string()),
-            entry.url.as_ref().unwrap_or(&"unknown".to_string()),
-            if let Some(data) = &entry.data {
-                format!(
-                    " | Data: {}",
-                    serde_json::to_string(data).unwrap_or_default()
-                )
-            } else {
-                String::new()
-            }
-        );
-
-        file.write_all(log_line.as_bytes()).map_err(|e| {
-            error!("Failed to write to client.log: {}", e);
-            actix_web::error::ErrorInternalServerError(format!("Failed to write log: {}", e))
-        })?;
-
-        match entry.level.as_str() {
-            "error" => error!(
-                "[CLIENT:{}] {} - {}",
-                correlation_id, entry.namespace, entry.message
-            ),
-            "warn" => log::warn!(
-                "[CLIENT:{}] {} - {}",
-                correlation_id,
-                entry.namespace,
-                entry.message
-            ),
-            "info" => info!(
-                "[CLIENT:{}] {} - {}",
-                correlation_id, entry.namespace, entry.message
-            ),
-            _ => debug!(
-                "[CLIENT:{}] {} - {}",
-                correlation_id, entry.namespace, entry.message
-            ),
-        }
-
-        if let Some(stack) = &entry.stack {
-            let stack_line = format!(
-                "[{}] [STACK] [corr:{}] {}\n{}\n",
-                timestamp, correlation_id, payload.session_id, stack
-            );
-            file.write_all(stack_line.as_bytes()).map_err(|e| {
-                error!("Failed to write stack trace: {}", e);
-                actix_web::error::ErrorInternalServerError(format!("Failed to write stack: {}", e))
+        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
+        for line in file_lines(entry, &payload.session_id, &correlation_id, &timestamp) {
+            file.write_all(line.as_bytes()).map_err(|e| {
+                error!("Failed to write to client.log: {}", e);
+                actix_web::error::ErrorInternalServerError(format!("Failed to write log: {}", e))
             })?;
+        }
+        let line = server_line(entry, &correlation_id);
+        match entry.level.as_str() {
+            "error" => error!("{line}"),
+            "warn" => log::warn!("{line}"),
+            "info" => info!("{line}"),
+            _ => debug!("{line}"),
         }
     }
 

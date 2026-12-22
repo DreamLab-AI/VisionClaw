@@ -7,14 +7,11 @@ use visionclaw_server::{
     api_routes,
     config::AppFullSettings,
     handlers::{
-        client_messages_handler, consolidated_health_handler, graph_export_handler,
-        mcp_relay_handler::mcp_relay_handler,
+        graph_export_handler,
         metrics_handler, nostr_handler,
         presence_handler::{
-            new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+            new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
         },
-        socket_flow_handler::socket_flow_handler,
-        speech_socket_handler::speech_socket_handler,
         validation_handler,
     },
     services::nostr_bridge::NostrBridge,
@@ -29,8 +26,6 @@ use visionclaw_server::{
 
 use actix_cors::Cors;
 use actix_web::{middleware, web, App, HttpServer};
-use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
 // DEPRECATED: std::future imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: Actix dev imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: LocalBoxFuture import removed (was for ErrorRecoveryMiddleware)
@@ -1122,34 +1117,18 @@ async fn main() -> std::io::Result<()> {
             #[cfg(feature = "solid-pod-embed")]
             let app = app.app_data(solid_state.clone());
 
-            // HTTP 402 payment + exchange state and `/pay/*` routes.
-            // Endpoints are inert until PAY_ENABLED=true (`.info` reports disabled,
-            // gated routes return 403), so this is safe to mount unconditionally.
+            // HTTP 402 payment + exchange state for `/pay/*`. The endpoints are inert
+            // until PAY_ENABLED=true (`.info` reports disabled, gated routes return
+            // 403), so they are safe to mount unconditionally.
             #[cfg(feature = "solid-pod-embed")]
             let app = app
                 .app_data(pay_config_data.clone())
                 .app_data(pay_ledger_data.clone())
-                .app_data(pay_exchange_data.clone())
-                .configure(visionclaw_server::handlers::pay_handler::configure_pay_routes);
+                .app_data(pay_exchange_data.clone());
 
             app
-            // Root-level k8s/Docker probes (the /api/* variants below are kept for back-compat)
-            .route("/healthz", web::get().to(consolidated_health_handler::liveness_probe))
-            .route("/readyz", web::get().to(consolidated_health_handler::readiness_probe))
-            .route("/wss", web::get().to(socket_flow_handler))
-            // ADR-059 §1: authenticated inbound agent_action ingest (agentbox → VisionClaw)
-            .route("/wss/agent-events", web::get().to(visionclaw_server::agent_events::agent_events_ws))
-            .route("/ws/speech", web::get().to(speech_socket_handler))
-            .route("/ws/mcp-relay", web::get().to(mcp_relay_handler))
-
-            .route("/ws/client-messages", web::get().to(client_messages_handler::websocket_client_messages))
-            // PRD-008 §5.3: XR presence WebSocket — Quest 3 native APK multi-user sync
-            .route("/ws/presence", web::get().to(ws_presence))
-            // OpenAPI/Swagger documentation
-            .service(
-                SwaggerUi::new("/swagger-ui/{_:.*}")
-                    .url("/api-docs/openapi.json", visionclaw_server::openapi::ApiDoc::openapi())
-            )
+            // Every route outside `/api`: probes, sockets, payments, API docs.
+            .configure(api_routes::configure_root)
             .service(
                 web::scope("/api")
                     // Pre-demo security fix #1 (audit 2026-08-21): when

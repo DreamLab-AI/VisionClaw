@@ -152,7 +152,8 @@ pub(crate) async fn verify_with_roles(
 }
 
 /// The credential an HTTP upgrade carries, if any: the signed subprotocol
-/// first, then `Authorization` (`Nostr` or `Bearer`). A malformed signed subprotocol is an error, never ignored.
+/// first, then `Authorization` (`Nostr` or `Bearer`). A malformed signed
+/// subprotocol is an error, never ignored.
 pub(crate) fn upgrade_credential(
     req: &HttpRequest,
 ) -> Result<Option<(WsCarrier, WsCredential)>, WsAuthError> {
