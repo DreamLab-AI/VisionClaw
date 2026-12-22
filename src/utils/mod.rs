@@ -36,6 +36,7 @@ pub mod public_origin;
 pub mod result_helpers;
 pub mod socket_flow_constants;
 pub mod socket_flow_messages;
+pub mod sole_process;
 pub mod standard_websocket_messages;
 pub mod time;
 pub mod unified_gpu_compute;

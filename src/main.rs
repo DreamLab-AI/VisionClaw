@@ -239,6 +239,13 @@ async fn main() -> std::io::Result<()> {
     // up to this point on a machine without a GPU.
     visionclaw_server::services::signed_decision::startup_check_or_exit();
 
+    // One server per data directory, held until this process ends: what makes a
+    // signature single-use is in memory. Before any store is opened.
+    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
+    let _sole_process =
+        visionclaw_server::utils::sole_process::claim(std::path::Path::new(&data_dir))
+            .inspect_err(|e| error!("Refusing to start: {e}"))?;
+
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
 
@@ -365,7 +372,6 @@ async fn main() -> std::io::Result<()> {
     // SQLite settings repository for routes (ADR-11 §D5).
     // SettingsActor removed: OptimizedSettingsActor in AppState is the single source of truth.
     info!("Initializing SQLite settings repository for routes");
-    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
     let persistence_membership =
         visionclaw_server::services::data_reconciliation::StoreManifest::from_process();
     info!(
