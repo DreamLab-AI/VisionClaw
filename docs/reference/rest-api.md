@@ -797,13 +797,13 @@ Get all disjoint class pairs.
 
 ### POST /api/ontology/load
 
-Load an ontology file (OWL/RDF format). No authentication required (controlled by backend config).
+Load an ontology from its text, in OWL Functional Syntax or OWL/XML. Needs a power user. `content` is the ontology itself: a URL or a file path is not followed and is refused as an unsupported format.
 
 ```http
 POST /api/ontology/load
 Content-Type: application/json
 
-{ "ontology-id": "default", "source": "path/to/ontology.owl" }
+{ "content": "Ontology(<http://example.org/t> Declaration(Class(<http://example.org/Person>)))", "format": "functional" }
 ```
 
 ### POST /api/ontology/classify

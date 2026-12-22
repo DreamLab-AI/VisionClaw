@@ -1,5 +1,5 @@
 use crate::utils::time;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use horned_owl::io::ofn::reader::read as read_ofn;
@@ -217,27 +217,19 @@ impl OwlValidatorService {
         }
     }
 
+    /// Load an ontology from its text (OWL Functional Syntax or OWL/XML) and
+    /// return its id.
+    ///
+    /// `source` is the ontology itself, never an address or a path: it arrives
+    /// in the body of `POST /api/ontology/load`, and following it would let a
+    /// caller make this server fetch any URL or read any file it can reach.
+    /// Such a value fails as an unsupported format.
     pub async fn load_ontology(&self, source: &str) -> Result<String> {
         let start_time = Instant::now();
 
-        info!(
-            "Loading ontology from: {}",
-            if source.len() > 100 {
-                &source[..100]
-            } else {
-                source
-            }
-        );
+        info!("Loading ontology from {} bytes of text", source.len());
 
-        let ontology_content = if source.starts_with("http://") || source.starts_with("https://") {
-            self.load_from_url(source).await?
-        } else if std::path::Path::new(source).exists() {
-            self.load_from_file(source)?
-        } else {
-            source.to_string()
-        };
-
-        let content_hash = self.calculate_signature(&ontology_content);
+        let content_hash = self.calculate_signature(source);
         let ontology_id = format!("ontology_{}", content_hash);
 
         if self.config.enable_caching {
@@ -254,7 +246,7 @@ impl OwlValidatorService {
             }
         }
 
-        let ontology = self.parse_ontology(&ontology_content)?;
+        let ontology = self.parse_ontology(source)?;
         let axiom_count = ontology.iter().count();
 
         info!("Parsed ontology with {} axioms", axiom_count);
@@ -473,30 +465,6 @@ impl OwlValidatorService {
         self.ontology_cache.clear();
         self.validation_cache.clear();
         info!("All caches cleared");
-    }
-
-    async fn load_from_url(&self, url: &str) -> Result<String> {
-        let client = reqwest::Client::new();
-        let response = client
-            .get(url)
-            .header(
-                "Accept",
-                "application/rdf+xml, text/turtle, application/n-triples",
-            )
-            .send()
-            .await
-            .context("Failed to fetch ontology from URL")?;
-
-        let content = response
-            .text()
-            .await
-            .context("Failed to read ontology content")?;
-
-        Ok(content)
-    }
-
-    fn load_from_file(&self, path: &str) -> Result<String> {
-        std::fs::read_to_string(path).context("Failed to read ontology file")
     }
 
     fn parse_ontology(&self, content: &str) -> Result<SetOntology<Arc<str>>> {
@@ -1084,6 +1052,32 @@ impl Default for OwlValidatorService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `POST /api/ontology/load` passes its caller's text here, so an address
+    /// must not be fetched and a path must not be read.
+    #[tokio::test]
+    async fn a_url_or_a_path_is_never_followed() {
+        const OFN: &str = "Ontology(<http://example.org/t>\n\
+             Declaration(Class(<http://example.org/Person>))\n)";
+        let validator = OwlValidatorService::new();
+        // The same text is a loadable ontology, so a followed path would load.
+        assert!(validator.load_ontology(OFN).await.is_ok());
+        let file = std::env::temp_dir().join(format!("owl-validator-{}.ofn", Uuid::new_v4()));
+        std::fs::write(&file, OFN).unwrap();
+        let by_path = validator.load_ontology(file.to_str().unwrap()).await;
+        std::fs::remove_file(&file).unwrap();
+        assert!(by_path.is_err(), "a server file was read");
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/t.ofn", listener.local_addr().unwrap());
+        let by_url = tokio::time::timeout(Duration::from_secs(8), validator.load_ontology(&url));
+        assert!(matches!(by_url.await, Ok(Err(_))), "the URL was followed");
+        assert!(
+            listener.accept().is_err(),
+            "the server connected to the URL"
+        );
+    }
 
     #[tokio::test]
     async fn test_basic_validation() {
