@@ -368,7 +368,10 @@ sends no Origin, so the routes programs use refuse only a foreign one.
 and at their role, before each piece of data the client sends, as soon as a role, a
 browser session key or a session is changed, revoked or logged out, and every five
 seconds. The last is for what ends without an event: expiry, and a role table edited
-by something other than the server.
+by something other than the server. This does not wait for the client to read: once the
+caller has lost their standing the server takes nothing more from the route's handler to
+send, and cuts the connection a second later if it has not ended, dropping what the client
+had left unread.
 The connection ends, without a close frame, when the browser session key is revoked
 or expired, when the session is logged out or expired, when the role falls below the
 route's level, and when a caller who signed in with power-user rights loses them. The

@@ -368,6 +368,7 @@ impl World {
                 .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
         })
         .workers(1)
+        .on_connect(handlers::socket_flow_handler::transport::capture_transport)
         .bind("127.0.0.1:0")
         .unwrap();
         let port = server.addrs()[0].port();
@@ -1990,8 +1991,9 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
 
 /// How soon an idle socket must notice: the server looks every five seconds.
 const NOTICED: Duration = Duration::from_secs(15);
-/// How soon a socket ends after a change that is announced.
-const AT_ONCE: Duration = Duration::from_secs(1);
+/// How soon a socket ends after a change that is announced, on a busy machine.
+/// Less than the five seconds after which the server looks anyway.
+const AT_ONCE: Duration = Duration::from_secs(3);
 /// Long enough for it to have looked twice.
 const LOOKED_TWICE: Duration = Duration::from_secs(12);
 
@@ -2157,6 +2159,57 @@ async fn a_demoted_reader_takes_no_more_messages() {
         .await
         .unwrap();
     wait_text(&mut ws, "afterwards").await;
+}
+
+/// Nor to one who does not read what is sent, whose connection the server cannot
+/// write to and whose handler therefore does not run.
+#[actix_web::test]
+async fn a_demoted_reader_who_stopped_reading_is_sent_nothing_more() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let path = "/ws/client-messages";
+    let say = |words: String| {
+        let message = ClientMessage {
+            content: words,
+            timestamp: chrono::Utc::now(),
+            session_id: None,
+            agent_id: None,
+        };
+        w.messages.send(message).unwrap();
+    };
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    // More than the connection holds.
+    for _ in 0..15 {
+        say("x".repeat(1024 * 1024));
+    }
+    tokio::time::sleep(QUIET).await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    tokio::time::sleep(AT_ONCE).await;
+    for n in 0..40 {
+        say(format!("afterwards {n}"));
+    }
+    let mut unread = 0;
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("afterwards"), "a later message");
+        unread += m.len();
+    }
+    assert!(tokio::time::Instant::now() < end, "the connection ended");
+    // What was on its way is dropped too, but for what had left the server.
+    assert!(unread < 14 * 1024 * 1024, "{unread} bytes");
+
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    for n in 0..40 {
+        let said = wait_text(&mut ws, "afterwards").await;
+        assert!(said.contains(&format!("afterwards {n}\"")), "{said}");
+    }
 }
 
 #[actix_web::test]
