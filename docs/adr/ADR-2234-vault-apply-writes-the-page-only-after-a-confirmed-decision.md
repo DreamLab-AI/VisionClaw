@@ -51,7 +51,7 @@ acceptance_boundary: Source and library tests on branch fix/vault-apply-fitness-
 - Grouped proposals stay unappliable (`GROUPED`), as `vault propose` already refused to sign them.
 - The panel's `demote` action is recorded by VisionClaw as `reviewed` and applies nothing; a demotion is applied by approving a demotion-level proposal.
 - A 409 regression from the receipt endpoint is taken as "already recorded". If another party recorded `not-applied` or `applied-manually` first, the forum keeps that, and VisionClaw cannot read which stage it holds (no route on the auth worker reads one receipt).
-- The relay and the forum's decision rows are read as in ADR-2233 (point-of-use confirmation), with its limits: a forum that withholds a rejection cannot be detected.
+- The relay and the forum's decision rows are read as in ADR-2233 (point-of-use confirmation), and rely on the forum as that record says (open for the owner, register VC-H-0139).
 
 ## Verification
 At the verified commit: `cargo test -p vault-core -p vault` (the pure transformation, the strict diff applier, the request binding, the case id, the propose tags) and the server library's `services::vault_apply` tests: the census's item-17 cases (a 31403 is verified and admitted and only then a page changes; the responder's authority is checked against the roster and, for promotion, the corpus roster; the `applied` stage is accepted by the receipt endpoint's own rules, authority and compare-and-swap), every refusal above, idempotence, each crash point, and an end-to-end test that proposes, decides with a test human key, applies, inspects the page for the changed fact and the stamp citing both event ids, and counts exactly one accepted `applied` on the fake forum. `cargo check -p vault --features apply` builds the command line.
@@ -107,7 +107,7 @@ Every finding of the independent review that blocked use (B1 to B6, B8) has a fi
 - **The forum operator's step**: assign `vault-` to the vault key and `vc-` to the panel key (above), and register the vault key as an agent (the receipt endpoint refuses any other key).
 - **The receipt route**: until the forum serves one receipt's stage, a lost `applied` acknowledgement reads as "receipt state unknown" for ever from this tool; a person checks the forum.
 - **Nothing has been run live**: no run against a live relay, forum, signer or corpus; the fakes copy the forum's code at `d4702f65`, an unmerged branch another engineer is changing.
-- Not changed by this pass and still as the independent review found: the key on `argv` (`--secret`) and unzeroised in memory, the relay URL not validated, decided legacy cases left at `projection-committed` on the forum, `stale_after` not checked at apply, the store's cause names saying "pull request", and two processes on one store undetected.
+- Not changed by this pass, and open: how the command takes and holds its key, which relay addresses it accepts, the state of older decided cases on the forum, whether `stale_after` is checked at apply, the store's cause names saying "pull request", and two processes on one store.
 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 

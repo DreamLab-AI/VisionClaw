@@ -41,10 +41,9 @@
 //! No cryptography is written here: key generation, NIP-44 encryption of the
 //! NIP-46 messages, the message types and event signing/verification are the
 //! `nostr` crate's (0.43.1, features `nip44` and `nip46`, the version under the
-//! `nostr-sdk` relay pool already in the tree). A known property of that
-//! dependency: its NIP-44 decryption compares the MAC with `!=` (variable
-//! time) and refuses plaintexts over 65,408 bytes; NIP-46 messages here are a
-//! few hundred bytes. Neither is worked around here.
+//! `nostr-sdk` relay pool already in the tree). Its known properties are in
+//! ADR-2233; among them, it refuses plaintexts over 65,408 bytes, and NIP-46
+//! messages here are a few hundred bytes. None is worked around here.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
