@@ -273,3 +273,7 @@ Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is 
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `docs/VAULT-corpus-format.md` (`6cca64519`) now describes vocabulary 3 only (version 4.0.0). The converter is not touched.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`. The converter is untouched; this record stays superseded. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

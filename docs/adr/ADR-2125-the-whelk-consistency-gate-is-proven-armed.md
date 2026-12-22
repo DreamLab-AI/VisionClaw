@@ -192,3 +192,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` and `1b98e6c6b` change test vocabularies from version 1 to 3, the argument to the publication rules, the source of the review counts and the vocabulary 2 branches of `validate.rs`. The consistency gate is untouched; `probe_consistency` passes.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault-core/src/lib.rs` declares the module `header_edit`; `crates/vault/src/propose.rs` diffs the page's own bytes and adds the blocker `HEADER_NOT_EDITABLE`. The consistency gate and its blockers are unchanged and still refuse a proposal before it is posted. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

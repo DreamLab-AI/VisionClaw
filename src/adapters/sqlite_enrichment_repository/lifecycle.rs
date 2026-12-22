@@ -155,7 +155,7 @@ use rusqlite::TransactionBehavior;
 use serde::Serialize;
 
 use super::{
-    map_db_err, map_json_err, status_for_outcome, EnrichmentProposal, EnrichmentStoreError,
+    map_db_err, map_json_err, ApprovalRule, EnrichmentProposal, EnrichmentStoreError,
     Result, SqliteEnrichmentRepository, StoredDecision, StoredSupersession, SupersessionEffect,
     SupersessionOutcome,
 };
@@ -661,7 +661,7 @@ fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Re
 /// last row of the walk is the outcome in force. `path` carries every
 /// outcome on the walk, root first, separated by U+001F, so the caller can
 /// tell whether the chain ever passed through a refusal (independent review
-/// 6, F2) with the one classification of outcomes ([`status_for_outcome`]);
+/// 6, F2) with the one classification of outcomes ([`ApprovalRule`]);
 /// `ids` carries every event id on the walk the same way (hex, so the
 /// separator cannot occur in it), so the caller can find the refused
 /// siblings of any link (independent review 8, N2). An action is signed
@@ -730,12 +730,21 @@ pub struct OutcomeInForce {
     /// the sibling as the first successor, and then this one decides the
     /// outcome there.
     pub sibling_conflict: Option<String>,
+    /// Which outcomes approve this case ([`ApprovalRule`]).
+    #[serde(skip)]
+    pub rule: ApprovalRule,
 }
 
 impl OutcomeInForce {
     /// The outcome in force is approval-class.
     pub fn is_approval(&self) -> bool {
-        status_for_outcome(&self.outcome) == "approved"
+        self.rule.approves(&self.outcome)
+    }
+
+    /// The case was decided by a signed, attributed approval (whatever is in
+    /// force now).
+    pub fn decided_by_approval(&self) -> bool {
+        self.decision_attributed && self.rule.approves(&self.decision_outcome)
     }
 
     /// The case may be applied: it was decided by a signed, attributed
@@ -752,8 +761,7 @@ impl OutcomeInForce {
     /// review 16, R16-6: before, a chain of more than 4,096 links was judged
     /// at link 4,096, so a rejection beyond it was ignored).
     pub fn permits_application(&self) -> bool {
-        self.decision_attributed
-            && status_for_outcome(&self.decision_outcome) == "approved"
+        self.decided_by_approval()
             && self.is_approval()
             && self.chain_all_approval
             && self.sibling_conflict.is_none()
@@ -790,7 +798,12 @@ fn event_action(event_json: &str) -> Option<String> {
 /// The first supersession refused as a second successor of one of `ids`
 /// on `case_id` whose action is not approval-class (an unreadable action
 /// counts: fail safe), by when it was received.
-fn conflicting_sibling(c: &rusqlite::Connection, case_id: &str, ids: &[&str]) -> rusqlite::Result<Option<String>> {
+fn conflicting_sibling(
+    c: &rusqlite::Connection,
+    case_id: &str,
+    ids: &[&str],
+    rule: ApprovalRule,
+) -> rusqlite::Result<Option<String>> {
     let mut st = c.prepare_cached(
         "SELECT superseding_event_id, superseded_event_id, event_json FROM enrichment_supersession_inbox
          WHERE case_id = ?1 AND state = 'refused' AND substr(reason, 1, length(?2)) = ?2
@@ -803,7 +816,7 @@ fn conflicting_sibling(c: &rusqlite::Connection, case_id: &str, ids: &[&str]) ->
     for row in rows {
         let (id, target, json) = row?;
         let on_chain = ids.iter().any(|link| link.eq_ignore_ascii_case(&target));
-        let approval = event_action(&json).is_some_and(|a| status_for_outcome(&a) == "approved");
+        let approval = event_action(&json).is_some_and(|a| rule.approves(&a));
         if on_chain && !approval {
             return Ok(Some(id));
         }
@@ -856,8 +869,13 @@ pub struct ChainLink {
 /// one first-order decision and every link at most one successor (the
 /// caller refuses anything else first); `None` when there is no first-order
 /// decision. Every link counts as signed and attributed: the caller passes
-/// only links it verified and admitted.
-pub fn outcome_in_force_of_chain(case_id: &str, links: &[ChainLink]) -> rusqlite::Result<Option<OutcomeInForce>> {
+/// only links it verified and admitted. `body` is the case's stored body,
+/// which says what an approval of it approves ([`ApprovalRule`]).
+pub fn outcome_in_force_of_chain(
+    case_id: &str,
+    body: &serde_json::Value,
+    links: &[ChainLink],
+) -> rusqlite::Result<Option<OutcomeInForce>> {
     let roots: Vec<&ChainLink> = links.iter().filter(|l| l.target.is_none()).collect();
     let [root] = roots.as_slice() else {
         return Ok(None);
@@ -866,8 +884,8 @@ pub fn outcome_in_force_of_chain(case_id: &str, links: &[ChainLink]) -> rusqlite
     c.execute_batch(super::CREATE_SCHEMA)?;
     super::apply_additive_migrations(&c)?;
     c.execute(
-        "INSERT INTO enrichment_proposals (case_id, proposal_json, status) VALUES (?1, '{}', 'applying')",
-        [case_id],
+        "INSERT INTO enrichment_proposals (case_id, proposal_json, status) VALUES (?1, ?2, 'applying')",
+        [case_id, &body.to_string()],
     )?;
     c.execute(
         "INSERT INTO enrichment_decisions
@@ -896,11 +914,28 @@ pub fn outcome_in_force_of_chain(case_id: &str, links: &[ChainLink]) -> rusqlite
     outcome_in_force_tx(&c, case_id)
 }
 
+/// Which outcomes approve `case_id`, from its stored body.
+fn approval_rule_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<ApprovalRule> {
+    use rusqlite::OptionalExtension;
+    let body: Option<String> = c
+        .query_row(
+            "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1",
+            [case_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let body = body
+        .and_then(|b| serde_json::from_str(&b).ok())
+        .unwrap_or_default();
+    Ok(ApprovalRule::of(case_id, &body))
+}
+
 /// THE read of a case's outcome in force, inside the caller's transaction
 /// (or on a plain connection for a read). `None` when the case records no
 /// signed decision.
 pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<OutcomeInForce>> {
     use rusqlite::OptionalExtension;
+    let rule = approval_rule_tx(c, case_id)?;
     let row = c
         .query_row(OUTCOME_IN_FORCE_SQL, [case_id], |r| {
             let path: String = r.get(6)?;
@@ -916,8 +951,9 @@ pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite:
                     depth,
                     // One outcome per link, or the path is not trusted (N4).
                     chain_all_approval: i64::try_from(outcomes.len()).ok() == Some(depth + 1)
-                        && outcomes.iter().all(|o| status_for_outcome(o) == "approved"),
+                        && outcomes.iter().all(|o| rule.approves(o)),
                     sibling_conflict: None,
+                    rule,
                 },
                 r.get::<_, String>(7)?,
             ))
@@ -925,7 +961,7 @@ pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite:
         .optional()?;
     let Some((mut f, ids)) = row else { return Ok(None) };
     let ids: Vec<&str> = ids.split('\u{1f}').collect();
-    f.sibling_conflict = conflicting_sibling(c, case_id, &ids)?;
+    f.sibling_conflict = conflicting_sibling(c, case_id, &ids, rule)?;
     Ok(Some(f))
 }
 
@@ -1113,7 +1149,8 @@ fn insert_decision_tx(
     let id = tx.last_insert_rowid();
     let mut approved = false;
     if transition {
-        let to = CaseState::parse(status_for_outcome(&d.outcome)).unwrap_or(CaseState::Reviewed);
+        let to = CaseState::parse(approval_rule_tx(tx, &d.case_id)?.status_for(&d.outcome))
+            .unwrap_or(CaseState::Reviewed);
         if !conditional_update(tx, &d.case_id, CaseState::Pending, to)? {
             return Ok(Err(EnrichmentStoreError::CaseNotOpen {
                 case_id: d.case_id.clone(),
@@ -1172,8 +1209,7 @@ const LEGACY_UNSIGNED_APPLYING: &str = "an earlier version left this case applyi
 /// The case was decided by a signed, attributed approval (whatever is in
 /// force now).
 fn decided_by_signed_approval_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
-    Ok(outcome_in_force_tx(tx, case_id)?
-        .is_some_and(|f| f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved"))
+    Ok(outcome_in_force_tx(tx, case_id)?.is_some_and(|f| f.decided_by_approval()))
 }
 
 /// `applying → expired` under the legacy cause for a row with no signed
@@ -1661,16 +1697,21 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
-    /// Note on an `applying` vault case, before its page is written, the
-    /// whole-page digest of the page `vault apply` is about to write
-    /// (ADR-2234; key [`crate::services::vault_apply::WRITE_INTENT_KEY`]). It
-    /// is the applier's own record of what it wrote: a page that already
-    /// cites the decision is taken as applied only when its stamp attests
-    /// this digest and the page still hashes to it (independent review 19,
-    /// B4). True when noted; false when the case is not `applying`.
-    pub async fn note_write_intent(&self, case_id: &str, page_digest: &str) -> Result<bool> {
+    /// Note on an `applying` vault case, before its page is written, what
+    /// `vault apply` is about to write (ADR-2234; key
+    /// [`crate::services::vault_apply::WRITE_INTENT_KEY`]). It is the
+    /// applier's own record of what it wrote: a page that already cites the
+    /// decision is taken as applied only when its stamp attests this digest
+    /// and the page is still the page written, or a later governed change was
+    /// made to exactly that page (independent review 19, B4; review 25,
+    /// finding 6). True when noted; false when the case is not `applying`.
+    pub async fn note_write_intent(
+        &self,
+        case_id: &str,
+        intent: &crate::services::vault_apply::WriteIntent,
+    ) -> Result<bool> {
         let case_id = case_id.to_string();
-        let digest = page_digest.to_string();
+        let intent = serde_json::to_value(intent).map_err(map_json_err)?;
         self.immediate(move |tx| {
             use rusqlite::OptionalExtension;
             let body: Option<String> = tx
@@ -1683,7 +1724,7 @@ impl SqliteEnrichmentRepository {
             let Some(mut body) = body.and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok()) else {
                 return Ok(Ok(false));
             };
-            body[crate::services::vault_apply::WRITE_INTENT_KEY] = serde_json::Value::String(digest.clone());
+            body[crate::services::vault_apply::WRITE_INTENT_KEY] = intent.clone();
             tx.execute(
                 "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
                  WHERE case_id = ?1 AND status = 'applying'",
@@ -1899,7 +1940,7 @@ impl SqliteEnrichmentRepository {
         }
         match self.outcome_in_force(case_id).await? {
             Some(f) if f.permits_application() => {}
-            Some(f) if f.decision_attributed && status_for_outcome(&f.decision_outcome) == "approved" => {
+            Some(f) if f.decided_by_approval() => {
                 let why = if let Some(conflict) = f.conflict_reason() {
                     conflict
                 } else if f.is_approval() {
@@ -2144,7 +2185,8 @@ impl SqliteEnrichmentRepository {
             attributed: true,
             broker_pubkey: Some(v.signer.clone()),
             reasoning: Some(v.reasoning.clone()).filter(|r| !r.trim().is_empty()),
-            writeback_triggered: status_for_outcome(&v.action) == "approved",
+            // Set from the case's own rule in the transaction below.
+            writeback_triggered: false,
             writeback_committed: false,
             activity_urn: prov.activity_urn,
             proposal_urn: prov.proposal_urn,
@@ -2159,6 +2201,8 @@ impl SqliteEnrichmentRepository {
         let event_json = serde_json::to_string(&v.event).map_err(map_json_err)?;
         let (id, inserted, approved) = self
             .immediate(move |tx| {
+                let mut d = d.clone();
+                d.writeback_triggered = approval_rule_tx(tx, &d.case_id)?.approves(&d.outcome);
                 insert_decision_tx(
                     tx,
                     &DecisionRow {
@@ -2614,7 +2658,7 @@ impl SqliteEnrichmentRepository {
                 let Some(f) = outcome_in_force_tx(c, &case_id)? else {
                     return Ok(None);
                 };
-                if !f.decision_attributed || status_for_outcome(&f.decision_outcome) != "approved" {
+                if !f.decided_by_approval() {
                     return Ok(None);
                 }
                 let json: Option<String> = c.query_row(

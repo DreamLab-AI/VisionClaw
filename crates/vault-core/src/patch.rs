@@ -266,6 +266,26 @@ pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
 }
 
 impl FilePatch {
+    /// Whether `text` still holds this change, read line by line: every line
+    /// it adds is there (blank ones aside), or, when it adds none, a line it
+    /// removes is not.
+    #[must_use]
+    pub fn is_in(&self, text: &str) -> bool {
+        let held: std::collections::HashSet<&str> = text.lines().map(str::trim_end).collect();
+        let (mut added, mut removed) = (Vec::new(), Vec::new());
+        for line in self.hunks.iter().flat_map(|h| &h.lines) {
+            match line {
+                Line::Added(l) if !l.trim().is_empty() => added.push(l.trim_end()),
+                Line::Removed(l) if !l.trim().is_empty() => removed.push(l.trim_end()),
+                _ => {}
+            }
+        }
+        if added.is_empty() {
+            return removed.iter().any(|l| !held.contains(l));
+        }
+        added.iter().all(|l| held.contains(l))
+    }
+
     /// Apply this patch to `before`, exactly.
     ///
     /// # Errors

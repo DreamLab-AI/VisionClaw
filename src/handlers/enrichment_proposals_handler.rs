@@ -997,6 +997,7 @@ pub(crate) fn admit_signed_decision(
             ));
         }
     }
+    check_vault_subject(case_id, decision, stored)?;
     signed_decision::check_not_future_dated(decision.created_at, authority.now_s)?;
     let verified = signed_decision::verify_signed_decision(case_id, decision, &request, roster)?;
     // Whether the case is still open is checked where the decision is
@@ -1008,6 +1009,50 @@ pub(crate) fn admit_signed_decision(
         &authority.agent_keys,
         &authority.policy,
     )?)
+}
+
+/// For a vault case (`vault-<digest>`, ADR-2234): the subject the human
+/// signed must be the proposal's. The forum contract puts `iri` in the signed
+/// bytes of `promote` and `demote` so that "the apply path can never be
+/// pointed at a different page"; those two must therefore name it, and any
+/// other action that names a subject must name this one. Every other case is
+/// left as it was.
+fn check_vault_subject(
+    case_id: &str,
+    decision: &NostrEvent,
+    stored: &StoredProposal,
+) -> Result<(), AdmissionRefusal> {
+    if !case_id.starts_with(vault_core::apply::VAULT_CASE_PREFIX) {
+        return Ok(());
+    }
+    let content: serde_json::Value = serde_json::from_str(&decision.content).unwrap_or_default();
+    let text = |key: &str| {
+        content
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or_default()
+    };
+    let subject = stored
+        .proposal_json
+        .pointer("/proposal/iri")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let (action, signed) = (text("action").to_ascii_lowercase(), text("iri"));
+    let must_name = matches!(action.as_str(), "promote" | "demote");
+    if !subject.is_empty() && (signed == subject || (signed.is_empty() && !must_name)) {
+        return Ok(());
+    }
+    let what = if signed.is_empty() {
+        "names no subject (`iri`)".to_string()
+    } else {
+        "names another subject (`iri`)".to_string()
+    };
+    Err(AdmissionRefusal::new(
+        actix_web::http::StatusCode::CONFLICT,
+        "decision_subject_mismatch",
+        format!("the decision {} ('{action}') {what}, but the subject case {case_id} proposes to change is {subject:?}", decision.id),
+    ))
 }
 
 /// Admit a superseding kind-31403 for `case_id` that arrived on `channel`.
@@ -1034,6 +1079,7 @@ pub(crate) fn admit_supersession(
             format!("no stored case {case_id} for the supersession to bind to"),
         ));
     };
+    check_vault_subject(case_id, event, stored)?;
     let target = signed_decision::supersedes_target(&event.tags).unwrap_or_default();
     let signed_decision_row = decisions.iter().find(|d| {
         d.decision_event_id
@@ -2034,7 +2080,7 @@ pub(crate) async fn lifecycle_status_body_with(
                     // a configuration fault (not aged), a verified
                     // disagreement (a person must look) or an answer that
                     // did not verify (possible tampering).
-                    let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions).map(|plan| {
+                    let unconfirmed = crate::actors::case_application::unconfirmed_plan(&transitions, crate::services::acsp::forum_confirmation::wall_ms()).map(|plan| {
                         serde_json::json!({
                             "class": plan.class,
                             "attempts": plan.attempts,

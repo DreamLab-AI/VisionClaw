@@ -168,3 +168,7 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/tests/shared_layout.rs`: fixtures declare vocabulary 3.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `Cargo.toml` adds a direct `rustix = "1.1"` (feature `fs`) dependency, already in the lock file through other crates, for the page exchange of `vault apply`; `crates/vault/Cargo.toml` adds `ontomark-parse` as a development dependency; `Cargo.lock` gains those two edges and no package; `vault verify` in `crates/vault/src/main.rs` loads the knowledge pages itself, so that one it cannot read does not stop it, from the repository root the same `resolve_repo` gives, so the layout check still runs first. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

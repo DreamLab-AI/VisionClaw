@@ -32,6 +32,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+mod approval_rule;
 pub mod lifecycle;
 #[cfg(test)]
 mod lifecycle_properties;
@@ -42,6 +43,7 @@ pub use lifecycle::{
     ParkedSupersession, UnsignedDecision,
 };
 
+pub use approval_rule::ApprovalRule;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tokio_rusqlite::Connection;
@@ -415,7 +417,8 @@ pub fn requested_action_of(proposal_json: Option<&str>) -> String {
 /// any spelling the broker uses) → `approved`; rejections → `rejected`;
 /// everything else (amend/delegate/precedent/...) → `reviewed`. Mirrors the
 /// broker-bridge status enum (pending|claimed|decided is the *coarse* enum the
-/// bridge filters on; here we keep the fine-grained decided sub-state).
+/// bridge filters on; here we keep the fine-grained decided sub-state). Whether
+/// an outcome approves a given case is [`ApprovalRule`]'s answer.
 pub fn status_for_outcome(outcome: &str) -> &'static str {
     let o = outcome.trim().to_ascii_lowercase();
     match o.as_str() {

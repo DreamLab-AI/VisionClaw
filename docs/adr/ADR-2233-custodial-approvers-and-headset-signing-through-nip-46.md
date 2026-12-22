@@ -562,3 +562,15 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Note — 2026-12-22: `not-held` is bounded, and narrower
+
+**Who decided.** The twenty-fifth independent review (estate-audit file `r25-review-2026-12-21.md`, finding 9), under the owner's general instruction of 2026-12-21. This replaces "not counted as needing a person" in the note above.
+
+- **It asks for a person after 24 h** (`FORUM_RETRY_GIVE_UP`), by the clock, since a case that is only read again adds nothing to its log. `needs_person` is then true on the lifecycle view; the forum is still asked every 30 min and the case is still released when it serves the decision. `next_at_ms` now says when.
+- **It means both answers were empty.** A superseding decision served without the first decision it starts from, or an admissible decision the relay holds and the API leaves out, is `invalid-response`. An empty API answer when the relay cannot be asked is `unreachable`.
+- **Consequence.** An approval the relay has stored and the API has not yet projected reads `invalid-response` ("possible tampering") for up to 30 min, as a missing later link already did.
+
+**Tests.** `a_decision_not_held_for_a_day_needs_a_person`, `an_omission_is_not_taken_for_not_held`. Nobody has run this against a live relay or forum.
+
+Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

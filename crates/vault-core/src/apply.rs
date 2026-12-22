@@ -46,6 +46,7 @@
 
 use serde_yaml::Value as Yaml;
 
+use crate::header_edit::{append_verified, set_status};
 use crate::okf::{Actor, Stamp, Status};
 use crate::page::Page;
 use crate::patch::{self, PatchError};
@@ -192,6 +193,16 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// The page's header cannot take the `status` and `verified` edits as
+    /// text ([`crate::header_edit`]), so writing it would change bytes the
+    /// signed diff does not show.
+    #[error("case {case}: the page's header cannot be edited without changing more than was signed: {detail}; put the header right and re-propose with `vault propose`")]
+    HeaderNotEditable {
+        /// The case id.
+        case: String,
+        /// Why not.
+        detail: String,
+    },
 }
 
 impl ApplyRefusal {
@@ -199,7 +210,7 @@ impl ApplyRefusal {
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
     /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW`,
-    /// `REVIEW_STAMP_CHANGED`, `NO_BASE` or `BAD_PAGE`.
+    /// `REVIEW_STAMP_CHANGED`, `HEADER_NOT_EDITABLE`, `NO_BASE` or `BAD_PAGE`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -218,6 +229,7 @@ impl ApplyRefusal {
             Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
             Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
+            Self::HeaderNotEditable { .. } => "HEADER_NOT_EDITABLE",
             Self::NoBase { .. } => "NO_BASE",
             Self::BadPage { .. } => "BAD_PAGE",
         }
@@ -398,6 +410,25 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     Ok(proposal)
 }
 
+/// Whether the page `text` (`None`: there is no page) still carries the change
+/// `proposal` made as `case_id`. It does not once it is the page the proposal
+/// was made against again, or when it has neither a stamp for the case nor the
+/// lines the change added. A page that cannot be read is taken to carry it.
+#[must_use]
+pub fn carries_change(text: Option<&str>, case_id: &str, proposal: &PatchProposal) -> bool {
+    if proposal.base.as_deref() == Some(page_digest(text).as_str()) {
+        return false;
+    }
+    let Some(text) = text else { return false };
+    match decision_stamps(text) {
+        Ok(stamps) if stamps.iter().any(|s| s.case.as_deref() == Some(case_id)) => true,
+        Ok(_) => {
+            patch::parse(&proposal.diff).map_or(true, |files| files.iter().any(|f| f.is_in(text)))
+        }
+        Err(_) => true,
+    }
+}
+
 /// Whether the page's `verified` carries a stamp whose `decision` extension is
 /// `decision_event_id` (compared case-insensitively). Text that does not parse
 /// as a page cites nothing.
@@ -436,6 +467,11 @@ fn parse_page(page_id: &str, text: &str) -> crate::error::Result<Page> {
 /// demotion needs a human and sets `status: deprecated`. The decision stamp
 /// carries `content_digest` (a whole-page binding over the final text),
 /// `decision`, `proposal` and `case`.
+///
+/// The result is the text the signed diff gives, with the `status` value and
+/// the end of the `verified` list edited in place ([`crate::header_edit`]):
+/// the page is never rendered again, so every other byte is as signed. A page
+/// that cannot be edited so is [`ApplyRefusal::HeaderNotEditable`].
 ///
 /// # Errors
 /// [`ApplyRefusal`] with the code naming what was wrong.
@@ -509,7 +545,7 @@ pub fn apply_promotion(
     // about reviews is decided on the stored page and its stamps, never on
     // what the diff made of them (independent review 19, B1: a diff that
     // deleted the human's stamp once let a custodial decision through).
-    let mut page = parse_page(page_id, &text)
+    let page = parse_page(page_id, &text)
         .map_err(|e| malformed(format!("the page does not parse after the diff: {e}")))?;
     let before_page = match current {
         Some(old) => Some(
@@ -527,14 +563,19 @@ pub fn apply_promotion(
         if proposal.level == Level::Demotion {
             return Err(ApplyRefusal::CustodialDemotion { case });
         }
-        if before_state == Some(PromotionState::HumanReviewed) {
+        if before_state == Some(PromotionState::HumanReviewed)
+            || stamps_before
+                .iter()
+                .any(|entry| may_be_human(entry, roster))
+        {
             return Err(ApplyRefusal::CustodialOverReview { case });
         }
         if stamps_after != stamps_before {
             return Err(ApplyRefusal::ReviewStampChanged { case });
         }
-        let status_of = |p: &Page| p.frontmatter.get("status").cloned();
-        if before_page.as_ref().and_then(status_of) != status_of(&page) {
+        // Also any key another YAML reader could take for one of the two
+        // (`Status`, `<<`).
+        if before_page.as_ref().map(review_fields).unwrap_or_default() != review_fields(&page) {
             return Err(ApplyRefusal::CustodialOverReview { case });
         }
     }
@@ -580,9 +621,12 @@ pub fn apply_promotion(
         }
     }
 
-    // The decision stamp's extensions come after the final text is known, so
-    // the page is rendered once here with the status and the earlier stamps.
-    let decision_stamp: Option<Stamp>;
+    let uneditable = |e: crate::header_edit::EditRefused| ApplyRefusal::HeaderNotEditable {
+        case: case.clone(),
+        detail: e.to_string(),
+    };
+    let mut text = text;
+    let mut decision_stamp: Stamp;
     match proposal.level {
         Level::Content | Level::Schema => {
             if citation.human {
@@ -596,18 +640,23 @@ pub fn apply_promotion(
                 } else {
                     state
                 };
-                let outcome =
-                    promotion::apply(from, &Transition::Approve { by: decider, at }, &[], roster)
-                        .map_err(refuse)?;
-                set_status(&mut page, outcome.status);
-                decision_stamp = outcome.stamp;
+                let outcome = promotion::apply(
+                    from,
+                    &Transition::Approve { by: decider, at },
+                    &[],
+                    roster,
+                )
+                .map_err(refuse)?;
+                text = set_status(&text, outcome.status).map_err(uneditable)?;
+                decision_stamp = outcome
+                    .stamp
+                    .ok_or_else(|| malformed("the approval gave no stamp".to_owned()))?;
             } else {
-                let mut stamp = Stamp::new(decider, at);
-                stamp.extensions.insert(
+                decision_stamp = Stamp::new(decider, at);
+                decision_stamp.extensions.insert(
                     "signer".to_owned(),
                     Yaml::String("no human signer".to_owned()),
                 );
-                decision_stamp = Some(stamp);
             }
         }
         Level::Demotion => {
@@ -624,51 +673,61 @@ pub fn apply_promotion(
                 roster,
             )
             .map_err(refuse)?;
-            set_status(&mut page, Status::Deprecated);
-            decision_stamp = Some(Stamp::new(decider, at));
+            text = set_status(&text, Status::Deprecated).map_err(uneditable)?;
+            decision_stamp = Stamp::new(decider, at);
         }
     }
 
-    append_stamps(&mut page, &stamps);
-    if let Some(mut stamp) = decision_stamp {
-        // `verified` is excluded from the binding, so the digest taken now stays
-        // valid once the stamp is appended.
-        let rendered = page
-            .render()
-            .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
-        let digest = ontomark_parse::certification::content_digest(
-            &ontomark_parse::Document::parse(&rendered),
-            "verified",
-            None,
-        )
-        .ok_or_else(|| malformed("the page's frontmatter cannot be bound".to_owned()))?;
-        put(&mut stamp, "content_digest", &digest);
-        put(&mut stamp, "decision", &citation.decision_event_id);
-        put(&mut stamp, "proposal", &citation.proposal_event_id);
-        put(&mut stamp, "case", &case);
-        if let Some(base) = &proposal.base {
-            put(&mut stamp, "base", base);
-        }
-        put(&mut stamp, "page_digest", PAGE_DIGEST_PLACEHOLDER);
-        append_stamps(&mut page, &[stamp]);
+    // `verified` is excluded from the binding, so the digest taken now stays
+    // valid once the stamp is appended.
+    let content = ontomark_parse::certification::content_digest(
+        &ontomark_parse::Document::parse(text.as_str()),
+        "verified",
+        None,
+    )
+    .ok_or_else(|| {
+        uneditable(crate::header_edit::EditRefused(
+            "ontomark cannot bind the header".to_owned(),
+        ))
+    })?;
+    put(&mut decision_stamp, "content_digest", &content);
+    put(&mut decision_stamp, "decision", &citation.decision_event_id);
+    put(&mut decision_stamp, "proposal", &citation.proposal_event_id);
+    put(&mut decision_stamp, "case", &case);
+    if let Some(base) = &proposal.base {
+        put(&mut decision_stamp, "base", base);
     }
+    put(&mut decision_stamp, "page_digest", PAGE_DIGEST_PLACEHOLDER);
+    stamps.push(decision_stamp);
+    let stamped = append_verified(&text, &stamps).map_err(uneditable)?;
 
     // 5. The result, its whole-page digest put in the stamp in place of the
     // placeholder.
-    let rendered = page
-        .render()
-        .map_err(|e| malformed(format!("the page cannot be rendered: {e}")))?;
-    if rendered.matches(PAGE_DIGEST_PLACEHOLDER).count() != 1 {
+    if stamped.matches(PAGE_DIGEST_PLACEHOLDER).count() != 1 {
         return Err(malformed(
             "the page would hold the stamp's digest placeholder more than once".to_owned(),
         ));
     }
-    let digest = page_digest(Some(&rendered));
-    let text = rendered.replacen(PAGE_DIGEST_PLACEHOLDER, &digest, 1);
-    let state = PromotionState::of(&page.okf(), roster);
+    let digest = page_digest(Some(&stamped));
+    let text = stamped.replacen(PAGE_DIGEST_PLACEHOLDER, &digest, 1);
+    // The page written must satisfy its own stamp, as `vault verify` reads it.
+    decision_stamps(&text)
+        .and_then(|all| {
+            all.into_iter()
+                .last()
+                .ok_or_else(|| "it has no stamp".to_owned())
+        })
+        .and_then(|stamp| stamp.matches_page(&text))
+        .map_err(|e| {
+            malformed(format!(
+                "the page to write does not match its own stamp: {e}"
+            ))
+        })?;
+    let written = parse_page(page_id, &text)
+        .map_err(|e| malformed(format!("the page to write does not parse: {e}")))?;
     Ok(Applied {
+        state: PromotionState::of(&written.okf(), roster),
         text,
-        state,
         page_digest: digest,
     })
 }
@@ -821,23 +880,32 @@ fn put(stamp: &mut Stamp, key: &str, value: &str) {
         .insert(key.to_owned(), Yaml::String(value.to_owned()));
 }
 
-fn set_status(page: &mut Page, status: Status) {
-    page.frontmatter
-        .set("status", Yaml::String(status.as_str().to_owned()));
+/// Whether a `verified` entry may be a human's review: its `by` is a person
+/// (whatever its date), or cannot be read, as the retired `human:` spelling
+/// cannot.
+fn may_be_human(entry: &Yaml, roster: &Roster) -> bool {
+    match entry
+        .get("by")
+        .and_then(Yaml::as_str)
+        .map(str::parse::<Actor>)
+    {
+        Some(Ok(actor)) => roster.is_human(&actor),
+        Some(Err(_)) | None => true,
+    }
 }
 
-/// Append `stamps` to the page's `verified` sequence.
-fn append_stamps(page: &mut Page, stamps: &[Stamp]) {
-    if stamps.is_empty() {
-        return;
-    }
-    let mut seq = match page.frontmatter.get("verified") {
-        Some(Yaml::Sequence(items)) => items.clone(),
-        Some(Yaml::Null) | None => Vec::new(),
-        Some(other) => vec![other.clone()],
-    };
-    seq.extend(stamps.iter().map(Stamp::to_yaml));
-    page.frontmatter.set("verified", Yaml::Sequence(seq));
+/// The entries of the header that say, or that a YAML reader other than this
+/// one could take to say, the page's `status` or `verified`.
+fn review_fields(page: &Page) -> Vec<(String, Yaml)> {
+    page.frontmatter
+        .map
+        .iter()
+        .filter_map(|(key, value)| Some((key.as_str()?, value)))
+        .filter(|(key, _)| {
+            *key == "<<" || ["status", "verified"].contains(&key.to_lowercase().as_str())
+        })
+        .map(|(key, value)| (key.to_owned(), value.clone()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1358,5 +1426,26 @@ mod tests {
             .with_kind(ProposalKind::Create)
             .with_base(PAGE_ABSENT);
         assert_eq!(code(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap())), "BAD_PAGE");
+    }
+
+    /// A page carries a change until the change is taken out: restored to the
+    /// page it was made to, or without the stamp and the added lines.
+    #[test]
+    fn a_change_is_carried_until_it_is_taken_out() {
+        let p = amend().with_base(page_digest(Some(DRAFT)));
+        let c = citation(&p, B41, true);
+        let text = apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster())
+            .unwrap()
+            .text;
+        let carries = |t: Option<&str>| carries_change(t, &c.case_id, &p);
+        assert!(carries(Some(&text)));
+        assert!(carries(Some(DRAFT_AFTER)), "the stamp alone was taken away");
+        assert!(
+            carries(Some("---\na: [\n---\n")),
+            "a page that cannot be read"
+        );
+        assert!(!carries(Some(DRAFT)));
+        assert!(!carries(Some(&DRAFT.replace("body", "another edit"))));
+        assert!(!carries(None));
     }
 }

@@ -68,6 +68,7 @@ pub mod conflicts;
 mod diff;
 pub mod gaps;
 pub mod gate;
+pub mod history;
 #[cfg(feature = "jev")]
 pub mod jev_rank;
 pub mod model;

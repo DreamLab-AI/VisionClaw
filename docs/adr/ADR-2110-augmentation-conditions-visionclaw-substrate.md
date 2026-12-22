@@ -470,3 +470,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 Governed change in `1d2f92230..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `sqlite_enrichment_repository.rs`: one test was added (ADR-2006); no other line changed.
 
 The recorded judgment fields are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`3c649bac5`)
+
+Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `src/adapters/sqlite_enrichment_repository.rs` declares and re-exports the approval rule of a case; `status_for_outcome`, `requested_action_of` and the reads behind the KPIs are unchanged. The instrumentation is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

@@ -114,8 +114,11 @@ async fn readmit(
     let decision = admit_signed_decision(case_id, &event, None, Some(&case), journal, authority)
         .map_err(|r| format!("the approval {event_id} is no longer admissible: {} {}", r.code, r.error))?;
     if !decision.event_id.eq_ignore_ascii_case(&event_id)
-        || crate::adapters::sqlite_enrichment_repository::status_for_outcome(&decision.action)
-            != "approved"
+        || !crate::adapters::sqlite_enrichment_repository::ApprovalRule::of(
+            case_id,
+            &case.proposal_json,
+        )
+        .approves(&decision.action)
     {
         return Err(format!("the stored approval {event_id} does not approve case {case_id}"));
     }
@@ -585,26 +588,42 @@ pub(crate) fn unconfirmed_class(reason: &str) -> Option<FailureClass> {
     )
 }
 
-/// The unbroken run of unconfirmed tries at the end of a case's transition
-/// log: how many, how many of them were unreachable, and when the first
-/// unreachable one failed (the STUCK clock counts only those: a
-/// configuration fault never ages a case, R16-3). A claim, or an automatic
+/// The unbroken run of unconfirmed tries at the end of a case's transition log.
+#[derive(Debug, Default)]
+struct Streak {
+    /// How many tries.
+    all: u32,
+    /// How many of them were unreachable.
+    unreachable: u32,
+    /// When the first unreachable one failed (the STUCK clock counts only
+    /// those: a configuration fault never ages a case, R16-3).
+    first_unreachable: Option<i64>,
+    /// When the forum first said it does not hold the decision.
+    first_not_held: Option<i64>,
+}
+
+/// The [`Streak`] of `log`. A claim, or an automatic
 /// retry, between them does not break the run; anything else (a decision, a
 /// deliberate retry by a person, any other failure) does.
-fn unconfirmed_streak(log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition]) -> (u32, u32, Option<i64>) {
+fn unconfirmed_streak(
+    log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition],
+) -> Streak {
     use crate::adapters::sqlite_enrichment_repository::lifecycle::Cause;
     let automatic = format!("retry requested by {FORUM_RETRY_BY}");
-    let (mut all, mut unreachable) = (0, 0);
-    let mut first = None;
+    let mut streak = Streak::default();
     for t in log.iter().rev() {
         let class = (t.cause == Cause::ApplicationFailed.as_str())
             .then(|| t.reason.as_deref().and_then(unconfirmed_class))
             .flatten();
         if let Some(class) = class {
-            all += 1;
-            if class == FailureClass::Unreachable {
-                unreachable += 1;
-                first = Some(t.at_ms);
+            streak.all += 1;
+            match class {
+                FailureClass::Unreachable => {
+                    streak.unreachable += 1;
+                    streak.first_unreachable = Some(t.at_ms);
+                }
+                FailureClass::NotHeld => streak.first_not_held = Some(t.at_ms),
+                _ => {}
             }
         } else if t.cause == Cause::Claim.as_str()
             || (t.cause == Cause::Retry.as_str() && t.reason.as_deref() == Some(automatic.as_str()))
@@ -614,7 +633,7 @@ fn unconfirmed_streak(log: &[crate::adapters::sqlite_enrichment_repository::Case
             break;
         }
     }
-    (all, unreachable, first)
+    streak
 }
 
 /// Where a case the forum did not confirm stands.
@@ -625,7 +644,8 @@ pub(crate) struct UnconfirmedPlan {
     /// Unconfirmed tries in a row.
     pub attempts: u32,
     /// When the first of them failed (the first unreachable one, for the
-    /// STUCK clock; else the last failure).
+    /// STUCK clock; the first `not-held` one, for its own; else the last
+    /// failure).
     pub first_at_ms: i64,
     /// When the last of them failed.
     pub last_at_ms: i64,
@@ -637,37 +657,58 @@ pub(crate) struct UnconfirmedPlan {
     pub next_at_ms: Option<i64>,
     /// Unreachable for [`FORUM_RETRY_GIVE_UP`]: shown for a person.
     pub stuck: bool,
-    /// A verified disagreement: not retried by itself.
+    /// A verified disagreement, which is not retried by itself; or a forum
+    /// that has not held the decision for [`FORUM_RETRY_GIVE_UP`], which is
+    /// still asked again (review 25, finding 9).
     pub needs_person: bool,
     /// An answer that did not verify.
     pub possible_tampering: bool,
 }
 
 /// The plan of a `failed` case whose last failure is an unconfirmed try,
-/// from its transition log; `None` for any other case.
-pub(crate) fn unconfirmed_plan(log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition]) -> Option<UnconfirmedPlan> {
+/// from its transition log; `None` for any other case. `now_ms` is the clock:
+/// a `not-held` case is only read again, so its log does not show how long it
+/// has waited.
+pub(crate) fn unconfirmed_plan(
+    log: &[crate::adapters::sqlite_enrichment_repository::CaseTransition],
+    now_ms: i64,
+) -> Option<UnconfirmedPlan> {
     let last = log.last()?;
     if last.to_status != CaseState::Failed.as_str() {
         return None;
     }
     let class = last.reason.as_deref().and_then(unconfirmed_class)?;
-    let (attempts, unreachable, first) = unconfirmed_streak(log);
+    let streak = unconfirmed_streak(log);
+    let first = if class == FailureClass::NotHeld {
+        streak.first_not_held
+    } else {
+        streak.first_unreachable
+    };
     let first_at_ms = first.unwrap_or(last.at_ms);
+    let give_up = FORUM_RETRY_GIVE_UP.as_millis() as i64;
+    let every = FORUM_RETRY_MAX.as_millis() as i64;
     let stuck = class == FailureClass::Unreachable
-        && last.at_ms.saturating_sub(first_at_ms) >= FORUM_RETRY_GIVE_UP.as_millis() as i64;
+        && last.at_ms.saturating_sub(first_at_ms) >= give_up;
     let next_at_ms = match class {
-        FailureClass::Unreachable if !stuck => Some(last.at_ms + forum_retry_backoff(unreachable).as_millis() as i64),
-        FailureClass::InvalidResponse => Some(last.at_ms + FORUM_RETRY_MAX.as_millis() as i64),
+        FailureClass::Unreachable if !stuck => {
+            Some(last.at_ms + forum_retry_backoff(streak.unreachable).as_millis() as i64)
+        }
+        FailureClass::InvalidResponse => Some(last.at_ms + every),
+        // The next read after now.
+        FailureClass::NotHeld => {
+            Some(last.at_ms + every * (now_ms.saturating_sub(last.at_ms).max(0) / every + 1))
+        }
         _ => None,
     };
     Some(UnconfirmedPlan {
         class,
-        attempts,
+        attempts: streak.all,
         first_at_ms,
         last_at_ms: last.at_ms,
         next_at_ms,
         stuck,
-        needs_person: class == FailureClass::Disagreement,
+        needs_person: class == FailureClass::Disagreement
+            || (class == FailureClass::NotHeld && now_ms.saturating_sub(first_at_ms) >= give_up),
         possible_tampering: class == FailureClass::InvalidResponse,
     })
 }
@@ -831,12 +872,12 @@ async fn record_forum_links(
 async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumFailure, health: Option<&ForumHealth>) {
     let log = repo.transitions_for(case_id).await.unwrap_or_default();
     let now = wall_ms();
-    let (before, unreachable_before, first) = unconfirmed_streak(&log);
-    let attempts = before + 1;
+    let streak = unconfirmed_streak(&log);
+    let attempts = streak.all + 1;
     let plan = match failure.class {
         FailureClass::Unreachable => {
-            let unreachable = unreachable_before + 1;
-            let first = first.unwrap_or(now);
+            let unreachable = streak.unreachable + 1;
+            let first = streak.first_unreachable.unwrap_or(now);
             if now.saturating_sub(first) >= FORUM_RETRY_GIVE_UP.as_millis() as i64 {
                 format!(
                     "STUCK: unreachable for {} h ({unreachable} tries); automatic tries stopped: the forum is probed \
@@ -864,9 +905,10 @@ async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumF
         ),
         FailureClass::NotHeld => format!(
             "the forum does not hold this decision; it is asked again every {} min and the case is released by itself \
-             when the forum serves the decision (never applied before); if it never does, check {} points at the \
-             right forum",
+             when the forum serves the decision (never applied before); after {} h it is shown as needing a person: \
+             check {} points at the right forum, or re-propose",
             FORUM_RETRY_MAX.as_secs() / 60,
+            FORUM_RETRY_GIVE_UP.as_secs() / 3600,
             forum_confirmation::FORUM_API_URL_ENV
         ),
         FailureClass::InvalidResponse => {
@@ -939,7 +981,9 @@ pub(crate) async fn prepare_drive(
 async fn probe_case(repo: &SqliteEnrichmentRepository, prefix: &str) -> Option<String> {
     for case in cases_in(repo, prefix, CaseState::Failed).await {
         if let Ok(log) = repo.transitions_for(&case.case_id).await {
-            if unconfirmed_plan(&log).is_some_and(|p| p.class == FailureClass::NotConfigured) {
+            if unconfirmed_plan(&log, wall_ms())
+                .is_some_and(|p| p.class == FailureClass::NotConfigured)
+            {
                 return Some(case.case_id);
             }
         }
@@ -971,7 +1015,7 @@ pub(crate) async fn release_unconfirmed_at(
     for case in cases_in(repo, prefix, CaseState::Failed).await {
         let id = case.case_id;
         let Ok(log) = repo.transitions_for(&id).await else { continue };
-        let Some(plan) = unconfirmed_plan(&log) else { continue };
+        let Some(plan) = unconfirmed_plan(&log, now_ms) else { continue };
         let due = match plan.class {
             FailureClass::NotConfigured => enabled,
             FailureClass::Disagreement => false,

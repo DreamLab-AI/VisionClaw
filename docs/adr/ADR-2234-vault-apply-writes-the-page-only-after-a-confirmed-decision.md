@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
-verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
+verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
 repo: visionclaw
@@ -16,7 +16,7 @@ domain: IDENTITY-authority-chain
 depends_on: [ADR-2116, ADR-2233, ADR-2016]
 relates: [ADR-2006, ADR-2113]
 evidence_class: source+test
-acceptance_boundary: Source and library tests on branch fix/golden-thread-2026-12-20 at the verified commit (vault-core and vault crate tests; server library tests against a fake forum serving the decisions API and the receipt endpoint over real HTTP with NIP-98, and a fake relay over a real websocket). It does not establish a run against a live relay, forum, signer or corpus, a built `vault` binary with the `apply` feature in any image, or anything in production.
+acceptance_boundary: Source and library tests on branch fix/vault-apply-fitness-2026-12-21 at the verified commit (vault-core and vault crate tests; server library tests against a fake forum serving the decisions API and the receipt endpoint over real HTTP with NIP-98, and a fake relay over a real websocket). It does not establish a run against a live relay, forum, signer or corpus, a built `vault` binary with the `apply` feature in any image, or anything in production.
 ---
 
 # ADR-2234 — A vault case is applied by `vault apply`, which writes the page only after the decision is admitted and confirmed with the forum, and cites both signed events
@@ -136,3 +136,43 @@ Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-
 - `src/services/vault_apply.rs`: fixtures and roster calls follow vocabulary 3.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Note — 2026-12-22: after the twenty-fifth independent review — what is signed is what is written, which verb applies what, and what VERIFIED means
+
+**Who decided.** The independent review (estate-audit file `r25-review-2026-12-21.md`) found the range mergeable and `vault apply` not fit for first use on a real vault. This note records the engineering that answers its findings 1 to 12. Where a finding left a choice, the choice is the coordinator's or the engineer's, under the owner's general instruction of 2026-12-21; the owner did not choose it in their own words and may reverse it. The record stays `proposed`. Statements above that this note replaces are named here; the original text is kept as written.
+
+### Correction to Consequences: how a demotion is decided
+
+The Consequences bullet that reads "The panel's `demote` action is recorded by VisionClaw as `reviewed` and applies nothing; a demotion is applied by approving a demotion-level proposal" **is wrong for vault cases and is replaced by this.** It conflicted with the forum contract (`nostr_bbs_core::governance::DecisionOutcome`), where `promote` means "raise the named subject to `status: stable`" and `demote` means "lower the named subject to `status: deprecated`": a signed `promote` deprecated a page, and a signed `demote` was refused. For a `vault-` case the approval is decided from the proposal's level and the signed verb together (`ApprovalRule`):
+
+| Proposal level | `approve` | `promote` | `demote` | `reject`, `amend`, `delegate`, `precedent` |
+|---|---|---|---|---|
+| `content`, `schema` | applied, `stable` | applied, `stable` | refused `NOT_APPROVED` | refused `NOT_APPROVED` |
+| `demotion` | applied, `deprecated` | refused `NOT_APPROVED` | applied, `deprecated` | refused `NOT_APPROVED` |
+
+`status_for_outcome` is unchanged, so `demote` still approves nothing on any other case. A vault case whose stored level cannot be read is approved by nothing. The rule holds along a whole supersession chain.
+
+### What changed
+
+1. **What the human signs is what is written (findings 1 and 4).** `vault propose` diffs the page's own bytes. `vault apply` writes the text that diff gives and edits two things in it as text, the `status` value and the end of the `verified` list (`vault_core::header_edit`, over ontomark's source spans); it renders nothing, and it proves before returning that every other header entry and the body are the same bytes. A header that cannot be edited so is refused `HEADER_NOT_EDITABLE`, and `vault propose` puts that blocker on the proposal so no signature is spent on it.
+2. **`VERIFIED` covers the content (finding 3).** The stamp's digests use no key, so whoever can edit a page can recompute them. `vault verify` now makes the signed change again, from the prior page the proposal's `base` names (found in the checkout's git history), and requires the same bytes: a difference is `INVALID`. When the history does not hold that page the verdict is **`CONTENT UNPROVEN`** (exit 3). This replaces the definition of VERIFIED above. No keyed digest was added: the signature is already the human's, and a key held by this tool would only attest that this tool ran.
+3. **Two runs cannot write one vault (finding 5).** A run locks the vault's directory itself (`flock`) as well as its data directory; temporary files have unique names; an existing page is exchanged with its replacement in one step (`renameat2`) and what came out is compared, so another writer's save is seen and put back, and a write reports success only for its own text. This replaces "Temporary files have a fixed hidden name". A page keeps its permissions.
+4. **A later change does not strand an earlier receipt (finding 6).** The case records the raw digest of the page written (`vault_write_intent`, replacing `vault_written_page_digest`). A receipt is still posted when the next decision stamp commits to exactly that page as its `base`.
+5. **An overturned decision is not receipted and is not forgotten (finding 7).** Before posting for a case already written, the forum is asked again; a decision no longer in force is `WRITTEN_NOT_IN_FORCE`, nothing is posted, and every run reports it until the change is out of the page, when the case closes (`TAKEN_OUT`). An applied case asked for again is checked too (exit 4).
+6. **No private name without `--show-private` (finding 8).** For a private page a reason is its kind only; a page that cannot be read is one `INVALID` row and does not stop the run.
+7. **The signed subject is checked (finding 10).** On a `vault-` case `promote` and `demote` must carry the proposal's `iri`, and any other verb that names one must name that one (`decision_subject_mismatch`). Other cases are not checked; whether they should be is open.
+8. **A custodial decision never amends a page with a human's stamp (finding 11)**, whatever the page's status or the stamp's date, and may not add `status`, `verified` or `<<` in any letter case.
+9. **An honest page stays valid (finding 12)** when a later human approval supersedes the one it was applied under. `vault verify` counts the pages that say `status: stable` with no review stamp.
+
+ADR-2233's note of the same date records finding 9 (`not-held`).
+
+### What remains
+
+- **The replay is the present code's.** A later change to how `apply_promotion` writes a stamp, or to the corpus roster, can make an honest older page `INVALID`; such a change must keep replaying the old form.
+- `VERIFIED` is about the latest signed change; what the page held before is what its `base` was, whoever wrote that. A page put back to an earlier applied text is `VERIFIED` as of that change.
+- A stamp taken away is only counted, not attributed to anyone.
+- A lost `applied` answer still reads "receipt state unknown" until the forum serves one receipt's stage.
+- On a file system without `renameat2` exchange, an editor's save in the instant between the last comparison and the rename is replaced.
+- The forum operator's step, and that nothing has been run live, are as stated above.
+
+Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
