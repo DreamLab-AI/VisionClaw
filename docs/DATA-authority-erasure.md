@@ -336,6 +336,10 @@ Every record committed before the checkpoint began was recovered, with no gap in
 - Not included: noticing the loss, finding the run on the NFS mount and reading it from there,
   starting the server, and the first corpus sync. A real recovery takes longer.
 
+- These runs appended with the server's own provenance writer. The drill now writes records of the
+  same six statements itself, because the backup crate may not depend on the adapters crate (ADR-2005).
+  It has not been timed again since.
+
 Run it again when the store's size class changes; the command is at the top of that file.
 
 **What to restore, graph by graph.** `restore` rebuilds the whole store from one N-Quads file; it has no
@@ -352,6 +356,6 @@ usable run exists, or when a run is older than the corpus:
 | `urn:ngm:graph:agent`, `urn:ngm:graph:migrations` and any graph not named here | Restore. Whether they can be rebuilt has not been traced. |
 
 After a restore, the provenance graph is still append-only: `provenance_stays_append_only_after_a_restore`
-(`crates/visionclaw-backup/tests/restore_roundtrip.rs`) restores a store written by the server's own writer,
+(`tests/backup_provenance.rs`) restores a store written by the server's own writer,
 checks the graph is identical, replays an old record without effect, and appends a new one. That is a test
 on a small synthetic store, not a check the tool makes on the live one; the tool compares the total quad count.

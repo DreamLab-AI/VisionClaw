@@ -17,7 +17,8 @@
 //! ```
 
 use oxigraph::io::RdfFormat;
-use oxigraph::model::NamedNode;
+use oxigraph::model::vocab::{rdf, xsd};
+use oxigraph::model::{Literal, NamedNode, Quad, Term};
 use oxigraph::store::Store;
 use rusqlite::Connection;
 use std::collections::BTreeSet;
@@ -26,8 +27,6 @@ use std::io::{Cursor, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use visionclaw_adapters::oxigraph_ontology_repository::GRAPH_PROVENANCE;
-use visionclaw_adapters::provenance_emitter::{reify_activity, ActivityRecord};
 use visionclaw_backup::{
     backup, checkpoint, restore, BackupRequest, OxigraphSource, OPTIONAL_SQLITE, REQUIRED_SQLITE,
 };
@@ -35,6 +34,8 @@ use visionclaw_backup::{
 /// Gap between two provenance records of the drill's writer.
 const WRITE_INTERVAL: Duration = Duration::from_millis(20);
 const SQLITE_ROWS: usize = 1_000;
+/// The server's provenance graph.
+const GRAPH_PROVENANCE: &str = "urn:ngm:graph:provenance";
 const EXECUTION: &str = "urn:visionclaw:execution:sha256-12-";
 
 /// What one drill measured.
@@ -59,17 +60,42 @@ impl Drill {
     }
 }
 
-fn record(n: u64) -> ActivityRecord {
-    ActivityRecord {
-        activity_urn: format!("{EXECUTION}{n:012x}"),
-        agent_did: format!("did:nostr:{}", "b".repeat(64)),
-        timestamp: "2026-12-21T12:00:00Z".to_owned(),
-        action: "enrich".to_owned(),
-        derivation: "asserted".to_owned(),
-        used: None,
-        generated: None,
-        informed_by: None,
-    }
+/// Appends one record, in one transaction, with the six statements the server's
+/// writer makes for an activity that names no source or output. The server's own
+/// writer is tested against a restored store in the server package's
+/// `tests/backup_provenance.rs`; this crate links no other member (ADR-2005).
+fn append(store: &Store, n: u64) {
+    let iri = |s: &str| NamedNode::new(s).expect("valid IRI");
+    let prov = |s: &str| iri(&format!("http://www.w3.org/ns/prov#{s}"));
+    let own = |s: &str| iri(&format!("https://narrativegoldmine.com/ns/v1#{s}"));
+    let a = rdf::TYPE.into_owned();
+    let activity = iri(&format!("{EXECUTION}{n:012x}"));
+    let agent = iri(&format!("did:nostr:{}", "b".repeat(64)));
+    let started = Literal::new_typed_literal("2026-12-21T12:00:00Z", xsd::DATE_TIME);
+    let statements: [(&NamedNode, NamedNode, Term); 6] = [
+        (&activity, a.clone(), prov("Activity").into()),
+        (&activity, prov("wasAssociatedWith"), agent.clone().into()),
+        (&agent, a, prov("Agent").into()),
+        (&activity, prov("startedAtTime"), started.into()),
+        (
+            &activity,
+            own("action"),
+            Literal::new_simple_literal("enrich").into(),
+        ),
+        (
+            &activity,
+            own("derivation"),
+            Literal::new_simple_literal("asserted").into(),
+        ),
+    ];
+    let graph = iri(GRAPH_PROVENANCE);
+    store
+        .extend(
+            statements
+                .into_iter()
+                .map(|(s, p, o)| Quad::new(s.clone(), p, o, graph.clone())),
+        )
+        .expect("append");
 }
 
 /// Fills a store with `quads` synthetic statements: labels and links in a named
@@ -152,7 +178,7 @@ fn drill(quads: u64) -> Drill {
             let writer = scope.spawn(|| {
                 let mut committed: Vec<Instant> = Vec::new();
                 while !stop.load(Ordering::Acquire) {
-                    reify_activity(&server, &record(committed.len() as u64)).expect("append");
+                    append(&server, committed.len() as u64);
                     committed.push(Instant::now());
                     std::thread::sleep(WRITE_INTERVAL);
                 }
@@ -196,7 +222,7 @@ fn drill(quads: u64) -> Drill {
     let first_write_began = Instant::now();
     let restored = Store::open(target.join("oxigraph")).expect("open restored store");
     let recovered = records_in(&restored);
-    reify_activity(&restored, &record(u64::from(u32::MAX))).expect("first write after recovery");
+    append(&restored, u64::from(u32::MAX));
     let first_write = first_write_began.elapsed();
 
     // The recovered records are an unbroken prefix of what was written.

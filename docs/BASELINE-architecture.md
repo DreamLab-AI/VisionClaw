@@ -149,7 +149,9 @@ are workspace-**excluded** so a server build does not compile them.
 `crates/visionclaw-integration-tests/tests/layer_direction.rs` reads
 `cargo metadata` and fails CI (`rust-cpu` job) on any workspace edge outside its
 allow-list, on any dependency on `visionclaw-server`, and on a member with no
-declared layer.
+declared layer. One exception stands, as an open item of ADR-2005: `vault` may use the
+server crate behind its `apply` feature, which must stay optional and off by default.
+`visionclaw-domain` may use the leaf `vault-core` (ADR-2221).
 
 **Actor extraction is unfinished**: `src/actors/*.rs` holds **25** actor
 source files while `crates/visionclaw-actors/src` holds **10** counted
