@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -419,3 +419,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). `src/services/github_sync_service.rs`: the §V4 gate takes the page's `Rules` (`SyncScope::rules_for`, from the corpus vocabulary's version and the page path), and a corpus vocabulary that exists but will not load now stops the sync before anything is cleared or written (it used to record an error and continue). No other line of the file changed. `materialise_domain_roots` and `domain_membership_edge` are untouched, and rank provenance is as before. Read the diff; not run.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. Edge provenance and rank detection are untouched. **The decision holds.**
