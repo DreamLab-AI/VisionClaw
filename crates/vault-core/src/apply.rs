@@ -193,6 +193,18 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// The page was edited after its latest decision stamp was written
+    /// ([`check_own_stamp`]): the signed diff does not show that edit, and the
+    /// new stamp would cover it.
+    #[error("case {case}: the page `{page}` was edited after its last reviewed change ({detail}), and the signed diff does not show that edit; put the page back as it was reviewed (`git log` has it), then propose the edit itself")]
+    EditedAfterReview {
+        /// The case id.
+        case: String,
+        /// The page id.
+        page: String,
+        /// How the page fails its stamp.
+        detail: String,
+    },
     /// The page's header cannot take the `status` and `verified` edits as
     /// text ([`crate::header_edit`]), so writing it would change bytes the
     /// signed diff does not show.
@@ -210,7 +222,8 @@ impl ApplyRefusal {
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
     /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW`,
-    /// `REVIEW_STAMP_CHANGED`, `HEADER_NOT_EDITABLE`, `NO_BASE` or `BAD_PAGE`.
+    /// `REVIEW_STAMP_CHANGED`, `EDITED_AFTER_REVIEW`, `HEADER_NOT_EDITABLE`,
+    /// `NO_BASE` or `BAD_PAGE`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -229,6 +242,7 @@ impl ApplyRefusal {
             Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
             Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
+            Self::EditedAfterReview { .. } => "EDITED_AFTER_REVIEW",
             Self::HeaderNotEditable { .. } => "HEADER_NOT_EDITABLE",
             Self::NoBase { .. } => "NO_BASE",
             Self::BadPage { .. } => "BAD_PAGE",
@@ -410,6 +424,25 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     Ok(proposal)
 }
 
+/// Whether the page's bytes satisfy its own latest decision stamp. A page with
+/// no such stamp passes: nobody has reviewed it. One that fails was edited
+/// after a human's decision was applied to it, and a further change would put
+/// that edit, which no diff showed anybody, under a new human stamp.
+///
+/// # Errors
+/// Why not.
+pub fn check_own_stamp(text: &str) -> Result<(), String> {
+    match decision_stamps(text)?.last() {
+        None => Ok(()),
+        Some(stamp) => {
+            stamp
+                .well_formed()
+                .map_err(|e| format!("its latest decision stamp is malformed: {e}"))?;
+            stamp.matches_page(text)
+        }
+    }
+}
+
 /// Whether the page `text` (`None`: there is no page) still carries the change
 /// `proposal` made as `case_id`. It does not once it is the page the proposal
 /// was made against again, or when it has neither a stamp for the case nor the
@@ -520,6 +553,15 @@ pub fn apply_promotion(
             })
         }
         None => return Err(ApplyRefusal::NoBase { case }),
+    }
+    // `base` commits to the page's bytes, but the human is shown only the
+    // diff: an edit already in the page must not pass under this signature.
+    if let Some(Err(detail)) = current.map(check_own_stamp) {
+        return Err(ApplyRefusal::EditedAfterReview {
+            case,
+            page: page_id.to_owned(),
+            detail,
+        });
     }
     let mut files = patch::parse(&proposal.diff)
         .map_err(|e| malformed(format!("the diff is unreadable: {e}")))?;
@@ -1447,5 +1489,27 @@ mod tests {
         assert!(!carries(Some(DRAFT)));
         assert!(!carries(Some(&DRAFT.replace("body", "another edit"))));
         assert!(!carries(None));
+    }
+    /// A page edited after its last decision stamp takes no further change,
+    /// though the proposal commits to the page as edited.
+    #[test]
+    fn a_page_edited_after_its_stamp_takes_no_further_change() {
+        let p = amend().with_base(page_digest(Some(DRAFT)));
+        let page = apply_promotion(PAGE, Some(DRAFT), &p, &citation(&p, B41, true), &roster())
+            .unwrap()
+            .text;
+        for (current, expected) in [
+            (page.clone(), None),
+            (format!("{page}an edit by hand\n"), Some("EDITED_AFTER_REVIEW")),
+        ] {
+            let after = format!("{current}the change proposed\n");
+            let p = proposal_with(Level::Content, whole_diff(&current, &after))
+                .with_base(page_digest(Some(&current)));
+            let refused =
+                apply_promotion(PAGE, Some(&current), &p, &citation(&p, B41, true), &roster())
+                    .err()
+                    .map(|e| e.code());
+            assert_eq!(refused, expected);
+        }
     }
 }
