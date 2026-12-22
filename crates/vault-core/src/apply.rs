@@ -681,7 +681,7 @@ pub fn apply_promotion(
     // `verified` is excluded from the binding, so the digest taken now stays
     // valid once the stamp is appended.
     let content = ontomark_parse::certification::content_digest(
-        &ontomark_parse::Document::parse(text.as_str()),
+        &crate::header_edit::document(&text),
         "verified",
         None,
     )
@@ -853,7 +853,7 @@ impl DecisionStamp {
             ));
         }
         let fresh = ontomark_parse::certification::freshness(
-            &ontomark_parse::Document::parse(text),
+            &crate::header_edit::document(text),
             "verified",
             None,
             self.content_digest.as_deref(),

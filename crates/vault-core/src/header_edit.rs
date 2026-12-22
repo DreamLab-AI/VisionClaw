@@ -17,6 +17,10 @@
 //! keys), a `status` that is not a one-line value, a `verified` that is not a
 //! block list.
 //!
+//! One spelling every YAML reader takes and `ontomark-parse` does not is read
+//! here all the same ([`document`]): a tab between a key's colon and its value.
+//! The tab stays in the page.
+//!
 //! ```
 //! use vault_core::header_edit::{append_verified, set_status};
 //! use vault_core::okf::{Actor, Stamp, Status};
@@ -52,10 +56,87 @@ fn refuse<T>(why: impl Into<String>) -> Result<T, EditRefused> {
     Err(EditRefused(why.into()))
 }
 
+/// `text` parsed, with a tab after a key's colon read as the space it stands
+/// for when that is all that keeps the header from being read. Every span in
+/// the result indexes `text` too, and every value is the one the page has.
+#[must_use]
+pub fn document(text: &str) -> Document {
+    let doc = Document::parse(text);
+    spaced(&doc).map_or(doc, Document::parse)
+}
+
+/// `doc`'s source with the tabs after its keys' colons as spaces, when `doc`
+/// is unreadable, the result is not, and both say the same.
+fn spaced(doc: &Document) -> Option<String> {
+    let fm = doc.frontmatter()?;
+    if !matches!(fm.state, FrontmatterState::Malformed(_)) {
+        return None;
+    }
+    let source = doc.source();
+    let header = fm.content.slice(source);
+    let mut out = String::with_capacity(header.len());
+    for line in header.split_inclusive('\n') {
+        let colon = line
+            .match_indices(':')
+            .map(|(i, _)| i + 1)
+            .find(|&i| line[i..].starts_with([' ', '\t']));
+        let (key, rest) = line.split_at(colon.unwrap_or(line.len()));
+        let value = rest.trim_start_matches([' ', '\t']);
+        out.push_str(key);
+        out.extend(std::iter::repeat_n(' ', rest.len() - value.len()));
+        out.push_str(value);
+    }
+    let read = |yaml: &str| serde_yaml::from_str::<serde_yaml::Value>(yaml).ok();
+    if out == header || read(header).is_none() || read(header) != read(&out) {
+        return None;
+    }
+    let text = format!(
+        "{}{out}{}",
+        &source[..fm.content.start],
+        &source[fm.content.end..]
+    );
+    Document::parse(text.as_str())
+        .frontmatter()
+        .is_some_and(Frontmatter::is_parsed)
+        .then_some(text)
+}
+
+/// `edited` came from `read` ([`document`]'s source for `text`, the same
+/// length) by one replacement: make that replacement in `text` itself.
+fn carry_over(text: &str, read: &str, edited: String) -> String {
+    if text == read {
+        return edited;
+    }
+    let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| -> usize {
+        a.zip(b)
+            .take_while(|(x, y)| x == y)
+            .map(|(x, _)| x.len_utf8())
+            .sum()
+    };
+    let head = same(&mut read.chars(), &mut edited.chars());
+    let tail = same(
+        &mut read[head..].chars().rev(),
+        &mut edited[head..].chars().rev(),
+    );
+    format!(
+        "{}{}{}",
+        &text[..head],
+        &edited[head..edited.len() - tail],
+        &text[text.len() - tail..]
+    )
+}
+
 /// The parsed header, when its bytes can be edited in place.
 fn header(doc: &Document) -> Result<&Frontmatter, EditRefused> {
     let Some(fm) = doc.frontmatter() else {
-        return refuse("the page has no header (`---` block) to hold `status` and `verified`");
+        let first = doc.source().trim_start_matches('\u{feff}').lines().next();
+        return refuse(match first {
+            Some(l) if l != "---" && l.trim_end() == "---" => {
+                "the opening `---` has a space or tab after it, so every reader of the vault takes the page to have \
+                 no header; remove it first"
+            }
+            _ => "the page has no header (`---` block) to hold `status` and `verified`",
+        });
     };
     match &fm.state {
         FrontmatterState::Parsed => Ok(fm),
@@ -73,8 +154,13 @@ fn header(doc: &Document) -> Result<&Frontmatter, EditRefused> {
 /// # Errors
 /// [`EditRefused`] when that cannot be done without touching anything else.
 pub fn set_status(text: &str, status: Status) -> Result<String, EditRefused> {
-    let doc = Document::parse(text);
-    let fm = header(&doc)?;
+    let doc = document(text);
+    status_set(&doc, status).map(|edited| carry_over(text, doc.source(), edited))
+}
+
+fn status_set(doc: &Document, status: Status) -> Result<String, EditRefused> {
+    let text = doc.source();
+    let fm = header(doc)?;
     let wanted = Value::string(status.as_str());
     let edited = match fm.get("status") {
         Some(entry) if entry.value == wanted => return Ok(text.to_owned()),
@@ -87,9 +173,9 @@ pub fn set_status(text: &str, status: Status) -> Result<String, EditRefused> {
             };
             format!("{}{gap}{}{}", &text[..start], status.as_str(), &text[end..])
         }
-        None => insert_entry(&doc, "status", wanted.clone())?,
+        None => insert_entry(doc, "status", wanted.clone())?,
     };
-    prove(&doc, &edited, "status", &wanted)?;
+    prove(doc, &edited, "status", &wanted)?;
     Ok(edited)
 }
 
@@ -148,13 +234,18 @@ pub fn append_verified(text: &str, stamps: &[Stamp]) -> Result<String, EditRefus
     if stamps.is_empty() {
         return Ok(text.to_owned());
     }
-    let doc = Document::parse(text);
-    let fm = header(&doc)?;
+    let doc = document(text);
+    verified_with(&doc, stamps).map(|edited| carry_over(text, doc.source(), edited))
+}
+
+fn verified_with(doc: &Document, stamps: &[Stamp]) -> Result<String, EditRefused> {
+    let text = doc.source();
+    let fm = header(doc)?;
     let added: Vec<Value> = stamps.iter().map(stamp_value).collect::<Result<_, _>>()?;
     let Some(entry) = fm.get("verified") else {
         let wanted = Value::Seq(added);
-        let edited = insert_entry(&doc, "verified", wanted.clone())?;
-        prove(&doc, &edited, "verified", &wanted)?;
+        let edited = insert_entry(doc, "verified", wanted.clone())?;
+        prove(doc, &edited, "verified", &wanted)?;
         return Ok(edited);
     };
     let (edited, wanted) = match &entry.value {
@@ -188,7 +279,7 @@ pub fn append_verified(text: &str, stamps: &[Stamp]) -> Result<String, EditRefus
             return refuse("`verified` is not a list; write it as a block list (`- by: ...`) first")
         }
     };
-    prove(&doc, &edited, "verified", &wanted)?;
+    prove(doc, &edited, "verified", &wanted)?;
     Ok(edited)
 }
 
@@ -364,10 +455,47 @@ mod tests {
         }
     }
 
+    /// A tab after a key's colon stays where it is; a tab inside a value is
+    /// never taken for one.
+    #[test]
+    fn a_tab_after_a_colon_is_read_and_kept() {
+        for (before, after) in [
+            (
+                "a:\t1.10\nstatus: draft\nb: x\n",
+                "a:\t1.10\nstatus: stable\nb: x\n",
+            ),
+            (
+                "a: 1\nstatus:\tdraft\nb: \t'é'\n",
+                "a: 1\nstatus:\tstable\nb: \t'é'\n",
+            ),
+            (
+                "a:\t1\nc: |\n  k:\tv\n",
+                "a:\t1\nc: |\n  k:\tv\nstatus: stable\n",
+            ),
+        ] {
+            let page = |h: &str| format!("---\n{h}---\nbody:\tx\n");
+            let yaml: Result<serde_yaml::Value, _> = serde_yaml::from_str(before);
+            assert!(
+                yaml.is_ok(),
+                "the vault's loader reads {before:?}: {yaml:?}"
+            );
+            match set_status(&page(before), Status::Stable) {
+                Ok(edited) => {
+                    assert_eq!(edited, page(after));
+                    let stamped = append_verified(&edited, &[stamp()]).unwrap();
+                    assert_eq!(stamped, page(&format!("{after}verified:\n{ITEM}")));
+                }
+                // A block scalar whose text would read otherwise.
+                Err(e) => assert!(before.contains("|"), "{before:?}: {e}"),
+            }
+        }
+    }
+
     #[test]
     fn a_header_that_cannot_be_edited_in_place_is_refused_with_a_reason() {
         for (page, says) in [
             ("no header\n", "no header"),
+            ("--- \nstatus: draft\n---\n", "after it"),
             ("---\na: &x 1\nb: *x\nstatus: draft\n---\n", "anchor"),
             ("---\nstatus: draft\nstatus: draft\n---\n", "duplicate"),
             ("---\nstatus: >\n  draft\n---\n", "one line"),
