@@ -161,7 +161,7 @@ describe('case history state machine', () => {
     expect(screen.queryByTestId('acsp-outcome-in-force')).toBeNull();
   });
 
-  it('shows a request the relay has not confirmed, with its reason, since and checks (review 8, N1)', async () => {
+  it('shows a request the relay has not confirmed, with its reason, since and checks', async () => {
     route({
       decisions: [],
       status: 'pending',
@@ -301,7 +301,7 @@ describe('Case lifecycle panel', () => {
     // Only the elevating-without-pull-request case needs attention.
     expect(screen.getByTestId('acsp-lifecycle-total')).toHaveTextContent('1 item(s) need attention');
   });
-  it('lists unconfirmed requests and unreadable rows (review 8, N1 and item 5)', async () => {
+  it('lists unconfirmed requests and unreadable rows', async () => {
     await openLifecycle({
       pending_unconfirmed: [{ case_id: 'u1', reason: 'relay timed out', since_ms: 1797800000000, checks: 3 }],
       unreadable_cases: [{ case_id: 'bad1', error: 'expected value at line 1 column 2' }],

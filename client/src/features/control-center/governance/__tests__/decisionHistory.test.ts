@@ -330,7 +330,7 @@ describe('case state machine parsing', () => {
     expect(lifecycleAttentionCount(parseCaseLifecycle('junk'))).toBe(0);
   });
 
-  it('parses the unconfirmed marker and the lifecycle lists added by review 8', () => {
+  it('parses the unconfirmed marker and the lifecycle lists', () => {
     const v = parseCaseHistoryView({ request_unconfirmed: { reason: 'r', since_ms: 5, checks: 1 } });
     expect(v.requestUnconfirmed).toEqual({ reason: 'r', sinceMs: 5, checks: 1 });
     expect(parseCaseHistoryView({}).requestUnconfirmed).toBeNull();

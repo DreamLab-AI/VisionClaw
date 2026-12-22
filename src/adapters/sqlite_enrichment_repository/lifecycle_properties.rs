@@ -579,7 +579,7 @@ async fn point_of_use(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id:
         Ok(()) => {
             if !forum_oracle(m, case_id, local_root.as_deref()) {
                 return Err(format!(
-                    "review 12: a pull request requested for {case_id} although the forum's chain {:?} does not put \
+                    "a pull request requested for {case_id} although the forum's chain {:?} does not put \
                      the approval {local_root:?} in force",
                     m.forum_chain(case_id)
                 ));

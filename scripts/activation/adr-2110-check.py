@@ -16,7 +16,7 @@ fixtures and delete them afterwards:
               back through GET /api/trace?agent=…; deleted before the KPI probe.
   * broker  — none: it uses a pending `high`/`critical`-tier case the inbox
               already serves, through the HTTP routes only, to collect
-              refusals of unsigned recommendations (independent review 4, L3:
+              refusals of unsigned recommendations (since 2026-12-21
               it no longer writes the case tables, whose only writer is the
               case state machine). A decision accepted instead is the failure.
 
@@ -236,7 +236,7 @@ def probe_hitl():
 def probe_broker():
     """Read-only against the store: every request goes through the HTTP routes.
 
-    Until independent review 4 (L3) this probe inserted a pending case into
+    Until 2026-12-21 this probe inserted a pending case into
     the live `enrichment.sqlite3` and deleted it (and any decision rows)
     afterwards, bypassing the case state machine, the only writer of those
     tables. It now uses a pending `high`/`critical`-tier case the inbox
@@ -261,7 +261,7 @@ def probe_broker():
     if case is None:
         return result("broker_rationale_gate", False, ev,
                       ["not exercised: the inbox serves no pending high/critical-tier case. The probe no "
-                       "longer seeds one into the live store (independent review 4, L3); open one through "
+                       "longer seeds one into the live store (since 2026-12-21); open one through "
                        "the governed intake and run again"])
     case_id = case.get("id")
     ev["probe_case"] = case_id
