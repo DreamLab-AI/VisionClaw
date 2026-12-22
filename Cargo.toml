@@ -143,6 +143,11 @@ nostr-sdk = "0.43.0"
 # NIP-46 message types and NIP-44 transport switched on. No new crate: only
 # features of the version already locked.
 nostr = { version = "0.43.1", default-features = false, features = ["std", "nip44", "nip46"] }
+# The websocket nostr-sdk 0.43 itself opens, to connect a signer's relay to the
+# address that was checked (`headset_signer::PinnedTransport`). Both are the
+# versions and features nostr-sdk already locks; move them with it.
+async-wsocket = "0.13.1"
+tokio-tungstenite-026 = { package = "tokio-tungstenite", version = "0.26.2", features = ["rustls-tls-webpki-roots"] }
 # The forum core owns the governance tiers the decide gate orders (ER-7). In-
 # family crates take caret ranges, not `=` pins (ER-35, owner decision
 # 2026-10-18): Cargo.lock fixes the build, and a security release reaches us on
