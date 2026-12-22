@@ -134,10 +134,9 @@ async fn revoke_session_key(
     }
 }
 
-/// The identity a public `/api/auth/nostr` read acts for. With a NIP-98 token it
-/// is the verified principal (a session key resolves to its owner, ADR-2205);
-/// without one it falls back to the unauthenticated `X-Nostr-Pubkey` header,
-/// which these informational reads have always accepted.
+/// The identity a public `/api/auth/nostr` read acts for: the signer of a NIP-98
+/// token (a session key resolves to its owner, ADR-2205), or the owner of a live
+/// legacy session.
 #[allow(clippy::result_large_err)] // same shape as `caller_pubkey` below
 async fn request_identity(
     req: &HttpRequest,
@@ -161,14 +160,9 @@ async fn request_identity(
             Err(e) => Err(HttpResponse::Unauthorized().body(format!("NIP-98 auth failed: {e}"))),
         };
     }
-    match req
-        .headers()
-        .get("X-Nostr-Pubkey")
-        .and_then(|h| h.to_str().ok())
-        .filter(|p| !p.is_empty())
-    {
-        Some(pubkey) => Ok(pubkey.to_string()),
-        None => Err(HttpResponse::BadRequest().body("Missing Nostr pubkey")),
+    match crate::utils::auth::session_user(req, nostr_service).await {
+        Some(user) => Ok(user.pubkey),
+        None => Err(HttpResponse::Unauthorized().body("Authentication required")),
     }
 }
 
@@ -631,5 +625,66 @@ mod api_keys_route_tests {
         }
         let stored = service.get_user(PUBKEY).await.expect("user");
         assert!(stored.api_keys.openai.is_none());
+    }
+
+    /// A caller may write anyone's key into a header. The reads that report on
+    /// "the caller" answer only to a signature or a live session, and then for
+    /// the user that proves, whatever the header says.
+    #[actix_web::test]
+    async fn a_pubkey_header_alone_is_nobody() {
+        let (service, token) = service_with_session().await;
+        let other = "b".repeat(64);
+        let access = FeatureAccess {
+            power_users: vec![other.clone()],
+            ..FeatureAccess::from_env()
+        };
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .app_data(web::Data::new(access))
+                .configure(config),
+        )
+        .await;
+        for path in ["power-user-status", "features", "features/ragflow"] {
+            let uri = format!("/auth/nostr/{path}");
+            let r = test::TestRequest::get()
+                .uri(&uri)
+                .insert_header(("X-Nostr-Pubkey", other.clone()));
+            let r = test::call_service(&app, r.to_request()).await;
+            assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        let r = test::TestRequest::get()
+            .uri("/auth/nostr/power-user-status")
+            .insert_header(("X-Nostr-Pubkey", other))
+            .insert_header(("X-Nostr-Token", token));
+        let r = test::call_service(&app, r.to_request()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body: serde_json::Value = test::read_body_json(r).await;
+        assert_eq!(body["data"]["is_power_user"], false, "the session's owner");
+    }
+
+    /// The token alone says whose session it is.
+    #[actix_web::test]
+    async fn a_session_acts_for_its_owner_whatever_the_header_names() {
+        let (service, token) = service_with_session().await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .configure(config),
+        )
+        .await;
+        for named in [None, Some("b".repeat(64))] {
+            let mut r = test::TestRequest::post()
+                .uri("/auth/nostr/api-keys")
+                .insert_header(("X-Nostr-Token", token.clone()))
+                .set_json(json!({"openai": "sk-own"}));
+            if let Some(named) = &named {
+                r = r.insert_header(("X-Nostr-Pubkey", named.clone()));
+            }
+            let r = test::call_service(&app, r.to_request()).await;
+            assert_eq!(r.status(), StatusCode::OK, "{named:?}");
+        }
+        let owner = service.get_user(PUBKEY).await.expect("user");
+        assert_eq!(owner.api_keys.openai.as_deref(), Some("sk-own"));
     }
 }

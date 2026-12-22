@@ -75,7 +75,7 @@ describe('authInterceptor', () => {
       const headers = result.headers as Record<string, string>;
 
       expect(headers['Authorization']).toBe('Bearer dev-session-token');
-      expect(headers['X-Nostr-Pubkey']).toBe('devpubkey123');
+      expect(headers).not.toHaveProperty('X-Nostr-Pubkey');
     });
 
     it('should add NIP-98 Nostr auth header in production mode', async () => {
@@ -132,7 +132,7 @@ describe('authInterceptor', () => {
       expect(result).not.toBe(config); // shallow copy
     });
 
-    it('should not add X-Nostr-Pubkey when user has no pubkey in dev mode', async () => {
+    it('never names the user in a header', async () => {
       mockNostrAuth.isAuthenticated.mockReturnValue(true);
       mockNostrAuth.isDevMode.mockReturnValue(true);
       mockNostrAuth.getCurrentUser.mockReturnValue({ pubkey: '', isPowerUser: true });

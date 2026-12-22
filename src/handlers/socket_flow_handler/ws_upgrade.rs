@@ -369,41 +369,29 @@ mod tests {
         }
     }
 
+    /// Which routes are mounted is tested in `api_routes`; here, that each row of
+    /// the table has its own handler and that the handler asks for admission.
     #[test]
-    fn every_registered_socket_route_is_in_the_table() {
-        // The handlers that ask for admission are the socket handlers. Each must
-        // be registered, and only under a path of the table.
-        let code = code();
+    fn as_many_handlers_ask_for_admission_as_there_are_routes() {
         let handler = regex::Regex::new(r"(?s)pub async fn (\w+)\([^{]*\{(.*?)\n\}").unwrap();
-        let handlers: Vec<String> = code
+        let handlers: Vec<String> = code()
             .iter()
             .flat_map(|(_, c)| handler.captures_iter(c))
             .filter(|c| c[2].contains("ws_upgrade::admit("))
             .map(|c| c[1].to_string())
             .collect();
         assert_eq!(handlers.len(), SOCKET_ROUTES.len(), "{handlers:?}");
+    }
 
-        let route =
-            regex::Regex::new(
-                r#"(?s)(?:\.route\(\s*"([^"]+)",\s*|web::resource\(\s*"([^"]+)"\s*\)(?:\s*\.wrap\([\w:]+\(\)\))?\s*\.route\(\s*)web::get\(\)\s*\.to\(\s*([\w:]+)"#,
-            )
-            .unwrap();
-        let mut registered = Vec::new();
-        for (file, c) in &code {
-            for m in route.captures_iter(c) {
-                let path = m.get(1).or(m.get(2)).unwrap().as_str();
-                let name = m[3].rsplit("::").next().unwrap().to_string();
-                if handlers.contains(&name) {
-                    assert!(
-                        SOCKET_ROUTES.iter().any(|r| r.path.ends_with(path)),
-                        "{file}: {path} is not in SOCKET_ROUTES"
-                    );
-                    registered.push(name);
-                }
+    /// Who a caller is comes from a signature or a live session, so no source
+    /// file reads the header in which a caller can name anyone.
+    #[test]
+    fn no_code_reads_an_identity_from_a_header() {
+        for (file, code) in code() {
+            for (n, line) in code.lines().enumerate() {
+                let line = line.split("//").next().unwrap().to_ascii_lowercase();
+                assert!(!line.contains("x-nostr-pubkey"), "{file}:{}", n + 1);
             }
-        }
-        for name in &handlers {
-            assert!(registered.contains(name), "{name} is not registered");
         }
     }
 

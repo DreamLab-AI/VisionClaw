@@ -111,6 +111,21 @@ pub async fn effective_access_level(pubkey: &str, nostr_service: &NostrService) 
 /// unambiguous about which writes came in unauthenticated on a dev headset.
 pub const DEV_MODE_PUBKEY: &str = "dev-mode-local-admin";
 
+/// Who `Bearer dev-session-token` signs in as. A development token proves no
+/// key, so it never acts as a real user, whatever the request names.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
+pub const DEV_TOKEN_USER: &str = "dev-user";
+
+/// The user whose live legacy session the `X-Nostr-Token` header carries. The
+/// token alone says who that is.
+pub(crate) async fn session_user(
+    req: &HttpRequest,
+    nostr_service: &NostrService,
+) -> Option<crate::models::protected_settings::NostrUser> {
+    let token = req.headers().get("X-Nostr-Token")?.to_str().ok()?;
+    nostr_service.get_session(token).await
+}
+
 /// Whether the **LAN-local full bypass** is active: every request is treated as
 /// an authenticated dev admin, with NO NIP-98 signature, dev-token header, or
 /// peer-origin check. This is the "desktop dev mode" for a 100%-local headset
@@ -300,16 +315,10 @@ pub async fn verify_access(
         {
             if auth_value == "Bearer dev-session-token" {
                 if dev_bypass_permitted(req) {
-                    let pubkey = req
-                        .headers()
-                        .get("X-Nostr-Pubkey")
-                        .and_then(|h| h.to_str().ok())
-                        .unwrap_or("dev-user")
-                        .to_string();
                     debug!(
-                        "dev-auth: Bearer dev-session-token accepted (loopback + DEV_AUTH_LOOPBACK) for {pubkey}"
+                        "dev-auth: Bearer dev-session-token accepted (loopback + DEV_AUTH_LOOPBACK)"
                     );
-                    return Ok(pubkey);
+                    return Ok(DEV_TOKEN_USER.to_string());
                 } else {
                     warn!(
                         "dev-auth: rejected dev-session-token — requires DEV_AUTH_LOOPBACK=1 and a loopback peer (peer={:?})",
@@ -410,49 +419,19 @@ pub async fn verify_access(
         }
     }
 
-    // --- Legacy path: X-Nostr-Pubkey + X-Nostr-Token ---
-    let pubkey = match req.headers().get("X-Nostr-Pubkey") {
-        Some(value) => value.to_str().unwrap_or("").to_string(),
-        None => {
-            warn!("Missing Nostr pubkey in request headers");
-            debug!(
-                request_id = %request_id,
-                "Authentication failed - missing pubkey header"
-            );
-            return Err(HttpResponse::Unauthorized().body("Authentication required"));
-        }
-    };
-
-    let token = match req.headers().get("X-Nostr-Token") {
-        Some(value) => value.to_str().unwrap_or("").to_string(),
-        None => {
-            warn!("Missing Nostr token in request headers");
-            debug!(
-                request_id = %request_id,
-                has_pubkey = true,
-                "Authentication failed - missing token header"
-            );
-            return Err(HttpResponse::Unauthorized().body("Authentication required"));
-        }
-    };
-
-    debug!(
-        request_id = %request_id,
-        has_pubkey = !pubkey.is_empty(),
-        has_token = !token.is_empty(),
-        pubkey_prefix = %&pubkey.chars().take(8).collect::<String>(),
-        "Authentication headers extracted"
-    );
-
-    if !nostr_service.validate_session(&pubkey, &token).await {
-        warn!("Invalid or expired session for user {}", pubkey);
+    // --- Legacy path: X-Nostr-Token ---
+    if !req.headers().contains_key("X-Nostr-Token") {
         debug!(
             request_id = %request_id,
-            pubkey = %pubkey,
-            "Session validation failed"
+            "Authentication failed - no signature and no session token"
         );
-        return Err(HttpResponse::Unauthorized().body("Invalid or expired session"));
+        return Err(HttpResponse::Unauthorized().body("Authentication required"));
     }
+    let Some(user) = session_user(req, nostr_service).await else {
+        warn!("[{}] Invalid or expired session", request_id);
+        return Err(HttpResponse::Unauthorized().body("Invalid or expired session"));
+    };
+    let pubkey = user.pubkey;
 
     info!(
         request_id = %request_id,

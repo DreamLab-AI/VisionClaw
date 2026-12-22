@@ -1554,7 +1554,7 @@ fn map_state_at_rows(sparql_json: &serde_json::Value) -> Vec<serde_json::Value> 
 /// `validFrom` among them, which is what the timeline overlay needs.
 ///
 /// Read-auth mirrors `/api/ontology/query` (the `AuthenticatedUser` extractor;
-/// dev bypass = `Bearer dev-session-token` + `X-Nostr-Pubkey`). Fails graceful:
+/// dev bypass = `Bearer dev-session-token`). Fails graceful:
 /// an empty provenance graph yields `assertions: []`, `count: 0`.
 pub async fn state_at(
     auth: crate::settings::auth_extractor::AuthenticatedUser,

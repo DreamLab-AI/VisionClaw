@@ -44,14 +44,8 @@ fn try_dev_bypass(req: &HttpRequest) -> Option<AuthenticatedUser> {
             return None;
         }
         debug!("dev-auth: Bearer dev-session-token accepted (loopback + DEV_AUTH_LOOPBACK)");
-        let pubkey = req
-            .headers()
-            .get("X-Nostr-Pubkey")
-            .and_then(|h| h.to_str().ok())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "dev-user".to_string());
         return Some(AuthenticatedUser {
-            pubkey,
+            pubkey: crate::utils::auth::DEV_TOKEN_USER.to_string(),
             is_power_user: true,
         });
     }
@@ -178,72 +172,19 @@ impl FromRequest for AuthenticatedUser {
             }
         };
 
-        // Extract pubkey from X-Nostr-Pubkey header (required for Bearer path)
-        let pubkey = match req.headers().get("X-Nostr-Pubkey") {
-            Some(header) => match header.to_str() {
-                Ok(s) => s.to_string(),
-                Err(_) => {
-                    debug!("Invalid X-Nostr-Pubkey header format");
-                    return Box::pin(async { Err(ErrorUnauthorized("Invalid pubkey header")) });
-                }
-            },
-            None => {
-                debug!("Missing X-Nostr-Pubkey header");
-                return Box::pin(async { Err(ErrorUnauthorized("Missing pubkey")) });
-            }
-        };
-
-        // ADR-06 §D1 + resolution T2: dev-mode session-token bypass is
-        // compile-time gated. The branch below is stripped from release builds.
-        #[cfg(any(debug_assertions, feature = "dev-auth"))]
-        {
-            if token == "dev-session-token" {
-                if !crate::utils::auth::dev_bypass_permitted(req) {
-                    warn!(
-                        "dev-auth: rejected dev-session-token for pubkey {} — requires DEV_AUTH_LOOPBACK=1 and a loopback peer (peer={:?})",
-                        pubkey,
-                        req.peer_addr()
-                    );
-                    return Box::pin(async {
-                        Err(ErrorUnauthorized("Invalid or expired session"))
-                    });
-                }
-                debug!(
-                    "dev-auth: Bearer dev-session-token accepted for pubkey: {} (loopback + DEV_AUTH_LOOPBACK)",
-                    pubkey
-                );
-                return Box::pin(async move {
-                    Ok(AuthenticatedUser {
-                        pubkey,
-                        is_power_user: true,
-                    })
-                });
-            }
-        }
-        // In release builds the above block compiles to nothing; the
-        // `dev-session-token` string literal is absent from the binary.
-
         Box::pin(async move {
-            // Validate session
-            let is_valid = nostr_service.validate_session(&pubkey, &token).await;
-
-            if !is_valid {
-                debug!("Session validation failed for pubkey: {}", pubkey);
-                return Err(ErrorUnauthorized("Invalid or expired session"));
-            }
-
-            // Get user details
-            match nostr_service.get_user(&pubkey).await {
+            // The token alone says whose session it is.
+            match nostr_service.get_session(&token).await {
                 Some(user) => {
-                    debug!("Successfully authenticated user: {}", pubkey);
+                    debug!("Successfully authenticated user: {}", user.pubkey);
                     Ok(AuthenticatedUser {
                         pubkey: user.pubkey,
                         is_power_user: user.is_power_user,
                     })
                 }
                 None => {
-                    warn!("User not found after successful validation: {}", pubkey);
-                    Err(ErrorUnauthorized("User not found"))
+                    debug!("Session validation failed");
+                    Err(ErrorUnauthorized("Invalid or expired session"))
                 }
             }
         })
@@ -349,10 +290,15 @@ mod tests {
         };
 
         std::env::set_var("DEV_AUTH_LOOPBACK", "1");
-        assert!(
-            try_dev_bypass(&build("127.0.0.1:5000")).is_some(),
-            "loopback + opt-in must yield a dev user"
-        );
+        let named = TestRequest::default()
+            .insert_header(("Authorization", "Bearer dev-session-token"))
+            .insert_header(("X-Nostr-Pubkey", "a".repeat(64)))
+            .peer_addr("127.0.0.1:5000".parse().unwrap())
+            .to_http_request();
+        for request in [build("127.0.0.1:5000"), named] {
+            let user = try_dev_bypass(&request).expect("loopback + opt-in yields the dev user");
+            assert_eq!(user.pubkey, "dev-user", "never the one a header names");
+        }
         assert!(
             try_dev_bypass(&build("203.0.113.7:5000")).is_none(),
             "non-loopback peer must be refused even with opt-in"

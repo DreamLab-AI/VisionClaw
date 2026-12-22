@@ -242,65 +242,34 @@ impl EnhancedRagFlowHandler {
             client_id, payload_size
         );
 
-        let pubkey = match req
-            .headers()
-            .get("X-Nostr-Pubkey")
-            .and_then(|v| v.to_str().ok())
-        {
-            Some(pk) => pk.to_string(),
-            None => {
-                warn!("Missing authentication header from client: {}", client_id);
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "authentication_required",
-                    "message": "X-Nostr-Pubkey header is required"
-                })));
-            }
-        };
-
-        let token = match req
-            .headers()
-            .get("Authorization")
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.trim_start_matches("Bearer "))
-        {
-            Some(t) => t.to_string(),
-            None => {
-                warn!("Missing authorization token from client: {}", client_id);
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "authorization_required",
-                    "message": "Authorization token is required"
-                })));
-            }
-        };
-
-        if let Some(nostr_service) = &state.nostr_service {
-            if !nostr_service.validate_session(&pubkey, &token).await {
-                warn!(
-                    "Invalid session for pubkey: {} from client: {}",
-                    pubkey, client_id
-                );
-                return Ok(HttpResponse::Unauthorized().json(json!({
-                    "error": "invalid_session",
-                    "message": "Invalid session token"
-                })));
-            }
-
-            let has_ragflow_access = state.has_feature_access(&pubkey, "ragflow");
-            let is_power_user = state.is_power_user(&pubkey);
-
-            if !is_power_user && !has_ragflow_access {
-                warn!(
-                    "Insufficient permissions for pubkey: {} from client: {}",
-                    pubkey, client_id
-                );
-                return Ok(HttpResponse::Forbidden().json(json!({
-                    "error": "insufficient_permissions",
-                    "message": "RAGFlow access requires power user privileges or specific permission"
-                })));
-            }
-        } else {
+        let Some(nostr_service) = &state.nostr_service else {
             error!("Nostr service not available for authentication");
             return service_unavailable!("Authentication service is not available");
+        };
+        // The same check as every other route: a signature, or a live session.
+        let pubkey = match crate::utils::auth::verify_access(
+            &req,
+            nostr_service,
+            crate::utils::auth::AccessLevel::Authenticated,
+        )
+        .await
+        {
+            Ok(pubkey) => pubkey,
+            Err(refused) => return Ok(refused),
+        };
+
+        let has_ragflow_access = state.has_feature_access(&pubkey, "ragflow");
+        let is_power_user = state.is_power_user(&pubkey);
+
+        if !is_power_user && !has_ragflow_access {
+            warn!(
+                "Insufficient permissions for pubkey: {} from client: {}",
+                pubkey, client_id
+            );
+            return Ok(HttpResponse::Forbidden().json(json!({
+                "error": "insufficient_permissions",
+                "message": "RAGFlow access requires power user privileges or specific permission"
+            })));
         }
 
         let validated_payload = match self.validation_service.validate_ragflow_chat(&payload) {

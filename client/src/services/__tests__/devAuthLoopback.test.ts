@@ -84,7 +84,7 @@ describe('dev-token mode is loopback-only', () => {
     setHost('localhost');
     const headers = await computeAuthHeaders('http://localhost:3001/api/x', 'GET');
     expect(headers.Authorization).toBe(`Bearer ${DEV_TOKEN}`);
-    expect(headers['X-Nostr-Pubkey']).toBe(FORUM_PUBKEY);
+    expect(headers).not.toHaveProperty('X-Nostr-Pubkey');
   });
 });
 
