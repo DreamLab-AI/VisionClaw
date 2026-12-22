@@ -66,6 +66,16 @@ pub enum LocalStorageSync {
     SkippedLocalCorpus,
 }
 
+/// What [`FileService::fetch_and_process_files`] did with one listed page.
+enum MirrorOutcome {
+    /// Fetched and written to the mirror.
+    Fetched(Box<ProcessedFile>),
+    /// The mirrored copy (by base name) is current and may stay.
+    Unchanged(String),
+    /// The page (by base name) is not published, so it must not be mirrored.
+    Refused(String),
+}
+
 pub struct FileService {
     _settings: Arc<RwLock<AppFullSettings>>,
 
@@ -380,12 +390,12 @@ impl FileService {
                         .await
                     {
                         Ok(content) => {
-                            // ADR-2040 §V4 gate: frontmatter `public`/`owl-class`.
-                            let is_public = Self::page_is_kg_included(&content);
-
-                            if !is_public {
+                            // ADR-2040 §V4 gate, by the page's repository path: the
+                            // mirror is flat, so this is the last place that knows
+                            // the page's folder and vault.
+                            if !Self::mirror_admits(&content, &file_extended_meta.path) {
                                 debug!(
-                                    "Skipping file without public marker: {}",
+                                    "Not mirroring a page that is not published: {}",
                                     file_basic_meta.name
                                 );
                                 return Ok(None);
@@ -779,11 +789,56 @@ impl FileService {
     /// the reading of every knowledge page and of vocabulary 2: a page that
     /// says only `visibility: public` is not admitted here, and a `visibility`
     /// that is not `public` vetoes `public: true`. The listing is one flat
-    /// directory, so no page here sits in a held-back folder. The corpus sync,
+    /// directory, so no page here sits in a held-back folder; the folder was
+    /// judged when the page was mirrored (`mirror_admits`). The corpus sync,
     /// which has the vault layout and the vocabulary, applies the vocabulary 3
     /// rule (ADR-2221).
     fn page_is_kg_included(content: &str) -> bool {
         vault::parse(content, vault::Rules::PublicFlag).is_kg_included()
+    }
+
+    /// May the page at `repo_path` be written to the flat markdown mirror?
+    ///
+    /// The mirror drops the page's folder and vault: `knowledge/misc/X.md` and
+    /// `working/X.md` both become `X.md`, and `get_content` then serves
+    /// whatever says `public: true` there. So the folder and the vault are
+    /// judged here. A page is mirrored when the estate's publication rule
+    /// publishes it at `repo_path`, or when it is a formal class
+    /// (ADR-2014/2040) that the flat reading will not serve.
+    ///
+    /// The mirror has no vocabulary, so a working page is held to version 3
+    /// (`visibility: public`), the stricter of the two.
+    fn mirror_admits(content: &str, repo_path: &str) -> bool {
+        let rules = vault::Rules::for_path(
+            repo_path,
+            Some(vault_core::visibility::VISIBILITY_FROM_VERSION),
+        );
+        let here = vault::parse(content, rules);
+        let served = vault::parse(content, vault::Rules::PublicFlag).public;
+        here.public || (here.owl_class.is_some() && !served)
+    }
+
+    /// Whether the copy of `repo_path` already in the mirror `dir` may stay.
+    /// A copy that is missing or unreadable has nothing to withdraw.
+    fn judge_mirrored_copy(dir: &Path, name: String, repo_path: &str) -> MirrorOutcome {
+        match fs::read_to_string(dir.join(&name)) {
+            Ok(content) if !Self::mirror_admits(&content, repo_path) => {
+                MirrorOutcome::Refused(name)
+            }
+            _ => MirrorOutcome::Unchanged(name),
+        }
+    }
+
+    /// Remove one page from the mirror in `dir`, if it is there.
+    fn remove_from_mirror(dir: &Path, name: &str) {
+        match fs::remove_file(dir.join(name)) {
+            Ok(()) => info!(
+                "Removed {} from the markdown mirror: no longer published",
+                name
+            ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => error!("Failed to remove {} from the markdown mirror: {}", name, e),
+        }
     }
 
     /// Extract ontology data from markdown content.
@@ -910,6 +965,9 @@ impl FileService {
         info!("fetch_and_process_files: Starting GitHub file fetch process");
         debug!("Attempting to fetch and process files from GitHub repository.");
         let mut processed_files = Vec::new();
+        // Names this pass admitted (fetched or unchanged) and names it refused.
+        let mut admitted = std::collections::HashSet::new();
+        let mut refused = std::collections::HashSet::new();
 
         info!("fetch_and_process_files: Calling list_markdown_files...");
         let basic_github_files = match content_api.list_markdown_files("").await {
@@ -999,19 +1057,24 @@ impl FileService {
                     };
 
                     if !needs_download {
-                        return Ok(None);
+                        // The copy on disk may have been mirrored under an older
+                        // rule, so it is judged again.
+                        return Ok(Self::judge_mirrored_copy(
+                            Path::new(MARKDOWN_DIR),
+                            file_extended_meta.name,
+                            &file_extended_meta.path,
+                        ));
                     }
 
 
                     match content_api.fetch_file_content(&file_extended_meta.download_url).await {
                         Ok(content) => {
-                            // ADR-2040 §V4 gate: frontmatter `public`/`owl-class`.
-                            let is_public = Self::page_is_kg_included(&content);
-
-                            if !is_public {
-                                info!("fetch_and_process_files: File {} does not have public marker",
+                            // ADR-2040 §V4 gate, by the page's repository path (see
+                            // `mirror_admits`).
+                            if !Self::mirror_admits(&content, &file_extended_meta.path) {
+                                info!("fetch_and_process_files: File {} is not published, not mirrored",
                                      file_extended_meta.name);
-                                return Ok(None);
+                                return Ok(MirrorOutcome::Refused(file_extended_meta.name));
                             }
 
                             info!("fetch_and_process_files: File {} is marked as public, writing to disk", file_extended_meta.name);
@@ -1033,12 +1096,12 @@ impl FileService {
                                 Some(file_extended_meta.sha.clone()),
                             );
 
-                            Ok(Some(ProcessedFile {
+                            Ok(MirrorOutcome::Fetched(Box::new(ProcessedFile {
                                 file_name: file_extended_meta.name.clone(),
                                 content,
                                 is_public: true,
                                 metadata,
-                            }))
+                            })))
                         }
                         Err(e) => {
                             error!("Failed to fetch content for {}: {}", file_basic_meta.name, e);
@@ -1052,10 +1115,16 @@ impl FileService {
 
             for result in results {
                 match result {
-                    Ok(Some(processed_file)) => {
-                        processed_files.push(processed_file);
+                    Ok(MirrorOutcome::Fetched(processed_file)) => {
+                        admitted.insert(processed_file.file_name.clone());
+                        processed_files.push(*processed_file);
                     }
-                    Ok(None) => continue,
+                    Ok(MirrorOutcome::Unchanged(name)) => {
+                        admitted.insert(name);
+                    }
+                    Ok(MirrorOutcome::Refused(name)) => {
+                        refused.insert(name);
+                    }
                     Err(e) => {
                         error!("Failed to process file in batch: {}", e);
                     }
@@ -1063,6 +1132,14 @@ impl FileService {
             }
 
             sleep(GITHUB_API_DELAY).await;
+        }
+
+        // A page that was published when it was mirrored and is not now must
+        // stop being served. Two pages may share a base name, so a name another
+        // page still publishes stays.
+        for name in refused.difference(&admitted) {
+            metadata_store.remove(name);
+            Self::remove_from_mirror(Path::new(MARKDOWN_DIR), name);
         }
 
         self.update_node_ids(&mut processed_files);
@@ -1256,5 +1333,79 @@ mod tests {
             .await
             .expect("a local corpus needs no GitHub mirror and cannot fail it");
         assert_eq!(outcome, LocalStorageSync::SkippedLocalCorpus);
+    }
+    #[derive(Deserialize)]
+    struct Table {
+        cases: Vec<Case>,
+    }
+
+    #[derive(Deserialize, Debug)]
+    struct Case {
+        vault: String,
+        path: String,
+        fields: String,
+        public: bool,
+        why: String,
+    }
+
+    /// ontomark's publication table, vendored by hash in `vault-core`.
+    fn ontomark_cases() -> Vec<Case> {
+        let text =
+            include_str!("../../crates/vault-core/tests/fixtures/ontomark-visibility/cases.json");
+        serde_json::from_str::<Table>(text).unwrap().cases
+    }
+
+    /// The whole journey of a GitHub page to an anonymous reader: the mirror
+    /// gate, the flat file name, then the page server. Nothing ontomark holds
+    /// back may come out, whichever folder or vault it started in.
+    #[test]
+    fn the_mirror_never_lets_the_page_server_serve_what_ontomark_holds_back() {
+        use crate::handlers::api_handler::files::serve_file_content;
+        let mut served_cases = 0;
+        for (i, case) in ontomark_cases().iter().enumerate() {
+            // With and without a formal class, which the gate also admits.
+            for class in ["", "owl-class: mv:Thing\n"] {
+                let dir = tempfile::tempdir().unwrap();
+                let content = format!("---\ntype: Note\n{class}{}---\nBody.\n", case.fields);
+                let repo_path = format!("{}/{}", case.vault, case.path);
+                if FileService::mirror_admits(&content, &repo_path) {
+                    fs::write(dir.path().join("X.md"), &content).unwrap();
+                }
+                let served = serve_file_content(dir.path(), "X.md", None, true)
+                    .status()
+                    .is_success();
+                assert!(
+                    case.public || !served,
+                    "case {}: {repo_path} is served ({})",
+                    i + 1,
+                    case.why
+                );
+                served_cases += usize::from(served);
+            }
+        }
+        // Not vacuous: every public case that says `public: true` is served.
+        // The two that say only `visibility: public` are withheld, because the
+        // flat mirror cannot tell a working page from a knowledge page.
+        assert_eq!(served_cases, 2 * 6);
+    }
+
+    #[test]
+    fn a_copy_mirrored_under_an_older_rule_is_withdrawn() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("X.md"), "---\npublic: true\n---\nBody.\n").unwrap();
+        let judge = |path| FileService::judge_mirrored_copy(dir.path(), "X.md".into(), path);
+        assert!(matches!(
+            judge("knowledge/X.md"),
+            MirrorOutcome::Unchanged(_)
+        ));
+        assert!(matches!(
+            judge("knowledge/misc/X.md"),
+            MirrorOutcome::Refused(_)
+        ));
+        assert!(matches!(judge("working/X.md"), MirrorOutcome::Refused(_)));
+        FileService::remove_from_mirror(dir.path(), "X.md");
+        assert!(!dir.path().join("X.md").exists());
+        // Removing a page that is not there is not an error.
+        FileService::remove_from_mirror(dir.path(), "X.md");
     }
 }

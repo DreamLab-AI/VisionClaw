@@ -18,9 +18,19 @@
 //! - `visibility`, when present, must be `public`; `shared`, `private`, null or
 //!   an unknown value makes the page not public. This holds under vocabulary 2
 //!   and on knowledge pages too.
-//! - A page in a held-back folder ([`crate::page::is_held_back`]: `misc` or
-//!   `_misc` at any depth) is never public, whatever its header says
-//!   ([`Rules::HeldBack`]).
+//! - A page whose path may not be published
+//!   ([`crate::page::is_publishable_path`]) is never public, whatever its
+//!   header says ([`Rules::HeldBack`]): a `misc` or `_misc` folder at any
+//!   depth, a hidden file or folder, or a top-level `templates`, `bases`,
+//!   `assets` or `journals`.
+//! - The two fields must be written plainly. A tagged value (`!!str public`,
+//!   `!!bool true`) does not publish, although `serde_yaml` resolves the tag
+//!   and hands over a plain string or boolean. The mapping cannot show the
+//!   tag, so a caller with the page's text also asks [`source_is_public`],
+//!   which reads the fields with `ontomark-parse`, as ontomark does.
+//!
+//! ontomark's own table of cases runs against this rule in
+//! `tests/ontomark_visibility.rs`.
 //!
 //! Then the key the rules name must say public:
 //!
@@ -28,7 +38,7 @@
 //! |---|---|
 //! | [`Rules::PublicFlag`] (every knowledge page, any vocabulary; every page under vocabulary 2; a source with no vocabulary) | `public: true` |
 //! | [`Rules::Visibility`] (a working page under vocabulary 3 or later) | `visibility: public`; `public: true` alone is an unmigrated page and is not public |
-//! | [`Rules::HeldBack`] (a page in a held-back folder) | never |
+//! | [`Rules::HeldBack`] (a page whose path may not be published) | never |
 //!
 //! Two readable keys that disagree are reported as [`Problem::Conflict`], an
 //! unreadable value as [`Problem::InvalidPublic`] or
@@ -66,7 +76,7 @@ pub enum Rules {
     PublicFlag,
     /// `visibility: public` decides; a `public` that is not `true` vetoes.
     Visibility,
-    /// The page sits in a held-back folder: nothing publishes it.
+    /// The page's path may not be published: nothing publishes it.
     HeldBack,
 }
 
@@ -87,29 +97,31 @@ impl Rules {
         }
     }
 
-    /// The rules for a page identified by its vault-relative or repo path:
-    /// only a page under `working/` is a working page, and a page in a
-    /// held-back folder is [`Rules::HeldBack`].
+    /// The rules for a page identified by its repository path
+    /// (`knowledge/A.md`, `working/A.md`) or, for a knowledge page, its
+    /// vault-relative path: only a page under `working/` is a working page,
+    /// and the rest of the path goes through [`Rules::at`].
     #[must_use]
     pub fn for_path(path: &str, version: Option<u32>) -> Self {
         let path = path.trim_start_matches("./").trim_start_matches('/');
-        let kind = if path.starts_with("working/") {
-            VaultKind::Working
+        let (kind, rel) = if let Some(rel) = path.strip_prefix("working/") {
+            (VaultKind::Working, rel)
         } else {
-            VaultKind::Knowledge
+            let rel = path.strip_prefix("knowledge/").unwrap_or(path);
+            (VaultKind::Knowledge, rel)
         };
-        Self::for_page(kind, version).at(path)
+        Self::for_page(kind, version).at(rel)
     }
 
-    /// These rules for the page at `path` (vault-relative or repo-relative):
-    /// [`Rules::HeldBack`] when the page sits in a held-back folder
-    /// ([`crate::page::is_held_back`]), otherwise unchanged.
+    /// These rules for the page at `path`, relative to its **vault's** root:
+    /// [`Rules::HeldBack`] when the path may not be published
+    /// ([`crate::page::is_publishable_path`]), otherwise unchanged.
     #[must_use]
     pub fn at(self, path: impl AsRef<std::path::Path>) -> Self {
-        if crate::page::is_held_back(path) {
-            Self::HeldBack
-        } else {
+        if crate::page::is_publishable_path(path) {
             self
+        } else {
+            Self::HeldBack
         }
     }
 }
@@ -211,9 +223,10 @@ fn text_of(v: &Value) -> String {
 
 /// Read the visibility of a page from its frontmatter mapping under `rules`.
 ///
-/// This is the one place the publication answer is decided; [`is_public`],
+/// This is the one place the mapping's answer is decided; [`is_public`],
 /// [`crate::page::Page::is_public`] and every caller in `VisionClaw` read it
-/// from here.
+/// from here. A caller that holds the page's text must also ask
+/// [`source_is_public`]: the mapping no longer shows a value's tag.
 #[must_use]
 pub fn read(map: &Mapping, rules: Rules) -> Reading {
     let get = |k: &str| map.get(Value::String(k.to_owned()));
@@ -279,9 +292,41 @@ pub fn read(map: &Mapping, rules: Rules) -> Reading {
 /// predicates and the publication census all reach the rule through [`read`],
 /// this or [`crate::page::Page::is_public`]; a caller with the page's path
 /// passes [`Rules::for_path`] or [`Rules::at`] so a held-back folder counts.
+///
+/// The mapping alone cannot show that a value was tagged; see
+/// [`source_is_public`].
 #[must_use]
 pub fn is_public(map: &Mapping, rules: Rules) -> bool {
     read(map, rules).public
+}
+
+/// `true` when the page's text, read by `ontomark-parse`, says public under
+/// `rules`: the second of the two readings a public page must pass, as in
+/// ontomark's `decide_public`. That reader refuses a tagged value, an anchor
+/// or a repeated key where `serde_yaml` resolves it, so a page the two read
+/// differently is not public. `text` is the whole page, frontmatter and body.
+///
+/// ```
+/// use vault_core::visibility::{source_is_public, Rules};
+/// assert!(source_is_public("---\npublic: true\n---\n", Rules::PublicFlag));
+/// assert!(!source_is_public("---\npublic: !!bool true\n---\n", Rules::PublicFlag));
+/// ```
+#[must_use]
+pub fn source_is_public(text: &str, rules: Rules) -> bool {
+    use ontomark_parse::Value as Source;
+    let doc = ontomark_parse::Document::parse(text);
+    let flag = doc.value("public").map(|v| matches!(v, Source::Bool(true)));
+    let stated = doc
+        .value("visibility")
+        .map(|v| matches!(v, Source::String(s) if s == "public"));
+    if flag == Some(false) || stated == Some(false) {
+        return false;
+    }
+    match rules {
+        Rules::PublicFlag => flag == Some(true),
+        Rules::Visibility => stated == Some(true),
+        Rules::HeldBack => false,
+    }
 }
 
 #[cfg(test)]

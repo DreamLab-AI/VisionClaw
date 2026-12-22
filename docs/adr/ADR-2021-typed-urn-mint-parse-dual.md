@@ -165,3 +165,7 @@ Re-verified at `7da4c1798` (`git diff 136db765e..7da4c1798` over the governed pa
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `94038d579`: the content-address grammar (`is_content_address`, `CONTENT_ADDR_HEX_LEN`) moved from `src/uri/mod.rs` to `crates/visionclaw-domain/src/uri.rs`, beside the hash, and the server re-exports it. The function accepts the same strings, no constructor changed, and no IRI is minted differently. The server's `uri::` tests (43) and the domain crate's (8) pass. The decision holds; `implementation_status` stays `partial`.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. No identifier is minted or resolved differently. **The decision holds.**

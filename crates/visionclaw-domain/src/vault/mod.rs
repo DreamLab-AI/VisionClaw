@@ -399,7 +399,9 @@ fn string_sequence(items: &[String]) -> serde_yaml::Value {
 /// which the gate reads as private. `key:: value` lines are body text.
 ///
 /// `rules` says which key publishes the page (see [`Rules`]); a writer that
-/// emits knowledge pages passes [`Rules::PublicFlag`].
+/// emits knowledge pages passes [`Rules::PublicFlag`]. A caller that knows the
+/// page's path passes [`Rules::for_path`], so a page whose path may not be
+/// published is never public.
 pub fn parse(content: &str, rules: Rules) -> PageMeta {
     split(content, rules).0
 }
@@ -412,7 +414,11 @@ pub fn parse(content: &str, rules: Rules) -> PageMeta {
 /// metadata without disturbing its prose (§V5).
 pub fn split(content: &str, rules: Rules) -> (PageMeta, &str) {
     if let Some((yaml, body)) = split_frontmatter(content) {
-        if let Some(meta) = parse_frontmatter(yaml, rules) {
+        if let Some(mut meta) = parse_frontmatter(yaml, rules) {
+            // Public only when the page's text says so too: the mapping no
+            // longer shows a tagged value (`!!str public`), and ontomark
+            // publishes only what both readings publish.
+            meta.public = meta.public && vault_core::visibility::source_is_public(content, rules);
             return (meta, body);
         }
         // Delimiters present but the block is not a YAML mapping: no metadata,

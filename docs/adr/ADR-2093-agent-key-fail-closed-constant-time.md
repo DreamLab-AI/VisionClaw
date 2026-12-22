@@ -198,3 +198,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 Governed change in `1d2f92230..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `enrichment_proposals_handler.rs`: the decision broadcast names its audience (ADR-2136); two tests were added.
 
 The service agent key and its comparison are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/handlers/image_gen_handler.rs`: `GET /image-gen/status/{job_id}` answers 400 for an id that is not a UUID, instead of putting it into the path asked of ComfyUI. The agent-key comparison is unchanged. **The decision holds.**

@@ -8,6 +8,32 @@ use log::{debug, error, info, warn};
 use serde_json::Value;
 use std::sync::Arc;
 
+/// The only hosts page content is fetched from, and the token sent to.
+const CONTENT_HOSTS: [&str; 2] = ["api.github.com", "raw.githubusercontent.com"];
+
+/// `download_url` as an address the GitHub token may be sent to: https, on the
+/// default port of one of [`CONTENT_HOSTS`]. It is a value in a reply (or was
+/// stored from one), so it is checked before the token is attached. The error
+/// leaves out the query, which can hold a token.
+fn credentialed_url(download_url: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(download_url)
+        .map_err(|e| format!("Not fetching page content: bad download URL: {e}"))?;
+    let allowed = url.scheme() == "https"
+        && url.host_str().is_some_and(|h| CONTENT_HOSTS.contains(&h))
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    if allowed {
+        return Ok(url);
+    }
+    Err(format!(
+        "Not fetching page content from {}://{}: the GitHub token is sent only to {} over https",
+        url.scheme(),
+        url.host_str().unwrap_or_default(),
+        CONTENT_HOSTS.join(" and ")
+    ))
+}
+
 #[derive(Clone)]
 pub struct EnhancedContentAPI {
     client: Arc<GitHubClient>,
@@ -285,18 +311,21 @@ impl EnhancedContentAPI {
     }
 
     pub async fn fetch_file_content(&self, download_url: &str) -> VisionClawResult<String> {
-        debug!("Fetching file content from: {}", download_url);
+        let url = credentialed_url(download_url)?;
+        // The path only: a private repository's URL carries a token in its query.
+        debug!("Fetching file content from: {}", url.path());
         let response = self
             .client
-            .client()
-            .get(download_url)
+            .content_client()
+            .get(url)
             .header("Authorization", format!("Bearer {}", self.client.token()))
             .send()
             .await?;
 
         if !response.status().is_success() {
+            let status = response.status();
             let error_text = response.text().await?;
-            return Err(format!("Failed to fetch file content: {}", error_text).into());
+            return Err(format!("Failed to fetch file content ({status}): {error_text}").into());
         }
 
         Ok(response.text().await?)
@@ -600,4 +629,104 @@ pub struct ExtendedFileMetadata {
     pub download_url: String,
     pub last_content_modified: DateTime<Utc>,
     pub file_type: String,
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+    use crate::config::AppFullSettings;
+    use crate::services::github::config::GitHubConfig;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn api() -> EnhancedContentAPI {
+        let config = GitHubConfig {
+            token: "test-token".into(),
+            owner: "o".into(),
+            repo: "r".into(),
+            base_path: "pages".into(),
+            base_paths: vec!["pages".into()],
+            branch: "main".into(),
+            rate_limit: false,
+            version: "v3".into(),
+        };
+        let settings = Arc::new(tokio::sync::RwLock::new(AppFullSettings::default()));
+        EnhancedContentAPI::new(Arc::new(GitHubClient::new(config, settings).await.unwrap()))
+    }
+
+    /// `download_url` is a value in a reply, and the token goes with the
+    /// request: another host must not even be connected to.
+    #[tokio::test]
+    async fn the_token_is_not_sent_to_a_host_named_by_a_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let api = api().await;
+        for url in [
+            format!("http://{address}/page.md"),
+            format!("http://raw.githubusercontent.com@{address}/page.md"),
+            format!("https://{address}/page.md"),
+        ] {
+            tokio::select! {
+                _ = listener.accept() => panic!("{url} was connected to"),
+                got = api.fetch_file_content(&url) => assert!(got.is_err(), "{url}"),
+            }
+        }
+    }
+
+    #[test]
+    fn only_githubs_own_addresses_are_where_the_token_is_attached() {
+        for url in [
+            "https://raw.githubusercontent.com/o/r/main/pages/A%20B.md?token=t",
+            "https://api.github.com/repos/o/r/contents/A.md?ref=main",
+            "https://RAW.githubusercontent.com:443/o/r/main/A.md",
+        ] {
+            assert!(credentialed_url(url).is_ok(), "{url}");
+        }
+        assert!(credentialed_url(&raw_download_url("o", "r", "main", "A.md")).is_ok());
+        for url in [
+            "http://raw.githubusercontent.com/o/r/main/A.md",
+            "https://raw.githubusercontent.com.example.org/A.md",
+            "https://example.org/raw.githubusercontent.com/A.md",
+            "https://raw.githubusercontent.com@example.org/A.md",
+            "https://user:pw@raw.githubusercontent.com/A.md",
+            "https://raw.githubusercontent.com:8443/A.md",
+            "https://raw.githubusercontent.com./A.md",
+            "https://github.com/o/r/raw/main/A.md",
+            "https://169.254.169.254/latest",
+            "file:///etc/hosts",
+            "//raw.githubusercontent.com/A.md",
+            "",
+        ] {
+            assert!(credentialed_url(url).is_err(), "{url}");
+        }
+        let error = credentialed_url("https://example.org/A.md?token=secret").unwrap_err();
+        assert!(!error.contains("secret"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed_with_the_token() {
+        let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = second.local_addr().unwrap();
+        let url = format!("http://{}/page.md", first.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = first.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await.unwrap();
+            let reply = format!(
+                "HTTP/1.1 302 Found\r\nlocation: http://{to}/x\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let api = api().await;
+        let request = api
+            .client
+            .content_client()
+            .get(&url)
+            .bearer_auth("test-token");
+        tokio::select! {
+            _ = second.accept() => panic!("the redirect was followed"),
+            got = request.send() => assert_eq!(got.unwrap().status(), 302),
+        }
+    }
 }

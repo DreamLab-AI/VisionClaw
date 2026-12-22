@@ -535,3 +535,21 @@ A module-level type and functions in `services::acsp::forum_confirmation`: `Fail
 Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `enrichment_proposals_handler.rs`: the decision broadcast names its audience (ADR-2136); two tests were added. `sqlite_enrichment_repository.rs`: one test was added (ADR-2006); no other line changed. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
 
 Approver labels and headset signing are untouched. Approve and Deny on the headset now fire on press. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/headset_signer.rs`: the relays of a `bunker://` URI or a `nostrconnect://` code come from the caller, and the server opened a connection to whatever they named. `RelayTransport` now refuses a relay unless every address of its host is public (`solid_pod_rs`'s address classes); `FORUM_RELAY_URL` and `NOSTR_RELAY_URL` are exempt. A build without `solid-pod-embed` has no classifier and reaches only those two.
+
+**Behaviour change.** Pairing over a private relay needs that relay to be one of the two configured ones, and a stored pairing over another private relay stops working. **Not covered:** the address is looked up again when the library connects, so a name whose answer changes in between is not caught.
+
+**The decision holds.** `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass.
+
+## Note — 2026-12-22: the relay connection is pinned (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/headset_signer.rs`, `RelayTransport`. This closes the gap the note above records as "Not covered".
+
+A relay's name is now looked up once, by the check, and the connection is made to the addresses that were checked. `nostr-sdk` accepts a transport of the caller's own (`ClientBuilder::websocket_transport`); `PinnedTransport` opens the TCP connection to those addresses and then does TLS and the websocket handshake with the relay's own URL, so the certificate is still checked against the relay's name. It never looks a name up, on a reconnection either, and refuses a relay it has no checked address for. An operator's relay is connected to in the same way, but may be at any address.
+
+**To maintain:** `async-wsocket` and `tokio-tungstenite` 0.26 are now direct dependencies and must move together with `nostr-sdk`; a mismatch does not compile.
+
+**The decision holds.** `the_connection_goes_to_the_address_that_was_checked` (one lookup for each connection; the pairing timed out before, because the library looked the name up itself), `a_pinned_tls_connection_names_the_relay`, `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass. **Not established:** nobody has paired through a live relay with this transport.

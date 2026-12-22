@@ -241,7 +241,12 @@ fn a_bare_link_to_a_subfolder_page_joins_the_real_node() {
     let index = indexed_vault();
     let content = page("# AI Daily Brief\n\nCovered in [[black-friday-gpt]].");
 
-    let graph = parser.parse_with_index(&content, "AI Daily Brief.md", Some(&index));
+    let graph = parser.parse_with_index(
+        &content,
+        "AI Daily Brief.md",
+        Some(&index),
+        vault::Rules::PublicFlag,
+    );
 
     assert_eq!(graph.edges.len(), 1);
     assert_eq!(
@@ -262,7 +267,12 @@ fn a_legacy_underscore_link_resolves_to_the_converted_folder_page() {
     let index = indexed_vault();
     let content = page("# Some Page\n\nSee [[ETSI_Domain_Governance___Economy]].");
 
-    let graph = parser.parse_with_index(&content, "Some Page.md", Some(&index));
+    let graph = parser.parse_with_index(
+        &content,
+        "Some Page.md",
+        Some(&index),
+        vault::Rules::PublicFlag,
+    );
 
     assert_eq!(
         graph.edges[0].target,
@@ -280,6 +290,7 @@ fn an_ambiguous_basename_prefers_the_linking_pages_own_folder() {
         &content,
         "ETSI_Domain_Infrastructure/Interop.md",
         Some(&index),
+        vault::Rules::PublicFlag,
     );
 
     assert_eq!(
@@ -295,7 +306,12 @@ fn an_unknown_target_still_links_to_a_stub_id() {
     let index = indexed_vault();
     let content = page("# Orphan\n\nSee [[No Such Page]].");
 
-    let graph = parser.parse_with_index(&content, "Orphan.md", Some(&index));
+    let graph = parser.parse_with_index(
+        &content,
+        "Orphan.md",
+        Some(&index),
+        vault::Rules::PublicFlag,
+    );
 
     assert_eq!(graph.edges.len(), 1, "the dangling edge is still emitted");
     assert_eq!(
@@ -318,6 +334,7 @@ fn a_subfolder_pages_identity_label_and_source_file_agree() {
         content,
         "podcast-evidence/black-friday-gpt.md",
         Some(&index),
+        vault::Rules::PublicFlag,
     );
     let node = &graph.nodes[0];
 
@@ -341,7 +358,12 @@ fn a_genuine_display_title_still_becomes_the_label() {
     let parser = KnowledgeGraphParser::new();
     let content = "---\npublic: true\ntitle: Black Friday GPT\n---\n\n# Body\n";
 
-    let graph = parser.parse_with_index(content, "podcast-evidence/black-friday-gpt.md", None);
+    let graph = parser.parse_with_index(
+        content,
+        "podcast-evidence/black-friday-gpt.md",
+        None,
+        vault::Rules::PublicFlag,
+    );
 
     assert_eq!(graph.nodes[0].label, "Black Friday GPT");
     assert_eq!(

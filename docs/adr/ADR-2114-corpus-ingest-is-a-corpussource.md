@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 9403971269134e5522dccbe500324a6c4ef509be
+verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -158,3 +158,7 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 ## Re-verification — 2026-12-20 (`940397126`)
 
 Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/page_parser.rs` changed in doc comments only (the publication rule they describe moved in `vault_core::visibility`, ADR-2221 amendment of 2026-12-20). The `CorpusSource` port and the ingest-exclusion rule are untouched: a `misc`/`_misc` page is still ingested, and is never public. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only if its own text says so as well as its mapping (`source_is_public`). `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The `CorpusSource` boundary is unchanged; a base path that lists no pages is treated as not mounted, so nothing is withdrawn for it. **The decision holds.**

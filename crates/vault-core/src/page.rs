@@ -267,12 +267,16 @@ impl Page {
     /// `public: true` decides for knowledge pages and under vocabulary 2,
     /// `visibility: public` for working pages under vocabulary 3 or later
     /// (see [`crate::visibility::Rules`]), any field that says otherwise
-    /// vetoes, and a page in a held-back folder ([`is_held_back`] on its
-    /// [`Page::rel_path`]) is never public. Absent, unknown or contradictory
-    /// means not public.
+    /// vetoes, and a page whose [`Page::rel_path`] may not be published
+    /// ([`is_publishable_path`]) is never public. Absent, unknown or
+    /// contradictory means not public. The fields are read twice, from
+    /// [`Page::frontmatter`] and from [`Page::source`], and both readings must
+    /// say public ([`crate::visibility::source_is_public`]).
     #[must_use]
     pub fn is_public(&self, rules: crate::visibility::Rules) -> bool {
-        crate::visibility::is_public(&self.frontmatter.map, rules.at(&self.rel_path))
+        let rules = rules.at(&self.rel_path);
+        crate::visibility::is_public(&self.frontmatter.map, rules)
+            && crate::visibility::source_is_public(&self.source, rules)
     }
 
     /// The OKF lifecycle and trust block.
@@ -698,7 +702,7 @@ pub fn is_unpublished(rel: impl AsRef<Path>) -> bool {
 ///
 /// This is ontomark's `held_back` (`build/publish.rs`), which its projection
 /// applies before it asks whether a page is public. [`crate::visibility`]
-/// applies it through [`crate::visibility::Rules::at`].
+/// applies the wider [`is_publishable_path`], which includes it.
 #[must_use]
 pub fn is_held_back(rel: impl AsRef<Path>) -> bool {
     let rel = rel.as_ref();
@@ -711,6 +715,45 @@ pub fn is_held_back(rel: impl AsRef<Path>) -> bool {
         let d = d.to_string_lossy();
         UNPUBLISHED_DIRS.contains(&d.as_ref()) || HELD_BACK_DIRS.contains(&d.as_ref())
     })
+}
+
+/// `true` when a page at `rel` (relative to its **vault's** root) may be
+/// published at all: no component is hidden (starts with `.`), the first
+/// folder is not one of the [`FURNITURE_DIRS`], and no folder at any depth is
+/// an [`UNPUBLISHED_DIRS`] or [`HELD_BACK_DIRS`] folder. Components are
+/// separated by `/` or `\\`, so a name spelled either way is held back alike.
+///
+/// This is ontomark's `visibility::publishable_path`, the path half of the
+/// estate's publication rule. The vault walk and the ingest already leave
+/// hidden and furniture files out; the rule holds them back by itself, for a
+/// caller that reaches a page by name (the page server) and not by a walk.
+///
+/// ```
+/// use vault_core::page::is_publishable_path;
+/// assert!(is_publishable_path("Topic.md"));
+/// assert!(!is_publishable_path("a/misc/Topic.md"));
+/// assert!(!is_publishable_path("journals/2026-12-21.md"));
+/// assert!(!is_publishable_path(".trash/Topic.md"));
+/// // Only a top-level `journals` is the journals.
+/// assert!(is_publishable_path("a/journals/Topic.md"));
+/// ```
+#[must_use]
+pub fn is_publishable_path(rel: impl AsRef<Path>) -> bool {
+    let rel = rel.as_ref().to_string_lossy();
+    let parts: Vec<&str> = rel
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.iter().any(|p| p.starts_with('.')) {
+        return false;
+    }
+    let Some((_, dirs)) = parts.split_last() else {
+        return false;
+    };
+    !dirs.first().is_some_and(|d| FURNITURE_DIRS.contains(d))
+        && !dirs
+            .iter()
+            .any(|d| UNPUBLISHED_DIRS.contains(d) || HELD_BACK_DIRS.contains(d))
 }
 
 /// Parse a single page given its path and the vault root it sits under.

@@ -13,6 +13,7 @@ use tokio::sync::RwLock;
 
 pub struct GitHubClient {
     client: Client,
+    content_client: Client,
     token: String,
     owner: String,
     repo: String,
@@ -43,6 +44,12 @@ impl GitHubClient {
         let client = Client::builder()
             .user_agent("github-api-client")
             .timeout(Duration::from_secs(30))
+            .build()?;
+
+        let content_client = Client::builder()
+            .user_agent("github-api-client")
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
             .build()?;
 
         if debug_enabled {
@@ -95,6 +102,7 @@ impl GitHubClient {
 
         Ok(Self {
             client,
+            content_client,
             token: config.token,
             owner: config.owner,
             repo: config.repo,
@@ -103,6 +111,12 @@ impl GitHubClient {
             branch: config.branch,
             settings: Arc::clone(&settings),
         })
+    }
+
+    /// The client for page content, whose URL comes from GitHub's replies. It
+    /// follows no redirect, so the token goes to the address asked for only.
+    pub(crate) fn content_client(&self) -> &Client {
+        &self.content_client
     }
 
     pub async fn get_full_path(&self, path: &str) -> String {

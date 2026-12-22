@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
 owner: jjohare
 review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
@@ -91,3 +91,20 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`; w34)
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `vault-core`'s visibility rule is held to ontomark's own table, `conformance/visibility/cases.json`, vendored by hash (`crates/vault-core/tests/fixtures/ontomark-visibility`).
+
+At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark. All seven were wrong here:
+
+- a tagged value (`public: !!bool true`, `visibility: !!str public`): the YAML mapping no longer shows the tag. `visibility::source_is_public` now asks ontomark-parse's reading of the text too, and both must say public;
+- a page under `journals/`, `templates/`, `assets/` or `bases/` at the vault root, or in a dot folder: only `misc` and `_misc` were checked. `page::is_publishable_path` is the whole path rule.
+
+Beyond the table, 200,000 generated pages were compared with ontomark's compiler under vocabularies 3, 2 and none (600,000 answers per reader): the page build published what ontomark holds back 44,826 times before and 0 times after; the domain reader 50,894 times before and 0 after. The domain reader still holds back a public page that begins with a byte-order mark (6,312 answers), because it sees no header there. 600 of the pages are committed with ontomark's answers and the recipe (`ORACLE.md`).
+
+**The decision holds**; decision 2 (which key publishes a page) is unchanged.
+
+## Note — 2026-12-22: the byte-order-mark difference
+
+**Known difference, accepted.** The domain reader (`visionclaw-domain`) holds back a page that begins with a byte-order mark even when ontomark publishes it, because it sees no header there. The page build agrees with ontomark. The difference is in the safe direction: a public page can be missing from the graph, and no held-back page is shown. It stays as it is; saving the page without the mark removes it. It is recorded with the generated pages too (`crates/vault-core/tests/fixtures/ontomark-visibility/ORACLE.md`).

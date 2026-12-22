@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -314,3 +314,7 @@ dumps every Oxigraph graph as N-Quads beside the SQLite snapshots, and ADR-2103 
 What this record decides is unchanged: one write-master per data class, no cross-store
 transaction, and the SQLite online backup API for the SQLite databases (five, not four).
 Point-in-time recovery between checkpoints still does not exist. Checked by reading.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The targeted class delete is a second writer of a deletion into `:assert` beside the full `CLEAR + INSERT`: it removes only what the corpus no longer publishes, so the projection stays derived from the corpus. The rebuild is still full-sync only. **The decision holds.**

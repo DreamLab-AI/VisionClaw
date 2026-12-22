@@ -102,3 +102,7 @@ Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed pa
 Governed change in `7da4c1798..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `client_coordinator_actor.rs`: each broadcast names its audience, and four text frames now go only to sessions that may read their source (ADR-2136). `settings_routes.rs`: its two broadcasts are declared for everyone, as before.
 
 The filter counts and the stored switches are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The operator switches are read and applied as before. **The decision holds.**

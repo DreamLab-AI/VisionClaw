@@ -531,3 +531,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `visionclaw-actors`: `BroadcastMessage` names its audience and `AuthenticateClient` carries the session's read access (ADR-2136); the callers under `src/actors` follow.
 
 No crate or dependency direction changed. The decision holds.
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` names `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. **The decision holds.**

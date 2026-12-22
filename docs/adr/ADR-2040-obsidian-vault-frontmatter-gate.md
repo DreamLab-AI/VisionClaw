@@ -265,3 +265,27 @@ The decision holds.
 Governed change in `7f7a147de..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/VAULT-corpus-format.md` 3.1.2 names `vault apply` and `vault verify` among the readers and writers; the format did not change.
 
 The frontmatter gate is untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): the inclusion gate (`public` or a valid `owl-class`) is unchanged; what counts as `public` is stricter (ADR-2221 note of the same date), and three places that served more than it allows are corrected.
+
+- `src/services/parsers/knowledge_graph_parser.rs` stamped `public: true` on every plain page the gate admitted, including one admitted only by its class marker. It now stamps the page's own answer.
+- `src/services/file_service.rs`: the flat GitHub mirror, read by `GET /api/files/get_content`, took a public page from a held-back folder (its path is lost there) and kept a page withdrawn later. It now applies the vault rule before writing and removes a refused page. A page deleted upstream still stays in the mirror.
+- `src/services/github_sync_service.rs`: an incremental sync left the node and class of a page that was edited to be held back, or deleted, until the next full sync. It now removes them; a public page of the same name under the other base path takes the node over. The class goes with the node because the ontology routes hide a class through its hidden node. A changed publication rule (`PUBLICATION_RULE`) or vocabulary version re-reads every page without clearing the store, since a clear also drops governed classes and agent nodes.
+
+**The decision holds.** `cargo test --test sync_withdraws_held_back_pages`: 7 passed (6 failed before the change). Not run: a sync of the real corpus, or against GitHub.
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github/content_enhanced.rs`: the request for a page's content carried the GitHub token to whatever address `download_url` named. The address must now be https on `api.github.com` or `raw.githubusercontent.com` (default port, no user information), or nothing is sent; a redirect is an error and is not followed. **The decision holds**: which pages are read and published is unchanged.
+
+## Note — 2026-12-22: which inclusion rule runs
+
+**Superseded on paper, still running in code.** Decision 2 (`public: true` or a non-empty `owl-class`) was replaced by ADR-2112 decision 8, but the code was not changed to match, so this record is not archived.
+
+At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault/mod.rs`) still returns `public || owl_class.is_some()`: a page with a valid `owl-class` enters the graph whatever its publication flag says. Branch `feat/visibility-conformance-2026-12-21` (w45) did not change that. It changed what is shown: such a page's node is no longer marked public, so an anonymous reader does not see it.
+
+For publication the class marker has no effect, as ontomark requires; `a_node_is_public_exactly_when_ontomarks_table_publishes_its_page` checks ontomark's 38 cases with and without an `owl-class`. Archive this record and ADR-2014 when `is_kg_included()` no longer reads `owl_class`.
+
+**Who decided.** This is the coordinator's recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.

@@ -139,3 +139,11 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `90bac7b14`: `Cargo.lock` gained one line, `visionclaw-adapters` as a development dependency of `visionclaw-backup` (ADR-2103's restore test). No ontomark version moved. The decision is unaffected.
+
+## Re-verification — 2026-12-22 (`9f92ab6b5`)
+
+Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.lock` drops the unused `reqwest` of `visionclaw-ontology`. The ontomark crates are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`2eceab354`)
+
+Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `Cargo.toml` and `Cargo.lock` name `async-wsocket` and `tokio-tungstenite` 0.26 as direct dependencies of the server, for the headset relay connection (ADR-2233). Both were already locked through `nostr-sdk`, so no crate or version is new. The ontomark crates are unchanged. **The decision holds.**

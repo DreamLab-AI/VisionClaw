@@ -47,12 +47,20 @@
 //! few hundred bytes. Neither is worked around here.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use async_wsocket::futures_util::stream::SplitSink;
+use async_wsocket::futures_util::{Sink, SinkExt, StreamExt, TryStreamExt};
+use async_wsocket::{ConnectionMode, Message as WebSocketMessage, WebSocket};
 use log::{debug, warn};
+use nostr_sdk::pool::transport::error::TransportError as WebSocketError;
+use nostr_sdk::pool::transport::websocket::{BoxSink, BoxStream, WebSocketTransport};
 use nostr_sdk::prelude::*;
 use serde::Serialize;
 use tokio_rusqlite::Connection;
@@ -138,22 +146,118 @@ pub trait Nip46Transport: Send + Sync {
 
 /// The production transport: a short-lived `nostr-sdk` relay pool per round
 /// trip, subscribed to the signer's answers before the request is sent.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RelayTransport;
+///
+/// The relays come from the caller (a `bunker://` URI, or the list for a
+/// `nostrconnect://` code), so each is checked before a socket is opened: a
+/// host with any address that is not public (loopback, private, link-local,
+/// cloud metadata and the other reserved ranges) is refused. The relays the
+/// operator configured for this server are exempt, so a private relay still
+/// works once it is configured. The connection then goes to the addresses that
+/// were checked ([`PinnedTransport`]), not to a second DNS answer.
+#[derive(Debug, Clone)]
+pub struct RelayTransport {
+    operator_relays: Vec<RelayUrl>,
+    resolve: Resolve,
+}
+
+/// Looks up the addresses of a host name and port. The system resolver, except
+/// in tests.
+type Resolve =
+    fn(String, u16) -> futures::future::BoxFuture<'static, std::io::Result<Vec<SocketAddr>>>;
+
+fn system_resolver(
+    host: String,
+    port: u16,
+) -> futures::future::BoxFuture<'static, std::io::Result<Vec<SocketAddr>>> {
+    Box::pin(async move { Ok(tokio::net::lookup_host((host, port)).await?.collect()) })
+}
+
+impl Default for RelayTransport {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
 
 impl RelayTransport {
+    /// A transport that may also reach `operator_relays`, wherever they are.
+    pub fn new(operator_relays: Vec<RelayUrl>) -> Self {
+        Self {
+            operator_relays,
+            resolve: system_resolver,
+        }
+    }
+
+    /// The transport of a running server: `FORUM_RELAY_URL` and
+    /// `NOSTR_RELAY_URL` are the operator's relays.
+    pub fn from_env() -> Self {
+        Self::new(
+            ["FORUM_RELAY_URL", "NOSTR_RELAY_URL"]
+                .iter()
+                .filter_map(|name| std::env::var(name).ok())
+                .filter_map(|url| RelayUrl::parse(url.trim()).ok())
+                .collect(),
+        )
+    }
+
+    /// The addresses a connection to `relay` may use, or a refusal: every
+    /// address of a relay the operator did not configure must be public. The
+    /// reason is the same for an internal address and for a name that does not
+    /// resolve, so the answer does not map the internal network.
+    async fn admit(&self, relay: &RelayUrl) -> Result<Vec<SocketAddr>, TransportError> {
+        let addresses = self.addresses(relay).await;
+        if self.operator_relays.contains(relay) {
+            if addresses.is_empty() {
+                return Err(TransportError::Relay(format!(
+                    "relay {relay} could not be resolved"
+                )));
+            }
+            return Ok(addresses);
+        }
+        if !addresses.is_empty() && addresses.iter().all(|a| is_public(a.ip())) {
+            return Ok(addresses);
+        }
+        Err(TransportError::Relay(format!(
+            "relay {relay} is not at a public address; use a public relay, or one this server's operator configured"
+        )))
+    }
+
+    /// Every address of `relay`'s host; empty when it has none.
+    async fn addresses(&self, relay: &RelayUrl) -> Vec<SocketAddr> {
+        let url: &Url = relay.into();
+        let port = url.port_or_known_default().unwrap_or(443);
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(ip.into(), port)],
+            Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(ip.into(), port)],
+            Some(url::Host::Domain(name)) => {
+                let lookup = (self.resolve)(name.to_owned(), port);
+                match tokio::time::timeout(Duration::from_secs(5), lookup).await {
+                    Ok(Ok(found)) => found,
+                    _ => Vec::new(),
+                }
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// One short-lived relay pool: connect, subscribe with `filter`, publish
     /// `request` if there is one (after subscribing), and return the first
     /// kind-24133 event `accept` takes, or time out.
     async fn session(
+        &self,
         relays: &[RelayUrl],
         filter: Filter,
         request: Option<&Event>,
         accept: &(dyn for<'e> Fn(&'e Event) -> bool + Send + Sync),
         timeout: Duration,
     ) -> Result<Event, TransportError> {
+        let mut pins = HashMap::new();
+        for relay in relays {
+            pins.insert(Url::from(relay.clone()), self.admit(relay).await?);
+        }
         let deadline = tokio::time::Instant::now() + timeout;
-        let pool = Client::default();
+        let pool = Client::builder()
+            .websocket_transport(PinnedTransport { pins })
+            .build();
         for relay in relays {
             pool.add_relay(relay.clone())
                 .await
@@ -223,7 +327,8 @@ impl Nip46Transport for RelayTransport {
             ));
         let signer = *signer;
         let accept = move |e: &Event| e.pubkey == signer && matches(e);
-        Self::session(relays, filter, Some(request), &accept, timeout).await
+        self.session(relays, filter, Some(request), &accept, timeout)
+            .await
     }
 
     async fn listen(
@@ -239,7 +344,7 @@ impl Nip46Transport for RelayTransport {
             .since(Timestamp::from(
                 Timestamp::now().as_u64().saturating_sub(10),
             ));
-        Self::session(relays, filter, None, matches, timeout).await
+        self.session(relays, filter, None, matches, timeout).await
     }
 }
 
@@ -449,6 +554,91 @@ fn typed(
         return Err(SignerError::Refused("the signer answered 'error'".into()));
     }
     Ok(parsed)
+}
+
+/// Whether `ip` is a public address, by the address classes of the embedded
+/// pod (`solid_pod_rs`).
+#[cfg(feature = "solid-pod-embed")]
+fn is_public(ip: std::net::IpAddr) -> bool {
+    use solid_pod_rs::security::ssrf::{IpClass, SsrfPolicy};
+    SsrfPolicy::classify(ip) == IpClass::Public
+}
+
+/// Without the embedded pod there is no address classifier in this build, so
+/// only the operator's relays are reachable.
+#[cfg(not(feature = "solid-pod-embed"))]
+fn is_public(_ip: std::net::IpAddr) -> bool {
+    false
+}
+
+/// The relay pool's websocket connection, made to the addresses
+/// [`RelayTransport::admit`] returned. It looks no name up, so a DNS answer
+/// that changes after the check changes nothing, on a reconnection either. The
+/// relay's own URL is still what TLS verifies and the `Host` header names.
+#[derive(Debug)]
+struct PinnedTransport {
+    pins: HashMap<Url, Vec<SocketAddr>>,
+}
+
+impl WebSocketTransport for PinnedTransport {
+    fn support_ping(&self) -> bool {
+        true
+    }
+
+    fn connect<'a>(
+        &'a self,
+        url: &'a Url,
+        _mode: &'a ConnectionMode,
+        timeout: Duration,
+    ) -> BoxedFuture<'a, Result<(BoxSink, BoxStream), WebSocketError>> {
+        Box::pin(async move {
+            let addresses = self.pins.get(url).ok_or_else(|| {
+                WebSocketError::backend(std::io::Error::other("the relay was not checked"))
+            })?;
+            let open = async {
+                let tcp = tokio::net::TcpStream::connect(&addresses[..])
+                    .await
+                    .map_err(WebSocketError::backend)?;
+                tokio_tungstenite_026::client_async_tls(url.as_str(), tcp)
+                    .await
+                    .map_err(WebSocketError::backend)
+            };
+            let (stream, _) = tokio::time::timeout(timeout, open)
+                .await
+                .map_err(WebSocketError::backend)??;
+            let (sink, stream) = WebSocket::Tokio(stream).split();
+            Ok((
+                Box::new(PinnedSink(sink)) as BoxSink,
+                Box::new(stream.map_err(WebSocketError::backend)) as BoxStream,
+            ))
+        })
+    }
+}
+
+/// The sending half with the pool's error type. `sink_map_err` would do, but it
+/// panics when polled again after an error (rust-nostr issue 984).
+struct PinnedSink(SplitSink<WebSocket, WebSocketMessage>);
+
+impl Sink<WebSocketMessage> for PinnedSink {
+    type Error = WebSocketError;
+
+    fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.0.poll_ready_unpin(cx).map_err(WebSocketError::backend)
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, item: WebSocketMessage) -> Result<(), Self::Error> {
+        self.0
+            .start_send_unpin(item)
+            .map_err(WebSocketError::backend)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.0.poll_flush_unpin(cx).map_err(WebSocketError::backend)
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.0.poll_close_unpin(cx).map_err(WebSocketError::backend)
+    }
 }
 
 /// Normalise and check the headset's device key (64-character hex).
@@ -1287,7 +1477,7 @@ impl HeadsetSigner {
     pub async fn open(data_dir: &Path) -> Result<Self, String> {
         Ok(Self {
             store: PairingStore::open(&data_dir.join("headset-signer.sqlite3")).await?,
-            transport: Arc::new(RelayTransport),
+            transport: Arc::new(RelayTransport::from_env()),
             timeout: signer_timeout_from_env(),
             requests: SignerRequests::default(),
             attempts: NostrConnectAttempts::default(),
@@ -1839,19 +2029,20 @@ mod tests {
         let relay = loopback_relay(signer.clone()).await;
         let uri = NostrConnectURI::Bunker {
             remote_signer_public_key: human.public_key(),
-            relays: vec![relay],
+            relays: vec![relay.clone()],
             secret: Some("loop".into()),
         }
         .to_string();
         let device = Keys::generate().public_key().to_hex();
         let wait = Duration::from_secs(10);
-        let pairing = pair(&RelayTransport, &uri, &human.public_key(), &device, wait)
+        let transport = RelayTransport::new(vec![relay]);
+        let pairing = pair(&transport, &uri, &human.public_key(), &device, wait)
             .await
             .unwrap();
         let unsigned = EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve"}"#)
             .tags([Tag::parse(["d", "vc-elev-loop"]).unwrap()])
             .build(human.public_key());
-        let signed = request_signature(&RelayTransport, &pairing, unsigned, wait)
+        let signed = request_signature(&transport, &pairing, unsigned, wait)
             .await
             .unwrap();
         assert_eq!(signed.pubkey, human.public_key());
@@ -1860,15 +2051,135 @@ mod tests {
         // A silent signer times out over the relay too.
         signer.set(Behaviour::Silent);
         let unsigned = EventBuilder::new(Kind::Custom(31403), "{}").build(human.public_key());
-        let err = request_signature(
-            &RelayTransport,
-            &pairing,
-            unsigned,
-            Duration::from_millis(800),
-        )
-        .await
-        .unwrap_err();
+        let err = request_signature(&transport, &pairing, unsigned, Duration::from_millis(800))
+            .await
+            .unwrap_err();
         assert_eq!(err, SignerError::TimedOut);
+    }
+
+    /// The address that was checked is the address connected to: the name is
+    /// looked up once, by the check, and no DNS answer after it matters. The
+    /// system resolver does not know this name at all, so a second lookup
+    /// anywhere below would fail the pairing.
+    #[tokio::test]
+    async fn the_connection_goes_to_the_address_that_was_checked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+        fn resolver(
+            host: String,
+            port: u16,
+        ) -> futures::future::BoxFuture<'static, std::io::Result<Vec<SocketAddr>>> {
+            assert_eq!(host, "signer-relay.invalid");
+            LOOKUPS.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]) })
+        }
+        let human = Keys::generate();
+        let signer = Arc::new(FakeSigner::new(human.clone(), Some("loop")));
+        let loopback = loopback_relay(signer).await;
+        let port = reqwest::Url::parse(loopback.as_str())
+            .unwrap()
+            .port()
+            .unwrap();
+        let relay = RelayUrl::parse(&format!("ws://signer-relay.invalid:{port}")).unwrap();
+        let transport = RelayTransport {
+            operator_relays: vec![relay.clone()],
+            resolve: resolver,
+        };
+        let uri = NostrConnectURI::Bunker {
+            remote_signer_public_key: human.public_key(),
+            relays: vec![relay],
+            secret: Some("loop".into()),
+        }
+        .to_string();
+        let device = Keys::generate().public_key().to_hex();
+        let wait = Duration::from_secs(12);
+        let paired = pair(&transport, &uri, &human.public_key(), &device, wait).await;
+        assert!(paired.is_ok(), "{paired:?}");
+        // Pairing is two round trips (`connect`, `get_public_key`), each with
+        // its own connection and so its own check.
+        assert_eq!(LOOKUPS.load(Ordering::SeqCst), 2);
+    }
+
+    /// Over TLS the pinned connection still asks for the relay by its name, so
+    /// the certificate is checked against the relay and not the address.
+    #[tokio::test]
+    async fn a_pinned_tls_connection_names_the_relay() {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse("wss://signer-relay.invalid/").unwrap();
+        let transport = PinnedTransport {
+            pins: HashMap::from([(url.clone(), vec![listener.local_addr().unwrap()])]),
+        };
+        let hello = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            buf.truncate(n);
+            buf
+        });
+        let wait = Duration::from_secs(10);
+        let opened = transport.connect(&url, &ConnectionMode::Direct, wait);
+        assert!(opened.await.is_err(), "no TLS server answered");
+        let hello = hello.await.unwrap();
+        assert_eq!(hello[0], 0x16, "not a TLS handshake");
+        let name = b"signer-relay.invalid";
+        assert!(hello.windows(name.len()).any(|w| w == name));
+
+        // An address nothing was checked for is not looked up instead.
+        let other = Url::parse("wss://localhost/").unwrap();
+        let refused = transport.connect(&other, &ConnectionMode::Direct, wait);
+        assert!(refused.await.is_err());
+    }
+
+    /// A signed-in caller names the relays, so an address inside the
+    /// server's network must be refused before any connection is opened.
+    #[tokio::test]
+    async fn a_relay_at_an_internal_address_is_refused_before_connecting() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let human = Keys::generate();
+        let device = Keys::generate().public_key().to_hex();
+        for host in [
+            "127.0.0.1",
+            "localhost",
+            "[::1]",
+            "[::ffff:127.0.0.1]",
+            "10.0.0.5",
+            "172.16.0.5",
+            "192.168.1.5",
+            "169.254.169.254",
+            "100.64.0.1",
+            "[fd00::1]",
+            "0.0.0.0",
+        ] {
+            let uri = NostrConnectURI::Bunker {
+                remote_signer_public_key: human.public_key(),
+                relays: vec![RelayUrl::parse(&format!("ws://{host}:{port}")).unwrap()],
+                secret: None,
+            }
+            .to_string();
+            let refused = pair(
+                &RelayTransport::default(),
+                &uri,
+                &human.public_key(),
+                &device,
+                Duration::from_secs(8),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&refused, SignerError::Transport(m) if m.contains("not at a public address")),
+                "{host}: {refused:?}"
+            );
+        }
+        let connected = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(connected.is_err(), "a refused relay was connected to");
+        // A public address is admitted; nothing is sent here.
+        let public = RelayUrl::parse("wss://1.1.1.1").unwrap();
+        assert_eq!(
+            RelayTransport::default().admit(&public).await,
+            Ok(vec![SocketAddr::from(([1, 1, 1, 1], 443))])
+        );
     }
 
     // -- pairing by nostrconnect:// code ------------------------------------
@@ -2007,7 +2318,7 @@ mod tests {
         let signer = Arc::new(FakeSigner::new(human.clone(), None));
         let relay = loopback_relay(signer.clone()).await;
         let mut hs = signer_service(&dir, signer.clone()).await;
-        hs.transport = Arc::new(RelayTransport);
+        hs.transport = Arc::new(RelayTransport::new(vec![relay.clone()]));
         let hs = Arc::new(hs);
         let device = Keys::generate().public_key().to_hex();
         let offer = begin_nostrconnect(&human.public_key(), &device, &[relay.to_string()]).unwrap();
