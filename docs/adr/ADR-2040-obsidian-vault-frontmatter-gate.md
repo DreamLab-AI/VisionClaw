@@ -271,3 +271,13 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
 Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/services/github/content_enhanced.rs`: the request for a page's content carried the GitHub token to whatever address `download_url` named. The address must now be https on `api.github.com` or `raw.githubusercontent.com` (default port, no user information), or nothing is sent; a redirect is an error and is not followed. **The decision holds**: which pages are read and published is unchanged.
+
+## Note — 2026-12-22: which inclusion rule runs
+
+**Superseded on paper, still running in code.** Decision 2 (`public: true` or a non-empty `owl-class`) was replaced by ADR-2112 decision 8, but the code was not changed to match, so this record is not archived.
+
+At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault/mod.rs`) still returns `public || owl_class.is_some()`: a page with a valid `owl-class` enters the graph whatever its publication flag says. Branch `feat/visibility-conformance-2026-12-21` (w45) did not change that. It changed what is shown: such a page's node is no longer marked public, so an anonymous reader does not see it.
+
+For publication the class marker has no effect, as ontomark requires; `a_node_is_public_exactly_when_ontomarks_table_publishes_its_page` checks ontomark's 38 cases with and without an `owl-class`. Archive this record and ADR-2014 when `is_kg_included()` no longer reads `owl_class`.
+
+**Who decided.** This is the coordinator's recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
