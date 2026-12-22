@@ -120,7 +120,11 @@ pub fn inspect_inputs(
         match reading.problem {
             Some(vault_core::visibility::Problem::Conflict) => bump("conflicting_publication_flag"),
             Some(_) => bump("invalid_publication_flag"),
-            None if reading.public => bump("included_public"),
+            // Both readings, as `Page::is_public` asks: a tagged value is
+            // private here because the build will not publish it.
+            None if reading.public && vault_core::visibility::source_is_public(&text, rules) => {
+                bump("included_public");
+            }
             None => bump("included_private"),
         }
     }
