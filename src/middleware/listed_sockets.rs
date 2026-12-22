@@ -45,3 +45,36 @@ pub async fn listed_sockets_only(
     }
     Ok(next.call(req).await?.map_into_boxed_body())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App};
+
+    /// However an upgrade names the protocol, the layer sees it before the
+    /// handler does.
+    #[actix_web::test]
+    async fn an_upgrade_is_seen_however_it_is_written() {
+        let app = App::new()
+            .wrap(actix_web::middleware::from_fn(listed_sockets_only))
+            .route("/other", web::get().to(HttpResponse::Ok));
+        let app = test::init_service(app).await;
+        for (headers, reaches) in [
+            (&["websocket"][..], false),
+            (&["WebSocket"], false),
+            (&["h2c, websocket"], false),
+            (&["websocket/13"], false),
+            (&["h2c", "WEBSOCKET"], false),
+            (&["h2c"], true),
+            (&[], true),
+        ] {
+            let mut req = test::TestRequest::get().uri("/other");
+            for value in headers {
+                req = req.append_header((UPGRADE, *value));
+            }
+            let status = test::call_service(&app, req.to_request()).await.status();
+            assert_eq!(status == 200, reaches, "{headers:?}: {status}");
+            assert_eq!(status == 400, !reaches, "{headers:?}: {status}");
+        }
+    }
+}

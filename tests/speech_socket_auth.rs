@@ -1951,6 +1951,97 @@ async fn pod_notifications_name_what_changed_to_those_who_may_read_it() {
 }
 
 #[actix_web::test]
+async fn a_pod_socket_watches_a_hundred_addresses_and_no_endless_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.editor, path);
+    let mut ws = w.open(path, signed).await.unwrap();
+    assert!(line(&mut ws).await.is_some(), "the greeting");
+    let long = format!("sub {home}/{}", "x".repeat(2048));
+    ws.send(M::Text(long)).await.unwrap();
+    assert_eq!(line(&mut ws).await.as_deref(), Some("err uri too long"));
+    for n in 0..100 {
+        ws.send(M::Text(format!("sub {home}/{n}"))).await.unwrap();
+        assert_eq!(line(&mut ws).await, Some(format!("ack {home}/{n}")));
+    }
+    let full = "err subscription limit reached";
+    for (uri, answer) in [
+        (format!("{home}/100"), full.to_string()),
+        (format!("{home}/99"), format!("ack {home}/99")),
+    ] {
+        ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        assert_eq!(line(&mut ws).await, Some(answer), "{uri}");
+    }
+}
+
+/// A subscription gives no right to later changes: the rules are read again for
+/// each.
+#[actix_web::test]
+async fn a_guest_taken_off_a_folder_hears_no_more_of_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/shared/", own_pod(&w, &w.editor).await);
+    let (rule, note) = (format!("{shared}.acl"), format!("{shared}note"));
+    let own = || grant(&w.editor, &["Read", "Write", "Control"]);
+    let with_guest = json!({"@graph": [own(), grant(&w.other_editor, &["Read"])]});
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &with_guest.to_string()).await;
+    assert_eq!(code, 201);
+
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.other_editor, path);
+    let mut guest = w.open(path, signed).await.unwrap();
+    assert!(line(&mut guest).await.is_some(), "the greeting");
+    guest.send(M::Text(format!("sub {shared}"))).await.unwrap();
+    assert_eq!(line(&mut guest).await, Some(format!("ack {shared}")));
+    assert_eq!(pod(&w, &w.editor, "PUT", &note, "1").await.0, 201);
+    assert_eq!(line(&mut guest).await, Some(format!("pub {shared}")));
+
+    let alone = json!({"@graph": [own()]}).to_string();
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &alone).await;
+    assert_eq!(code, 201);
+    for body in ["2", "3"] {
+        assert_eq!(pod(&w, &w.editor, "PUT", &note, body).await.0, 201);
+    }
+    assert_eq!(line(&mut guest).await, None);
+}
+
+/// A pod acts for an account's own signer. Whoever signs in with a session key
+/// is nobody in particular there, and nobody is let in unless
+/// `SOLID_ALLOW_ANONYMOUS` says so, and then only to what is public.
+#[actix_web::test]
+async fn a_session_key_subscribes_as_nobody_in_particular() {
+    let _one = SERIAL.lock().await;
+    for allowed in [false, true] {
+        std::env::set_var("SOLID_ALLOW_ANONYMOUS", allowed.to_string());
+        let w = World::start().await;
+        std::env::remove_var("SOLID_ALLOW_ANONYMOUS");
+        // Everyone may read the folder of a pod itself, but nothing in it.
+        let home = own_pod(&w, &w.editor).await;
+        let (public, private) = (format!("{home}/"), format!("{home}/preferences/"));
+        let path = "/api/solid/.notifications";
+        let key = w.bind_session_key(&w.editor, 600).await;
+        let event = w.signed_by_session_key(&key, &w.editor, "GET", path);
+        let mut ws = w.open(path, World::as_protocol(&event)).await.unwrap();
+        assert!(line(&mut ws).await.is_some(), "the greeting");
+        for uri in [&private, &public] {
+            ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        }
+        assert_eq!(
+            line(&mut ws).await,
+            Some(format!("err {private} forbidden"))
+        );
+        let answer = if allowed {
+            format!("ack {public}")
+        } else {
+            format!("err {public} forbidden")
+        };
+        assert_eq!(line(&mut ws).await, Some(answer), "anonymous: {allowed}");
+    }
+}
+
+#[actix_web::test]
 async fn pod_subscriptions_leave_no_client_text_in_the_log() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
@@ -2311,6 +2402,58 @@ async fn sockets_close_when_the_session_that_opened_them_logs_out() {
         if !ended {
             wrong.push(format!("{path} stays open"));
         }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The changes above are made in the store itself. These are the ways an
+/// administrator and a user make them.
+#[actix_web::test]
+async fn sockets_close_at_every_change_an_administrator_or_the_user_makes() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let hex = w.editor.public_key().to_hex();
+    let role = format!("/api/admin/rbac/users/{hex}/role");
+    let path = "/ws/client-messages";
+    let mut wrong = Vec::new();
+    for (method, body) in [("PUT", r#"{"role":"viewer"}"#), ("DELETE", "")] {
+        w.roles.set(&hex, UserRole::Editor, None).await.unwrap();
+        let signed = w.signed_protocol(&w.editor, path);
+        let mut ws = w.open(path, signed).await.unwrap();
+        let (code, said) = pod(&w, &w.admin, method, &role, body).await;
+        assert_eq!(code, 200, "{method}: {said}");
+        if !ends(&mut ws, AT_ONCE).await {
+            wrong.push(format!("open after {method} of the role: {said}"));
+        }
+    }
+
+    // All of a person's session keys, ended with their own.
+    let keys = [
+        w.bind_session_key(&w.other_editor, 600).await,
+        w.bind_session_key(&w.other_editor, 600).await,
+    ];
+    let mut open = Vec::new();
+    for key in &keys {
+        let event = w.signed_by_session_key(key, &w.other_editor, "GET", path);
+        open.push(w.open(path, World::as_protocol(&event)).await.unwrap());
+    }
+    let (code, said) = pod(&w, &w.other_editor, "DELETE", SESSION_KEY, "").await;
+    assert_eq!(code, 200, "{said}");
+    let ended = open.iter_mut().map(|ws| ends(ws, AT_ONCE));
+    if futures_util::future::join_all(ended).await != [true, true] {
+        wrong.push("open after all session keys were revoked".into());
+    }
+
+    // A person has eight; the ninth takes the place of the oldest.
+    let first = w.bind_session_key(&w.admin, 600).await;
+    for _ in 0..7 {
+        w.bind_session_key(&w.admin, 600).await;
+    }
+    let event = w.signed_by_session_key(&first, &w.admin, "GET", path);
+    let mut ws = w.open(path, World::as_protocol(&event)).await.unwrap();
+    w.bind_session_key(&w.admin, 600).await;
+    if !ends(&mut ws, AT_ONCE).await {
+        wrong.push("open after its key was pushed out".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

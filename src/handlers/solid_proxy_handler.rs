@@ -1783,6 +1783,24 @@ mod wac_inheritance_tests {
         ));
     }
 
+    /// The development bypass admits a caller under a name of its own, which is
+    /// nobody's pod.
+    #[test]
+    fn the_development_bypass_signs_for_nobody() {
+        use crate::middleware::auth::AuthenticatedUser;
+        use actix_web::HttpMessage;
+        let signer = |pubkey: &str| {
+            let req = actix_web::test::TestRequest::default().to_http_request();
+            req.extensions_mut().insert(AuthenticatedUser {
+                pubkey: pubkey.into(),
+            });
+            signer_known_to_the_gate(&req)
+        };
+        let bypass = signer(crate::utils::auth::DEV_MODE_PUBKEY);
+        assert!(matches!(bypass, GateSigner::Unknown));
+        assert!(matches!(signer("ab"), GateSigner::Account(key) if key == "ab"));
+    }
+
     #[test]
     fn the_pod_rule_names_the_owner_as_requests_do() {
         let key = "ab".repeat(32);

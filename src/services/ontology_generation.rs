@@ -324,6 +324,22 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn every_kind_of_change_is_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PublishedStorage::new(dir.path()).await.unwrap();
+        let mut changes = store.changes();
+        store.create_container("/a/").await.unwrap();
+        store.put("/a/b", Bytes::new(), "text/plain").await.unwrap();
+        store.delete("/a/b").await.unwrap();
+        store.publish_ontology(files("new")).await.unwrap();
+        let mut want = vec!["/a/".to_string(), "/a/b".into(), "/a/b".into()];
+        want.extend(NAMES.iter().map(|n| format!("{PREFIX}{n}")));
+        for path in want {
+            assert_eq!(changes.try_recv().unwrap(), path);
+        }
+        assert!(changes.try_recv().is_err());
+    }
+    #[tokio::test]
     async fn every_pre_activation_failure_preserves_prior_generation_after_restart() {
         let dir = tempfile::tempdir().unwrap();
         let store = PublishedStorage::new(dir.path()).await.unwrap();
