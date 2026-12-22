@@ -18,7 +18,7 @@ Registry implementation: `src/services/metrics.rs`.
 |---|---|---|---|
 | `visionclaw_auth_nip98_success_total` | counter | — | NIP-98 Schnorr auth validated successfully |
 | `visionclaw_auth_nip98_failure_total` | counter | — | NIP-98 auth rejected (malformed header or bad signature) |
-| `visionclaw_auth_legacy_fallback_total` | counter | — | Fell back to `X-Nostr-Pubkey`+`X-Nostr-Token` (dev only) |
+| `visionclaw_auth_legacy_fallback_total` | counter | — | Fell back to a legacy session token (`X-Nostr-Token`) |
 | `visionclaw_auth_anonymous_total` | counter | — | `RequireAuth::optional()` scope with no auth headers |
 
 Use the NIP-98 success/failure ratio to watch for client regressions. A

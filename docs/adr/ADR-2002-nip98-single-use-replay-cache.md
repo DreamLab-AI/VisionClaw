@@ -263,6 +263,27 @@ Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-
 
 The replay cache and its description are untouched. The decision holds.
 
+## Amendment — 2026-12-22: a claimed body is checked, and the address must be the server's own
+
+Two gaps named above are closed.
+
+- **Body.** `src/middleware/signed_body.rs` runs before every gate and extractor. When an
+  `Authorization: Nostr` header carries a `payload` tag it reads the body, up to 2 MiB (no route
+  accepts more), and refuses the request with 401 unless the hash matches; a larger body gets 413.
+  With it, the third caller of the corpus also answers `payload-mismatch` as the corpus does.
+- **Still open, for the owner:** a request whose event has no `payload` tag is accepted, and nothing
+  then binds its body. First-party clients that send none: the headset for every write
+  (`xr-client/rust/src/signer.rs`, used by `hud.gd` and `graph_scene.gd`), and the web client when
+  the body is not text (an upload). The web client tags text and JSON, and so do agentbox's
+  `per-user-agent.js` and `nostr-bridge.js`.
+- **Address.** `urls_match` compares scheme, host, port, path and query exactly. It no longer ignores
+  the scheme, accepts an address without a host, or drops `/api` or trailing slashes. The expected
+  address is built from configuration (`src/utils/public_origin.rs`), not from the `Host` the caller
+  sent; the public path of a Solid route comes from the proxy's `X-Forwarded-URI` and is believed only
+  as the published form of the path requested.
+- **Login** (`POST /api/auth/nostr`) now applies the same rules: a NIP-98 event for the login address,
+  fresh and single use. Any other signed event is refused.
+
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
@@ -274,3 +295,15 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 - `docs/SECURITY-profiles.md`: version 0.1.9 (the development bypass is off by default, an unassigned key is a Viewer, query-string tokens are ignored in release builds) and the two unsigned write routes that are now off by default. The NIP-98 replay section is unchanged.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/nip98.rs` and `docs/SECURITY-profiles.md`, as the amendment above describes. The two replay layers, the cache and the 60 s window are unchanged. The decision holds.
+
+## Amendment and re-verification — 2026-12-22 (`e2d81189c`)
+
+**An event has one spelling and one use.** The validator computes the event id from the event's own fields, checks the signature against it, and records that id and the parsed public key; nothing the caller spelled is recorded or returned. An `id`, `pubkey` or `sig` that is not lower-case hex of the right length is refused when the event is parsed, as NIP-01 requires.
+
+**One process, now enforced.** The deployment runs one server process with four worker threads, which share the cache. Start-up takes a lock on the data directory (`src/utils/sole_process.rs`) before any store is opened, and exits if another server holds it, so the single-process assumption is a condition of starting. The lock covers containers that mount one volume on one machine; it cannot see a server with a data directory of its own or on another machine. Running several still needs a shared store first. The `redis` build feature holds legacy sessions only, is off in every shipped build, and no Redis service is deployed.
+
+The window, the cache, its limits and the order of the checks are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

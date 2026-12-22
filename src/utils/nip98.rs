@@ -32,15 +32,34 @@ pub enum Nip98Error {
     Serialization(#[from] serde_json::Error),
 }
 
+/// Hex as NIP-01 writes it: exactly `LEN` characters, lower case. Hex decoders
+/// accept both cases, so any other spelling is refused before it is decoded.
+fn lower_hex<'de, const LEN: usize, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let text = String::deserialize(deserializer)?;
+    if text.len() == LEN && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(text)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "expected {LEN} lower-case hex characters"
+        )))
+    }
+}
+
 /// NIP-98 event structure for serialization
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Nip98Event {
+    #[serde(deserialize_with = "lower_hex::<64, _>")]
     pub id: String,
+    #[serde(deserialize_with = "lower_hex::<64, _>")]
     pub pubkey: String,
     pub created_at: i64,
     pub kind: u16,
     pub tags: Vec<Vec<String>>,
     pub content: String,
+    #[serde(deserialize_with = "lower_hex::<128, _>")]
     pub sig: String,
 }
 
@@ -530,10 +549,8 @@ fn validate_nip98_token_at(
     let method = method.ok_or_else(|| Nip98ValidationError::MissingTag("method".to_string()))?;
 
     // Validate URL matches (normalize for comparison)
-    // The client may sign with a relative path (e.g. /solid/pods/init) while
-    // the server sees the full URL after nginx rewrites /solid/ → /api/solid/.
-    // We compare paths flexibly: strip the /api prefix from the expected URL
-    // and allow relative-path tokens to match the server-side full URL.
+    // The client signs the address it dialled, which must be absolute; nginx
+    // rewrites /solid/ → /api/solid/, so the /api prefix may differ.
     if !urls_match(expected_url, &url) {
         return Err(Nip98ValidationError::UrlMismatch {
             expected: expected_url.to_string(),
@@ -577,28 +594,39 @@ fn validate_nip98_token_at(
         (BodyBinding::RequiredWhenSupplied, None, _) => {}
     }
 
-    // Verify the Nostr event signature
+    // Verify the Nostr event signature, over the id computed from the event's
+    // own fields; the id the token carries is only compared with it.
     let nostr_event = Event::from_json(&json_str)
         .map_err(|e| Nip98ValidationError::VerificationFailed(e.to_string()))?;
-
-    nostr_event
-        .verify()
-        .map_err(|_| Nip98ValidationError::InvalidSignature)?;
+    let computed_id = EventId::new(
+        &nostr_event.pubkey,
+        &nostr_event.created_at,
+        &nostr_event.kind,
+        &nostr_event.tags,
+        &nostr_event.content,
+    );
+    if nostr_event.id != computed_id || !nostr_event.verify_signature() {
+        return Err(Nip98ValidationError::InvalidSignature);
+    }
+    // From here on the event is known by what was verified, not by the token's
+    // text.
+    let event_id = computed_id.to_hex();
+    let pubkey = nostr_event.pubkey.to_hex();
 
     // Single-use enforcement (layer 2 of replay resistance). Only claim the id
     // once every other check has passed, so a malformed/forged token can never
     // burn a legitimate id.
-    claim(&nip98_event.id, &nip98_event.pubkey)?;
+    claim(&event_id, &pubkey)?;
 
     debug!(
         "Validated NIP-98 token for {} {} (pubkey: {}...)",
         method,
         url,
-        &nip98_event.pubkey[..16.min(nip98_event.pubkey.len())]
+        &pubkey[..16]
     );
 
     Ok(Nip98ValidationResult {
-        pubkey: nip98_event.pubkey,
+        pubkey,
         url,
         method,
         created_at: nip98_event.created_at,
@@ -619,37 +647,6 @@ pub fn parse_auth_header(auth_header: &str) -> Option<&str> {
     } else {
         None
     }
-}
-
-/// Normalize URL for comparison (remove trailing slashes, lowercase scheme/host)
-fn normalize_url(url: &str) -> String {
-    let mut normalized = url.trim().to_string();
-
-    // Remove trailing slash for comparison
-    while normalized.ends_with('/') && normalized.len() > 1 {
-        normalized.pop();
-    }
-
-    // Lowercase the scheme and host portion
-    if let Some(idx) = normalized.find("://") {
-        let (scheme, rest) = normalized.split_at(idx);
-        let rest = &rest[3..]; // Skip "://"
-
-        if let Some(path_idx) = rest.find('/') {
-            let host = &rest[..path_idx];
-            let path = &rest[path_idx..];
-            normalized = format!(
-                "{}://{}{}",
-                scheme.to_lowercase(),
-                host.to_lowercase(),
-                path
-            );
-        } else {
-            normalized = format!("{}://{}", scheme.to_lowercase(), rest.to_lowercase());
-        }
-    }
-
-    normalized
 }
 
 /// Browser WebSocket upgrades cannot set Authorization. Carry the signed event
@@ -673,74 +670,43 @@ pub fn websocket_auth_header(protocols: &str) -> Result<Option<String>, Nip98Val
     Ok(Some(format!("Nostr {}", BASE64.encode(bytes))))
 }
 
-/// Extract host and path from a URL.  Returns `(Some(host), path)` for
-/// absolute URLs and `(None, path)` for relative paths.
-fn extract_host_and_path(url: &str) -> (Option<&str>, &str) {
-    if let Some(idx) = url.find("://") {
-        let after_scheme = &url[idx + 3..];
-        if let Some(path_idx) = after_scheme.find('/') {
-            (Some(&after_scheme[..path_idx]), &after_scheme[path_idx..])
-        } else {
-            (Some(after_scheme), "/")
-        }
-    } else {
-        // Relative path — no host
-        (None, url)
+/// Does the address a client signed (`actual`) name the request the server
+/// received (`expected`)?
+///
+/// Exactly: scheme, host, port, path and query. Only spellings that mean the
+/// same origin are folded together (letter case, the scheme's default port, an
+/// empty path for `/`). An address without a host names no server, so it matches
+/// nothing. A proxy that publishes a route under another path says so to
+/// [`crate::utils::public_origin`], which builds `expected`.
+fn urls_match(expected: &str, actual: &str) -> bool {
+    fn split(url: &str) -> Option<(String, &str)> {
+        let after_scheme = url.find("://")? + 3;
+        let path = url[after_scheme..]
+            .find(['/', '?', '#'])
+            .map_or(url.len(), |i| after_scheme + i);
+        let origin = crate::utils::public_origin::canonical(&url[..path])?;
+        Some((origin, if path == url.len() { "/" } else { &url[path..] }))
+    }
+    match (split(expected), split(actual)) {
+        (Some(expected), Some(actual)) => expected == actual,
+        _ => false,
     }
 }
 
-/// Compare two URLs flexibly for NIP-98 validation.
+/// The body hash an `Authorization: Nostr` header claims, if it claims one.
 ///
-/// Handles two real-world cases:
-///  1. Client signs with a relative path (`/solid/pods/init`), server expects
-///     the full URL after nginx rewrites it to `/api/solid/pods/init`.
-///  2. Client signs with the public absolute URL, server sees the internal one.
-///
-/// Security: when both URLs are absolute, hosts MUST match (case-insensitive)
-/// before we fall through to path-only comparison.  This prevents a token
-/// signed for `https://evil.com/solid/x` from matching requests to our server.
-fn urls_match(expected: &str, actual: &str) -> bool {
-    let norm_expected = normalize_url(expected);
-    let norm_actual = normalize_url(actual);
-
-    // 1. Direct full-URL match (fast path)
-    if norm_expected == norm_actual {
-        return true;
-    }
-
-    let (expected_host, expected_path) = extract_host_and_path(&norm_expected);
-    let (actual_host, actual_path) = extract_host_and_path(&norm_actual);
-
-    // 2. If both are absolute, hosts must match before we compare paths.
-    //    Only skip the host check when one side is a relative path (no host).
-    if let (Some(eh), Some(ah)) = (expected_host, actual_host) {
-        if !eh.eq_ignore_ascii_case(ah) {
-            return false;
-        }
-    }
-
-    // 3. Direct path match
-    if expected_path == actual_path {
-        return true;
-    }
-
-    // 4. Handle nginx /solid/ → /api/solid/ rewrite:
-    //    expected (server-side) = /api/solid/pods/init
-    //    actual   (client-side) = /solid/pods/init
-    if let Some(stripped) = expected_path.strip_prefix("/api") {
-        if stripped == actual_path {
-            return true;
-        }
-    }
-
-    // 5. Reverse: client sent /api/..., server sees without prefix
-    if let Some(stripped) = actual_path.strip_prefix("/api") {
-        if stripped == expected_path {
-            return true;
-        }
-    }
-
-    false
+/// Nothing about the header is verified here: comparing the body with the claim
+/// binds the two, and the validator then decides whether the claim is genuine.
+/// `None` also for a header that cannot be read, which the validator refuses.
+pub fn claimed_payload_hash(auth_header: &str) -> Option<String> {
+    let json = BASE64.decode(parse_auth_header(auth_header)?).ok()?;
+    let event: Nip98Event = serde_json::from_slice(&json).ok()?;
+    // The last tag, as the validator reads it.
+    let tag = event
+        .tags
+        .into_iter()
+        .rfind(|tag| tag.len() >= 2 && tag[0] == "payload")?;
+    tag.into_iter().nth(1)
 }
 
 #[cfg(test)]
@@ -778,6 +744,115 @@ mod tests {
             Err(Nip98ValidationError::TokenReplayed)
         ));
         assert!(websocket_auth_header(&format!("nostr.{carrier},nostr.{carrier}")).is_err());
+    }
+
+    /// `token` with one top-level string field put through `edit`.
+    fn with_field(token: &str, field: &str, edit: impl Fn(&str) -> String) -> String {
+        let mut event: serde_json::Value =
+            serde_json::from_slice(&BASE64.decode(token).unwrap()).unwrap();
+        event[field] = edit(event[field].as_str().unwrap()).into();
+        BASE64.encode(event.to_string())
+    }
+
+    /// Lower-case hex with its first letter in upper case.
+    fn one_letter_up(hex: &str) -> String {
+        let at = hex
+            .find(|c: char| c.is_ascii_lowercase())
+            .expect("a letter");
+        format!(
+            "{}{}{}",
+            &hex[..at],
+            hex[at..=at].to_ascii_uppercase(),
+            &hex[at + 1..]
+        )
+    }
+
+    #[test]
+    fn an_event_has_one_spelling_and_one_use() {
+        let url = "https://example.test/one-spelling";
+        for field in ["id", "pubkey", "sig"] {
+            let token = token_for(&Keys::generate(), url, "GET", None);
+            let spellings: [(&str, String); 4] = [
+                ("one letter up", with_field(&token, field, one_letter_up)),
+                (
+                    "upper case",
+                    with_field(&token, field, |v| v.to_ascii_uppercase()),
+                ),
+                ("a space", with_field(&token, field, |v| format!("{v} "))),
+                ("too short", with_field(&token, field, |v| v[2..].into())),
+            ];
+            for (what, other) in &spellings {
+                assert!(
+                    matches!(
+                        validate_nip98_token(other, url, "GET", None),
+                        Err(Nip98ValidationError::InvalidJson(_))
+                    ),
+                    "{field}, {what}, before use"
+                );
+            }
+            // A refused spelling has not used the event up.
+            validate_nip98_token(&token, url, "GET", None).expect(field);
+            for (what, other) in std::iter::once(&("as sent", token.clone())).chain(&spellings) {
+                assert!(
+                    validate_nip98_token(other, url, "GET", None).is_err(),
+                    "{field}, {what}, after use"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_key_has_one_quota_however_it_is_spelled() {
+        let keys = Keys::generate();
+        let mut state = ReplayState::default();
+        let mut present = |path: &str, respell: bool| {
+            let url = format!("https://example.test/{path}");
+            let mut token = token_for(&keys, &url, "GET", None);
+            if respell {
+                token = with_field(&token, "pubkey", |v| v.to_ascii_uppercase());
+            }
+            let now = Timestamp::now().as_u64() as i64;
+            let claim =
+                |id: &str, pubkey: &str| admit_signed_in(&mut state, id, pubkey, Instant::now(), 2);
+            validate_nip98_token_at(&token, &url, "GET", None, BodyBinding::NoBody, now, claim)
+                .is_ok()
+        };
+        assert!(present("first", false) && present("second", false));
+        assert!(!present("third", false), "the quota is spent");
+        assert!(!present("fourth", true), "and not renewed by a respelling");
+        assert_eq!(state.signers.len(), 1);
+    }
+
+    #[test]
+    fn single_use_and_identity_rest_on_computed_values() {
+        let keys = Keys::generate();
+        let url = "https://example.test/computed";
+        let token = token_for(&keys, url, "GET", None);
+        let event = Event::from_json(BASE64.decode(&token).unwrap()).unwrap();
+        let computed = EventId::new(
+            &keys.public_key(),
+            &event.created_at,
+            &event.kind,
+            &event.tags,
+            &event.content,
+        );
+        let mut claimed = None;
+        let checked = validate_nip98_token_at(
+            &token,
+            url,
+            "GET",
+            None,
+            BodyBinding::NoBody,
+            event.created_at.as_u64() as i64,
+            |id, pubkey| {
+                claimed = Some((id.to_string(), pubkey.to_string()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let signer = keys.public_key().to_hex();
+        assert_eq!(claimed, Some((computed.to_hex(), signer.clone())));
+        assert_eq!(checked.pubkey, signer);
     }
 
     #[test]
@@ -849,77 +924,42 @@ mod tests {
     }
 
     #[test]
-    fn test_urls_match_direct() {
-        assert!(urls_match(
-            "http://localhost:3000/api/solid/pods/init",
-            "http://localhost:3000/api/solid/pods/init"
-        ));
-    }
-
-    #[test]
-    fn test_urls_match_api_prefix_strip() {
-        // Server sees /api/solid/..., client signed /solid/...
-        assert!(urls_match(
-            "http://localhost:3001/api/solid/pods/init",
-            "http://localhost:3001/solid/pods/init"
-        ));
-    }
-
-    #[test]
-    fn test_urls_match_relative_path() {
-        // Client signs relative path, server has full URL
-        assert!(urls_match(
-            "http://localhost:3001/api/solid/pods/init",
-            "/solid/pods/init"
-        ));
-    }
-
-    #[test]
-    fn test_urls_match_rejects_different_host() {
-        // CRITICAL: token signed for evil.com must NOT match our server
-        assert!(!urls_match(
-            "https://visionclaw.info/api/solid/pods/init",
-            "https://evil.com/api/solid/pods/init"
-        ));
-        assert!(!urls_match(
-            "https://visionclaw.info/solid/pods/init",
-            "https://evil.com/solid/pods/init"
-        ));
-    }
-
-    #[test]
-    fn test_urls_match_case_insensitive_host() {
-        assert!(urls_match(
-            "https://VisionClaw.INFO/solid/pods",
-            "https://visionclaw.info/solid/pods"
-        ));
-    }
-
-    #[test]
-    fn test_urls_match_relative_vs_absolute_allowed() {
-        // Relative path has no host — should still match via path comparison
-        assert!(urls_match(
-            "https://visionclaw.info/api/solid/pods/init",
-            "/solid/pods/init"
-        ));
-        // But the reverse should also work
-        assert!(urls_match(
-            "/solid/pods/init",
-            "https://visionclaw.info/api/solid/pods/init"
-        ));
-    }
-
-    #[test]
-    fn test_normalize_url() {
-        assert_eq!(
-            normalize_url("HTTP://LOCALHOST:3030/pods/test/"),
-            "http://localhost:3030/pods/test"
-        );
-        assert_eq!(
-            normalize_url("https://Example.COM/path"),
-            "https://example.com/path"
-        );
-        assert_eq!(normalize_url("http://a.com///"), "http://a.com");
+    fn a_signed_address_matches_only_itself() {
+        let ours = "https://kg.example/api/solid/pods/init?a=1";
+        for same in [
+            ours,
+            "https://KG.Example/api/solid/pods/init?a=1",
+            "HTTPS://kg.example:443/api/solid/pods/init?a=1",
+        ] {
+            assert!(urls_match(ours, same), "{same}");
+        }
+        for (why, other) in [
+            ("scheme", "http://kg.example/api/solid/pods/init?a=1"),
+            ("host", "https://evil.example/api/solid/pods/init?a=1"),
+            ("port", "https://kg.example:8443/api/solid/pods/init?a=1"),
+            ("no /api", "https://kg.example/solid/pods/init?a=1"),
+            (
+                "more /api",
+                "https://kg.example/api/api/solid/pods/init?a=1",
+            ),
+            (
+                "trailing slash",
+                "https://kg.example/api/solid/pods/init/?a=1",
+            ),
+            ("path case", "https://kg.example/api/solid/pods/Init?a=1"),
+            ("query", "https://kg.example/api/solid/pods/init?a=2"),
+            ("no query", "https://kg.example/api/solid/pods/init"),
+            ("fragment", "https://kg.example/api/solid/pods/init?a=1#x"),
+            ("user", "https://u@kg.example/api/solid/pods/init?a=1"),
+            ("relative", "/api/solid/pods/init?a=1"),
+            ("no scheme", "kg.example/api/solid/pods/init?a=1"),
+            ("empty", ""),
+        ] {
+            assert!(!urls_match(ours, other), "{why}: {other}");
+        }
+        assert!(!urls_match("/wss", "/wss"));
+        assert!(urls_match("https://kg.example/", "https://kg.example"));
+        assert!(!urls_match("https://kg.example/", "https://kg.example?a"));
     }
 
     #[test]

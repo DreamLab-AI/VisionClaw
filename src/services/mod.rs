@@ -66,6 +66,7 @@ pub mod pathfinding;
 pub mod semantic_type_registry;
 pub mod speech_service;
 pub mod speech_voice_integration;
+pub mod voice_authority;
 pub mod voice_clarification;
 pub mod voice_context_manager;
 pub mod voice_tag_manager;

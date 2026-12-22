@@ -98,7 +98,7 @@ _163 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2055](ADR-2055-retire-physics-v2-layout-engines.md) | Retire the frozen physics-v2 layout engines and stop advertising modes the server cannot honour | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2056](ADR-2056-single-ptx-isa-rewrite-implementation.md) | Route every PTX ISA downgrade through the single span-parsed rewrite | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2057](ADR-2057-compile-time-wire-size-lock.md) | Lock the V3 record and V5 envelope widths at compile time | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
-| [ADR-2058](ADR-2058-websocket-auth-header-only.md) | Accept WebSocket bearer tokens only from the Authorization header | — | 2026-09-05 | accepted | partial | live | — | — | jjohare | visionclaw |
+| [ADR-2058](ADR-2058-websocket-auth-header-only.md) | Accept WebSocket bearer tokens only from the Authorization header | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2059](ADR-2059-remove-inert-analytics-feature-flags.md) | Remove the analytics feature flags that gate nothing | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2060](ADR-2060-correct-gpu-and-wire-doc-citations.md) | Correct the GPU and wire governing-doc citations and retire resolved divergence bullets | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2061](ADR-2061-validate-analytics-kernels-against-oracle.md) | Validate the GPU analytics kernels against the CPU reference oracle | — | 2026-09-05 | accepted | complete | staged | — | — | jjohare | visionclaw |

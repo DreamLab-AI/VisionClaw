@@ -275,3 +275,11 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/main.rs`: the `/api` route table moved to `src/api_routes.rs` unchanged except that the retired briefing routes are gone, and presence rooms take their settings from the environment. The start-up checks, security headers and gate order are untouched.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/main.rs` gains the `SignedBody` middleware, innermost on the application (ADR-2002, 2026-12-22), and the routes outside `/api` move from it to `api_routes::configure_root` without change. The build features and the boot self-test are unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`main.rs`: a lock on the data directory is taken after the profile and decision-settings checks, and the route table is mounted with one call. The checks this record governs, and their order, are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

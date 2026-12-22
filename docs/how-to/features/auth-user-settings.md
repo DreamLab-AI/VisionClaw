@@ -85,9 +85,8 @@ pub struct UserFilter {
 ### Session Validation
 Sessions are validated through NostrService:
 1. Extract `Authorization: Bearer {token}` header
-2. Extract `X-Nostr-Pubkey` header
-3. Call `nostr_service.validate_session(&pubkey, &token)`
-4. Check expiry against `AUTH_TOKEN_EXPIRY` env var (default 3600s)
+2. Look up the session's owner with `nostr_service.get_session(&token)`; no header names the user
+3. Check expiry against `AUTH_TOKEN_EXPIRY` env var (default 3600s)
 
 ### Logical Schema (conceptual — actual storage is SQLite, ADR-2004)
 ```cypher
@@ -126,12 +125,10 @@ CREATE (u:User)-[:HAS_FILTER]->(uf:UserFilter {
 ### Example: Fetch User Settings
 ```typescript
 const token = getAuthToken();
-const pubkey = getUserPubkey();
 
 const response = await fetch('/api/settings/all', {
   headers: {
-    'Authorization': `Bearer ${token}`,
-    'X-Nostr-Pubkey': pubkey
+    'Authorization': `Bearer ${token}`
   }
 });
 
@@ -156,7 +153,6 @@ const response = await fetch('/api/settings/user/filter', {
   method: 'PUT',
   headers: {
     'Authorization': `Bearer ${token}`,
-    'X-Nostr-Pubkey': pubkey,
     'Content-Type': 'application/json'
   },
   body: JSON.stringify(filter)

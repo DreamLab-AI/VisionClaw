@@ -75,6 +75,7 @@ pub(crate) fn handle_authenticate(
             act.is_power_user = true;
             act.access = crate::utils::auth::AccessLevel::Admin;
             act.dev_asserted = false;
+            act.standing.set(None);
             // identity changed — invalidate any in-flight (pre-auth) sync.
             act.bump_sync_generation();
             if let Some(cid) = act.client_id {
@@ -140,6 +141,7 @@ pub(crate) fn handle_authenticate(
             act.is_power_user = true;
             act.access = crate::utils::auth::AccessLevel::Admin;
             act.dev_asserted = true;
+            act.standing.set(None);
             // codex round-2: identity changed — invalidate in-flight sync.
             act.bump_sync_generation();
             if let Some(cid) = act.client_id {
@@ -201,6 +203,7 @@ pub(crate) fn handle_authenticate(
         })
         .map(move |(verified, client_id, cm_addr), act, ctx| match verified {
             Ok(id) => {
+                act.standing.set(Some(id.clone()));
                 act.pubkey = Some(id.pubkey.clone());
                 act.is_power_user = id.is_power_user;
                 act.access = id.access.clone();

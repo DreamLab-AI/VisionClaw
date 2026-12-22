@@ -103,6 +103,9 @@ fails fast rather than fall back to an insecure default.
 | `SETTINGS_AUTH_BYPASS` | boolean | `false` | Dev-only: skip Nostr auth on settings writes. Hard-blocked when `APP_ENV=production`. |
 | `ALLOW_INSECURE_DEFAULTS` | boolean | `false` | Dev-only: permit placeholder secrets. Blocked in production — the server aborts if any secret keeps its default. |
 | `CORS_ALLOWED_ORIGINS` | string (CSV) | dev origins | Allowed CORS origins. Production must include the public domain so nginx can forward the real `Origin`. |
+| `VISIONCLAW_PUBLIC_ORIGINS` | string (CSV) | `""` | The addresses clients dial, e.g. `https://kg.example,http://desk.lan:3001`. A signed request or a login counts only for one of these, for a `CORS_ALLOWED_ORIGINS` entry, for `VISIONCLAW_INTERNAL_URL`, or for loopback. Signing in from any other address fails with `401`. |
+| `VISIONCLAW_INTERNAL_URL` | string | `http://visionclaw_container:4000` | The address other containers use. |
+| `VISIONCLAW_TRUSTED_PROXIES` | string (CSV) | `""` | Addresses or networks (`172.18.0.0/16`) of proxies, besides loopback, that `X-Forwarded-For` is looked through to find the client for rate limits. Behind the Cloudflare tunnel, name `cloudflared` here, or all its visitors share one limit. |
 | `MANAGEMENT_API_KEY` | string | *required in prod* | Bearer key for the management API. |
 | `POWER_USER_PUBKEYS` | string (CSV) | `""` | Nostr pubkeys granted elevated control-surface rights. |
 | `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` | `1` or unset | unset (off) | Enables `POST /api/ingest/writeback` and `POST /api/decisions/record`, which change shared knowledge without a human-signed decision. Any value but `1` leaves both refusing with 403 `unsigned_write_disabled`. |
@@ -238,7 +241,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
-| `ORCHESTRATOR_WS_URL` | string | `ws://mcp-orchestrator:9001/ws` | Orchestrator WebSocket URL. |
+| `ORCHESTRATOR_WS_URL` | string | *(none)* | Where `/ws/mcp-relay` connects, a `ws://` or `wss://` address. Without one the relay answers 503. |
 | `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
 | `RUV_SWARM_HOST` / `RUV_SWARM_PORT` | string / integer | `agentic-workstation` / — | Swarm coordination endpoint. |

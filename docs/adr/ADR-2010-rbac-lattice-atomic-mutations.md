@@ -271,3 +271,7 @@ A refusal used to be only logged. The client now receives `layoutWriteRefused` w
 `unsigned_write_audit` has no read route; this one does not show it.
 
 **Evidence.** Library tests at the code tip, with 8 test threads and the two-process tests among them: 2180 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The two-process tests also passed alone. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. The lattice, the default role and the transactions are untouched. The decision holds.

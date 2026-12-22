@@ -3,7 +3,7 @@ id: ADR-2058
 title: Accept WebSocket bearer tokens only from the Authorization header
 date: 2026-09-05
 decision_status: accepted
-implementation_status: partial
+implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
@@ -112,3 +112,26 @@ at the landing commit; `verified_paths` is empty for that reason.
   so the reason for this record (no reusable secret in a URL) holds; "the only accepted carrier for
   WebSocket authentication" does not.
 - `fastwebsockets_handler.rs`, one of the four sites, was deleted in `7a0674e79`.
+
+## Amendment — 2026-12-22: no query token on any socket, in any build
+
+This replaces the Current state note of 2026-12-21 at the top, and closes the first point of the
+Correction above. No socket reads `?token=`, in a release
+or a development build; the reader is deleted. `/wss/agent-events`, which was in neither list above and
+read it in every build, now takes a signed event only, as do `/ws/mcp-relay`, `/ws/client-messages` and
+`/api/multi-mcp/ws`: a legacy session token no longer opens those four.
+
+All eleven socket routes are rows of one table (`src/handlers/socket_flow_handler/ws_upgrade.rs`) and
+pass one check: rate limit, Origin, credential, role. Only the result of that check can start a socket,
+and a test fails if a route is registered outside the table. A program that cannot offer a subprotocol
+may send the signed event as `Authorization: Nostr <base64>`.
+
+The signed URL and the Origin are compared with the server's configured addresses
+(`src/utils/public_origin.rs`), here and on every HTTP route, never with the `Host` a request carries.
+
+`implementation_status` returns to `complete`: the door the Correction describes is closed. The signed
+subprotocol of its second point stays, as a single-use signature and not a reusable secret.
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+The identity a socket opened with is checked again while it is open, in `ws_upgrade.rs`, before each piece of data from the client and every five seconds: the browser session key or session must still be live, and the role must still meet the route's level. A caller who signed with their own key is held to the role only, since the server issued nothing it could withdraw. The `/api` sockets make the same upgrade check whether or not reads need a sign-in.

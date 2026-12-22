@@ -60,7 +60,9 @@ enum Caller {
     /// A caller of [`validate_nip98_token`] that supplies the body.
     SuppliesTheBody,
     /// A caller of [`validate_nip98_token`] that has not read the body and
-    /// passes `None`: the REST gate and the header extractors.
+    /// passes `None`: the REST gate and the header extractors. The
+    /// [`SignedBody`](crate::middleware::SignedBody) middleware has compared the
+    /// body with the hash the header claims before they run.
     HasNotReadTheBody,
 }
 
@@ -80,18 +82,11 @@ impl Caller {
         match self {
             Caller::DeclaresItsBinding => &[],
             Caller::SuppliesTheBody => &[],
-            Caller::HasNotReadTheBody => &[
-                (
-                    "payload-mismatch",
-                    "ok",
-                    "the gate authenticates before the body is read (ADR-2002, open)",
-                ),
-                (
-                    "payload-tag-missing",
-                    "ok",
-                    "the gate authenticates before the body is read (ADR-2002, open)",
-                ),
-            ],
+            Caller::HasNotReadTheBody => &[(
+                "payload-tag-missing",
+                "ok",
+                "a body no tag covers is still accepted; refusing it is the owner's choice (ADR-2002)",
+            )],
         }
     }
 }
@@ -134,6 +129,15 @@ fn present(vector: &Vector, caller: Caller) -> Vec<String> {
         .expect
         .iter()
         .map(|_| {
+            if matches!(caller, Caller::HasNotReadTheBody) {
+                let body = vector.request.body_utf8.as_deref().unwrap_or("");
+                if !crate::middleware::signed_body::body_matches(
+                    &vector.authorization_header,
+                    body.as_bytes(),
+                ) {
+                    return "payload_mismatch".to_string();
+                }
+            }
             outcome(validate_nip98_token_at(
                 token,
                 &vector.request.url,

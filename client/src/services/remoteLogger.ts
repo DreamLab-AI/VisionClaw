@@ -1,3 +1,5 @@
+import { computeAuthHeaders } from './api/authInterceptor';
+import { nostrAuth } from './nostrAuthService';
 
 
 interface LogEntry {
@@ -11,7 +13,10 @@ interface LogEntry {
   stack?: string;
 }
 
-class RemoteLogger {
+/** Entries kept while nobody is signed in. */
+const MAX_WAITING_ENTRIES = 200;
+
+export class RemoteLogger {
   private buffer: LogEntry[] = [];
   private flushInterval: number = 1000;
   private maxBufferSize: number = 50;
@@ -158,6 +163,13 @@ class RemoteLogger {
   public async flush(sync: boolean = false): Promise<void> {
     if (this.buffer.length === 0) return;
 
+    // The server takes log lines from signed-in users only, so until then the
+    // latest ones wait here.
+    if (!nostrAuth.isAuthenticated()) {
+      this.buffer = this.buffer.slice(-MAX_WAITING_ENTRIES);
+      return;
+    }
+
     const logs = [...this.buffer];
     this.buffer = [];
 
@@ -168,22 +180,16 @@ class RemoteLogger {
         timestamp: new Date().toISOString()
       };
 
-      if (sync) {
-        
-        if (navigator.sendBeacon) {
-          const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-          navigator.sendBeacon(this.serverEndpoint, blob);
-        }
-      } else {
-        
-        const response = await fetch(this.serverEndpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        });
-
+      const body = JSON.stringify(payload);
+      const endpoint = new URL(this.serverEndpoint, window.location.origin).href;
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(await computeAuthHeaders(endpoint, 'POST', body)),
+      };
+      // `keepalive` lets the last batch outlive the page. A beacon would too,
+      // but it cannot carry a signature.
+      const response = await fetch(endpoint, { method: 'POST', headers, body, keepalive: sync });
+      if (!sync) {
         if (!response.ok) {
           this.consecutiveFailures++;
           if (response.status === 404 && this.consecutiveFailures >= this.maxConsecutiveFailures) {

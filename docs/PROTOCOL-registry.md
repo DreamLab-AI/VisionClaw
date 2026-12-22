@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.27
+version: 0.1.28
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.28 (2026-12-22): every socket route passes the shared check in `ws_upgrade`; `/ws/mcp-relay` has no default target; `/api/client-logs` needs a signed-in user."
   - "0.1.26 (2026-12-21): four text frames on `/wss` go only to sessions that may read their source over REST (ADR-2136): `memory_flash` to power users; `enrichment_decision`, `broker:new_case` and `broker:case_decided` to sessions the broker routes accept. Every other session received them before. No wire format changes."
   - "0.1.27 (2026-12-21): `/ws/presence` row: room admission and member cap, close codes 4403 and 4409 (ADR-2157, first step)."
   - "0.1.25 (2026-12-08): PROPOSED only, nothing implemented. ADR-2232 adds a Proposed subsection: the Nostr social graph as a third producer of V3/V5 on :4200 (no tag byte, no flag bit, no new format; proposed field mapping; interned ids; a left-out count as a new key in the initialGraphLoad metadata). Current-state tables and Invariants untouched. Drafted against fc6ead2e0."
@@ -267,9 +268,9 @@ Routes registered in `src/main.rs:1093-1123`:
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`main.rs:1097`) |
 | `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`main.rs:1103` route → handler `ws_presence`; state built at `:870-875`) | `0x43`/`0x44` traffic |
-| `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | per-handler | `main.rs:1098-1101` |
+| `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
 | `/healthz`, `/readyz` | GET | none (probes) | `main.rs:1093-1094` |
-| `/client-logs` | POST | none | `main.rs:1123` |
+| `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
 | `/api/memory-cloud` | GET | `PowerUser` in handler (`require_power_user`, `memory_cloud_handler.rs:65`), regardless of `RBAC_PUBLIC_READS`; `VISIONCLAW_DEV_MODE=1` admits every caller as a power user in debug and `dev-auth` builds only (a release build refuses to boot with it set) | live stratified snapshot JSON (ADR-2133); 503 without `RUVECTOR_PG_CONNINFO`; rows past `metadata.expires_at` are never counted, sampled or searched |
 | `/api/memory-cloud/vectors?snapshot=<id>` | GET | as above | `application/octet-stream`, LE f32 `count*dim`, unit rows, snapshot row order; 409 on a stale id |
 | `/api/memory-cloud/query` | POST | `RbacGate` (`WriteGraph`) **and** `PowerUser` in handler | sidecar HNSW top-k (namespace-restricted = exact scan); `query.position` = the query's point and each hit's `position` = the hit's own point in the snapshot's PCA cloud, or `null` (ADR-2136); validation 400 |

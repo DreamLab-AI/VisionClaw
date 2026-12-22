@@ -217,3 +217,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
 **The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/actors/elevation_actor.rs`: a transcript now names its speaker, a spoken reply goes to that user only, and speech may neither open nor rank a case (`src/services/voice_authority.rs`). `run_consistency_gate` is unchanged. The decision holds.

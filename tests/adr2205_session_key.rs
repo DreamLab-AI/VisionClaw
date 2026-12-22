@@ -675,6 +675,61 @@ async fn the_principal_can_revoke_all_its_bindings_and_only_its_own() {
     assert_eq!(r.status(), StatusCode::OK);
 }
 
+/// `auth` with its event's `pubkey` in upper-case hex: the same key, and still
+/// a valid signature, to anything that decodes hex without regard to case.
+fn with_key_respelled(auth: &str) -> String {
+    let event = B64.decode(auth.strip_prefix("Nostr ").unwrap()).unwrap();
+    let mut event: Value = serde_json::from_slice(&event).unwrap();
+    event["pubkey"] = event["pubkey"]
+        .as_str()
+        .unwrap()
+        .to_ascii_uppercase()
+        .into();
+    format!("Nostr {}", B64.encode(event.to_string()))
+}
+
+#[actix_web::test]
+async fn a_respelled_principal_gets_no_session_keys_of_its_own() {
+    let _ = power_keys();
+    let svc = web::Data::new(NostrService::new());
+    let app = app!(svc);
+    let user = admitted();
+    let principal = user.public_key().to_hex();
+    let mut respelled = None;
+    for n in 0..9 {
+        let session = Keys::generate();
+        let body = bind_body(&session, &principal, 600);
+        let mut auth = token(user, "POST", BIND_PATH, Some(&body), None);
+        if n == 8 {
+            auth = with_key_respelled(&auth);
+        }
+        let req = test::TestRequest::post()
+            .uri(BIND_PATH)
+            .insert_header(("Host", "localhost:8080"))
+            .insert_header(("Authorization", auth))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(body)
+            .to_request();
+        let status = test::call_service(&app, req).await.status();
+        if n == 8 {
+            respelled = Some((session, status));
+        } else {
+            assert_eq!(status, StatusCode::OK);
+        }
+    }
+    let (session, status) = respelled.unwrap();
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a respelled key");
+    assert_eq!(svc.session_key_count(), 8, "the cap per principal");
+
+    // Revoking all leaves none.
+    let r = delete_session_key!(app, user, None);
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(svc.session_key_count(), 0);
+    let auth = token(&session, "GET", "/api/probe/any", None, Some(&principal));
+    let r = test::call_service(&app, get_req!("/api/probe/any", auth)).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
 #[actix_web::test]
 async fn an_unauthenticated_revoke_is_refused() {
     let app = app!();

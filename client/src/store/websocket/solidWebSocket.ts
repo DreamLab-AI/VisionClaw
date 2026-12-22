@@ -78,7 +78,7 @@ export function connectSolidWebSocket(set: (partial: Record<string, unknown>) =>
     return;
   }
 
-  podNotificationManager.connect();
+  void podNotificationManager.connect();
 }
 
 export function disconnectSolidWebSocket(set: (partial: Record<string, unknown>) => void) {

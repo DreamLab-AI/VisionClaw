@@ -52,8 +52,9 @@ use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
+use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::ontology_tools::AgentContext;
-use crate::types::speech::SpeechOptions;
+use crate::types::speech::{SpeechOptions, Transcript};
 
 /// NIP-33 panel id (the `d` tag) for the elevation control surface.
 const PANEL_ID: &str = "vc-elevation";
@@ -107,7 +108,7 @@ const DRIVE_INTERVAL: Duration = Duration::from_secs(60);
 /// One transcription line from the local Whisper STT stream.
 #[derive(Message)]
 #[rtype(result = "()")]
-struct VoiceTranscript(String);
+struct VoiceTranscript(Transcript);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingCase {
@@ -343,12 +344,17 @@ impl ElevationActor {
         })
     }
 
-    /// Speak a short confirmation into the immersive session via local PocketTts
-    /// TTS. Fire-and-forget: voice feedback must never block case handling.
-    fn speak(&self, text: String) {
+    /// Speak a short confirmation to the user who asked, `listener`, via local
+    /// PocketTts TTS. Fire-and-forget: voice feedback must never block case
+    /// handling.
+    fn speak(&self, text: String, listener: &str) {
         if let Some(speech) = self.speech.clone() {
+            let listener = listener.to_string();
             tokio::spawn(async move {
-                if let Err(e) = speech.text_to_speech(text, SpeechOptions::default()).await {
+                if let Err(e) = speech
+                    .text_to_speech(text, SpeechOptions::default(), &listener)
+                    .await
+                {
                     warn!("[Elevation] TTS confirmation failed: {e}");
                 }
             });
@@ -1205,7 +1211,8 @@ impl Actor for ElevationActor {
                 let mut rx = speech.subscribe_to_transcriptions();
                 loop {
                     match rx.recv().await {
-                        Ok(line) => addr.do_send(VoiceTranscript(line)),
+                        Ok(line) if line.spoken => addr.do_send(VoiceTranscript(line)),
+                        Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                             warn!("[Elevation] transcription stream lagged ({n} lines skipped)");
                         }
@@ -1221,11 +1228,17 @@ impl Actor for ElevationActor {
 impl Handler<VoiceTranscript> for ElevationActor {
     type Result = ();
 
-    fn handle(&mut self, VoiceTranscript(line): VoiceTranscript, ctx: &mut Self::Context) {
+    fn handle(&mut self, VoiceTranscript(transcript): VoiceTranscript, ctx: &mut Self::Context) {
         let now = std::time::Instant::now();
+        let line = transcript.text;
+        let listener = transcript.speaker.pubkey.clone();
 
         // Explicit spoken command — jumps the queue entirely.
         if let Some(phrase) = parse_elevation_intent(&line) {
+            if let Err(refusal) = authorise(&transcript.speaker, VoiceAction::OpenElevationCase) {
+                self.speak(refusal.to_string(), &listener);
+                return;
+            }
             let label = self
                 .concept_index
                 .lookup(&phrase)
@@ -1234,7 +1247,7 @@ impl Handler<VoiceTranscript> for ElevationActor {
             let base = base_case_id(&label);
             // In-flight guard, set before any await (finding 5).
             if !self.opening.insert(base.clone()) {
-                self.speak(format!("{label} is already being proposed."));
+                self.speak(format!("{label} is already being proposed."), &listener);
                 return;
             }
             self.voice.note(&label, &line, "", now);
@@ -1288,15 +1301,18 @@ impl Handler<VoiceTranscript> for ElevationActor {
                             info!("[Elevation] voice-commanded case {case_id} for '{}'", pending.label);
                             act.voice_case_count += 1;
                             act.open_cases += 1;
-                            act.speak(format!(
-                                "Opened an elevation case for {}. Review it on the governance page.",
-                                pending.label
-                            ));
+                            act.speak(
+                                format!(
+                                    "Opened an elevation case for {}. Review it on the governance page.",
+                                    pending.label
+                                ),
+                                &listener,
+                            );
                             act.publish_state(ctx, 0);
                         }
                         Err(e) => {
                             warn!("[Elevation] voice case not opened: {e}");
-                            act.speak(format!("No new elevation case: {e}."));
+                            act.speak(format!("No new elevation case: {e}."), &listener);
                         }
                     }
                 }),
@@ -1304,7 +1320,11 @@ impl Handler<VoiceTranscript> for ElevationActor {
             return;
         }
 
-        // Ambient mentions feed the demand ledger that ranks the next cycle.
+        // Ambient mentions feed the demand ledger that ranks the next cycle, and
+        // the words are quoted in the case it opens.
+        if authorise(&transcript.speaker, VoiceAction::RankElevation).is_err() {
+            return;
+        }
         for label in harvest_mentions(&line, &self.concept_index) {
             self.voice.note(&label, &line, "", now);
         }

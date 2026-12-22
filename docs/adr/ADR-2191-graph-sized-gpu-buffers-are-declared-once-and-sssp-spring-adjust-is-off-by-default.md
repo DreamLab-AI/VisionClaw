@@ -107,3 +107,7 @@ The decision holds.
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
 Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). The SSSP migration and its marker are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`sqlite_settings_repository.rs`: the owner key of a per-user settings row is lower-cased before use, so one user has one set of rows. No physics value, default or query changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

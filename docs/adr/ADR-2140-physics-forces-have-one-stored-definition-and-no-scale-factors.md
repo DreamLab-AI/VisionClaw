@@ -253,3 +253,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/adapters/sqlite_settings_repository.rs`: a sync record can be removed when its page leaves the corpus; the physics rows are unchanged.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`sqlite_settings_repository.rs`: the owner key of a per-user settings row is lower-cased before use, so one user has one set of rows. No physics value, default or query changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

@@ -28,6 +28,11 @@ pub struct VoiceTag {
     pub session_id: String,
 
     pub created_at: DateTime<Utc>,
+
+    /// Pubkey of the user a reply is spoken to. A reply without one is not
+    /// spoken.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 impl VoiceTag {
@@ -36,6 +41,7 @@ impl VoiceTag {
             tag_id: format!("voice_tag_{}", Uuid::new_v4()),
             session_id,
             created_at: time::now(),
+            owner: None,
         }
     }
 

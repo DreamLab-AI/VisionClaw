@@ -81,22 +81,9 @@ axios.put('/api/settings/physics', data, { headers: getAuthHeaders() })
 ```
 
 ### 6. **WebSocket Service Updates** (`/client/src/services/WebSocketService.ts`)
-WebSocket connections now include auth:
-```typescript
-// Include token in connection URL
-const token = nostrAuth.getSessionToken();
-const wsUrl = token ? `${this.url}?token=${token}` : this.url;
-this.socket = new WebSocket(wsUrl);
-
-// Send auth message after connection
-const user = nostrAuth.getCurrentUser();
-if (token && user) {
-  this.sendMessage('authenticate', {
-    token,
-    pubkey: user.pubkey
-  });
-}
-```
+The client signs the upgrade itself (NIP-98, in a `nostr.<base64url>`
+subprotocol); no token goes into the address. See the
+[WebSocket protocol](../../reference/websocket-protocol.md#authentication).
 
 ### 7. **Settings Store Updates** (`/client/src/store/settingsStore.ts`)
 - Waits for auth to be ready before initializing
@@ -110,7 +97,7 @@ if (token && user) {
 3. **User clicks "Login with Nostr"** → Extension prompts for signature
 4. **Auth successful** → User info synced, app initializes normally
 5. **All API calls** → Include `Authorization: Bearer {token}` header
-6. **WebSocket connects** → Includes token in URL and sends auth message
+6. **WebSocket connects** → Signs its upgrade
 
 ## Error Handling
 
@@ -123,7 +110,7 @@ if (token && user) {
 
 - Token stored in localStorage (nostr_session_token)
 - Token included in all API requests via Authorization header
-- WebSocket authenticated via URL parameter and explicit auth message
+- WebSocket authenticated by a signed upgrade
 - Pubkey included with all authenticated requests
 - Session verification on app startup
 
@@ -132,7 +119,7 @@ if (token && user) {
 The backend must:
 1. Accept `Authorization: Bearer {token}` headers on all endpoints
 2. Verify token validity and extract pubkey
-3. Accept WebSocket connections with `?token=` parameter
+3. Accept WebSocket upgrades signed for one of its own addresses
 4. Handle `authenticate` WebSocket message with `{token, pubkey}`
 5. Associate all requests/connections with the authenticated pubkey
 

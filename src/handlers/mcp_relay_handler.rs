@@ -38,6 +38,7 @@ struct SetOrchestratorTx(OrchestratorSink);
 
 pub struct MCPRelayActor {
     client_id: String,
+    target: String,
     orchestrator_tx: Option<OrchestratorSink>,
     self_addr: Option<Addr<Self>>,
 
@@ -50,7 +51,7 @@ pub struct MCPRelayActor {
 }
 
 impl MCPRelayActor {
-    fn new() -> Self {
+    fn new(target: String) -> Self {
         let client_id = uuid::Uuid::new_v4().to_string();
         let circuit_breaker = Arc::new(CircuitBreaker::mcp_operations());
         let health_manager = Arc::new(HealthCheckManager::new());
@@ -63,6 +64,7 @@ impl MCPRelayActor {
 
         Self {
             client_id,
+            target,
             orchestrator_tx: None,
             self_addr: None,
             circuit_breaker,
@@ -75,8 +77,7 @@ impl MCPRelayActor {
     }
 
     fn connect_to_orchestrator(&mut self, ctx: &mut <Self as Actor>::Context) {
-        let orchestrator_url = std::env::var("ORCHESTRATOR_WS_URL")
-            .unwrap_or_else(|_| "ws://multi-agent-container:3002/ws".to_string());
+        let orchestrator_url = self.target.clone();
 
         self.connection_attempts += 1;
         info!(
@@ -312,7 +313,10 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for MCPRelayActor {
             }
             Ok(ws::Message::Pong(_)) => {}
             Ok(ws::Message::Text(text)) => {
-                debug!("[MCP Relay] Received text from client: {}", text);
+                debug!(
+                    "[MCP Relay] Received {} bytes of text from client",
+                    text.len()
+                );
 
                 if let Ok(msg) = serde_json::from_str::<serde_json::Value>(&text) {
                     if let Some(msg_type) = msg.get("type").and_then(|t| t.as_str()) {
@@ -435,6 +439,13 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for MCPRelayActor {
     }
 }
 
+/// Where the relay connects, from `ORCHESTRATOR_WS_URL`. There is no default:
+/// without an address the relay answers 503.
+fn target(configured: Option<String>) -> Option<String> {
+    let url = configured?.trim().to_string();
+    (url.starts_with("ws://") || url.starts_with("wss://")).then_some(url)
+}
+
 pub async fn mcp_relay_handler(
     req: HttpRequest,
     stream: web::Payload,
@@ -442,83 +453,40 @@ pub async fn mcp_relay_handler(
 ) -> Result<HttpResponse, actix_web::Error> {
     info!("[MCP Relay] New WebSocket connection request");
 
-    // SECURITY (ADR-2090): WebSocket credential validation at upgrade time.
-    //
-    // This previously accepted ANY non-empty string: it checked only that a
-    // token was present, never that it named a live session, so `?token=x` was
-    // sufficient to open the socket. It now resolves the token through
-    // `NostrService::get_session`, which as of ADR-2044 also enforces the
-    // `AUTH_TOKEN_EXPIRY` window. Unknown, expired and absent tokens all fail
-    // closed to 401.
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        app_state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
     {
-        let client_ip = req
-            .peer_addr()
-            .map(|a| a.to_string())
-            .unwrap_or_else(|| "unknown".to_string());
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+    let Some(target) = target(std::env::var("ORCHESTRATOR_WS_URL").ok()) else {
+        warn!("[MCP Relay] refused: ORCHESTRATOR_WS_URL is not set to a ws:// or wss:// address");
+        return Ok(HttpResponse::ServiceUnavailable()
+            .json(serde_json::json!({"error": "MCP relay is not configured"})));
+    };
+    admission.start(MCPRelayActor::new(target), &req, stream)
+}
 
-        let unauthorised = |reason: &str| {
-            log::warn!(
-                "SECURITY: Rejected WebSocket upgrade on /ws/mcp-relay from {} — {}",
-                client_ip,
-                reason
-            );
-            Ok(HttpResponse::Unauthorized()
-                .json(serde_json::json!({"error": "Authentication required"})))
-        };
+#[cfg(test)]
+mod tests {
+    use super::target;
 
-        // ADR-2058/ADR-2090: the Authorization header is the ONLY accepted carrier
-        // in a release build. The `?token=` query fallback leaks the bearer token
-        // into access logs, proxy logs and Referer headers. It is compiled out of
-        // release and survives only behind the dev-auth gate. Clients that cannot
-        // set headers on an upgrade authenticate post-connect with the NIP-98
-        // `authenticate` envelope (kind 27235).
-        let header_token = req
-            .headers()
-            .get("Authorization")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .map(|s| s.to_string());
-
-        #[cfg(any(debug_assertions, feature = "dev-auth"))]
-        let token = header_token.or_else(|| {
-            let found = url::form_urlencoded::parse(req.query_string().as_bytes())
-                .find(|(k, _)| k == "token")
-                .map(|(_, v)| v.to_string());
-            if found.is_some() {
-                log::warn!(
-                    "SECURITY: /ws/mcp-relay upgrade authenticated via ?token= query string — \
-                     dev-only path (ADR-2058). Use the Authorization header."
-                );
-            }
-            found
-        });
-
-        #[cfg(not(any(debug_assertions, feature = "dev-auth")))]
-        let token = {
-            if req.query_string().contains("token=") {
-                log::warn!(
-                    "SECURITY: Rejecting ?token= query-string auth on /ws/mcp-relay — \
-                     ADR-2058 requires the Authorization header in release builds"
-                );
-            }
-            header_token
-        };
-
-        let token = match token {
-            Some(t) if !t.is_empty() => t,
-            _ => return unauthorised("no bearer token or ?token= present"),
-        };
-
-        // Fail closed when the service is absent: without a session store there
-        // is nothing to validate against, so the socket must not open.
-        let Some(nostr_service) = app_state.nostr_service.clone() else {
-            return unauthorised("no NostrService configured — cannot validate the session token");
-        };
-
-        if nostr_service.get_session(&token).await.is_none() {
-            return unauthorised("token does not name a live, unexpired session");
+    #[test]
+    fn the_relay_connects_only_where_it_is_configured_to() {
+        for unset in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("orchestrator:3002"),
+            Some("http://a/ws"),
+        ] {
+            assert_eq!(target(unset.map(String::from)), None, "{unset:?}");
+        }
+        for set in ["ws://10.0.0.2:3002/ws", "wss://relay.example/ws"] {
+            assert_eq!(target(Some(set.into())).as_deref(), Some(set));
         }
     }
-
-    ws::start(MCPRelayActor::new(), &req, stream)
 }

@@ -397,7 +397,7 @@ class SolidPodService {
       }
       const info = await response.json();
       logger.info('Connected to pod', { podUrl: info.podUrl });
-      if (JSS_WS_URL && !this.notifications.isConnected) this.notifications.connect();
+      if (JSS_WS_URL && !this.notifications.isConnected) void this.notifications.connect();
       return { exists: true, podUrl: info.podUrl || info.pod_url, webId: info.webId || info.webid };
     } catch (error) {
       logger.error('Failed to connect to pod', { npub, error });
@@ -422,7 +422,7 @@ class SolidPodService {
   // WebSocket notifications facade
   // =========================================================================
 
-  public connectWebSocket(): void { this.notifications.connect(); }
+  public connectWebSocket(): void { void this.notifications.connect(); }
   public disconnect(): void { this.notifications.disconnect(); }
 
   public subscribe(resourceUrl: string, callback: (n: SolidNotification) => void): () => void {
@@ -431,7 +431,7 @@ class SolidPodService {
 
   public subscribeToChanges(path: string, callback: (url: string, type: 'created' | 'updated' | 'deleted') => void): () => void {
     const resourceUrl = resolvePath(path);
-    if (!this.notifications.isConnected) this.notifications.connect();
+    if (!this.notifications.isConnected) void this.notifications.connect();
     return this.notifications.subscribe(resourceUrl, (notification) => {
       if (notification.type === 'pub') callback(notification.url, 'updated');
     });

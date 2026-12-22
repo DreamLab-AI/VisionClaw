@@ -23,11 +23,10 @@
 //!     the same increment; see `agent_beam_actor.rs:327` for the CSR reason.
 //!
 //! Auth model: this is a **server-to-server** ingest socket (agentbox →
-//! VisionClaw), not a browser socket. A valid session token is the gate
-//! (Bearer header or `?token=`, validated via `NostrService::get_session`, the
-//! same primitive the binary `/wss` socket uses). Origin is not enforced —
-//! non-browser clients do not send it, and a cross-site browser script cannot
-//! forge the bearer token cross-origin, so CSWSH is already mitigated.
+//! VisionClaw), not a browser socket. The upgrade passes the check every socket
+//! passes (`socket_flow_handler::ws_upgrade`): a signed `Authorization: Nostr`
+//! header or a live session, from an Editor or above. Programs send no Origin;
+//! one that is sent must be ours.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -50,21 +49,7 @@ use super::schema::AgentActionNotification;
 static CTC_CANARY_FIRED: AtomicBool = AtomicBool::new(false);
 
 /// Negotiated WebSocket subprotocol (ADR-059 §1).
-const SUBPROTOCOL: &str = "vc-agent-events.v1";
-
-/// Check whether insecure defaults are allowed (ADR-06 §D1). Compile-gated:
-/// honoured only in `debug_assertions` / `--features dev-auth` builds with
-/// `ALLOW_INSECURE_DEFAULTS` set; a const-`false` stub in release builds.
-#[cfg(any(debug_assertions, feature = "dev-auth"))]
-fn is_insecure_defaults_allowed() -> bool {
-    std::env::var("ALLOW_INSECURE_DEFAULTS").is_ok()
-}
-
-#[cfg(not(any(debug_assertions, feature = "dev-auth")))]
-#[inline(always)]
-fn is_insecure_defaults_allowed() -> bool {
-    false
-}
+pub(crate) const SUBPROTOCOL: &str = "vc-agent-events.v1";
 
 /// Outcome of processing one inbound text frame. Pure and deterministic so the
 /// ingest contract is unit-testable without spinning the actix actor.
@@ -251,69 +236,32 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for AgentEventsIngest
     }
 }
 
-/// Validate the session token and return the authenticated pubkey (if any).
-/// `Err(HttpResponse)` short-circuits the upgrade with the failure response.
-async fn authenticate(
-    req: &HttpRequest,
-    app_state: &AppState,
-) -> Result<Option<String>, HttpResponse> {
-    let token = req
-        .headers()
-        .get("Authorization")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .map(str::to_string)
-        .or_else(|| {
-            url::form_urlencoded::parse(req.query_string().as_bytes())
-                .find(|(k, _)| k == "token")
-                .map(|(_, v)| v.to_string())
-        });
-
-    match (token.as_deref(), app_state.nostr_service.as_ref()) {
-        (Some(t), Some(ns)) if !t.is_empty() => match ns.get_session(t).await {
-            Some(user) => Ok(Some(user.pubkey)),
-            None if is_insecure_defaults_allowed() => {
-                warn!(
-                    "agent-events: token failed validation but ALLOW_INSECURE_DEFAULTS \
-                     set — accepting unauthenticated (dev build)"
-                );
-                Ok(None)
-            }
-            None => {
-                Err(HttpResponse::Unauthorized().body("Invalid or expired authentication token"))
-            }
-        },
-        _ if is_insecure_defaults_allowed() => {
-            warn!("agent-events: unauthenticated ingest accepted (dev / insecure defaults)");
-            Ok(None)
-        }
-        _ => Err(HttpResponse::Unauthorized()
-            .body("Authentication required for the agent-events socket")),
-    }
-}
-
 /// HTTP upgrade handler for `/wss/agent-events`.
 pub async fn agent_events_ws(
     req: HttpRequest,
     stream: web::Payload,
     app_state: web::Data<AppState>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let session_pubkey = match authenticate(&req, &app_state).await {
-        Ok(pk) => pk,
-        Err(resp) => return Ok(resp),
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        app_state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
     };
+    let session_pubkey = admission.identity.as_ref().map(|i| i.pubkey.clone());
 
     // REC-3 (WP-7): give the ingest actor the harness so a CTC-bearing frame
     // fires CANARY-VC-REC3-CTC as observed live traffic.
     let harness = Some(app_state.liveness_harness.clone());
 
-    ws::WsResponseBuilder::new(
+    admission.start(
         AgentEventsIngestWs::new(session_pubkey, harness),
         &req,
         stream,
     )
-    .protocols(&[SUBPROTOCOL])
-    .start()
 }
 
 #[cfg(test)]

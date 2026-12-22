@@ -16,6 +16,8 @@
 //! - **Public allowlist** (any method, no auth): the auth endpoints themselves
 //!   (`/api/auth/*`) — you cannot require a session to *create* one — plus
 //!   `/api/client-logs` and the liveness/health probes.
+//! - **Socket upgrades** (`ws_upgrade::SOCKET_ROUTES`): left to the check every
+//!   socket makes before it opens.
 //! - **`/api/admin/*`** → `Admin` for *every* method.
 //! - **Safe methods** (GET/HEAD/OPTIONS) elsewhere → gated at `ReadOnly`
 //!   (any authenticated user) by default. Because the current single-operator
@@ -23,7 +25,8 @@
 //!   but explicit and visible) keeps those reads public; set it to `0` to
 //!   require authentication on every read.
 //! - **Mutating methods** (POST/PUT/PATCH/DELETE) elsewhere →
-//!   `AccessLevel::WriteSettings` under `/api/settings`, otherwise
+//!   `AccessLevel::WriteSettings` under `/api/settings` and for
+//!   `/api/bots/settings-command` (an agent writes them), otherwise
 //!   `AccessLevel::Authenticated` (any Editor+).
 //!
 //! ## Enforcement mode
@@ -47,6 +50,7 @@ use std::rc::Rc;
 use crate::config::security_profile::{
     report_mode_acknowledged, report_mode_requested, BuildIdentity, EnvSnapshot,
 };
+use crate::handlers::socket_flow_handler::ws_upgrade::SOCKET_ROUTES;
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{verify_access, AccessLevel};
 
@@ -54,7 +58,6 @@ use crate::utils::auth::{verify_access, AccessLevel};
 /// full request path, which includes the `/api` scope prefix).
 const PUBLIC_SEGMENT_PREFIXES: &[&[&str]] = &[
     &["api", "auth"], // login / verify / refresh / logout — self-authenticating
-    &["api", "client-logs"],
     &["api", "health"],
     &["api", "healthz"],
     &["api", "readyz"],
@@ -157,11 +160,22 @@ pub(crate) fn required_level(
     {
         return None;
     }
+    // A socket route admits its own callers (`ws_upgrade::admit`): a browser
+    // signs an upgrade in the subprotocol, which only that check reads.
+    if *method == actix_web::http::Method::GET
+        && SOCKET_ROUTES.iter().any(|r| segments(r.path) == segs)
+    {
+        return None;
+    }
     // `whoami` reports the caller's own role and power-user flag, so any
     // signed-in user may read it; the handler verifies the caller itself.
     // Without this the Admin rule below refused it to everyone but admins,
     // and the client could never learn a power user's status (ER-26).
     if *method == actix_web::http::Method::GET && segs == ["api", "admin", "rbac", "whoami"] {
+        return Some(AccessLevel::Authenticated);
+    }
+    // The browser's own log lines, whatever the user's role.
+    if segs == ["api", "client-logs"] {
         return Some(AccessLevel::Authenticated);
     }
     // The admin surface is sensitive for reads and writes alike.
@@ -182,7 +196,12 @@ pub(crate) fn required_level(
     // `Authenticated` as "any authenticated user" (a Viewer would pass), whereas
     // `WriteGraph` is satisfied by Editor(→Authenticated)/Admin but NOT by a
     // Viewer(→ReadOnly). This is what actually denies Viewer writes.
-    if has_segment_prefix(&segs, &["api", "settings"]) {
+    //
+    // The settings assistant is told to write settings, so asking it to is a
+    // settings write, whoever's authority the agent then uses.
+    if has_segment_prefix(&segs, &["api", "settings"])
+        || segs == ["api", "bots", "settings-command"]
+    {
         Some(AccessLevel::WriteSettings)
     } else {
         Some(AccessLevel::WriteGraph)
@@ -326,7 +345,11 @@ mod tests {
         assert_eq!(lvl(Method::POST, "/api/auth/nostr"), None);
         assert_eq!(lvl(Method::POST, "/api/auth/nostr/verify"), None);
         assert_eq!(lvl(Method::DELETE, "/api/auth/nostr"), None);
-        assert_eq!(lvl(Method::POST, "/api/client-logs"), None);
+        // Any signed-in user may send their own browser's log lines.
+        assert_eq!(
+            lvl(Method::POST, "/api/client-logs"),
+            Some(AccessLevel::Authenticated)
+        );
         assert_eq!(lvl(Method::GET, "/api/healthz"), None);
     }
 
@@ -497,6 +520,15 @@ mod tests {
         assert_eq!(
             lvl(Method::PUT, "/api/settings/physics"),
             Some(AccessLevel::WriteSettings)
+        );
+        // An agent told to change the settings is one more way of doing it.
+        assert_eq!(
+            lvl(Method::POST, "/api/bots/settings-command"),
+            Some(AccessLevel::WriteSettings)
+        );
+        assert_eq!(
+            lvl(Method::POST, "/api/bots/submit-task"),
+            Some(AccessLevel::WriteGraph)
         );
         // But reading settings stays open (public reads on).
         assert_eq!(lvl(Method::GET, "/api/settings/all"), None);

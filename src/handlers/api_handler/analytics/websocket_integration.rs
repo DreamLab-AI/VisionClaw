@@ -505,57 +505,14 @@ pub async fn gpu_analytics_websocket(
 ) -> Result<actix_web::HttpResponse, actix_web::Error> {
     info!("New GPU Analytics WebSocket connection requested");
 
-    // SECURITY: Require authentication before WebSocket upgrade
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        app_state.nostr_service.as_ref().map(|n| n.get_ref()),
+    )
+    .await
     {
-        // ADR-2058: Authorization header only in a release build. The `?token=`
-        // fallback leaks the bearer token into access and proxy logs, so it is
-        // compiled out of release and kept behind the dev-auth gate.
-        let header_token = req
-            .headers()
-            .get("Authorization")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .map(|s| s.to_string());
-
-        #[cfg(any(debug_assertions, feature = "dev-auth"))]
-        let token = header_token.or_else(|| {
-            let query = req.query_string();
-            let found = url::form_urlencoded::parse(query.as_bytes())
-                .find(|(k, _)| k == "token")
-                .map(|(_, v)| v.to_string());
-            if found.is_some() {
-                log::warn!(
-                    "SECURITY: /analytics/ws authenticated via ?token= query string — \
-                     dev-only path (ADR-2058). Use the Authorization header."
-                );
-            }
-            found
-        });
-
-        #[cfg(not(any(debug_assertions, feature = "dev-auth")))]
-        let token = {
-            if req.query_string().contains("token=") {
-                log::warn!(
-                    "SECURITY: Rejecting ?token= query-string auth on /analytics/ws — \
-                     ADR-2058 requires the Authorization header in release builds"
-                );
-            }
-            header_token
-        };
-
-        if token.as_deref().unwrap_or("").is_empty() {
-            let client_ip = req
-                .peer_addr()
-                .map(|a| a.to_string())
-                .unwrap_or_else(|| "unknown".to_string());
-            log::warn!(
-                "SECURITY: Rejected unauthenticated WebSocket upgrade on /analytics/ws from {}",
-                client_ip
-            );
-            return Ok(actix_web::HttpResponse::Unauthorized()
-                .json(serde_json::json!({"error": "Authentication required"})));
-        }
-    }
-
-    ws::start(GpuAnalyticsWebSocket::new(app_state), &req, stream)
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+    admission.start(GpuAnalyticsWebSocket::new(app_state), &req, stream)
 }

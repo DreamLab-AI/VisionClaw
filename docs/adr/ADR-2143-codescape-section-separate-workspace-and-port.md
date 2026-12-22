@@ -437,3 +437,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `docs/PROTOCOL-registry.md`: versions 0.1.26 and 0.1.27: who receives four text frames, and the presence room close codes. The Codescape rows are unchanged.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`docs/PROTOCOL-registry.md`: the rows for the sockets, the relay and `/api/client-logs` describe the shared check. The Codescape rows are unchanged. The decision holds.

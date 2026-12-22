@@ -185,6 +185,17 @@ mod tests {
     }
 
     #[test]
+    fn the_verified_did_has_one_spelling() {
+        let sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
+        let (mut challenge, pk_hex) = signed(&sk, [7u8; 32], 42);
+        challenge.claimed_pubkey_hex = pk_hex.to_ascii_uppercase();
+        let verified = NostrIdentityVerifier::new()
+            .verify_signed_challenge(&challenge)
+            .unwrap();
+        assert_eq!(verified.pubkey_hex(), pk_hex);
+    }
+
+    #[test]
     fn rejects_payload_did_for_a_different_key() {
         // The signature is valid for key A, but the payload claims key B's DID —
         // the spoof the register's identity-blind finding forbids (Decision 6).

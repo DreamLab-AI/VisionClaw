@@ -482,3 +482,7 @@ Governed changes in `ed35652a5..94ec690d8`:
 - `src/adapters/sqlite_enrichment_repository.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 
 **The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/actors/elevation_actor.rs`: a transcript now names its speaker, a spoken reply goes to that user only, and speech may neither open nor rank a case (`src/services/voice_authority.rs`). Intent, precision and the KPI records are unchanged. The decision holds.

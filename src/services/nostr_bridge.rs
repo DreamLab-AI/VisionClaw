@@ -133,30 +133,17 @@ impl NostrBridge {
     async fn forward_to_forum(&self, original: &Value) {
         // Verify the Nostr event signature before forwarding. Without this, any party
         // that can write to the source relay could inject arbitrary content into the forum.
-        let event_json = match serde_json::to_string(original) {
-            Ok(s) => s,
+        let source_event_id = match verified_event_id(original) {
+            Ok(id) => id,
             Err(e) => {
-                warn!("[NostrBridge] Failed to serialise event for verification: {e}");
+                warn!("[NostrBridge] Dropping event: {e}");
                 return;
             }
         };
-        match Event::from_json(&event_json) {
-            Err(e) => {
-                warn!("[NostrBridge] Dropping unparseable event: {e}");
-                return;
-            }
-            Ok(ev) => {
-                if let Err(e) = ev.verify() {
-                    warn!("[NostrBridge] Dropping event with invalid signature: {e}");
-                    return;
-                }
-            }
-        }
 
         let bead_id = tag_value(original, "bead_id").unwrap_or("unknown");
         let brief_id = tag_value(original, "brief_id").unwrap_or("-");
         let debrief_path = tag_value(original, "debrief_path").unwrap_or("-");
-        let source_event_id = original["id"].as_str().unwrap_or("");
 
         let content = format!("bead:{bead_id} brief:{brief_id} path:{debrief_path}");
 
@@ -168,7 +155,7 @@ impl NostrBridge {
             Tag::custom(TagKind::Custom("bead_id".into()), vec![bead_id.to_string()]),
             Tag::custom(
                 TagKind::Custom("source_event".into()),
-                vec![source_event_id.to_string()],
+                vec![source_event_id],
             ),
         ];
 
@@ -220,6 +207,15 @@ impl NostrBridge {
     }
 }
 
+/// The id of a relay's event object, once its id and signature check out.
+fn verified_event_id(original: &Value) -> Result<String, String> {
+    let event = Event::from_json(original.to_string()).map_err(|e| format!("unparseable: {e}"))?;
+    event
+        .verify()
+        .map_err(|e| format!("invalid signature: {e}"))?;
+    Ok(event.id.to_hex())
+}
+
 /// Extract the first value of a named tag from a raw Nostr event JSON object.
 fn tag_value<'a>(event: &'a Value, tag_name: &str) -> Option<&'a str> {
     event["tags"].as_array()?.iter().find_map(|t| {
@@ -229,4 +225,22 @@ fn tag_value<'a>(event: &'a Value, tag_name: &str) -> Option<&'a str> {
             None
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forwarded_event_is_named_by_its_computed_id() {
+        let event = EventBuilder::text_note("bead")
+            .sign_with_keys(&Keys::generate())
+            .unwrap();
+        let mut original = serde_json::to_value(&event).unwrap();
+        original["id"] = event.id.to_hex().to_ascii_uppercase().into();
+        assert_eq!(verified_event_id(&original), Ok(event.id.to_hex()));
+
+        original["content"] = "changed".into();
+        assert!(verified_event_id(&original).is_err());
+    }
 }

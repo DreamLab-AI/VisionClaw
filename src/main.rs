@@ -7,14 +7,8 @@ use visionclaw_server::{
     api_routes,
     config::AppFullSettings,
     handlers::{
-        client_messages_handler, consolidated_health_handler, graph_export_handler,
-        mcp_relay_handler::mcp_relay_handler,
-        metrics_handler, nostr_handler,
-        presence_handler::{
-            new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
-        },
-        socket_flow_handler::socket_flow_handler,
-        speech_socket_handler::speech_socket_handler,
+        graph_export_handler, metrics_handler, nostr_handler,
+        presence_handler::{new_room_registry, new_seen_nonce_cache, PresenceHandlerState},
         validation_handler,
     },
     services::nostr_bridge::NostrBridge,
@@ -29,8 +23,6 @@ use visionclaw_server::{
 
 use actix_cors::Cors;
 use actix_web::{middleware, web, App, HttpServer};
-use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
 // DEPRECATED: std::future imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: Actix dev imports removed (were for ErrorRecoveryMiddleware)
 // DEPRECATED: LocalBoxFuture import removed (was for ErrorRecoveryMiddleware)
@@ -247,6 +239,13 @@ async fn main() -> std::io::Result<()> {
     // up to this point on a machine without a GPU.
     visionclaw_server::services::signed_decision::startup_check_or_exit();
 
+    // One server per data directory, held until this process ends: what makes a
+    // signature single-use is in memory. Before any store is opened.
+    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
+    let _sole_process =
+        visionclaw_server::utils::sole_process::claim(std::path::Path::new(&data_dir))
+            .inspect_err(|e| error!("Refusing to start: {e}"))?;
+
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
 
@@ -373,7 +372,6 @@ async fn main() -> std::io::Result<()> {
     // SQLite settings repository for routes (ADR-11 §D5).
     // SettingsActor removed: OptimizedSettingsActor in AppState is the single source of truth.
     info!("Initializing SQLite settings repository for routes");
-    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
     let persistence_membership =
         visionclaw_server::services::data_reconciliation::StoreManifest::from_process();
     info!(
@@ -1061,6 +1059,9 @@ async fn main() -> std::io::Result<()> {
             };
 
             let app = App::new()
+            // Innermost, so it runs before every check of a signature and
+            // inside the timeout.
+            .wrap(visionclaw_server::middleware::SignedBody)
             .wrap(middleware::Logger::default())
             .wrap(cors)
             .wrap(middleware::Compress::default())
@@ -1119,57 +1120,21 @@ async fn main() -> std::io::Result<()> {
             #[cfg(feature = "solid-pod-embed")]
             let app = app.app_data(solid_state.clone());
 
-            // HTTP 402 payment + exchange state and `/pay/*` routes.
-            // Endpoints are inert until PAY_ENABLED=true (`.info` reports disabled,
-            // gated routes return 403), so this is safe to mount unconditionally.
+            // HTTP 402 payment + exchange state for `/pay/*`. The endpoints are inert
+            // until PAY_ENABLED=true (`.info` reports disabled, gated routes return
+            // 403), so they are safe to mount unconditionally.
             #[cfg(feature = "solid-pod-embed")]
             let app = app
                 .app_data(pay_config_data.clone())
                 .app_data(pay_ledger_data.clone())
-                .app_data(pay_exchange_data.clone())
-                .configure(visionclaw_server::handlers::pay_handler::configure_pay_routes);
+                .app_data(pay_exchange_data.clone());
 
             app
-            // Root-level k8s/Docker probes (the /api/* variants below are kept for back-compat)
-            .route("/healthz", web::get().to(consolidated_health_handler::liveness_probe))
-            .route("/readyz", web::get().to(consolidated_health_handler::readiness_probe))
-            .route("/wss", web::get().to(socket_flow_handler))
-            // ADR-059 §1: authenticated inbound agent_action ingest (agentbox → VisionClaw)
-            .route("/wss/agent-events", web::get().to(visionclaw_server::agent_events::agent_events_ws))
-            .route("/ws/speech", web::get().to(speech_socket_handler))
-            .route("/ws/mcp-relay", web::get().to(mcp_relay_handler))
-
-            .route("/ws/client-messages", web::get().to(client_messages_handler::websocket_client_messages))
-            // PRD-008 §5.3: XR presence WebSocket — Quest 3 native APK multi-user sync
-            .route("/ws/presence", web::get().to(ws_presence))
-            // OpenAPI/Swagger documentation
-            .service(
-                SwaggerUi::new("/swagger-ui/{_:.*}")
-                    .url("/api-docs/openapi.json", visionclaw_server::openapi::ApiDoc::openapi())
-            )
-            .service(
-                web::scope("/api")
-                    // Pre-demo security fix #1 (audit 2026-08-21): when
-                    // PUBLIC_DEMO=read-only, reject every mutating method on the
-                    // whole /api scope with 403. Inert (passthrough) by default.
-                    .wrap(visionclaw_server::middleware::PublicDemoGuard::from_env())
-                    // ADR-142 multi-user RBAC: central gate over the whole /api
-                    // scope. Public reads pass through; mutations require an
-                    // authenticated Editor+, /api/settings writes require
-                    // WriteSettings, and /api/admin/* requires Admin. Auth
-                    // endpoints (/api/auth/*) and client-logs are allowlisted.
-                    // Mode via RBAC_GATE_MODE (enforce|report; default enforce).
-                    .wrap(visionclaw_server::middleware::RbacGate::from_env())
-                    // Every `/api` route, in `api_routes` so that tests enumerate the same
-                    // tree the server mounts (`api_routes::tests`).
-                    .configure(|cfg| {
-                        api_routes::configure(
-                            cfg,
-                            graph_export_data.clone(),
-                            memory_cloud_query_limit.clone(),
-                        )
-                    }),
-            )
+            // Every route, with the gate in front of `/api`: `api_routes`, so that the
+            // tests drive the very tree the server mounts.
+            .configure(|cfg| {
+                api_routes::mount(cfg, graph_export_data.clone(), memory_cloud_query_limit.clone())
+            })
         })
         // Keep a dup of each connection's fd so a /wss client that never reads
         // can be closed from outside its stalled session actor.

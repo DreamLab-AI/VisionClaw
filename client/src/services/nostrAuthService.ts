@@ -324,7 +324,9 @@ class NostrAuthService {
    * Returns base64-encoded signed event for the Authorization header.
    * Prefers local passkey-derived key, falls back to NIP-07 extension.
    */
-  public async signRequest(url: string, method: string, body?: string): Promise<string> {
+  public async signRequest(target: string, method: string, body?: string): Promise<string> {
+    // The server refuses a signature that does not name the host it is for.
+    const url = new URL(target, window.location.origin).href;
     // Prefer local key (passkey-derived) over NIP-07 extension
     if (this.localPrivateKey) {
       recordSignature(method, url);

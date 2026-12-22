@@ -19,11 +19,12 @@ use crate::actors::task_orchestrator_actor::TaskOrchestratorActor;
 use crate::actors::CreateTask;
 use crate::handlers::bots_handler::settings_assistant_task;
 use crate::services::speech_service::SpeechService;
-use crate::types::speech::SpeechOptions;
+use crate::services::voice_authority::{authorise, VoiceAction};
+use crate::types::speech::{SpeechOptions, Transcript};
 
 #[derive(Message)]
 #[rtype(result = "()")]
-struct VoiceLine(String);
+struct VoiceLine(Transcript);
 
 /// Verbs that signal the user wants to CHANGE something.
 const CONFIG_VERBS: &[&str] = &[
@@ -116,10 +117,14 @@ impl VoiceInterfaceActor {
         })
     }
 
-    fn speak(&self, text: String) {
+    /// Speak to the user who asked.
+    fn speak(&self, text: String, listener: String) {
         let speech = self.speech.clone();
         tokio::spawn(async move {
-            if let Err(e) = speech.text_to_speech(text, SpeechOptions::default()).await {
+            if let Err(e) = speech
+                .text_to_speech(text, SpeechOptions::default(), &listener)
+                .await
+            {
                 warn!("[VoiceInterface] TTS confirmation failed: {e}");
             }
         });
@@ -137,7 +142,10 @@ impl Actor for VoiceInterfaceActor {
             let mut rx = speech.subscribe_to_transcriptions();
             loop {
                 match rx.recv().await {
-                    Ok(line) => addr.do_send(VoiceLine(line)),
+                    // Only the user's own words: the service's lines on this
+                    // stream are not requests.
+                    Ok(line) if line.spoken => addr.do_send(VoiceLine(line)),
+                    Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                         warn!("[VoiceInterface] transcription stream lagged ({n} skipped)");
                     }
@@ -152,17 +160,22 @@ impl Handler<VoiceLine> for VoiceInterfaceActor {
     type Result = ();
 
     fn handle(&mut self, VoiceLine(line): VoiceLine, ctx: &mut Self::Context) {
-        let Some(command) = parse_interface_intent(&line) else {
+        let Some(command) = parse_interface_intent(&line.text) else {
             return;
         };
-        info!("[VoiceInterface] spoken configuration request: \"{command}\"");
+        let listener = line.speaker.pubkey.clone();
+        if let Err(refusal) = authorise(&line.speaker, VoiceAction::ChangeSettings) {
+            self.speak(refusal.to_string(), listener);
+            return;
+        }
+        info!("[VoiceInterface] spoken configuration request from {listener}");
         let settings_base = std::env::var("VISIONCLAW_INTERNAL_URL")
             .unwrap_or_else(|_| "http://visionclaw_container:4000".to_string());
         let provider = std::env::var("PRIMARY_PROVIDER").unwrap_or_else(|_| "gemini".to_string());
         let task = settings_assistant_task(&command, "", &settings_base);
         let orchestrator = self.orchestrator.clone();
 
-        self.speak("Adjusting the interface.".to_string());
+        self.speak("Adjusting the interface.".to_string(), listener.clone());
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 orchestrator
@@ -176,13 +189,16 @@ impl Handler<VoiceLine> for VoiceInterfaceActor {
                     })
                     .await
             })
-            .map(|result, act, _ctx| match result {
+            .map(move |result, act, _ctx| match result {
                 Ok(Ok(resp)) => {
                     info!("[VoiceInterface] settings assistant task {}", resp.task_id);
                 }
                 Ok(Err(e)) => {
                     warn!("[VoiceInterface] settings assistant dispatch failed: {e}");
-                    act.speak("Sorry — the settings assistant is unavailable.".into());
+                    act.speak(
+                        "Sorry — the settings assistant is unavailable.".into(),
+                        listener,
+                    );
                 }
                 Err(e) => warn!("[VoiceInterface] orchestrator mailbox error: {e}"),
             }),

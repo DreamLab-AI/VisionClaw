@@ -12,7 +12,9 @@
 //!   status 2;
 //! * in development the binary states, in one log line, that agent-only
 //!   sign-off is enabled by default, and goes on starting (the test stops it
-//!   there, before it reaches the device).
+//!   there, before it reaches the device);
+//! * a data directory another server is using refuses start-up, since what
+//!   makes a signature single-use is in one process's memory.
 //!
 //! The route table is not built here: it is constructed inside
 //! `HttpServer::new` from the application state, which needs the GPU actors,
@@ -173,4 +175,18 @@ fn development_states_that_agent_only_sign_off_is_enabled() {
         "the notice came after application state started:\n{}",
         seen.join("\n")
     );
+}
+
+#[test]
+fn a_data_directory_in_use_refuses_start_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
+    let mut cmd = server(&dir);
+    cmd.env("DATA_DIR", &data);
+    let (code, out) = run_to_exit(cmd);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("another VisionClaw server already uses"), "{out}");
+    let stores: Vec<_> = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(stores, ["visionclaw-server.lock"], "no store was opened");
 }

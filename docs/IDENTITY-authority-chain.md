@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.5
+version: 0.1.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.6 (2026-12-22): no header names the caller: `X-Nostr-Pubkey` is not read; `/api/client-logs` needs a signed-in user."
   - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
   - "0.1.5 (2026-12-21): room admission, first step (ADR-2157 decisions 8 and 9): the RoomAdmission port exists, private rooms admit only listed keys, every room has a member cap. The NIP-29 source of membership remains proposed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157, ADR-2160 and ADR-2161 add a Proposed section: the RoomAdmission port, key pinning, the single credential path and revocation of a LiveKit token (per-SFU key custody, a reconciler), and the single node federation key held by agentbox (audit round 2). Current State and Invariants untouched; ADR-2013 reading recorded. Drafted against e74bcddc7."
@@ -142,8 +143,9 @@ the whole `/api` scope — closing the "15+ endpoints missing auth" gap in one
 place. Matching is **whole-segment** (`segments`/`has_segment_prefix`, `:61`),
 so `/api/administrator` does not inherit `/api/admin`. Policy:
 
-- Public (no auth): `/api/auth/*`, `/api/client-logs`, `/api/health[z]`,
-  `/api/readyz` (`PUBLIC_SEGMENT_PREFIXES`, `:52`).
+- Public (no auth): `/api/auth/*`, `/api/health[z]`, `/api/readyz`
+  (`PUBLIC_SEGMENT_PREFIXES`).
+- `POST /api/client-logs` → any signed-in user (`Authenticated`).
 - `/api/admin/*` → `Admin` for every method (`:147`).
 - Safe methods (GET/HEAD/OPTIONS) → public when `RBAC_PUBLIC_READS` on, else
   `ReadOnly` (`:151`).
@@ -153,8 +155,8 @@ On a gated route the middleware pulls `NostrService` from app data and calls
 `verify_access` (`rbac_gate.rs:286` → `auth.rs:191`), then injects the
 authenticated pubkey into request extensions for downstream handlers. `verify_access` accepts
 two request realms in order: NIP-98 (`Authorization: Nostr …`, primary) and, only while legacy
-sessions are enabled, the `X-Nostr-Pubkey` + `X-Nostr-Token` pair (`auth.rs:329-365`,
-`validate_session`); a request with neither gets 401, an identified caller below the level 403
+sessions are enabled, a session token in `X-Nostr-Token`, whose owner the server looks up
+(`session_user`); a request with neither gets 401, an identified caller below the level 403
 (ADR-2009).
 
 ### Shipped posture: open by default
@@ -181,7 +183,7 @@ they need a named security profile before multi-tenant use.
 
 ### Dev-auth triple gate
 
-`Bearer dev-session-token` (arbitrary `X-Nostr-Pubkey`) is accepted **only**
+`Bearer dev-session-token` (always the user `dev-user`, never one the request names) is accepted **only**
 when all three hold (acceptance site `auth.rs:307`, `dev_bypass_permitted_for_addr`
 `:139`, request-level gate `dev_bypass_permitted` `:164`): compile-time
 `debug_assertions`/`dev-auth` feature, runtime `DEV_AUTH_LOOPBACK=1`, **and** a

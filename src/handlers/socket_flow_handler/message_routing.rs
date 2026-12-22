@@ -24,7 +24,7 @@ impl SocketFlowServer {
         }
         // debug, not info: drag updates and relayed beat frames arrive at up to
         // tens of Hz and would flood the log (and copy route ids into it).
-        debug!("Received text message: {}", text);
+        debug!("Received text message of {} bytes", text.len());
         self.last_activity = std::time::Instant::now();
 
         match serde_json::from_str::<serde_json::Value>(text) {
@@ -62,7 +62,7 @@ impl SocketFlowServer {
                     }
                 }
                 _ => {
-                    warn!("[WebSocket] Unknown message type: {:?}", msg);
+                    warn!("[WebSocket] Unknown message type: {:?}", msg.get("type"));
                 }
             },
             Err(e) => {

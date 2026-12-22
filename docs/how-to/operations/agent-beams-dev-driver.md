@@ -3,7 +3,7 @@ title: Embody a swarm and stream agent-action beams (dev driver)
 description: How to register agent nodes in VisionClaw and stream 0x23 AGENT_ACTION beams into every connected client (web and headset) from a script, and which auth realm each step needs.
 category: how-to
 tags: [agents, beams, agent-events, nip98, xr, dev]
-updated-date: 2026-09-02
+updated-date: 2026-12-22
 difficulty-level: intermediate
 ---
 
@@ -29,9 +29,14 @@ node scripts/dev/agent-beams-driver.cjs 15        # minutes to stream
 
 | Step | Call | Auth realm |
 |---|---|---|
-| 1. Login | `POST /api/auth/nostr` with any validly signed Nostr event (kind 22242, content `login`) | none; the response is wrapped: `{success, data:{user, token, expires_at, features}}` |
-| 2. Register agents | `POST /api/bots/update` `{nodes:[Agent…], edges:[]}` | session realm: headers `X-Nostr-Pubkey` + `X-Nostr-Token: <token>` |
-| 3. Stream actions | WebSocket `/wss/agent-events?token=<token>` sending `notifications/agent_action` JSON-RPC | session token (query or header) |
+| 1. Register agents | `POST /api/bots/update` `{nodes:[Agent…], edges:[]}` | `Authorization: Nostr <event>`: a NIP-98 event for this URL and method |
+| 2. Stream actions | WebSocket `/wss/agent-events` sending `notifications/agent_action` JSON-RPC | the same header, signed for `GET` and the socket's URL |
+
+The driver's key needs the editor role: it prints its public key, which an
+administrator grants the role. The signed URL must be one of the server's own
+addresses, so add the one in `VISIONCLAW_URL` to `VISIONCLAW_PUBLIC_ORIGINS`
+(`http://visionclaw_container:4000` is known without setting anything). A token
+in the address or a session token opens no agent socket.
 
 Posted agents are not graph nodes (ADR-2142 amendment, 2026-11-01). The server's
 real-agent producer gives each one a stable wire id in the real-agent band
@@ -55,17 +60,6 @@ create, delete, link, transform. `params.message_type` is `35` (`0x23`) and
   (`render_store.rs`, `agent_beam.gdshader`).
 - Server: `agent-events: ingest socket open (session_pubkey=…)` in the backend
   log; rejections would log as warnings from `agent_events::ingest`.
-
-## Why the session realm and not NIP-98
-
-`POST /api/bots/update` validates a NIP-98 header twice on one request
-(`utils::auth::verify_access` and then `settings::auth_extractor`), so the
-single-use replay cache (ADR-2002) rejects the second check with
-`401 Token replayed`. Until that is fixed, sign in once and use the session
-token. `Authorization: Bearer <token>` on its own returns
-`403 Authentication required`; the session realm is the two `X-Nostr-*`
-headers. `Bearer dev-session-token` only works with `DEV_AUTH_LOOPBACK=1`
-(ADR-2012), which the dev compose does not set.
 
 ## The production path (agentbox hooks)
 

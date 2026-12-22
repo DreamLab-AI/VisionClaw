@@ -111,6 +111,21 @@ pub async fn effective_access_level(pubkey: &str, nostr_service: &NostrService) 
 /// unambiguous about which writes came in unauthenticated on a dev headset.
 pub const DEV_MODE_PUBKEY: &str = "dev-mode-local-admin";
 
+/// Who `Bearer dev-session-token` signs in as. A development token proves no
+/// key, so it never acts as a real user, whatever the request names.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
+pub const DEV_TOKEN_USER: &str = "dev-user";
+
+/// The user whose live legacy session the `X-Nostr-Token` header carries. The
+/// token alone says who that is.
+pub(crate) async fn session_user(
+    req: &HttpRequest,
+    nostr_service: &NostrService,
+) -> Option<crate::models::protected_settings::NostrUser> {
+    let token = req.headers().get("X-Nostr-Token")?.to_str().ok()?;
+    nostr_service.get_session(token).await
+}
+
 /// Whether the **LAN-local full bypass** is active: every request is treated as
 /// an authenticated dev admin, with NO NIP-98 signature, dev-token header, or
 /// peer-origin check. This is the "desktop dev mode" for a 100%-local headset
@@ -243,34 +258,13 @@ fn routed_path_of(req: &HttpRequest) -> String {
 
 /// The absolute URL a NIP-98 `u` tag must name for `req`.
 ///
-/// Behind a proxy, `connection_info` would report the internal scheme and host,
-/// so the proxy's `X-Forwarded-Proto` / `X-Forwarded-Host` win. The host must
-/// carry the port the client dialled: a headset on the LAN signs
-/// `http://host:3001/...`, and a host stripped of its port can never match that
-/// `u` tag (`urls_match` compares host and path; the scheme is not decisive).
-/// The production nginx therefore forwards `X-Forwarded-Host $http_host`
-/// (owner decision 2026-10-02, Q3). Every NIP-98 entry point — `verify_access`,
-/// the settings extractor and the `/wss` authenticate frame — uses this one
-/// reconstruction so they cannot drift apart.
+/// The host is always one of the server's configured addresses (or loopback),
+/// never simply the one the request names: see [`crate::utils::public_origin`].
+/// Among those, the forwarded host says which one the client dialled, port
+/// included. Every NIP-98 entry point, HTTP and socket, uses this one function
+/// so they cannot drift apart.
 pub fn nip98_request_url(req: &HttpRequest) -> String {
-    let conn_info = req.connection_info();
-    let header = |name: &str| {
-        req.headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| !v.is_empty())
-    };
-    let scheme = header("X-Forwarded-Proto").unwrap_or_else(|| conn_info.scheme());
-    let host = header("X-Forwarded-Host").unwrap_or_else(|| conn_info.host());
-    format!(
-        "{}://{}{}",
-        scheme,
-        host,
-        req.uri()
-            .path_and_query()
-            .map(|pq| pq.as_str())
-            .unwrap_or("/")
-    )
+    crate::utils::public_origin::OwnOrigins::from_env().signed_url(req)
 }
 
 pub async fn verify_access(
@@ -321,16 +315,10 @@ pub async fn verify_access(
         {
             if auth_value == "Bearer dev-session-token" {
                 if dev_bypass_permitted(req) {
-                    let pubkey = req
-                        .headers()
-                        .get("X-Nostr-Pubkey")
-                        .and_then(|h| h.to_str().ok())
-                        .unwrap_or("dev-user")
-                        .to_string();
                     debug!(
-                        "dev-auth: Bearer dev-session-token accepted (loopback + DEV_AUTH_LOOPBACK) for {pubkey}"
+                        "dev-auth: Bearer dev-session-token accepted (loopback + DEV_AUTH_LOOPBACK)"
                     );
-                    return Ok(pubkey);
+                    return Ok(DEV_TOKEN_USER.to_string());
                 } else {
                     warn!(
                         "dev-auth: rejected dev-session-token — requires DEV_AUTH_LOOPBACK=1 and a loopback peer (peer={:?})",
@@ -431,49 +419,19 @@ pub async fn verify_access(
         }
     }
 
-    // --- Legacy path: X-Nostr-Pubkey + X-Nostr-Token ---
-    let pubkey = match req.headers().get("X-Nostr-Pubkey") {
-        Some(value) => value.to_str().unwrap_or("").to_string(),
-        None => {
-            warn!("Missing Nostr pubkey in request headers");
-            debug!(
-                request_id = %request_id,
-                "Authentication failed - missing pubkey header"
-            );
-            return Err(HttpResponse::Unauthorized().body("Authentication required"));
-        }
-    };
-
-    let token = match req.headers().get("X-Nostr-Token") {
-        Some(value) => value.to_str().unwrap_or("").to_string(),
-        None => {
-            warn!("Missing Nostr token in request headers");
-            debug!(
-                request_id = %request_id,
-                has_pubkey = true,
-                "Authentication failed - missing token header"
-            );
-            return Err(HttpResponse::Unauthorized().body("Authentication required"));
-        }
-    };
-
-    debug!(
-        request_id = %request_id,
-        has_pubkey = !pubkey.is_empty(),
-        has_token = !token.is_empty(),
-        pubkey_prefix = %&pubkey.chars().take(8).collect::<String>(),
-        "Authentication headers extracted"
-    );
-
-    if !nostr_service.validate_session(&pubkey, &token).await {
-        warn!("Invalid or expired session for user {}", pubkey);
+    // --- Legacy path: X-Nostr-Token ---
+    if !req.headers().contains_key("X-Nostr-Token") {
         debug!(
             request_id = %request_id,
-            pubkey = %pubkey,
-            "Session validation failed"
+            "Authentication failed - no signature and no session token"
         );
-        return Err(HttpResponse::Unauthorized().body("Invalid or expired session"));
+        return Err(HttpResponse::Unauthorized().body("Authentication required"));
     }
+    let Some(user) = session_user(req, nostr_service).await else {
+        warn!("[{}] Invalid or expired session", request_id);
+        return Err(HttpResponse::Unauthorized().body("Invalid or expired session"));
+    };
+    let pubkey = user.pubkey;
 
     info!(
         request_id = %request_id,
@@ -724,12 +682,13 @@ mod access_level_tests {
 /// `https://<domain>`. The client signs exactly the URL it dialled. These tests
 /// read the nginx configs the images bake (`Dockerfile.production:236`,
 /// `Dockerfile.unified:306`), apply each `location`'s `proxy_set_header`
-/// directives to a client `Host`, rebuild the URL with [`nip98_request_url`],
+/// directives to a client `Host`, rebuild the URL as [`super::nip98_request_url`]
+/// does with that address configured,
 /// and require the signed token to validate.
 #[cfg(test)]
 mod nip98_proxy_tests {
-    use super::nip98_request_url;
     use crate::utils::nip98::{generate_nip98_token, validate_nip98_token, Nip98Config};
+    use crate::utils::public_origin::OwnOrigins;
     use actix_web::test::TestRequest;
     use nostr_sdk::prelude::Keys;
 
@@ -821,7 +780,12 @@ mod nip98_proxy_tests {
                 req = req.insert_header((name, value));
             }
         }
-        let expected = nip98_request_url(&req.to_http_request());
+        let expected = OwnOrigins::new(|name| {
+            (name == "VISIONCLAW_PUBLIC_ORIGINS").then(|| {
+                "https://visionclaw.example.org,http://trust.lan:3001,http://dev.lan:3001".into()
+            })
+        })
+        .signed_url(&req.to_http_request());
         validate_nip98_token(&token, &expected, method, None)
             .map(|_| ())
             .map_err(|e| format!("{e} (server rebuilt `{expected}`)"))
@@ -849,7 +813,7 @@ mod nip98_proxy_tests {
         signed_request_validates(
             PROD_NGINX,
             PROD_WS,
-            "ws://trust.lan:3001/wss",
+            "http://trust.lan:3001/wss",
             "trust.lan:3001",
             "/wss",
             "GET",
@@ -884,7 +848,7 @@ mod nip98_proxy_tests {
         signed_request_validates(
             DEV_NGINX,
             "location /wss {",
-            "ws://dev.lan:3001/wss",
+            "http://dev.lan:3001/wss",
             "dev.lan:3001",
             "/wss",
             "GET",

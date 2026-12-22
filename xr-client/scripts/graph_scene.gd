@@ -2869,17 +2869,15 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # Primary: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
 # the URL must be the exact request URL incl. query so the server's tag check
 # passes. This is the same signing path hud.gd's decide POST uses. Falls back to
-# the legacy dev bearer (+ X-Nostr-Pubkey, which the server's Bearer path requires)
-# only when no real secret was supplied — the dev flow. In release builds the dev
-# bearer 401s, so a real secret is mandatory there.
+# the legacy dev bearer (which the server takes as its own dev user) only when no
+# real secret was supplied — the dev flow. In release builds the dev bearer
+# 401s, so a real secret is mandatory there.
 func _auth_headers(url: String, method: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
 		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method)))
 	else:
 		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
-		if _nostr_auth != null and _nostr_auth.has_method("pubkey_hex"):
-			headers.push_back("X-Nostr-Pubkey: %s" % str(_nostr_auth.pubkey_hex()))
 	headers.push_back("Content-Type: application/json")
 	return headers
 

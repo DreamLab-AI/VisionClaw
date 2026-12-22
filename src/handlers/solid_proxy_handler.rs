@@ -196,30 +196,7 @@ impl SolidPodState {
 
         let token = &auth_str[6..]; // Skip "Nostr "
 
-        // Reconstruct the request URL for NIP-98 validation.
-        // Behind a TLS-terminating proxy, prefer X-Forwarded-* headers.
-        let conn_info = req.connection_info();
-        let scheme = req
-            .headers()
-            .get("X-Forwarded-Proto")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_else(|| conn_info.scheme());
-        let host = req
-            .headers()
-            .get("X-Forwarded-Host")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_else(|| conn_info.host());
-        let path = req
-            .headers()
-            .get("X-Forwarded-URI")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_else(|| {
-                req.uri()
-                    .path_and_query()
-                    .map(|pq| pq.as_str())
-                    .unwrap_or("/")
-            });
-        let expected_url = format!("{}://{}{}", scheme, host, path);
+        let expected_url = crate::utils::auth::nip98_request_url(req);
         let expected_method = req.method().as_str();
 
         match validate_nip98_token(token, &expected_url, expected_method, None) {
@@ -1105,7 +1082,11 @@ fn build_pod_root_acl(pubkey: &str, _pod_base: &str) -> solid_pod_rs::wac::AclDo
         id: Some("#owner".into()),
         r#type: Some("acl:Authorization".into()),
         agent: Some(IdOrIds::Single(IdRef {
-            id: format!("did:nostr:{}", pubkey),
+            // Rules are matched by exact text against the caller's canonical DID.
+            id: format!(
+                "did:nostr:{}",
+                crate::services::role_store::canonicalise_pubkey(pubkey)
+            ),
         })),
         agent_class: None,
         agent_group: None,
@@ -1406,32 +1387,7 @@ async fn get_user_from_request(
 
     // Try NIP-98 first (primary authentication path)
     if auth_str.starts_with("Nostr ") {
-        // Scope the connection-info borrow (a RefCell guard) so it is released
-        // before the verification await below.
-        let request_url = {
-            let conn_info = req.connection_info();
-            let scheme = req
-                .headers()
-                .get("X-Forwarded-Proto")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_else(|| conn_info.scheme());
-            let host = req
-                .headers()
-                .get("X-Forwarded-Host")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_else(|| conn_info.host());
-            let path = req
-                .headers()
-                .get("X-Forwarded-URI")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_else(|| {
-                    req.uri()
-                        .path_and_query()
-                        .map(|pq| pq.as_str())
-                        .unwrap_or("/")
-                });
-            format!("{}://{}{}", scheme, host, path)
-        };
+        let request_url = crate::utils::auth::nip98_request_url(req);
         let request_method = req.method().as_str();
 
         // ADR-2205: pod management acts for the account's own signer, so a
@@ -1467,6 +1423,9 @@ async fn get_user_from_request(
 use actix::{Actor, ActorContext, StreamHandler};
 use actix_web_actors::ws;
 
+/// How many resources one notification socket may watch.
+const MAX_SUBSCRIPTIONS: usize = 256;
+
 /// WebSocket actor for solid-0.1 notifications backed by storage events
 ///
 /// ADR-2066: the `storage_rx` field this actor used to carry (a
@@ -1477,18 +1436,23 @@ use actix_web_actors::ws;
 /// handled at the handler level" was aspirational, not real wiring. Removed; the
 /// actor only tracks subscriptions for filtering, as it always actually did.
 pub struct SolidNotificationWs {
-    /// User identity for the connection
-    user_identity: Option<UserIdentity>,
+    /// Who the connection is for
+    pubkey: Option<String>,
     /// Subscribed resources
     subscriptions: Vec<String>,
 }
 
 impl SolidNotificationWs {
-    pub fn new(user_identity: Option<UserIdentity>) -> Self {
+    pub fn new(pubkey: Option<String>) -> Self {
         Self {
-            user_identity,
+            pubkey,
             subscriptions: Vec::new(),
         }
+    }
+
+    /// The user, for the log. What the client sends is never logged.
+    fn user(&self) -> &str {
+        self.pubkey.as_deref().unwrap_or("anonymous")
     }
 }
 
@@ -1498,9 +1462,7 @@ impl Actor for SolidNotificationWs {
     fn started(&mut self, _ctx: &mut Self::Context) {
         info!(
             "Solid notification WebSocket started for user: {:?}",
-            self.user_identity
-                .as_ref()
-                .map(|u| &u.pubkey[..16.min(u.pubkey.len())])
+            self.pubkey.as_ref().map(|p| &p[..16.min(p.len())])
         );
     }
 
@@ -1537,12 +1499,23 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
     fn handle(&mut self, msg: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
         match msg {
             Ok(ws::Message::Text(text)) => {
-                debug!("Received solid notification message: {}", text);
+                debug!("Received {} bytes of solid notification text", text.len());
 
                 match serde_json::from_str::<SolidNotificationMessage>(&text) {
                     Ok(SolidNotificationMessage::Subscribe { resource }) => {
-                        info!("Client subscribing to: {}", resource);
+                        if self.subscriptions.len() >= MAX_SUBSCRIPTIONS {
+                            warn!(
+                                "Solid notifications: {} reached the subscription limit",
+                                self.user()
+                            );
+                            return;
+                        }
                         self.subscriptions.push(resource.clone());
+                        info!(
+                            "Solid notifications: {} subscribed, {} in all",
+                            self.user(),
+                            self.subscriptions.len()
+                        );
 
                         // ADR-2066: no storage watcher is registered anywhere for
                         // this resource — there was never any handler-level wiring
@@ -1550,16 +1523,18 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                         // `storage_rx` field this comment used to justify has been
                         // removed). This actor only tracks subscriptions for
                         // client-side filtering; it does not push change events.
-                        debug!("Subscription registered for: {}", resource);
-
                         let ack = SolidNotificationMessage::Ack { resource };
                         if let Ok(json) = serde_json::to_string(&ack) {
                             ctx.text(json);
                         }
                     }
                     Ok(SolidNotificationMessage::Unsubscribe { resource }) => {
-                        info!("Client unsubscribing from: {}", resource);
                         self.subscriptions.retain(|r| r != &resource);
+                        info!(
+                            "Solid notifications: {} unsubscribed, {} left",
+                            self.user(),
+                            self.subscriptions.len()
+                        );
                     }
                     Ok(SolidNotificationMessage::Ping) => {
                         let pong = SolidNotificationMessage::Pong;
@@ -1567,11 +1542,15 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                             ctx.text(json);
                         }
                     }
-                    Ok(msg) => {
-                        debug!("Received other solid message: {:?}", msg);
+                    Ok(_) => {
+                        debug!("Solid notifications: a message only the server sends");
                     }
                     Err(e) => {
-                        warn!("Failed to parse solid notification message: {}", e);
+                        warn!(
+                            "Solid notifications: unreadable message from {} ({:?} error)",
+                            self.user(),
+                            e.classify()
+                        );
                     }
                 }
             }
@@ -1583,7 +1562,8 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
                 warn!("Binary messages not supported for solid notifications");
             }
             Ok(ws::Message::Close(reason)) => {
-                info!("WebSocket close requested: {:?}", reason);
+                let code = reason.map(|r| u16::from(r.code));
+                info!("Solid notifications: {} closed ({code:?})", self.user());
                 ctx.stop();
             }
             Ok(ws::Message::Continuation(_)) => {
@@ -1602,21 +1582,20 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotification
 pub async fn handle_solid_notifications_ws(
     req: HttpRequest,
     stream: web::Payload,
-    state: web::Data<SolidPodState>,
+    _state: web::Data<SolidPodState>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let user_identity = state.extract_user_identity(&req);
-
-    if let Some(ref identity) = user_identity {
-        debug!(
-            "Solid notifications WebSocket connecting for user: {}...",
-            &identity.pubkey[..16.min(identity.pubkey.len())]
-        );
-    } else {
-        debug!("Solid notifications WebSocket connecting (anonymous)");
-    }
-
-    let ws_actor = SolidNotificationWs::new(user_identity);
-    ws::start(ws_actor, &req, stream)
+    let nostr = req.app_data::<web::Data<crate::services::nostr_service::NostrService>>();
+    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
+        &req,
+        nostr.map(|n| n.get_ref()),
+    )
+    .await
+    {
+        Ok(admission) => admission,
+        Err(refused) => return Ok(refused),
+    };
+    let ws_actor = SolidNotificationWs::new(admission.identity.as_ref().map(|i| i.pubkey.clone()));
+    admission.start(ws_actor, &req, stream)
 }
 
 // ============================================================================
@@ -1893,6 +1872,20 @@ mod wac_inheritance_tests {
             None,
             "/pod/a.ttl",
             AccessMode::Read,
+            None
+        ));
+    }
+
+    #[test]
+    fn the_pod_rule_names_the_owner_as_requests_do() {
+        let key = "ab".repeat(32);
+        let acl = build_pod_root_acl(&key.to_ascii_uppercase(), "/pod");
+        let owner = format!("did:nostr:{key}");
+        assert!(evaluate_access(
+            Some(&acl),
+            Some(&owner),
+            "/",
+            AccessMode::Write,
             None
         ));
     }

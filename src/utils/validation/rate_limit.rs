@@ -1,4 +1,4 @@
-use actix_web::{dev::ServiceRequest, HttpRequest, HttpResponse, Result};
+use actix_web::{dev::ServiceRequest, http::header::HeaderMap, HttpRequest, HttpResponse, Result};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -383,38 +383,71 @@ pub struct RateLimitStats {
     pub config: RateLimitConfig,
 }
 
-pub fn extract_client_id(req: &HttpRequest) -> String {
-    let real_ip = req
-        .headers()
-        .get("X-Real-IP")
-        .or_else(|| req.headers().get("X-Forwarded-For"))
-        .and_then(|hv| hv.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok());
+/// The address a request is counted against.
+///
+/// Normally that is the TCP peer. Only a proxy of ours may say it speaks for
+/// someone else: one on this machine (nginx runs beside the server), or one
+/// listed in `VISIONCLAW_TRUSTED_PROXIES` (comma-separated addresses or
+/// networks). From any other peer the forwarding headers are ignored, since a
+/// caller can write what it likes in them.
+pub fn client_address(peer: Option<IpAddr>, headers: &HeaderMap) -> String {
+    let proxies = std::env::var("VISIONCLAW_TRUSTED_PROXIES").unwrap_or_default();
+    address_behind(peer, headers, &proxies)
+}
 
-    let ip = real_ip.or_else(|| req.peer_addr().map(|addr| addr.ip()));
-
-    match ip {
-        Some(addr) => addr.to_string(),
-        None => "unknown".to_string(),
+/// Each proxy appends the address it was called from to `X-Forwarded-For`, so
+/// the client is the first address from the right that is not a proxy of ours;
+/// whatever stands left of it is the client's own claim. `X-Real-IP` counts only
+/// without that header: a proxy may have copied it from one a client can write.
+fn address_behind(peer: Option<IpAddr>, headers: &HeaderMap, proxies: &str) -> String {
+    let trusted = |ip: IpAddr| ip.is_loopback() || proxies.split(',').any(|p| covers(p, ip));
+    let address = |v: &str| v.trim().parse::<IpAddr>().ok();
+    let last = |name: &str| {
+        headers
+            .get_all(name)
+            .last()
+            .map(|v| v.to_str().unwrap_or(""))
+    };
+    let Some(mut client) = peer else {
+        return "unknown".to_string();
+    };
+    if let Some(hops) = last("X-Forwarded-For") {
+        for hop in hops.rsplit(',') {
+            match address(hop) {
+                Some(hop) if trusted(client) => client = hop,
+                _ => break,
+            }
+        }
+    } else if trusted(client) {
+        client = last("X-Real-IP").and_then(address).unwrap_or(client);
     }
+    client.to_string()
+}
+
+/// Whether `ip` is the address `entry`, or in the network `entry` (`10.0.0.0/8`).
+fn covers(entry: &str, ip: IpAddr) -> bool {
+    let bits = |ip: IpAddr| match ip {
+        IpAddr::V4(v4) => (u128::from(u32::from(v4)) << 96, 32),
+        IpAddr::V6(v6) => (u128::from(v6), 128),
+    };
+    let (base, length) = match entry.trim().split_once('/') {
+        Some((base, length)) => (base, length.parse::<u32>().ok()),
+        None => (entry.trim(), Some(128)),
+    };
+    let (Ok(base), Some(length)) = (base.parse::<IpAddr>(), length) else {
+        return false;
+    };
+    let ((base, width), (ip, ip_width)) = (bits(base), bits(ip));
+    let length = if entry.contains('/') { length } else { width };
+    width == ip_width && length <= width && (base ^ ip).checked_shr(128 - length).unwrap_or(0) == 0
+}
+
+pub fn extract_client_id(req: &HttpRequest) -> String {
+    client_address(req.peer_addr().map(|a| a.ip()), req.headers())
 }
 
 pub fn extract_client_id_from_service_request(req: &ServiceRequest) -> String {
-    let real_ip = req
-        .headers()
-        .get("X-Real-IP")
-        .or_else(|| req.headers().get("X-Forwarded-For"))
-        .and_then(|hv| hv.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok());
-
-    let ip = real_ip.or_else(|| req.peer_addr().map(|addr| addr.ip()));
-
-    match ip {
-        Some(addr) => addr.to_string(),
-        None => "unknown".to_string(),
-    }
+    client_address(req.peer_addr().map(|a| a.ip()), req.headers())
 }
 
 pub fn create_rate_limit_response(client_id: &str, limiter: &RateLimiter) -> Result<HttpResponse> {
@@ -502,6 +535,84 @@ impl EndpointRateLimits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_our_own_proxy_may_name_another_client() {
+        let from = |peer: &str, headers: &[(&'static str, &str)]| {
+            let mut req = actix_web::test::TestRequest::default()
+                .peer_addr(format!("{peer}:1").parse().unwrap());
+            for (k, v) in headers {
+                req = req.insert_header((*k, *v));
+            }
+            extract_client_id(&req.to_http_request())
+        };
+        let real = ("X-Real-IP", "198.51.100.9");
+        assert_eq!(from("203.0.113.7", &[real]), "203.0.113.7");
+        assert_eq!(
+            from("203.0.113.7", &[("X-Forwarded-For", "198.51.100.9")]),
+            "203.0.113.7"
+        );
+        assert_eq!(from("127.0.0.1", &[real]), "198.51.100.9");
+        // The caller wrote the first entry, our proxy the last.
+        assert_eq!(
+            from(
+                "127.0.0.1",
+                &[("X-Forwarded-For", "192.0.2.1, 198.51.100.9")]
+            ),
+            "198.51.100.9"
+        );
+        assert_eq!(from("127.0.0.1", &[("X-Real-IP", "junk")]), "127.0.0.1");
+        // A caller who reaches our proxy directly writes `CF-Connecting-IP`,
+        // which it copies to `X-Real-IP`, and all but the last entry.
+        assert_eq!(
+            from(
+                "127.0.0.1",
+                &[
+                    ("X-Real-IP", "192.0.2.1"),
+                    ("X-Forwarded-For", "192.0.2.1, 198.51.100.9")
+                ]
+            ),
+            "198.51.100.9"
+        );
+    }
+
+    #[test]
+    fn a_listed_proxy_is_looked_through() {
+        let behind = |proxies: &str, peer: &str, chain: &str| {
+            let req = actix_web::test::TestRequest::default()
+                .insert_header(("X-Forwarded-For", chain))
+                .to_http_request();
+            address_behind(Some(peer.parse().unwrap()), req.headers(), proxies)
+        };
+        // The tunnel: the client's claim, the client, the tunnel, then nginx.
+        let tunnel = "192.0.2.1, 198.51.100.9, 172.18.0.5";
+        for proxies in ["172.18.0.5", "10.0.0.1, 172.18.0.0/16"] {
+            assert_eq!(behind(proxies, "127.0.0.1", tunnel), "198.51.100.9");
+        }
+        assert_eq!(behind("", "127.0.0.1", tunnel), "172.18.0.5");
+        // Someone else on the local network, naming the tunnel.
+        let direct = "198.51.100.9, 172.18.0.5, 192.168.1.20";
+        assert_eq!(behind("172.18.0.0/16", "127.0.0.1", direct), "192.168.1.20");
+        assert_eq!(behind("172.18.0.5", "127.0.0.1", "junk"), "127.0.0.1");
+        assert_eq!(behind("172.18.0.5", "172.18.0.5", ""), "172.18.0.5");
+    }
+
+    #[test]
+    fn a_proxy_entry_is_an_address_or_a_network() {
+        let covers = |entry: &str, ip: &str| covers(entry, ip.parse().unwrap());
+        assert!(covers("10.1.2.3", "10.1.2.3"));
+        assert!(!covers("10.1.2.3", "10.1.2.4"));
+        assert!(covers("10.1.0.0/16", "10.1.255.1"));
+        assert!(!covers("10.1.0.0/16", "10.2.0.1"));
+        assert!(covers("fd00::/8", "fd12::1"));
+        assert!(covers("fd00::1", "fd00::1"));
+        assert!(!covers("fd00::1", "fd00::2"));
+        assert!(!covers("0.0.0.0/0", "::1"));
+        assert!(covers("0.0.0.0/0", "192.0.2.1"));
+        for junk in ["", "x", "10.0.0.0/33", "10.0.0.0/", "/8"] {
+            assert!(!covers(junk, "10.0.0.1"), "{junk:?}");
+        }
+    }
 
     #[tokio::test]
     async fn test_rate_limiter_basic() {
