@@ -108,6 +108,10 @@ optionality are governed structurally, not by these named vars (see divergences)
   unattributed and writes nothing back; a body `broker_pubkey` and the HTTP
   caller's identity are never attribution. A replay of the same signed event
   is a no-op.
+- `POST /api/ingest/writeback` and `POST /api/decisions/record` write without a
+  human-signed decision and have no known caller, so both answer 403
+  `unsigned_write_disabled` unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`.
+  The rules below and in ADR-2006 apply once they are enabled.
 - `POST /api/ingest/writeback` requires an authenticated caller with Admin or
   Owner and attributes to that caller; a disagreeing `approvedBy` is refused.
 

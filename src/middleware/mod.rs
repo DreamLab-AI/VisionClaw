@@ -6,6 +6,7 @@ pub mod rate_limit;
 pub mod rbac_gate;
 pub mod timeout;
 pub mod unsigned_write_audit;
+pub mod unsigned_write_switch;
 
 pub use auth::{get_authenticated_user, AuthenticatedUser, RequireAuth};
 pub use public_demo::PublicDemoGuard;

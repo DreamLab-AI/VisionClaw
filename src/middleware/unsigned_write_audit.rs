@@ -11,6 +11,9 @@
 //! | [`Surface::Ontology`] | every mutating `/api/ontology/*` route except the read-only `POST /query` and `POST /sparql` | power user (Admin or Owner) |
 //! | [`Surface::OntologyDerived`] | `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | power user (Admin or Owner) |
 //!
+//! The first two are off unless the operator enables them
+//! ([`unsigned_write_switch`](super::unsigned_write_switch)).
+//!
 //! Whether they should require a signed decision is the owner's decision, not
 //! made yet. Until it is, this middleware leaves a record of what was written:
 //! after a mutating request returns a success status, it appends one

@@ -3,10 +3,12 @@
 //! `POST /api/decisions/record`, and the mutating `/api/ontology/*` routes
 //! with `/api/ontology/derived`.
 //!
-//! Whether these should require a human-signed decision is the owner's
-//! decision, not yet made. This test does not gate anything; it records
-//! exactly who may write through each surface today, so any change to that
-//! (by the owner's ruling or by accident) is a visible, deliberate diff. Every
+//! The first two are off unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
+//! (`middleware::unsigned_write_switch`): the first phase checks that nobody
+//! writes through them without it, the second who may once it is set. Whether
+//! the `/api/ontology/*` routes should require a human-signed decision is the
+//! owner's decision, not yet made. The table records exactly who may write
+//! through each surface, so any change to that is a visible diff. Every
 //! successful write through them is also recorded by
 //! `middleware::unsigned_write_audit` (tested there).
 //!
@@ -80,6 +82,7 @@ async fn who_may_write_through_each_unsigned_surface_today() {
     std::env::remove_var("VISIONCLAW_DEV_MODE");
     std::env::remove_var("POWER_USER_PUBKEYS");
     std::env::remove_var("RBAC_DEFAULT_ROLE");
+    std::env::remove_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES");
 
     let conn = Connection::open_in_memory().await.expect("open db");
     let roles = Arc::new(RoleStore::new(Arc::new(conn)).await.expect("role store"));
@@ -118,6 +121,62 @@ async fn who_may_write_through_each_unsigned_surface_today() {
     )
     .await;
 
+    // Off by default: the owner's own well-formed request is refused, with the
+    // signed paths and the setting in the message. Anything but `1` is off.
+    for value in [None, Some(""), Some("0"), Some("true")] {
+        match value {
+            None => std::env::remove_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES"),
+            Some(v) => std::env::set_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES", v),
+        }
+        for (path, body) in [
+            (
+                "/api/ingest/writeback",
+                r#"{"decision":{"caseId":"case-1","decision":"approve"}}"#,
+            ),
+            (
+                "/api/decisions/record",
+                r#"{"summary":"s","rationale":"r"}"#,
+            ),
+        ] {
+            let uri = fresh(path);
+            let req = test::TestRequest::post()
+                .uri(&uri)
+                .insert_header(("Authorization", signed(&owner, "POST", &uri)))
+                .insert_header(("Content-Type", "application/json"))
+                .set_payload(body)
+                .to_request();
+            let res = test::call_service(&app, req).await;
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path} {value:?}");
+            let refusal: serde_json::Value = test::read_body_json(res).await;
+            assert_eq!(refusal["code"], "unsigned_write_disabled", "{refusal}");
+            let message = refusal["error"].as_str().unwrap();
+            for named in [
+                "vault propose",
+                "vault apply",
+                "/api/enrichment-proposals/{id}/decide",
+                "VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1",
+            ] {
+                assert!(message.contains(named), "{named} not in {message}");
+            }
+
+            // An anonymous caller learns nothing about it.
+            let req = test::TestRequest::post().uri(&fresh(path)).to_request();
+            let res = test::call_service(&app, req).await;
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{path} {value:?}");
+        }
+    }
+    // Reading a decision's trace is not a write.
+    let uri = fresh("/api/decisions/urn%3Ax/trace");
+    let req = test::TestRequest::get()
+        .uri(&uri)
+        .insert_header(("Authorization", signed(&owner, "GET", &uri)))
+        .to_request();
+    assert_ne!(
+        test::call_service(&app, req).await.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    std::env::set_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES", "1");
     use Outcome::{Allowed as A, Forbidden as F};
     // (method, path, [viewer, editor, admin, owner]); anonymous is always 401.
     let table: &[(&str, &str, [Outcome; 4])] = &[

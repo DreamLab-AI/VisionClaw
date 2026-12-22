@@ -105,6 +105,7 @@ fails fast rather than fall back to an insecure default.
 | `CORS_ALLOWED_ORIGINS` | string (CSV) | dev origins | Allowed CORS origins. Production must include the public domain so nginx can forward the real `Origin`. |
 | `MANAGEMENT_API_KEY` | string | *required in prod* | Bearer key for the management API. |
 | `POWER_USER_PUBKEYS` | string (CSV) | `""` | Nostr pubkeys granted elevated control-surface rights. |
+| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` | `1` or unset | unset (off) | Enables `POST /api/ingest/writeback` and `POST /api/decisions/record`, which change shared knowledge without a human-signed decision. Any value but `1` leaves both refusing with 403 `unsigned_write_disabled`. |
 | `MOCK_AGENTS` | boolean | `false` | Dev-only: serve synthetic agents. Never enable in production. |
 
 ---

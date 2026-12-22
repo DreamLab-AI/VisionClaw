@@ -12,6 +12,9 @@
 //! `web::Data<AppState>` extraction (→ 500) rather than 404-ing. A non-404 proves
 //! the route MATCHED; a 404 would mean it is unregistered (the exact GOV-4 bug).
 //!
+//! The route is off by default; the guard switches it on, so the handler itself
+//! is reached (`tests/unsigned_write_paths_auth.rs` covers the refusal).
+//!
 //! Since 2026-12-20 the handler also requires an authenticated caller entitled
 //! to decide and attributes the approval to that caller, never to `approvedBy`;
 //! those rules are unit-tested beside the handler
@@ -22,6 +25,7 @@ use visionclaw_server::handlers::configure_ingest_writeback_routes;
 
 #[actix_web::test]
 async fn ingest_writeback_route_is_reachable() {
+    std::env::set_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES", "1");
     let app = test::init_service(
         App::new().service(web::scope("/api").configure(configure_ingest_writeback_routes)),
     )
@@ -52,6 +56,11 @@ async fn ingest_writeback_route_is_reachable() {
         StatusCode::NOT_FOUND,
         "POST /api/ingest/writeback must be reachable (the git-bridge WriteBackSaga target), got {}",
         resp.status()
+    );
+    assert_ne!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "the switch refused an enabled route"
     );
 }
 

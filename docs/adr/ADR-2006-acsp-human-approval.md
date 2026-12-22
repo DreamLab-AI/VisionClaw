@@ -156,3 +156,9 @@ From now on every successful write through them leaves one row in the role store
 So neither can act as an approval, and no refusal was added. **The cost of leaving it:** a person who chooses `amend` or `delegate` closes the case. Nothing is amended or handed on, and nothing tells them so.
 
 **Tests, which passed when written because they pin existing behaviour:** `amend_and_delegate_close_the_case_and_apply_nothing`, `an_amend_or_delegate_supersession_stops_the_approval`, `classify_matches_status_mapping`.
+
+## Note — 2026-12-22: two of the three unsigned surfaces are off by default
+
+`POST /api/ingest/writeback` and `POST /api/decisions/record` now answer 403 `unsigned_write_disabled`, naming the signed paths, unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1` (`src/middleware/unsigned_write_switch.rs`). A search of this repository, its clients, scripts and crates, and of the estate's other checkouts found no caller outside the retired Agentbox. Enabled, they behave and are recorded as the note of 2026-12-21 describes. `tests/unsigned_write_paths_auth.rs` checks both states.
+
+This is a default, not the owner's ruling, and one commit holds all of it so that it can be reverted alone. The mutating `/api/ontology/*` routes are unchanged and still wait for that ruling.

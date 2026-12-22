@@ -10,11 +10,16 @@
 //! write-back on an approval, emits `broker:case_decided`, and publishes
 //! nothing to the forum (there is no signed decision to forward).
 //!
+//! ## Off by default
+//!
+//! Its caller was in the retired Agentbox, so the route refuses everything
+//! unless the operator sets `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
+//! ([`crate::middleware::unsigned_write_switch`]).
+//!
 //! ## Who may write, and how the write is recorded
 //!
 //! An approval reaching this route changes shared knowledge with no signed
-//! decision. Whether the route may write at all is the owner's open decision;
-//! until it is made the write stays, and is recorded as exactly what it is:
+//! decision. When it is enabled the write is recorded as exactly what it is:
 //!
 //! * the caller must be authenticated (NIP-98, verified by `RbacGate` or here)
 //!   and hold a role entitled to decide: [`DECIDE_LEVEL`], i.e. Admin or Owner
@@ -218,6 +223,9 @@ pub(crate) fn writeback_admission(
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::resource("/ingest/writeback")
+            .wrap(actix_web::middleware::from_fn(
+                crate::middleware::unsigned_write_switch::refuse_unless_allowed,
+            ))
             // Records every successful write-back: it cites no signed decision
             // (the owner's decision is pending; see `unsigned_write_audit`).
             .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
