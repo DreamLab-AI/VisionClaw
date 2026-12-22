@@ -373,7 +373,13 @@ mod tests {
         assert_eq!(Rules::for_path("knowledge/A.md", some), FLAG);
         assert_eq!(Rules::for_path("A.md", some), FLAG);
         assert_eq!(Rules::for_path("working/A.md", None), FLAG);
-        for path in ["working/A.md", "./working/A.md", "knowledge/A.md", "A.md", "working/misc/A.md"] {
+        for path in [
+            "working/A.md",
+            "./working/A.md",
+            "knowledge/A.md",
+            "A.md",
+            "working/misc/A.md",
+        ] {
             assert_eq!(Rules::strictest_for_path(path), Rules::for_path(path, some));
         }
     }
