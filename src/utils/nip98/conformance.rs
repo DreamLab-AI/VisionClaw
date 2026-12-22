@@ -65,7 +65,7 @@ enum Caller {
 }
 
 impl Caller {
-    fn present<'a>(self, body: Option<&'a str>) -> (Option<&'a str>, BodyBinding) {
+    fn present(self, body: Option<&str>) -> (Option<&str>, BodyBinding) {
         match self {
             Caller::DeclaresItsBinding if body.is_some() => (body, BodyBinding::Required),
             Caller::DeclaresItsBinding => (None, BodyBinding::NoBody),
