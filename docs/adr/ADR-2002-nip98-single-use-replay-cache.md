@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f397dbcfd776147d589b6cfc959951a6ec0a1b95
+verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -252,3 +252,7 @@ the production admission code.
 The corpus does not cover `urls_match`, which is looser than the corpus's equality rule: it ignores
 the scheme, accepts an origin-form `u`, and drops an `/api` prefix and trailing slashes. The
 decision (two replay layers, one single-use cache per process) is unchanged.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits described in the section above. Both layers hold. The freshness window is still symmetric at 60 s, now against a clock passed in by the entry point; the claim is still the last step, after the signature, and goes through `admit_signed_in` under one lock. The corpus's `replay` vectors run that code. `cargo test --lib nip98`: 48 passed.

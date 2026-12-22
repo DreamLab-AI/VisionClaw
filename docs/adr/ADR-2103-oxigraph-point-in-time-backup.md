@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7c1437959f65e8fe9e45e2a29d568b38d5a4e4a
+verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -256,3 +256,7 @@ the owner's call.
 
 `implementation_status` stays `partial`: a timed cold restore of live data on the deployed host with this
 check, and figures the owner accepts, are still open. `decision_status` stays `proposed`.
+
+## Re-verification — 2026-12-22 (`bd1b49b28`)
+
+Governed change since `c7c143795`: `tests/restore_roundtrip.rs` gained the append-only test and `docs/how-to/store-backup-restore.md` two links, both described in the section above. `run.rs`, `checkpoint.rs`, `src/services/ontology_checkpoint.rs` and `src/services/data_reconciliation.rs` are unchanged. The live state recorded on 2026-11-23 was not looked at again.
