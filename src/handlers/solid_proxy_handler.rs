@@ -58,7 +58,7 @@ use solid_pod_rs::ldp::{
     vary_header, ConditionalOutcome, PatchDialect, PreferHeader, ACCEPT_PATCH, ACCEPT_POST,
 };
 #[cfg(feature = "solid-pod-embed")]
-use solid_pod_rs::wac::{evaluate_access, method_to_mode};
+use solid_pod_rs::wac::{effective_acl_target, evaluate_access, method_to_mode, AccessMode};
 #[cfg(feature = "solid-pod-embed")]
 use solid_pod_rs::Storage;
 
@@ -369,7 +369,7 @@ pub async fn handle_solid_proxy(
         "GET" => handle_get(&state.storage, &req, &storage_path).await,
         "HEAD" => handle_head(&state.storage, &storage_path).await,
         "PUT" => handle_put(&state.storage, &req, &storage_path, body).await,
-        "POST" => handle_post(&state.storage, &req, &storage_path, body).await,
+        "POST" => handle_post(&state.storage, &req, &storage_path, agent.as_deref(), body).await,
         "DELETE" => handle_delete(&state.storage, &storage_path).await,
         "PATCH" => handle_patch(&state.storage, &req, &storage_path, body).await,
         _ => HttpResponse::MethodNotAllowed().json(SolidProxyError {
@@ -617,6 +617,9 @@ async fn handle_put(
             }
         }
 
+        if let Some(refused) = refuse_no_rules(path, &body) {
+            return refused;
+        }
         match storage
             .put(path, Bytes::from(body.to_vec()), content_type)
             .await
@@ -646,6 +649,7 @@ async fn handle_post(
     storage: &Arc<FsBackend>,
     req: &HttpRequest,
     container_path: &str,
+    agent: Option<&str>,
     body: web::Bytes,
 ) -> HttpResponse {
     let content_type = req
@@ -664,6 +668,34 @@ async fn handle_post(
                 details: Some(e.to_string()),
             });
         }
+    };
+
+    // The caller may add to the container. The name they ask for may need more:
+    // Control for an access document, Write for one that is taken.
+    let (_, needed) = governed(&child_path, AccessMode::Append);
+    let child_path = if needed == AccessMode::Control {
+        if !pod_rules_allow(storage, agent, &child_path, needed).await {
+            return HttpResponse::Forbidden().json(SolidProxyError {
+                error: "Access denied".to_string(),
+                details: Some(format!("WAC denies {needed:?} access to {child_path}")),
+            });
+        }
+        child_path
+    } else if storage.exists(&child_path).await.unwrap_or(true)
+        && !pod_rules_allow(storage, agent, &child_path, AccessMode::Write).await
+    {
+        // A Slug is a hint: the server picks a free name instead.
+        match resolve_slug(container_path, None) {
+            Ok(free) => free,
+            Err(e) => {
+                return HttpResponse::BadRequest().json(SolidProxyError {
+                    error: "Invalid container".to_string(),
+                    details: Some(e.to_string()),
+                });
+            }
+        }
+    } else {
+        child_path
     };
 
     // Check if this is a container creation
@@ -698,6 +730,9 @@ async fn handle_post(
             }
         }
     } else {
+        if let Some(refused) = refuse_no_rules(&child_path, &body) {
+            return refused;
+        }
         match storage
             .put(&child_path, Bytes::from(body.to_vec()), content_type)
             .await
@@ -803,6 +838,9 @@ async fn handle_patch(
             match outcome {
                 Ok(patch_out) => {
                     let new_body = patch_out.graph.to_ntriples();
+                    if let Some(refused) = refuse_no_rules(path, new_body.as_bytes()) {
+                        return refused;
+                    }
                     match storage
                         .put(
                             path,
@@ -840,6 +878,9 @@ async fn handle_patch(
                         ldp::PatchCreateOutcome::Applied { graph, .. } => graph,
                     };
                     let new_body = new_graph.to_ntriples();
+                    if let Some(refused) = refuse_no_rules(path, new_body.as_bytes()) {
+                        return refused;
+                    }
                     let ct = "application/n-triples";
                     match storage
                         .put(path, Bytes::from(new_body.into_bytes()), ct)
@@ -875,6 +916,45 @@ async fn handle_patch(
     }
 }
 
+/// What a request for `mode` on `path` has to be allowed: for an access or
+/// metadata document, Control of what it describes, whether it is read or
+/// written (`effective_acl_target`); for anything else, the request itself.
+///
+/// The storage takes `//` and a trailing `/` as the plain name, and a disk may
+/// ignore the case of letters, so a name that differs only in these counts too.
+#[cfg(feature = "solid-pod-embed")]
+fn governed(path: &str, mode: AccessMode) -> (String, AccessMode) {
+    let names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
+    let plain = format!("/{}", names.join("/"));
+    for suffix in [".acl", ".meta"] {
+        let stem = plain.len().saturating_sub(suffix.len());
+        if plain
+            .get(stem..)
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+        {
+            return effective_acl_target(&format!("{}{suffix}", &plain[..stem]), mode);
+        }
+    }
+    (path.to_string(), mode)
+}
+
+/// The answer to storing `body` at `path` if that is an access document and
+/// `body` holds no rules. Such a document lets nobody in, so whoever stored it
+/// could not correct it.
+#[cfg(feature = "solid-pod-embed")]
+fn refuse_no_rules(path: &str, body: &[u8]) -> Option<HttpResponse> {
+    let name = path.trim_end_matches('/').to_ascii_lowercase();
+    let holds_rules = || {
+        parse_acl_body(body).is_some_and(|rules| rules.graph.is_some_and(|rules| !rules.is_empty()))
+    };
+    (name.ends_with(".acl") && !holds_rules()).then(|| {
+        HttpResponse::UnprocessableEntity().json(SolidProxyError {
+            error: "Not an access document".to_string(),
+            details: Some("It must hold access rules, as JSON-LD or Turtle".to_string()),
+        })
+    })
+}
+
 /// Whether the pod's rules allow `agent` this access to the resource at `path`:
 /// its own `.acl` if it has one, else the nearest container's.
 #[cfg(feature = "solid-pod-embed")]
@@ -882,9 +962,9 @@ pub(crate) async fn pod_rules_allow(
     storage: &Arc<FsBackend>,
     agent: Option<&str>,
     path: &str,
-    mode: solid_pod_rs::wac::AccessMode,
+    mode: AccessMode,
 ) -> bool {
-    let path = FsBackend::authorization_path(path);
+    let (path, mode) = governed(&FsBackend::authorization_path(path), mode);
     let rules = load_acl_for_path(storage, &path).await;
     evaluate_access(rules.as_ref(), agent, &path, mode, None)
 }
@@ -1637,7 +1717,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 mod wac_inheritance_tests {
     use super::*;
     use bytes::Bytes;
-    use solid_pod_rs::wac::{evaluate_access, AccessMode, IdOrIds, IdRef};
+    use solid_pod_rs::wac::{IdOrIds, IdRef};
 
     /// The pod root ACL the host writes, except that the public rule names
     /// the pod container absolutely (`/pod/`), so `accessTo` would cover the

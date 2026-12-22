@@ -1727,6 +1727,136 @@ async fn a_pods_owner_rules_that_pod_alone() {
     }
 }
 
+/// One rule of an access document: `modes` on a folder and what is in it.
+fn grant(keys: &Keys, modes: &[&str]) -> Value {
+    let modes: Vec<_> = modes
+        .iter()
+        .map(|m| json!({"@id": format!("acl:{m}")}))
+        .collect();
+    json!({
+        "@id": format!("#{}", uuid::Uuid::new_v4()),
+        "@type": "acl:Authorization",
+        "acl:agent": {"@id": format!("did:nostr:{}", keys.public_key().to_hex())},
+        "acl:accessTo": {"@id": "./"},
+        "acl:default": {"@id": "./"},
+        "acl:mode": modes,
+    })
+}
+
+/// Reading or writing the document that says who may do what takes Control of
+/// what it speaks for (WAC), however the request spells its name.
+#[actix_web::test]
+async fn an_access_document_needs_control() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let shared = format!("{home}/shared");
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Write"]),
+        grant(&w.admin, &["Read", "Write"]),
+    ]})
+    .to_string();
+    let rule = format!("{shared}/.acl");
+    let (code, said) = pod(&w, &w.editor, "PUT", &rule, &rules).await;
+    assert_eq!(code, 201, "{said}");
+    let before = stored(&w);
+
+    let names = [
+        ".acl",
+        ".ACL",
+        ".Acl",
+        "%2Eacl",
+        ".%61cl",
+        "%2e%41%43%4c",
+        "/.acl",
+        ".acl/",
+        "note.acl",
+        "note.aCl",
+        ".meta",
+        "note.meta",
+        "note.META",
+    ];
+    for guest in [&w.other_editor, &w.admin] {
+        for name in names {
+            for method in ["GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+                let more = [("Content-Type", "text/n3")];
+                let path = format!("{shared}/{name}");
+                let code = pod_ask(&w, guest, method, &path, &more).await;
+                assert_eq!(code, 403, "{method} {name}");
+            }
+        }
+        for slug in [".acl", ".ACL", "note.acl", ".meta", "note.Meta"] {
+            let code = pod_ask(&w, guest, "POST", &format!("{shared}/"), &[("Slug", slug)]).await;
+            assert_eq!(code, 403, "POST {slug}");
+        }
+        let there = [("Destination", rule.as_str())];
+        for method in ["COPY", "MOVE"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/x"), &there).await;
+            assert!(code >= 400, "{method}: {code}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+    assert_eq!(
+        pod(&w, &w.editor, "GET", &rule, "").await,
+        (200, rules.clone())
+    );
+
+    // What they were given still works, as does everything for the owner.
+    let note = format!("{shared}/note");
+    assert_eq!(pod_ask(&w, &w.other_editor, "PUT", &note, &[]).await, 201);
+    assert_eq!(pod_ask(&w, &w.other_editor, "GET", &note, &[]).await, 403);
+    assert_eq!(pod_ask(&w, &w.admin, "GET", &note, &[]).await, 200);
+    let own = format!("{note}.acl");
+    for (method, body, want) in [
+        ("PUT", "no rules", 422),
+        ("PUT", "{}", 422),
+        ("PUT", rules.as_str(), 201),
+        ("HEAD", "", 200),
+        ("GET", "", 200),
+        ("PUT", rules.as_str(), 201),
+        ("DELETE", "", 204),
+    ] {
+        let (code, said) = pod(&w, &w.editor, method, &own, body).await;
+        assert_eq!(code, want, "the owner: {method} {body}: {said}");
+    }
+    let slug = [("Slug", "note.meta")];
+    let code = pod_ask(&w, &w.editor, "POST", &format!("{shared}/"), &slug).await;
+    assert_eq!(code, 201, "the owner: POST");
+    let slug = [("Slug", "note.acl")];
+    let code = pod_ask(&w, &w.editor, "POST", &format!("{shared}/"), &slug).await;
+    assert_eq!(code, 422, "the owner: POST of what holds no rules");
+    let patch = [("Content-Type", "application/sparql-update")];
+    let code = pod_ask(&w, &w.editor, "PATCH", &rule, &patch).await;
+    assert_eq!(code, 422, "the owner: PATCH that leaves no rules");
+    let (code, _) = pod(&w, &w.editor, "GET", &rule, "").await;
+    assert_eq!(code, 200, "the owner still controls the folder");
+}
+
+/// Append adds: a name already taken is a hint the server does not follow.
+#[actix_web::test]
+async fn adding_to_a_folder_replaces_nothing_without_write() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let inbox = format!("{}/inbox/", own_pod(&w, &w.editor).await);
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Append"]),
+    ]});
+    let rule = format!("{inbox}.acl");
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &rules.to_string()).await;
+    assert_eq!(code, 201);
+    let first = format!("{inbox}first");
+    assert_eq!(pod(&w, &w.editor, "PUT", &first, "kept").await.0, 201);
+    for slug in ["first", "second"] {
+        let code = pod_ask(&w, &w.other_editor, "POST", &inbox, &[("Slug", slug)]).await;
+        assert_eq!(code, 201, "{slug}");
+    }
+    assert_eq!(pod(&w, &w.editor, "GET", &first, "").await.1, "kept");
+    let second = pod(&w, &w.editor, "GET", &format!("{inbox}second"), "").await;
+    assert_eq!(second, (200, "written by the caller".into()));
+}
+
 /// `solid-0.1`: one line of text to a frame.
 async fn line(ws: &mut Ws) -> Option<String> {
     let end = tokio::time::Instant::now() + QUIET;
