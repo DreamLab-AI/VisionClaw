@@ -558,6 +558,17 @@ impl World {
         (case_id, request, decision)
     }
 
+    /// [`Self::change`], whatever `vault apply` answers.
+    fn try_change(&self, after: &str, extra: &[&str]) -> (String, Run) {
+        let staged = self.repo.parent().unwrap().join("staged.md");
+        std::fs::write(&staged, after).unwrap();
+        let (case_id, request) =
+            self.propose_level("content", &[&["--diff", staged.to_str().unwrap()], extra].concat());
+        self.decide(HUMAN, &request, "approve");
+        let run = self.apply(&case_id, false, &[]);
+        (case_id, run)
+    }
+
     /// The files in the vault's directory other than the page.
     fn others(&self) -> Vec<PathBuf> {
         std::fs::read_dir(self.repo.join("knowledge"))
@@ -1640,4 +1651,27 @@ fn a_diff_that_writes_a_review_is_refused() {
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("[REVIEW_STAMP_CHANGED]"), "{}", run.stdout);
     assert_eq!(w.page(), BEFORE);
+}
+
+/// Every case that noted what it was about to write counts, whatever its run
+/// went on to record: here the run was killed with the page written, and the
+/// case was then rejected.
+#[test]
+#[cfg(debug_assertions)]
+fn a_change_a_killed_run_wrote_and_a_person_rejected_is_not_built_on() {
+    for at in ["exchanged", "written"] {
+        let w = World::new();
+        w.commit();
+        let (first, request) = w.propose(AFTER);
+        let decision = w.decide(HUMAN, &request, "approve");
+        stopped_at(&w, &first, at);
+        w.supersede(HUMAN, &decision, "reject");
+        w.commit();
+        let page = w.page();
+        let (_, run) = w.try_change(&page.replace("body\n", "a better body\n"), &[]);
+        assert_eq!(run.code, 2, "{at}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[OVERTURNED_BENEATH]"), "{at}: {}", run.stdout);
+        assert!(run.stdout.contains(&format!("NEEDS A PERSON {first}")), "{at}: {}", run.stdout);
+        assert_eq!(w.page(), page, "{at}");
+    }
 }

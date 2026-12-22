@@ -366,13 +366,18 @@ impl VaultApplier<'_> {
     /// Every vault case whose page this applier wrote and whose decision is
     /// no longer in force while the page keeps the change, for a person
     /// (independent review 19, B9): each `elevating` case (written, not yet
-    /// receipted), asked of the forum again, read only; and each case a run
+    /// receipted) and each a run stopped on after noting what it was about to
+    /// write, asked of the forum again, read only; and each case a run
     /// closed as superseded after finding its page written. Reported on every
     /// run until the change is out of the page (review 25, finding 7). A forum
     /// that cannot be read now is logged, not reported.
     async fn recheck_written(&self) -> Vec<NeedsPerson> {
         let mut out = Vec::new();
-        for case in case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, CaseState::Elevating).await {
+        for case in self.maybe_written().await {
+            // A receipted case is asked about when it is run again.
+            if matches!(CaseState::parse(&case.status), Some(CaseState::Elevated | CaseState::Superseded)) {
+                continue;
+            }
             match self.recheck(&case).await {
                 Recheck::InForce | Recheck::TakenOut => {}
                 Recheck::Overturned(reason) => out.push(NeedsPerson { case_id: case.case_id, reason }),
@@ -401,6 +406,20 @@ impl VaultApplier<'_> {
                 None
             }
         }
+    }
+
+    /// Every vault case this applier wrote a page for, or may have: each
+    /// recorded as written, and each that noted what it was about to write
+    /// (a run may stop between the write and its record), whatever became of
+    /// it since.
+    async fn maybe_written(&self) -> Vec<EnrichmentProposal> {
+        let mut out = Vec::new();
+        for state in CaseState::ALL {
+            let cases = case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state).await;
+            let recorded = matches!(state, CaseState::Elevated | CaseState::Elevating);
+            out.extend(cases.into_iter().filter(|c| recorded || WriteIntent::recorded(c).is_some()));
+        }
+        out
     }
 
     /// Whether the page still carries `case`'s change
@@ -432,42 +451,40 @@ impl VaultApplier<'_> {
     /// overturned since: the new human stamp would cover it. `Some` when it
     /// would, or when the forum cannot say.
     async fn overturned_beneath(&self, case_id: &str, page: &str, text: &str) -> Option<VaultApplyOutcome> {
-        for state in [CaseState::Elevated, CaseState::Elevating, CaseState::Superseded] {
-            for other in case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state).await {
-                let same_page = other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
-                let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
-                if other.case_id == case_id || !same_page || !kept() {
-                    continue;
-                }
-                let why = if state == CaseState::Superseded {
-                    self.written_and_superseded(&other).await
-                } else {
-                    match self.recheck(&other).await {
-                        Recheck::InForce | Recheck::TakenOut => None,
-                        Recheck::Overturned(why) => Some(why),
-                        Recheck::Unknown(f) => {
-                            let f = ForumFailure::new(
-                                f.class,
-                                format!(
-                                    "this page also carries the change of case {}, and whether that still stands could not \
-                                     be asked: {}; nothing was written",
-                                    other.case_id, f.why
-                                ),
-                            );
-                            case_application::fail(self.repo, case_id, &f.why).await;
-                            return Some(held(case_id, &f));
-                        }
+        for other in self.maybe_written().await {
+            let same_page = other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
+            let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
+            if other.case_id == case_id || !same_page || !kept() {
+                continue;
+            }
+            let why = if CaseState::parse(&other.status) == Some(CaseState::Superseded) {
+                self.written_and_superseded(&other).await
+            } else {
+                match self.recheck(&other).await {
+                    Recheck::InForce | Recheck::TakenOut => None,
+                    Recheck::Overturned(why) => Some(why),
+                    Recheck::Unknown(f) => {
+                        let f = ForumFailure::new(
+                            f.class,
+                            format!(
+                                "this page also carries the change of case {}, and whether that still stands could not \
+                                 be asked: {}; nothing was written",
+                                other.case_id, f.why
+                            ),
+                        );
+                        case_application::fail(self.repo, case_id, &f.why).await;
+                        return Some(held(case_id, &f));
                     }
-                };
-                if let Some(why) = why {
-                    let why = format!(
-                        "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
-                         nothing was written; take that change out first",
-                        other.case_id
-                    );
-                    case_application::fail(self.repo, case_id, &why).await;
-                    return Some(refused(case_id, "OVERTURNED_BENEATH", why));
                 }
+            };
+            if let Some(why) = why {
+                let why = format!(
+                    "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
+                     nothing was written; take that change out first",
+                    other.case_id
+                );
+                case_application::fail(self.repo, case_id, &why).await;
+                return Some(refused(case_id, "OVERTURNED_BENEATH", why));
             }
         }
         None
