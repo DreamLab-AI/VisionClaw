@@ -407,6 +407,11 @@ impl World {
     /// The binary, with the operator's environment reduced to what this test
     /// sets: no profile declared, no custodial switch, the roster given.
     fn command(&self) -> Command {
+        self.command_in(&self.repo)
+    }
+
+    /// [`Self::command`] for the checkout at `repo`.
+    fn command_in(&self, repo: &std::path::Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_vault"));
         for var in [
             "VISIONCLAW_SECURITY_PROFILE",
@@ -430,7 +435,7 @@ impl World {
         }
         cmd.env("NO_PROXY", "127.0.0.1,localhost").env("no_proxy", "127.0.0.1,localhost");
         cmd.env("VISIONCLAW_DECISION_APPROVERS", format!("{},{}:custodial", pk(HUMAN), pk(CUSTODIAN)));
-        cmd.arg("--repo").arg(&self.repo);
+        cmd.arg("--repo").arg(repo);
         cmd
     }
 
@@ -509,7 +514,14 @@ impl World {
 
     /// A decision by `secret` superseding `of` on the same case.
     fn supersede(&self, secret: &str, of: &NostrEvent, action: &str) -> NostrEvent {
-        let d = sign(
+        let d = Self::superseding(secret, of, action);
+        self.publish(&d);
+        d
+    }
+
+    /// [`Self::supersede`], signed but not published.
+    fn superseding(secret: &str, of: &NostrEvent, action: &str) -> NostrEvent {
+        sign(
             secret,
             31403,
             vec![
@@ -519,9 +531,40 @@ impl World {
             json!({ "action": action, "reasoning": "After a second look at the cited source." })
                 .to_string(),
             of.created_at + 1,
+        )
+    }
+
+    /// A first-order decision by the human on `request` with these signed
+    /// bytes.
+    fn decide_with(&self, request: &NostrEvent, content: &str) -> NostrEvent {
+        let d = sign(
+            HUMAN,
+            31403,
+            vec![tag(&["d", d_tag(request).unwrap()]), tag(&["e", &request.id])],
+            content.to_string(),
+            request.created_at.max(now()),
         );
         self.publish(&d);
         d
+    }
+
+    /// Propose `after`, have the human approve it and apply it: the case, its
+    /// request and its decision.
+    fn change(&self, after: &str) -> (String, NostrEvent, NostrEvent) {
+        let (case_id, request) = self.propose(after);
+        let decision = self.decide(HUMAN, &request, "approve");
+        let run = self.apply(&case_id, false, &[]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        (case_id, request, decision)
+    }
+
+    /// The files in the vault's directory other than the page.
+    fn others(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.repo.join("knowledge"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| *p != self.page_path())
+            .collect()
     }
 
     /// The corpus as a git checkout with everything in it committed.
@@ -662,9 +705,9 @@ fn a_hand_written_stamp_naming_the_decision_is_not_receipted() {
 }
 
 /// `vault verify` through the binary: after a real apply, the page is
-/// UNVERIFIABLE OFFLINE with no events, VERIFIED against the forum and
-/// against a directory of the signed events, and INVALID (exit 1) once the
-/// page is edited by hand.
+/// UNVERIFIABLE OFFLINE with no events (14), VERIFIED against the forum and
+/// against a directory of the signed events (0), and INVALID (10) once the page
+/// is edited by hand.
 #[test]
 fn vault_verify_gives_each_verdict() {
     let w = World::new();
@@ -679,7 +722,7 @@ fn vault_verify_gives_each_verdict() {
         World::run(cmd)
     };
     let offline = verify(&[]);
-    assert_eq!(offline.code, 0, "{}{}", offline.stdout, offline.stderr);
+    assert_eq!(offline.code, 14, "{}{}", offline.stdout, offline.stderr);
     assert!(offline.stdout.contains(&format!("UNVERIFIABLE OFFLINE {PAGE}")), "{}", offline.stdout);
     let online = verify(&["--forum-api", &w.forum_url, "--relay", &w.relay_url]);
     assert_eq!(online.code, 0, "{}{}", online.stdout, online.stderr);
@@ -692,7 +735,7 @@ fn vault_verify_gives_each_verdict() {
     assert!(from_dir.stdout.contains(&format!("VERIFIED {PAGE}")), "{}", from_dir.stdout);
     std::fs::write(w.page_path(), w.page().replace("body", "body, edited by hand")).unwrap();
     let edited = verify(&[]);
-    assert_eq!(edited.code, 1, "{}{}", edited.stdout, edited.stderr);
+    assert_eq!(edited.code, 10, "{}{}", edited.stdout, edited.stderr);
     assert!(edited.stdout.contains(&format!("INVALID {PAGE}")), "{}", edited.stdout);
 }
 
@@ -1024,7 +1067,7 @@ fn verify_compares_the_page_with_the_change_that_was_signed() {
                 "{}",
                 honest.stdout
             );
-            assert_eq!(edited.code, 1, "{}{}", edited.stdout, edited.stderr);
+            assert_eq!(edited.code, 10, "{}{}", edited.stdout, edited.stderr);
             assert!(
                 edited.stdout.contains(&format!("INVALID {PAGE}")),
                 "{}",
@@ -1042,7 +1085,7 @@ fn verify_compares_the_page_with_the_change_that_was_signed() {
                     "{}",
                     run.stdout
                 );
-                assert_eq!(run.code, 3, "{}", run.stdout);
+                assert_eq!(run.code, 12, "{}", run.stdout);
             }
         }
     }
@@ -1184,7 +1227,7 @@ fn verify_names_no_private_page_unless_asked() {
             &w.relay_url,
         ]);
         let run = World::run(cmd);
-        assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+        assert_eq!(run.code, 10, "{}{}", run.stdout, run.stderr);
         for name in names {
             assert!(
                 !run.stdout.contains(name) && !run.stderr.contains(name),
@@ -1207,14 +1250,19 @@ fn verify_names_no_private_page_unless_asked() {
     }
 }
 
-/// One run at a time writes a vault, whatever data directory each uses.
+/// One run at a time writes a vault, whatever data directory each uses, and
+/// also when the vault's directory is replaced meanwhile.
 #[test]
 fn a_vault_another_run_is_writing_is_left_alone() {
     let w = World::new();
     let (case_id, request) = w.propose(AFTER);
     w.decide(HUMAN, &request, "approve");
-    let vault = std::fs::File::open(w.repo.join("knowledge")).unwrap();
+    let vault = std::fs::File::open(&w.repo).unwrap();
     vault.try_lock().unwrap();
+    let old = w.repo.parent().unwrap().join("old");
+    std::fs::rename(w.repo.join("knowledge"), old).unwrap();
+    std::fs::create_dir(w.repo.join("knowledge")).unwrap();
+    std::fs::write(w.page_path(), BEFORE).unwrap();
     let run = w.apply(&case_id, false, &[]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     assert!(run.stderr.contains("another vault apply"), "{}", run.stderr);
@@ -1253,11 +1301,307 @@ fn verify_counts_stable_pages_with_no_stamp() {
     )
     .unwrap();
     let run = w.verify(&[]);
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(run.code, 15, "{}{}", run.stdout, run.stderr);
     assert!(
         run.stdout
             .contains("1 page says `status: stable` with no review stamp"),
         "{}",
         run.stdout
     );
+}
+
+/// A page edited by hand after its last reviewed change cannot be changed
+/// again: the signed diff would not show the edit. Refused when proposed, and
+/// again when applied, whoever made the request.
+#[test]
+fn a_hand_edit_is_not_covered_by_the_next_signed_change() {
+    let w = World::new();
+    w.change(AFTER);
+    let reviewed = w.page();
+    let edited = reviewed.replace("body\n", "body\nan unreviewed line\n");
+    std::fs::write(w.page_path(), &edited).unwrap();
+    let after = edited.replace("quality: 0.55", "quality: 0.65");
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, &after).unwrap();
+    let mut cmd = w.command();
+    cmd.args(["propose", "--dry-run", "--level", "content", "--hypothesis", "quality again", "--diff"])
+        .arg(&staged)
+        .arg(PAGE)
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("EDITED_AFTER_REVIEW"), "{}", run.stdout);
+
+    // A request signed all the same.
+    let at = edited.lines().position(|l| l == "quality: 0.55").unwrap() + 1;
+    let diff = format!("--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{at},1 +{at},1 @@\n-quality: 0.55\n+quality: 0.65\n");
+    let p = vault_core::proposal::PatchProposal::new(
+        vault_core::proposal::Level::Content, IRI, PAGE, "h", diff, vec![], "process:vault/1.0", "g",
+        "2027-01-04T00:00:00Z",
+    )
+    .with_base(vault_core::apply::page_digest(Some(&edited)));
+    let case_id = vault_core::apply::case_id_for(&p);
+    let request = sign(PROPOSER, 31402, vec![tag(&["d", &case_id])], serde_json::to_string(&p).unwrap(), now() - 10);
+    w.relay.lock().unwrap().events.push(request.clone());
+    w.forum.lock().unwrap().raise(&request);
+    w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[EDITED_AFTER_REVIEW]"), "{}", run.stdout);
+    assert_eq!(w.page(), edited);
+
+    // Put back as it was reviewed, the page takes the change.
+    std::fs::write(w.page_path(), &reviewed).unwrap();
+    w.change(&reviewed.replace("quality: 0.55", "quality: 0.65"));
+}
+
+/// A second change to a page is not written over a change whose decision has
+/// been overturned, nor while the forum has not settled whether it was; one
+/// that takes the overturned change out is written.
+#[test]
+fn a_change_is_not_written_over_an_overturned_one() {
+    let w = World::new();
+    let (_, _, first) = w.change(AFTER);
+    let (second, request) = w.propose(&w.page().replace("body\n", "a better body\n"));
+    w.decide(HUMAN, &request, "approve");
+    let page = w.page();
+    // On the relay only: the API is behind it.
+    let rejection = World::superseding(HUMAN, &first, "reject");
+    w.relay.lock().unwrap().events.push(rejection.clone());
+    let run = w.apply(&second, false, &[]);
+    assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[not-yet-consistent]"), "{}", run.stdout);
+    assert_eq!(w.page(), page);
+    w.forum.lock().unwrap().project(&rejection);
+    let run = w.apply(&second, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[OVERTURNED_BENEATH]"), "{}", run.stdout);
+    assert_eq!(w.page(), page);
+    w.change(&page.replace("quality: 0.55", "quality: 0.35"));
+}
+
+/// Part of an overturned change left in the page is still that change, though
+/// its stamp is gone and one of its lines was altered.
+#[test]
+fn an_overturned_change_partly_left_in_the_page_is_reported() {
+    let w = World::new();
+    let (case_id, request) = w.propose(&BEFORE.replace("body\n", "body\nfirst claim\nsecond claim\nthird claim\n"));
+    let decision = w.decide(HUMAN, &request, "approve");
+    let row = w.hold_receipt(&decision);
+    assert_eq!(w.apply(&case_id, false, &[]).code, 3);
+    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), row);
+    w.supersede(HUMAN, &decision, "reject");
+    let page = w.page();
+    let (at, end) = (page.find("verified:\n").unwrap(), page.find("---\nbody").unwrap());
+    let left = format!("{}{}", &page[..at], &page[end..]).replace("second claim", "another claim");
+    std::fs::write(w.page_path(), left).unwrap();
+    for n in 0..2 {
+        let run = w.apply(&case_id, false, &[]);
+        assert_eq!(run.code, 2, "run {n}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[WRITTEN_NOT_IN_FORCE]"), "run {n}: {}", run.stdout);
+    }
+    std::fs::write(w.page_path(), BEFORE).unwrap();
+    let run = w.apply(&case_id, false, &[]);
+    assert!(run.stdout.contains("[TAKEN_OUT]"), "{}", run.stdout);
+}
+
+/// A case already receipted is asked of the forum again when it is run again.
+#[test]
+fn a_receipted_case_overturned_since_needs_a_person() {
+    let w = World::new();
+    let (case_id, _, decision) = w.change(AFTER);
+    assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+    w.supersede(HUMAN, &decision, "reject");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 4, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("NEEDS A PERSON"), "{}", run.stdout);
+}
+
+/// A page put back to an earlier applied version says a later change to it
+/// stands, until that change is overturned.
+#[test]
+fn a_page_put_back_to_an_earlier_version_is_superseded() {
+    let w = World::new();
+    w.commit();
+    w.change(AFTER);
+    let first = w.page();
+    w.commit();
+    let (_, _, decision) = w.change(&first.replace("quality: 0.55", "quality: 0.65"));
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 0);
+    std::fs::write(w.page_path(), &first).unwrap();
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 11, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains(&format!("SUPERSEDED {PAGE}")) && run.stdout.contains(&decision.id), "{}", run.stdout);
+    w.supersede(HUMAN, &decision, "reject");
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+}
+
+/// What a script can act on: each condition `vault verify` ends in has a code
+/// of its own.
+#[test]
+fn verify_exit_codes_through_the_binary() {
+    let w = World::new();
+    assert_eq!(w.verify(&[]).code, 16, "nothing to check");
+    assert_eq!(w.verify(&["No Such Page"]).code, 2);
+    w.commit();
+    w.change(AFTER);
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 0);
+    // A shallow clone does not hold the page the change was made to.
+    let shallow = w.repo.parent().unwrap().join("shallow");
+    let out = Command::new("git")
+        .args(["clone", "-q", "--depth", "1"])
+        .arg(format!("file://{}", w.repo.display()))
+        .arg(&shallow)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut cmd = w.command_in(&shallow);
+    cmd.args(["verify", "--forum-api", &w.forum_url, "--relay", &w.relay_url]);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 13, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("shallow clone"), "{}", run.stdout);
+    // The forum does not answer: nothing is said of the page.
+    w.forum.lock().unwrap().down = true;
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains(&format!("NOT CHECKED {PAGE}")), "{}", run.stdout);
+}
+
+/// A tab after a key's colon is the author's, and stays.
+#[test]
+fn a_page_with_a_tab_after_a_colon_is_changed_in_place() {
+    let w = World::new();
+    let tabbed = |text: &str| text.replace("type: ", "type:\t").replace("status: ", "status:\t");
+    std::fs::write(w.page_path(), tabbed(BEFORE)).unwrap();
+    w.commit();
+    w.change(&tabbed(AFTER));
+    let page = w.page();
+    assert!(page.starts_with("---\ntype:\tClass\n") && page.contains("status:\tstable\nquality: 0.55\n"), "{page}");
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+}
+
+/// The signed bytes state one subject, as one string, and it is the
+/// proposal's: for `approve` too when it names one, and for a decision that
+/// supersedes another.
+#[test]
+fn the_signed_subject_is_read_one_way_only() {
+    let other = "urn:ngm:class:something-else";
+    for content in [
+        format!(r#"{{"action":"promote","iri":"{other}","iri":"{IRI}","reasoning":"Checked against the source."}}"#),
+        format!(r#"{{"action":"approve","iri":["{IRI}"],"reasoning":"Checked against the source."}}"#),
+        format!(r#"{{"action":"approve","iri":"{other}","reasoning":"Checked against the source."}}"#),
+        format!(r#"{{"action":"promote","iri":" {IRI}","reasoning":"Checked against the source."}}"#),
+        format!(r#"{{"action":"reject","action":"promote","iri":"{IRI}","reasoning":"Checked against the source."}}"#),
+    ] {
+        let w = World::new();
+        let (case_id, request) = w.propose(AFTER);
+        w.decide_with(&request, &content);
+        let run = w.apply(&case_id, false, &[]);
+        assert_eq!(run.code, 2, "{content}: {}{}", run.stdout, run.stderr);
+        assert_eq!(w.page(), BEFORE, "{content}");
+    }
+    // `approve` naming this subject, then a `promote` superseding it that
+    // names none.
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    let first = w.decide_with(&request, &format!(r#"{{"action":"approve","iri":"{IRI}","reasoning":"Checked against the source."}}"#));
+    w.supersede(HUMAN, &first, "promote");
+    let run = w.apply(&case_id, false, &[]);
+    assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("names no subject"), "{}", run.stdout);
+    assert_eq!(w.page(), BEFORE);
+}
+
+/// A case written but not receipted is receipted under a later change only
+/// when that change was made to the page this applier wrote.
+#[test]
+fn a_later_change_made_to_another_page_does_not_carry_the_receipt() {
+    let w = World::new();
+    let (first, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    let row = w.hold_receipt(&decision);
+    assert_eq!(w.apply(&first, false, &[]).code, 3);
+    let base = vault_core::apply::page_digest(Some(&w.page()));
+    w.change(&w.page().replace("quality: 0.55", "quality: 0.65"));
+    let honest = w.page();
+    assert!(honest.contains(&base), "{honest}");
+    let other = vault_core::apply::page_digest(Some("another page"));
+    std::fs::write(w.page_path(), restamp(&honest.replace(&base, &other))).unwrap();
+    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), row);
+    let run = w.apply(&first, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[PAGE_CHANGED]"), "{}", run.stdout);
+    assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 0);
+    std::fs::write(w.page_path(), &honest).unwrap();
+    assert_eq!(w.apply(&first, false, &[]).code, 0);
+}
+
+/// `vault apply <case>` stopped at the fault point `at` (debug builds).
+fn stopped_at(w: &World, case_id: &str, at: &str) {
+    let mut cmd = w.command();
+    cmd.arg("apply")
+        .arg(case_id)
+        .arg("--data-dir")
+        .arg(&w.data)
+        .args(["--forum-api", &w.forum_url, "--relay", &w.relay_url])
+        .env("VAULT_NOSTR_SECRET", PROPOSER)
+        .env("VAULT_APPLY_FAULT", at);
+    let run = World::run(cmd);
+    assert_eq!(run.code, -1, "{at}: not stopped: {}{}", run.stdout, run.stderr);
+}
+
+/// A run killed at each step from noting what it will write to its last
+/// receipt: the next run finishes it, with one stamp, one receipt of each
+/// stage and no file left.
+#[test]
+#[cfg(debug_assertions)]
+fn a_run_killed_at_any_step_is_finished_by_the_next() {
+    for (at, written) in [
+        ("intent-noted", false),
+        ("exchanged", true),
+        ("written", true),
+        ("recorded", true),
+        ("consumer-received", true),
+        ("applied", true),
+    ] {
+        let w = World::new();
+        w.commit();
+        let (case_id, request) = w.propose(AFTER);
+        let decision = w.decide(HUMAN, &request, "approve");
+        stopped_at(&w, &case_id, at);
+        assert_eq!(w.page() != BEFORE, written, "{at}");
+        let run = w.apply(&case_id, false, &[]);
+        assert_eq!(run.code, 0, "{at}: {}{}", run.stdout, run.stderr);
+        assert_eq!(w.page().matches(&decision.id).count(), 1, "{at}: {}", w.page());
+        assert!(w.others().is_empty(), "{at}: {:?}", w.others());
+        let accepted: Vec<String> =
+            w.forum.lock().unwrap().accepted.iter().map(|(_, stage, _)| stage.clone()).collect();
+        assert_eq!(accepted, ["consumer-received", "applied"], "{at}");
+        assert_eq!(w.verify(&[]).code, 0, "{at}");
+    }
+}
+
+/// An editor's save that the exchange took out of the page, in a run killed
+/// before it could put it back, is kept and reported.
+#[test]
+#[cfg(debug_assertions)]
+fn a_save_taken_out_by_a_killed_run_is_kept() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    w.decide(HUMAN, &request, "approve");
+    stopped_at(&w, &case_id, "exchanged");
+    let [left] = &w.others()[..] else { panic!("{:?}", w.others()) };
+    assert_eq!(std::fs::read_to_string(left).unwrap(), BEFORE);
+    // What the file would hold had the save come just before the exchange.
+    std::fs::write(left, "an editor's save\n").unwrap();
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 4, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("NEEDS A PERSON"), "{}", run.stdout);
+    let [kept] = &w.others()[..] else { panic!("{:?}", w.others()) };
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "an editor's save\n");
+    assert!(run.stdout.contains(&kept.display().to_string()), "{}", run.stdout);
 }
