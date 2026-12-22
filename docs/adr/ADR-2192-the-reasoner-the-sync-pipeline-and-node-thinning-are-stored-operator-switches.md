@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7da4c17988f10181878db6a311606d6ad36a5014
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -96,3 +96,9 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 ## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
 
 Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). `src/services/github_sync_service.rs`: the §V4 gate takes the page's `Rules` (`SyncScope::rules_for`, from the corpus vocabulary's version and the page path), and a corpus vocabulary that exists but will not load now stops the sync before anything is cleared or written (it used to record an error and continue). No other line of the file changed. The stored sync switches, `forget_inference` and the quality gates are untouched. Read the diff; not run.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. The stored switches and where the sync reads them are untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -487,3 +487,9 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`. Pages are still parsed by the one parser. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

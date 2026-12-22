@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -454,3 +454,9 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 - `src/config/security_profile.rs` (`df0b05275`): `determine_production` adds a separate reading of `VISIONCLAW_SECURITY_PROFILE`: a declared ratified profile makes governance decisions run under production rules (agent-only sign-off off by default, the forum gate, the elevation actors opt-in). The three profiles, their flag table and the boot assertion are unchanged.
 
 The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. `position_updates.rs` (`33aeaec2a`) reads the role for each drag and pin message and tells a refused client why. The profiles and the default role each one sets are unchanged.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

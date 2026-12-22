@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -161,3 +161,9 @@ Re-verified at `7da4c1798` (`git diff 136db765e..7da4c1798` over the governed pa
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 **Re-verified 2026-12-20 at `94038d579`.** `git diff 7da4c1798..a33927b16 -- src/uri/mod.rs` (one commit, `fbb46da25`, federation ingest without Agentbox). The only change is the ADR-2061 federation kind artefact: `FEDERATION_KINDS_JSON` was `include_str!("../../agentbox/schema/federation-kinds.json")` and is now `include_str!("federation-kinds.json")` (`src/uri/mod.rs:636`), a version 1.1.0 snapshot tracked at `src/uri/federation-kinds.json`; doc comments and the two panic/assert messages are repointed, and the frozen-contract comment is at `:632-635`. Minting and resolve surfaces are untouched. Anchors at `a33927b16`: ad-hoc `format!()` ban in the module doc `:33-35`; typed constructors `did_nostr` `:200`, `concept` `:209`, `kg` `:222`, `bead` `:245`, `execution` (re-export of `visionclaw_domain::uri::execution`) `:274`, `group_members` `:277`, `room` `:287`, `avatar` `:292`; `parse()` `:502` returns `UriError::NotVisionclaw` for a non-`urn:visionclaw` input (`:513-514`), so `urn:ngm:*` is rejected; `parse_dual()` `:612` wraps that case as `ParsedUri::LegacyNgm` (`:615-621`) and still returns `NotVisionclaw` for anything else. `cross_from_agentbox` mints only through `did_nostr`, `execution`, `kg` and `bead_with_address` (`:817-834`); every `format!("{NS}:...")` in non-test code sits inside a typed constructor or `ParsedUri::to_string` (`:218-296`, `:479-488`). The other governed paths (`crates/visionclaw-domain/src/uri.rs`, `src/services/github_sync_service.rs`, `src/adapters/oxigraph_graph_repository.rs`) are unchanged in the range. The decision holds; `implementation_status` stays `partial` for the reasons already recorded (direct mints in `decision_service` and `nostr_identity_verifier` not re-examined here). Read from the diff and source only; no test was run. The line numbers in the Verification section (`:184-268`, `:357-369`, `:467-483`) are stale and superseded by the anchors above. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (estate audit 2026-12-20) touches these governed paths.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. No URN is minted or parsed differently.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

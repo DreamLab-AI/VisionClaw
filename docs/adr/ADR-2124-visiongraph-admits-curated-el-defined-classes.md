@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -143,3 +143,9 @@ Governed change in `6a498d9a7..940397126` (branch `fix/golden-thread-2026-12-20`
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `crates/vault-core/src/lib.rs` declares two new modules (`apply`, `patch`) for the governed `vault apply` (ADR-2234). The EL defined-class admission and the reasoner's saturation are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

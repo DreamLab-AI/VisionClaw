@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -184,3 +184,9 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault/src/propose.rs` adds the base page's digest to a single-page proposal after the gate has run; the Whelk consistency gate and its blockers are unchanged and still refuse a proposal before it is posted. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` and `1b98e6c6b` change test vocabularies from version 1 to 3, the argument to the publication rules, the source of the review counts and the vocabulary 2 branches of `validate.rs`. The consistency gate is untouched; `probe_consistency` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

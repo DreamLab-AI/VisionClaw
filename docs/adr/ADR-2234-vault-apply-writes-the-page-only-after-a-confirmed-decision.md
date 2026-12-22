@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -106,3 +106,9 @@ Every finding of review 19 that blocked use (B1 to B6, B8) has a fix and a test 
 - **The receipt route**: until the forum serves one receipt's stage, a lost `applied` acknowledgement reads as "receipt state unknown" for ever from this tool; a person checks the forum.
 - **Nothing has been run live**: no run against a live relay, forum, signer or corpus; the fakes copy the forum's code at `d4702f65`, an unmerged branch another engineer is changing.
 - Not changed by this pass and still as review 19 found: the key on `argv` (`--secret`) and unzeroised in memory, the relay URL not validated, decided legacy cases left at `projection-committed` on the forum, `stale_after` not checked at apply, the store's cause names saying "pull request", and two processes on one store undetected.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519`: `apply_promotion`, `vault verify` and the server's applier call `promotion::apply` and `PromotionState::of`, the roster-taking functions under their plain names (they were `apply_with` and `of_with`); the roster-less versions are deleted. `page.rs` takes the vocabulary where it took its version, and its review counts follow the roster (`1b98e6c6b`). The order (decision admitted, confirmed with the forum, then the page written) and every refusal are unchanged; `apply_cli` passes.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -257,3 +257,9 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 - `src/services/ontology_mutation_service.rs` (`b7b9efd49`): only the pull-request call changed (a branch per proposal, fourth independent review, H2). The vault markdown it commits, and the frontmatter gate before it, are unchanged.
 
 The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` (ADR-2221, vocabulary 3 only) changes `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` in comments and one test fixture, `github_sync_service.rs` in the argument to `Rules::for_path`, and rewrites section V10 of `docs/VAULT-corpus-format.md`. The gate (public, or a non-empty `owl-class`) is unchanged for a source with no vocabulary and for the vocabulary 3 corpus. This record's earlier notes on vocabulary 2 no longer apply: such a vocabulary is refused.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

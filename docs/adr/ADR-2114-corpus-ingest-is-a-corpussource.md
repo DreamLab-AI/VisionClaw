@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 9403971269134e5522dccbe500324a6c4ef509be
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -156,3 +156,9 @@ Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed pa
 ## Re-verification — 2026-12-20 (`940397126`)
 
 Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/page_parser.rs` changed in doc comments only (the publication rule they describe moved in `vault_core::visibility`, ADR-2221 amendment of 2026-12-20). The `CorpusSource` port and the ingest-exclusion rule are untouched: a `misc`/`_misc` page is still ingested, and is never public. The decision holds.
+
+## Re-verification — 2026-12-22 (`a12e720ee`)
+
+Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/visionclaw-domain/src/vault/mod.rs` changed in comments and one test fixture, `src/services/page_parser.rs` in one test's vocabulary version (`6cca64519`). The `CorpusSource` port and its default are untouched.
+
+**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.

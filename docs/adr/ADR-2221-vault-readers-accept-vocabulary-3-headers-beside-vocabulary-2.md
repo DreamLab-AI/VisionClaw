@@ -7,10 +7,10 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
-verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs]
+verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
+verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
-review_trigger: the corpus being migrated to vocabulary 3 (ontomark 0.10.0 has released it) and the corpus being migrated (then delete the vocabulary 2 reading paths listed below), or the corpus sync being taught to honour authored clocks
+review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
 repo: visionclaw
 domain: VAULT-corpus-format
 lineage: visionGraph ADR-VG-010 (time, supersession, typed sources, memory kinds), ADR-VG-011 (stamps name a principal key and the instrument), ADR-VG-012 (identity and visibility), ADR-VG-013 (review lifecycle); VisionClaw ADR-2113 (one parser), ADR-2112 (frontmatter-only), VisionFlow ADR-2022 (corpus history); estate plan of 2026-11-25
@@ -91,3 +91,24 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`; w34)
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Amendment — 2026-12-22: VisionClaw reads vocabulary 3 only (`a12e720ee`)
+
+**The follow-up in Consequences is done.** The corpus is on vocabulary 3, so the vocabulary 2 reading paths are removed. This replaces Decision 1's title claim ("beside vocabulary 2"), the vocabulary 2 halves of Decisions 2, 3, 4 and 6, and the "Deleted once the vault is fully on vocabulary 3" list.
+
+**What still produced vocabulary 2 data (read-only survey, 2026-12-21).** visionGraph `origin/main` (`29d6a86dc`) declares version 3: 9,915 knowledge pages, every `generated.by` a `did:nostr:` key; 2,075 working files, 2,066 with headers, all `did:nostr:`, each with `visibility` and none with `public`; no `human:` stamp in either vault. No `human:` value is in the SQLite stores under this repository's `data/`. A deployed instance's stores were not reachable and were not read. One local, unmerged visionGraph branch of October, `resume/prep-ngg1`, is still vocabulary 1 (75 `human:` stamps); it must be migrated before it is used. nostr-rust-forum's promotion guide and end-to-end script describe a `verified` entry `by: human:<npub>`; on this corpus that was already an `INVALID_STAMP` error.
+
+**What the readers do now.**
+
+- `Vocabulary::from_yaml_str` refuses a version below 3 (`vocabulary::MIN_VERSION`) before it reads anything else, with a message that names `ontomark migrate m0002-vocabulary-v3`. The `vault` commands, the build, the ontology loader and the corpus sync all load through it, so each stops.
+- An actor spelt `human:…` does not parse. The stamp is listed in `problems`, `vault validate` reports it as an `INVALID_STAMP` error, and it certifies nobody. `INVALID_STAMP` and `INVALID_SOURCE` are always errors.
+- `Actor::Human`, `Actor::is_human`, the roster-less `is_human_verified`, `PromotionState::of` and `promotion::apply`, `Roster::under_vocabulary`, the `human:<name>` label route, the list form of `working_types`, the npub conversions and the `bech32` dependency are gone. The roster-taking functions carry the plain names.
+- `visibility::Rules` is chosen by the vault and by whether there is a vocabulary at all, not by a version number. A source with no vocabulary still publishes by `public: true` alone, as in ontomark.
+
+**Two items on the old list are kept, because they are not vocabulary 2.** The roster's `generators:` section is live in the corpus (7 entries beside `principals:`). The `public` veto on a working page is the fail-closed rule of the 2026-12-20 amendment.
+
+**Parity with ontomark.** The vendored fixture and `golden.json` are unchanged. Its `v2` publication column is compared with VisionClaw's no-vocabulary reading, which follows the same rule. Five fixture pages carry a `human:` stamp; ontomark still parses that spelling, because its migration must, and VisionClaw does not. They are named in both parity tests (`RETIRED_SPELLING`), and a test requires the list to be exact.
+
+**A vocabulary 2 path the list missed.** The published review counts (`review_binding`, `reviewBinding`) counted a `verified` entry only when its key began `human:`, so every `did:nostr:` review was published as no review. They now follow the roster, as certification does (`1b98e6c6b`), through a hook ontomark-parse added in 0.1.5.
+
+**Evidence (source and test only; nothing deployed).** `crates/vault/tests/vocabulary_2_refused.rs` failed on the code before (`vault validate` accepted a version 1 vocabulary) and passes now. Library tests at the code tip, with 8 test threads: 2174 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The five two-process tests were run alone in the library's own binary three times: 5 passed each time. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
