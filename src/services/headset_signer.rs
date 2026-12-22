@@ -2052,4 +2052,39 @@ mod tests {
             Some(("case-1".into(), SignerDecisionState::TimedOut))
         );
     }
+
+    #[test]
+    fn a_device_code_is_used_up_for_every_spelling_of_the_device_key() {
+        let device = Keys::generate().public_key().to_hex();
+        let human = Keys::generate().public_key().to_hex();
+        let spellings = [device.clone(), device.to_ascii_uppercase()];
+        for issued_to in &spellings {
+            for used_by in &spellings {
+                let codes = DeviceChallenges::default();
+                let code = codes.issue(issued_to);
+                assert!(codes.consume(used_by, &human, &code));
+                for again in &spellings {
+                    assert!(!codes.consume(again, &human, &code));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wrong_guesses_count_against_one_human_however_they_are_spelled() {
+        let device = Keys::generate().public_key().to_hex();
+        let human = Keys::generate().public_key().to_hex();
+        let codes = DeviceChallenges::default();
+        let code = codes.issue(&device);
+        for n in 0..DEVICE_CODE_MAX_FAILURES {
+            let as_spelled = if n % 2 == 0 {
+                human.clone()
+            } else {
+                human.to_ascii_uppercase()
+            };
+            assert!(!codes.consume(&device, &as_spelled, "wrong"));
+        }
+        assert!(!codes.consume(&device, &human, &code));
+        assert!(!codes.consume(&device, &human.to_ascii_uppercase(), &code));
+    }
 }

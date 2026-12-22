@@ -262,7 +262,7 @@ impl PresenceSession {
                 return;
             }
         };
-        if verified.as_str() != did {
+        if !verified.as_str().eq_ignore_ascii_case(&did) {
             close_with(ctx, CLOSE_CODE_AUTH_FAIL, "did/signature mismatch");
             return;
         }
@@ -290,16 +290,6 @@ impl PresenceSession {
             Ok(r) => r,
             Err(e) => {
                 close_with(ctx, CLOSE_CODE_VALIDATION, &format!("room_id: {e}"));
-                return;
-            }
-        };
-
-        // One key is one member: hex has two cases, and a second spelling of a DID must not count
-        // as a second person.
-        let verified = match Did::parse(verified.as_str().to_ascii_lowercase()) {
-            Ok(d) => d,
-            Err(e) => {
-                close_with(ctx, CLOSE_CODE_AUTH_FAIL, &format!("auth: {e}"));
                 return;
             }
         };

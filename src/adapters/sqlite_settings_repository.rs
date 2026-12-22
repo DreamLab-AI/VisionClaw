@@ -209,9 +209,13 @@ tokio::task_local! {
 /// Pull the current owner pubkey from the task-local, falling back to
 /// empty string (global layer). Empty string is the PK sentinel for
 /// "no specific user" — avoids NULL in composite PK which breaks ON CONFLICT.
+/// Rows are keyed by the canonical spelling, so an owner has one set of them.
 fn current_owner_pubkey() -> String {
     CURRENT_OWNER_PUBKEY
-        .try_with(|cell| cell.clone())
+        .try_with(|cell| {
+            cell.as_deref()
+                .map(crate::services::role_store::canonicalise_pubkey)
+        })
         .unwrap_or(None)
         .unwrap_or_default()
 }
@@ -1240,6 +1244,26 @@ mod user_filter_persistence_tests {
         } else {
             panic!("expected Alice's persisted filter, got {:?}", got.is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn an_owner_has_one_set_of_rows_however_the_key_is_spelled() {
+        let repo = mem_repo().await;
+        let key = "ab".repeat(32);
+        for (owner, value) in [(key.clone(), "first"), (key.to_ascii_uppercase(), "second")] {
+            CURRENT_OWNER_PUBKEY
+                .scope(
+                    Some(owner),
+                    repo.set_setting("note", SettingValue::String(value.into()), None),
+                )
+                .await
+                .expect("write");
+        }
+        let read = CURRENT_OWNER_PUBKEY
+            .scope(Some(key), repo.get_setting("note"))
+            .await
+            .expect("read");
+        assert!(matches!(read, Some(SettingValue::String(v)) if v == "second"));
     }
 
     #[tokio::test]

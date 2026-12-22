@@ -1082,7 +1082,11 @@ fn build_pod_root_acl(pubkey: &str, _pod_base: &str) -> solid_pod_rs::wac::AclDo
         id: Some("#owner".into()),
         r#type: Some("acl:Authorization".into()),
         agent: Some(IdOrIds::Single(IdRef {
-            id: format!("did:nostr:{}", pubkey),
+            // Rules are matched by exact text against the caller's canonical DID.
+            id: format!(
+                "did:nostr:{}",
+                crate::services::role_store::canonicalise_pubkey(pubkey)
+            ),
         })),
         agent_class: None,
         agent_group: None,
@@ -1849,6 +1853,20 @@ mod wac_inheritance_tests {
             None,
             "/pod/a.ttl",
             AccessMode::Read,
+            None
+        ));
+    }
+
+    #[test]
+    fn the_pod_rule_names_the_owner_as_requests_do() {
+        let key = "ab".repeat(32);
+        let acl = build_pod_root_acl(&key.to_ascii_uppercase(), "/pod");
+        let owner = format!("did:nostr:{key}");
+        assert!(evaluate_access(
+            Some(&acl),
+            Some(&owner),
+            "/",
+            AccessMode::Write,
             None
         ));
     }

@@ -188,6 +188,17 @@ async fn one_key_takes_one_place_however_it_spells_its_did() {
     assert_eq!(again.close_code(), Some(4400), "{again:?}");
 }
 
+/// The same for a room id: every spelling is one room, with one set of places.
+#[actix_web::test]
+async fn a_room_is_one_room_however_its_id_is_spelled() {
+    let url = serve(Some("1"), None, None).await;
+    let first = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(first.close_code(), None, "{first:?}");
+    let shouted = DEMO_ROOM.replace("deadbeefcafe", "DEADBEEFCAFE");
+    let second = enter(&url, &shouted, &key()).await;
+    assert_eq!(second.close_code(), Some(4409), "{second:?}");
+}
+
 #[actix_web::test]
 async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
     let dir = tempfile::tempdir().unwrap();
