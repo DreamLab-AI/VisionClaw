@@ -403,7 +403,7 @@ impl NostrService {
         let user_json = match to_json(user) {
             Ok(j) => j,
             Err(e) => {
-                error!("[NostrService] Failed to serialize user for Redis: {}", e);
+                log::error!("[NostrService] Failed to serialize user for Redis: {}", e);
                 return;
             }
         };
