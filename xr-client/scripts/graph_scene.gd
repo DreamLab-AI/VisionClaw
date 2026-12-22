@@ -2911,7 +2911,7 @@ func _put_physics_params(repel_k: float, rest_length: float) -> bool:
 # the Owner or Admin role unlocks the server-routed HUD buttons (View 3D/Flat,
 # Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset) on every profile;
 # physics writes need WriteSettings, which an editor lacks. VISIONCLAW_DEV_MODE=1
-# (ADR-2039 / ADR-2108) exists on a dev-build backend only: the prod profile that
+# (ADR-2039) exists on a dev-build backend only: the prod profile that
 # client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
 func _describe_write_failure(result: int, response_code: int) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
