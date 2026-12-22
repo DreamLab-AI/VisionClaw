@@ -241,7 +241,9 @@ fn page_is_visible(file_name: &str, content: &str, caller: Option<&str>) -> bool
     // The flat markdown mirror has no vault layout and no vocabulary: the same
     // `public: true` reading as `FileService`'s gate. `visibility` cannot
     // publish here but vetoes, and `Page::is_public` holds back a page whose
-    // `file_name` sits in a `misc`/`_misc` folder.
+    // `file_name` may not be published (`misc`, `journals`, a dot-folder).
+    // What the flat name no longer shows, the page's own folder and vault, was
+    // judged when the page was mirrored (`FileService::mirror_admits`).
     if page.is_public(vault_core::visibility::Rules::PublicFlag) {
         node.metadata
             .insert("public".to_string(), "true".to_string());
@@ -425,6 +427,53 @@ mod content_visibility_tests {
             json.0, 404,
             "a non-page file is not served under the filter"
         );
+    }
+
+    /// ontomark's publication table through the call `get_content` makes. The
+    /// server knows a page by its path in the mirror and has no vocabulary, so
+    /// it may withhold a page the table publishes (a working page that says
+    /// only `visibility: public`); it must never serve one the table holds
+    /// back at that path.
+    #[test]
+    fn the_page_server_serves_nothing_ontomarks_table_holds_back() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../crates/vault-core/tests/fixtures/ontomark-visibility/cases.json"
+        ))
+        .unwrap();
+        let cases = table["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 38);
+        let (mut wrong, mut withheld) = (Vec::new(), Vec::new());
+        for (i, case) in cases.iter().enumerate() {
+            let text = |k: &str| case[k].as_str().unwrap();
+            let public = case["public"].as_bool().unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(text("path"));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, format!("---\n{}---\nBody.\n", text("fields"))).unwrap();
+            let served = serve_file_content(dir.path(), text("path"), None, true)
+                .status()
+                .is_success();
+            match (served, public) {
+                (true, false) => wrong.push(format!(
+                    "case {}: {}/{} ({})",
+                    i + 1,
+                    text("vault"),
+                    text("path"),
+                    text("why")
+                )),
+                (false, true) => withheld.push(i + 1),
+                _ => {}
+            }
+        }
+        // Case 21 is a version 3 working page that says only `public: true`. The
+        // path in a flat mirror does not name the vault, so the server cannot
+        // hold it back; the mirror's own gate does
+        // (`FileService::mirror_admits`, tested there).
+        assert_eq!(
+            wrong,
+            ["case 21: working/X.md (a version 3 working page must state visibility: public (R7 finding 9))"]
+        );
+        assert_eq!(withheld, [19, 30], "working pages with visibility alone");
     }
 
     #[test]

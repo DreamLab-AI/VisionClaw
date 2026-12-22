@@ -66,9 +66,15 @@ impl KnowledgeGraphParser {
         )
     }
 
-    /// Parse a page with no vault index: link text is hashed as written.
+    /// Parse a knowledge page with no vault index: link text is hashed as
+    /// written, and `public: true` is what makes its node public.
     pub fn parse(&self, content: &str, filename: &str) -> GraphData {
-        self.parse_with_index(content, filename, None)
+        self.parse_with_index(
+            content,
+            filename,
+            None,
+            vault::Rules::PublicFlag.at(filename),
+        )
     }
 
     /// Parse a page, resolving its wikilinks against the vault.
@@ -82,11 +88,18 @@ impl KnowledgeGraphParser {
     /// `index` supplies Obsidian's bare-link resolution. `None` keeps the
     /// pre-index behaviour (link text is hashed as-is) for callers with no
     /// vault listing to hand, such as the local single-file sync.
+    ///
+    /// `rules` are the page's publication rules
+    /// ([`vault::Rules::for_path`] on its repository path). Passing the
+    /// inclusion gate is not publication: a page with an `owl-class` is
+    /// admitted whatever its flags say, and its node is public only when the
+    /// page is.
     pub fn parse_with_index(
         &self,
         content: &str,
         filename: &str,
         index: Option<&VaultIndex>,
+        rules: vault::Rules,
     ) -> GraphData {
         info!("Parsing knowledge graph file: {}", filename);
 
@@ -98,7 +111,7 @@ impl KnowledgeGraphParser {
         // (governing doc Invariant 4).
         let page_name = vault::page_name_from_path(filename);
 
-        let nodes = vec![self.create_page_node(&page_name, content)];
+        let nodes = vec![self.create_page_node(&page_name, content, rules)];
         let mut id_to_metadata = HashMap::new();
         id_to_metadata.insert(nodes[0].id.to_string(), page_name.clone());
 
@@ -143,17 +156,18 @@ impl KnowledgeGraphParser {
     /// `source_domain`, `quality_score`, `maturity`), so the client contract is
     /// untouched; only `source_file` changes shape, to the vault-relative path
     /// with `/` namespaces (`A/B Testing.md`, was `A___B Testing.md`).
-    fn create_page_node(&self, page_name: &str, content: &str) -> Node {
-        // Fields only: publication was decided by the caller's gate under the
-        // page's own rules (the flag below is the constant that gate implies).
-        let meta = vault::parse(content, vault::Rules::PublicFlag);
+    fn create_page_node(&self, page_name: &str, content: &str, rules: vault::Rules) -> Node {
+        let meta = vault::parse(content, rules);
 
         let mut metadata = HashMap::new();
         metadata.insert("type".to_string(), "page".to_string());
         metadata.insert("source_file".to_string(), format!("{}.md", page_name));
-        // Every page reaching this constructor has already passed the §V4 gate
-        // in the caller, so the published flag is constant — as it was before.
-        metadata.insert("public".to_string(), "true".to_string());
+        // The §V4 gate admits a page for `public` OR for a formal `owl-class`
+        // (ADR-2014/2040), and only the first publishes it. A page held back
+        // from publication gets no flag, so the visibility filter hides it.
+        if meta.public {
+            metadata.insert("public".to_string(), "true".to_string());
+        }
 
         // Real markdown byte-size, surfaced so the client can size nodes by content volume.
         let content_size = content.len();

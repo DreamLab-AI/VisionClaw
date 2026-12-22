@@ -2224,9 +2224,12 @@ impl GitHubSyncService {
             return;
         };
         let vault_path = format!("{identity}.md");
-        let parsed =
-            self.kg_parser
-                .parse_with_index(content, &vault_path, Some(scope.vault.index()));
+        let parsed = self.kg_parser.parse_with_index(
+            content,
+            &vault_path,
+            Some(scope.vault.index()),
+            scope.rules_for(&file.path),
+        );
 
         // Parser output mixes the authored page node with `linked_page` stubs
         // for its wikilink targets. Stubs are DROPPED entirely: wikilinks
@@ -3639,6 +3642,48 @@ mod sovereign_corpus_scope_tests {
             !scope.yields_to_knowledge("working/Lens.md", parser.page_name_to_id("Lens")),
             "a working page with no knowledge twin is authored in its own right"
         );
+    }
+
+    /// ontomark's publication table through the sync's gate and the node it
+    /// builds: the node carries the public flag exactly when ontomark
+    /// publishes the page, with or without an `owl-class` (which admits a page
+    /// to the graph and never publishes it).
+    #[test]
+    fn a_node_is_public_exactly_when_ontomarks_table_publishes_its_page() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../crates/vault-core/tests/fixtures/ontomark-visibility/cases.json"
+        ))
+        .unwrap();
+        let cases = table["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 38);
+        let mut wrong = Vec::new();
+        for (i, case) in cases.iter().enumerate() {
+            let text = |k: &str| case[k].as_str().unwrap();
+            let public = case["public"].as_bool().unwrap();
+            let repo_path = format!("{}/{}", text("vault"), text("path"));
+            let rules = visionclaw_domain::vault::Rules::for_path(&repo_path, Some(3));
+            for class in ["", "owl-class: mv:Thing\n"] {
+                let page = format!("---\ntype: Note\n{class}{}---\nBody.\n", text("fields"));
+                assert_eq!(
+                    page_is_kg_included(&page, rules),
+                    public || !class.is_empty(),
+                    "case {} {class}",
+                    i + 1
+                );
+                let graph = KnowledgeGraphParser::new().parse_with_index(
+                    &page,
+                    text("path"),
+                    None,
+                    rules,
+                );
+                let shown =
+                    visionclaw_domain::utils::visibility_filter::node_is_visible(&graph.nodes[0], None);
+                if shown != public {
+                    wrong.push(format!("case {} {class:?}: {}", i + 1, text("why")));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// A public `working/` Episode — exactly the 188 podcast-evidence pages
