@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -279,3 +279,7 @@ The security profile, the boot assertions and the flag handling are untouched. T
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `src/main.rs` no longer lists the `/api` routes: the same registrations, in the same order and inside the same `PublicDemoGuard` and `RbacGate`, are in `src/api_routes.rs`, less the two MCP relay routes, which are deleted. It also reads the XR room settings (`PresenceRoomSettings::from_env`) when it builds the presence state. The gate itself is unchanged. The change strengthens this decision: `api_routes::tests` fails when a route that changes state is open to an unsigned caller without a stated reason. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/main.rs` gains the `SignedBody` middleware, innermost on the application (ADR-2002, 2026-12-22), and the routes outside `/api` move from it to `api_routes::configure_root` without change. No flag, default or boot check changes. The decision holds.

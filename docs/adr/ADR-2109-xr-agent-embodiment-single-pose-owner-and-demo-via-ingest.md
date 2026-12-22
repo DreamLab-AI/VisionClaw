@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -283,3 +283,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff f6fcca7e8..b188b0397 -- xr-client
 Governed change in `b188b0397..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
 
 The avatar's single pose owner is untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`xr-client/scripts/graph_scene.gd`: `_auth_headers` no longer adds `X-Nostr-Pubkey` to the development fallback, since the server reads no such header. Nothing else in the file changes. The decision holds.

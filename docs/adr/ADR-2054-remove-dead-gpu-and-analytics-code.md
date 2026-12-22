@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -209,3 +209,7 @@ The decision holds.
 Governed change in `91313d934..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. Socket handlers: a session now also carries what it may be sent of a restricted broadcast, computed from its server-side access level (ADR-2136). Authentication itself is unchanged.
 
 Nothing this record deleted has come back. The decision holds.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/handlers/socket_flow_handler/mod.rs` makes `ws_upgrade` public. Nothing deleted under this record returns. The decision holds.

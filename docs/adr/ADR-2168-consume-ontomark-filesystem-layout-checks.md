@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -143,3 +143,7 @@ Governed change since `90bac7b14`: `Cargo.lock` gained one line, `visionclaw-ada
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. It finds the repository through the same `resolve_repo`, so the Ontomark layout check still runs first. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`crates/vault/src/main.rs` gains the read-only `vault gaps` command (`d048a030b`); nothing this record governs is altered. `Cargo.toml` adds the introspection feature of actix-web for tests only. The decision holds.

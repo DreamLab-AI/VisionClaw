@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
+verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -287,3 +287,7 @@ Two gaps named above are closed.
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`bf02b0977`)
+
+`src/utils/nip98.rs` and `docs/SECURITY-profiles.md`, as the amendment above describes. The two replay layers, the cache and the 60 s window are unchanged. The decision holds.

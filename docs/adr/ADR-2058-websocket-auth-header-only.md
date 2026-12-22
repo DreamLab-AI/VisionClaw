@@ -3,7 +3,7 @@ id: ADR-2058
 title: Accept WebSocket bearer tokens only from the Authorization header
 date: 2026-09-05
 decision_status: accepted
-implementation_status: partial
+implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
@@ -128,3 +128,6 @@ may send the signed event as `Authorization: Nostr <base64>`.
 
 The signed URL and the Origin are compared with the server's configured addresses
 (`src/utils/public_origin.rs`), here and on every HTTP route, never with the `Host` a request carries.
+
+`implementation_status` returns to `complete`: the door the Correction describes is closed. The signed
+subprotocol of its second point stays, as a single-use signature and not a reusable secret.
