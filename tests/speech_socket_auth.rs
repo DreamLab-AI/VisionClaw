@@ -929,6 +929,10 @@ async fn the_role_is_read_when_the_words_are_spoken() {
     for frame in [
         audio("spawn a researcher agent"),
         M::Text(json!({"type": "tts", "text": "hello"}).to_string()),
+        M::Text(json!({"type": "cancel_tts"}).to_string()),
+        M::Text(json!({"type": "stt", "action": "start"}).to_string()),
+        M::Text(json!({"type": "stt", "action": "stop"}).to_string()),
+        M::Text(json!({"type": "set_ptt", "active": true, "actorDid": AGENT_DID}).to_string()),
         M::Text(
             json!({"type": "voice_command", "text": "run it", "actorDid": AGENT_DID}).to_string(),
         ),
@@ -1625,6 +1629,8 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
 
 /// How soon an idle socket must notice: the server looks every five seconds.
 const NOTICED: Duration = Duration::from_secs(15);
+/// Long enough for it to have looked twice.
+const LOOKED_TWICE: Duration = Duration::from_secs(12);
 
 #[actix_web::test]
 async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
@@ -1670,25 +1676,93 @@ async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
 }
 
 /// `/wss` is open to every role, but sends restricted data only to those who
-/// may read it, which it decides at the sign-in.
+/// may read it, which it decides at the sign-in. Whoever could, and no longer
+/// can, needs a new socket.
 #[actix_web::test]
 async fn the_graph_socket_closes_when_its_caller_may_no_longer_read_restricted_data() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    let mut was_admin = w
-        .open("/wss", w.signed_protocol(&w.admin, "/wss"))
-        .await
-        .unwrap();
-    let mut was_editor = w
-        .open("/wss", w.signed_protocol(&w.editor, "/wss"))
-        .await
-        .unwrap();
-    for keys in [&w.admin, &w.editor] {
-        let hex = keys.public_key().to_hex();
-        w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    let hex = w.admin.public_key().to_hex();
+    for now in [UserRole::Editor, UserRole::Viewer] {
+        w.roles.set(&hex, UserRole::Admin, None).await.unwrap();
+        let signed = w.signed_protocol(&w.admin, "/wss");
+        let mut ws = w.open("/wss", signed).await.unwrap();
+        w.roles.set(&hex, now, None).await.unwrap();
+        assert!(ends(&mut ws, NOTICED).await, "an Admin's, now {now:?}");
+        let signed = w.signed_protocol(&w.admin, "/wss");
+        assert!(w.open("/wss", signed).await.is_ok(), "{now:?} may open one");
     }
-    assert!(ends(&mut was_admin, NOTICED).await, "it was an Admin's");
-    assert!(!ends(&mut was_editor, QUIET).await, "a Viewer may have it");
+}
+
+/// An Editor who becomes a Viewer keeps the graph socket, and can do on it what
+/// a Viewer can: look, and be told why a node does not move.
+#[actix_web::test]
+async fn a_demoted_editor_keeps_the_graph_socket_as_a_viewer() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let signed = w.signed_protocol(&w.editor, "/wss");
+    let mut ws = w.open("/wss", signed).await.unwrap();
+    let write = |kind: &str| {
+        let data = json!({"nodeId": 1, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
+        M::Text(json!({"type": kind, "data": data}).to_string())
+    };
+    for kind in ["nodeDragStart", "nodeDragEnd"] {
+        ws.send(write(kind)).await.unwrap();
+        wait_text(&mut ws, &format!("{kind}Ack")).await;
+    }
+
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    assert!(
+        !ends(&mut ws, LOOKED_TWICE).await,
+        "a Viewer may have this socket"
+    );
+
+    for kind in ["nodeDragStart", "nodePin", "nodeUnpin"] {
+        ws.send(write(kind)).await.unwrap();
+        let said = wait_text(&mut ws, "layoutWriteRefused").await;
+        let said: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(said["type"], "layoutWriteRefused", "{said}");
+        assert_eq!(said["data"]["action"], kind, "{said}");
+        assert_eq!(said["data"]["role"], "viewer", "{said}");
+        let message = said["data"]["message"].as_str().unwrap();
+        assert!(message.contains("Your role is Viewer"), "{message}");
+    }
+    // The rest of a refused drag is refused without a word.
+    for kind in ["nodeDragUpdate", "nodeDragEnd"] {
+        ws.send(write(kind)).await.unwrap();
+    }
+    let until = tokio::time::Instant::now() + QUIET;
+    while let Some(frame) = next_frame(&mut ws, until).await {
+        if let M::Text(t) = frame {
+            assert!(!t.contains("nodeDrag"), "{t}");
+        }
+    }
+    ws.send(M::Text("ping".into())).await.unwrap();
+    wait_text(&mut ws, "pong").await;
+}
+
+/// The event an agent reports is shown to everyone, so it is a write.
+#[actix_web::test]
+async fn a_demoted_editor_publishes_no_agent_event() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut hub = visionclaw_server::agent_events::hub::subscribe();
+    let path = "/wss/agent-events";
+    let signed = w.signed_protocol(&w.editor, path);
+    let mut ws = w.open(path, signed).await.unwrap();
+    let event = || M::Text(include_str!("fixtures/agent_event_ingest_frame.json").into());
+    ws.send(event()).await.unwrap();
+    tokio::time::timeout(PATIENT, hub.recv())
+        .await
+        .expect("an Editor's event is published")
+        .unwrap();
+
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    let _ = ws.send(event()).await;
+    assert!(ends(&mut ws, PATIENT).await, "a Viewer may not have it");
+    assert!(hub.try_recv().is_err(), "a Viewer's event was published");
 }
 
 #[actix_web::test]
