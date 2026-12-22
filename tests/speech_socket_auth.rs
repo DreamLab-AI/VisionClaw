@@ -1591,6 +1591,67 @@ async fn a_session_key_cannot_log_in() {
     assert!(w.login(&w.login_event(&w.editor)).await.is_some());
 }
 
+/// A pod request signed by `keys`, and its answer.
+async fn pod(w: &World, keys: &Keys, method: &str, path: &str, body: &str) -> (u16, String) {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, method, &url, 0);
+    pod_with(w, &event, method, path, body).await
+}
+
+async fn pod_with(w: &World, event: &str, method: &str, path: &str, body: &str) -> (u16, String) {
+    let reply = reqwest::Client::new()
+        .request(method.parse().unwrap(), format!("{}{path}", w.own_origin()))
+        .header("Authorization", as_header(event))
+        .header("Content-Type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    (reply.status().as_u16(), reply.text().await.unwrap())
+}
+
+/// The path of the pod of `keys`, made if it is not there.
+async fn own_pod(w: &World, keys: &Keys) -> String {
+    let (code, said) = pod(w, keys, "POST", "/api/solid/pods/init-nip98", "").await;
+    assert!(matches!(code, 200 | 201), "{code}: {said}");
+    format!("/api/solid/{}", keys.public_key().to_bech32().unwrap())
+}
+
+/// The gate in front of `/api` uses the signature up; the pod acts for whoever
+/// the gate found, and a signature still counts once.
+#[actix_web::test]
+async fn a_signed_pod_request_acts_for_its_signer_once() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    for path in ["/api/solid/pods", "/api/solid/pods/init"] {
+        let (code, said) = pod(&w, &w.editor, "POST", path, "{}").await;
+        assert!(matches!(code, 200 | 201), "{path}: {code}: {said}");
+    }
+    let home = own_pod(&w, &w.editor).await;
+    let note = format!("{home}/preferences/note.json");
+    let (code, said) = pod(&w, &w.editor, "PUT", &note, r#"{"a":1}"#).await;
+    assert!(matches!(code, 200 | 201 | 204), "{code}: {said}");
+    let (code, said) = pod(&w, &w.editor, "GET", &note, "").await;
+    assert_eq!((code, said.as_str()), (200, r#"{"a":1}"#));
+
+    // Used once, on a request that changes something.
+    let url = format!("{}{note}", w.own_origin());
+    let once = World::event(&w.editor, Kind::HttpAuth, "PUT", &url, 0);
+    let (code, _) = pod_with(&w, &once, "PUT", &note, "2").await;
+    assert!(matches!(code, 200 | 201 | 204), "{code}");
+    let (code, _) = pod_with(&w, &once, "PUT", &note, "3").await;
+    assert_eq!(code, 401, "the same signature again");
+
+    // Somebody else, and a session key even for its owner.
+    let (code, _) = pod(&w, &w.other_editor, "PUT", &note, "4").await;
+    assert_eq!(code, 403, "another account");
+    let session = w.bind_session_key(&w.editor, 600).await;
+    let event = w.signed_by_session_key(&session, &w.editor, "PUT", &note);
+    let (code, _) = pod_with(&w, &event, "PUT", &note, "5").await;
+    assert!(matches!(code, 401 | 403), "a session key: {code}");
+    assert_eq!(pod(&w, &w.editor, "GET", &note, "").await.1, "2");
+}
+
 #[actix_web::test]
 async fn pod_subscriptions_leave_no_client_text_in_the_log() {
     let _one = SERIAL.lock().await;

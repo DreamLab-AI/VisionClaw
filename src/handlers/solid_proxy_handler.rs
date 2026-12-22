@@ -97,15 +97,38 @@ pub struct SolidProxyError {
     pub details: Option<String>,
 }
 
-/// Result of extracting user identity from request
+/// Who signed a request.
 #[derive(Debug, Clone)]
 pub struct UserIdentity {
     /// User's Nostr public key (hex)
     pub pubkey: String,
-    /// Original NIP-98 token to forward
-    pub nip98_token: String,
-    /// Full Authorization header value
-    pub auth_header: String,
+}
+
+/// What the gate in front of `/api` found out about a signed request.
+enum GateSigner {
+    /// The account whose own key signed it.
+    Account(String),
+    /// It was signed by a browser session key, which may not act on a pod.
+    SessionKey,
+    /// The gate did not look: the route needs no role here.
+    Unknown,
+}
+
+/// Who the gate says signed `req`. It leaves its finding in the request's
+/// extensions, which nothing a caller sends can reach.
+fn signer_known_to_the_gate(req: &HttpRequest) -> GateSigner {
+    use crate::middleware::auth::{get_authenticated_user, via_session_key};
+    match get_authenticated_user(req) {
+        _ if via_session_key(req) => {
+            warn!("Pods refuse a session-key signature (they need the account's own signer)");
+            GateSigner::SessionKey
+        }
+        // The development bypass admits a caller without reading the signature.
+        Some(user) if user.pubkey != crate::utils::auth::DEV_MODE_PUBKEY => {
+            GateSigner::Account(user.pubkey)
+        }
+        _ => GateSigner::Unknown,
+    }
 }
 
 /// Shared state for the embedded Solid pod backend
@@ -183,8 +206,11 @@ impl SolidPodState {
     // `SolidPodState` at all (it registers no routes and no app_data).
     // Removed as dead code.
 
-    /// Extract and verify user identity from NIP-98 Authorization header.
-    /// Validates the NIP-98 signature, timestamp, URL, and method.
+    /// The user whose signature the request carries in `Authorization`.
+    ///
+    /// A signature is used once. Where the gate has already used it, who signed
+    /// is what the gate found ([`signer_known_to_the_gate`]); otherwise it is
+    /// verified here: signature, time, address and method.
     pub fn extract_user_identity(&self, req: &HttpRequest) -> Option<UserIdentity> {
         let auth_header = req.headers().get("Authorization")?;
         let auth_str = auth_header.to_str().ok()?;
@@ -194,16 +220,20 @@ impl SolidPodState {
             return None;
         }
 
+        match signer_known_to_the_gate(req) {
+            GateSigner::Account(pubkey) => return Some(UserIdentity { pubkey }),
+            GateSigner::SessionKey => return None,
+            GateSigner::Unknown => {}
+        }
+
         let token = &auth_str[6..]; // Skip "Nostr "
 
         let expected_url = crate::utils::auth::nip98_request_url(req);
         let expected_method = req.method().as_str();
 
         match validate_nip98_token(token, &expected_url, expected_method, None) {
-            // ADR-2205: the pod owner is the signer, and the token is forwarded
-            // upstream where the Solid server verifies it as that signer. A
-            // session key would resolve to an ephemeral identity there, so it
-            // fails closed here; the browser signs these requests for real.
+            // ADR-2205: a pod acts for the account's own signer, so a session
+            // key fails closed here; the browser signs these requests for real.
             Ok(validation) if validation.session_principal.is_some() => {
                 warn!("Solid proxy refuses a session-key NIP-98 token (needs the account's own signer)");
                 None
@@ -215,8 +245,6 @@ impl SolidPodState {
                 );
                 Some(UserIdentity {
                     pubkey: validation.pubkey,
-                    nip98_token: token.to_string(),
-                    auth_header: auth_str.to_string(),
                 })
             }
             Err(e) => {
@@ -1387,6 +1415,11 @@ async fn get_user_from_request(
 
     // Try NIP-98 first (primary authentication path)
     if auth_str.starts_with("Nostr ") {
+        match signer_known_to_the_gate(req) {
+            GateSigner::Account(pubkey) => return nostr_service.get_user(&pubkey).await,
+            GateSigner::SessionKey => return None,
+            GateSigner::Unknown => {}
+        }
         let request_url = crate::utils::auth::nip98_request_url(req);
         let request_method = req.method().as_str();
 
