@@ -720,6 +720,33 @@ async fn speech_needs_a_role_that_may_write() {
     assert_eq!(w.seen.tools(), Vec::<String>::new());
 }
 
+/// An `authenticate` frame that does not verify leaves the socket as it was.
+#[actix_web::test]
+async fn a_failed_authenticate_frame_does_not_sign_in() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let url = format!("{}/ws/speech", w.own_origin());
+    for (case, event) in [
+        ("another route", w.signed_event(&w.editor, "/wss")),
+        (
+            "an old event",
+            World::event(&w.editor, Kind::HttpAuth, "GET", &url, 600),
+        ),
+        ("no event", "{}".to_string()),
+    ] {
+        let mut ws = w.unsigned_speech().await;
+        let event = base64::engine::general_purpose::STANDARD.encode(event);
+        let frame = json!({"type": "authenticate", "event": event}).to_string();
+        ws.send(M::Text(frame)).await.unwrap();
+        let reply = wait_text(&mut ws, "authenticate_").await;
+        assert!(reply.contains("authenticate_error"), "{case}: {reply}");
+        ws.send(audio("list agents")).await.unwrap();
+        wait_text(&mut ws, "authentication required").await;
+    }
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+}
+
 #[actix_web::test]
 async fn an_editor_can_spawn_submit_and_list() {
     let _one = SERIAL.lock().await;
