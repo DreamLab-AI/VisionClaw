@@ -40,6 +40,28 @@ cargo build -p visionclaw-gpu
 cargo build --manifest-path crates/visionclaw-contracts/Cargo.toml
 ```
 
+### Commands of the server binary
+
+`visionclaw-server` starts the server unless its first argument is one of these.
+
+| Command | Does |
+|---|---|
+| `mint-nostr-key --out <path>` | Makes the service's own signing key |
+| `fold-respelt-keys [--apply]` | Finds records kept under another spelling of their owner's key |
+
+Earlier releases stored a public key as the caller had written it, capitals included; the server
+now looks an owner up in lower case. `fold-respelt-keys` prints what it would move (`fold: …`) and
+what it leaves for a person to decide, with the reason (`left: …`), and writes nothing. With
+`--apply`, and the server stopped, it moves
+
+- settings and physics profiles, if the owner has no other row of that name;
+- the owner's name in the access rules of a pod, if the pod's own `npub` is that key and the
+  document does not name the owner properly already. Other people named in the rules stay as they are.
+
+The previous rows are kept in the table `settings_archive`, the previous rules under
+`$DATA_DIR/respelt-keys-archive/`. It reads `DATA_DIR` and `SOLID_DATA_ROOT` as the server does.
+Read the dry run first: moving a rule gives the pod's owner back what the rule grants.
+
 ### Feature flags
 
 These are the real features declared in the root `Cargo.toml`. The default set

@@ -115,6 +115,16 @@ CREATE TABLE IF NOT EXISTS sync_config (
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0002_sync_metadata');
 "#;
 
+/// Where a migration keeps the rows it replaces.
+pub(crate) const SETTINGS_ARCHIVE: &str = "CREATE TABLE IF NOT EXISTS settings_archive (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    key           TEXT    NOT NULL,
+    owner_pubkey  TEXT    NOT NULL,
+    value         TEXT    NOT NULL,
+    archived_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+    reason        TEXT    NOT NULL
+);";
+
 /// Marker of the one-time migration that turns stored `ssspEnabled: true` off (ADR-2191).
 pub const SSSP_SPRING_ADJUST_MIGRATION: &str = "0003_sssp_spring_adjust_off";
 
@@ -137,16 +147,7 @@ fn migrate_sssp_spring_adjust_off(c: &mut rusqlite::Connection) -> rusqlite::Res
     if done {
         return Ok(Vec::new());
     }
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS settings_archive (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
-            key           TEXT    NOT NULL,
-            owner_pubkey  TEXT    NOT NULL,
-            value         TEXT    NOT NULL,
-            archived_at   INTEGER NOT NULL DEFAULT (unixepoch()),
-            reason        TEXT    NOT NULL
-        );",
-    )?;
+    tx.execute_batch(SETTINGS_ARCHIVE)?;
     let rows: Vec<(String, String)> = {
         let mut stmt =
             tx.prepare("SELECT owner_pubkey, value FROM settings WHERE key = 'physics'")?;

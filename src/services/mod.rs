@@ -34,6 +34,7 @@ pub mod page_parser;
 pub mod parsers;
 pub mod perplexity_service;
 pub mod ragflow_service;
+pub mod respelt_keys;
 pub mod role_store;
 pub mod room_admission;
 pub mod schema_service;

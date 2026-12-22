@@ -190,6 +190,12 @@ async fn main() -> std::io::Result<()> {
 
     dotenv().ok();
 
+    // One-shot `visionclaw-server fold-respelt-keys [--apply]`, on the
+    // directories the server would use (services::respelt_keys).
+    if let Some(code) = visionclaw_server::services::respelt_keys::dispatch_cli(&argv).await {
+        std::process::exit(code);
+    }
+
     // ADR-06 §D11 — Before any other startup work, in a release build, refuse
     // to start if dev-mode env vars or argv flags are present. This runs BEFORE
     // tracing/logging init so the message reaches stderr unconditionally even
