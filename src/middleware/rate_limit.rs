@@ -23,6 +23,7 @@
 //!     );
 //! ```
 
+use crate::utils::validation::rate_limit::extract_client_id_from_service_request;
 use actix_web::{
     dev::{forward_ready, Service, ServiceRequest, ServiceResponse, Transform},
     error::ErrorTooManyRequests,
@@ -240,11 +241,6 @@ where
         Box::pin(async move {
             // Extract identifier (IP or user ID)
             let identifier = {
-                // Copy the pubkey out first: an `if let` on `req.extensions()`
-                // keeps that borrow alive into its `else`, where
-                // `connection_info()` borrows the extensions again, so every
-                // unauthenticated request panicked with "RefCell already
-                // borrowed" when user keying was on.
                 let pubkey = if config.use_user_id {
                     req.extensions()
                         .get::<crate::middleware::AuthenticatedUser>()
@@ -255,10 +251,7 @@ where
                 if let Some(pubkey) = pubkey {
                     pubkey
                 } else {
-                    req.connection_info()
-                        .realip_remote_addr()
-                        .unwrap_or("unknown")
-                        .to_string()
+                    extract_client_id_from_service_request(&req)
                 }
             };
 

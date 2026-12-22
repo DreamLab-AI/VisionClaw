@@ -1,4 +1,4 @@
-use actix_web::{dev::ServiceRequest, HttpRequest, HttpResponse, Result};
+use actix_web::{dev::ServiceRequest, http::header::HeaderMap, HttpRequest, HttpResponse, Result};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -383,38 +383,41 @@ pub struct RateLimitStats {
     pub config: RateLimitConfig,
 }
 
-pub fn extract_client_id(req: &HttpRequest) -> String {
-    let real_ip = req
-        .headers()
-        .get("X-Real-IP")
-        .or_else(|| req.headers().get("X-Forwarded-For"))
-        .and_then(|hv| hv.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok());
-
-    let ip = real_ip.or_else(|| req.peer_addr().map(|addr| addr.ip()));
-
-    match ip {
-        Some(addr) => addr.to_string(),
+/// The address a request is counted against.
+///
+/// Normally that is the TCP peer. Only a proxy of ours may say it speaks for
+/// someone else: one on this machine (nginx runs beside the server), or one
+/// listed in `VISIONCLAW_TRUSTED_PROXIES` (comma-separated addresses). From any
+/// other peer the forwarding headers are ignored, since a caller can write what
+/// it likes in them. `X-Forwarded-For` grows to the right, so its last entry is
+/// the one our proxy added.
+pub fn client_address(peer: Option<IpAddr>, headers: &HeaderMap) -> String {
+    let trusted = |ip: IpAddr| {
+        ip.is_loopback()
+            || std::env::var("VISIONCLAW_TRUSTED_PROXIES")
+                .unwrap_or_default()
+                .split(',')
+                .any(|p| p.trim().parse() == Ok(ip))
+    };
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let forwarded = || {
+        header("X-Real-IP")
+            .or_else(|| header("X-Forwarded-For").and_then(|v| v.rsplit(',').next()))
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
+    };
+    match peer {
+        Some(ip) if trusted(ip) => forwarded().unwrap_or(ip).to_string(),
+        Some(ip) => ip.to_string(),
         None => "unknown".to_string(),
     }
 }
 
+pub fn extract_client_id(req: &HttpRequest) -> String {
+    client_address(req.peer_addr().map(|a| a.ip()), req.headers())
+}
+
 pub fn extract_client_id_from_service_request(req: &ServiceRequest) -> String {
-    let real_ip = req
-        .headers()
-        .get("X-Real-IP")
-        .or_else(|| req.headers().get("X-Forwarded-For"))
-        .and_then(|hv| hv.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok());
-
-    let ip = real_ip.or_else(|| req.peer_addr().map(|addr| addr.ip()));
-
-    match ip {
-        Some(addr) => addr.to_string(),
-        None => "unknown".to_string(),
-    }
+    client_address(req.peer_addr().map(|a| a.ip()), req.headers())
 }
 
 pub fn create_rate_limit_response(client_id: &str, limiter: &RateLimiter) -> Result<HttpResponse> {
@@ -502,6 +505,31 @@ impl EndpointRateLimits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_our_own_proxy_may_name_another_client() {
+        let from = |peer: &str, headers: &[(&'static str, &str)]| {
+            let mut req = actix_web::test::TestRequest::default()
+                .peer_addr(format!("{peer}:1").parse().unwrap());
+            for (k, v) in headers {
+                req = req.insert_header((*k, *v));
+            }
+            extract_client_id(&req.to_http_request())
+        };
+        let real = ("X-Real-IP", "198.51.100.9");
+        assert_eq!(from("203.0.113.7", &[real]), "203.0.113.7");
+        assert_eq!(
+            from("203.0.113.7", &[("X-Forwarded-For", "198.51.100.9")]),
+            "203.0.113.7"
+        );
+        assert_eq!(from("127.0.0.1", &[real]), "198.51.100.9");
+        // The caller wrote the first entry, our proxy the last.
+        assert_eq!(
+            from("127.0.0.1", &[("X-Forwarded-For", "192.0.2.1, 198.51.100.9")]),
+            "198.51.100.9"
+        );
+        assert_eq!(from("127.0.0.1", &[("X-Real-IP", "junk")]), "127.0.0.1");
+    }
 
     #[tokio::test]
     async fn test_rate_limiter_basic() {
