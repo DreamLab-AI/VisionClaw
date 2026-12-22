@@ -26,7 +26,7 @@ use crate::actors::presence_actor::{
 };
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
-    AvatarId, AvatarMetadata, Did, RoomId,
+    AvatarId, AvatarMetadata, Did, RoomError, RoomId,
 };
 
 const RATE_LIMIT_FRAMES_PER_SEC: usize = 120;
@@ -37,6 +37,9 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// How often a room is asked whether it still admits a member who is in it: the
 /// longest a removed member stays.
 const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
+/// After how many looks in a row at a list that cannot be read a member is put
+/// out: a file being replaced is unreadable for less.
+const UNKNOWN_LOOKS: u32 = 5;
 
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
 /// The room is private and this key is not on its list, or the list could not be read.
@@ -160,6 +163,8 @@ pub struct PresenceSession {
     frame_window: VecDeque<Instant>,
     last_heartbeat: Instant,
     handshake_started_at: Instant,
+    /// How many looks in a row could not tell whether the member is admitted.
+    unknown_looks: u32,
 }
 
 impl PresenceSession {
@@ -179,6 +184,7 @@ impl PresenceSession {
             frame_window: VecDeque::new(),
             last_heartbeat: Instant::now(),
             handshake_started_at: Instant::now(),
+            unknown_looks: 0,
         }
     }
 
@@ -435,18 +441,31 @@ impl PresenceSession {
         }
     }
 
-    /// End the session of a member the room no longer admits.
+    /// End the session of a member the room no longer admits: at once if it says
+    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
     fn check_membership(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
-        if let SessionPhase::Joined { room, member, .. } = &self.phase {
-            if self.state.admission.admit(room, member).is_err() {
-                info!(%room, %member, "no longer admitted; closing");
-                close_with(
-                    ctx,
-                    CLOSE_CODE_NOT_ADMITTED,
-                    "no longer admitted to this room",
-                );
+        let SessionPhase::Joined { room, member, .. } = &self.phase else {
+            return;
+        };
+        match self.state.admission.admit(room, member) {
+            Ok(()) => {
+                self.unknown_looks = 0;
+                return;
             }
+            Err(RoomError::AdmissionUnknown { .. }) => {
+                self.unknown_looks += 1;
+                if self.unknown_looks < UNKNOWN_LOOKS {
+                    return;
+                }
+            }
+            Err(_) => {}
         }
+        info!(%room, %member, "no longer admitted; closing");
+        close_with(
+            ctx,
+            CLOSE_CODE_NOT_ADMITTED,
+            "no longer admitted to this room",
+        );
     }
 
     fn heartbeat(&mut self, ctx: &mut ws::WebsocketContext<Self>) {

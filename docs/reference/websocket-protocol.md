@@ -294,9 +294,11 @@ file `PRESENCE_ROOM_MEMBERS_FILE` names:
 
 The file is read at each entry to a private room and once a second for each member in one, so a
 change needs no restart, and whoever is taken off the list is put out within about a second (close
-code 4403). If it is unset, unreadable or malformed, private rooms refuse everyone, those inside
-included, and public rooms are unaffected. Replace the file in one step (write a new one beside it
-and rename it), so that a half-written list empties no room. If
+code 4403). If it is unset, unreadable or malformed, private rooms refuse every new entry at once,
+and those inside are put out if five looks in a row, a second apart, all fail; one look that succeeds
+starts the count again. A key taken off the list at the same moment therefore stays up to about five
+seconds longer. Public rooms are unaffected. Replace the file in one step (write a new one beside it
+and rename it). If
 `PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
 corrected, because the server cannot tell which room was meant.
 
@@ -326,6 +328,8 @@ The pod's own access rules decide, as for a `GET`: at `sub`, and again at each c
 change the caller may not read is passed over in silence. Pods act for an account's own signer,
 so a caller who signed in with a browser session key or a session is anonymous here.
 Changes made to the files by anything but the server are not announced.
+A connection that falls more than 256 changes behind misses the oldest of them without being told
+(the server logs it), so a client that must not miss one reads the resource again now and then.
 
 This is the predecessor of the Solid Notifications Protocol, whose `WebSocketChannel2023` is
 not offered: it needs a subscription endpoint and a discovery document as well.

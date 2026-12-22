@@ -73,4 +73,9 @@ pub enum RoomError {
 
     #[error("not admitted to {room}")]
     NotAdmitted { room: String },
+
+    /// Who may enter cannot be told now, so nobody does. Whoever is inside may stay for a
+    /// moment: this says nothing about them.
+    #[error("cannot tell who is admitted to {room}")]
+    AdmissionUnknown { room: String },
 }
