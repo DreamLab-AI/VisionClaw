@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -291,3 +291,11 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/utils/nip98.rs` and `docs/SECURITY-profiles.md`, as the amendment above describes. The two replay layers, the cache and the 60 s window are unchanged. The decision holds.
+
+## Amendment and re-verification — 2026-12-22 (`e2d81189c`)
+
+**An event has one spelling and one use.** The validator computes the event id from the event's own fields, checks the signature against it, and records that id and the parsed public key; nothing the caller spelled is recorded or returned. An `id`, `pubkey` or `sig` that is not lower-case hex of the right length is refused when the event is parsed, as NIP-01 requires.
+
+**One process, now enforced.** The deployment runs one server process with four worker threads, which share the cache. Start-up takes a lock on the data directory (`src/utils/sole_process.rs`) before any store is opened, and exits if another server holds it, so the single-process assumption is a condition of starting. The lock covers containers that mount one volume on one machine; it cannot see a server with a data directory of its own or on another machine. Running several still needs a shared store first. The `redis` build feature holds legacy sessions only, is off in every shipped build, and no Redis service is deployed.
+
+The window, the cache, its limits and the order of the checks are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

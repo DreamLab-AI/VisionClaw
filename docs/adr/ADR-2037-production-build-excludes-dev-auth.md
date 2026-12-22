@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -271,3 +271,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/main.rs` gains the `SignedBody` middleware, innermost on the application (ADR-2002, 2026-12-22), and the routes outside `/api` move from it to `api_routes::configure_root` without change. The build features and the boot self-test are unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`main.rs`: a lock on the data directory is taken after the profile and decision-settings checks, and the route table is mounted with one call. The checks this record governs, and their order, are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -213,3 +213,7 @@ Nothing this record deleted has come back. The decision holds.
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/handlers/socket_flow_handler/mod.rs` makes `ws_upgrade` public. Nothing deleted under this record returns. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`socket_flow_handler/types.rs` gains one field, where a sign-in by frame is recorded so that the socket ends with it. Nothing this record governs is touched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -141,3 +141,7 @@ The decision holds.
 Governed change in `91313d934..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. Socket handlers: a session now also carries what it may be sent of a restricted broadcast, computed from its server-side access level (ADR-2136). Authentication itself is unchanged.
 
 The drag hold is untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`socket_flow_handler/types.rs` gains one field, where a sign-in by frame is recorded so that the socket ends with it. Nothing this record governs is touched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

@@ -98,3 +98,7 @@ Two parts of this record are now in code; the rest is unchanged and still propos
 - **Decision 9.** The member cap is enforced inside the room join, default 32, set by the environment variable `PRESENCE_MAX_MEMBERS_PER_ROOM` rather than a `presence.max_members_per_room` setting.
 
 Evidence: `tests/xr_room_admission.rs`, over a real server and real signatures. It does not change `decision_status`, which is the owner's.
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+A room id and a DID are parsed to lower case, so a room has one member limit however its id is spelled.

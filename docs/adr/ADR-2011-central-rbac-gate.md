@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -176,3 +176,9 @@ The decision holds.
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. `/api/client-logs` leaves the public list and needs any signed-in user; every other level of `RbacGate` is unchanged. Speech and the sockets now ask for the level this gate asks of the same action over HTTP. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+Two changes to `required_level`. `POST /api/bots/settings-command` needs `WriteSettings`: it starts an agent told to write settings. A `GET` of a route in the socket table (`ws_upgrade::SOCKET_ROUTES`) is left to `ws_upgrade::admit`, which signs in every socket's caller and checks the role; the gate reads only headers, so it refused an upgrade signed in the subprotocol wherever `RBAC_PUBLIC_READS` was off. The five socket routes under `/api` are listed among the reviewed open reads in `src/api_routes.rs`, and a test over real connections tries every listed route for an upgrade.
+
+`main.rs` now mounts `api_routes::mount`, which wraps `/api` in the gate, and a test sends every non-public write unsigned through that function. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -187,3 +187,7 @@ The decision holds.
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. The three conditions of the bypass are unchanged. The development token now always signs in as `dev-user`; it no longer takes the key a header names. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`rbac_gate.rs` changes only as recorded in ADR-2011. One effect here: where `RBAC_PUBLIC_READS` is off, the gate no longer signs a development caller in on the five `/api` sockets; those open to such a caller only under `ALLOW_INSECURE_DEFAULTS`, as every other socket does. No gate of the bypass is widened. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

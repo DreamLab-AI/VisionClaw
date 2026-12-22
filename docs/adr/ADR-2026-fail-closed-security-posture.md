@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -283,3 +283,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/main.rs` gains the `SignedBody` middleware, innermost on the application (ADR-2002, 2026-12-22), and the routes outside `/api` move from it to `api_routes::configure_root` without change. No flag, default or boot check changes. The decision holds.
+
+## Re-verification — 2026-12-22 (`e2d81189c`)
+
+`main.rs`: start-up refuses a data directory another server holds, and mounts all routes with one call. `rbac_gate.rs`: as recorded in ADR-2011; no route opens to a caller it refused before, because each socket makes its own check. The posture holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.

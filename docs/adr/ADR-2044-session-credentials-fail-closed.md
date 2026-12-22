@@ -133,3 +133,7 @@ was wrong — it performs proper NIP-98 verification via `verify_nip98_auth` at
 **Verification ran on the uncommitted working tree above
 `b00c28a0d766c8cf46cd00b100dab60ef2dd74a4` and must be re-run at the landing
 commit, which sets `verified_paths`.**
+
+## Note — 2026-12-22 (`e2d81189c`)
+
+Expiry and logout now reach open sockets too: one opened, or signed in by a frame, with a legacy session token ends within five seconds of the session's end, on every route that takes such a token.
