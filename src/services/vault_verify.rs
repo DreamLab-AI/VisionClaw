@@ -18,10 +18,16 @@
 //! * the forum's chain for the case verifies link by link and is admitted
 //!   under VisionClaw's roster (`VISIONCLAW_DECISION_APPROVERS`) with
 //!   custodial sign-off refused;
-//! * the outcome in force is an approval, every link approval-class, and its
-//!   event is the stamp's decision;
+//! * the outcome in force is an approval, every link approval-class, and the
+//!   stamp's decision is a link of that chain (the last one, or an earlier one
+//!   that later approvals confirmed);
 //! * that decision's signer is a human roster key, and is the stamp's
 //!   decider.
+//!
+//! What it returns ([`Backing`]) is what the page must be made from: `vault
+//! verify` makes the signed change again from the prior page and compares
+//! (`vault::verify`). Backed events alone say nothing about the page's
+//! content.
 //!
 //! A directory of events shows only what it holds: a later supersession
 //! that is not in it cannot be seen, so "in force" from a directory means "in
@@ -31,14 +37,51 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use nostr_bbs_core::event::NostrEvent;
-use vault_core::apply::{bind_request, DecisionStamp};
+use vault_core::apply::{bind_request, Citation, DecisionStamp};
+use vault_core::proposal::PatchProposal;
 
 use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal;
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
 use crate::services::acsp::forum_confirmation::{
     self, decision_id_for_event, ForumDecisionRow, ForumFailure, ForumHealth, ForumReader, LiveForum,
 };
+use crate::services::vault_apply::rfc3339;
 use crate::services::signed_decision::{supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster};
+
+/// The signed events behind a stamp, checked.
+#[derive(Debug, Clone)]
+pub struct Backing {
+    /// Where the events came from.
+    pub source: String,
+    /// The proposal the human was shown.
+    pub proposal: PatchProposal,
+    /// What `vault apply` cites for it.
+    pub citation: Citation,
+}
+
+/// Why the signed events do not back a stamp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotBacked {
+    /// The reason, naming no other page.
+    pub why: String,
+    /// The other page the events name, when that is the reason.
+    pub other_page: Option<String>,
+}
+
+impl From<String> for NotBacked {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            other_page: None,
+        }
+    }
+}
+
+impl From<&str> for NotBacked {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
+}
 
 /// Where the signed events come from.
 #[derive(Debug, Clone)]
@@ -219,13 +262,14 @@ impl VaultVerifier {
         }
     }
 
-    /// Check `stamp`, the latest decision stamp of page `page_id`. `Ok`
-    /// names where the events came from; `Err` is why the stamp is invalid.
+    /// Check `stamp`, the latest decision stamp of page `page_id`. `Ok` is
+    /// what the page must have been made from; `Err` is why the stamp is
+    /// invalid.
     ///
     /// # Errors
     /// Why the signed events do not back the stamp (including a forum that
     /// could not be read: nothing unverified is reported as verified).
-    pub async fn check(&self, page_id: &str, stamp: &DecisionStamp) -> Result<String, String> {
+    pub async fn check(&self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
         let case_id = stamp.case.as_deref().ok_or("the stamp names no case")?;
         let request_id = stamp.proposal.as_deref().ok_or("the stamp names no proposal")?;
         // The proposal.
@@ -239,11 +283,17 @@ impl VaultVerifier {
         if request.kind != nostr_bbs_core::governance::KIND_ACTION_REQUEST
             || nostr_bbs_core::governance::extract_d_tag(&request.tags) != Some(case_id)
         {
-            return Err(format!("the proposal {request_id} is not a kind-31402 for case {case_id}"));
+            return Err(format!(
+                "the proposal {request_id} is not a kind-31402 for case {case_id}"
+            )
+            .into());
         }
         let proposal = bind_request(case_id, &request.content).map_err(|r| format!("the proposal does not bind: {r}"))?;
         if proposal.page != page_id {
-            return Err(format!("the proposal is for page `{}`, not this page", proposal.page));
+            return Err(NotBacked {
+                why: "the proposal is for another page, not this page".into(),
+                other_page: Some(proposal.page),
+            });
         }
         if proposal.base != stamp.base {
             return Err("the stamp's base is not the prior page the proposal committed to".into());
@@ -264,7 +314,10 @@ impl VaultVerifier {
             case_id: case_id.to_string(),
             category: Some(crate::services::vault_apply::VAULT_CASE_CATEGORY.to_string()),
             source_iri: Some(proposal.iri.clone()),
-            proposal_json: serde_json::json!({ "request_event_id": request.id.to_ascii_lowercase() }),
+            proposal_json: serde_json::json!({
+                "proposal": proposal,
+                "request_event_id": request.id.to_ascii_lowercase(),
+            }),
             status: "approved".to_string(),
             created_at: 0,
             updated_at: 0,
@@ -286,13 +339,21 @@ impl VaultVerifier {
             return Err(format!(
                 "the outcome in force on {case_id} is '{}' ({}, after {} supersession(s)), not an approval in force",
                 f.outcome, f.event_id, f.depth
-            ));
+            )
+            .into());
         }
-        if !f.event_id.eq_ignore_ascii_case(&stamp.decision) {
+        // Every link is an approval, so a page applied under one that a later
+        // approval superseded still stands.
+        if !chain
+            .links
+            .iter()
+            .any(|l| l.event_id.eq_ignore_ascii_case(&stamp.decision))
+        {
             return Err(format!(
-                "the decision in force on {case_id} is {}, not the stamp's {}",
+                "the decision in force on {case_id} is {}, and the stamp's {} is not on its chain",
                 f.event_id, stamp.decision
-            ));
+            )
+            .into());
         }
         let served: Vec<NostrEvent> = view
             .rows
@@ -301,19 +362,44 @@ impl VaultVerifier {
             .filter_map(|v| serde_json::from_value(v).ok())
             .chain(view.relay.clone().unwrap_or_default())
             .collect();
-        let signer = served
-            .iter()
-            .chain(chain.supersessions.iter())
-            .find(|e| e.id.eq_ignore_ascii_case(&f.event_id))
-            .map(|e| e.pubkey.to_ascii_lowercase())
-            .ok_or_else(|| format!("the decision {} was not among the events read", f.event_id))?;
-        if self.roster.label_of(&signer) != Some(ApproverLabel::Human) {
-            return Err(format!("the decision in force is signed by {signer}, which is not a human roster key"));
+        let event = |id: &str| {
+            served
+                .iter()
+                .chain(chain.supersessions.iter())
+                .find(|e| e.id.eq_ignore_ascii_case(id))
+                .ok_or_else(|| format!("the decision {id} was not among the events read"))
+        };
+        for id in [&f.event_id, &stamp.decision] {
+            let signer = &event(id)?.pubkey;
+            if self.roster.label_of(&signer.to_ascii_lowercase()) != Some(ApproverLabel::Human) {
+                return Err(format!(
+                    "the decision {id} is signed by {signer}, which is not a human roster key"
+                )
+                .into());
+            }
         }
-        if stamp.by != format!("{}{signer}", vault_core::principal::DID_NOSTR) {
-            return Err(format!("the stamp names decider {}, but the decision is signed by {signer}", stamp.by));
+        let decision = event(&stamp.decision)?;
+        let decider = decision.pubkey.to_ascii_lowercase();
+        if stamp.by != format!("{}{decider}", vault_core::principal::DID_NOSTR) {
+            return Err(format!(
+                "the stamp names decider {}, but the decision is signed by {decider}",
+                stamp.by
+            )
+            .into());
         }
-        Ok(self.source.clone())
+        Ok(Backing {
+            source: self.source.clone(),
+            citation: Citation {
+                case_id: case_id.to_string(),
+                proposal_event_id: request.id.to_ascii_lowercase(),
+                proposal_signed_at: rfc3339(request.created_at),
+                decision_event_id: decision.id.to_ascii_lowercase(),
+                decision_signed_at: rfc3339(decision.created_at),
+                decider,
+                human: true,
+            },
+            proposal,
+        })
     }
 }
 
@@ -369,9 +455,9 @@ mod tests {
         let citation = Citation {
             case_id: case_id.clone(),
             proposal_event_id: request.id.to_hex(),
-            proposal_signed_at: "2026-12-20T10:00:00Z".into(),
+            proposal_signed_at: rfc3339(now - 100),
             decision_event_id: decision.id.to_hex(),
-            decision_signed_at: "2026-12-21T10:00:00Z".into(),
+            decision_signed_at: rfc3339(now - 50),
             decider: human().public_key().to_hex(),
             human: true,
         };
@@ -380,9 +466,19 @@ mod tests {
         std::fs::write(dir.path().join("events.json"), serde_json::json!([json(&request), json(&decision)]).to_string()).unwrap();
         let approvers = ApproverRoster::parse(&human().public_key().to_hex()).unwrap();
         let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers.clone()).await.unwrap();
-        let source = v.check("Golden", &stamp).await.unwrap();
-        assert!(source.contains("in force among those events only"), "{source}");
-        assert!(v.check("Other", &stamp).await.unwrap_err().contains("not this page"));
+        let backing = v.check("Golden", &stamp).await.unwrap();
+        assert!(
+            backing.source.contains("in force among those events only"),
+            "{}",
+            backing.source
+        );
+        assert_eq!((&backing.proposal, &backing.citation), (&p, &citation));
+        let other = v.check("Other", &stamp).await.unwrap_err();
+        assert!(
+            other.why.contains("another page") && !other.why.contains("Golden"),
+            "{other:?}"
+        );
+        assert_eq!(other.other_page.as_deref(), Some("Golden"));
 
         // A rejection superseding the approval: not in force.
         let reject = EventBuilder::new(Kind::Custom(31403), r#"{"action":"reject","reasoning":"Withdrawn."}"#)
@@ -393,7 +489,7 @@ mod tests {
         std::fs::write(dir.path().join("later.json"), json(&reject).to_string()).unwrap();
         let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers).await.unwrap();
         let why = v.check("Golden", &stamp).await.unwrap_err();
-        assert!(why.contains("not an approval in force"), "{why}");
+        assert!(why.why.contains("not an approval in force"), "{why:?}");
 
         // A decider VisionClaw's roster does not hold: not admitted.
         std::fs::remove_file(dir.path().join("later.json")).unwrap();

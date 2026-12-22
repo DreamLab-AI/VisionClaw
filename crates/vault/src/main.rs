@@ -498,51 +498,100 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
 /// `vault verify`: the offline checks here, the events through the server
 /// library when asked (the `apply` build).
 fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
-    let vault = load(root, &[VaultKind::Knowledge])?.into_iter().next().context("no knowledge vault")?;
+    use vault::verify::Verdict;
+    let dir = root.join(VaultKind::Knowledge.dir_name());
+    let (pages, unreadable) = vault::verify::load_pages(&dir).map_err(anyhow::Error::msg)?;
     let roster = vault_core::roster::Roster::load(root).map_err(anyhow::Error::msg)?;
-    let rules = vault.rules(Some(vocab.version));
+    let rules = vault_core::visibility::Rules::for_page(VaultKind::Knowledge, Some(vocab.version));
     let is_public = |p: &vault_core::page::Page| p.is_public(rules);
     let reports = match (&args.forum_api, &args.events) {
-        (None, None) => vault::verify::verify_pages(&vault.pages, &args.pages, &roster, is_public, None),
-        _ => verify_with_events(&vault, &roster, is_public, args)?,
+        (None, None) => {
+            vault::verify::verify_pages(&pages, &unreadable, &args.pages, &roster, is_public, None)
+        }
+        _ => verify_with_events(&pages, &unreadable, &roster, is_public, args)?,
     }
     .map_err(anyhow::Error::msg)?;
-    let invalid = reports.iter().filter(|r| matches!(r.verdict, vault::verify::Verdict::Invalid(_))).count();
-    let verified = reports.iter().filter(|r| matches!(r.verdict, vault::verify::Verdict::Verified { .. })).count();
-    let offline = reports.len() - invalid - verified;
+    let unreviewed = if args.pages.is_empty() {
+        vault::verify::stable_without_review(&pages, &roster)
+    } else {
+        0
+    };
+    let count = |label: &str| {
+        reports
+            .iter()
+            .filter(|r| r.verdict.label() == label)
+            .count()
+    };
+    let (verified, unproven, offline, invalid) = (
+        count("VERIFIED"),
+        count("CONTENT UNPROVEN"),
+        count("UNVERIFIABLE OFFLINE"),
+        count("INVALID"),
+    );
+    let reason = |r: &vault::verify::PageReport| match &r.verdict {
+        Verdict::Invalid(why) => Some(why.shown(r.public, args.show_private)),
+        _ => None,
+    };
     let rows: Vec<serde_json::Value> = reports
         .iter()
         .map(|r| {
             json!({
                 "page": vault::verify::display_name(r, args.show_private),
                 "verdict": r.verdict.label(),
-                "reason": match &r.verdict { vault::verify::Verdict::Invalid(why) => Some(why.clone()), _ => None },
-                "events": match &r.verdict { vault::verify::Verdict::Verified { source } => Some(source.clone()), _ => None },
+                "reason": reason(r),
+                "events": match &r.verdict {
+                    Verdict::Verified { source } | Verdict::ContentUnproven { source } => Some(source.clone()),
+                    _ => None,
+                },
             })
         })
         .collect();
-    let value = json!({ "pages": rows, "verified": verified, "unverifiable_offline": offline, "invalid": invalid });
+    let value = json!({
+        "pages": rows,
+        "verified": verified,
+        "content_unproven": unproven,
+        "unverifiable_offline": offline,
+        "invalid": invalid,
+        "stable_without_review": unreviewed,
+    });
     emit(json_out, &value, || {
         for r in &reports {
             let name = vault::verify::display_name(r, args.show_private);
             match &r.verdict {
-                vault::verify::Verdict::Verified { source } => println!("VERIFIED {name} (events: {source})"),
-                vault::verify::Verdict::UnverifiableOffline => println!(
+                Verdict::Verified { source } => println!(
+                    "VERIFIED {name} (the page is what the signed change gives; events: {source})"
+                ),
+                Verdict::ContentUnproven { source } => println!(
+                    "CONTENT UNPROVEN {name}: a human signed a change to this page (events: {source}), but the page it \
+                     was made to is not in the git history here, so the content was compared with nothing and may have \
+                     been edited by hand"
+                ),
+                Verdict::UnverifiableOffline => println!(
                     "UNVERIFIABLE OFFLINE {name}: the stamp is consistent with the page; its decision was not fetched \
                      or verified, so it is still only a claim"
                 ),
-                vault::verify::Verdict::Invalid(why) => println!("INVALID {name}: {why}"),
+                Verdict::Invalid(_) => println!("INVALID {name}: {}", reason(r).unwrap_or_default()),
             }
         }
-        println!("{verified} verified, {offline} unverifiable offline, {invalid} invalid");
+        println!("{verified} verified, {unproven} content unproven, {offline} unverifiable offline, {invalid} invalid");
+        match unreviewed {
+            0 => {}
+            1 => println!("1 page says `status: stable` with no review stamp; nothing here says who made it so"),
+            n => println!("{n} pages say `status: stable` with no review stamp; nothing here says who made them so"),
+        }
     })?;
-    Ok(if invalid > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
+    Ok(match (invalid, unproven) {
+        (0, 0) => ExitCode::SUCCESS,
+        (0, _) => ExitCode::from(3),
+        _ => ExitCode::from(1),
+    })
 }
 
 /// The events behind each stamp, through the server library's verifier.
 #[cfg(feature = "apply")]
 fn verify_with_events(
-    vault: &vault_core::page::Vault,
+    pages: &[vault_core::page::Page],
+    unreadable: &[vault::verify::Unreadable],
     roster: &vault_core::roster::Roster,
     is_public: impl Fn(&vault_core::page::Page) -> bool,
     args: &VerifyArgs,
@@ -553,8 +602,27 @@ fn verify_with_events(
         verifier: &'a VaultVerifier,
     }
     impl vault::verify::EventCheck for Check<'_> {
-        fn check(&mut self, page_id: &str, stamp: &vault_core::apply::DecisionStamp) -> Result<String, String> {
-            self.runtime.block_on(self.verifier.check(page_id, stamp))
+        fn check(
+            &mut self,
+            page_id: &str,
+            stamp: &vault_core::apply::DecisionStamp,
+        ) -> Result<vault::verify::Backing, vault::verify::Reason> {
+            match self.runtime.block_on(self.verifier.check(page_id, stamp)) {
+                Ok(b) => Ok(vault::verify::Backing {
+                    source: b.source,
+                    proposal: b.proposal,
+                    citation: b.citation,
+                }),
+                Err(e) => Err(vault::verify::Reason {
+                    kind: "the signed events do not back its stamp",
+                    detail: e.why,
+                    other_page: e.other_page,
+                }),
+            }
+        }
+
+        fn prior(&mut self, page: &vault_core::page::Page, base: &str) -> Option<String> {
+            vault::history::page_with_digest(&page.path, base)
         }
     }
     let source = match &args.events {
@@ -564,7 +632,7 @@ fn verify_with_events(
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let verifier = runtime.block_on(VaultVerifier::connect(source)).map_err(anyhow::Error::msg)?;
     let mut check = Check { runtime: &runtime, verifier: &verifier };
-    let reports = vault::verify::verify_pages(&vault.pages, &args.pages, roster, is_public, Some(&mut check));
+    let reports = vault::verify::verify_pages(pages, unreadable, &args.pages, roster, is_public, Some(&mut check));
     drop(check);
     runtime.block_on(verifier.close());
     Ok(reports)
@@ -575,7 +643,8 @@ fn verify_with_events(
 /// force" are the server library's.
 #[cfg(not(feature = "apply"))]
 fn verify_with_events(
-    _vault: &vault_core::page::Vault,
+    _pages: &[vault_core::page::Page],
+    _unreadable: &[vault::verify::Unreadable],
     _roster: &vault_core::roster::Roster,
     _is_public: impl Fn(&vault_core::page::Page) -> bool,
     _args: &VerifyArgs,

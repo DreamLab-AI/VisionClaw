@@ -69,5 +69,6 @@ tungstenite = { version = "0.21", features = ["native-tls"] }
 
 [dev-dependencies]
 tempfile = "3"
+ontomark-parse = "0.1.4"
 visionclaw-jev = { path = "../visionclaw-jev", features = ["test-util"] }
 tokio = { version = "1.47.1", features = ["full"] }

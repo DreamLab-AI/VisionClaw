@@ -7227,6 +7227,7 @@ dependencies = [
  "indexmap 2.10.0",
  "nostr-bbs-core",
  "ontomark-compile",
+ "ontomark-parse",
  "oxrdf",
  "oxttl",
  "rayon",
