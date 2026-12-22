@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -172,3 +172,9 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice only (ADR-2233 note of 2026-12-21); cycle analysis is untouched. Not run.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `c7a362f84..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `settings_routes.rs`: its two broadcasts are declared for everyone, as before. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
+
+The cycle analysis and the Shapes page are untouched. The decision holds.

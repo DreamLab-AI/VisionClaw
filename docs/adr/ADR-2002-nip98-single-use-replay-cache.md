@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f397dbcfd776147d589b6cfc959951a6ec0a1b95
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -228,3 +228,9 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`f397dbcfd`)
 
 Governed change in `aafb185d2..f397dbcfd` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `docs/SECURITY-profiles.md` changed only in its "Who may approve a change to shared knowledge" section (approver-roster labels, the agent-only sign-off setting and its production acknowledgement, headset signing through NIP-46). The NIP-98 replay-resistance section and `src/utils/nip98.rs` are untouched. The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/SECURITY-profiles.md` 0.1.9: the dev bypass default, the unassigned-signer role and the query-string token items were brought to the code.
+
+The replay cache and its description are untouched. The decision holds.

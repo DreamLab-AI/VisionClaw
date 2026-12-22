@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 54c63b4d7c039bd7dcf56d57306651955c6970f9
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, crates/visionclaw-actors/src/supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -240,3 +240,9 @@ Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/mod.rs`: one module added (`case_application`); no supervision machinery is reintroduced.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `54c63b4d7..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `graph_service_supervisor.rs`: its one broadcast is declared for everyone, as before.
+
+No supervision code came back. The decision holds.

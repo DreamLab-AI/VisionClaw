@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2d60c56eef62bd76e291666b2e296143311fafaa
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -454,3 +454,9 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 - `src/config/security_profile.rs` (`df0b05275`): `determine_production` adds a separate reading of `VISIONCLAW_SECURITY_PROFILE`: a declared ratified profile makes governance decisions run under production rules (agent-only sign-off off by default, the forum gate, the elevation actors opt-in). The three profiles, their flag table and the boot assertion are unchanged.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `2d60c56ee..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `src/main.rs`: the briefing service, the bead publisher and their route registration are gone (ADR-2085), and one comment changed.
+
+The security profile, the boot assertions and the flag handling are untouched. The decision holds.

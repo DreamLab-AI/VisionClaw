@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -93,3 +93,9 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice only (ADR-2233 note of 2026-12-21); the staged scene is untouched. Not run.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `c7a362f84..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
+
+The merged space is untouched. The decision holds.

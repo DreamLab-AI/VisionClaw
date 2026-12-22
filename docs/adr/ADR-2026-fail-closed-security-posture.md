@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c7a362f84beef5167dc342f08c0e4ef11f4a8529
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -269,3 +269,9 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source (code default, the variable's value, or failed closed); every fail-closed default is unchanged. The compose file still defaults `RBAC_DEFAULT_ROLE` to `editor` and `RBAC_ALLOW_OWNERLESS` to `1`; `w11-visionclaw-rbac-compose-defaults.patch` (estate-audit directory) aligns it with the code and awaits the owner.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `c7a362f84..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `src/main.rs`: the briefing service, the bead publisher and their route registration are gone (ADR-2085), and one comment changed.
+
+The security profile, the boot assertions and the flag handling are untouched. The decision holds.

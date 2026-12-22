@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: [ADR-2115]
-verified_commit: 66326c866d9a065be79571c46f3941697b70bb3e
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [crates/visionclaw-domain/src/config/visualisation.rs, crates/visionclaw-domain/src/config/app_settings.rs, src/config/mod.rs, src/config/path_accessible_impls.rs, src/protocols/binary_settings_protocol.rs, xr-client/scripts/graph_scene.gd, client/src/features/graph/types/graphTypes.ts, client/src/features/settings/config/settings.ts, data/settings.yaml]
 owner: jjohare
 review_trigger: the release after ADR-2040's tolerance ends — remove the `logseq` alias and the client migration shim
@@ -258,3 +258,9 @@ Governed-path change since b188b0397: `client/src/features/settings/config/setti
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 67318384f..66326c866` over the governed paths). The one governed change since `67318384f` is `app_settings.rs:261`: `to_camel_case(field)` became `to_camel_case(&field)`, a type adjustment for the `validator` 0.20 bump. `get_physics` still routes through `normalise_graph_type` (`:159-171`) and no settings key, route or default changed. This record is superseded; nothing it records is affected.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `66326c866..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
+
+No settings key or graph-type value is involved. The decision holds.

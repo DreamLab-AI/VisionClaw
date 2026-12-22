@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7bd25427e17c9592ef8cb9c07b632005fb10438c
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -348,3 +348,9 @@ ADR-2180 (accepted, `complete`, 2026-11-05) said in D5 that ADR-2135's Camera cl
 **The Done rule holds.** The scene edge a finished agent runs to is still the whole-scene sphere. `sceneFitBounds`'s `target` defaults to `'scene'`, and `GraphManager.tsx:465` calls it with no target.
 
 Other governed changes: `xr-client/scripts/spatial_volume.gd` gains `refit()` (`:156`) for the HUD Fit button (ADR-2189 §3). It refits a volume's content to its box and is not a camera fit. Current anchors: `unoccludedRect` `sceneFitBounds.ts:186`, previously cited at `:127`; `fitPose` `:249`, previously `:190`. Re-run: `git diff abcf36db1..7bd25427e -- <verified_paths>`. Checked by reading that diff and the call sites; vitest was not re-run for this stamp.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `7bd25427e..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `memory_flash_handler.rs`: `memory_flash` goes only to sessions that may read the memory cloud (ADR-2136). `agentId` is still relayed.
+
+The triangle and the drift are unchanged for those sessions. **For any other session the drift by `memory_flash` no longer happens,** because the frame that drives it carries a memory key. The decision holds.

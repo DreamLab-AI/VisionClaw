@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1d2f92230a67da7d5c9f9276e7d7979f80447235
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -464,3 +464,9 @@ Governed change in `3fd54f7dd..9c55d0fc4` to `src/actors/elevation_actor.rs` (a 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`; w34): `src/actors/elevation_actor.rs` changes the drive (it claims nothing while the forum's configuration fault stands), records a "confirmed by API only" note when opening a pull request, and guards the merge poll against overlapping runs. The augmentation instrumentation this record decides is untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `1d2f92230..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `sqlite_enrichment_repository.rs`: one test was added (ADR-2006); no other line changed.
+
+The recorded judgment fields are untouched. The decision holds.
