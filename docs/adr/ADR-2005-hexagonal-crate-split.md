@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0d568ff0b969f64ceb4bd5953ed2c8dd93534541
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -592,3 +592,16 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 Three actors in `src/actors` pass a speaker with each transcript. No code moves between crates and no dependency direction changes. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
+
+- `src/actors/case_application.rs`: formatting only; comments only.
+- `src/actors/decision_elevation_actor.rs`: formatting only; comments only.
+- `src/actors/elevation_actor.rs`: a spoken line now names its speaker, a spoken request is authorised first and answered to that user only; no module moved between crates; comments, and example names in one test, only; formatting only; comments only.
+- `src/actors/elevation_voice.rs`: a module comment on who decides whether speech may open or rank a case.
+- `src/actors/mod.rs`: comments only.
+- `src/actors/voice_interface_actor.rs`: as in `elevation_actor.rs`, for spoken settings changes; no module moved between crates.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

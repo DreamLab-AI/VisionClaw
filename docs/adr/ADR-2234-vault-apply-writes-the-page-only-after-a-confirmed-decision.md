@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 0d568ff0b969f64ceb4bd5953ed2c8dd93534541
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -243,3 +243,23 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `src/services/vault_verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
 **The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
+
+- `crates/vault-core/src/apply.rs`: formatting only; comments only.
+- `crates/vault-core/src/page.rs`: formatting only; comments only.
+- `crates/vault-core/src/proposal.rs`: comments only.
+- `crates/vault/src/main.rs`: formatting only; comments only.
+- `crates/vault/src/propose.rs`: formatting only; comments only.
+- `crates/vault/src/verify.rs`: formatting only; comments only.
+- `crates/vault/tests/apply_cli.rs`: formatting only; comments only.
+- `src/actors/case_application.rs`: formatting only; comments only.
+- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: comments, and example names in one test, only; formatting only; comments only.
+- `src/services/acsp/forum_confirmation.rs`: comments, and example names in one test, only; formatting only; comments only.
+- `src/services/vault_apply.rs`: formatting only; comments only.
+- `src/services/vault_files.rs`: comments only.
+- `src/services/vault_verify.rs`: formatting only; comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

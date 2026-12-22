@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -217,3 +217,14 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
 `filter_auth.rs`: a development sign-in by frame clears what the socket is watched for, so it is not closed for a real user's lost session. `main.rs`: as recorded in ADR-2002. The bypass, its gates and its default (off) are unchanged; for `/api` sockets see the note in ADR-2012. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/handlers/socket_flow_handler/filter_auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; formatting only.
+- `src/main.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/settings/auth_extractor.rs`: the loopback development token signs in as the fixed development user, never as one a header names, and a session is found by its token alone; the LAN-local bypass this record decides, its switch and its release stub are untouched.
+- `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
