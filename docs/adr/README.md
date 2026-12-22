@@ -24,9 +24,11 @@ sections say how to amend them:
 
 **Lookup order:** governing doc → its `file:line` citations into code → the ledger
 records below → `docs/archive/` **only for rationale and history — never as
-authority** (the archive is the pre-2026-08-31 corpus, frozen precisely because it
+authority** (most of the archive is the pre-2026-08-31 corpus, frozen precisely because it
 drifted from the code; see [`../MIGRATION-plan.md`](../MIGRATION-plan.md) for the
-legacy-number redirect table).
+legacy-number redirect table). Records of this ledger archived later, ADR-2041,
+2042, 2084, 2085, 2096, 2108 and 2187 so far, are listed with a reason each in
+[`../archive/adr/README.md`](../archive/adr/README.md).
 
 **Making a decision:** copy [`TEMPLATE.md`](TEMPLATE.md) to `ADR-NNNN-slug.md`
 (next free number), fill the three-axis status honestly, update the affected
@@ -40,7 +42,7 @@ The [historical closeout routing note](../adr-history-closeout.md) points each f
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
 
-_170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_163 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -84,8 +86,6 @@ _170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2038](ADR-2038-boot-time-profile-assertion.md) | Boot-time deployment-profile assertion with illegal-combination abort | SECURITY-profiles | 2026-08-31 | accepted | partial | live | — | — | jjohare | visionclaw |
 | [ADR-2039](ADR-2039-visionclaw-dev-mode-lan-local-bypass.md) | VISIONCLAW_DEV_MODE — a peer-agnostic LAN-local full auth bypass for a 100%-local dev headset | SECURITY-profiles | 2026-09-01 | accepted | complete | staged | ADR-2108 | — | jjohare | visionclaw |
 | [ADR-2040](ADR-2040-obsidian-vault-frontmatter-gate.md) | The authored corpus is an Obsidian vault; YAML frontmatter `public`/`owl-class` gate KG inclusion with bounded Logseq tolerance | VAULT-corpus-format | 2026-09-02 | superseded | partial | staged | ADR-2014 | ADR-2112 | jjohare | visionclaw |
-| [ADR-2041](ADR-2041-graph-settings-key-knowledge.md) | The knowledge-graph settings key and graph-type value are `knowledge`; `logseq` is a read-only alias for one release | VAULT-corpus-format | 2026-09-02 | superseded | complete | staged | — | ADR-2115 | jjohare | visionclaw |
-| [ADR-2042](ADR-2042-vault-migrate-converter.md) | `vault-migrate` is the sole Logseq→Obsidian converter — deterministic, output-dir by default, preserve-and-report | VAULT-corpus-format | 2026-09-02 | superseded | partial | live | — | ADR-2113 | jjohare | visionclaw |
 | [ADR-2043](ADR-2043-reject-full-disclosure-flag-pair-at-boot.md) | Reject the full-disclosure flag pair at boot, whether or not a profile is declared | SECURITY-profiles | 2026-09-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2044](ADR-2044-session-credentials-fail-closed.md) | Session credentials fail closed and expire identically on every transport | IDENTITY-authority-chain | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2045](ADR-2045-remove-dead-supervision-machinery.md) | Remove the dead ActorLifecycleManager supervision machinery | BASELINE-architecture | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
@@ -121,8 +121,6 @@ _170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2080](ADR-2080-client-consumes-settingsupdated-broadcast.md) | The browser client consumes the settingsUpdated broadcast so peers converge without a reload | IDENTITY-authority-chain | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2081](ADR-2081-remove-dead-browser-xr-surface.md) | Remove the dead browser XR-mode surface; the immersive client is the Godot app | XR-client | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2083](ADR-2083-multi-mcp-discovery-interval-wired.md) | Multi-MCP discovery loop honours the configured discovery_interval_ms | BASELINE-architecture | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
-| [ADR-2084](ADR-2084-9500-load-bearing-doc-correct-plan-ws-cutover.md) | Correct the stale ":9500 deprecated" and "beam+gluon" doc drift; plan the state-snapshot WS cutover | PROTOCOL-registry | 2026-09-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
-| [ADR-2085](ADR-2085-briefing-workflow-server-route-gap.md) | The briefing workflow client calls agentbox routes that do not exist | BASELINE-architecture | 2026-09-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2086](ADR-2086-ci-gate-dev-auth-excluded-from-release.md) | CI asserts release/production builds exclude the dev-auth cargo feature | SECURITY-profiles | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2087](ADR-2087-deployment-profile-doc-correctness.md) | Correct the deployment-profile documentation to match the code defaults | SECURITY-profiles | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2088](ADR-2088-bots-client-status-resolved-values.md) | BotsClient::get_status reports resolved runtime values, never literals | BASELINE-architecture | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
@@ -132,7 +130,6 @@ _170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2093](ADR-2093-agent-key-fail-closed-constant-time.md) | The service agent key fails closed and is compared in constant time | SECURITY-profiles | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2094](ADR-2094-fail-closed-management-api-credential-and-cached-mcp-health.md) | Fail closed on the Management API credential and cache the MCP health verdict | IDENTITY-authority-chain | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2095](ADR-2095-typed-legacy-ngm-class-mint.md) | Mint urn:ngm:class through a typed constructor in the domain crate | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
-| [ADR-2096](ADR-2096-local-file-sync-uses-the-vault-parsing-entry-point.md) | Route local file sync's inclusion gate through the vault parsing entry point | VAULT-corpus-format | 2026-09-05 | accepted | complete | live | — | ADR-2114 | jjohare | visionclaw |
 | [ADR-2097](ADR-2097-delete-the-metadata-refresh-stub.md) | Delete the MetadataActor refresh stub rather than implement it | DATA-authority-erasure | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2098](ADR-2098-solid-pod-url-names-the-in-process-endpoint.md) | Point SOLID_POD_URL at the in-process pod endpoint, not the removed JSS sidecar | BASELINE-architecture | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2099](ADR-2099-delete-unreachable-framed-agent-action-branch.md) | Delete the unreachable framed-header agent-action decode branch | — | 2026-09-05 | accepted | complete | live | — | — | jjohare | visionclaw |
@@ -144,7 +141,6 @@ _170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2105](ADR-2105-correlated-promotion-chain-end-to-end.md) | Carry one authoring correlation id through validation, PR, approval, merge and served corpus — VisionClaw echoes it | IDENTIFIER-taxonomy | 2026-09-05 | rejected | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2106](ADR-2106-ontology-pull-model-into-the-embedded-pod.md) | The published ontology is pulled into the embedded pod, not pushed from CI | BASELINE-architecture | 2026-09-06 | accepted | partial | live | — | — | jjohare | visionclaw |
 | [ADR-2107](ADR-2107-compatible-xr-visual-experience.md) | A shared XR visual language with reversible comfort and rendering budgets | BASELINE-architecture | 2026-09-07 | accepted | partial | staged | — | — | jjohare | visionclaw |
-| [ADR-2108](ADR-2108-dev-profile-arms-visionclaw-dev-mode-by-default.md) | Dev compose profile arms VISIONCLAW_DEV_MODE by default | — | 2026-09-08 | superseded | complete | staged | — | ADR-2039 | jjohare | visionclaw |
 | [ADR-2109](ADR-2109-xr-agent-embodiment-single-pose-owner-and-demo-via-ingest.md) | Embody registry agents in XR with a single pose owner; demo mode only via the real ingest path | — | 2026-09-09 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2110](ADR-2110-augmentation-conditions-visionclaw-substrate.md) | Instrument the VisionClaw judgment surfaces against the augmentation conditions | — | 2026-09-14 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2111](ADR-2111-re-sequence-rgb-for-bridged-assets-and-delete-the-host-payment-store.md) | Re-sequence ADR-124/128 for the bridged-asset case only, delete FsPaymentStore and /pay/* in favour of a proxy to agentbox /v1/wallet, implement AnchorConfirmer against sidestr-node, delete the empty extraction/solid-pod-rs mirror, and disambiguate visionclaw-contracts | BASELINE-architecture | 2026-09-21 | proposed | none | inactive | — | — | jjohare | visionclaw |
@@ -201,7 +197,6 @@ _170 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2184](ADR-2184-a-client-side-columnar-node-table-drives-visual-encoding.md) | A client-side columnar node table, built from the existing graph load, drives colour, size and legend by any column | BASELINE-architecture | 2026-11-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2185](ADR-2185-linked-timeline-histogram-and-search-widgets-write-the-highlight-mask.md) | Linked timeline, histogram, category and search widgets crossfilter the graph by writing the highlight mask | BASELINE-architecture | 2026-11-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2186](ADR-2186-labels-are-a-priority-ranked-fixed-budget.md) | Labels are a priority-ranked fixed budget, drawn the same way on both renderer paths | BASELINE-architecture | 2026-11-05 | accepted | complete | staged | — | — | jjohare | visionclaw |
-| [ADR-2187](ADR-2187-a-cosmos-gl-2d-overview-is-built-as-a-time-boxed-reference-spike.md) | A cosmos.gl 2D overview fed with server positions is built as a time-boxed reference spike, and the Cosmograph product library is not used | BASELINE-architecture | 2026-11-05 | rejected | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2188](ADR-2188-the-xr-client-adopts-the-overview-first-contract-without-bloom.md) | The XR client adopts the overview-first contract — sized points, screen-width edges, label budget and highlight mask — without bloom | XR-client | 2026-11-06 | accepted | complete | live | — | — | jjohare | visionclaw |
 | [ADR-2189](ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md) | Desktop and XR menus share one seven-section information architecture, generated from the settings registry | XR-client | 2026-11-06 | accepted | complete | staged | — | — | jjohare | visionclaw |
 | [ADR-2191](ADR-2191-graph-sized-gpu-buffers-are-declared-once-and-sssp-spring-adjust-is-off-by-default.md) | Graph-sized GPU buffers are declared once and resized together; SSSP results never outlive their graph; SSSP spring adjustment is off by default | GPU-wire-abi | 2026-11-10 | accepted | complete | staged | — | — | jjohare | visionclaw |

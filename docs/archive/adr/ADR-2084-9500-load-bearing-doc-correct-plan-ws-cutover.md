@@ -2,9 +2,9 @@
 id: ADR-2084
 title: Correct the stale ":9500 deprecated" and "beam+gluon" doc drift; plan the state-snapshot WS cutover
 date: 2026-09-05
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
-activation_status: staged
+activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: b00c28a0d766c8cf46cd00b100dab60ef2dd74a4
@@ -93,3 +93,7 @@ Doc-only change; verified by reading, not by test assertion of behaviour:
   re-run at the landing commit per the working-tree caveat below.
 - Working-tree caveat: verification ran on the uncommitted working tree above `verified_commit`;
   re-run `cargo check -p visionclaw-server` at the landing commit before relying on this record.
+
+## Archived — 2026-12-21
+
+Its WebSocket cutover needs the agent-event publisher of Agentbox, which is retired; only the documentation correction was done, and the port 9500 poll remains. The truth now lives in: `src/services/bots_client.rs`, `src/agent_events/`; [ADR-2088](../../adr/ADR-2088-bots-client-status-resolved-values.md) for how the poll is configured. `decision_status` was `accepted` until this note. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

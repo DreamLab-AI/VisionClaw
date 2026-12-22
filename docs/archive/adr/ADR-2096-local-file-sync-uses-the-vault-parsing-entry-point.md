@@ -2,9 +2,9 @@
 id: ADR-2096
 title: Route local file sync's inclusion gate through the vault parsing entry point
 date: 2026-09-05
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
-activation_status: live
+activation_status: inactive
 supersedes: []
 superseded_by: [ADR-2114]
 verified_commit: b0bc275f6501aae7751b85a72ce15fe1e730e7e8
@@ -66,3 +66,7 @@ what it could not see (`obsidian_frontmatter_is_included`), the leak it had
 (`a_page_with_no_metadata_is_private`, `explicit_public_false_is_not_included`).
 Verification ran on the uncommitted working tree above commit
 `b0bc275f6501aae7751b85a72ce15fe1e730e7e8`.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2114, which deleted `LocalFileSyncService`. The truth now lives in: [ADR-2114](../../adr/ADR-2114-corpus-ingest-is-a-corpussource.md). `decision_status` was `accepted` until this note. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

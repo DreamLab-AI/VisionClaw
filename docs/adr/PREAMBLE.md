@@ -20,9 +20,11 @@ sections say how to amend them:
 
 **Lookup order:** governing doc → its `file:line` citations into code → the ledger
 records below → `docs/archive/` **only for rationale and history — never as
-authority** (the archive is the pre-2026-08-31 corpus, frozen precisely because it
+authority** (most of the archive is the pre-2026-08-31 corpus, frozen precisely because it
 drifted from the code; see [`../MIGRATION-plan.md`](../MIGRATION-plan.md) for the
-legacy-number redirect table).
+legacy-number redirect table). Records of this ledger archived later, ADR-2041,
+2042, 2084, 2085, 2096, 2108 and 2187 so far, are listed with a reason each in
+[`../archive/adr/README.md`](../archive/adr/README.md).
 
 **Making a decision:** copy [`TEMPLATE.md`](TEMPLATE.md) to `ADR-NNNN-slug.md`
 (next free number), fill the three-axis status honestly, update the affected

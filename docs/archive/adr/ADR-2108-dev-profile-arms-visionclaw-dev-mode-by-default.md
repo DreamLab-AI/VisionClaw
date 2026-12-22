@@ -124,3 +124,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice for an unpaired headset (ADR-2233 note of 2026-12-21); development-mode arming is untouched. Not run (no Godot here).
 
 The decision holds.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2039: the development bypass is off unless the operator sets it (owner ruling, 2026-11-16). The truth now lives in: [ADR-2039](../../adr/ADR-2039-visionclaw-dev-mode-lan-local-bypass.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

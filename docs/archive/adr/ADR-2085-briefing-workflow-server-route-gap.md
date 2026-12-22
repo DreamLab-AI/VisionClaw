@@ -2,9 +2,9 @@
 id: ADR-2085
 title: The briefing workflow client calls agentbox routes that do not exist
 date: 2026-09-05
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
-activation_status: staged
+activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: b0bc275f6501aae7751b85a72ce15fe1e730e7e8
@@ -150,3 +150,7 @@ The Consequences constraint above is discharged rather than merely satisfied: `B
 now be wired into user-facing handlers, because the routes it calls exist. Two follow-ons stand —
 no route reads or lists a brief (the client needs neither, so none was invented), and no retention
 policy governs the brief artefacts accumulating under the pods slot at `/briefs/`.
+
+## Archived — 2026-12-21
+
+Its briefing routes were built in Agentbox, which is retired, so nothing answers the client. The truth now lives in: No successor in this repository; the runtime move is VisionFlow ADR-2026 and Stratum D22. `decision_status` was `accepted` until this note. The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

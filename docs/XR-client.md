@@ -1056,8 +1056,8 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   real secret is present; the server refuses it for any non-loopback peer (the
   HP is never loopback), so on the headset every server-routed HUD write
   (View 3D/Flat, Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset)
-  401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. **ADR-2108
-  (2026-09-08)** arms it by default in the dev compose profile; the client now
+  401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
+  default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
   also flashes the rejection and its remedy in the HUD bottom strip
   (`hud.flash_notice`, `graph_scene._describe_write_failure`) and appends it to
   the Graph-tab status line, instead of a log-only `push_warning`.

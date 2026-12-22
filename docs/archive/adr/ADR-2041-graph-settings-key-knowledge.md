@@ -258,3 +258,7 @@ Governed-path change since b188b0397: `client/src/features/settings/config/setti
 ## Re-verification — 2026-11-25 (stale on main, cleared)
 
 Re-verified at `66326c866` (`git diff 67318384f..66326c866` over the governed paths). The one governed change since `67318384f` is `app_settings.rs:261`: `to_camel_case(field)` became `to_camel_case(&field)`, a type adjustment for the `validator` 0.20 bump. `get_physics` still routes through `normalise_graph_type` (`:159-171`) and no settings key, route or default changed. This record is superseded; nothing it records is affected.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2115, which removed the `logseq` read alias this record introduced; the key is `knowledge`. The truth now lives in: [ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

@@ -251,3 +251,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 - `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
 
 The decision holds.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2113; `crates/vault-migrate` is deleted and the conversion is done. The truth now lives in: [ADR-2113](../../adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.

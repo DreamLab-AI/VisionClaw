@@ -357,7 +357,8 @@ owning ADR (the Protocol Registry becomes its owner).
     only as a console warning, not on the canvas notice.
   - No ADR-2171 GPU-timestamp receipt exists for the suite.
 
-  ADR-2187, the cosmos.gl 2D reference spike, was rejected on 2026-11-06: the
+  [ADR-2187](archive/adr/ADR-2187-a-cosmos-gl-2d-overview-is-built-as-a-time-boxed-reference-spike.md)
+  (archived), the cosmos.gl 2D reference spike, was rejected on 2026-11-06: the
   overview-first upgrade covers the need, and a second renderer would work
   against consolidation. Sizes and widths in pixels are instanced TSL quads,
   because WebGPU has no sized point or line primitives. Performance claims use
