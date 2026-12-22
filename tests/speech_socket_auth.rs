@@ -2257,13 +2257,6 @@ async fn a_demoted_reader_takes_no_more_messages() {
 #[actix_web::test]
 async fn a_demoted_reader_who_stopped_reading_is_sent_nothing_more() {
     let _one = SERIAL.lock().await;
-    // Reading again before the connection is cut, and after.
-    for later in [Duration::from_millis(500), AT_ONCE] {
-        sent_nothing_after(later).await;
-    }
-}
-
-async fn sent_nothing_after(later: Duration) {
     let w = World::start().await;
     let path = "/ws/client-messages";
     let say = |words: String| {
@@ -2286,22 +2279,19 @@ async fn sent_nothing_after(later: Duration) {
     tokio::time::sleep(QUIET).await;
     let hex = w.editor.public_key().to_hex();
     w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
-    tokio::time::sleep(later).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     for n in 0..40 {
         say(format!("afterwards {n}"));
     }
     let mut unread = 0;
     let end = tokio::time::Instant::now() + PATIENT;
     while let Some(m) = next_frame(&mut ws, end).await {
-        assert!(
-            !m.to_string().contains("afterwards"),
-            "a later message, {later:?}"
-        );
+        assert!(!m.to_string().contains("afterwards"), "a later message");
         unread += m.len();
     }
     assert!(tokio::time::Instant::now() < end, "the connection ended");
     // What was on its way is dropped too, but for what had left the server.
-    assert!(unread < 14 * 1024 * 1024, "{unread} bytes, {later:?}");
+    assert!(unread < 14 * 1024 * 1024, "{unread} bytes");
 
     let mut ws = w
         .open(path, w.signed_protocol(&w.other_editor, path))

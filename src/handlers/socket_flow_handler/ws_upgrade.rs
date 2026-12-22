@@ -212,8 +212,10 @@ impl Standing {
     }
 }
 
-/// How long a connection has to end by itself once its caller's standing is
-/// lost, before it is cut.
+/// How long the server may take to let go of a socket whose caller's standing is
+/// lost. One it cannot write to is not let go of at all, and is cut then.
+const LET_GO: Duration = Duration::from_millis(100);
+/// How long the connection then has to end by itself before it is cut too.
 const CUT_AFTER: Duration = Duration::from_secs(1);
 
 /// Whether an open socket's caller still has the standing it needs.
@@ -257,7 +259,9 @@ async fn watch(
         }
     }
     lost.send_replace(true);
-    tokio::time::sleep(CUT_AFTER).await;
+    if tokio::time::timeout(LET_GO, lost.closed()).await.is_ok() {
+        tokio::time::sleep(CUT_AFTER).await;
+    }
     if let Some(connection) = connection {
         connection.cut();
     }
@@ -505,6 +509,25 @@ mod tests {
     //! real connections in `tests/speech_socket_auth.rs`.
     use super::*;
     use std::path::{Path, PathBuf};
+
+    /// What the handler still has to send is not taken once the standing is lost.
+    #[tokio::test]
+    async fn a_body_ends_when_the_standing_is_lost() {
+        let (says_lost, lost) = tokio::sync::watch::channel(false);
+        let more = futures_util::stream::repeat_with(|| {
+            Ok::<_, std::convert::Infallible>(Bytes::from_static(b"more"))
+        });
+        let mut body = WhileStanding {
+            body: BoxBody::new(actix_web::body::BodyStream::new(more)),
+            lost: Box::pin(standing_lost(lost)),
+        };
+        assert!(matches!(body.size(), BodySize::Stream));
+        let mut next =
+            async || std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_next(cx)).await;
+        assert_eq!(next().await.unwrap().unwrap(), "more");
+        says_lost.send_replace(true);
+        assert!(next().await.is_none());
+    }
 
     fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
