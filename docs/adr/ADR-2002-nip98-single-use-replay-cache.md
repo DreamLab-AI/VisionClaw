@@ -283,3 +283,7 @@ Two gaps named above are closed.
   as the published form of the path requested.
 - **Login** (`POST /api/auth/nostr`) now applies the same rules: a NIP-98 event for the login address,
   fresh and single use. Any other signed event is refused.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

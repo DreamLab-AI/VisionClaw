@@ -9,15 +9,14 @@
 //! (`AgentBeamActor`, `src/actors/agent_beam_actor.rs`) subscribes to the hub and
 //! is fully shipped; the attractive "gluon" transient edge is a separate,
 //! deferred sub-feature (see `agent_beam_actor.rs:327` for why it is not
-//! low-risk on the current packed-CSR GPU edge layout). ADR-2084 records the
-//! correction of this module's own stale framing.
+//! low-risk on the current packed-CSR GPU edge layout).
 //!
 //! Out of scope here, by design:
 //!   * The `:9500` MCP-TCP path (`services/bots_client.rs`) is untouched and is
 //!     **not deprecated**: it remains the sole source of agent *state
 //!     snapshots* (`query_agent_list`, polled every 2s), a different payload
-//!     from `agent_action`, and no replacement exists yet. Cutting state over
-//!     to this WS transport is a planned, unbuilt follow-on — see ADR-2084.
+//!     from `agent_action`, and no replacement exists. Moving state to this
+//!     WS transport depended on Agentbox, which is retired; it is not planned.
 //!   * The GLUON attractive transient edge (distinct from the shipped beam
 //!     render above) is deferred — it would touch the spring system and the
 //!     `Edge` struct and must not be bolted onto the shipped beam render in

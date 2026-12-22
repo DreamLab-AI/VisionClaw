@@ -242,17 +242,44 @@ events (join/leave).
 |------------|--------|-------|
 | 4400 | `CLOSE_CODE_VALIDATION` | malformed/out-of-phase frame, bad `room_id`, binary before auth |
 | 4401 | `CLOSE_CODE_AUTH_FAIL` | signature verification failed, did mismatch, handshake timeout |
+| 4403 | `CLOSE_CODE_NOT_ADMITTED` | the room is private and this key is not on its list, or the list could not be read (the server log says which) |
+| 4409 | `CLOSE_CODE_ROOM_FULL` | the room already holds its maximum number of members |
 | 4429 | `CLOSE_CODE_RATE_LIMIT` | pose frame rate exceeded |
 
 ```mermaid
 stateDiagram-v2
     [*] --> Challenged: "connect → server sends challenge"
     Challenged --> Joined: "valid signed auth"
-    Challenged --> Closed: "timeout 4401 / bad sig 4401"
+    Challenged --> Closed: "timeout 4401 / bad sig 4401 / not admitted 4403 / full 4409"
     Joined --> Joined: "binary pose frame (rate-limited 120/s)"
     Joined --> Closed: "rate limit 4429 / validation 4400 / disconnect"
     Closed --> [*]
 ```
+
+---
+
+### Who may enter a room
+
+A room holds at most `PRESENCE_MAX_MEMBERS_PER_ROOM` members (default 32; a value that is not a
+positive number means the default). A key already in the room is refused as a duplicate, however
+its DID is capitalised.
+
+Rooms are public: any key that completes the handshake may enter, up to the cap. A room named in
+`PRESENCE_PRIVATE_ROOMS` (comma-separated room URNs) admits only the keys listed for it in the JSON
+file `PRESENCE_ROOM_MEMBERS_FILE` names:
+
+```json
+{ "urn:visionclaw:room:sha256-12-0123456789ab": ["did:nostr:<64 hex>"] }
+```
+
+The file is read at each entry to a private room, so a change needs no restart. If it is unset,
+unreadable or malformed, private rooms refuse everyone and public rooms are unaffected. If
+`PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
+corrected, because the server cannot tell which room was meant.
+
+Two limits. Admission is decided at entry: taking a key off the list does not end a session already
+in the room. And the cap counts keys, which cost nothing to make, so it bounds load on a public
+room but does not stop one person filling it.
 
 ---
 

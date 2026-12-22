@@ -142,3 +142,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
 
 The proposal route still answers 410 to every caller. The decision holds.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. The propose path is untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

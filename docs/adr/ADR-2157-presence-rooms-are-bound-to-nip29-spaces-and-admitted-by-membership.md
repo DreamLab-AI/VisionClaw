@@ -3,7 +3,7 @@ id: ADR-2157
 title: Presence rooms are bound to NIP-29 spaces and admitted by membership
 date: 2026-10-30
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
@@ -89,3 +89,12 @@ Rejected alternatives:
 - Bridge shape: `src/services/nostr_bridge.rs:87-102` (persistent source subscription), `:184-212` (per-event forum connect, no AUTH).
 - No `nip29-` string or `RoomAdmission` exists in `src/`, `crates/` or `xr-client/rust/src`. The NIP-42 builder in `crates/vault/src/nostr.rs` is reusable for the AUTH leg but is not a subscriber; whether the adapter reuses it or builds on `nostr-sdk` (already used by the bridge) is left to the implementation. Neither hand-rolls cryptography.
 The first activation check is the golden vector in Decision 1, then a presence handler test against a dead relay stub.
+
+## Partial implementation — 2026-12-21
+
+Two parts of this record are now in code; the rest is unchanged and still proposed, and the statements above that no part of it exists describe `e74bcddc7`.
+
+- **Decision 8, the port only.** `RoomAdmission` stands beside `IdentityVerifier` and is asked in `handle_auth` after `RoomId::parse` and before the registry entry is created. Its first implementation is operator configuration (`src/services/room_admission.rs`: `PRESENCE_PRIVATE_ROOMS`, `PRESENCE_ROOM_MEMBERS_FILE`), not the signed 39002 list, and it is asked once: there is no second check after registration and no re-check of a live session, so D = 90 s is not met.
+- **Decision 9.** The member cap is enforced inside the room join, default 32, set by the environment variable `PRESENCE_MAX_MEMBERS_PER_ROOM` rather than a `presence.max_members_per_room` setting.
+
+Evidence: `tests/xr_room_admission.rs`, over a real server and real signatures. It does not change `decision_status`, which is the owner's.

@@ -139,3 +139,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `90bac7b14`: `Cargo.lock` gained one line, `visionclaw-adapters` as a development dependency of `visionclaw-backup` (ADR-2103's restore test). No ontomark version moved. The decision is unaffected.
+
+## Re-verification — 2026-12-22
+
+Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. It finds the repository through the same `resolve_repo`, so the Ontomark layout check still runs first. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.

@@ -21,7 +21,7 @@ surfaces, and they must not be confused:
    redocumented. **Agentbox was retired on 19 December 2026**; the section is
    kept as history.
 3. **MCP TCP `:9500`** — the live outbound poll VisionClaw makes to agentbox's
-   MCP TCP server for agent-state snapshots (ADR-2084). See the final section.
+   MCP TCP server for agent-state snapshots (ADR-2088). See the final section.
 
 The native tools are governed by
 [ADR-023 — VisionClaw Ontology Bridge via MCP](../../agentbox/docs/archive/adr/ADR-023-ontology-bridge.md).
@@ -309,10 +309,12 @@ and its governing
 
 VisionClaw polls agentbox's MCP TCP server (`MCP_TCP_PORT`, default `9500`) every
 2 s for agent-state snapshots (`bots_client.rs`); it is the live, sole source of
-those snapshots ([ADR-2084](../adr/ADR-2084-9500-load-bearing-doc-correct-plan-ws-cutover.md)).
+those snapshots, and it is off unless `MCP_HOST` is set
+([ADR-2088](../adr/ADR-2088-bots-client-status-resolved-values.md)).
 The swarm-orchestration methods once carried over this transport (`swarm_init`,
-`agent_spawn`, `task_orchestrate`, `swarm_status`, `agent_terminate`) are legacy,
-and a WebSocket cutover is planned in ADR-2084. There is no `ENABLE_MCP_BRIDGE`
+`agent_spawn`, `task_orchestrate`, `swarm_status`, `agent_terminate`) are legacy.
+The WebSocket cutover once planned relied on Agentbox, which is retired, and will
+not be built. There is no `ENABLE_MCP_BRIDGE`
 gate. New integrations must use the native ontology tools above and the
 REST/WebSocket surfaces — not the TCP transport.
 

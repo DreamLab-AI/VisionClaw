@@ -51,7 +51,7 @@ export const useSettingsStore = create<SettingsState>()(
         // Deep-merge persisted partialSettings into the current state so that
         // server-fetched values take priority during initialize(), but any settings
         // that were only stored locally are restored from localStorage.
-        // Receive-side migration (ADR-2041 rename; server alias retired by
+        // Receive-side migration (`logseq` → `knowledge`; server alias retired by
         // ADR-2115): map a persisted `visualisation.graphs.logseq` object onto
         // `visualisation.graphs.knowledge` before it reaches the store.
         // ADR-2189: drop settings the menus deleted (no reader anywhere), so a blob

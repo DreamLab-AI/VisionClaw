@@ -41,10 +41,9 @@ VAULT_BASE_PATHS=knowledge,working
 ```
 
 Set up graph-specific visualisation in `data/settings.yaml`. The graph key is `knowledge`
-(`GraphsSettings::knowledge`, `crates/visionclaw-domain/src/config/visualisation.rs`;
-[ADR-2041](../../adr/ADR-2041-graph-settings-key-knowledge.md)). The former `logseq` key is
-rejected like any other unknown key since
-[ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md) retired the read alias:
+(`GraphsSettings::knowledge`, `crates/visionclaw-domain/src/config/visualisation.rs`). The
+former `logseq` key is rejected like any other unknown key
+([ADR-2115](../../adr/ADR-2115-github-sync-is-optional-and-off.md)):
 ```yaml
 visualisation:
   graphs:

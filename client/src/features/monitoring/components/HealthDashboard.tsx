@@ -5,17 +5,16 @@
  * - Overall system status
  * - Component health (database, graph, physics, websocket)
  * - Physics simulation status
- * - MCP relay status and control
  * - Real-time health updates
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/features/design-system/components/Card';
 import { Label } from '@/features/design-system/components/Label';
 import { Button } from '@/features/design-system/components/Button';
 import { Badge } from '@/features/design-system/components/Badge';
 import { useToast } from '@/features/design-system/components/Toast';
-import { Activity, CheckCircle, XCircle, AlertCircle, RefreshCw, Play, FileText, Zap } from 'lucide-react';
+import { Activity, CheckCircle, XCircle, AlertCircle, RefreshCw, Zap } from 'lucide-react';
 import { useHealthService } from '../hooks/useHealthService';
 
 interface HealthDashboardProps {
@@ -24,45 +23,7 @@ interface HealthDashboardProps {
 
 export function HealthDashboard({ className }: HealthDashboardProps) {
   const { toast } = useToast();
-  const { overallHealth, physicsHealth, loading, error, startMCPRelay, getMCPLogs, refreshHealth } =
-    useHealthService();
-
-  const [mcpLogs, setMcpLogs] = useState<string | null>(null);
-
-  const handleStartMCPRelay = async () => {
-    try {
-      const result = await startMCPRelay();
-      toast({
-        title: 'MCP Relay Started',
-        description: result.message || 'MCP relay has been started',
-        variant: 'default',
-      });
-    } catch (err: any) {
-      toast({
-        title: 'Start Failed',
-        description: err.message || 'Failed to start MCP relay',
-        variant: 'destructive',
-      });
-    }
-  };
-
-  const handleGetMCPLogs = async () => {
-    try {
-      const logs = await getMCPLogs();
-      setMcpLogs(logs);
-      toast({
-        title: 'Logs Retrieved',
-        description: 'MCP logs have been loaded',
-        variant: 'default',
-      });
-    } catch (err: any) {
-      toast({
-        title: 'Logs Failed',
-        description: err.message || 'Failed to get MCP logs',
-        variant: 'destructive',
-      });
-    }
-  };
+  const { overallHealth, physicsHealth, loading, error, refreshHealth } = useHealthService();
 
   const handleRefresh = async () => {
     await refreshHealth();
@@ -189,30 +150,6 @@ export function HealthDashboard({ className }: HealthDashboardProps) {
             </div>
           </div>
         )}
-
-        {/* MCP Relay */}
-        <div className="space-y-3">
-          <Label className="text-sm font-medium">MCP Relay</Label>
-          <div className="flex gap-2">
-            <Button onClick={handleStartMCPRelay} disabled={loading} size="sm">
-              <Play className="mr-2 h-4 w-4" />
-              Start Relay
-            </Button>
-            <Button onClick={handleGetMCPLogs} disabled={loading} variant="outline" size="sm">
-              <FileText className="mr-2 h-4 w-4" />
-              View Logs
-            </Button>
-          </div>
-
-          {mcpLogs && (
-            <div className="rounded-lg border p-3 bg-muted">
-              <Label className="text-xs font-medium mb-2 block">Logs:</Label>
-              <pre className="text-xs font-mono whitespace-pre-wrap max-h-48 overflow-y-auto">
-                {mcpLogs || 'No logs available'}
-              </pre>
-            </div>
-          )}
-        </div>
 
         {error && (
           <div className="rounded-lg border border-destructive bg-destructive/10 p-3 flex items-start gap-2">

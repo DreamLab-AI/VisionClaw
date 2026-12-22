@@ -6,6 +6,7 @@ status: draft-for-ratification
 verified_commit: 
 changelog:
   - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
+  - "0.1.4 (2026-12-21): room admission, first step (ADR-2157 decisions 8 and 9): the RoomAdmission port exists, private rooms admit only listed keys, every room has a member cap. The NIP-29 source of membership remains proposed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157, ADR-2160 and ADR-2161 add a Proposed section: the RoomAdmission port, key pinning, the single credential path and revocation of a LiveKit token (per-SFU key custody, a reconciler), and the single node federation key held by agentbox (audit round 2). Current State and Invariants untouched; ADR-2013 reading recorded. Drafted against e74bcddc7."
   - "0.1.2 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
   - "0.1.1 — corrected three off-by-a-few-lines citations (auth.rs dev-bypass, rbac_gate.rs Viewer-write test, http_handler.rs token block/query-param)"
@@ -259,9 +260,19 @@ the socket is rejected in release; the insecure-allow branch is
 - **PUBKEY_VISIBILITY_FILTER** default flipped ON this rebuild (privacy encoder
   existed but was inert). Landing 2026-08-31.
 
-## Proposed (ADR-2157, ADR-2160, ADR-2161; proposed, not implemented): room admission
+## XR room admission (first step of ADR-2157)
 
-Nothing below exists in code at `e74bcddc7`. Today any DID that passes the presence Schnorr handshake joins any room (`src/handlers/presence_handler.rs:273-305`).
+After the presence handshake proves a key, `handle_auth` (`src/handlers/presence_handler.rs`) asks
+the `RoomAdmission` port (`crates/visionclaw-xr-presence/src/ports/mod.rs`) whether that key may
+enter, before the room is created. The implementation today is configuration
+(`src/services/room_admission.rs`): a room is public unless the operator names it private, and a
+private room admits only the keys in the operator's list, refusing everyone if the list cannot be
+read. Each room also has a member cap, enforced inside the join. Settings and close codes:
+[`reference/websocket-protocol.md`](reference/websocket-protocol.md).
+
+## Proposed (ADR-2157, ADR-2160, ADR-2161; proposed, not implemented): room membership from the home relay
+
+Of what follows, only the port and the member cap exist in code (section above). The signed member list, re-checks of live sessions, voice and bound rooms do not.
 
 - **`RoomAdmission` port.** A second check after the existing identity check, not a replacement. The handshake proves the DID (unchanged, bespoke nonce-and-timestamp Schnorr, `IdentityVerifier`, `crates/visionclaw-xr-presence/src/ports/mod.rs:19`); `RoomAdmission` then decides whether that DID may enter a space-bound room, from the home relay's signed NIP-29 39002 member list. It **fails closed**: unknown group, unreachable relay, an unregistered `nip29-` URN, or a 39002 stale beyond L + S (lease L = 60 s, skew S = 10 s) or future-dated beyond S all deny, and a stale snapshot also closes already-joined sessions. Live sessions are re-checked every C = 10 s, and admission is re-checked after registration to close the join-versus-removal race. The end-to-end revocation guarantee for presence and dataspace streams is D = 90 s from removal at the home (voice excepted, below). Snapshots are ordered by the home's `["rev"]` for state changes; `created_at` orders only identical-content equal-`rev` heartbeats (snapshot replacement), never different revisions. The home stops re-signing when a cohort projection lags. Membership authority has two layers: zone cohorts author membership for zone-backed groups, and a standalone group uses the home's own admitted NIP-29 event stream; the home signs the projection VisionClaw consumes. It is an authorisation input, not a new principal.
 - **Credentials and pinning.** Membership authority is the home relay's signed 39002. The operator pins the home key out of band; NIP-11 `self` is discovery only. The bridge's NIP-42 AUTH proves only the bridge key and carries no user authority. Its read access to `private` or `hidden` groups is a scoped read grant, separate from membership: never write, never in 39002, issued and revoked by the forum.

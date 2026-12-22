@@ -130,3 +130,7 @@ The decision holds.
 Governed change in `c7a362f84..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
 
 The dev-mode default is untouched. The decision holds.
+
+## Archived — 2026-12-21
+
+Superseded by ADR-2039: the development bypass is off unless the operator sets it (owner ruling, 2026-11-16). The truth now lives in: [ADR-2039](../../adr/ADR-2039-visionclaw-dev-mode-lan-local-bypass.md). The text above is unchanged. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
