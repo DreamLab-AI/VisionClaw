@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
+verified_commit: 6fde3c088125ad241bc3fc0b58931eae9178a4f7
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -270,3 +270,11 @@ Governed changes in `bd1b49b28..94ec690d8`:
 `provenance_stays_append_only_after_a_restore` is now in the server package, `tests/backup_provenance.rs`, because the backup crate may not depend on the adapters crate (ADR-2005). It is the same test with the server's own writer. CI does not build the server package, so CI no longer runs it; before the move CI's `visionclaw-backup` tests did. `backup_then_restore_reproduces_every_store` still runs there. The drill in `recovery_objectives.rs` stays in the backup crate and writes the same six statements per record itself; the figures above were measured with the server's writer.
 
 **The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`6fde3c088`)
+
+`provenance_stays_append_only_after_a_restore` is back in `crates/visionclaw-backup/tests/restore_roundtrip.rs`, so CI runs it; this replaces what the note for `94ec690d8` says about its place. It writes four records from `crates/visionclaw-adapters/tests/fixtures/provenance_records.nq`, and `tests/provenance_records.rs` in the adapters crate fails unless that file is exactly what the server's writer makes. Its assertions are unchanged. Both tests pass.
+
+**The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
+
+**The decision holds.**

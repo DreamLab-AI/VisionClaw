@@ -572,3 +572,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 **Open item.** The last two are allowances, not a settled layout. Removing the `vault` edge needs those parts of the root crate moved to a lower crate, which belongs with the unfinished actor extraction. The owner may still rule against either.
 
 **The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Note — 2026-12-22: where the backup test lives
+
+The note for `94ec690d8` says the test that uses the server's provenance writer moved to the server package. It is back in `visionclaw-backup`, reading a fixture that the adapters crate checks against its writer. No crate edge returns, and `layer_direction.rs` passes.
