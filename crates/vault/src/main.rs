@@ -488,6 +488,9 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         for n in &report.needs_person {
             println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
         }
+        for f in &report.kept_files {
+            println!("NEEDS A PERSON: a run that stopped left somebody else's save of a page in {f}; put it where it belongs");
+        }
         for f in &report.removed_temporary_files {
             println!("removed {f}, a temporary file left by a run that stopped");
         }

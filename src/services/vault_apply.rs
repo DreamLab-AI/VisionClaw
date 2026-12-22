@@ -66,7 +66,7 @@ use crate::adapters::sqlite_enrichment_repository::lifecycle::{recorded_request_
 use crate::adapters::sqlite_enrichment_repository::{ApprovalRule, EnrichmentProposal, SqliteEnrichmentRepository};
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
 use crate::services::acsp::forum_confirmation::{self, FailureClass, ForumFailure, ForumHealth, LiveForum, ReceiptAnswer};
-use crate::services::vault_files::{sweep_temporary_files, write_page, VaultLock};
+use crate::services::vault_files::{fault_point, sweep_temporary_files, write_page, Swept, VaultLock};
 use crate::services::signed_decision::{AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision};
 
 /// The category a vault case is stored under.
@@ -199,6 +199,9 @@ pub struct VaultApplyReport {
     pub needs_person: Vec<NeedsPerson>,
     /// Temporary files a run that stopped left in the vault, removed now.
     pub removed_temporary_files: Vec<String>,
+    /// Files left by a run that stopped that hold another writer's save: a
+    /// person must put it where it belongs.
+    pub kept_files: Vec<String>,
 }
 
 /// A written case a person must look at.
@@ -210,10 +213,10 @@ pub struct NeedsPerson {
 
 impl VaultApplyReport {
     /// The command line's exit status: the outcome's, or 4 when the case was
-    /// applied but another written case needs a person.
+    /// applied but a person must look at something else the run found.
     pub fn exit_code(&self) -> u8 {
         match self.outcome.exit_code() {
-            0 if !self.needs_person.is_empty() => 4,
+            0 if !self.needs_person.is_empty() || !self.kept_files.is_empty() => 4,
             code => code,
         }
     }
@@ -258,6 +261,7 @@ pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<V
                 outcome: refused(case_id, "NO_HUMAN_SIGNER_REFUSED", why),
                 needs_person: Vec::new(),
                 removed_temporary_files: Vec::new(),
+                kept_files: Vec::new(),
             })
         }
     };
@@ -343,13 +347,13 @@ impl VaultApplier<'_> {
     /// recorded as written but not receipted is re-confirmed with the forum,
     /// then case `case_id` is applied ([`Self::apply`]).
     pub(crate) async fn run(&self, case_id: &str) -> Result<VaultApplyReport, String> {
-        let removed_temporary_files = sweep_temporary_files(self.vault_dir);
+        let Swept { removed: removed_temporary_files, kept: kept_files } = sweep_temporary_files(self.vault_dir);
         let mut needs_person = self.recheck_written().await;
         let outcome = self.apply(case_id).await?;
         if let VaultApplyOutcome::AlreadyApplied { .. } = &outcome {
             needs_person.extend(self.recheck_applied(case_id).await);
         }
-        Ok(VaultApplyReport { outcome, needs_person, removed_temporary_files })
+        Ok(VaultApplyReport { outcome, needs_person, removed_temporary_files, kept_files })
     }
 
     /// Every vault case whose page this applier wrote and whose decision is
@@ -703,11 +707,13 @@ impl VaultApplier<'_> {
             if !self.repo.note_write_intent(case_id, &intent).await.map_err(|e| e.to_string())? {
                 return Err(format!("case {case_id} is no longer being applied; nothing was written"));
             }
+            fault_point("intent-noted");
             if let Err(why) = write_page(&path, current.as_deref(), &applied.text) {
                 case_application::fail(self.repo, case_id, &why).await;
                 let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
                 return Ok(refused(case_id, code, why));
             }
+            fault_point("written");
             info!(
                 "[vault apply] case {case_id}: page {page} written, citing decision {} and proposal {}",
                 citation.decision_event_id, citation.proposal_event_id
@@ -720,6 +726,7 @@ impl VaultApplier<'_> {
             .mark_elevating_noted(case_id, &format!("vault:{rel}#{written_digest}"), note.as_deref())
             .await
             .map_err(|e| e.to_string())?;
+        fault_point("recorded");
         // 8.-9. The forum's receipt, then receipted.
         match self.receipts(case_id, &proposal, note.clone()).await? {
             VaultApplyOutcome::Applied { .. } => Ok(VaultApplyOutcome::Applied {
@@ -1068,6 +1075,7 @@ impl VaultApplier<'_> {
             match self.forum.post_receipt_stage(&decision, stage, &acknowledgement).await {
                 Ok(ReceiptAnswer::Accepted) => {
                     self.repo.note_receipt_stage(case_id, stage).await.map_err(|e| e.to_string())?;
+                    fault_point(stage);
                     if stage == "applied" {
                         // The forum takes `applied` only after
                         // `consumer-received`, so it holds that too.
@@ -1882,7 +1890,7 @@ mod tests {
     async fn a_temporary_file_left_by_a_stopped_run_is_removed() {
         let w = World::new().await;
         std::fs::create_dir_all(w.vault.join("ETSI")).unwrap();
-        for f in [format!(".{PAGE}.md{TEMPORARY_SUFFIX}"), format!("ETSI/.Domain.md{TEMPORARY_SUFFIX}")] {
+        for f in [format!(".{PAGE}.md.writing{TEMPORARY_SUFFIX}"), format!("ETSI/.Domain.md.writing{TEMPORARY_SUFFIX}")] {
             std::fs::write(w.vault.join(f), "partial").unwrap();
         }
         let (request, case_id) = w.propose(&proposal());
