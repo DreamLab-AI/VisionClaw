@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -152,3 +152,12 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+- `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -539,3 +539,14 @@ Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `Cargo.toml` turns on `actix-web`'s `experimental-introspection` feature for tests only (a dev-dependency; no version or lock change). `src/actors/presence_actor.rs` gains a member cap, passed down to the `visionclaw-xr-presence` aggregate it already used. No crate boundary or dependency edge changes. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
+- `src/actors/presence_actor.rs`: a room has a member cap, and a dead session no longer holds a place (ADR-2157). No layer boundary moved.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+**Its machine check fails, and this note does not change its list.** `layer_direction.rs` reports three edges. Two were there at `57e2960d6`: `vault` depends on the server crate (the `apply` feature, ADR-2234) and `visionclaw-domain` on `vault-core` (one visibility rule, ADR-2221). The third is new and test-only: `visionclaw-backup` uses `visionclaw-adapters` in its restore tests (`bd1b49b28`). Whether to allow these edges or remove them is open; the CI job that runs the check fails until then.

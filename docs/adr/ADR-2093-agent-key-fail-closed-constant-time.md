@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -202,3 +202,11 @@ The service agent key and its comparison are untouched. The decision holds.
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
 Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`, w45): `src/handlers/image_gen_handler.rs`: `GET /image-gen/status/{job_id}` answers 400 for an id that is not a UUID, instead of putting it into the path asked of ComfyUI. The agent-key comparison is unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `src/handlers/image_gen_handler.rs`: a job id that is not a UUID is refused, so it cannot change the path that is asked for; the agent-key check is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

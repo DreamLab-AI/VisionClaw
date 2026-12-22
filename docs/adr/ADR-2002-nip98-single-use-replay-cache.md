@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -266,3 +266,11 @@ The replay cache and its description are untouched. The decision holds.
 ## Re-verification — 2026-12-22
 
 Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `docs/SECURITY-profiles.md` corrects the default of `VISIONCLAW_DEV_MODE` to off (ADR-2039). Neither the replay cache nor invariant 6 is touched. **The decision holds**. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `docs/SECURITY-profiles.md`: version 0.1.9 (the development bypass is off by default, an unassigned key is a Viewer, query-string tokens are ignored in release builds) and the two unsigned write routes that are now off by default. The NIP-98 replay section is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

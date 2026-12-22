@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -132,3 +132,13 @@ workflow already checks each generation with the same `oo-cert` release and dige
 (`.github/workflows/ontology-publish.yml:192-207`), and `tests/certificate_oo_cert.rs` still
 skips, saying so, without `OO_CERT_BIN`. Status and decision are unchanged. Checked by reading
 the commit; ontomark's tests were not run here.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `90bac7b14..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/Cargo.toml`: `ontomark-parse` 0.1.5; `bech32` dropped, since no reader converts an npub.
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+- `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bd1b49b2826fec7fff5749b43495a3eebec0b6c1
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -157,3 +157,14 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `Cargo.lock` moves `ontomark-parse` 0.1.4 to 0.1.5 and drops `vault-core`'s `bech32` edge; `crates/vault/src/main.rs` changed one argument and `crates/vault/tests/shared_layout.rs` its fixture's vocabulary version (`1b98e6c6b`, `6cca64519`). The layout checks still come from ontomark's crate; `shared_layout` passes.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `Cargo.lock`: `ontomark-parse` 0.1.4 to 0.1.5 and `bech32` no longer used by `vault-core`; `ontomark-compile` is unchanged.
+- `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+- `crates/vault/tests/shared_layout.rs`: fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

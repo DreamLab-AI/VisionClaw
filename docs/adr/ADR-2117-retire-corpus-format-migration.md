@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0e5a7247f89d84461eb4a18dfecd845e944d0085
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -108,3 +108,12 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `crates/vault-core/Cargo.toml`: `ontomark-parse` 0.1.4 to 0.1.5 and `bech32` removed; `crates/vault/src/main.rs`: one argument (`1b98e6c6b`, `6cca64519`). No migration command returned; an old vocabulary is refused with the name of ontomark's migration.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `0e5a7247f..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/Cargo.toml`: `ontomark-parse` 0.1.5; `bech32` dropped, since no reader converts an npub.
+- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

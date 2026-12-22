@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f92ab6b5bbdbbdf5d09912c29885ba6c006f008
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -153,3 +153,18 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 Governed change on branch `feat/adr-followups-b-2026-12-21` (w42), from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
 
 **The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/definition.rs`: fixtures declare vocabulary 3.
+- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
+- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
+- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
+- `crates/vault/src/model.rs`: the vocabulary itself is passed to the visibility rules.
+- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
+- `crates/vault/src/validate.rs`: the retired `human:` spelling is an `INVALID_STAMP` error; the class checks are unchanged.
+- `crates/vault/tests/defined_classes.rs`: fixtures declare vocabulary 3.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

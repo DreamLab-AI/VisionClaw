@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -129,3 +129,14 @@ Beyond the table, 200,000 generated pages were compared with ontomark's compiler
 **A vocabulary 2 path the list missed.** The published review counts (`review_binding`, `reviewBinding`) counted a `verified` entry only when its key began `human:`, so every `did:nostr:` review was published as no review. They now follow the roster, as certification does (`1b98e6c6b`), through a hook ontomark-parse added in 0.1.5.
 
 **Evidence (source and test only; nothing deployed).** `crates/vault/tests/vocabulary_2_refused.rs` failed on the code before (`vault validate` accepted a version 1 vocabulary) and passes now. Library tests at the code tip, with 8 test threads: 2174 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The five two-process tests were run alone in the library's own binary three times: 5 passed each time. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/page.rs`: the whole path rule for publication (`is_publishable_path`), and review counts that follow the roster.
+- `crates/vault-core/src/visibility.rs`: the tag-aware reading and the whole path rule of one branch, joined to the vocabulary-3-only rules of the other. `Rules::strictest_for_path` serves the mirror, which has no vocabulary. The answers on ontomark's 600 generated pages are the same before and after the join.
+- `crates/vault-core/tests/visibility_rule.rs`: the matrix covers vocabulary 3 and no vocabulary.
+- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).

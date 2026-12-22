@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6a498d9a7464b148d3274ef9d794f84fee33f0fa
+verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -110,3 +110,13 @@ its ontology answers (`AnswerScope.generation`), not on a status endpoint; no ch
 the two services' version IRIs (EXP-V08); and the build does not report the classes a new
 domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
 run here.
+
+## Re-verification — 2026-12-22 (`5b27585e1`)
+
+Governed changes in `6a498d9a7..5b27585e1`, where the finished branches of 2026-12-21 are merged:
+
+- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
+- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
+- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
+
+**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
