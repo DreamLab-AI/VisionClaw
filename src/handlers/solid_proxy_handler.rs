@@ -17,7 +17,7 @@
 //! Features:
 //! - NIP-98 authentication (BIP-340 Schnorr) via solid_pod_rs::auth::nip98
 //! - WAC ACL enforcement via solid_pod_rs::wac::evaluate_access
-//! - Pod auto-provisioning via solid_pod_rs::provision::provision_pod
+//! - Pod auto-provisioning, always inside `/<npub>/`
 //! - WebSocket notifications (solid-0.1 protocol)
 //! - DID resolution via solid_pod_rs::interop::did_nostr
 //! - Content negotiation (JSON-LD, Turtle)
@@ -57,8 +57,6 @@ use solid_pod_rs::ldp::{
     patch_dialect_from_mime, render_container_jsonld, render_container_turtle, resolve_slug,
     vary_header, ConditionalOutcome, PatchDialect, PreferHeader, ACCEPT_PATCH, ACCEPT_POST,
 };
-#[cfg(feature = "solid-pod-embed")]
-use solid_pod_rs::provision::{provision_pod, ProvisionPlan};
 #[cfg(feature = "solid-pod-embed")]
 use solid_pod_rs::wac::{evaluate_access, method_to_mode};
 #[cfg(feature = "solid-pod-embed")]
@@ -980,7 +978,10 @@ async fn pod_exists(storage: &Arc<FsBackend>, npub: &str) -> bool {
     storage.exists(&pod_path).await.unwrap_or(false)
 }
 
-/// Create the pod using solid_pod_rs::provision::provision_pod and custom containers
+/// Make the pod `/<npub>/`: its folders, profile card and access rule.
+///
+/// The library's `provision_pod` is not used: it writes from the storage root,
+/// where every pod lives, and so would set the rules for all of them.
 #[cfg(feature = "solid-pod-embed")]
 async fn create_pod_with_structure(
     storage: &Arc<FsBackend>,
@@ -989,44 +990,6 @@ async fn create_pod_with_structure(
     pod_base_url: &str,
 ) -> Result<PodStructure, String> {
     let pod_base = format!("{}/{}", pod_base_url, npub);
-
-    // Use solid_pod_rs provisioning for the core pod structure
-    let plan = ProvisionPlan {
-        pubkey: pubkey.to_string(),
-        display_name: None,
-        pod_base: pod_base.clone(),
-        containers: vec![
-            "/profile/".into(),
-            "/ontology/".into(),
-            "/ontology/contributions/".into(),
-            "/ontology/proposals/".into(),
-            "/ontology/annotations/".into(),
-            "/preferences/".into(),
-            "/inbox/".into(),
-        ],
-        root_acl: Some(build_pod_root_acl(pubkey, &pod_base)),
-        quota_bytes: None,
-    };
-
-    // provision_pod writes relative to the storage root. We need the pod
-    // under /<npub>/ so we scope by putting the pod path prefix on the
-    // storage calls. Since provision_pod writes to /profile/card etc,
-    // we need to write our Nostr-specific profile separately.
-    match provision_pod(storage.as_ref(), &plan).await {
-        Ok(outcome) => {
-            info!(
-                "Provisioned pod for {}: webid={}, containers={:?}",
-                npub, outcome.webid, outcome.containers_created
-            );
-        }
-        Err(e) => {
-            // Non-fatal: log and continue with manual structure creation
-            warn!(
-                "provision_pod partial failure for {}: {} — creating structure manually",
-                npub, e
-            );
-        }
-    }
 
     // Write Nostr-specific WebID profile card with pod-relative paths
     let profile_path = format!("/{}/profile/card", npub);

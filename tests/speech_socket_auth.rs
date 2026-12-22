@@ -1620,6 +1620,113 @@ async fn a_signed_pod_request_acts_for_its_signer_once() {
     assert_eq!(pod(&w, &w.editor, "GET", &note, "").await.1, "2");
 }
 
+/// `method path` on a pod, with these headers besides the signature.
+async fn pod_ask(w: &World, keys: &Keys, method: &str, path: &str, more: &[(&str, &str)]) -> u16 {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, method, &url, 0);
+    let mut ask = reqwest::Client::new()
+        .request(method.parse().unwrap(), url)
+        .header("Authorization", as_header(&event))
+        .body("written by the caller");
+    for (name, value) in more {
+        ask = ask.header(*name, *value);
+    }
+    ask.send().await.unwrap().status().as_u16()
+}
+
+/// Every file and folder in the pod store, by its path from the root.
+fn stored(w: &World) -> Vec<String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            found.push(name);
+            if path.is_dir() {
+                walk(root, &path, found);
+            }
+        }
+    }
+    let (root, mut found) = (w._data.path().join("solid"), Vec::new());
+    walk(&root, &root, &mut found);
+    found.sort();
+    found
+}
+
+#[actix_web::test]
+async fn making_a_pod_writes_nothing_outside_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let before = stored(&w);
+    own_pod(&w, &w.editor).await;
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let made: Vec<_> = stored(&w)
+        .into_iter()
+        .filter(|p| !before.contains(p))
+        .collect();
+    let (own, outside): (Vec<_>, Vec<_>) = made
+        .iter()
+        .partition(|p| **p == npub || p.starts_with(&format!("{npub}/")));
+    assert!(outside.is_empty(), "{outside:?}");
+    for part in [
+        ".acl",
+        "profile/card",
+        "ontology/contributions",
+        "ontology/proposals",
+        "ontology/annotations",
+        "preferences",
+        "inbox",
+    ] {
+        assert!(own.contains(&&format!("{npub}/{part}")), "{part}: {own:?}");
+    }
+}
+
+/// Having a pod gives no say over the rest of the store: not over what the
+/// operator keeps there, nor over the name of a pod still to be made.
+#[actix_web::test]
+async fn a_pods_owner_rules_that_pod_alone() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let own = own_pod(&w, &w.editor).await;
+    let store = w._data.path().join("solid");
+    std::fs::create_dir_all(store.join("public")).unwrap();
+    std::fs::write(store.join("public/notice"), "the operator's").unwrap();
+
+    let theirs = format!(
+        "/api/solid/{}",
+        w.other_editor.public_key().to_bech32().unwrap()
+    );
+    for path in [
+        "/api/solid/.acl".to_string(),
+        "/api/solid/notice".into(),
+        "/api/solid/public/notice".into(),
+        "/api/solid/public/.acl".into(),
+        format!("{theirs}/.acl"),
+        format!("{theirs}/profile/card"),
+    ] {
+        for method in ["GET", "PUT", "PATCH", "DELETE"] {
+            let more = [("Content-Type", "text/n3")];
+            let code = pod_ask(&w, &w.editor, method, &path, &more).await;
+            assert_eq!(code, 403, "{method} {path}");
+        }
+    }
+    let code = pod_ask(&w, &w.editor, "POST", "/api/solid/", &[("Slug", "x")]).await;
+    assert_eq!(code, 403, "POST to the root");
+    let notice = std::fs::read_to_string(store.join("public/notice")).unwrap();
+    assert_eq!(notice, "the operator's");
+
+    // The name is still there for the one it belongs to, and only for them.
+    assert_eq!(own_pod(&w, &w.other_editor).await, theirs);
+    for (keys, home, want) in [
+        (&w.other_editor, &theirs, 201),
+        (&w.editor, &theirs, 403),
+        (&w.editor, &own, 201),
+        (&w.other_editor, &own, 403),
+    ] {
+        let code = pod_ask(&w, keys, "PUT", &format!("{home}/preferences/a"), &[]).await;
+        assert_eq!(code, want, "{home}");
+    }
+}
+
 /// `solid-0.1`: one line of text to a frame.
 async fn line(ws: &mut Ws) -> Option<String> {
     let end = tokio::time::Instant::now() + QUIET;
