@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -180,3 +180,11 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `crates/vault-core/src/lib.rs`: one new module, `header_edit`.
 
 **The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94ec690d8..fc5075037`:
+
+- `crates/vault/src/build/mod.rs`: comments only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

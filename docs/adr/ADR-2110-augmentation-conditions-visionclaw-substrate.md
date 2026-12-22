@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -486,3 +486,14 @@ Governed changes in `ed35652a5..94ec690d8`:
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/actors/elevation_actor.rs`: a transcript now names its speaker, a spoken reply goes to that user only, and speech may neither open nor rank a case (`src/services/voice_authority.rs`). Intent, precision and the KPI records are unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94ec690d8..fc5075037`:
+
+- `src/actors/elevation_actor.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; comments, and example names in one test, only; formatting only; comments only.
+- `src/adapters/sqlite_enrichment_repository.rs`: formatting only; comments only.
+- `src/handlers/broker_inbox_handler.rs`: comments only.
+- `src/services/kpi_compute.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -312,3 +312,12 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
 `main.rs`: the data-directory lock and the one-call route mount. The ontology pull model is untouched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/main.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/services/ontology_pull.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

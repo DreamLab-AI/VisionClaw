@@ -37,11 +37,8 @@
 //! ([`outcome_in_force_of_chain`]); the forum's own `superseded_by` marks are
 //! only compared with it.
 //!
-//! What this cannot protect against is stated in ADR-2233 (note of
-//! 2026-12-21, point-of-use confirmation): a forum that withholds a rejection
-//! it holds cannot be detected by any reader of that forum, and anyone who
-//! can answer at [`FORUM_API_URL_ENV`] can withhold one (with `https://`,
-//! that is the forum's origin and whoever holds its TLS).
+//! What applying relies on is stated in ADR-2233 (note of 2026-12-21,
+//! point-of-use confirmation) and is open for the owner.
 //!
 //! ## Why a confirmation failed
 //!
@@ -57,10 +54,9 @@
 //! | `not-yet-consistent` | the relay holds a decision the API does not list yet: the API is behind its relay, or leaves the decision out | held, retried every 30 minutes; needs a person once it has lasted 24 hours |
 //!
 //! When the relay's cross-read fails the case proceeds on the API's answer
-//! alone, and the case records that it was "confirmed by API only": the
-//! relay cross-check never closed omission (the forum that withholds a
-//! rejection from its API can withhold it from its relay), so blocking on it
-//! would trade availability for nothing it can guarantee.
+//! alone, and the case records that it was "confirmed by API only": the API
+//! is the forum's own record, so blocking on the relay would trade
+//! availability for nothing it can guarantee.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};

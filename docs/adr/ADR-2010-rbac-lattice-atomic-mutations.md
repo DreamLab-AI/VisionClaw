@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: f58d843b8086ca2ba3a01ad689be10840c2ea284
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -264,7 +264,7 @@ The invariants held even so: no run removed the last Owner, and the audit record
 
 **`GET /api/admin/rbac/audit?target=&before=&limit=`.** Read-only and Admin or Owner, by the same `verify_admin` call as `GET /api/admin/rbac/users`, before the query is read. Newest first, 50 records by default and 200 at most; `next_before` reads the next page. A record is `id`, `actor`, `target`, `old_role`, `new_role` and `at`: public keys, role names and a time. A storage failure answers 500 with no detail. `tests/rbac_audit_http_test.rs` covers anonymous (401), unassigned, Viewer and Editor (403), and Admin and Owner (200) callers, each with the route gate in front and with the handler alone, so removing the handler's own check fails the test although the gate would still refuse.
 
-**Open sockets (review r26, findings 3 and 4).** `/wss` read the role once, when the socket authenticated, so an Editor demoted to Viewer went on dragging. Now every drag and pin message reads it first, through `effective_access_level`, the function REST uses; `handle_layout_write` is the only way to those handlers. Reading per message was chosen over closing the sockets of a changed key because it also sees a change made by another process or by editing the store, it needs no register of sockets by key, and a demoted user keeps the read-only view they are still entitled to. The cost is one indexed SQLite read per message, about 60 a second for each held node from our own clients, during which that one connection waits. A hold ends when its owner may no longer drag.
+**Open sockets (found by an independent review).** `/wss` read the role once, when the socket authenticated, so an Editor demoted to Viewer went on dragging. Now every drag and pin message reads it first, through `effective_access_level`, the function REST uses; `handle_layout_write` is the only way to those handlers. Reading per message was chosen over closing the sockets of a changed key because it also sees a change made by another process or by editing the store, it needs no register of sockets by key, and a demoted user keeps the read-only view they are still entitled to. The cost is one indexed SQLite read per message, about 60 a second for each held node from our own clients, during which that one connection waits. A hold ends when its owner may no longer drag.
 
 A refusal used to be only logged. The client now receives `layoutWriteRefused` with its role, what is missing and a sentence for the user, which the web client and the headset show. This matters because unlisted signers have been Viewers since 2026-12-20: in production, where nothing sets `RBAC_DEFAULT_ROLE`, they can look but not drag. The server logs the default in force once at start-up ("RBAC: unassigned-signer default role is ..."). `tests/wss_layout_write_roles.rs` drives the real handler over real sockets; on the code before it failed because a demoted Editor was still answered `nodeDragStartAck`. The headset part was written without a Godot binary and has not been run. Not covered: revoking a key or ending a session does not close an open socket.
 
@@ -275,3 +275,14 @@ A refusal used to be only logged. The client now receives `layoutWriteRefused` w
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. The lattice, the default role and the transactions are untouched. The decision holds.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `f58d843b8..fc5075037`:
+
+- `src/models/rbac.rs`: comments only.
+- `src/services/role_store.rs`: formatting only.
+- `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `tests/wss_layout_write_roles.rs`: the test follows the socket rule that a power user's connection ends with the level.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

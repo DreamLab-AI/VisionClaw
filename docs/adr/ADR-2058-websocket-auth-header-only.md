@@ -16,7 +16,9 @@ repo: visionclaw
 
 # ADR-2058 — Accept WebSocket bearer tokens only from the Authorization header
 
-> **Current state, 2026-12-21.** **Correction: one upgrade path still reads `?token=` in a release build.** `/wss/agent-events` (`src/agent_events/ingest.rs`, `authenticate`) accepts it when there is no `Authorization` header. The token it accepts is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. Where legacy sessions are switched on, a session token can reach URLs and access logs. The four sites named below are header-only as stated.
+> **Current state, 2026-12-22.** No socket reads `?token=` in any build, and the note of 2026-12-21 below no longer holds. `/wss/agent-events` takes a signed event only; a legacy session does not open it, whether or not sessions are switched on. See the Amendment of 2026-12-22.
+
+> **Earlier state, 2026-12-21 (replaced by the note above).** **Correction: one upgrade path still reads `?token=` in a release build.** `/wss/agent-events` (`src/agent_events/ingest.rs`, `authenticate`) accepts it when there is no `Authorization` header. The token it accepts is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. Where legacy sessions are switched on, a session token can reach URLs and access logs. The four sites named below are header-only as stated.
 
 ## External review note, 2026-11-02
 

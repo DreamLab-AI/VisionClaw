@@ -2441,7 +2441,7 @@ mod tests {
         }
 
         /// A request
-        /// the forum did not take (`OK false`, a squatted case) is a failed
+        /// the forum did not take (`OK false`, a case id already held) is a failed
         /// publication: nothing is stamped, the case is `publish_failed` with
         /// the forum's reason, and the label may be proposed again.
         #[tokio::test]
@@ -2451,7 +2451,7 @@ mod tests {
                 .await
                 .unwrap();
             let (spec, pending) =
-                ElevationActor::case_for(&candidate("squatted", 1), None, ActionPriority::High, 1);
+                ElevationActor::case_for(&candidate("held", 1), None, ActionPriority::High, 1);
             let err = open_case_durably(&repo, &spec, pending, |_ev| async move {
                 Err::<RequestPublication, _>(
                     "forum rejected: blocked: case is held by another request".to_string(),
@@ -2473,7 +2473,7 @@ mod tests {
                 .unwrap();
             assert!(t.reason.unwrap().contains("held by another request"));
             let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
-            assert_eq!(next_generation("squatted", &rows), Ok(2));
+            assert_eq!(next_generation("held", &rows), Ok(2));
         }
 
         /// FR5.4 / DDD invariant 8: a gate rejection carries no signer and is

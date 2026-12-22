@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -490,3 +490,14 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
 `main.rs` and `rbac_gate.rs` as recorded in ADR-2002 and ADR-2011. The development and production services share the volume `visionclaw-data`: on one machine the second of the two to start now exits, saying that another server uses the directory. The three profiles are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `src/config/security_profile.rs`: formatting only; comments only.
+- `src/main.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/middleware/rbac_gate.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
+- `src/services/role_store.rs`: formatting only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

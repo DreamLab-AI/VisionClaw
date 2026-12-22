@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -113,7 +113,7 @@ Beyond the table, 200,000 generated pages were compared with ontomark's compiler
 
 **The follow-up in Consequences is done.** The corpus is on vocabulary 3, so the vocabulary 2 reading paths are removed. This replaces Decision 1's title claim ("beside vocabulary 2"), the vocabulary 2 halves of Decisions 2, 3, 4 and 6, and the "Deleted once the vault is fully on vocabulary 3" list.
 
-**What still produced vocabulary 2 data (read-only survey, 2026-12-21).** visionGraph `origin/main` (`29d6a86dc`) declares version 3: 9,915 knowledge pages, every `generated.by` a `did:nostr:` key; 2,075 working files, 2,066 with headers, all `did:nostr:`, each with `visibility` and none with `public`; no `human:` stamp in either vault. No `human:` value is in the SQLite stores under this repository's `data/`. A deployed instance's stores were not reachable and were not read. One local, unmerged visionGraph branch of October, `resume/prep-ngg1`, is still vocabulary 1 (75 `human:` stamps); it must be migrated before it is used. nostr-rust-forum's promotion guide and end-to-end script describe a `verified` entry `by: human:<npub>`; on this corpus that was already an `INVALID_STAMP` error.
+**What still produced vocabulary 2 data (read-only survey, 2026-12-21).** visionGraph `origin/main` (`29d6a86dc`) declares version 3: on the knowledge pages every `generated.by` is a `did:nostr:` key; on the working files that have headers it is too, and each has `visibility` and none `public`; no `human:` stamp in either vault. No `human:` value is in the SQLite stores under this repository's `data/`. A deployed instance's stores were not reachable and were not read. One local, unmerged visionGraph branch of October, `resume/prep-ngg1`, is still vocabulary 1 (it has `human:` stamps); it must be migrated before it is used. nostr-rust-forum's promotion guide and end-to-end script describe a `verified` entry `by: human:<npub>`; on this corpus that was already an `INVALID_STAMP` error.
 
 **What the readers do now.**
 
@@ -144,3 +144,16 @@ Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-
 ## Note — 2026-12-22: the ontomark commits are published
 
 The commits cited above as `2ed9446` and `36f75d8` are part of `8761388` and `86196d8` on ontomark's `main`. The text above is unchanged.
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
+
+- `crates/vault-core/src/page.rs`: formatting only; comments only.
+- `crates/vault-core/tests/ontomark_adversarial.rs`: formatting only.
+- `crates/vault-core/tests/ontomark_v3_parity.rs`: a citation only.
+- `crates/vault-core/tests/visibility_rule.rs`: a citation only.
+- `crates/vault/src/build/publish.rs`: formatting only; example names only: one folder and one page now have invented names.
+- `crates/visionclaw-domain/tests/ontomark_v3_parity.rs`: a citation only.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

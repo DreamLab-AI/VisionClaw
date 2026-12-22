@@ -56,9 +56,7 @@
 //! chain by its links (`superseded_event_id` → `superseding_event_id`). The
 //! chain is a line: [`SqliteEnrichmentRepository::record_supersession`]
 //! refuses a second successor of a decision or supersession that already has
-//! one, whatever its signed date (the forum can
-//! store and relay two successors of one decision when the first one's
-//! projection is refused, so this is not left to the forum), and the relay
+//! one, whatever its signed date (this is not left to the forum), and the relay
 //! intake keeps the refusal with its reason. Two successors of one link
 //! recorded by an earlier version are ordered by when they were received
 //! (`recorded_at_ms`, then the lower event id), never by a signer-chosen date
@@ -109,10 +107,8 @@
 //!   is not an approval, on any path: the claim checks it, the application
 //!   re-checks it in the store immediately before the pull request is
 //!   requested ([`SqliteEnrichmentRepository::confirm_in_force`]), and boot
-//!   only ever carries an existing pull request (never opens one). The only
-//!   window left is the external call itself, which no database transaction
-//!   can contain; a supersession landing inside it leaves the pull request
-//!   recorded (`elevating`) and the supersession `pending-review`.
+//!   only ever carries an existing pull request (never opens one). Timing
+//!   around the external call itself is open for the owner (ADR-2233).
 //! * **I3.** Each case's pull request is on a branch that belongs to that
 //!   case alone (`GitHubPRService` names it from the case id); a case never
 //!   adopts or overwrites another case's branch or pull request.
@@ -1752,9 +1748,8 @@ impl SqliteEnrichmentRepository {
 
     /// `applying → elevating`, keeping the pull-request URL durably. The pull
     /// request exists, so it is always recorded; when a supersession took the
-    /// approval out of force while it was being opened (I2's residual window:
-    /// the external call), the transition says so, and that supersession
-    /// stays `pending-review`.
+    /// approval out of force while it was being opened (see I2), the
+    /// transition says so, and that supersession stays `pending-review`.
     pub async fn mark_elevating(&self, case_id: &str, pr_url: &str) -> Result<bool> {
         self.mark_elevating_noted(case_id, pr_url, None).await
     }

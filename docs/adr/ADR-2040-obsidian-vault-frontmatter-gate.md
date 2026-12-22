@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 098625ff5f4b431c927009e1e0676ac6ce78aead
+verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -312,3 +312,15 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 ## Re-verification — 2026-12-22 (`098625ff5`)
 
 `docs/VAULT-corpus-format.md`: one row of the version history was reworded. No rule changed. **The decision holds.**
+
+## Re-verification — 2026-12-22 (`fc5075037`)
+
+The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `098625ff5..fc5075037`:
+
+- `crates/visionclaw-domain/src/vault/link.rs`: example names only: one folder and one page now have invented names.
+- `crates/visionclaw-domain/src/vault/mod.rs`: example names only: one folder and one page now have invented names.
+- `docs/VAULT-corpus-format.md`: example names only: one folder and one page now have invented names.
+- `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
+- `src/services/parsers/knowledge_graph_parser.rs`: formatting only; example names only: one folder and one page now have invented names.
+
+**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).

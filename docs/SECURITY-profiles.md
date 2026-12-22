@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.10
+version: 0.1.11
 status: draft-for-ratification
 changelog:
+  - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
   - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
   - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
 verified_commit: 
@@ -238,11 +239,10 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
   compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
   value fails closed to `viewer`.
-- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
-  socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
-  (ADR-2058); a release build ignores it. **One path still reads it in a release
-  build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off
-  by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default it refuses every token.
+- **`?token=` on WebSocket upgrades: closed (2026-12-22).** No socket reads it, in
+  any build (ADR-2058). `/wss/agent-events`, the last that did in a release build,
+  takes a signed event only, as do `/ws/mcp-relay`, the multi-MCP socket and
+  `/ws/client-messages`.
 - **`SETTINGS_AUTH_BYPASS=false` and `APP_ENV=development` sit in `.env`**
   (`.env:36,39`). Harmless in a dev build; in a release image the mere presence of
   `SETTINGS_AUTH_BYPASS` hard-fails boot — the `.env` must be scrubbed for release.
