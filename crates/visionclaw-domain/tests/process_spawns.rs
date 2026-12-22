@@ -32,6 +32,12 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         "git revision of the vault being built (two), and a test fixture (one)",
     ),
     (
+        "crates/vault/src/history.rs",
+        2,
+        "git log and cat-file over the vault that `vault verify` checks, for one page by its \
+         literal file name (one), and a test fixture (one)",
+    ),
+    (
         "crates/visionclaw-splat/src/bin/splat_admit.rs",
         1,
         "the converter the operator names with --tool",
