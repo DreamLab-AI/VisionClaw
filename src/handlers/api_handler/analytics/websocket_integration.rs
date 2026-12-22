@@ -186,7 +186,7 @@ impl GpuAnalyticsWebSocket {
             let mut progress_updates = Vec::new();
 
             for task in tasks.values() {
-                if task.status == "running" || task.status == "completed" {
+                if task.status != "pending" {
                     let progress = ClusteringProgress {
                         task_id: task.task_id.clone(),
                         method: task.method.clone(),
