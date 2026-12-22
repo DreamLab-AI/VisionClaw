@@ -84,9 +84,11 @@ enum Command {
     /// is well-formed, the page is the page it attests, and its decider is a
     /// human; with `--forum-api` or `--events` (the `apply` build), the cited
     /// decision exists, verifies, is by a human roster key, is in force and is
-    /// bound to the cited proposal. Each page is VERIFIED, UNVERIFIABLE
-    /// OFFLINE (consistent, events not checked: still a claim) or INVALID;
-    /// exits 1 on any INVALID. Private pages are named only with
+    /// bound to the cited proposal. Exits 0 only when every page checked is
+    /// VERIFIED and at least one was; 3 when the forum could not be asked; 10
+    /// INVALID, 11 SUPERSEDED, 12 CONTENT UNPROVEN, 13 the same in a shallow
+    /// clone, 14 UNVERIFIABLE OFFLINE, 15 a `status: stable` page with no
+    /// review stamp, 16 nothing to check. Private pages are named only with
     /// `--show-private` (VisionClaw ADR-2234).
     Verify(VerifyArgs),
     /// Where the corpus is thin: linked pages with no source, pages nothing
@@ -505,6 +507,9 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         for n in &report.needs_person {
             println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
         }
+        for f in &report.kept_files {
+            println!("NEEDS A PERSON: a run that stopped left somebody else's save of a page in {f}; put it where it belongs");
+        }
         for f in &report.removed_temporary_files {
             println!("removed {f}, a temporary file left by a run that stopped");
         }
@@ -526,8 +531,15 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
             vault::verify::verify_pages(&pages, &unreadable, &args.pages, &roster, is_public, None)
         }
         _ => verify_with_events(&pages, &unreadable, &roster, is_public, args)?,
-    }
-    .map_err(anyhow::Error::msg)?;
+    };
+    let reports = match reports {
+        Ok(reports) => reports,
+        // A page named that is not there: the command is refused.
+        Err(why) => {
+            eprintln!("vault: {why}");
+            return Ok(ExitCode::from(2));
+        }
+    };
     let unreviewed = if args.pages.is_empty() {
         vault::verify::stable_without_review(&pages, &roster)
     } else {
@@ -539,14 +551,16 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
             .filter(|r| r.verdict.label() == label)
             .count()
     };
-    let (verified, unproven, offline, invalid) = (
+    let (verified, superseded, unproven, unchecked, offline, invalid) = (
         count("VERIFIED"),
+        count("SUPERSEDED"),
         count("CONTENT UNPROVEN"),
+        count("NOT CHECKED"),
         count("UNVERIFIABLE OFFLINE"),
         count("INVALID"),
     );
     let reason = |r: &vault::verify::PageReport| match &r.verdict {
-        Verdict::Invalid(why) => Some(why.shown(r.public, args.show_private)),
+        Verdict::Invalid(why) | Verdict::NotChecked(why) => Some(why.shown(r.public, args.show_private)),
         _ => None,
     };
     let rows: Vec<serde_json::Value> = reports
@@ -557,19 +571,28 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
                 "verdict": r.verdict.label(),
                 "reason": reason(r),
                 "events": match &r.verdict {
-                    Verdict::Verified { source } | Verdict::ContentUnproven { source } => Some(source.clone()),
+                    Verdict::Verified { source } | Verdict::ContentUnproven { source, .. } => Some(source.clone()),
                     _ => None,
                 },
+                "superseded_by": match &r.verdict {
+                    Verdict::Superseded { by } => Some(by),
+                    _ => None,
+                },
+                "shallow_clone": matches!(r.verdict, Verdict::ContentUnproven { shallow: true, .. }),
             })
         })
         .collect();
+    let exit = vault::verify::exit_code(&reports, unreviewed);
     let value = json!({
         "pages": rows,
         "verified": verified,
+        "superseded": superseded,
         "content_unproven": unproven,
+        "not_checked": unchecked,
         "unverifiable_offline": offline,
         "invalid": invalid,
         "stable_without_review": unreviewed,
+        "exit_code": exit,
     });
     emit(json_out, &value, || {
         for r in &reports {
@@ -578,7 +601,16 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
                 Verdict::Verified { source } => println!(
                     "VERIFIED {name} (the page is what the signed change gives; events: {source})"
                 ),
-                Verdict::ContentUnproven { source } => println!(
+                Verdict::Superseded { by } => println!(
+                    "SUPERSEDED {name}: the page is what an earlier signed change gave, but a later change made to it \
+                     (decision {by}) was signed and still stands; the page was put back to an earlier version"
+                ),
+                Verdict::ContentUnproven { source, shallow: true } => println!(
+                    "CONTENT UNPROVEN {name}: this is a shallow clone, and the page the signed change was made to is \
+                     not in the part of the history it has (events: {source}); run `git fetch --unshallow` and verify \
+                     again"
+                ),
+                Verdict::ContentUnproven { source, shallow: false } => println!(
                     "CONTENT UNPROVEN {name}: a human signed a change to this page (events: {source}), but the page it \
                      was made to is not in the git history here, so the content was compared with nothing and may have \
                      been edited by hand"
@@ -587,21 +619,25 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
                     "UNVERIFIABLE OFFLINE {name}: the stamp is consistent with the page; its decision was not fetched \
                      or verified, so it is still only a claim"
                 ),
-                Verdict::Invalid(_) => println!("INVALID {name}: {}", reason(r).unwrap_or_default()),
+                Verdict::NotChecked(_) | Verdict::Invalid(_) => {
+                    println!("{} {name}: {}", r.verdict.label(), reason(r).unwrap_or_default())
+                }
             }
         }
-        println!("{verified} verified, {unproven} content unproven, {offline} unverifiable offline, {invalid} invalid");
+        println!(
+            "{verified} verified, {superseded} superseded, {unproven} content unproven, {unchecked} not checked, {offline} \
+             unverifiable offline, {invalid} invalid"
+        );
+        if reports.is_empty() {
+            println!("nothing was checked: no page has a review stamp");
+        }
         match unreviewed {
             0 => {}
             1 => println!("1 page says `status: stable` with no review stamp; nothing here says who made it so"),
             n => println!("{n} pages say `status: stable` with no review stamp; nothing here says who made them so"),
         }
     })?;
-    Ok(match (invalid, unproven) {
-        (0, 0) => ExitCode::SUCCESS,
-        (0, _) => ExitCode::from(3),
-        _ => ExitCode::from(1),
-    })
+    Ok(ExitCode::from(exit))
 }
 
 /// `vault gaps`: three ranked lists per vault. Always exits 0: a gap is a
@@ -709,23 +745,36 @@ fn verify_with_events(
             &mut self,
             page_id: &str,
             stamp: &vault_core::apply::DecisionStamp,
-        ) -> Result<vault::verify::Backing, vault::verify::Reason> {
+        ) -> Result<vault::verify::Backing, vault::verify::NotBacked> {
+            use vault::verify::NotBacked;
             match self.runtime.block_on(self.verifier.check(page_id, stamp)) {
                 Ok(b) => Ok(vault::verify::Backing {
                     source: b.source,
                     proposal: b.proposal,
                     citation: b.citation,
                 }),
-                Err(e) => Err(vault::verify::Reason {
-                    kind: "the signed events do not back its stamp",
-                    detail: e.why,
-                    other_page: e.other_page,
-                }),
+                Err(e) => {
+                    let (into, kind): (fn(_) -> _, _) = if e.unanswered {
+                        (NotBacked::Unanswered, "the forum could not be asked; run it again later")
+                    } else {
+                        (NotBacked::Refuted, "the signed events do not back its stamp")
+                    };
+                    Err(into(vault::verify::Reason { kind, detail: e.why, other_page: e.other_page }))
+                }
             }
         }
 
         fn prior(&mut self, page: &vault_core::page::Page, base: &str) -> Option<String> {
             vault::history::page_with_digest(&page.path, base)
+        }
+
+        fn shallow(&mut self, page: &vault_core::page::Page) -> bool {
+            vault::history::is_shallow(&page.path)
+        }
+
+        fn later(&mut self, page: &vault_core::page::Page) -> Vec<vault_core::apply::DecisionStamp> {
+            let digest = vault_core::apply::page_digest(Some(&page.source));
+            vault::history::changes_made_to(&page.path, &digest)
         }
     }
     let source = match &args.events {

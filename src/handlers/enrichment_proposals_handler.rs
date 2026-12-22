@@ -1015,8 +1015,9 @@ pub(crate) fn admit_signed_decision(
 /// signed must be the proposal's. The forum contract puts `iri` in the signed
 /// bytes of `promote` and `demote` so that "the apply path can never be
 /// pointed at a different page"; those two must therefore name it, and any
-/// other action that names a subject must name this one. Every other case is
-/// left as it was.
+/// other action that names a subject must name this one, byte for byte. A key
+/// given twice is refused: readers differ on which one counts. Every other case
+/// is left as it was.
 fn check_vault_subject(
     case_id: &str,
     decision: &NostrEvent,
@@ -1025,34 +1026,54 @@ fn check_vault_subject(
     if !case_id.starts_with(vault_core::apply::VAULT_CASE_PREFIX) {
         return Ok(());
     }
-    let content: serde_json::Value = serde_json::from_str(&decision.content).unwrap_or_default();
-    let text = |key: &str| {
-        content
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or_default()
+    /// The two fields read here, as the forum contract types them: a key
+    /// given twice, or a subject that is not a string, is no decision.
+    #[derive(serde::Deserialize)]
+    struct Signed {
+        action: String,
+        #[serde(default)]
+        iri: Option<String>,
+    }
+    let refuse = |code: &'static str, why: String| {
+        Err(AdmissionRefusal::new(
+            actix_web::http::StatusCode::CONFLICT,
+            code,
+            format!("the decision {} on case {case_id} {why}", decision.id),
+        ))
     };
+    let Signed { action, iri } = match serde_json::from_str(&decision.content) {
+        Ok(signed) => signed,
+        Err(e) => {
+            return refuse(
+                "decision_content_ambiguous",
+                format!("does not state one verb and at most one subject (`iri`): {e}"),
+            )
+        }
+    };
+    let verb = action.trim().to_ascii_lowercase();
+    if verb != action {
+        return refuse(
+            "decision_content_ambiguous",
+            format!("spells its verb {action:?}, which is not the contract's {verb:?}"),
+        );
+    }
     let subject = stored
         .proposal_json
         .pointer("/proposal/iri")
         .and_then(|v| v.as_str())
         .unwrap_or_default();
-    let (action, signed) = (text("action").to_ascii_lowercase(), text("iri"));
-    let must_name = matches!(action.as_str(), "promote" | "demote");
-    if !subject.is_empty() && (signed == subject || (signed.is_empty() && !must_name)) {
-        return Ok(());
-    }
-    let what = if signed.is_empty() {
-        "names no subject (`iri`)".to_string()
-    } else {
-        "names another subject (`iri`)".to_string()
+    let what = match iri.as_deref() {
+        Some(signed) if signed == subject && !subject.is_empty() => return Ok(()),
+        None if !subject.is_empty() && !matches!(verb.as_str(), "promote" | "demote") => {
+            return Ok(())
+        }
+        None => "names no subject (`iri`)",
+        Some(_) => "names another subject (`iri`)",
     };
-    Err(AdmissionRefusal::new(
-        actix_web::http::StatusCode::CONFLICT,
+    refuse(
         "decision_subject_mismatch",
-        format!("the decision {} ('{action}') {what}, but the subject case {case_id} proposes to change is {subject:?}", decision.id),
-    ))
+        format!("('{verb}') {what}, but the subject the case proposes to change is {subject:?}"),
+    )
 }
 
 /// Admit a superseding kind-31403 for `case_id` that arrived on `channel`.

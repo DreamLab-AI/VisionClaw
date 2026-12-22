@@ -57,7 +57,7 @@ use std::path::{Path, PathBuf};
 use log::{info, warn};
 use nostr_bbs_core::event::NostrEvent;
 use vault_core::apply::{
-    apply_promotion, bind_request, carries_change, cites_decision, decision_stamps, digest_of_case_id, page_digest, Citation,
+    apply_promotion, bind_request, carries_change, change_is_left, cites_decision, decision_stamps, digest_of_case_id, page_digest, Citation,
 };
 use vault_core::proposal::PatchProposal;
 
@@ -66,11 +66,14 @@ use crate::adapters::sqlite_enrichment_repository::lifecycle::{recorded_request_
 use crate::adapters::sqlite_enrichment_repository::{ApprovalRule, EnrichmentProposal, SqliteEnrichmentRepository};
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
 use crate::services::acsp::forum_confirmation::{self, FailureClass, ForumFailure, ForumHealth, LiveForum, ReceiptAnswer};
-use crate::services::vault_files::{sweep_temporary_files, write_page, VaultLock};
+use crate::services::vault_files::{fault_point, sweep_temporary_files, write_page, Swept, VaultLock};
 use crate::services::signed_decision::{AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision};
 
 /// The category a vault case is stored under.
 pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
+
+/// The class of a page written whose receipt the forum refuses as a repeat.
+const RECEIPT_UNKNOWN: &str = "receipt-unknown";
 
 /// The case-body key holding the receipt stages the forum has accepted.
 pub const RECEIPT_STAGES_KEY: &str = "forum_receipt_stages";
@@ -199,6 +202,9 @@ pub struct VaultApplyReport {
     pub needs_person: Vec<NeedsPerson>,
     /// Temporary files a run that stopped left in the vault, removed now.
     pub removed_temporary_files: Vec<String>,
+    /// Files left by a run that stopped that hold another writer's save: a
+    /// person must put it where it belongs.
+    pub kept_files: Vec<String>,
 }
 
 /// A written case a person must look at.
@@ -210,21 +216,25 @@ pub struct NeedsPerson {
 
 impl VaultApplyReport {
     /// The command line's exit status: the outcome's, or 4 when the case was
-    /// applied but another written case needs a person.
+    /// applied but a person must look at something else the run found.
     pub fn exit_code(&self) -> u8 {
         match self.outcome.exit_code() {
-            0 if !self.needs_person.is_empty() => 4,
+            0 if !self.needs_person.is_empty() || !self.kept_files.is_empty() => 4,
             code => code,
         }
     }
 }
 
 impl VaultApplyOutcome {
-    /// The command line's exit status: 0 applied, 2 refused, 3 held.
+    /// The command line's exit status: 0 applied, 2 refused, 3 held (the
+    /// forum could not be asked, or has not settled: run again later), 4
+    /// applied, but the forum's receipt is in a state running again does not
+    /// change.
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Applied { .. } | Self::AlreadyApplied { .. } => 0,
             Self::Refused { .. } => 2,
+            Self::Held { class, .. } if class == RECEIPT_UNKNOWN => 4,
             Self::Held { .. } => 3,
         }
     }
@@ -258,6 +268,7 @@ pub async fn apply_vault_case(cfg: &VaultApplyConfig, case_id: &str) -> Result<V
                 outcome: refused(case_id, "NO_HUMAN_SIGNER_REFUSED", why),
                 needs_person: Vec::new(),
                 removed_temporary_files: Vec::new(),
+                kept_files: Vec::new(),
             })
         }
     };
@@ -343,13 +354,13 @@ impl VaultApplier<'_> {
     /// recorded as written but not receipted is re-confirmed with the forum,
     /// then case `case_id` is applied ([`Self::apply`]).
     pub(crate) async fn run(&self, case_id: &str) -> Result<VaultApplyReport, String> {
-        let removed_temporary_files = sweep_temporary_files(self.vault_dir);
+        let Swept { removed: removed_temporary_files, kept: kept_files } = sweep_temporary_files(self.vault_dir);
         let mut needs_person = self.recheck_written().await;
         let outcome = self.apply(case_id).await?;
         if let VaultApplyOutcome::AlreadyApplied { .. } = &outcome {
             needs_person.extend(self.recheck_applied(case_id).await);
         }
-        Ok(VaultApplyReport { outcome, needs_person, removed_temporary_files })
+        Ok(VaultApplyReport { outcome, needs_person, removed_temporary_files, kept_files })
     }
 
     /// Every vault case whose page this applier wrote and whose decision is
@@ -396,10 +407,7 @@ impl VaultApplier<'_> {
     /// ([`carries_change`]). A page or proposal that cannot be read counts as
     /// carrying it.
     fn page_carries(&self, case: &EnrichmentProposal) -> bool {
-        let Some(proposal) = case.proposal_json.get("proposal").and_then(|p| serde_json::from_value::<PatchProposal>(p.clone()).ok())
-        else {
-            return true;
-        };
+        let Some(proposal) = proposal_of(case) else { return true };
         let Ok(path) = self.page_path(&proposal.page) else { return true };
         match std::fs::read_to_string(path) {
             Ok(text) => carries_change(Some(&text), &case.case_id, &proposal),
@@ -409,16 +417,60 @@ impl VaultApplier<'_> {
     }
 
     /// Why a person must look at a `superseded` case: a run wrote its page and
-    /// stopped before recording it, and the page still cites it.
+    /// stopped before recording it, and the page still carries the change.
     async fn written_and_superseded(&self, case: &EnrichmentProposal) -> Option<String> {
         WriteIntent::recorded(case)?;
         let page = case.proposal_json.get("page").and_then(|v| v.as_str())?;
-        let text = std::fs::read_to_string(self.page_path(page).ok()?).ok()?;
-        let cites = decision_stamps(&text).is_ok_and(|all| all.iter().any(|s| s.case.as_deref() == Some(&case.case_id)));
-        if !cites {
+        if !self.page_carries(case) {
             return None;
         }
         Some(written_not_in_force(page, &self.last_reason(&case.case_id).await))
+    }
+
+    /// Whether `text`, about to be written to `page` for `case_id`, would keep
+    /// a change this applier made for another case whose decision has been
+    /// overturned since: the new human stamp would cover it. `Some` when it
+    /// would, or when the forum cannot say.
+    async fn overturned_beneath(&self, case_id: &str, page: &str, text: &str) -> Option<VaultApplyOutcome> {
+        for state in [CaseState::Elevated, CaseState::Elevating, CaseState::Superseded] {
+            for other in case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state).await {
+                let same_page = other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
+                let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
+                if other.case_id == case_id || !same_page || !kept() {
+                    continue;
+                }
+                let why = if state == CaseState::Superseded {
+                    self.written_and_superseded(&other).await
+                } else {
+                    match self.recheck(&other).await {
+                        Recheck::InForce | Recheck::TakenOut => None,
+                        Recheck::Overturned(why) => Some(why),
+                        Recheck::Unknown(f) => {
+                            let f = ForumFailure::new(
+                                f.class,
+                                format!(
+                                    "this page also carries the change of case {}, and whether that still stands could not \
+                                     be asked: {}; nothing was written",
+                                    other.case_id, f.why
+                                ),
+                            );
+                            case_application::fail(self.repo, case_id, &f.why).await;
+                            return Some(held(case_id, &f));
+                        }
+                    }
+                };
+                if let Some(why) = why {
+                    let why = format!(
+                        "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
+                         nothing was written; take that change out first",
+                        other.case_id
+                    );
+                    case_application::fail(self.repo, case_id, &why).await;
+                    return Some(refused(case_id, "OVERTURNED_BENEATH", why));
+                }
+            }
+        }
+        None
     }
 
     /// A written case asked of the forum again, read only.
@@ -636,9 +688,16 @@ impl VaultApplier<'_> {
             None => None,
         };
         if already.is_none() {
-            if let Err(r) = apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
-                case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
-                return Ok(refused(case_id, r.code(), r.to_string()));
+            match apply_promotion(&page, current.as_deref(), &proposal, &citation, &self.corpus_roster) {
+                Err(r) => {
+                    case_application::fail(self.repo, case_id, &format!("vault apply refused: {} {r}", r.code())).await;
+                    return Ok(refused(case_id, r.code(), r.to_string()));
+                }
+                Ok(applied) => {
+                    if let Some(outcome) = self.overturned_beneath(case_id, &page, &applied.text).await {
+                        return Ok(outcome);
+                    }
+                }
             }
         }
         // 5. The confirmation with the forum, immediately before the write.
@@ -703,11 +762,13 @@ impl VaultApplier<'_> {
             if !self.repo.note_write_intent(case_id, &intent).await.map_err(|e| e.to_string())? {
                 return Err(format!("case {case_id} is no longer being applied; nothing was written"));
             }
+            fault_point("intent-noted");
             if let Err(why) = write_page(&path, current.as_deref(), &applied.text) {
                 case_application::fail(self.repo, case_id, &why).await;
                 let code = if why.starts_with("STALE") { "STALE" } else { "WRITE_FAILED" };
                 return Ok(refused(case_id, code, why));
             }
+            fault_point("written");
             info!(
                 "[vault apply] case {case_id}: page {page} written, citing decision {} and proposal {}",
                 citation.decision_event_id, citation.proposal_event_id
@@ -720,6 +781,7 @@ impl VaultApplier<'_> {
             .mark_elevating_noted(case_id, &format!("vault:{rel}#{written_digest}"), note.as_deref())
             .await
             .map_err(|e| e.to_string())?;
+        fault_point("recorded");
         // 8.-9. The forum's receipt, then receipted.
         match self.receipts(case_id, &proposal, note.clone()).await? {
             VaultApplyOutcome::Applied { .. } => Ok(VaultApplyOutcome::Applied {
@@ -1068,6 +1130,7 @@ impl VaultApplier<'_> {
             match self.forum.post_receipt_stage(&decision, stage, &acknowledgement).await {
                 Ok(ReceiptAnswer::Accepted) => {
                     self.repo.note_receipt_stage(case_id, stage).await.map_err(|e| e.to_string())?;
+                    fault_point(stage);
                     if stage == "applied" {
                         // The forum takes `applied` only after
                         // `consumer-received`, so it holds that too.
@@ -1081,9 +1144,9 @@ impl VaultApplier<'_> {
                     warn!("[vault apply] case {case_id}: the forum refused '{stage}' as a regression or repeat: {answer}");
                     return Ok(VaultApplyOutcome::Held {
                         case_id: case_id.to_string(),
-                        class: "receipt-unknown".to_string(),
+                        class: RECEIPT_UNKNOWN.to_string(),
                         reason: format!(
-                            "receipt state unknown; the page is written; re-run to retry the receipt (the forum refused \
+                            "receipt state unknown; the page is written; a person must read the forum's receipt (the forum refused \
                              '{stage}' for decision {decision} as a regression or repeat: it already holds a final stage \
                              for it, which may be this key's own earlier 'applied' or another party's 'not-applied' or \
                              'applied-manually', and no forum route lets this tool read which: {answer})"
@@ -1117,6 +1180,11 @@ impl VaultApplier<'_> {
             note,
         })
     }
+}
+
+/// The proposal `case` was opened from, when it can be read.
+fn proposal_of(case: &EnrichmentProposal) -> Option<PatchProposal> {
+    serde_json::from_value(case.proposal_json.get("proposal")?.clone()).ok()
 }
 
 /// What the forum says now of a case whose page was written.
@@ -1858,7 +1926,7 @@ mod tests {
 
     /// Item 6b (B7): the forum already holds another final stage (an admin
     /// recorded `not-applied`): the page is written, the run reports the
-    /// receipt state as unknown and is held (non-zero), and the case stays
+    /// receipt state as unknown for a person (exit 4), and the case stays
     /// recorded as written, not receipted. Failed at 23a0e07b2: reported
     /// "the forum holds the applied receipt" (`apply_cli`).
     #[tokio::test]
@@ -1870,8 +1938,8 @@ mod tests {
         let o = w.apply(&case_id).await;
         let VaultApplyOutcome::Held { class, reason, .. } = &o else { panic!("{o:?}") };
         assert_eq!(class, "receipt-unknown");
-        assert!(reason.starts_with("receipt state unknown; the page is written; re-run to retry the receipt"), "{reason}");
-        assert_eq!(o.exit_code(), 3);
+        assert!(reason.starts_with("receipt state unknown; the page is written; a person must"), "{reason}");
+        assert_eq!(o.exit_code(), 4);
         assert_eq!(w.status(&case_id).await, "elevating");
         assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id.to_hex()), 0);
     }
@@ -1882,7 +1950,7 @@ mod tests {
     async fn a_temporary_file_left_by_a_stopped_run_is_removed() {
         let w = World::new().await;
         std::fs::create_dir_all(w.vault.join("ETSI")).unwrap();
-        for f in [format!(".{PAGE}.md{TEMPORARY_SUFFIX}"), format!("ETSI/.Domain.md{TEMPORARY_SUFFIX}")] {
+        for f in [format!(".{PAGE}.md.writing{TEMPORARY_SUFFIX}"), format!("ETSI/.Domain.md.writing{TEMPORARY_SUFFIX}")] {
             std::fs::write(w.vault.join(f), "partial").unwrap();
         }
         let (request, case_id) = w.propose(&proposal());

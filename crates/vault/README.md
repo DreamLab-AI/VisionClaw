@@ -191,44 +191,86 @@ human has decided it on the forum.
 
 ```bash
 # Apply a decided case, with the key that proposed it (it alone may post the
-# forum's receipt). Exit 0 applied, 2 refused, 3 held (re-run), 4 applied but
-# another written case needs a person.
+# forum's receipt).
 VAULT_NOSTR_SECRET=… VISIONCLAW_DECISION_APPROVERS=<hex>,<hex>:custodial \
   vault apply vault-<digest> --data-dir ~/.vault-apply \
   --forum-api https://forum-api.example --relay wss://relay.example
 
 # Check every page stamped as reviewed: offline (VERIFIED is impossible
 # offline; a consistent stamp is UNVERIFIABLE OFFLINE), or against the forum,
-# or against a directory of signed events. Exit 1 on any INVALID, 3 when none
-# is but some page is CONTENT UNPROVEN.
+# or against a directory of signed events.
 vault verify
 vault verify --forum-api https://forum-api.example --relay wss://relay.example
 vault verify --events ./saved-events "Knowledge Graph"
 ```
+
+**Exit codes.** Each code means one thing, and the same thing in both commands.
+
+| Code | `vault apply` | `vault verify` |
+|---|---|---|
+| 0 | the case is applied (now or by an earlier run) | at least one page was checked and every one is `VERIFIED` |
+| 1 | the run could not be made (no key, store, lock, roster …) | the same |
+| 2 | refused: the case, or the command line | refused: the command line, or a page that is not in the vault |
+| 3 | held: the forum could not be asked, or its API is behind its relay; run it again later | `NOT CHECKED`, for the same reasons |
+| 4 | applied, but a person must look: another written case was overturned, a save was kept, or the forum's receipt is in a state running again does not change | – |
+| 10 | – | `INVALID` |
+| 11 | – | `SUPERSEDED`: the page was put back to an earlier applied version, and a later signed change to it still stands |
+| 12 | – | `CONTENT UNPROVEN`: git history does not hold the page the change was made to |
+| 13 | – | `CONTENT UNPROVEN` in a shallow clone: run `git fetch --unshallow` first |
+| 14 | – | `UNVERIFIABLE OFFLINE`: the signed events were not asked for |
+| 15 | – | a page says `status: stable` with no review stamp |
+| 16 | – | nothing to check |
+
+When several hold, `vault verify` gives the first of 10, 11, 12, 13, 3, 14, 15,
+16. A script should act on 0 alone as "verified"; a `Held` case whose reason is
+the configuration stays at 3 until that is corrected.
+
+**First trial on a real vault.**
+
+1. Commit the page before proposing, in a full clone without `core.autocrlf`.
+   If the page already has a decision stamp, run `vault verify` on it first.
+2. Compare the page with the signed diff before and after: only that diff,
+   `status` and `verified` may change.
+3. Afterwards accept only the word `VERIFIED` for that page, not exit 0 alone.
+4. One page, one case, one operator, and nobody editing the vault during the
+   run.
 
 **What is written is what was signed.** The signed diff is of the page's own
 bytes, and `vault apply` writes the text that diff gives, with the `status`
 value and the end of the `verified` list edited in place; the header is never
 rendered again. A header that cannot be edited so (YAML anchors, aliases, tags
 or duplicate keys, a `status` or `verified` in an unusual form) is blocked by
-`vault propose` (`HEADER_NOT_EDITABLE`), before anybody is asked to sign.
+`vault propose` (`HEADER_NOT_EDITABLE`), before anybody is asked to sign. A tab
+after a key's colon is read and kept. A space after the opening `---` is
+refused: every reader of the vault takes such a page to have no header.
+
+**A page edited by hand after its last reviewed change** is blocked
+(`EDITED_AFTER_REVIEW`), by `vault propose` and again by `vault apply`: the
+signed diff would not show that edit, and the new stamp would cover it. Put the
+page back as it was reviewed, then propose the edit.
 
 **Which verb applies what.** `approve` applies what the case proposes.
 `promote` ("raise to stable") applies a content or schema proposal and not a
 demotion; `demote` ("lower to deprecated") applies a proposal made with
 `--level demotion` and nothing else. `promote` and `demote` must name the
-proposal's subject (`iri`).
+proposal's subject (`iri`), byte for byte; a decision that gives the key twice
+is refused.
 
 **`vault verify`** says `VERIFIED` only when the signed change, made again to
 the page it was made to, gives the present page byte for byte. It takes that
 earlier page from the checkout's git history, so **commit a page before
 proposing a change to it**; when the history does not hold it, the verdict is
-`CONTENT UNPROVEN`. It also counts the pages that say `status: stable` with no
-review stamp.
+`CONTENT UNPROVEN`. A later version must be committed too for `SUPERSEDED` to be
+seen. It also counts the pages that say `status: stable` with no review stamp.
 
-One run at a time writes a vault: `vault apply` locks the `knowledge/`
-directory itself. A page whose decision is overturned after it was written is
-reported (`NEEDS A PERSON`) on every run until the change is taken out.
+One run at a time writes a vault: `vault apply` locks the directory that holds
+`knowledge/`. A page whose decision is overturned after it was written is
+reported (`NEEDS A PERSON`) until the change is taken out: on every run while
+its receipt is outstanding, and once receipted when its case is run again. No
+other case is written over it (`OVERTURNED_BENEATH`), as far as this data
+directory's records go. If a run is killed while it exchanges a page, an
+editor's save it had taken out is kept beside the page in a hidden file ending
+`.kept`, and the next run says so.
 
 `vault apply` refuses any decision whose signer in force is not a human
 roster key. `--allow-no-human-signer` (a flag, never an environment variable)

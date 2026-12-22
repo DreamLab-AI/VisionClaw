@@ -43,7 +43,7 @@ use vault_core::proposal::PatchProposal;
 use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal;
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
 use crate::services::acsp::forum_confirmation::{
-    self, decision_id_for_event, ForumDecisionRow, ForumFailure, ForumHealth, ForumReader, LiveForum,
+    self, decision_id_for_event, FailureClass, ForumDecisionRow, ForumFailure, ForumHealth, ForumReader, LiveForum,
 };
 use crate::services::vault_apply::rfc3339;
 use crate::services::signed_decision::{supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster};
@@ -66,6 +66,30 @@ pub struct NotBacked {
     pub why: String,
     /// The other page the events name, when that is the reason.
     pub other_page: Option<String>,
+    /// The forum could not be asked, or has not settled: this says nothing
+    /// about the page.
+    pub unanswered: bool,
+}
+
+impl NotBacked {
+    fn unanswered(why: String) -> Self {
+        Self {
+            unanswered: true,
+            ..why.into()
+        }
+    }
+
+    /// What `f` says of the stamp: nothing, when the forum was not heard.
+    fn of(f: &ForumFailure, why: String) -> Self {
+        match f.class {
+            FailureClass::Unreachable
+            | FailureClass::NotConfigured
+            | FailureClass::NotYetConsistent => Self::unanswered(why),
+            FailureClass::Disagreement | FailureClass::NotHeld | FailureClass::InvalidResponse => {
+                why.into()
+            }
+        }
+    }
 }
 
 impl From<String> for NotBacked {
@@ -73,6 +97,7 @@ impl From<String> for NotBacked {
         Self {
             why,
             other_page: None,
+            unanswered: false,
         }
     }
 }
@@ -262,13 +287,13 @@ impl VaultVerifier {
         }
     }
 
-    /// Check `stamp`, the latest decision stamp of page `page_id`. `Ok` is
+    /// Check `stamp`, a decision stamp of page `page_id`. `Ok` is
     /// what the page must have been made from; `Err` is why the stamp is
     /// invalid.
     ///
     /// # Errors
-    /// Why the signed events do not back the stamp (including a forum that
-    /// could not be read: nothing unverified is reported as verified).
+    /// Why the signed events do not back the stamp; or that the forum could not
+    /// be read ([`NotBacked::unanswered`]).
     pub async fn check(&self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
         let case_id = stamp.case.as_deref().ok_or("the stamp names no case")?;
         let request_id = stamp.proposal.as_deref().ok_or("the stamp names no proposal")?;
@@ -276,7 +301,7 @@ impl VaultVerifier {
         let request = self
             .request(request_id)
             .await
-            .map_err(|e| format!("the proposal {request_id} could not be fetched: {e}"))?
+            .map_err(|e| NotBacked::unanswered(format!("the proposal {request_id} could not be fetched: {e}")))?
             .ok_or_else(|| format!("the proposal {request_id} the stamp cites is not found"))?;
         nostr_bbs_core::event::verify_event_strict(&request)
             .map_err(|e| format!("the proposal {request_id} does not verify: {e}"))?;
@@ -293,6 +318,7 @@ impl VaultVerifier {
             return Err(NotBacked {
                 why: "the proposal is for another page, not this page".into(),
                 other_page: Some(proposal.page),
+                unanswered: false,
             });
         }
         if proposal.base != stamp.base {
@@ -303,7 +329,7 @@ impl VaultVerifier {
             Reader::Directory(d) => forum_confirmation::read_forum_view(d, case_id).await,
             Reader::Live { forum, .. } => forum_confirmation::read_forum_view(forum, case_id).await,
         }
-        .map_err(|f| format!("the forum's decisions on {case_id} could not be read: {f}"))?;
+        .map_err(|f| NotBacked::of(&f, format!("the forum's decisions on {case_id} could not be read: {f}")))?;
         let authority = DecisionAuthority {
             roster: self.roster.clone(),
             agent_keys: [request.pubkey.to_ascii_lowercase()].into_iter().collect(),
@@ -333,7 +359,7 @@ impl VaultVerifier {
                 .map_err(|r| format!("the decision {} is not admissible: {} {}", ev.id, r.code, r.error))
         };
         let chain = forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &authority, &stored)
-            .map_err(|f| format!("the decisions on {case_id} do not verify: {f}"))?;
+            .map_err(|f| NotBacked::of(&f, format!("the decisions on {case_id} do not verify: {f}")))?;
         let f = &chain.in_force;
         if !f.permits_application() {
             return Err(format!(

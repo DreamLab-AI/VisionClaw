@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use log::warn;
 
 /// The exclusive right to write one vault, held for a whole run: an advisory
-/// lock (`flock`) on the vault's directory itself, so two runs exclude each
-/// other whatever data directory, path spelling or link each was given. It
-/// goes when the process does.
+/// lock (`flock`) on the directory that holds the vault's directory, so two
+/// runs exclude each other whatever data directory, path spelling or link each
+/// was given, and also when the vault's directory is replaced (a checkout, a
+/// restore) while a run holds it. It goes when the process does.
 #[derive(Debug)]
 pub(crate) struct VaultLock {
     _directory: std::fs::File,
@@ -19,8 +20,9 @@ impl VaultLock {
     /// Take the lock, or say who is in the way. A file system that cannot
     /// lock is refused: nothing could then keep two runs apart.
     pub(crate) fn take(vault_dir: &Path) -> Result<Self, String> {
-        let directory = std::fs::File::open(vault_dir)
-            .map_err(|e| format!("the vault {}: {e}", vault_dir.display()))?;
+        let unusable = |e: std::io::Error| format!("the vault {}: {e}", vault_dir.display());
+        let vault = std::fs::canonicalize(vault_dir).map_err(unusable)?;
+        let directory = std::fs::File::open(vault.parent().unwrap_or(&vault)).map_err(unusable)?;
         match directory.try_lock() {
             Ok(()) => Ok(Self { _directory: directory }),
             Err(std::fs::TryLockError::WouldBlock) => {
@@ -34,25 +36,89 @@ impl VaultLock {
     }
 }
 
+/// Stop the process here when `VAULT_APPLY_FAULT` names this point: how the
+/// tests stop a run between two given steps. Debug builds only.
+pub(crate) fn fault_point(_name: &str) {
+    #[cfg(debug_assertions)]
+    if std::env::var("VAULT_APPLY_FAULT").is_ok_and(|v| v == _name) {
+        eprintln!("vault apply: stopped at the fault point {_name}");
+        std::process::abort();
+    }
+}
+
 /// The suffix of the temporary file a page is written through.
 pub const TEMPORARY_SUFFIX: &str = ".vault-apply.tmp";
+
+/// What ends the name of a temporary file that has never been anything but
+/// this tool's own text.
+const WRITING_SUFFIX: &str = ".writing.vault-apply.tmp";
 
 /// A temporary name no other writer uses: hidden (the vault's walk skips it),
 /// and recognised by [`sweep_temporary_files`].
 fn temporary_name() -> String {
     format!(
-        ".{}-{}{TEMPORARY_SUFFIX}",
+        ".{}-{}{WRITING_SUFFIX}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     )
 }
 
-/// Remove every `.*.vault-apply.tmp` under `vault_dir` (not following
-/// links): what a run that stopped between creating and renaming its
-/// temporary file left (independent review 19, B10). The caller holds the
-/// vault's lock, so none is another run's. Returns what was removed.
-pub(crate) fn sweep_temporary_files(vault_dir: &Path) -> Vec<String> {
-    let mut removed = Vec::new();
+/// The digest of `text` as [`exchange_name`] writes it.
+fn short_digest(text: &str) -> String {
+    let digest = vault_core::apply::page_digest(Some(text));
+    digest
+        .trim_start_matches("sha256:")
+        .chars()
+        .take(32)
+        .collect()
+}
+
+/// The name a temporary file has when it is exchanged with the page: it says
+/// which two texts it may hold, `ours` before the exchange and `expected`
+/// after it. Anything else is another writer's save.
+fn exchange_name(ours: &str, expected: &str) -> String {
+    format!(
+        ".{}.{}.{}{TEMPORARY_SUFFIX}",
+        uuid::Uuid::new_v4().simple(),
+        short_digest(ours),
+        short_digest(expected)
+    )
+}
+
+/// Whether the temporary file at `path`, named `name`, is known to hold
+/// nothing but this tool's own text or the page's earlier one.
+fn is_only_ours(path: &Path, name: &str) -> bool {
+    if name.ends_with(WRITING_SUFFIX) {
+        return true;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let digest = short_digest(&text);
+    name.trim_end_matches(TEMPORARY_SUFFIX)
+        .split('.')
+        .skip(2)
+        .any(|d| d == digest)
+}
+
+/// What [`sweep_temporary_files`] found.
+#[derive(Debug, Default)]
+pub(crate) struct Swept {
+    /// Files removed.
+    pub removed: Vec<String>,
+    /// Files that may hold another writer's save, now under a name no run
+    /// removes.
+    pub kept: Vec<String>,
+}
+
+/// Deal with every `.*.vault-apply.tmp` under `vault_dir` (not following
+/// links): what a run that stopped while writing a page left (independent
+/// review 19, B10). One that holds this tool's text or the page's earlier one
+/// is removed. One that holds anything else is an editor's save that the
+/// exchange took out of the page before the run stopped: it is kept. The
+/// caller holds the vault's lock, so none is another run's.
+pub(crate) fn sweep_temporary_files(vault_dir: &Path) -> Swept {
+    let mut swept = Swept::default();
     let mut stack = vec![vault_dir.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -67,20 +133,32 @@ pub(crate) fn sweep_temporary_files(vault_dir: &Path) -> Vec<String> {
             if kind.is_dir() {
                 stack.push(path);
             } else if kind.is_file() && name.starts_with('.') && name.ends_with(TEMPORARY_SUFFIX) {
-                match std::fs::remove_file(&path) {
+                let ours = is_only_ours(&path, &name);
+                let kept = path.with_extension("kept");
+                let (done, at, into) = if ours {
+                    (std::fs::remove_file(&path), &path, &mut swept.removed)
+                } else {
+                    (std::fs::rename(&path, &kept), &kept, &mut swept.kept)
+                };
+                match done {
                     Ok(()) => {
                         warn!(
-                            "[vault apply] removed {}, left by a run that stopped",
-                            path.display()
+                            "[vault apply] {} {}, left by a run that stopped",
+                            if ours {
+                                "removed"
+                            } else {
+                                "kept another writer's text in"
+                            },
+                            at.display()
                         );
-                        removed.push(path.display().to_string());
+                        into.push(at.display().to_string());
                     }
-                    Err(e) => warn!("[vault apply] could not remove {}: {e}", path.display()),
+                    Err(e) => warn!("[vault apply] {} could not be cleared: {e}", path.display()),
                 }
             }
         }
     }
-    removed
+    swept
 }
 
 /// A temporary file, removed when dropped unless it was given a name.
@@ -152,8 +230,14 @@ pub(crate) fn write_page(path: &Path, expected: Option<&str>, text: &str) -> Res
             if !holds(path, expected).map_err(failed)? {
                 return Err(stale());
             }
+            // From here the file may hold somebody's save, so its name says
+            // what it should hold ([`sweep_temporary_files`]).
+            let named = dir.join(exchange_name(text, expected));
+            std::fs::rename(tmp.path(), &named).map_err(failed)?;
+            tmp.0 = Some(named);
             match exchange(tmp.path(), path) {
                 Ok(()) => {
+                    fault_point("exchanged");
                     if !holds(tmp.path(), expected).map_err(failed)? {
                         return Err(put_back(&mut tmp, path, text, stale()));
                     }
@@ -295,7 +379,45 @@ mod tests {
         assert!(VaultLock::take(&link)
             .unwrap_err()
             .contains("another vault apply"));
+        // The vault's directory is replaced under the run that holds it.
+        std::fs::rename(&vault, dir.path().join("old")).unwrap();
+        std::fs::create_dir(&vault).unwrap();
+        assert!(VaultLock::take(&vault)
+            .unwrap_err()
+            .contains("another vault apply"));
         drop(held);
         VaultLock::take(&link).unwrap();
+    }
+
+    /// A run that stopped while writing leaves a file that is removed when it
+    /// holds a text this tool knows, and kept when it holds another's.
+    #[test]
+    fn only_a_text_this_tool_knows_is_swept_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("a folder");
+        std::fs::create_dir(&folder).unwrap();
+        for (name, text) in [
+            (temporary_name(), "half a pa"),
+            (exchange_name("ours", "base"), "ours"),
+            (exchange_name("ours", "base"), "base"),
+        ] {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+        for text in [&b"an editor's save"[..], b"\xff\xfe"] {
+            std::fs::write(folder.join(exchange_name("ours", "base")), text).unwrap();
+        }
+        let swept = sweep_temporary_files(dir.path());
+        assert_eq!((swept.removed.len(), swept.kept.len()), (3, 2), "{swept:?}");
+        let mut kept: Vec<Vec<u8>> = swept
+            .kept
+            .iter()
+            .map(|p| std::fs::read(p).unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, [b"an editor's save".to_vec(), b"\xff\xfe".to_vec()]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+        // Kept for good: the next run leaves them.
+        assert!(sweep_temporary_files(dir.path()).kept.is_empty());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
     }
 }

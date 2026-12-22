@@ -576,3 +576,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 ## Note — 2026-12-22: where the backup test lives
 
 The note for `94ec690d8` says the test that uses the server's provenance writer moved to the server package. It is back in `visionclaw-backup`, reading a fixture that the adapters crate checks against its writer. No crate edge returns, and `layer_direction.rs` passes.
+
+## Re-verification — 2026-12-22 (`527657593`)
+
+Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `src/actors/case_application.rs` holds and retries a case of the new forum class `not-yet-consistent`. No crate, dependency or crate boundary changed. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).

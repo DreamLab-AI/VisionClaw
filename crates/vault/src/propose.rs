@@ -568,6 +568,21 @@ pub fn build_with_certificates(
         }
     }
 
+    // An edit made since the page's last reviewed change is not in the diff,
+    // so nobody would be shown it, and the new stamp would cover it.
+    for change in &effective {
+        if let Some(Err(e)) = change
+            .before
+            .as_deref()
+            .map(vault_core::apply::check_own_stamp)
+        {
+            push_unique(&mut blockers, Blocker::new(
+                "EDITED_AFTER_REVIEW",
+                format!("`{}` was edited after its last reviewed change ({e}); put the page back as it was reviewed (`git log` has it) and propose the edit itself", change.id),
+            ));
+        }
+    }
+
     // A change that `vault apply` could not write without touching bytes the
     // diff does not show is blocked here, before a human is asked to sign it.
     if let [change] = effective.as_slice() {

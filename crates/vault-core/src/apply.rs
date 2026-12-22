@@ -193,6 +193,18 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
+    /// The page was edited after its latest decision stamp was written
+    /// ([`check_own_stamp`]): the signed diff does not show that edit, and the
+    /// new stamp would cover it.
+    #[error("case {case}: the page `{page}` was edited after its last reviewed change ({detail}), and the signed diff does not show that edit; put the page back as it was reviewed (`git log` has it), then propose the edit itself")]
+    EditedAfterReview {
+        /// The case id.
+        case: String,
+        /// The page id.
+        page: String,
+        /// How the page fails its stamp.
+        detail: String,
+    },
     /// The page's header cannot take the `status` and `verified` edits as
     /// text ([`crate::header_edit`]), so writing it would change bytes the
     /// signed diff does not show.
@@ -210,7 +222,8 @@ impl ApplyRefusal {
     /// `CASE_MISMATCH`, `LEGACY_CASE_ID`, `NOT_A_VAULT_CASE`, `GROUPED`,
     /// `BLOCKED`, `NO_PAGE`, `PAGE_EXISTS`, `STALE`, `NOT_HUMAN`,
     /// `ILLEGAL_TRANSITION`, `CUSTODIAL_DEMOTION`, `CUSTODIAL_OVER_REVIEW`,
-    /// `REVIEW_STAMP_CHANGED`, `HEADER_NOT_EDITABLE`, `NO_BASE` or `BAD_PAGE`.
+    /// `REVIEW_STAMP_CHANGED`, `EDITED_AFTER_REVIEW`, `HEADER_NOT_EDITABLE`,
+    /// `NO_BASE` or `BAD_PAGE`.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -229,6 +242,7 @@ impl ApplyRefusal {
             Self::CustodialDemotion { .. } => "CUSTODIAL_DEMOTION",
             Self::CustodialOverReview { .. } => "CUSTODIAL_OVER_REVIEW",
             Self::ReviewStampChanged { .. } => "REVIEW_STAMP_CHANGED",
+            Self::EditedAfterReview { .. } => "EDITED_AFTER_REVIEW",
             Self::HeaderNotEditable { .. } => "HEADER_NOT_EDITABLE",
             Self::NoBase { .. } => "NO_BASE",
             Self::BadPage { .. } => "BAD_PAGE",
@@ -410,10 +424,38 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
     Ok(proposal)
 }
 
+/// Whether the page's bytes satisfy its own latest decision stamp. A page with
+/// no such stamp passes: nobody has reviewed it. One that fails was edited
+/// after a human's decision was applied to it, and a further change would put
+/// that edit, which no diff showed anybody, under a new human stamp.
+///
+/// # Errors
+/// Why not.
+pub fn check_own_stamp(text: &str) -> Result<(), String> {
+    match decision_stamps(text)?.last() {
+        None => Ok(()),
+        Some(stamp) => {
+            stamp
+                .well_formed()
+                .map_err(|e| format!("its latest decision stamp is malformed: {e}"))?;
+            stamp.matches_page(text)
+        }
+    }
+}
+
+/// Whether any of the lines `proposal` changed is left in `text`
+/// ([`patch::FilePatch::is_left_in`]), whatever stamps the page has. A diff
+/// that cannot be read is taken to be left.
+#[must_use]
+pub fn change_is_left(text: &str, proposal: &PatchProposal) -> bool {
+    patch::parse(&proposal.diff).map_or(true, |files| files.iter().any(|f| f.is_left_in(text)))
+}
+
 /// Whether the page `text` (`None`: there is no page) still carries the change
-/// `proposal` made as `case_id`. It does not once it is the page the proposal
-/// was made against again, or when it has neither a stamp for the case nor the
-/// lines the change added. A page that cannot be read is taken to carry it.
+/// `proposal` made as `case_id`: its latest decision stamp is the case's, or
+/// any line the change made is left ([`change_is_left`]). The page the
+/// proposal was made against does not carry it. A page that cannot be read is
+/// taken to carry it.
 #[must_use]
 pub fn carries_change(text: Option<&str>, case_id: &str, proposal: &PatchProposal) -> bool {
     if proposal.base.as_deref() == Some(page_digest(text).as_str()) {
@@ -421,9 +463,11 @@ pub fn carries_change(text: Option<&str>, case_id: &str, proposal: &PatchProposa
     }
     let Some(text) = text else { return false };
     match decision_stamps(text) {
-        Ok(stamps) if stamps.iter().any(|s| s.case.as_deref() == Some(case_id)) => true,
-        Ok(_) => {
-            patch::parse(&proposal.diff).map_or(true, |files| files.iter().any(|f| f.is_in(text)))
+        Ok(stamps) => {
+            stamps
+                .last()
+                .is_some_and(|s| s.case.as_deref() == Some(case_id))
+                || change_is_left(text, proposal)
         }
         Err(_) => true,
     }
@@ -520,6 +564,15 @@ pub fn apply_promotion(
             })
         }
         None => return Err(ApplyRefusal::NoBase { case }),
+    }
+    // `base` commits to the page's bytes, but the human is shown only the
+    // diff: an edit already in the page must not pass under this signature.
+    if let Some(Err(detail)) = current.map(check_own_stamp) {
+        return Err(ApplyRefusal::EditedAfterReview {
+            case,
+            page: page_id.to_owned(),
+            detail,
+        });
     }
     let mut files = patch::parse(&proposal.diff)
         .map_err(|e| malformed(format!("the diff is unreadable: {e}")))?;
@@ -681,7 +734,7 @@ pub fn apply_promotion(
     // `verified` is excluded from the binding, so the digest taken now stays
     // valid once the stamp is appended.
     let content = ontomark_parse::certification::content_digest(
-        &ontomark_parse::Document::parse(text.as_str()),
+        &crate::header_edit::document(&text),
         "verified",
         None,
     )
@@ -853,7 +906,7 @@ impl DecisionStamp {
             ));
         }
         let fresh = ontomark_parse::certification::freshness(
-            &ontomark_parse::Document::parse(text),
+            &crate::header_edit::document(text),
             "verified",
             None,
             self.content_digest.as_deref(),
@@ -881,7 +934,9 @@ fn put(stamp: &mut Stamp, key: &str, value: &str) {
 }
 
 /// Whether a `verified` entry may be a human's review: its `by` is a person
-/// (whatever its date), or cannot be read, as the retired `human:` spelling
+/// (whatever its date), a key the roster does not list as something else (it
+/// may have been a person's when it signed; `vault apply` marks the stamps that
+/// are not a human's), or cannot be read, as the retired `human:` spelling
 /// cannot.
 fn may_be_human(entry: &Yaml, roster: &Roster) -> bool {
     match entry
@@ -889,7 +944,11 @@ fn may_be_human(entry: &Yaml, roster: &Roster) -> bool {
         .and_then(Yaml::as_str)
         .map(str::parse::<Actor>)
     {
-        Some(Ok(actor)) => roster.is_human(&actor),
+        Some(Ok(actor @ Actor::Did(_))) => {
+            let marked = entry.get("signer").and_then(Yaml::as_str) == Some("no human signer");
+            roster.is_human(&actor) || (roster.resolve(&actor).is_none() && !marked)
+        }
+        Some(Ok(_)) => false,
         Some(Err(_)) | None => true,
     }
 }
@@ -1447,5 +1506,50 @@ mod tests {
         assert!(!carries(Some(DRAFT)));
         assert!(!carries(Some(&DRAFT.replace("body", "another edit"))));
         assert!(!carries(None));
+    }
+
+    /// Any line a change added is the change: altering or deleting the others,
+    /// or the stamp, does not take it out. Lines the diff shows as they were,
+    /// and lines with nothing in them, say nothing.
+    #[test]
+    fn a_change_partly_taken_out_is_still_carried() {
+        let after = DRAFT.replace("body", "body\n\nfirst claim\nsecond claim\n---");
+        let p = proposal_with(Level::Content, whole_diff(DRAFT, &after))
+            .with_base(page_digest(Some(DRAFT)));
+        let carries = |t: &str| carries_change(Some(t), &case_id_for(&p), &p);
+        assert!(carries(&after));
+        assert!(carries(&after.replace("first claim", "another claim")));
+        assert!(carries(&after.replace("second claim\n", "")));
+        assert!(!carries(&after.replace("first claim", "x").replace("second claim", "y")));
+        // A change that only removed a line is taken out by putting it back.
+        let shorter = DRAFT.replace("body\n", "");
+        let p = proposal_with(Level::Content, whole_diff(DRAFT, &shorter))
+            .with_base(page_digest(Some(DRAFT)));
+        let carries = |t: &str| carries_change(Some(t), &case_id_for(&p), &p);
+        assert!(carries(&shorter));
+        assert!(!carries(&format!("{DRAFT}more\n")));
+    }
+
+    /// A page edited after its last decision stamp takes no further change,
+    /// though the proposal commits to the page as edited.
+    #[test]
+    fn a_page_edited_after_its_stamp_takes_no_further_change() {
+        let p = amend().with_base(page_digest(Some(DRAFT)));
+        let page = apply_promotion(PAGE, Some(DRAFT), &p, &citation(&p, B41, true), &roster())
+            .unwrap()
+            .text;
+        for (current, expected) in [
+            (page.clone(), None),
+            (format!("{page}an edit by hand\n"), Some("EDITED_AFTER_REVIEW")),
+        ] {
+            let after = format!("{current}the change proposed\n");
+            let p = proposal_with(Level::Content, whole_diff(&current, &after))
+                .with_base(page_digest(Some(&current)));
+            let refused =
+                apply_promotion(PAGE, Some(&current), &p, &citation(&p, B41, true), &roster())
+                    .err()
+                    .map(|e| e.code());
+            assert_eq!(refused, expected);
+        }
     }
 }
