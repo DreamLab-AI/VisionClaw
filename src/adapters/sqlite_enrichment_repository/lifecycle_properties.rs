@@ -533,7 +533,7 @@ async fn point_of_use(repo: &SqliteEnrichmentRepository, m: &mut Model, case_id:
         .iter()
         .map(|(id, target, action)| ChainLink { event_id: id.clone(), target: target.clone(), action: action.clone(), signed_at_s: 0 })
         .collect();
-    let verdict = match (outcome_in_force_of_chain(case_id, &links).unwrap(), &local_root) {
+    let verdict = match (outcome_in_force_of_chain(case_id, &serde_json::json!({}), &links).unwrap(), &local_root) {
         (Some(in_force), Some(root)) => {
             judge(&VerifiedChain { links, supersessions: Vec::new(), in_force }, root, None).map_err(|f| f.why)
         }

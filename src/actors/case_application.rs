@@ -114,8 +114,11 @@ async fn readmit(
     let decision = admit_signed_decision(case_id, &event, None, Some(&case), journal, authority)
         .map_err(|r| format!("the approval {event_id} is no longer admissible: {} {}", r.code, r.error))?;
     if !decision.event_id.eq_ignore_ascii_case(&event_id)
-        || crate::adapters::sqlite_enrichment_repository::status_for_outcome(&decision.action)
-            != "approved"
+        || !crate::adapters::sqlite_enrichment_repository::ApprovalRule::of(
+            case_id,
+            &case.proposal_json,
+        )
+        .approves(&decision.action)
     {
         return Err(format!("the stored approval {event_id} does not approve case {case_id}"));
     }

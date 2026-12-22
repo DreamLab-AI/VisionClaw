@@ -747,7 +747,7 @@ pub(crate) fn verify_forum_view(
         )));
     }
     // 6. The outcome in force, by THE statement over the verified links.
-    let in_force = outcome_in_force_of_chain(case_id, &links)
+    let in_force = outcome_in_force_of_chain(case_id, &stored.proposal_json, &links)
         .map_err(|e| ForumFailure::unreachable(format!("the forum's chain could not be evaluated here: {e}")))?
         .ok_or_else(|| ForumFailure::disagreement(format!("the forum's chain on case {case_id} has no first-order decision")))?;
     Ok(VerifiedChain { links, supersessions, in_force })
@@ -2488,7 +2488,7 @@ mod tests {
             action: "reject".into(),
             signed_at_s: 1 + n as i64,
         });
-        let in_force = outcome_in_force_of_chain("vc-elev-deep", &links).unwrap().unwrap();
+        let in_force = outcome_in_force_of_chain("vc-elev-deep", &serde_json::json!({}), &links).unwrap().unwrap();
         assert!(in_force.depth >= CHAIN_DEPTH_BOUND, "{}", in_force.depth);
         assert!(!in_force.permits_application(), "a truncated chain permitted the application");
         let chain = VerifiedChain { links, supersessions: Vec::new(), in_force };
