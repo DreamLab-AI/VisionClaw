@@ -96,3 +96,7 @@ inspected directly).
 ## Note — 2026-12-22 (`e2d81189c`)
 
 The shared client signs its upgrade as the signed-in user, again for each reconnection, by the mechanism of the graph and speech sockets. Not changed, and seen while doing it: the client speaks the text form of the protocol (`sub <url>`) and waits for a `protocol` greeting, while the server's `/api/solid/.notifications` reads JSON frames, sends no greeting and publishes no changes (ADR-2066). The socket now opens; subscriptions made over it still do nothing.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+The server now speaks the protocol this client speaks (`docs/reference/websocket-protocol.md`, pod notifications), so its subscriptions deliver. The client was right to follow `solid-0.1`: the server's JSON frames belonged to no published protocol. The client also reads `err <uri> forbidden`. The current Solid Notifications Protocol (`WebSocketChannel2023`) is offered by neither side; moving to it is a separate decision.

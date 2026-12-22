@@ -1620,6 +1620,67 @@ async fn a_signed_pod_request_acts_for_its_signer_once() {
     assert_eq!(pod(&w, &w.editor, "GET", &note, "").await.1, "2");
 }
 
+/// `solid-0.1`: one line of text to a frame.
+async fn line(ws: &mut Ws) -> Option<String> {
+    let end = tokio::time::Instant::now() + QUIET;
+    loop {
+        if let M::Text(t) = next_frame(ws, end).await? {
+            return Some(t);
+        }
+    }
+}
+
+#[actix_web::test]
+async fn pod_notifications_name_what_changed_to_those_who_may_read_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let (note, folder) = (
+        format!("{home}/preferences/n%20ote.json"),
+        format!("{}{home}/preferences/", w.own_origin()),
+    );
+    let path = "/api/solid/.notifications";
+    let mut own = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    let mut other = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    for ws in [&mut own, &mut other] {
+        assert_eq!(line(ws).await.as_deref(), Some("protocol solid-0.1"));
+        for uri in [&note, &folder] {
+            ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        }
+    }
+    for uri in [&note, &folder] {
+        assert_eq!(line(&mut own).await, Some(format!("ack {uri}")));
+        assert_eq!(line(&mut other).await, Some(format!("err {uri} forbidden")));
+    }
+
+    for method in ["PUT", "DELETE"] {
+        let (code, said) = pod(&w, &w.editor, method, &note, "1").await;
+        assert!(code < 300, "{method}: {code}: {said}");
+        let mut heard = [line(&mut own).await, line(&mut own).await];
+        heard.sort();
+        let mut want = [Some(format!("pub {note}")), Some(format!("pub {folder}"))];
+        want.sort();
+        assert_eq!(heard, want, "{method}");
+    }
+    own.send(M::Text(format!("unsub {folder}"))).await.unwrap();
+    own.send(M::Text(format!("unsub {note}"))).await.unwrap();
+    // An answer to this shows that both were read.
+    own.send(M::Text("sub https://pod.example/x".into()))
+        .await
+        .unwrap();
+    let elsewhere = "err https://pod.example/x forbidden";
+    assert_eq!(line(&mut own).await.as_deref(), Some(elsewhere));
+    pod(&w, &w.editor, "PUT", &note, "2").await;
+    assert_eq!(line(&mut own).await, None, "after unsub");
+    assert_eq!(line(&mut other).await, None, "another account");
+}
+
 #[actix_web::test]
 async fn pod_subscriptions_leave_no_client_text_in_the_log() {
     let _one = SERIAL.lock().await;
@@ -1629,10 +1690,13 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
         .open(path, w.signed_protocol(&w.editor, path))
         .await
         .unwrap();
+    let home = own_pod(&w, &w.editor).await;
+    let own = format!("sub {home}/marked-by-the-client");
+    ws.send(M::Text(own)).await.unwrap();
+    wait_text(&mut ws, "ack").await;
     let text = "https://pod.example/x\n[ERROR] marked-by-the-client";
     for kind in ["sub", "unsub", "ack", "marked-by-the-client"] {
-        let frame = json!({"type": kind, "resource": text}).to_string();
-        ws.send(M::Text(frame)).await.unwrap();
+        ws.send(M::Text(format!("{kind} {text}"))).await.unwrap();
     }
     ws.send(M::Text("marked-by-the-client".into()))
         .await

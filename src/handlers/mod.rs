@@ -113,6 +113,8 @@ pub use layout_handler::configure_layout_routes;
 pub mod solid_proxy_handler;
 pub use solid_proxy_handler::configure_routes as configure_solid_routes;
 #[cfg(feature = "solid-pod-embed")]
+pub mod pod_notifications;
+#[cfg(feature = "solid-pod-embed")]
 pub use solid_proxy_handler::init_solid_state;
 
 // Image generation (ComfyUI Flux2)

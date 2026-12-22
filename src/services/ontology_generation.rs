@@ -32,12 +32,27 @@ pub trait OntologyPublication: Storage {
 
 pub struct PublishedStorage {
     inner: FsBackend,
+    /// The path of each resource written or deleted through this storage.
+    changes: tokio::sync::broadcast::Sender<String>,
 }
 impl PublishedStorage {
     pub async fn new(root: impl Into<PathBuf>) -> Result<Self, PodError> {
         Ok(Self {
             inner: FsBackend::new(root).await?,
+            changes: tokio::sync::broadcast::channel(256).0,
         })
+    }
+    /// The path of every resource written or deleted from now on. All of this
+    /// server's pod writes go through one storage, so none is missed; a change
+    /// made to the files by anything else is not seen.
+    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.changes.subscribe()
+    }
+    fn announce(&self, path: &str) {
+        // An error only says that nobody is listening.
+        let _ = self
+            .changes
+            .send(format!("/{}", path.trim_start_matches('/')));
     }
     /// Versioned reads use the SAME resource-specific and inherited WAC ACLs
     /// as the canonical resource. A pinned URL must not evade a private ACL.
@@ -214,7 +229,11 @@ impl OntologyPublication for PublishedStorage {
         Ok(self.generation().await?.is_some())
     }
     async fn publish_ontology(&self, files: Vec<PublishedFile>) -> Result<(), PodError> {
-        self.publish_with_failure(files, None).await
+        self.publish_with_failure(files, None).await?;
+        for name in NAMES {
+            self.announce(&format!("{PREFIX}{name}"));
+        }
+        Ok(())
     }
 }
 #[async_trait]
@@ -230,11 +249,15 @@ impl Storage for PublishedStorage {
     }
     async fn put(&self, p: &str, b: Bytes, c: &str) -> Result<ResourceMeta, PodError> {
         Self::writable(p)?;
-        self.inner.put(p, b, c).await
+        let meta = self.inner.put(p, b, c).await?;
+        self.announce(p);
+        Ok(meta)
     }
     async fn delete(&self, p: &str) -> Result<(), PodError> {
         Self::writable(p)?;
-        self.inner.delete(p).await
+        self.inner.delete(p).await?;
+        self.announce(p);
+        Ok(())
     }
     async fn list(&self, p: &str) -> Result<Vec<String>, PodError> {
         if p.split('/')
@@ -257,7 +280,9 @@ impl Storage for PublishedStorage {
     }
     async fn create_container(&self, p: &str) -> Result<ResourceMeta, PodError> {
         Self::writable(p)?;
-        self.inner.create_container(p).await
+        let meta = self.inner.create_container(p).await?;
+        self.announce(p);
+        Ok(meta)
     }
     async fn watch(&self, p: &str) -> Result<tokio::sync::mpsc::Receiver<StorageEvent>, PodError> {
         self.inner.watch(&self.resolve(p).await?).await

@@ -347,19 +347,8 @@ pub async fn handle_solid_proxy(
     // Determine the required WAC access mode
     let access_mode = method_to_mode(method.as_str());
 
-    // Try to load the ACL for this resource.
-    // WAC lookup: check for .acl sidecar, walk up to parent containers.
-    let authorization_path = FsBackend::authorization_path(&storage_path);
-    let acl_doc = load_acl_for_path(&state.storage, &authorization_path).await;
-
-    // Evaluate WAC access
-    let allowed = evaluate_access(
-        acl_doc.as_ref(),
-        agent.as_deref(),
-        &authorization_path,
-        access_mode,
-        None,
-    );
+    let allowed =
+        pod_rules_allow(&state.storage, agent.as_deref(), &storage_path, access_mode).await;
 
     if !allowed {
         if agent.is_none() {
@@ -886,6 +875,20 @@ async fn handle_patch(
             })
         }
     }
+}
+
+/// Whether the pod's rules allow `agent` this access to the resource at `path`:
+/// its own `.acl` if it has one, else the nearest container's.
+#[cfg(feature = "solid-pod-embed")]
+pub(crate) async fn pod_rules_allow(
+    storage: &Arc<FsBackend>,
+    agent: Option<&str>,
+    path: &str,
+    mode: solid_pod_rs::wac::AccessMode,
+) -> bool {
+    let path = FsBackend::authorization_path(path);
+    let rules = load_acl_for_path(storage, &path).await;
+    evaluate_access(rules.as_ref(), agent, &path, mode, None)
 }
 
 // ============================================================================
@@ -1450,188 +1453,6 @@ async fn get_user_from_request(
 }
 
 // ============================================================================
-// WebSocket Handler for Solid-0.1 Notifications
-// ============================================================================
-
-use actix::{Actor, ActorContext, StreamHandler};
-use actix_web_actors::ws;
-
-/// How many resources one notification socket may watch.
-const MAX_SUBSCRIPTIONS: usize = 256;
-
-/// WebSocket actor for solid-0.1 notifications backed by storage events
-///
-/// ADR-2066: the `storage_rx` field this actor used to carry (a
-/// `Receiver<solid_pod_rs::storage::StorageEvent>`, feature-gated on
-/// `solid-pod-embed`) was dead — always initialised to `None`, never fed by any
-/// sender, never polled anywhere in `started`/`StreamHandler::handle`. The
-/// comment that used to sit above the `Subscribe` arm claiming "storage watch is
-/// handled at the handler level" was aspirational, not real wiring. Removed; the
-/// actor only tracks subscriptions for filtering, as it always actually did.
-pub struct SolidNotificationWs {
-    /// Who the connection is for
-    pubkey: Option<String>,
-    /// Subscribed resources
-    subscriptions: Vec<String>,
-}
-
-impl SolidNotificationWs {
-    pub fn new(pubkey: Option<String>) -> Self {
-        Self {
-            pubkey,
-            subscriptions: Vec::new(),
-        }
-    }
-
-    /// The user, for the log. What the client sends is never logged.
-    fn user(&self) -> &str {
-        self.pubkey.as_deref().unwrap_or("anonymous")
-    }
-}
-
-impl Actor for SolidNotificationWs {
-    type Context = ws::WebsocketContext<Self>;
-
-    fn started(&mut self, _ctx: &mut Self::Context) {
-        info!(
-            "Solid notification WebSocket started for user: {:?}",
-            self.pubkey.as_ref().map(|p| &p[..16.min(p.len())])
-        );
-    }
-
-    fn stopped(&mut self, _ctx: &mut Self::Context) {
-        info!("Solid notification WebSocket stopped");
-    }
-}
-
-/// Message format for solid-0.1 protocol
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum SolidNotificationMessage {
-    /// Subscribe to resource changes
-    #[serde(rename = "sub")]
-    Subscribe { resource: String },
-    /// Unsubscribe from resource
-    #[serde(rename = "unsub")]
-    Unsubscribe { resource: String },
-    /// Acknowledgment from server
-    #[serde(rename = "ack")]
-    Ack { resource: String },
-    /// Publication notification (resource changed)
-    #[serde(rename = "pub")]
-    Publish { resource: String },
-    /// Ping for keepalive
-    #[serde(rename = "ping")]
-    Ping,
-    /// Pong response
-    #[serde(rename = "pong")]
-    Pong,
-}
-
-impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotificationWs {
-    fn handle(&mut self, msg: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
-        match msg {
-            Ok(ws::Message::Text(text)) => {
-                debug!("Received {} bytes of solid notification text", text.len());
-
-                match serde_json::from_str::<SolidNotificationMessage>(&text) {
-                    Ok(SolidNotificationMessage::Subscribe { resource }) => {
-                        if self.subscriptions.len() >= MAX_SUBSCRIPTIONS {
-                            warn!(
-                                "Solid notifications: {} reached the subscription limit",
-                                self.user()
-                            );
-                            return;
-                        }
-                        self.subscriptions.push(resource.clone());
-                        info!(
-                            "Solid notifications: {} subscribed, {} in all",
-                            self.user(),
-                            self.subscriptions.len()
-                        );
-
-                        // ADR-2066: no storage watcher is registered anywhere for
-                        // this resource — there was never any handler-level wiring
-                        // feeding storage events back into this actor (the dead
-                        // `storage_rx` field this comment used to justify has been
-                        // removed). This actor only tracks subscriptions for
-                        // client-side filtering; it does not push change events.
-                        let ack = SolidNotificationMessage::Ack { resource };
-                        if let Ok(json) = serde_json::to_string(&ack) {
-                            ctx.text(json);
-                        }
-                    }
-                    Ok(SolidNotificationMessage::Unsubscribe { resource }) => {
-                        self.subscriptions.retain(|r| r != &resource);
-                        info!(
-                            "Solid notifications: {} unsubscribed, {} left",
-                            self.user(),
-                            self.subscriptions.len()
-                        );
-                    }
-                    Ok(SolidNotificationMessage::Ping) => {
-                        let pong = SolidNotificationMessage::Pong;
-                        if let Ok(json) = serde_json::to_string(&pong) {
-                            ctx.text(json);
-                        }
-                    }
-                    Ok(_) => {
-                        debug!("Solid notifications: a message only the server sends");
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Solid notifications: unreadable message from {} ({:?} error)",
-                            self.user(),
-                            e.classify()
-                        );
-                    }
-                }
-            }
-            Ok(ws::Message::Ping(msg)) => {
-                ctx.pong(&msg);
-            }
-            Ok(ws::Message::Pong(_)) => {}
-            Ok(ws::Message::Binary(_)) => {
-                warn!("Binary messages not supported for solid notifications");
-            }
-            Ok(ws::Message::Close(reason)) => {
-                let code = reason.map(|r| u16::from(r.code));
-                info!("Solid notifications: {} closed ({code:?})", self.user());
-                ctx.stop();
-            }
-            Ok(ws::Message::Continuation(_)) => {
-                warn!("Continuation frames not supported");
-            }
-            Ok(ws::Message::Nop) => {}
-            Err(e) => {
-                error!("WebSocket protocol error: {}", e);
-                ctx.stop();
-            }
-        }
-    }
-}
-
-/// WebSocket handler for solid-0.1 notifications
-pub async fn handle_solid_notifications_ws(
-    req: HttpRequest,
-    stream: web::Payload,
-    _state: web::Data<SolidPodState>,
-) -> Result<HttpResponse, actix_web::Error> {
-    let nostr = req.app_data::<web::Data<crate::services::nostr_service::NostrService>>();
-    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
-        &req,
-        nostr.map(|n| n.get_ref()),
-    )
-    .await
-    {
-        Ok(admission) => admission,
-        Err(refused) => return Ok(refused),
-    };
-    let ws_actor = SolidNotificationWs::new(admission.identity.as_ref().map(|i| i.pubkey.clone()));
-    admission.start(ws_actor, &req, stream)
-}
-
-// ============================================================================
 // Health Check
 // ============================================================================
 
@@ -1810,7 +1631,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             // WebSocket endpoint for notifications (solid-0.1 protocol)
             .route(
                 "/.notifications",
-                web::get().to(handle_solid_notifications_ws),
+                web::get().to(super::pod_notifications::pod_notifications_ws),
             )
             // Pod management endpoints
             .route("/pods", web::post().to(create_pod))

@@ -300,9 +300,35 @@ and rename it), so that a half-written list empties no room. If
 `PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
 corrected, because the server cannot tell which room was meant.
 
-Two limits. Admission is decided at entry: taking a key off the list does not end a session already
-in the room. And the cap counts keys, which cost nothing to make, so it bounds load on a public
-room but does not stop one person filling it.
+One limit: the cap counts keys, which cost nothing to make, so it bounds load on a public room but
+does not stop one person filling it.
+
+---
+
+## Pod notifications — `/api/solid/.notifications`
+
+Tells a client which resources of the embedded pod changed, in the text protocol
+`solid-0.1` (the Solid WebSockets API), one line to a frame:
+
+| From | Line | Meaning |
+|---|---|---|
+| server | `protocol solid-0.1` | sent first |
+| client | `sub <uri>` | answered `ack <uri>` or `err <uri> forbidden` |
+| client | `unsub <uri>` | not answered |
+| server | `pub <uri>` | the resource was written or deleted |
+
+A `<uri>` is an address of this server's pods, absolute or from the root (`/api/solid/…`, or
+`/solid/…` behind the proxy), and the server repeats it as the client wrote it. A change to
+anything inside a container is also announced to the container's subscribers, under the
+container's address. A connection may watch 100 addresses.
+
+The pod's own access rules decide, as for a `GET`: at `sub`, and again at each change, when a
+change the caller may not read is passed over in silence. Pods act for an account's own signer,
+so a caller who signed in with a browser session key or a session is anonymous here.
+Changes made to the files by anything but the server are not announced.
+
+This is the predecessor of the Solid Notifications Protocol, whose `WebSocketChannel2023` is
+not offered: it needs a subscription endpoint and a discovery document as well.
 
 ---
 
