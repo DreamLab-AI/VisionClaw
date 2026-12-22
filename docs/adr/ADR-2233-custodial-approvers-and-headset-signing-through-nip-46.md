@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: 3c649bac5f531a978d4edffb77677919c358a25e
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -527,3 +527,15 @@ A module-level type and functions in `services::acsp::forum_confirmation`: `Fail
 **Tests.** `a_redirect_from_the_forum_api_is_not_followed`, `an_empty_answer_is_not_held_and_released_when_the_forum_serves_the_decision` (at `23a0e07b2` the class was `disagreement` and the case was never released), `the_start_up_check_names_roster_keys_the_forum_does_not_list` (now "could not be checked").
 
 **Not established.** Nobody has run this against a live relay or forum.
+
+## Note — 2026-12-22: `not-held` is bounded, and narrower
+
+**Who decided.** The twenty-fifth independent review (estate-audit file `r25-review-2026-12-21.md`, finding 9), under the owner's general instruction of 2026-12-21. This replaces "not counted as needing a person" in the note above.
+
+- **It asks for a person after 24 h** (`FORUM_RETRY_GIVE_UP`), by the clock, since a case that is only read again adds nothing to its log. `needs_person` is then true on the lifecycle view; the forum is still asked every 30 min and the case is still released when it serves the decision. `next_at_ms` now says when.
+- **It means both answers were empty.** A superseding decision served without the first decision it starts from, or an admissible decision the relay holds and the API leaves out, is `invalid-response`. An empty API answer when the relay cannot be asked is `unreachable`.
+- **Consequence.** An approval the relay has stored and the API has not yet projected reads `invalid-response` ("possible tampering") for up to 30 min, as a missing later link already did.
+
+**Tests.** `a_decision_not_held_for_a_day_needs_a_person`, `an_omission_is_not_taken_for_not_held`. Nobody has run this against a live relay or forum.
+
+Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).

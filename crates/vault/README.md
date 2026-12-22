@@ -195,11 +195,36 @@ VAULT_NOSTR_SECRET=… VISIONCLAW_DECISION_APPROVERS=<hex>,<hex>:custodial \
 
 # Check every page stamped as reviewed: offline (VERIFIED is impossible
 # offline; a consistent stamp is UNVERIFIABLE OFFLINE), or against the forum,
-# or against a directory of signed events. Exit 1 on any INVALID.
+# or against a directory of signed events. Exit 1 on any INVALID, 3 when none
+# is but some page is CONTENT UNPROVEN.
 vault verify
 vault verify --forum-api https://forum-api.example --relay wss://relay.example
 vault verify --events ./saved-events "Knowledge Graph"
 ```
+
+**What is written is what was signed.** The signed diff is of the page's own
+bytes, and `vault apply` writes the text that diff gives, with the `status`
+value and the end of the `verified` list edited in place; the header is never
+rendered again. A header that cannot be edited so (YAML anchors, aliases, tags
+or duplicate keys, a `status` or `verified` in an unusual form) is blocked by
+`vault propose` (`HEADER_NOT_EDITABLE`), before anybody is asked to sign.
+
+**Which verb applies what.** `approve` applies what the case proposes.
+`promote` ("raise to stable") applies a content or schema proposal and not a
+demotion; `demote` ("lower to deprecated") applies a proposal made with
+`--level demotion` and nothing else. `promote` and `demote` must name the
+proposal's subject (`iri`).
+
+**`vault verify`** says `VERIFIED` only when the signed change, made again to
+the page it was made to, gives the present page byte for byte. It takes that
+earlier page from the checkout's git history, so **commit a page before
+proposing a change to it**; when the history does not hold it, the verdict is
+`CONTENT UNPROVEN`. It also counts the pages that say `status: stable` with no
+review stamp.
+
+One run at a time writes a vault: `vault apply` locks the `knowledge/`
+directory itself. A page whose decision is overturned after it was written is
+reported (`NEEDS A PERSON`) on every run until the change is taken out.
 
 `vault apply` refuses any decision whose signer in force is not a human
 roster key. `--allow-no-human-signer` (a flag, never an environment variable)
