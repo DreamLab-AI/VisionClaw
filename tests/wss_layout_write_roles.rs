@@ -3,6 +3,7 @@
 //!
 //! * The role is read for each message, so a change reaches a socket that is
 //!   already open, in both directions, and ends a hold in progress.
+//! * A power user's socket ends when they stop being one.
 //! * A refused client is told which role it has and which it needs.
 
 use std::sync::Arc;
@@ -280,12 +281,29 @@ async fn layout_writes_follow_the_callers_present_role() {
     }
 
     // ---- a power user, then demoted by an explicit role ---------------------------
+    // This socket is also sent what only a power user may read, so it ends with
+    // the level (`ws_upgrade::Standing`): the unpin is never acknowledged.
     let mut ws = dial(port, &power).await;
     assert_done(&ask(&mut ws, "nodePin", 4).await, "nodePinAck");
     roles
         .set(&hex(&power), UserRole::Viewer, None)
         .await
         .unwrap();
+    let msg = json!({"type": "nodeUnpin", "data": {"nodeId": 4, "timestamp": 1}});
+    // The server may already have closed the socket.
+    let _ = ws.send(M::Text(msg.to_string())).await;
+    tokio::time::timeout(PATIENT, async {
+        while let Some(Ok(frame)) = ws.next().await {
+            if let M::Text(text) = frame {
+                assert!(!text.contains("nodeUnpinAck"), "{text}");
+            }
+        }
+    })
+    .await
+    .expect("the socket ends when the power user's level does");
+
+    // On a new socket the same person is answered as the Viewer they now are.
+    let mut ws = dial(port, &power).await;
     let said = ask(&mut ws, "nodeUnpin", 4).await;
     assert_refused(&said, "nodeUnpin", 4, "viewer", "editor");
 }
