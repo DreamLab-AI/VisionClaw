@@ -129,11 +129,13 @@ impl AcspClient {
                 });
             }
         }
-        let http = super::forum_confirmation::forum_http_client().map_err(|e| format!("ACSP {e}"))?;
+        let http =
+            super::forum_confirmation::forum_http_client().map_err(|e| format!("ACSP {e}"))?;
         // Once per process: which roster keys the forum does not list as able
         // to decide, said once at INFO as "could not be checked":
         // the check cannot see static admins or per-case delegations.
-        static ROSTER_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static ROSTER_CHECKED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
         if !ROSTER_CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let http = http.clone();
             let api = validated.clone().ok();
@@ -193,7 +195,10 @@ impl AcspClient {
     /// unconfirmed: the relay did not answer and could not confirm it holds
     /// the request. The case is then stamped
     /// unconfirmed and re-checked each cycle ([`Self::recheck_request`]).
-    pub async fn publish_request(&self, ev: &UnsignedAcspEvent) -> Result<RequestPublication, String> {
+    pub async fn publish_request(
+        &self,
+        ev: &UnsignedAcspEvent,
+    ) -> Result<RequestPublication, String> {
         let tags: Vec<Tag> = ev
             .tags
             .iter()
@@ -240,7 +245,10 @@ impl AcspClient {
                 }
             };
             debug!("[ACSP] published kind {} event {}", ev.kind, event.id);
-            return Ok(RequestPublication { event_id: event.id.to_hex(), unconfirmed });
+            return Ok(RequestPublication {
+                event_id: event.id.to_hex(),
+                unconfirmed,
+            });
         }
         let output = self
             .client
@@ -257,7 +265,10 @@ impl AcspClient {
             return Err(format!("forum rejected: {reason}"));
         }
         debug!("[ACSP] published kind {} event {}", ev.kind, output.id());
-        Ok(RequestPublication { event_id: output.id().to_hex(), unconfirmed: None })
+        Ok(RequestPublication {
+            event_id: output.id().to_hex(),
+            unconfirmed: None,
+        })
     }
 
     /// Ask the relay again about an unconfirmed case-opening request:
@@ -368,7 +379,8 @@ impl AcspClient {
         request_id: &str,
     ) -> Option<nostr_bbs_core::event::NostrEvent> {
         let panel = self.keys.public_key().to_hex();
-        read_journal(&self.request_dir, request_id).filter(|r| r.pubkey.eq_ignore_ascii_case(&panel))
+        read_journal(&self.request_dir, request_id)
+            .filter(|r| r.pubkey.eq_ignore_ascii_case(&panel))
     }
 
     /// Settle every parked supersession whose target is now recorded
@@ -420,7 +432,9 @@ impl AcspClient {
             }
         };
         let started = u64::try_from(
-            crate::adapters::sqlite_enrichment_repository::lifecycle::ProcessMarker::current().started_at_ms / 1000,
+            crate::adapters::sqlite_enrichment_repository::lifecycle::ProcessMarker::current()
+                .started_at_ms
+                / 1000,
         )
         .unwrap_or(now);
         let since = subscription_since(stored.as_ref(), started.min(now));
@@ -532,12 +546,15 @@ async fn watch_reconnects(client: &Client) -> Option<tokio::sync::mpsc::Unbounde
                             lost = false;
                         } else if matches!(
                             status,
-                            RelayStatus::Disconnected | RelayStatus::Terminated | RelayStatus::Sleeping
+                            RelayStatus::Disconnected
+                                | RelayStatus::Terminated
+                                | RelayStatus::Sleeping
                         ) {
                             lost = true;
                         }
                     }
-                    Ok(RelayNotification::Shutdown) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    Ok(RelayNotification::Shutdown)
+                    | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                     // Status changes skipped in a lag: assume one was lost.
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => lost = true,
                     Ok(_) => {}
@@ -632,18 +649,33 @@ where
     let mut events: Vec<Event> = Vec::new();
     let mut until: Option<u64> = None;
     for page in 1..=CATCH_UP_MAX_PAGES {
-        let req = PageRequest { since, until, limit: CATCH_UP_PAGE_LIMIT };
-        let got = fetch(req).await.map_err(|e| format!("page {page} (since {since}, until {until:?}): {e}"))?;
+        let req = PageRequest {
+            since,
+            until,
+            limit: CATCH_UP_PAGE_LIMIT,
+        };
+        let got = fetch(req)
+            .await
+            .map_err(|e| format!("page {page} (since {since}, until {until:?}): {e}"))?;
         // A relay that answers outside the window is not trusted for it.
         let got: Vec<Event> = got
             .into_iter()
-            .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
+            .filter(|e| {
+                e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u)
+            })
             .collect();
         if got.is_empty() {
             events.sort_by_key(|e| (e.created_at, e.id));
-            return Ok(ReadBack { events, pages: page });
+            return Ok(ReadBack {
+                events,
+                pages: page,
+            });
         }
-        let oldest = got.iter().map(|e| e.created_at.as_u64()).min().unwrap_or(since);
+        let oldest = got
+            .iter()
+            .map(|e| e.created_at.as_u64())
+            .min()
+            .unwrap_or(since);
         let full = got.len() >= CATCH_UP_PAGE_LIMIT;
         let mut fresh = 0usize;
         for e in got {
@@ -663,7 +695,10 @@ where
                 Some(u) if u >= since => Some(u),
                 _ => {
                     events.sort_by_key(|e| (e.created_at, e.id));
-                    return Ok(ReadBack { events, pages: page });
+                    return Ok(ReadBack {
+                        events,
+                        pages: page,
+                    });
                 }
             }
         } else {
@@ -716,7 +751,11 @@ where
 /// `timeout`, closes the read, or the pool's notifications were skipped
 /// while reading, so a failed read is never taken for an empty one
 /// (nostr-sdk's own `fetch_events` returns what it has on a timeout).
-pub(crate) async fn fetch_filter(client: &Client, filter: Filter, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
+pub(crate) async fn fetch_filter(
+    client: &Client,
+    filter: Filter,
+    timeout: std::time::Duration,
+) -> Result<Vec<Event>, String> {
     let id = SubscriptionId::generate();
     let mut notifications = client.notifications();
     let opts = SubscribeAutoCloseOptions::default()
@@ -736,16 +775,23 @@ pub(crate) async fn fetch_filter(client: &Client, filter: Filter, timeout: std::
             Ok(n) => n,
             Err(_) => {
                 client.unsubscribe(&id).await;
-                return Err(format!("the relay sent no end of stored events within {} s", timeout.as_secs()));
+                return Err(format!(
+                    "the relay sent no end of stored events within {} s",
+                    timeout.as_secs()
+                ));
             }
         };
         match next {
             Ok(RelayPoolNotification::Message { message, .. }) => match message {
-                RelayMessage::Event { subscription_id, event } if *subscription_id == id => {
-                    events.push(event.into_owned())
-                }
+                RelayMessage::Event {
+                    subscription_id,
+                    event,
+                } if *subscription_id == id => events.push(event.into_owned()),
                 RelayMessage::EndOfStoredEvents(sid) if *sid == id => return Ok(events),
-                RelayMessage::Closed { subscription_id, message } if *subscription_id == id => {
+                RelayMessage::Closed {
+                    subscription_id,
+                    message,
+                } if *subscription_id == id => {
                     return Err(format!("the relay closed the read: {message}"))
                 }
                 _ => {}
@@ -754,7 +800,9 @@ pub(crate) async fn fetch_filter(client: &Client, filter: Filter, timeout: std::
             Ok(_) => {}
             Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                 client.unsubscribe(&id).await;
-                return Err(format!("{n} relay notifications were skipped while reading"));
+                return Err(format!(
+                    "{n} relay notifications were skipped while reading"
+                ));
             }
             Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                 return Err("the relay pool's notifications closed".into())
@@ -764,7 +812,11 @@ pub(crate) async fn fetch_filter(client: &Client, filter: Filter, timeout: std::
 }
 
 /// One page of a read-back from the relay through `client` ([`fetch_filter`]).
-async fn fetch_page(client: &Client, req: PageRequest, timeout: std::time::Duration) -> Result<Vec<Event>, String> {
+async fn fetch_page(
+    client: &Client,
+    req: PageRequest,
+    timeout: std::time::Duration,
+) -> Result<Vec<Event>, String> {
     let mut filter = Filter::new()
         .kind(Kind::Custom(KIND_ACTION_RESPONSE))
         .since(Timestamp::from(req.since))
@@ -858,8 +910,12 @@ pub enum RequestCheck {
 pub(crate) fn recheck_unsendable(held: Option<bool>, why: String) -> RequestCheck {
     match held {
         Some(true) => RequestCheck::Held,
-        Some(false) => RequestCheck::NotResendable(format!("{why}; the relay does not hold it yet")),
-        None => RequestCheck::NotResendable(format!("{why}; the relay could not be asked whether it holds it")),
+        Some(false) => {
+            RequestCheck::NotResendable(format!("{why}; the relay does not hold it yet"))
+        }
+        None => RequestCheck::NotResendable(format!(
+            "{why}; the relay could not be asked whether it holds it"
+        )),
     }
 }
 
@@ -904,8 +960,15 @@ pub(crate) enum PublishOutcome {
 
 /// The NIP-01 machine-readable prefixes of an `OK false` message.
 const NIP01_PREFIXES: [&str; 9] = [
-    "duplicate:", "pow:", "blocked:", "rate-limited:", "invalid:", "restricted:", "error:",
-    "auth-required:", "payment-required:",
+    "duplicate:",
+    "pow:",
+    "blocked:",
+    "rate-limited:",
+    "invalid:",
+    "restricted:",
+    "error:",
+    "auth-required:",
+    "payment-required:",
 ];
 
 /// Classify a relay's answer for one relay. An `OK false` message carries a
@@ -1025,7 +1088,10 @@ async fn relay_holds(client: &Client, event: &Event) -> Option<bool> {
 
 /// Whether the relay holds the event `id`: `None` when it cannot be asked.
 async fn relay_holds_id(client: &Client, id: EventId) -> Option<bool> {
-    match client.fetch_events(Filter::new().id(id), RELAY_LOOKUP_TIMEOUT).await {
+    match client
+        .fetch_events(Filter::new().id(id), RELAY_LOOKUP_TIMEOUT)
+        .await
+    {
         Ok(events) => Some(events.into_iter().any(|e| e.id == id)),
         Err(_) => None,
     }
@@ -1224,7 +1290,8 @@ impl DecisionIntake {
         event: &Event,
         sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
     ) -> bool {
-        let kept: Vec<Event> = std::mem::take(&mut *self.retained.lock().unwrap_or_else(|p| p.into_inner()));
+        let kept: Vec<Event> =
+            std::mem::take(&mut *self.retained.lock().unwrap_or_else(|p| p.into_inner()));
         for old in kept {
             if !self.deliver_one(&old, sink).await {
                 return false;
@@ -1233,7 +1300,11 @@ impl DecisionIntake {
         self.deliver_one(event, sink).await
     }
 
-    async fn deliver_one(&self, event: &Event, sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>) -> bool {
+    async fn deliver_one(
+        &self,
+        event: &Event,
+        sink: &tokio::sync::mpsc::UnboundedSender<CaseDecision>,
+    ) -> bool {
         match self.accept(event).await {
             Ok(Some(decision)) => {
                 if sink.send(decision).is_err() {
@@ -1316,7 +1387,10 @@ impl DecisionIntake {
         {
             Ok(e) => e,
             Err(e) => {
-                warn!("[ACSP] refusing decision {}: not a forum event: {e}", event.id);
+                warn!(
+                    "[ACSP] refusing decision {}: not a forum event: {e}",
+                    event.id
+                );
                 return Ok(None);
             }
         };
@@ -1372,12 +1446,17 @@ impl DecisionIntake {
                 Ok(Some(CaseDecision(verified)))
             }
             Ok((_, false)) => {
-                debug!("[ACSP] decision {} already recorded; skipped", verified.event_id);
+                debug!(
+                    "[ACSP] decision {} already recorded; skipped",
+                    verified.event_id
+                );
                 self.advance(verified.created_at, &verified.event_id).await;
                 Ok(None)
             }
-            Err(e @ (EnrichmentStoreError::CaseNotOpen { .. }
-            | EnrichmentStoreError::StaleDecision(_))) => {
+            Err(
+                e @ (EnrichmentStoreError::CaseNotOpen { .. }
+                | EnrichmentStoreError::StaleDecision(_)),
+            ) => {
                 warn!(
                     "[ACSP] decision {} on case {case_id} not recorded: {e}",
                     verified.event_id
@@ -1385,7 +1464,10 @@ impl DecisionIntake {
                 self.advance(verified.created_at, &verified.event_id).await;
                 Ok(None)
             }
-            Err(e) => Err(format!("decision {} on case {case_id} not recorded: {e}", verified.event_id)),
+            Err(e) => Err(format!(
+                "decision {} on case {case_id} not recorded: {e}",
+                verified.event_id
+            )),
         }
     }
 
@@ -1441,7 +1523,10 @@ fn relay_provenance(case_prefix: &str, v: &VerifiedDecision) -> DecisionProvenan
     let owner_did = crate::uri::did_nostr(&v.signer).ok();
     if case_prefix == "vc-decelev-" {
         DecisionProvenance {
-            activity_urn: crate::uri::execution(&format!("decelev-decide:{}:{}", v.case_id, v.event_id)),
+            activity_urn: crate::uri::execution(&format!(
+                "decelev-decide:{}:{}",
+                v.case_id, v.event_id
+            )),
             proposal_urn: None,
             owner_did,
             decided_at_ms,
@@ -1452,7 +1537,8 @@ fn relay_provenance(case_prefix: &str, v: &VerifiedDecision) -> DecisionProvenan
                 "elevation-decide:{}:{}",
                 v.case_id, v.event_id
             )),
-            proposal_urn: crate::uri::kg(&v.signer, format!("enrichment-proposal:{}", v.case_id)).ok(),
+            proposal_urn: crate::uri::kg(&v.signer, format!("enrichment-proposal:{}", v.case_id))
+                .ok(),
             owner_did,
             decided_at_ms,
         }
@@ -1537,10 +1623,16 @@ pub(crate) async fn record_relayed_supersession(
             repo.refuse_supersession(&parked, &why)
                 .await
                 .map_err(|e| format!("supersession refusal {} not kept: {e}", event.id))?;
-            warn!("[ACSP] refusing supersession {} on case {case_id}: {why}", event.id);
+            warn!(
+                "[ACSP] refusing supersession {} on case {case_id}: {why}",
+                event.id
+            );
             Ok(RelayedSupersession::Refused(why))
         }
-        Err(SupersessionFate::Store(e)) => Err(format!("supersession {} on case {case_id} not processed: {e}", event.id)),
+        Err(SupersessionFate::Store(e)) => Err(format!(
+            "supersession {} on case {case_id} not processed: {e}",
+            event.id
+        )),
     }
 }
 
@@ -1576,7 +1668,12 @@ async fn admit_and_record_supersession(
         Err(r) if r.code == "decision_supersession_target" => {
             return Err(SupersessionFate::AwaitingTarget(r.error))
         }
-        Err(r) => return Err(SupersessionFate::Refused(format!("{}: {}", r.code, r.error))),
+        Err(r) => {
+            return Err(SupersessionFate::Refused(format!(
+                "{}: {}",
+                r.code, r.error
+            )))
+        }
     };
     let record = StoredSupersession {
         superseding_event_id: verified.event_id.clone(),
@@ -1620,7 +1717,9 @@ async fn admit_and_record_supersession(
             Ok(())
         }
         Ok(SupersessionOutcome::Replay) => Ok(()),
-        Err(EnrichmentStoreError::SupersessionTarget(why)) => Err(SupersessionFate::AwaitingTarget(why)),
+        Err(EnrichmentStoreError::SupersessionTarget(why)) => {
+            Err(SupersessionFate::AwaitingTarget(why))
+        }
         // A second successor of one decision: kept as refused,
         // with the reason, on the lifecycle view; the first received stands.
         Err(EnrichmentStoreError::SecondSuccessor(why)) => Err(SupersessionFate::Refused(why)),
@@ -1649,24 +1748,35 @@ pub(crate) async fn settle_parked_supersessions(
             Ok(e) => e,
             Err(e) => {
                 let _ = repo
-                    .refuse_supersession(&p, &format!("decision_malformed: stored event unreadable: {e}"))
+                    .refuse_supersession(
+                        &p,
+                        &format!("decision_malformed: stored event unreadable: {e}"),
+                    )
                     .await;
                 continue;
             }
         };
         let stored = repo.get(&p.case_id).await.ok().flatten();
-        match admit_and_record_supersession(repo, &p.case_id, &event, stored.as_ref(), authority).await {
+        match admit_and_record_supersession(repo, &p.case_id, &event, stored.as_ref(), authority)
+            .await
+        {
             Ok(()) => info!(
                 "[ACSP] parked supersession {} on case {} settled",
                 p.superseding_event_id, p.case_id
             ),
             Err(SupersessionFate::Refused(why)) => {
-                warn!("[ACSP] parked supersession {} refused: {why}", p.superseding_event_id);
+                warn!(
+                    "[ACSP] parked supersession {} refused: {why}",
+                    p.superseding_event_id
+                );
                 let _ = repo.refuse_supersession(&p, &why).await;
             }
             Err(SupersessionFate::AwaitingTarget(_)) => {}
             Err(SupersessionFate::Store(e)) => {
-                warn!("[ACSP] parked supersession {} not settled: {e}", p.superseding_event_id)
+                warn!(
+                    "[ACSP] parked supersession {} not settled: {e}",
+                    p.superseding_event_id
+                )
             }
         }
     }
@@ -1680,8 +1790,8 @@ pub(crate) fn read_journal(
     if EventId::from_hex(request_id).is_err() {
         return None;
     }
-    let raw = fs::read_to_string(dir.join(format!("{}.json", request_id.to_ascii_lowercase())))
-        .ok()?;
+    let raw =
+        fs::read_to_string(dir.join(format!("{}.json", request_id.to_ascii_lowercase()))).ok()?;
     serde_json::from_str(&raw).ok()
 }
 
@@ -1819,11 +1929,22 @@ pub(crate) mod test_support {
     }
 
     impl ForumRelay {
-        pub(crate) fn read(&self, since: u64, until: Option<u64>, limit: Option<usize>) -> Vec<Event> {
+        pub(crate) fn read(
+            &self,
+            since: u64,
+            until: Option<u64>,
+            limit: Option<usize>,
+        ) -> Vec<Event> {
             self.read_d(since, until, limit, None)
         }
 
-        pub(crate) fn read_d(&self, since: u64, until: Option<u64>, limit: Option<usize>, d: Option<&[String]>) -> Vec<Event> {
+        pub(crate) fn read_d(
+            &self,
+            since: u64,
+            until: Option<u64>,
+            limit: Option<usize>,
+            d: Option<&[String]>,
+        ) -> Vec<Event> {
             self.read_filtered(since, until, limit, d, None, None)
         }
 
@@ -1845,9 +1966,22 @@ pub(crate) mod test_support {
                     Some(k) => k.iter().any(|k| e.kind == Kind::Custom(*k)),
                     None => e.kind == Kind::Custom(KIND_ACTION_RESPONSE),
                 })
-                .filter(|e| authors.is_none_or(|a| a.iter().any(|a| a.eq_ignore_ascii_case(&e.pubkey.to_hex()))))
-                .filter(|e| e.created_at.as_u64() >= since && until.is_none_or(|u| e.created_at.as_u64() <= u))
-                .filter(|e| d.is_none_or(|d| e.tags.identifier().is_some_and(|id| d.iter().any(|x| x == id))))
+                .filter(|e| {
+                    authors.is_none_or(|a| {
+                        a.iter().any(|a| a.eq_ignore_ascii_case(&e.pubkey.to_hex()))
+                    })
+                })
+                .filter(|e| {
+                    e.created_at.as_u64() >= since
+                        && until.is_none_or(|u| e.created_at.as_u64() <= u)
+                })
+                .filter(|e| {
+                    d.is_none_or(|d| {
+                        e.tags
+                            .identifier()
+                            .is_some_and(|id| d.iter().any(|x| x == id))
+                    })
+                })
                 .cloned()
                 .collect();
             if d.is_some() {
@@ -1870,7 +2004,9 @@ pub(crate) mod test_support {
         pub(crate) fn store(&mut self, e: Event) {
             let d = e.tags.identifier().map(str::to_string);
             self.events.retain(|old| {
-                !(old.kind == e.kind && old.pubkey == e.pubkey && old.tags.identifier().map(str::to_string) == d)
+                !(old.kind == e.kind
+                    && old.pubkey == e.pubkey
+                    && old.tags.identifier().map(str::to_string) == d)
             });
             self.events.push(e);
         }
@@ -1884,7 +2020,8 @@ pub(crate) mod test_support {
         relay: ForumRelay,
         drop_after: Option<usize>,
     ) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
-        let (url, reqs, _) = ws_relay_shared(Arc::new(std::sync::Mutex::new(relay)), drop_after).await;
+        let (url, reqs, _) =
+            ws_relay_shared(Arc::new(std::sync::Mutex::new(relay)), drop_after).await;
         (url, reqs)
     }
 
@@ -1917,7 +2054,9 @@ pub(crate) mod test_support {
                 let seen = seen.clone();
                 let off = off.clone();
                 tokio::spawn(async move {
-                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                        return;
+                    };
                     let mut served = 0usize;
                     while let Some(Ok(msg)) = ws.next().await {
                         if off.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1925,7 +2064,9 @@ pub(crate) mod test_support {
                             return;
                         }
                         let Ws::Text(text) = msg else { continue };
-                        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+                            continue;
+                        };
                         if v[0] != "REQ" {
                             continue;
                         }
@@ -1940,15 +2081,21 @@ pub(crate) mod test_support {
                         let since = filter["since"].as_u64().unwrap_or(0);
                         let until = filter["until"].as_u64();
                         let limit = filter["limit"].as_u64().map(|l| l as usize);
-                        let d: Option<Vec<String>> = filter["#d"]
-                            .as_array()
-                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-                        let kinds: Option<Vec<u16>> = filter["kinds"]
-                            .as_array()
-                            .map(|a| a.iter().filter_map(|x| x.as_u64().map(|k| k as u16)).collect());
-                        let authors: Option<Vec<String>> = filter["authors"]
-                            .as_array()
-                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+                        let d: Option<Vec<String>> = filter["#d"].as_array().map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(str::to_string))
+                                .collect()
+                        });
+                        let kinds: Option<Vec<u16>> = filter["kinds"].as_array().map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_u64().map(|k| k as u16))
+                                .collect()
+                        });
+                        let authors: Option<Vec<String>> = filter["authors"].as_array().map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(str::to_string))
+                                .collect()
+                        });
                         let page = relay.lock().unwrap().read_filtered(
                             since,
                             until,
@@ -1958,7 +2105,11 @@ pub(crate) mod test_support {
                             authors.as_deref(),
                         );
                         for e in page {
-                            if ws.send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json()))).await.is_err() {
+                            if ws
+                                .send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json())))
+                                .await
+                                .is_err()
+                            {
                                 return;
                             }
                         }
@@ -2161,7 +2312,10 @@ mod tests {
         );
         assert!(f.repo.decision_cursor("vc-elev-").await.unwrap().is_none());
         let current = decide(&approver(), &r2, "approve", 2_200);
-        let got = intake.accept_for_test(&current).await.expect("the bound decision");
+        let got = intake
+            .accept_for_test(&current)
+            .await
+            .expect("the bound decision");
         assert_eq!(got.verified().request_event_id, r2.id.to_hex());
         // Without a case store nothing can be bound, so nothing is admitted.
         let storeless = make_intake(
@@ -2246,9 +2400,15 @@ mod tests {
             .code
         };
         let stranger = decide(&Keys::generate(), &rs, "approve", 1_000);
-        assert_eq!(reason("vc-elev-s", &stranger, test_roster()), "decision_signer_not_approver");
+        assert_eq!(
+            reason("vc-elev-s", &stranger, test_roster()),
+            "decision_signer_not_approver"
+        );
         let own = decide(&f.panel, &rp, "approve", 1_000);
-        assert_eq!(reason("vc-elev-p", &own, with_panel.clone()), "decision_self_approval");
+        assert_eq!(
+            reason("vc-elev-p", &own, with_panel.clone()),
+            "decision_self_approval"
+        );
         let panel_on_roster = f.intake_with(with_panel);
         assert!(panel_on_roster.accept_for_test(&own).await.is_none());
     }
@@ -2274,16 +2434,30 @@ mod tests {
             .await
             .is_none());
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
-        assert_eq!(cursor.created_at_s, NOW - 10, "the cursor moved to the future");
+        assert_eq!(
+            cursor.created_at_s,
+            NOW - 10,
+            "the cursor moved to the future"
+        );
         // At the bound it is still admitted (a skewed clock is tolerated).
         let edge = f.open("vc-elev-g", NOW - 30).await;
         assert!(intake
-            .accept_for_test(&decide(&approver(), &edge, "approve", NOW + FUTURE_SKEW_SECS))
+            .accept_for_test(&decide(
+                &approver(),
+                &edge,
+                "approve",
+                NOW + FUTURE_SKEW_SECS
+            ))
             .await
             .is_some());
         let beyond = f.open("vc-elev-h", NOW - 20).await;
         assert!(intake
-            .accept_for_test(&decide(&approver(), &beyond, "approve", NOW + FUTURE_SKEW_SECS + 1))
+            .accept_for_test(&decide(
+                &approver(),
+                &beyond,
+                "approve",
+                NOW + FUTURE_SKEW_SECS + 1
+            ))
             .await
             .is_none());
         // Refused, not lost: once the clock catches up, a re-read admits it.
@@ -2320,8 +2494,17 @@ mod tests {
             .await
             .unwrap();
         record(&f.repo, &approval).await;
-        let sup = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "reject", 1_020);
-        assert!(intake.accept_for_test(&sup).await.is_none(), "a supersession is never dispatched");
+        let sup = supersede(
+            &approver(),
+            "vc-elev-s1",
+            approval.correlation_id(),
+            "reject",
+            1_020,
+        );
+        assert!(
+            intake.accept_for_test(&sup).await.is_none(),
+            "a supersession is never dispatched"
+        );
         let rows = f.repo.supersessions(Some("vc-elev-s1")).await.unwrap();
         assert_eq!(rows.len(), 1, "the supersession was not recorded");
         let s = &rows[0];
@@ -2339,7 +2522,12 @@ mod tests {
         assert!(intake.accept_for_test(&sup).await.is_none());
         assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 1);
         assert_eq!(
-            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id,
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .event_id,
             sup.id.to_hex()
         );
 
@@ -2359,13 +2547,26 @@ mod tests {
             other_admin.public_key().to_hex()
         ))
         .unwrap();
-        let sup2 = supersede(&other_admin, "vc-elev-s2", applied.correlation_id(), "reject", 2_020);
-        assert!(f.intake_with(roster_with_other).accept_for_test(&sup2).await.is_none());
+        let sup2 = supersede(
+            &other_admin,
+            "vc-elev-s2",
+            applied.correlation_id(),
+            "reject",
+            2_020,
+        );
+        assert!(f
+            .intake_with(roster_with_other)
+            .accept_for_test(&sup2)
+            .await
+            .is_none());
         let s2 = &f.repo.supersessions(Some("vc-elev-s2")).await.unwrap()[0];
         assert_eq!(s2.effect, SupersessionEffect::PendingReview);
         assert!(s2.pending_review());
         assert_eq!(s2.authority, "forum-higher-role");
-        assert_eq!(s2.case_status, "applying", "an applied case is not reopened or reversed");
+        assert_eq!(
+            s2.case_status, "applying",
+            "an applied case is not reopened or reversed"
+        );
 
         // Refused: a superseder off the roster; a decision not recorded on
         // the case; a superseder of a decision already superseded.
@@ -2375,15 +2576,33 @@ mod tests {
             .await
             .unwrap();
         record(&f.repo, &d3).await;
-        let off = supersede(&Keys::generate(), "vc-elev-s3", d3.correlation_id(), "reject", 3_020);
+        let off = supersede(
+            &Keys::generate(),
+            "vc-elev-s3",
+            d3.correlation_id(),
+            "reject",
+            3_020,
+        );
         assert!(intake.accept_for_test(&off).await.is_none());
-        let elsewhere = supersede(&approver(), "vc-elev-s3", approval.correlation_id(), "reject", 3_030);
+        let elsewhere = supersede(
+            &approver(),
+            "vc-elev-s3",
+            approval.correlation_id(),
+            "reject",
+            3_030,
+        );
         assert!(intake.accept_for_test(&elsewhere).await.is_none());
         // A second supersession of the same decision (a sibling of `sup`) is
         // refused and kept with its reason: one successor per decision, the
         // first received (before, it was recorded
         // and the earliest-signed sibling was followed).
-        let twice = supersede(&approver(), "vc-elev-s1", approval.correlation_id(), "amend", 1_030);
+        let twice = supersede(
+            &approver(),
+            "vc-elev-s1",
+            approval.correlation_id(),
+            "amend",
+            1_030,
+        );
         assert!(intake.accept_for_test(&twice).await.is_none());
         assert_eq!(f.repo.supersessions(None).await.unwrap().len(), 2);
         // The refused ones are kept with their reasons, not only logged; the
@@ -2391,12 +2610,28 @@ mod tests {
         // not on this case.
         let inbox = f.repo.supersession_inbox(None).await.unwrap();
         assert_eq!(inbox.len(), 3, "{inbox:?}");
-        let second = inbox.iter().find(|p| p.superseding_event_id == twice.id.to_hex()).unwrap();
+        let second = inbox
+            .iter()
+            .find(|p| p.superseding_event_id == twice.id.to_hex())
+            .unwrap();
         assert_eq!(second.state, "refused");
-        assert!(second.reason.as_deref().unwrap().starts_with("second_successor:"), "{second:?}");
-        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(&f.repo).await.unwrap();
         assert!(
-            view["supersessions_refused"].as_array().unwrap().iter().any(|r| r["superseding_event_id"] == twice.id.to_hex()),
+            second
+                .reason
+                .as_deref()
+                .unwrap()
+                .starts_with("second_successor:"),
+            "{second:?}"
+        );
+        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(&f.repo)
+            .await
+            .unwrap();
+        assert!(
+            view["supersessions_refused"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["superseding_event_id"] == twice.id.to_hex()),
             "the refusal is not on the lifecycle view: {view}"
         );
         assert!(f.repo.claim_application("vc-elev-s3").await.unwrap());
@@ -2425,7 +2660,12 @@ mod tests {
         let got = restarted.accept_for_test(&during).await.expect("processed");
         assert_eq!(got.correlation_id(), during.id.to_hex());
         assert_eq!(
-            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at_s,
             3_000
         );
 
@@ -2433,7 +2673,12 @@ mod tests {
         // and the cursor does not move back.
         assert!(restarted.accept_for_test(&earlier).await.is_none());
         assert_eq!(
-            f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s,
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at_s,
             3_000
         );
 
@@ -2526,9 +2771,8 @@ mod tests {
         let live = Arc::new(std::sync::Mutex::new(test_roster()));
         let source = live.clone();
         let mut intake = f.intake();
-        intake.authority = Arc::new(move || {
-            (source.lock().unwrap().clone(), AgentOnlyPolicy::refused())
-        });
+        intake.authority =
+            Arc::new(move || (source.lock().unwrap().clone(), AgentOnlyPolicy::refused()));
         let r1 = f.open("vc-elev-r1", 1_000).await;
         assert!(intake
             .accept_for_test(&decide(&newcomer, &r1, "approve", 1_000))
@@ -2573,7 +2817,11 @@ mod tests {
         .unwrap();
         let r = f.open("vc-elev-c", 1_000).await;
         let decision = decide(&backup, &r, "approve", 1_000);
-        assert!(f.intake_with(roster.clone()).accept_for_test(&decision).await.is_none());
+        assert!(f
+            .intake_with(roster.clone())
+            .accept_for_test(&decision)
+            .await
+            .is_none());
         let allowed = make_intake(
             &f.journal,
             &f.panel,
@@ -2587,7 +2835,10 @@ mod tests {
             },
             NOW,
         );
-        let got = allowed.accept_for_test(&decision).await.expect("allowed in development");
+        let got = allowed
+            .accept_for_test(&decision)
+            .await
+            .expect("allowed in development");
         assert_eq!(got.verified().approver_label.as_str(), "custodial");
         assert!(got.verified().no_human_signer);
         assert_eq!(got.verified().request_signer, f.panel.public_key().to_hex());
@@ -2616,9 +2867,15 @@ mod tests {
         let bindings = f.repo.request_bindings().await.unwrap();
         let now = std::time::SystemTime::now();
         assert_eq!(prune_request_journal(&f.journal, &bindings, now), 1);
-        assert!(file(&open, "").exists(), "a pending case's request was pruned");
+        assert!(
+            file(&open, "").exists(),
+            "a pending case's request was pruned"
+        );
         assert!(!file(&closed, "").exists() && !file(&closed, ".dispatched").exists());
-        assert!(file(&orphan, "").exists(), "an orphan was pruned before the TTL");
+        assert!(
+            file(&orphan, "").exists(),
+            "an orphan was pruned before the TTL"
+        );
         let later = now + ORPHAN_REQUEST_TTL + std::time::Duration::from_secs(1);
         assert_eq!(prune_request_journal(&f.journal, &bindings, later), 1);
         assert!(!file(&orphan, "").exists());
@@ -2660,7 +2917,10 @@ mod tests {
 
     /// The draft an elevation case body holds, for the application path.
     fn content_of(p: &EnrichmentProposal) -> Option<String> {
-        p.proposal_json.get("content").and_then(|v| v.as_str()).map(str::to_string)
+        p.proposal_json
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
     }
 
     impl Fixture {
@@ -2695,11 +2955,19 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert!(self.repo.stamp_request(case_id, &request.id.to_hex()).await.unwrap());
+            assert!(self
+                .repo
+                .stamp_request(case_id, &request.id.to_hex())
+                .await
+                .unwrap());
             request
         }
 
-        async fn claim(&self, intake: &DecisionIntake, case_id: &str) -> crate::actors::case_application::Claimed {
+        async fn claim(
+            &self,
+            intake: &DecisionIntake,
+            case_id: &str,
+        ) -> crate::actors::case_application::Claimed {
             crate::actors::case_application::claim_for_application(
                 &self.repo,
                 case_id,
@@ -2719,18 +2987,28 @@ mod tests {
     #[tokio::test]
     async fn r3_finding4_a_decision_delivered_before_any_working_set_is_recorded_and_applied() {
         let f = Fixture::new().await;
-        let r = f.open_with_draft("vc-elev-boot", 1_000, "# boot draft").await;
+        let r = f
+            .open_with_draft("vc-elev-boot", 1_000, "# boot draft")
+            .await;
         let intake = f.intake();
-        let got = intake.accept_for_test(&decide(&approver(), &r, "approve", 1_010)).await;
+        let got = intake
+            .accept_for_test(&decide(&approver(), &r, "approve", 1_010))
+            .await;
         assert!(got.is_some(), "the decision was not admitted");
-        assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "approved");
+        assert_eq!(
+            f.repo.get("vc-elev-boot").await.unwrap().unwrap().status,
+            "approved"
+        );
         match f.claim(&intake, "vc-elev-boot").await {
             crate::actors::case_application::Claimed::Ready { decision, .. } => {
                 assert_eq!(decision.request_event_id, r.id.to_hex());
             }
             other => panic!("the approval is not applicable: {other:?}"),
         }
-        assert_eq!(f.repo.get("vc-elev-boot").await.unwrap().unwrap().status, "applying");
+        assert_eq!(
+            f.repo.get("vc-elev-boot").await.unwrap().unwrap().status,
+            "applying"
+        );
     }
 
     /// A signed approval through the decide routes (or
@@ -2743,12 +3021,15 @@ mod tests {
     async fn r3_finding3_a_decide_route_approval_is_applied_by_the_owning_actor() {
         use crate::handlers::enrichment_proposals_handler::admit_signed_decision;
         let f = Fixture::new().await;
-        let r = f.open_with_draft("vc-elev-route", 1_000, "# route draft").await;
+        let r = f
+            .open_with_draft("vc-elev-route", 1_000, "# route draft")
+            .await;
         let intake = f.intake();
         let mut bell = crate::adapters::sqlite_enrichment_repository::approvals();
         bell.borrow_and_update();
         let decision = decide(&approver(), &r, "approve", 1_010);
-        let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&decision.as_json()).unwrap();
+        let forum: nostr_bbs_core::event::NostrEvent =
+            serde_json::from_str(&decision.as_json()).unwrap();
         let stored = f.repo.get("vc-elev-route").await.unwrap();
         // The decide route: the one admission, then the state machine.
         let v = admit_signed_decision(
@@ -2761,10 +3042,19 @@ mod tests {
         )
         .unwrap();
         f.repo
-            .record_signed_decision(&v, DecisionProvenance { activity_urn: "urn:visionclaw:execution:r".into(), ..Default::default() })
+            .record_signed_decision(
+                &v,
+                DecisionProvenance {
+                    activity_urn: "urn:visionclaw:execution:r".into(),
+                    ..Default::default()
+                },
+            )
             .await
             .unwrap();
-        assert!(bell.has_changed().unwrap(), "no wake-up for the owning actor");
+        assert!(
+            bell.has_changed().unwrap(),
+            "no wake-up for the owning actor"
+        );
         // The relay delivers the same event: a replay, nothing dispatched.
         assert!(intake.accept_for_test(&decision).await.is_none());
         assert!(matches!(
@@ -2785,14 +3075,31 @@ mod tests {
         let r = f.open_with_draft("vc-elev-early", 1_000, "# early").await;
         let intake = f.intake();
         let d = decide(&approver(), &r, "approve", 1_010);
-        let s = supersede(&approver(), "vc-elev-early", &d.id.to_hex(), "reject", 1_020);
+        let s = supersede(
+            &approver(),
+            "vc-elev-early",
+            &d.id.to_hex(),
+            "reject",
+            1_020,
+        );
         assert!(intake.accept_for_test(&s).await.is_none());
         let inbox = f.repo.supersession_inbox(None).await.unwrap();
         assert_eq!(inbox.len(), 1);
         assert_eq!(inbox[0].state, "awaiting-target");
-        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, s.id.to_hex());
+        assert_eq!(
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .event_id,
+            s.id.to_hex()
+        );
         assert!(intake.accept_for_test(&d).await.is_some());
-        assert_eq!(f.repo.get("vc-elev-early").await.unwrap().unwrap().status, "superseded");
+        assert_eq!(
+            f.repo.get("vc-elev-early").await.unwrap().unwrap().status,
+            "superseded"
+        );
         assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
         assert!(matches!(
             f.claim(&intake, "vc-elev-early").await,
@@ -2802,20 +3109,48 @@ mod tests {
         // The same race through the decide route: the decision is recorded
         // directly while the supersession is parked; the claim waits for the
         // settlement and the settlement stops it.
-        let r2 = f.open_with_draft("vc-elev-early2", 2_000, "# early 2").await;
+        let r2 = f
+            .open_with_draft("vc-elev-early2", 2_000, "# early 2")
+            .await;
         let d2 = decide(&approver(), &r2, "approve", 2_010);
-        let s2 = supersede(&approver(), "vc-elev-early2", &d2.id.to_hex(), "reject", 2_020);
+        let s2 = supersede(
+            &approver(),
+            "vc-elev-early2",
+            &d2.id.to_hex(),
+            "reject",
+            2_020,
+        );
         assert!(intake.accept_for_test(&s2).await.is_none());
         let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&d2.as_json()).unwrap();
         let stored = f.repo.get("vc-elev-early2").await.unwrap();
         let v = crate::handlers::enrichment_proposals_handler::admit_signed_decision(
-            "vc-elev-early2", &forum, None, stored.as_ref(), |id| read_journal(&f.journal, id), &intake.authority_now(),
+            "vc-elev-early2",
+            &forum,
+            None,
+            stored.as_ref(),
+            |id| read_journal(&f.journal, id),
+            &intake.authority_now(),
         )
         .unwrap();
-        f.repo.record_signed_decision(&v, DecisionProvenance { activity_urn: "urn:visionclaw:execution:e2".into(), ..Default::default() }).await.unwrap();
-        assert!(!f.repo.claim_application("vc-elev-early2").await.unwrap(), "claimed past the parked supersession");
+        f.repo
+            .record_signed_decision(
+                &v,
+                DecisionProvenance {
+                    activity_urn: "urn:visionclaw:execution:e2".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(
+            !f.repo.claim_application("vc-elev-early2").await.unwrap(),
+            "claimed past the parked supersession"
+        );
         settle_parked_supersessions(&f.repo, &intake.authority_now()).await;
-        assert_eq!(f.repo.get("vc-elev-early2").await.unwrap().unwrap().status, "superseded");
+        assert_eq!(
+            f.repo.get("vc-elev-early2").await.unwrap().unwrap().status,
+            "superseded"
+        );
     }
 
     /// The overlap covers the future-skew bound, and an
@@ -2827,11 +3162,17 @@ mod tests {
         let r = f.open("vc-elev-fast", NOW - 100).await;
         let intake = f.intake();
         // Signed by a roster key whose clock runs 500 s fast: admitted.
-        assert!(intake.accept_for_test(&decide(&approver(), &r, "approve", NOW + 500)).await.is_some());
+        assert!(intake
+            .accept_for_test(&decide(&approver(), &r, "approve", NOW + 500))
+            .await
+            .is_some());
         let c = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         assert_eq!(c.created_at_s, NOW, "the cursor ran ahead of the clock");
         // After a restart, a decision signed up to the skew before now is re-read.
-        assert!(subscription_since(Some(&c), NOW + 10) <= NOW - crate::services::signed_decision::FUTURE_SKEW_SECS);
+        assert!(
+            subscription_since(Some(&c), NOW + 10)
+                <= NOW - crate::services::signed_decision::FUTURE_SKEW_SECS
+        );
     }
 
     // -----------------------------------------------------------------
@@ -2846,7 +3187,10 @@ mod tests {
     ) -> (Result<PublishOutcome, String>, usize, usize) {
         let sends = std::sync::Mutex::new(sends.into_iter());
         let lookups = std::sync::Mutex::new(lookups.into_iter());
-        let (ns, nl) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+        let (ns, nl) = (
+            std::sync::atomic::AtomicUsize::new(0),
+            std::sync::atomic::AtomicUsize::new(0),
+        );
         let out = publish_with_retries(
             PUBLISH_ATTEMPTS,
             std::time::Duration::from_millis(1),
@@ -2857,7 +3201,11 @@ mod tests {
             },
             || {
                 nl.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let next = lookups.lock().unwrap().next().expect("an unexpected lookup");
+                let next = lookups
+                    .lock()
+                    .unwrap()
+                    .next()
+                    .expect("an unexpected lookup");
                 async move { next }
             },
         )
@@ -2871,20 +3219,48 @@ mod tests {
     /// relay for the request id before deciding, and never closes a case
     /// the forum may hold. Before, every `Err` closed the case.
     #[tokio::test]
-    async fn r4_l1_a_relay_refusal_is_classified_retried_and_never_closes_a_case_the_forum_may_hold() {
+    async fn r4_l1_a_relay_refusal_is_classified_retried_and_never_closes_a_case_the_forum_may_hold(
+    ) {
         use SendAttempt::*;
-        assert_eq!(classify_relay_message("blocked: case_held_by_another_request"), Refused("blocked: case_held_by_another_request".into()));
-        assert_eq!(classify_relay_message("duplicate: already have this event"), Stored);
-        assert_eq!(classify_relay_message("timeout"), Transport("timeout".into()));
-        assert!(is_transient_refusal("error: relay schema incomplete (broker_cases); retry later"));
-        assert!(!is_transient_refusal("blocked: case_held_by_another_request"));
+        assert_eq!(
+            classify_relay_message("blocked: case_held_by_another_request"),
+            Refused("blocked: case_held_by_another_request".into())
+        );
+        assert_eq!(
+            classify_relay_message("duplicate: already have this event"),
+            Stored
+        );
+        assert_eq!(
+            classify_relay_message("timeout"),
+            Transport("timeout".into())
+        );
+        assert!(is_transient_refusal(
+            "error: relay schema incomplete (broker_cases); retry later"
+        ));
+        assert!(!is_transient_refusal(
+            "blocked: case_held_by_another_request"
+        ));
         // Final: one send, no lookup.
-        let (out, n, l) = publish_script(vec![Refused("blocked: case_held_by_another_request".into())], vec![]).await;
+        let (out, n, l) = publish_script(
+            vec![Refused("blocked: case_held_by_another_request".into())],
+            vec![],
+        )
+        .await;
         assert_eq!((n, l), (1, 0));
         let reason = out.unwrap_err();
-        assert_eq!(publish_refusal_class(&format!("the signed request was not taken: {reason}")), "held_by_another_request");
+        assert_eq!(
+            publish_refusal_class(&format!("the signed request was not taken: {reason}")),
+            "held_by_another_request"
+        );
         // Temporary, then stored.
-        let (out, n, _) = publish_script(vec![Refused("error: could not look up the request's case; retry".into()), Stored], vec![]).await;
+        let (out, n, _) = publish_script(
+            vec![
+                Refused("error: could not look up the request's case; retry".into()),
+                Stored,
+            ],
+            vec![],
+        )
+        .await;
         assert_eq!((out, n), (Ok(PublishOutcome::Stored), 2));
         // Temporary every time: bounded, then classified transient.
         let e = || Refused("error: the relay could not record the request's case; retry".into());
@@ -2898,11 +3274,16 @@ mod tests {
         // (the send may still be in flight; the next cycles
         // ask again).
         let t = || Transport("timeout".into());
-        let (out, _, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
+        let (out, _, l) = publish_script(
+            vec![t(), t(), t()],
+            vec![Some(false), Some(false), Some(false)],
+        )
+        .await;
         assert_eq!(l, 3);
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
         // The last attempt can neither send nor ask: the case stays open.
-        let (out, _, _) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), None]).await;
+        let (out, _, _) =
+            publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), None]).await;
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
     }
 
@@ -2930,7 +3311,11 @@ mod tests {
     async fn r6_f1_a_not_held_answer_after_a_transport_failure_leaves_the_request_unconfirmed() {
         use SendAttempt::*;
         let t = || Transport("timeout".into());
-        let (out, n, l) = publish_script(vec![t(), t(), t()], vec![Some(false), Some(false), Some(false)]).await;
+        let (out, n, l) = publish_script(
+            vec![t(), t(), t()],
+            vec![Some(false), Some(false), Some(false)],
+        )
+        .await;
         assert_eq!((n, l), (3, 3));
         assert!(matches!(out, Ok(PublishOutcome::Unconfirmed(_))), "{out:?}");
         // A transport failure, then a definite refusal: closed, as before.
@@ -2963,9 +3348,16 @@ mod tests {
             (out, sent.into_inner())
         }
         assert_eq!(check(Some(true), None).await, (RequestCheck::Held, false));
-        assert_eq!(check(Some(false), Some(Stored)).await, (RequestCheck::Held, true));
         assert_eq!(
-            check(Some(false), Some(classify_relay_message("duplicate: already have this event"))).await,
+            check(Some(false), Some(Stored)).await,
+            (RequestCheck::Held, true)
+        );
+        assert_eq!(
+            check(
+                Some(false),
+                Some(classify_relay_message("duplicate: already have this event"))
+            )
+            .await,
             (RequestCheck::Held, true)
         );
         assert!(matches!(
@@ -2976,8 +3368,14 @@ mod tests {
             check(Some(false), Some(Refused("rate-limited: slow down".into()))).await,
             (RequestCheck::Unreachable(_), true)
         ));
-        assert!(matches!(check(Some(false), Some(Transport("timeout".into()))).await, (RequestCheck::Unreachable(_), true)));
-        assert!(matches!(check(None, None).await, (RequestCheck::Unreachable(_), false)));
+        assert!(matches!(
+            check(Some(false), Some(Transport("timeout".into()))).await,
+            (RequestCheck::Unreachable(_), true)
+        ));
+        assert!(matches!(
+            check(None, None).await,
+            (RequestCheck::Unreachable(_), false)
+        ));
     }
 
     /// A second roster key: a superseder holding a higher governance role,
@@ -3020,20 +3418,53 @@ mod tests {
             let journal = f.journal.clone();
             let authority = intake.authority_now();
             async move {
-                claim_for_application(&repo, "vc-elev-h1", &authority, |id| read_journal(&journal, id), content_of).await
+                claim_for_application(
+                    &repo,
+                    "vc-elev-h1",
+                    &authority,
+                    |id| read_journal(&journal, id),
+                    content_of,
+                )
+                .await
             }
         };
         assert!(matches!(claim(f.repo.clone()).await, Claimed::Ready { .. }));
-        fail(&f.repo, "vc-elev-h1", "no GitHub token (PRIVATE_REPO_GITHUB_PAT)").await;
+        fail(
+            &f.repo,
+            "vc-elev-h1",
+            "no GitHub token (PRIVATE_REPO_GITHUB_PAT)",
+        )
+        .await;
         assert_eq!(status_of(&f, "vc-elev-h1").await, "failed");
         // 3. the forum relays a superseding reject from a higher role.
-        let s = supersede(&higher_role(), "vc-elev-h1", &d.id.to_hex(), "reject", 1_020);
+        let s = supersede(
+            &higher_role(),
+            "vc-elev-h1",
+            &d.id.to_hex(),
+            "reject",
+            1_020,
+        );
         assert!(intake.accept_for_test(&s).await.is_none());
-        assert_eq!(f.repo.supersessions(Some("vc-elev-h1")).await.unwrap().len(), 1, "the supersession was not recorded");
+        assert_eq!(
+            f.repo
+                .supersessions(Some("vc-elev-h1"))
+                .await
+                .unwrap()
+                .len(),
+            1,
+            "the supersession was not recorded"
+        );
         // 5. an admin presses Retry: refused, and nothing is claimed.
         let (code, body) = retry_application_body(&f.repo, "vc-elev-h1", "admin").await;
-        assert_eq!(code, actix_web::http::StatusCode::CONFLICT, "the retry was accepted: {body}");
-        assert!(matches!(claim(f.repo.clone()).await, Claimed::NotClaimable), "claimed after the retry");
+        assert_eq!(
+            code,
+            actix_web::http::StatusCode::CONFLICT,
+            "the retry was accepted: {body}"
+        );
+        assert!(
+            matches!(claim(f.repo.clone()).await, Claimed::NotClaimable),
+            "claimed after the retry"
+        );
         assert_ne!(status_of(&f, "vc-elev-h1").await, "applying");
         // The supersession took the failed case out (`failed → superseded`),
         // so the route says the case is no longer a failed application; and
@@ -3041,10 +3472,28 @@ mod tests {
         // `approval_superseded` (the store-level check, same statement).
         assert_eq!(status_of(&f, "vc-elev-h1").await, "superseded");
         assert_eq!(body["code"], "case_not_failed");
-        let f_in = f.repo.outcome_in_force("vc-elev-h1").await.unwrap().unwrap();
+        let f_in = f
+            .repo
+            .outcome_in_force("vc-elev-h1")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((f_in.outcome.as_str(), f_in.depth), ("reject", 1));
-        let t = f.repo.transitions_for("vc-elev-h1").await.unwrap().pop().unwrap();
-        assert_eq!((t.from_status.as_deref(), t.to_status.as_str(), t.cause.as_str()), (Some("failed"), "superseded", "supersession"));
+        let t = f
+            .repo
+            .transitions_for("vc-elev-h1")
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(
+            (
+                t.from_status.as_deref(),
+                t.to_status.as_str(),
+                t.cause.as_str()
+            ),
+            (Some("failed"), "superseded", "supersession")
+        );
     }
 
     /// Path 2: a signed approval through the decide route is
@@ -3063,20 +3512,45 @@ mod tests {
         let d = decide(&approver(), &r, "approve", 1_010);
         let forum: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&d.as_json()).unwrap();
         let stored = f.repo.get("vc-elev-h1b").await.unwrap();
-        let v = admit_signed_decision("vc-elev-h1b", &forum, None, stored.as_ref(), |id| read_journal(&f.journal, id), &intake.authority_now())
-            .unwrap();
+        let v = admit_signed_decision(
+            "vc-elev-h1b",
+            &forum,
+            None,
+            stored.as_ref(),
+            |id| read_journal(&f.journal, id),
+            &intake.authority_now(),
+        )
+        .unwrap();
         let activity = "urn:visionclaw:execution:h1b";
         f.repo
-            .record_signed_decision(&v, DecisionProvenance { activity_urn: activity.into(), ..Default::default() })
+            .record_signed_decision(
+                &v,
+                DecisionProvenance {
+                    activity_urn: activity.into(),
+                    ..Default::default()
+                },
+            )
             .await
             .unwrap();
-        f.repo.mark_writeback_committed("vc-elev-h1b", activity, 1).await.unwrap();
+        f.repo
+            .mark_writeback_committed("vc-elev-h1b", activity, 1)
+            .await
+            .unwrap();
         assert_eq!(status_of(&f, "vc-elev-h1b").await, "approved");
         // The forum relays a superseding reject before any claim.
-        let s = supersede(&higher_role(), "vc-elev-h1b", &d.id.to_hex(), "reject", 1_020);
+        let s = supersede(
+            &higher_role(),
+            "vc-elev-h1b",
+            &d.id.to_hex(),
+            "reject",
+            1_020,
+        );
         assert!(intake.accept_for_test(&s).await.is_none());
         assert!(
-            matches!(f.claim(&intake, "vc-elev-h1b").await, crate::actors::case_application::Claimed::NotClaimable),
+            matches!(
+                f.claim(&intake, "vc-elev-h1b").await,
+                crate::actors::case_application::Claimed::NotClaimable
+            ),
             "an overturned approval was claimed for application"
         );
         assert_eq!(status_of(&f, "vc-elev-h1b").await, "superseded");
@@ -3096,12 +3570,28 @@ mod tests {
         let intake = f.intake();
         let r = f.open_with_draft("vc-elev-m1", 1_000, "# m1 draft").await;
         // Delivered at boot (catch-up), recorded and claimed by the first drive.
-        assert!(intake.accept_for_test(&decide(&approver(), &r, "approve", 1_010)).await.is_some());
-        assert!(matches!(f.claim(&intake, "vc-elev-m1").await, Claimed::Ready { .. }));
+        assert!(intake
+            .accept_for_test(&decide(&approver(), &r, "approve", 1_010))
+            .await
+            .is_some());
+        assert!(matches!(
+            f.claim(&intake, "vc-elev-m1").await,
+            Claimed::Ready { .. }
+        ));
         // Boot reconciliation runs next.
-        assert_eq!(fail_interrupted(&f.repo, "vc-elev-").await.unwrap(), 0, "a live application was failed as interrupted");
+        assert_eq!(
+            fail_interrupted(&f.repo, "vc-elev-").await.unwrap(),
+            0,
+            "a live application was failed as interrupted"
+        );
         assert_eq!(status_of(&f, "vc-elev-m1").await, "applying");
-        assert!(f.repo.mark_elevating("vc-elev-m1", "https://github.com/o/r/pull/7").await.unwrap(), "the opened pull request was not recorded");
+        assert!(
+            f.repo
+                .mark_elevating("vc-elev-m1", "https://github.com/o/r/pull/7")
+                .await
+                .unwrap(),
+            "the opened pull request was not recorded"
+        );
     }
 
     // -----------------------------------------------------------------
@@ -3114,11 +3604,14 @@ mod tests {
         let k = Keys::generate();
         (0..n)
             .map(|i| {
-                EventBuilder::new(Kind::Custom(KIND_ACTION_RESPONSE), r#"{"action":"approve"}"#)
-                    .tags([Tag::identifier(format!("kanban-card-{i}"))])
-                    .custom_created_at(Timestamp::from(at(i)))
-                    .sign_with_keys(&k)
-                    .unwrap()
+                EventBuilder::new(
+                    Kind::Custom(KIND_ACTION_RESPONSE),
+                    r#"{"action":"approve"}"#,
+                )
+                .tags([Tag::identifier(format!("kanban-card-{i}"))])
+                .custom_created_at(Timestamp::from(at(i)))
+                .sign_with_keys(&k)
+                .unwrap()
             })
             .collect()
     }
@@ -3144,16 +3637,27 @@ mod tests {
         let intake = f.intake();
         let approval = approved_case(&f, &intake, "vc-elev-p1", 1_000).await;
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
-        let rejection = supersede(&approver(), "vc-elev-p1", &approval.id.to_hex(), "reject", 1_020);
+        let rejection = supersede(
+            &approver(),
+            "vc-elev-p1",
+            &approval.id.to_hex(),
+            "reject",
+            1_020,
+        );
         let mut relay = ForumRelay::default();
         relay.events.push(approval.clone());
         relay.events.push(rejection.clone());
-        relay.events.extend(filler(1_200, |i| 1_100 + (i as u64 / 3)));
+        relay
+            .events
+            .extend(filler(1_200, |i| 1_100 + (i as u64 / 3)));
         let since = subscription_since(Some(&cursor), 5_000);
 
         let unpaged = relay.read(since, None, None);
         assert_eq!(unpaged.len(), 500);
-        assert!(!unpaged.iter().any(|e| e.id == rejection.id), "the fake relay does not cap like the forum");
+        assert!(
+            !unpaged.iter().any(|e| e.id == rejection.id),
+            "the fake relay does not cap like the forum"
+        );
 
         let asked = std::sync::Mutex::new(Vec::new());
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
@@ -3165,9 +3669,21 @@ mod tests {
         .await
         .expect("refreshed");
         assert_eq!(done.events, 1_202);
-        assert!(asked.lock().unwrap().len() >= 4, "{:?}", asked.lock().unwrap());
-        assert!(asked.lock().unwrap().iter().all(|r| r.limit == CATCH_UP_PAGE_LIMIT && r.since == since));
-        assert_eq!(status_of(&f, "vc-elev-p1").await, "superseded", "the rejection on the last page was missed");
+        assert!(
+            asked.lock().unwrap().len() >= 4,
+            "{:?}",
+            asked.lock().unwrap()
+        );
+        assert!(asked
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| r.limit == CATCH_UP_PAGE_LIMIT && r.since == since));
+        assert_eq!(
+            status_of(&f, "vc-elev-p1").await,
+            "superseded",
+            "the rejection on the last page was missed"
+        );
         assert!(!f.repo.claim_application("vc-elev-p1").await.unwrap());
     }
 
@@ -3181,7 +3697,9 @@ mod tests {
         let f = Fixture::new().await;
         let intake = f.intake();
         let mut relay = ForumRelay::default();
-        relay.events.extend(filler(CATCH_UP_PAGE_LIMIT + 1, |_| 2_000));
+        relay
+            .events
+            .extend(filler(CATCH_UP_PAGE_LIMIT + 1, |_| 2_000));
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
         let err = refresh(&intake, &sink, 1_000, |req| {
             let r = relay.page(req);
@@ -3193,7 +3711,9 @@ mod tests {
         let mut relay = ForumRelay::default();
         // A full page at one second is ambiguous (more may follow), so it
         // fails too; one fewer than a page is read completely.
-        relay.events.extend(filler(CATCH_UP_PAGE_LIMIT - 1, |_| 2_000));
+        relay
+            .events
+            .extend(filler(CATCH_UP_PAGE_LIMIT - 1, |_| 2_000));
         relay.events.extend(filler(3, |_| 1_999));
         let back = read_back(1_000, |req| {
             let r = relay.page(req);
@@ -3219,20 +3739,34 @@ mod tests {
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
         let mut relay = ForumRelay::default();
         relay.events.push(approval.clone());
-        relay.events.push(supersede(&approver(), "vc-elev-p3", &approval.id.to_hex(), "reject", 1_020));
+        relay.events.push(supersede(
+            &approver(),
+            "vc-elev-p3",
+            &approval.id.to_hex(),
+            "reject",
+            1_020,
+        ));
         relay.events.extend(filler(700, |i| 1_100 + i as u64));
         let since = subscription_since(Some(&cursor), 5_000);
         let (sink, _out) = tokio::sync::mpsc::unbounded_channel();
         let mut n = 0;
         let err = refresh(&intake, &sink, since, |req| {
             n += 1;
-            let r = if n == 2 { Err("the relay sent no end of stored events within 20 s".to_string()) } else { relay.page(req) };
+            let r = if n == 2 {
+                Err("the relay sent no end of stored events within 20 s".to_string())
+            } else {
+                relay.page(req)
+            };
             async move { r }
         })
         .await
         .unwrap_err();
         assert!(err.contains("page 2"), "{err}");
-        assert_eq!(status_of(&f, "vc-elev-p3").await, "approved", "a partial read delivered events");
+        assert_eq!(
+            status_of(&f, "vc-elev-p3").await,
+            "approved",
+            "a partial read delivered events"
+        );
         refresh(&intake, &sink, since, |req| {
             let r = relay.page(req);
             async move { r }
@@ -3278,8 +3812,20 @@ mod tests {
         let intake = f.intake();
         let approval = approved_case(&f, &intake, "vc-elev-c2", 1_000).await;
         let cursor = f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap();
-        let link = supersede(&approver(), "vc-elev-c2", &approval.id.to_hex(), "approve", 1_020);
-        let live = supersede(&approver(), "vc-elev-c2", &link.id.to_hex(), "reject", 1_030);
+        let link = supersede(
+            &approver(),
+            "vc-elev-c2",
+            &approval.id.to_hex(),
+            "approve",
+            1_020,
+        );
+        let live = supersede(
+            &approver(),
+            "vc-elev-c2",
+            &link.id.to_hex(),
+            "reject",
+            1_030,
+        );
         let mut relay = ForumRelay::default();
         relay.events.push(approval.clone());
         relay.events.push(link.clone());
@@ -3305,13 +3851,30 @@ mod tests {
         .unwrap();
         assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty());
         drop(tx);
-        pump_decisions(&intake, rx, None, &sink, since, |_| async { Ok(Vec::new()) }).await;
+        pump_decisions(&intake, rx, None, &sink, since, |_| async {
+            Ok(Vec::new())
+        })
+        .await;
         let chain = f.repo.supersessions(Some("vc-elev-c2")).await.unwrap();
         assert_eq!(chain.len(), 2, "{chain:?}");
-        assert!(chain.iter().any(|s| s.superseding_event_id == live.id.to_hex() && s.superseded_event_id == link.id.to_hex()));
-        assert!(f.repo.supersession_inbox(None).await.unwrap().is_empty(), "the live event was parked");
+        assert!(chain
+            .iter()
+            .any(|s| s.superseding_event_id == live.id.to_hex()
+                && s.superseded_event_id == link.id.to_hex()));
+        assert!(
+            f.repo.supersession_inbox(None).await.unwrap().is_empty(),
+            "the live event was parked"
+        );
         assert_eq!(status_of(&f, "vc-elev-c2").await, "superseded");
-        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().event_id, live.id.to_hex());
+        assert_eq!(
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .event_id,
+            live.id.to_hex()
+        );
     }
 
     /// The neighbour: a supersession that arrived before the link it
@@ -3326,16 +3889,42 @@ mod tests {
         let approval = decide(&approver(), &r, "approve", 1_010);
         assert!(intake.accept_for_test(&approval).await.is_some());
         assert!(f.repo.claim_application("vc-elev-c3").await.unwrap());
-        let link = supersede(&approver(), "vc-elev-c3", &approval.id.to_hex(), "approve", 1_020);
-        let early = supersede(&approver(), "vc-elev-c3", &link.id.to_hex(), "reject", 1_030);
+        let link = supersede(
+            &approver(),
+            "vc-elev-c3",
+            &approval.id.to_hex(),
+            "approve",
+            1_020,
+        );
+        let early = supersede(
+            &approver(),
+            "vc-elev-c3",
+            &link.id.to_hex(),
+            "reject",
+            1_030,
+        );
         assert!(intake.accept_for_test(&early).await.is_none());
-        assert_eq!(f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().len(), 1);
+        assert_eq!(
+            f.repo
+                .supersession_inbox(Some("awaiting-target"))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(intake.accept_for_test(&link).await.is_none());
         assert!(
-            f.repo.supersession_inbox(Some("awaiting-target")).await.unwrap().is_empty(),
+            f.repo
+                .supersession_inbox(Some("awaiting-target"))
+                .await
+                .unwrap()
+                .is_empty(),
             "the parked supersession still waits after its link was recorded"
         );
-        assert!(!f.repo.confirm_in_force("vc-elev-c3").await.unwrap(), "the application went on past a recorded rejection");
+        assert!(
+            !f.repo.confirm_in_force("vc-elev-c3").await.unwrap(),
+            "the application went on past a recorded rejection"
+        );
         assert_eq!(status_of(&f, "vc-elev-c3").await, "superseded");
     }
 
@@ -3359,25 +3948,44 @@ mod tests {
         let d2 = decide(&approver(), &r2, "approve", 1_020);
         let (sink, mut out) = tokio::sync::mpsc::unbounded_channel();
         let raw = rusqlite::Connection::open(f._dir.path().join("enrich.sqlite3")).unwrap();
-        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away").unwrap();
-        assert!(intake.accept(&d1).await.is_err(), "a store failure was swallowed");
+        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away")
+            .unwrap();
+        assert!(
+            intake.accept(&d1).await.is_err(),
+            "a store failure was swallowed"
+        );
         assert!(intake.deliver(&d1, &sink).await);
-        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals").unwrap();
+        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals")
+            .unwrap();
         assert_eq!(intake.retained_count(), 1);
-        assert!(f.repo.decision_cursor("vc-elev-").await.unwrap().is_none(), "the cursor moved past an unrecorded event");
+        assert!(
+            f.repo.decision_cursor("vc-elev-").await.unwrap().is_none(),
+            "the cursor moved past an unrecorded event"
+        );
         assert_eq!(status_of(&f, "vc-elev-sf1").await, "pending");
         // The next event: the kept one is recorded first.
         assert!(intake.deliver(&d2, &sink).await);
         assert_eq!(intake.retained_count(), 0);
         assert_eq!(status_of(&f, "vc-elev-sf1").await, "approved");
         assert_eq!(status_of(&f, "vc-elev-sf2").await, "approved");
-        assert_eq!(f.repo.decision_cursor("vc-elev-").await.unwrap().unwrap().created_at_s, 1_020);
+        assert_eq!(
+            f.repo
+                .decision_cursor("vc-elev-")
+                .await
+                .unwrap()
+                .unwrap()
+                .created_at_s,
+            1_020
+        );
         drop(sink);
         let mut got = Vec::new();
         while let Some(d) = out.recv().await {
             got.push(d.case_id().to_string());
         }
-        assert_eq!(got, vec!["vc-elev-sf1".to_string(), "vc-elev-sf2".to_string()]);
+        assert_eq!(
+            got,
+            vec!["vc-elev-sf1".to_string(), "vc-elev-sf2".to_string()]
+        );
     }
 
     /// A refused sibling (store side): A approves; VisionClaw
@@ -3393,7 +4001,11 @@ mod tests {
         for x_first in [true, false] {
             let f = Fixture::new().await;
             let intake = f.intake_with(two_key_roster());
-            let case = if x_first { "vc-elev-r127a" } else { "vc-elev-r127b" };
+            let case = if x_first {
+                "vc-elev-r127a"
+            } else {
+                "vc-elev-r127b"
+            };
             let r = f.open_with_draft(case, 1_000, "# r127").await;
             let a = decide(&approver(), &r, "approve", 1_010);
             assert!(intake.accept_for_test(&a).await.is_some());
@@ -3409,12 +4021,29 @@ mod tests {
                 assert!(intake.accept_for_test(&x).await.is_none());
             }
             let inbox = f.repo.supersession_inbox(None).await.unwrap();
-            assert!(inbox.iter().any(|p| p.superseding_event_id == x.id.to_hex() && p.state == "refused"), "{inbox:?}");
-            assert!(inbox.iter().any(|p| p.superseding_event_id == r1.id.to_hex()), "{inbox:?}");
             assert!(
-                matches!(f.claim(&intake, case).await, crate::actors::case_application::Claimed::NotClaimable),
+                inbox
+                    .iter()
+                    .any(|p| p.superseding_event_id == x.id.to_hex() && p.state == "refused"),
+                "{inbox:?}"
+            );
+            assert!(
+                inbox
+                    .iter()
+                    .any(|p| p.superseding_event_id == r1.id.to_hex()),
+                "{inbox:?}"
+            );
+            assert!(
+                matches!(
+                    f.claim(&intake, case).await,
+                    crate::actors::case_application::Claimed::NotClaimable
+                ),
                 "claimed past a rejection of a refused sibling ({})",
-                if x_first { "sibling first" } else { "rejection first" }
+                if x_first {
+                    "sibling first"
+                } else {
+                    "rejection first"
+                }
             );
             assert_eq!(status_of(&f, case).await, "superseded");
         }
@@ -3429,7 +4058,10 @@ mod tests {
         let f = Fixture::new().await;
         let intake = f.intake();
         let r0 = f.open("vc-elev-rc0", 9_000).await;
-        assert!(intake.accept_for_test(&decide(&approver(), &r0, "approve", 9_000)).await.is_some());
+        assert!(intake
+            .accept_for_test(&decide(&approver(), &r0, "approve", 9_000))
+            .await
+            .is_some());
         let r1 = f.open("vc-elev-rc1", 9_500).await;
         let missed = decide(&approver(), &r1, "approve", 9_500);
         let (tx, rx) = tokio::sync::broadcast::channel(16);
@@ -3463,9 +4095,16 @@ mod tests {
             }
             tx.send(RelayPoolNotification::Shutdown).unwrap();
         };
-        tokio::join!(pump_decisions(&intake, rx, Some(rrx), &sink, 8_000, refetch), drive);
+        tokio::join!(
+            pump_decisions(&intake, rx, Some(rrx), &sink, 8_000, refetch),
+            drive
+        );
         assert_eq!(*asked.lock().unwrap(), vec![9_000 - CURSOR_OVERLAP_SECS; 2]);
-        assert_eq!(status_of(&f, "vc-elev-rc1").await, "approved", "the reconnect did not refresh the local view");
+        assert_eq!(
+            status_of(&f, "vc-elev-rc1").await,
+            "approved",
+            "the reconnect did not refresh the local view"
+        );
     }
 
     /// Paging through the real nostr-sdk client and a websocket relay with
@@ -3475,12 +4114,16 @@ mod tests {
     #[tokio::test]
     async fn r10_2_the_real_client_pages_a_websocket_relay_with_the_forums_limit() {
         let mut relay = ForumRelay::default();
-        relay.events.extend(filler(1_300, |i| 10_000 + (i as u64 / 2)));
+        relay
+            .events
+            .extend(filler(1_300, |i| 10_000 + (i as u64 / 2)));
         let (url, reqs) = ws_relay(relay.clone(), None).await;
         let client = Client::new(Keys::generate());
         client.add_relay(url.as_str()).await.unwrap();
         client.connect().await;
-        client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+        client
+            .wait_for_connection(std::time::Duration::from_secs(5))
+            .await;
         let back = read_back(9_000, |req| {
             let client = client.clone();
             async move { fetch_page(&client, req, std::time::Duration::from_secs(5)).await }
@@ -3492,13 +4135,18 @@ mod tests {
         assert_eq!(ids.len(), 1_300);
         let asked = reqs.lock().unwrap().clone();
         assert!(asked.len() >= 3, "{asked:?}");
-        assert!(asked.iter().all(|f| f["limit"] == CATCH_UP_PAGE_LIMIT as u64 && f["kinds"] == serde_json::json!([31403])));
+        assert!(asked
+            .iter()
+            .all(|f| f["limit"] == CATCH_UP_PAGE_LIMIT as u64
+                && f["kinds"] == serde_json::json!([31403])));
 
         let (url, _) = ws_relay(relay, Some(1)).await;
         let client = Client::new(Keys::generate());
         client.add_relay(url.as_str()).await.unwrap();
         client.connect().await;
-        client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+        client
+            .wait_for_connection(std::time::Duration::from_secs(5))
+            .await;
         let err = read_back(9_000, |req| {
             let client = client.clone();
             async move { fetch_page(&client, req, std::time::Duration::from_secs(3)).await }

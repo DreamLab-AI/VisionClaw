@@ -56,7 +56,8 @@ pub const KPI_MESH_VELOCITY: &str = "mesh_velocity";
 pub const KPI_HITL_PRECISION: &str = "hitl_precision";
 
 /// The named derivation of HITL Precision, reported on the tile either way.
-const HITL_SOURCE: &str = "warranted ÷ decided over enrichment cases decided by a human roster key \
+const HITL_SOURCE: &str =
+    "warranted ÷ decided over enrichment cases decided by a human roster key \
      (outcome ≠ requested action, or amend/delegate, or intent_match == false); \
      custodial, no-human-signer, unlabelled and system:whelk-gate decisions are \
      counted apart and never in this figure";
@@ -184,7 +185,11 @@ impl SignerClass {
     /// Classify one stored decision. The gate is checked first (it has no
     /// roster label), then the agent-only mark (which a custodial label also
     /// carries), then the label itself.
-    pub fn of(decided_by: Option<&str>, approver_label: Option<&str>, no_human_signer: bool) -> Self {
+    pub fn of(
+        decided_by: Option<&str>,
+        approver_label: Option<&str>,
+        no_human_signer: bool,
+    ) -> Self {
         use crate::services::signed_decision::ApproverLabel;
         if is_system_actor(decided_by) {
             return Self::System;
@@ -270,7 +275,13 @@ impl SignerCounts {
             ),
         ]
         .into_iter()
-        .map(|(class, n)| ("signer_class".to_string(), class.as_str().to_string(), Some(n as f64)))
+        .map(|(class, n)| {
+            (
+                "signer_class".to_string(),
+                class.as_str().to_string(),
+                Some(n as f64),
+            )
+        })
         .collect()
     }
 }
@@ -1005,7 +1016,11 @@ mod tests {
             ),
         ];
         let p = hitl_precision(&cases);
-        assert_eq!((p.warranted, p.decided), (1, 2), "two human cases, one warranted");
+        assert_eq!(
+            (p.warranted, p.decided),
+            (1, 2),
+            "two human cases, one warranted"
+        );
         assert_eq!(p.value, Some(0.5));
         assert_eq!(
             p.signers,
@@ -1035,10 +1050,22 @@ mod tests {
     #[test]
     fn signer_class_checks_the_gate_then_the_agent_only_mark_then_the_label() {
         use SignerClass::*;
-        assert_eq!(SignerClass::of(Some(SYSTEM_WHELK_GATE), None, false), System);
-        assert_eq!(SignerClass::of(Some("aa"), Some("custodial"), true), NoHumanSigner);
-        assert_eq!(SignerClass::of(Some("aa"), Some("human"), true), NoHumanSigner);
-        assert_eq!(SignerClass::of(Some("aa"), Some("custodial"), false), Custodial);
+        assert_eq!(
+            SignerClass::of(Some(SYSTEM_WHELK_GATE), None, false),
+            System
+        );
+        assert_eq!(
+            SignerClass::of(Some("aa"), Some("custodial"), true),
+            NoHumanSigner
+        );
+        assert_eq!(
+            SignerClass::of(Some("aa"), Some("human"), true),
+            NoHumanSigner
+        );
+        assert_eq!(
+            SignerClass::of(Some("aa"), Some("custodial"), false),
+            Custodial
+        );
         assert_eq!(SignerClass::of(Some("aa"), Some("human"), false), Human);
         assert_eq!(SignerClass::of(Some("aa"), None, false), Unlabelled);
         assert_eq!(SignerClass::of(None, Some("bogus"), false), Unlabelled);
@@ -1163,7 +1190,12 @@ mod tests {
         assert!((p.value.unwrap() - 0.25).abs() < 1e-9);
     }
 
-    fn kpi_row(outcome: &str, by: Option<&str>, label: Option<&str>, no_human: bool) -> KpiDecisionRow {
+    fn kpi_row(
+        outcome: &str,
+        by: Option<&str>,
+        label: Option<&str>,
+        no_human: bool,
+    ) -> KpiDecisionRow {
         KpiDecisionRow {
             outcome: outcome.into(),
             activity_urn: format!("urn:{outcome}"),
@@ -1203,7 +1235,12 @@ mod tests {
         assert_eq!(human_decision_outcomes(&rows), vec!["approve".to_string()]);
         let counts = SignerCounts::tally(rows.iter().map(KpiDecisionRow::signer_class));
         assert_eq!(
-            (counts.human, counts.custodial, counts.no_human_signer, counts.unlabelled),
+            (
+                counts.human,
+                counts.custodial,
+                counts.no_human_signer,
+                counts.unlabelled
+            ),
             (1, 1, 1, 1)
         );
     }

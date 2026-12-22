@@ -515,9 +515,7 @@ impl GitHubPRService {
                         // Created by someone else between our read and our write:
                         // it is ours only if it carries our draft.
                         let raced = self.get_ref_sha_opt(&branch).await?.ok_or_else(|| {
-                            format!(
-                                "branch '{branch}' was reported as existing but cannot be read"
-                            )
+                            format!("branch '{branch}' was reported as existing but cannot be read")
                         })?;
                         self.verify_own_commit(&branch, &raced, &trailer, &draft_line)
                             .await?;
@@ -969,10 +967,19 @@ mod tests {
         })
     }
 
-    async fn fake_github(req: HttpRequest, body: web::Bytes, state: web::Data<Shared>) -> HttpResponse {
+    async fn fake_github(
+        req: HttpRequest,
+        body: web::Bytes,
+        state: web::Data<Shared>,
+    ) -> HttpResponse {
         let path = urlencoding::decode(req.path()).unwrap().into_owned();
-        let query = urlencoding::decode(req.query_string()).unwrap().into_owned();
-        let rest = path.strip_prefix("/repos/o/r/").unwrap_or(&path).to_string();
+        let query = urlencoding::decode(req.query_string())
+            .unwrap()
+            .into_owned();
+        let rest = path
+            .strip_prefix("/repos/o/r/")
+            .unwrap_or(&path)
+            .to_string();
         let method = req.method().as_str().to_string();
         let mut st = state.lock().unwrap();
         let line = if query.is_empty() {
@@ -1046,7 +1053,8 @@ mod tests {
                     }
                     let sha = payload["sha"].as_str().unwrap_or("").to_string();
                     st.refs.insert(branch, sha.clone());
-                    return HttpResponse::Created().json(json!({ "ref": name, "object": { "sha": sha } }));
+                    return HttpResponse::Created()
+                        .json(json!({ "ref": name, "object": { "sha": sha } }));
                 }
                 "pulls" => {
                     let head = payload["head"].as_str().unwrap_or("").to_string();
@@ -1102,7 +1110,11 @@ mod tests {
     /// pointed at it and the shared state.
     fn start_fake() -> (GitHubPRService, Shared) {
         let state: Shared = Arc::new(Mutex::new(FakeState::default()));
-        state.lock().unwrap().refs.insert("main".into(), "base-sha".into());
+        state
+            .lock()
+            .unwrap()
+            .refs
+            .insert("main".into(), "base-sha".into());
         let data = web::Data::new(state.clone());
         let server = HttpServer::new(move || {
             App::new()
@@ -1181,7 +1193,10 @@ mod tests {
         assert_ne!(url_a, url_b);
         let st = state.lock().unwrap();
         assert_ne!(st.refs[ALPHA_BRANCH], st.refs[BETA_BRANCH]);
-        assert_eq!(st.refs[ALPHA_BRANCH], alpha_tip, "alpha's branch must not move");
+        assert_eq!(
+            st.refs[ALPHA_BRANCH], alpha_tip,
+            "alpha's branch must not move"
+        );
         assert_eq!(st.prs.len(), 2);
         assert!(!st.log.iter().any(|l| l.starts_with("PATCH")));
     }
@@ -1212,7 +1227,10 @@ mod tests {
         clear_log(&state);
         let url = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap();
         assert!(url.ends_with("/pull/1"));
-        let writes: Vec<_> = log_of(&state).into_iter().filter(|l| l.starts_with("POST")).collect();
+        let writes: Vec<_> = log_of(&state)
+            .into_iter()
+            .filter(|l| l.starts_with("POST"))
+            .collect();
         assert_eq!(writes, vec!["POST pulls".to_string()]);
     }
 
@@ -1227,10 +1245,16 @@ mod tests {
         let digest = hex::encode(Sha256::digest(b"draft alpha"));
         let other_case = format!("t\n\nAgent: x\n\nCase: vc-elev-other\nDraft-SHA256: {digest}");
         let other_draft = "t\n\nAgent: x\n\nCase: vc-elev-alpha\nDraft-SHA256: 00".to_string();
-        for message in [other_case, other_draft, "unrelated human commit".to_string()] {
+        for message in [
+            other_case,
+            other_draft,
+            "unrelated human commit".to_string(),
+        ] {
             let (svc, state) = start_fake();
             preload_branch(&state, ALPHA_BRANCH, &message);
-            let err = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap_err();
+            let err = apply(&svc, "vc-elev-alpha", "draft alpha")
+                .await
+                .unwrap_err();
             assert!(err.contains(ALPHA_BRANCH), "{err}");
             assert!(err.contains("refusing to overwrite"), "{err}");
             assert!(
@@ -1254,7 +1278,9 @@ mod tests {
             head_sha: "some-other-commit".into(),
             url: "https://github.test/o/r/pull/7".into(),
         });
-        let err = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap_err();
+        let err = apply(&svc, "vc-elev-alpha", "draft alpha")
+            .await
+            .unwrap_err();
         assert!(err.contains("refusing to adopt"), "{err}");
         assert!(!log_of(&state).iter().any(|l| l == "POST pulls"));
 
@@ -1262,7 +1288,9 @@ mod tests {
         let (svc, state) = start_fake();
         apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap();
         state.lock().unwrap().report_head_ref = Some("ontology/case/vc-elev-other".into());
-        let err = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap_err();
+        let err = apply(&svc, "vc-elev-alpha", "draft alpha")
+            .await
+            .unwrap_err();
         assert!(err.contains("refusing to adopt"), "{err}");
     }
 
@@ -1286,7 +1314,9 @@ mod tests {
         // The PR that appeared meanwhile sits on another commit: refused.
         let (svc, state) = start_fake();
         state.lock().unwrap().race_pr = Some(false);
-        let err = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap_err();
+        let err = apply(&svc, "vc-elev-alpha", "draft alpha")
+            .await
+            .unwrap_err();
         assert!(err.contains("refusing to adopt"), "{err}");
     }
 
@@ -1309,9 +1339,13 @@ mod tests {
         let (svc, state) = start_fake();
         preload_branch(&state, ALPHA_BRANCH, "someone else's commit");
         state.lock().unwrap().hide_ref_once = Some(ALPHA_BRANCH.into());
-        let err = apply(&svc, "vc-elev-alpha", "draft alpha").await.unwrap_err();
+        let err = apply(&svc, "vc-elev-alpha", "draft alpha")
+            .await
+            .unwrap_err();
         assert!(err.contains("refusing to overwrite"), "{err}");
-        assert!(!log_of(&state).iter().any(|l| l.starts_with("PATCH") || l == "POST pulls"));
+        assert!(!log_of(&state)
+            .iter()
+            .any(|l| l.starts_with("PATCH") || l == "POST pulls"));
         assert_eq!(state.lock().unwrap().refs[ALPHA_BRANCH], "pre-existing");
     }
 
@@ -1376,11 +1410,25 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), names.len(), "branch names collide: {names:#?}");
-        assert_eq!(PrOwner::Case("vc-elev-x".into()).branch(), "ontology/case/vc-elev-x");
-        assert_eq!(PrOwner::Proposal("p-1".into()).branch(), "ontology/proposal/p-1");
-        assert!(PrOwner::Case("a b".into()).branch().starts_with("ontology/case-h/"));
-        assert!(PrOwner::Proposal("a b".into()).branch().starts_with("ontology/proposal-h/"));
+        assert_eq!(
+            sorted.len(),
+            names.len(),
+            "branch names collide: {names:#?}"
+        );
+        assert_eq!(
+            PrOwner::Case("vc-elev-x".into()).branch(),
+            "ontology/case/vc-elev-x"
+        );
+        assert_eq!(
+            PrOwner::Proposal("p-1".into()).branch(),
+            "ontology/proposal/p-1"
+        );
+        assert!(PrOwner::Case("a b".into())
+            .branch()
+            .starts_with("ontology/case-h/"));
+        assert!(PrOwner::Proposal("a b".into())
+            .branch()
+            .starts_with("ontology/proposal-h/"));
 
         if let Ok(out) = std::process::Command::new("git").arg("--version").output() {
             if out.status.success() {

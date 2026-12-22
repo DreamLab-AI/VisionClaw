@@ -1078,7 +1078,10 @@ mod subscriber_tests {
         assert!(claude_flow_server(env(&[])).is_none());
         let both: &'static [(&str, &str)] = &[
             (crate::services::integration_config::MCP_VARIABLES[0], "mcp"),
-            (crate::services::integration_config::MCP_VARIABLES[2], "9600"),
+            (
+                crate::services::integration_config::MCP_VARIABLES[2],
+                "9600",
+            ),
         ];
         let server = claude_flow_server(env(both)).unwrap();
         assert_eq!(

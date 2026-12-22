@@ -494,8 +494,7 @@ mod tests {
     #[test]
     fn identity_is_not_affected_by_the_label_rule() {
         let content = "---\npublic: true\n---\n\n# Body\n";
-        let graph =
-            KnowledgeGraphParser::new().parse(content, "field-notes/invented-episode.md");
+        let graph = KnowledgeGraphParser::new().parse(content, "field-notes/invented-episode.md");
         let node = &graph.nodes[0];
 
         assert_eq!(node.label, "invented-episode");

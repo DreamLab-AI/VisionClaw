@@ -412,10 +412,7 @@ mod tests {
         let paths: Vec<&str> = staging.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,
-            vec![
-                "publish/working/field-notes/Episode.md",
-                "publish/index.md"
-            ]
+            vec!["publish/working/field-notes/Episode.md", "publish/index.md"]
         );
         assert_eq!(staging.per_vault["working"].considered, 1);
     }

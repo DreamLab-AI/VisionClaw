@@ -28,11 +28,13 @@ use actix::prelude::*;
 use log::{error, info, warn};
 use serde_json::json;
 
+use crate::actors::case_application::{self, Claimed, PointOfUse};
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
-use crate::actors::case_application::{self, Claimed, PointOfUse};
-use crate::adapters::sqlite_enrichment_repository::lifecycle::{self as case_lifecycle, generation_of};
+use crate::adapters::sqlite_enrichment_repository::lifecycle::{
+    self as case_lifecycle, generation_of,
+};
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal as StoredProposal, EnrichmentStoreError,
     SqliteEnrichmentRepository, StoredDecision, UnsignedDecision,
@@ -40,10 +42,10 @@ use crate::adapters::sqlite_enrichment_repository::{
 use crate::adapters::WhelkInferenceEngine;
 use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use crate::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom, OwlClass};
+use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
-use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
@@ -190,7 +192,8 @@ async fn maintain_pending(
     recheck: bool,
 ) -> Result<(usize, case_application::RecheckReport), String> {
     let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
-    let expired = case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
+    let expired =
+        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
     for case_id in &expired {
         if let Err(e) = acsp
             .publish(&build_case_status_update(
@@ -292,7 +295,6 @@ pub struct ElevationActor {
 fn is_production_env() -> bool {
     crate::handlers::enrichment_proposals_handler::is_production_profile()
 }
-
 
 impl ElevationActor {
     pub fn new(
@@ -1597,7 +1599,9 @@ impl Handler<Decision> for ElevationActor {
             v.approver_label.as_str(),
             v.reasoning
         );
-        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action) == "approved" {
+        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
+            == "approved"
+        {
             ctx.address().do_send(Drive);
         } else {
             self.rejected_count += 1;
@@ -1646,7 +1650,8 @@ impl Handler<Drive> for ElevationActor {
                 // released; while the forum cannot confirm anything for a
                 // configuration reason nothing
                 // is claimed.
-                let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
+                let may_claim =
+                    case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut outcomes = Vec::new();
                 let approved = if may_claim {
                     case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
@@ -1744,7 +1749,10 @@ async fn apply_case(
         // FR5.4 / DDD invariant 8: the gate is not the human; its refusal is
         // recorded under the reserved non-DID actor and moves nothing.
         if let Err(e) = repo
-            .record_unsigned_decision(&gate_reject_record(case_id, &reason), UnsignedDecision::SystemRecord)
+            .record_unsigned_decision(
+                &gate_reject_record(case_id, &reason),
+                UnsignedDecision::SystemRecord,
+            )
             .await
         {
             warn!("[Elevation] gate-reject record failed for {case_id}: {e}");
@@ -1809,9 +1817,14 @@ async fn apply_case(
         .await
     {
         Ok(url) => {
-            match repo.mark_elevating_noted(case_id, &url, note.as_deref()).await {
+            match repo
+                .mark_elevating_noted(case_id, &url, note.as_deref())
+                .await
+            {
                 Ok(true) => info!("[Elevation] PR created: {url} (case {case_id} elevating)"),
-                Ok(false) => warn!("[Elevation] PR {url} opened but case {case_id} was no longer applying"),
+                Ok(false) => {
+                    warn!("[Elevation] PR {url} opened but case {case_id} was no longer applying")
+                }
                 Err(e) => error!("[Elevation] PR {url} opened but not recorded on {case_id}: {e}"),
             }
             ApplyOutcome::Elevated(url)
@@ -1994,16 +2007,27 @@ where
                 "case {case_id} already exists ('{status}'); a case is never reopened in place"
             ))
         }
-        Err(e) => return Err(format!("case {} not stored: {e}; nothing published", spec.case_id)),
+        Err(e) => {
+            return Err(format!(
+                "case {} not stored: {e}; nothing published",
+                spec.case_id
+            ))
+        }
     }
     let (request_id, unconfirmed) = match publish(build_action_request(spec)).await {
         Ok(p) => (p.event_id.to_ascii_lowercase(), p.unconfirmed),
         Err(e) => {
             let reason = format!("the signed request was not taken: {e}");
             if let Err(se) = repo.mark_publish_failed(&spec.case_id, &reason).await {
-                warn!("[Elevation] publish failure of {} not recorded: {se}", spec.case_id);
+                warn!(
+                    "[Elevation] publish failure of {} not recorded: {se}",
+                    spec.case_id
+                );
             }
-            return Err(format!("case {} closed as publish_failed: {reason}", spec.case_id));
+            return Err(format!(
+                "case {} closed as publish_failed: {reason}",
+                spec.case_id
+            ));
         }
     };
     // An unconfirmed request is stamped in the same
@@ -2011,7 +2035,10 @@ where
     // re-checked until confirmed or the bound closes it.
     let stamped = match unconfirmed.as_deref() {
         None => repo.stamp_request(&spec.case_id, &request_id).await,
-        Some(why) => repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why).await,
+        Some(why) => {
+            repo.stamp_unconfirmed_request(&spec.case_id, &request_id, why)
+                .await
+        }
     };
     match stamped {
         Ok(true) => {
@@ -2051,12 +2078,19 @@ mod tests {
     mod restart_scenario {
         use super::*;
         use crate::services::acsp::client::test_support::{intake, journal_request};
-        use crate::services::signed_decision::{check_applied_draft, AgentOnlyPolicy, ApproverRoster};
+        use crate::services::signed_decision::{
+            check_applied_draft, AgentOnlyPolicy, ApproverRoster,
+        };
         use nostr_sdk::prelude::*;
 
         /// Sign `ev` with `panel` and journal it, as `AcspClient::publish`
         /// does, returning the signed request.
-        fn publish_as(panel: &Keys, journal: &std::path::Path, ev: &crate::services::acsp::events::UnsignedAcspEvent, at: u64) -> Event {
+        fn publish_as(
+            panel: &Keys,
+            journal: &std::path::Path,
+            ev: &crate::services::acsp::events::UnsignedAcspEvent,
+            at: u64,
+        ) -> Event {
             let tags: Vec<Tag> = ev
                 .tags
                 .iter()
@@ -2120,7 +2154,8 @@ mod tests {
         /// re-proposal: a new case id and request, whose approval applies
         /// exactly its own draft.
         #[tokio::test]
-        async fn restart_scenario_a_closed_case_is_never_reopened_and_a_stale_decision_applies_nothing() {
+        async fn restart_scenario_a_closed_case_is_never_reopened_and_a_stale_decision_applies_nothing(
+        ) {
             let dir = tempfile::tempdir().unwrap();
             let journal = dir.path().join("acsp-requests");
             std::fs::create_dir_all(&journal).unwrap();
@@ -2146,13 +2181,19 @@ mod tests {
             let x = case_id_for(label, 1);
 
             // (1) X opened with R1, then closed: unanswered past the TTL.
-            let (spec1, pending1) = ElevationActor::case_for(&candidate(label, 3), None, ActionPriority::Medium, 1);
+            let (spec1, pending1) =
+                ElevationActor::case_for(&candidate(label, 3), None, ActionPriority::Medium, 1);
             assert_eq!(spec1.case_id, x);
             let mut r1_id = String::new();
             let opened = open_case_durably(&repo, &spec1, pending1, |ev| {
                 let r = publish_as(&panel, &journal, &ev, now - 100);
                 r1_id = r.id.to_hex();
-                async move { Ok::<_, String>(RequestPublication { event_id: r.id.to_hex(), unconfirmed: None }) }
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: r.id.to_hex(),
+                        unconfirmed: None,
+                    })
+                }
             })
             .await
             .unwrap();
@@ -2175,15 +2216,29 @@ mod tests {
             let mut published_again = false;
             let refused = open_case_durably(&repo, &spec_again, pending_again, |_ev| {
                 published_again = true;
-                async move { Ok::<_, String>(RequestPublication { event_id: "0".repeat(64), unconfirmed: None }) }
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: "0".repeat(64),
+                        unconfirmed: None,
+                    })
+                }
             })
             .await
             .unwrap_err();
             assert!(refused.contains("never reopened"), "{refused}");
-            assert!(!published_again, "a request was published for a closed case");
+            assert!(
+                !published_again,
+                "a request was published for a closed case"
+            );
             let row = repo.get(&x).await.unwrap().unwrap();
-            assert_eq!(row.status, "expired", "the closed case was reopened in place");
-            assert_eq!(row.proposal_json["request_event_id"], serde_json::json!(r1_id));
+            assert_eq!(
+                row.status, "expired",
+                "the closed case was reopened in place"
+            );
+            assert_eq!(
+                row.proposal_json["request_event_id"],
+                serde_json::json!(r1_id)
+            );
             assert_eq!(row.proposal_json["content"], serde_json::json!(draft1));
             // Boot prunes the journal: X is closed, so R1 is no longer answerable.
             let pruned = crate::services::acsp::client::prune_request_journal(
@@ -2222,15 +2277,24 @@ mod tests {
             // a NEW case with a NEW request; the forum sees a new case id.
             let generation = next_generation(label, &rows).unwrap();
             assert_eq!(generation, 2);
-            let (spec2, pending2) =
-                ElevationActor::case_for(&candidate(label, 9), None, ActionPriority::High, generation);
+            let (spec2, pending2) = ElevationActor::case_for(
+                &candidate(label, 9),
+                None,
+                ActionPriority::High,
+                generation,
+            );
             let x2 = spec2.case_id.clone();
             assert_eq!(x2, format!("{x}--2"));
             let mut r2_id = String::new();
             let opened2 = open_case_durably(&repo, &spec2, pending2, |ev| {
                 let r = publish_as(&panel, &journal, &ev, now - 50);
                 r2_id = r.id.to_hex();
-                async move { Ok::<_, String>(RequestPublication { event_id: r.id.to_hex(), unconfirmed: None }) }
+                async move {
+                    Ok::<_, String>(RequestPublication {
+                        event_id: r.id.to_hex(),
+                        unconfirmed: None,
+                    })
+                }
             })
             .await
             .unwrap();
@@ -2271,12 +2335,23 @@ mod tests {
                 updated_at: 0,
             };
             assert_eq!(case_id_for("Golden Example", 1), "vc-elev-golden-example");
-            assert_eq!(case_id_for("golden example", 3), "vc-elev-golden-example--3");
-            assert_eq!(generation_of("vc-elev-golden-example--3"), ("vc-elev-golden-example", 3));
+            assert_eq!(
+                case_id_for("golden example", 3),
+                "vc-elev-golden-example--3"
+            );
+            assert_eq!(
+                generation_of("vc-elev-golden-example--3"),
+                ("vc-elev-golden-example", 3)
+            );
             assert_eq!(generation_of("vc-elev-a-2"), ("vc-elev-a-2", 1));
             assert_eq!(next_generation("golden example", &[]), Ok(1));
             for closed in [
-                "rejected", "reviewed", "expired", "abandoned", "superseded", "failed",
+                "rejected",
+                "reviewed",
+                "expired",
+                "abandoned",
+                "superseded",
+                "failed",
                 "publish_failed",
             ] {
                 let rows = [row("vc-elev-golden-example", closed)];
@@ -2289,7 +2364,10 @@ mod tests {
             bound.proposal_json = serde_json::json!({ "request_event_id": "a".repeat(64) });
             assert!(next_generation("golden example", &[bound]).is_err());
             assert_eq!(
-                next_generation("golden example", &[row("vc-elev-golden-example", "pending")]),
+                next_generation(
+                    "golden example",
+                    &[row("vc-elev-golden-example", "pending")]
+                ),
                 Ok(2)
             );
             for open in ["approved", "applying", "elevating", "elevated"] {
@@ -2317,29 +2395,49 @@ mod tests {
         async fn r3_finding5_two_concurrent_proposals_publish_one_request() {
             use std::sync::atomic::{AtomicUsize, Ordering};
             let dir = tempfile::tempdir().unwrap();
-            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+                .await
+                .unwrap();
             let published = Arc::new(AtomicUsize::new(0));
             let attempt = |degree: usize| {
-                let (spec, pending) =
-                    ElevationActor::case_for(&candidate("golden example", degree), None, ActionPriority::High, 1);
+                let (spec, pending) = ElevationActor::case_for(
+                    &candidate("golden example", degree),
+                    None,
+                    ActionPriority::High,
+                    1,
+                );
                 let published = published.clone();
                 let repo = &repo;
                 async move {
                     open_case_durably(repo, &spec, pending, |_ev| async move {
                         published.fetch_add(1, Ordering::SeqCst);
                         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                        Ok::<_, String>(RequestPublication { event_id: format!("{degree:0>64}"), unconfirmed: None })
+                        Ok::<_, String>(RequestPublication {
+                            event_id: format!("{degree:0>64}"),
+                            unconfirmed: None,
+                        })
                     })
                     .await
                 }
             };
             let (a, b) = tokio::join!(attempt(1), attempt(2));
-            assert_eq!(published.load(Ordering::SeqCst), 1, "two requests were published for one case id");
+            assert_eq!(
+                published.load(Ordering::SeqCst),
+                1,
+                "two requests were published for one case id"
+            );
             assert!(a.is_ok() != b.is_ok(), "{a:?} / {b:?}");
-            let row = repo.get(&case_id_for("golden example", 1)).await.unwrap().unwrap();
+            let row = repo
+                .get(&case_id_for("golden example", 1))
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(row.status, "pending");
             let won = a.or(b).unwrap();
-            assert_eq!(row.proposal_json["request_event_id"], serde_json::json!(won.request_event_id));
+            assert_eq!(
+                row.proposal_json["request_event_id"],
+                serde_json::json!(won.request_event_id)
+            );
         }
 
         /// A request
@@ -2349,19 +2447,30 @@ mod tests {
         #[tokio::test]
         async fn r3_a_request_the_forum_did_not_take_closes_the_case_with_its_reason() {
             let dir = tempfile::tempdir().unwrap();
-            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+            let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+                .await
+                .unwrap();
             let (spec, pending) =
                 ElevationActor::case_for(&candidate("squatted", 1), None, ActionPriority::High, 1);
             let err = open_case_durably(&repo, &spec, pending, |_ev| async move {
-                Err::<RequestPublication, _>("forum rejected: blocked: case is held by another request".to_string())
+                Err::<RequestPublication, _>(
+                    "forum rejected: blocked: case is held by another request".to_string(),
+                )
             })
             .await
             .unwrap_err();
             assert!(err.contains("publish_failed"), "{err}");
             let row = repo.get(&spec.case_id).await.unwrap().unwrap();
             assert_eq!(row.status, "publish_failed");
-            assert!(row.proposal_json.get("request_event_id").map_or(true, |v| v.is_null()));
-            let t = repo.latest_transition_into(&spec.case_id, CaseState::PublishFailed).await.unwrap().unwrap();
+            assert!(row
+                .proposal_json
+                .get("request_event_id")
+                .map_or(true, |v| v.is_null()));
+            let t = repo
+                .latest_transition_into(&spec.case_id, CaseState::PublishFailed)
+                .await
+                .unwrap()
+                .unwrap();
             assert!(t.reason.unwrap().contains("held by another request"));
             let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
             assert_eq!(next_generation("squatted", &rows), Ok(2));
@@ -2469,24 +2578,57 @@ mod tests {
     #[tokio::test]
     async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
-        for (id, status) in [("vc-elev-ttl-pending", "pending"), ("vc-elev-ttl-done", "rejected")] {
-            repo.create_or_update(&stored_pending(id, 0, status)).await.unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        for (id, status) in [
+            ("vc-elev-ttl-pending", "pending"),
+            ("vc-elev-ttl-done", "rejected"),
+        ] {
+            repo.create_or_update(&stored_pending(id, 0, status))
+                .await
+                .unwrap();
         }
-        let at = repo.get("vc-elev-ttl-pending").await.unwrap().unwrap().created_at;
+        let at = repo
+            .get("vc-elev-ttl-pending")
+            .await
+            .unwrap()
+            .unwrap()
+            .created_at;
         let ttl = OPEN_CASE_TTL.as_secs() as i64;
-        let run = |now: i64| case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at);
-        assert!(run(at + ttl).await.unwrap().is_empty(), "a case exactly at the TTL is still answerable");
-        assert_eq!(run(at + ttl + 1).await.unwrap(), vec!["vc-elev-ttl-pending".to_string()]);
-        assert_eq!(repo.get("vc-elev-ttl-pending").await.unwrap().unwrap().status, "expired");
-        assert_eq!(repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status, "rejected");
+        let run = |now: i64| {
+            case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at)
+        };
+        assert!(
+            run(at + ttl).await.unwrap().is_empty(),
+            "a case exactly at the TTL is still answerable"
+        );
+        assert_eq!(
+            run(at + ttl + 1).await.unwrap(),
+            vec!["vc-elev-ttl-pending".to_string()]
+        );
+        assert_eq!(
+            repo.get("vc-elev-ttl-pending")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "expired"
+        );
+        assert_eq!(
+            repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status,
+            "rejected"
+        );
         assert!(run(at + 30 * DAY_S).await.unwrap().is_empty());
     }
 
     #[test]
     fn terminal_rows_are_never_recovered_as_open_cases() {
         for st in ["approved", "rejected", "elevated", "abandoned", "expired"] {
-            assert!(recovered_case(&stored_pending("vc-elev-done", 0, st)).is_none(), "{st}");
+            assert!(
+                recovered_case(&stored_pending("vc-elev-done", 0, st)).is_none(),
+                "{st}"
+            );
         }
     }
 
@@ -2506,9 +2648,17 @@ mod tests {
                 json!({ "reason": "relay unreachable", "since_ms": now * 1000, "checks": 0 });
             rows.push(p);
         }
-        assert_eq!(answerable_open(&rows), MAX_OPEN_CASES, "unconfirmed requests are outside the budget");
+        assert_eq!(
+            answerable_open(&rows),
+            MAX_OPEN_CASES,
+            "unconfirmed requests are outside the budget"
+        );
         rows.push(stored_pending("vc-elev-unbound", now, "pending"));
-        assert_eq!(answerable_open(&rows), MAX_OPEN_CASES, "an unbound legacy row counts");
+        assert_eq!(
+            answerable_open(&rows),
+            MAX_OPEN_CASES,
+            "an unbound legacy row counts"
+        );
     }
 
     /// The bound on an unconfirmed request is not a count of
@@ -2519,9 +2669,15 @@ mod tests {
     async fn r8_n1_extra_cycles_never_close_an_unconfirmed_case_in_minutes() {
         use crate::services::acsp::client::RequestCheck;
         let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
-        repo.open_case(&stored_pending("vc-elev-burst", 0, "pending")).await.unwrap();
-        repo.stamp_unconfirmed_request("vc-elev-burst", &"1".repeat(64), "relay timed out").await.unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        repo.open_case(&stored_pending("vc-elev-burst", 0, "pending"))
+            .await
+            .unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-burst", &"1".repeat(64), "relay timed out")
+            .await
+            .unwrap();
         for _ in 0..(3 * case_application::UNCONFIRMED_CHECK_LIMIT) {
             case_application::recheck_unconfirmed(&repo, CASE_PREFIX, |_id| async move {
                 RequestCheck::Unreachable("connection refused".into())
@@ -2530,7 +2686,10 @@ mod tests {
             .unwrap();
         }
         let p = repo.get("vc-elev-burst").await.unwrap().unwrap();
-        assert_eq!(p.status, "pending", "closed within minutes by a burst of cycles");
+        assert_eq!(
+            p.status, "pending",
+            "closed within minutes by a burst of cycles"
+        );
     }
 
     /// The bound is elapsed time since the request went
@@ -2543,20 +2702,32 @@ mod tests {
     async fn r8_n1_the_bound_needs_the_window_and_the_minimum_checks() {
         use crate::services::acsp::client::{publish_refusal_class, RequestCheck};
         let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
         let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
         let limit = case_application::UNCONFIRMED_CHECK_LIMIT;
         let open = |id: &'static str| {
             let repo = &repo;
             async move {
-                repo.open_case(&stored_pending(id, 0, "pending")).await.unwrap();
-                repo.stamp_unconfirmed_request(id, &format!("{:0>64}", id.len()), "relay timed out").await.unwrap();
-                repo.get(id).await.unwrap().unwrap().proposal_json["request_unconfirmed"]["since_ms"]
+                repo.open_case(&stored_pending(id, 0, "pending"))
+                    .await
+                    .unwrap();
+                repo.stamp_unconfirmed_request(
+                    id,
+                    &format!("{:0>64}", id.len()),
+                    "relay timed out",
+                )
+                .await
+                .unwrap();
+                repo.get(id).await.unwrap().unwrap().proposal_json["request_unconfirmed"]
+                    ["since_ms"]
                     .as_i64()
                     .unwrap()
             }
         };
-        let unreachable = |_id: String| async move { RequestCheck::Unreachable("connection refused".into()) };
+        let unreachable =
+            |_id: String| async move { RequestCheck::Unreachable("connection refused".into()) };
         let status = |id: &'static str| {
             let repo = &repo;
             async move { repo.get(id).await.unwrap().unwrap().status }
@@ -2564,13 +2735,33 @@ mod tests {
         // Long past the window: still not closed before the minimum checks.
         let since = open("vc-elev-late").await;
         for n in 1..limit {
-            let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 3 * window, unreachable).await.unwrap();
-            assert!(r.closed.is_empty(), "closed after {n} check(s), before the minimum");
+            let r = case_application::recheck_unconfirmed_at(
+                &repo,
+                CASE_PREFIX,
+                since + 3 * window,
+                unreachable,
+            )
+            .await
+            .unwrap();
+            assert!(
+                r.closed.is_empty(),
+                "closed after {n} check(s), before the minimum"
+            );
         }
-        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 3 * window, unreachable).await.unwrap();
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            since + 3 * window,
+            unreachable,
+        )
+        .await
+        .unwrap();
         assert_eq!(r.at_bound, vec!["vc-elev-late".to_string()]);
         let (_, reason) = &r.closed[0];
-        assert!(reason.contains(case_application::CLOSED_AT_BOUND), "{reason}");
+        assert!(
+            reason.contains(case_application::CLOSED_AT_BOUND),
+            "{reason}"
+        );
         assert!(reason.contains("could not be reached"), "{reason}");
         assert!(!reason.contains("not taken"), "{reason}");
         assert_eq!(publish_refusal_class(reason), "transport");
@@ -2578,23 +2769,55 @@ mod tests {
         // Many checks, but inside the window: open until the window passes.
         let since = open("vc-elev-soon").await;
         for _ in 0..(2 * limit) {
-            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window - 60_000, unreachable).await.unwrap();
+            case_application::recheck_unconfirmed_at(
+                &repo,
+                CASE_PREFIX,
+                since + window - 60_000,
+                unreachable,
+            )
+            .await
+            .unwrap();
         }
         assert_eq!(status("vc-elev-soon").await, "pending");
         let p = repo.get("vc-elev-soon").await.unwrap().unwrap();
-        assert!(case_lifecycle::counts_against_budget(&p), "an unconfirmed case left the budget");
-        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, unreachable).await.unwrap();
+        assert!(
+            case_lifecycle::counts_against_budget(&p),
+            "an unconfirmed case left the budget"
+        );
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            since + window,
+            unreachable,
+        )
+        .await
+        .unwrap();
         assert_eq!(r.at_bound, vec!["vc-elev-soon".to_string()]);
         // A clock that stepped back an hour: measured from the step.
         let since = open("vc-elev-back").await;
         let back = since - window;
         for _ in 0..limit {
-            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back, unreachable).await.unwrap();
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back, unreachable)
+                .await
+                .unwrap();
         }
         assert_eq!(status("vc-elev-back").await, "pending");
-        let marker = repo.get("vc-elev-back").await.unwrap().unwrap().proposal_json["request_unconfirmed"].clone();
+        let marker = repo
+            .get("vc-elev-back")
+            .await
+            .unwrap()
+            .unwrap()
+            .proposal_json["request_unconfirmed"]
+            .clone();
         assert_eq!(marker["since_ms"].as_i64(), Some(back), "{marker}");
-        let r = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, back + window, unreachable).await.unwrap();
+        let r = case_application::recheck_unconfirmed_at(
+            &repo,
+            CASE_PREFIX,
+            back + window,
+            unreachable,
+        )
+        .await
+        .unwrap();
         assert_eq!(r.at_bound, vec!["vc-elev-back".to_string()]);
     }
 
@@ -2605,29 +2828,67 @@ mod tests {
     /// reason that says this server could not send it again.
     #[tokio::test]
     async fn r8_n1_a_request_that_cannot_be_resent_is_not_closed_as_refused() {
-        use crate::services::acsp::client::{publish_refusal_class, recheck_unsendable, RequestCheck};
-        assert_eq!(recheck_unsendable(Some(true), "missing".into()), RequestCheck::Held);
-        assert!(matches!(recheck_unsendable(Some(false), "missing".into()), RequestCheck::NotResendable(_)));
-        assert!(matches!(recheck_unsendable(None, "missing".into()), RequestCheck::NotResendable(_)));
+        use crate::services::acsp::client::{
+            publish_refusal_class, recheck_unsendable, RequestCheck,
+        };
+        assert_eq!(
+            recheck_unsendable(Some(true), "missing".into()),
+            RequestCheck::Held
+        );
+        assert!(matches!(
+            recheck_unsendable(Some(false), "missing".into()),
+            RequestCheck::NotResendable(_)
+        ));
+        assert!(matches!(
+            recheck_unsendable(None, "missing".into()),
+            RequestCheck::NotResendable(_)
+        ));
         let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
-        repo.open_case(&stored_pending("vc-elev-gone", 0, "pending")).await.unwrap();
-        repo.stamp_unconfirmed_request("vc-elev-gone", &"9".repeat(64), "relay timed out").await.unwrap();
-        let since = repo.get("vc-elev-gone").await.unwrap().unwrap().proposal_json["request_unconfirmed"]["since_ms"]
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        repo.open_case(&stored_pending("vc-elev-gone", 0, "pending"))
+            .await
+            .unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-gone", &"9".repeat(64), "relay timed out")
+            .await
+            .unwrap();
+        let since = repo
+            .get("vc-elev-gone")
+            .await
+            .unwrap()
+            .unwrap()
+            .proposal_json["request_unconfirmed"]["since_ms"]
             .as_i64()
             .unwrap();
         let gone = |_id: String| async move {
-            recheck_unsendable(None, "the signed request is not in this server's request journal under its panel key".into())
+            recheck_unsendable(
+                None,
+                "the signed request is not in this server's request journal under its panel key"
+                    .into(),
+            )
         };
         let window = case_application::UNCONFIRMED_WINDOW.as_millis() as i64;
-        let first = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 1_000, gone).await.unwrap();
-        assert!(first.closed.is_empty(), "closed at once, as if the relay had refused: {first:?}");
+        let first =
+            case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + 1_000, gone)
+                .await
+                .unwrap();
+        assert!(
+            first.closed.is_empty(),
+            "closed at once, as if the relay had refused: {first:?}"
+        );
         let p = repo.get("vc-elev-gone").await.unwrap().unwrap();
         assert_eq!(p.status, "pending");
-        assert!(p.proposal_json["request_unconfirmed"]["reason"].as_str().unwrap().contains("journal"));
+        assert!(p.proposal_json["request_unconfirmed"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("journal"));
         let mut last = first;
         for _ in 1..case_application::UNCONFIRMED_CHECK_LIMIT {
-            last = case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, gone).await.unwrap();
+            last =
+                case_application::recheck_unconfirmed_at(&repo, CASE_PREFIX, since + window, gone)
+                    .await
+                    .unwrap();
         }
         let (_, reason) = &last.closed[0];
         assert!(reason.contains("could not send request"), "{reason}");

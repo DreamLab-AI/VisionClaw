@@ -537,7 +537,10 @@ mod registry_tests {
         );
         let found = structs(&src);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found["Real"], vec![("a".to_string(), "DeviceBuffer<f32>".to_string())]);
+        assert_eq!(
+            found["Real"],
+            vec![("a".to_string(), "DeviceBuffer<f32>".to_string())]
+        );
     }
 
     #[test]

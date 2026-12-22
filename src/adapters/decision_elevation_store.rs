@@ -321,14 +321,25 @@ mod tests {
         let repo = store.repository();
         assert!(!repo.claim_application("vc-decelev-claim").await.unwrap());
         assert!(!repo.claim_application("missing").await.unwrap());
-        repo.record_decision(&signed_approval("vc-decelev-claim")).await.unwrap();
+        repo.record_decision(&signed_approval("vc-decelev-claim"))
+            .await
+            .unwrap();
         assert!(repo.claim_application("vc-decelev-claim").await.unwrap());
         assert!(!repo.claim_application("vc-decelev-claim").await.unwrap());
         drop(store);
         let reopened = DecisionElevationStore::open(&path).await.unwrap();
-        assert!(!reopened.repository().claim_application("vc-decelev-claim").await.unwrap());
+        assert!(!reopened
+            .repository()
+            .claim_application("vc-decelev-claim")
+            .await
+            .unwrap());
         assert_eq!(
-            reopened.get("vc-decelev-claim").await.unwrap().unwrap().status,
+            reopened
+                .get("vc-decelev-claim")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
             "applying"
         );
     }
@@ -343,7 +354,10 @@ mod tests {
         store.open_case(&c).await.unwrap();
         let r1 = "1".repeat(64);
         assert!(store.stamp_request("vc-decelev-once", &r1).await.unwrap());
-        assert!(!store.stamp_request("vc-decelev-once", &"2".repeat(64)).await.unwrap());
+        assert!(!store
+            .stamp_request("vc-decelev-once", &"2".repeat(64))
+            .await
+            .unwrap());
         assert!(store.expire_if_pending("vc-decelev-once").await.unwrap());
         let mut again = case("vc-decelev-once", 2);
         again.draft = "# a different draft".into();
@@ -369,7 +383,11 @@ mod tests {
         let (store, _d) = store().await;
         let c = case("vc-decelev-alpha", 1_700_000_000);
         store.open_case(&c).await.unwrap();
-        let got = store.get("vc-decelev-alpha").await.unwrap().expect("stored");
+        let got = store
+            .get("vc-decelev-alpha")
+            .await
+            .unwrap()
+            .expect("stored");
         assert_eq!(got, c, "the whole case must survive the round trip");
         assert_eq!(got.status, "pending");
         assert!(got.pr_url.is_none());
@@ -405,7 +423,9 @@ mod tests {
             let store = DecisionElevationStore::open(&path).await.unwrap();
             store.open_case(&case("vc-decelev-beta", 1)).await.unwrap();
             let repo = store.repository();
-            repo.record_decision(&signed_approval("vc-decelev-beta")).await.unwrap();
+            repo.record_decision(&signed_approval("vc-decelev-beta"))
+                .await
+                .unwrap();
             assert!(repo.claim_application("vc-decelev-beta").await.unwrap());
             assert!(repo
                 .mark_elevating("vc-decelev-beta", "https://github.com/o/r/pull/7")
@@ -416,12 +436,18 @@ mod tests {
         let got = store.get("vc-decelev-beta").await.unwrap().unwrap();
         assert_eq!(got.status, "elevating");
         assert_eq!(got.pr_url.as_deref(), Some("https://github.com/o/r/pull/7"));
-        assert_eq!(got.draft, "# draft page\n\nbody", "the draft survives the PR stamp");
+        assert_eq!(
+            got.draft, "# draft page\n\nbody",
+            "the draft survives the PR stamp"
+        );
         assert!(store
             .repository()
             .resolve_pull_request("vc-decelev-beta", true)
             .await
             .unwrap());
-        assert_eq!(store.get("vc-decelev-beta").await.unwrap().unwrap().status, "elevated");
+        assert_eq!(
+            store.get("vc-decelev-beta").await.unwrap().unwrap().status,
+            "elevated"
+        );
     }
 }

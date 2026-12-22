@@ -155,8 +155,8 @@ use rusqlite::TransactionBehavior;
 use serde::Serialize;
 
 use super::{
-    map_db_err, map_json_err, ApprovalRule, EnrichmentProposal, EnrichmentStoreError,
-    Result, SqliteEnrichmentRepository, StoredDecision, StoredSupersession, SupersessionEffect,
+    map_db_err, map_json_err, ApprovalRule, EnrichmentProposal, EnrichmentStoreError, Result,
+    SqliteEnrichmentRepository, StoredDecision, StoredSupersession, SupersessionEffect,
     SupersessionOutcome,
 };
 use crate::services::signed_decision::VerifiedDecision;
@@ -349,20 +349,52 @@ pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
     (CaseState::Pending, CaseState::Rejected, Cause::Decision),
     (CaseState::Pending, CaseState::Reviewed, Cause::Decision),
     (CaseState::Pending, CaseState::Expired, Cause::Expiry),
-    (CaseState::Pending, CaseState::PublishFailed, Cause::PublishRefused),
-    (CaseState::Approved, CaseState::Superseded, Cause::Supersession),
+    (
+        CaseState::Pending,
+        CaseState::PublishFailed,
+        Cause::PublishRefused,
+    ),
+    (
+        CaseState::Approved,
+        CaseState::Superseded,
+        Cause::Supersession,
+    ),
     (CaseState::Approved, CaseState::Applying, Cause::Claim),
     (CaseState::Approved, CaseState::Expired, Cause::Legacy),
     (CaseState::Approved, CaseState::Elevating, Cause::Legacy),
-    (CaseState::Applying, CaseState::Elevating, Cause::PullRequestOpened),
-    (CaseState::Applying, CaseState::Failed, Cause::ApplicationFailed),
-    (CaseState::Applying, CaseState::Superseded, Cause::Supersession),
+    (
+        CaseState::Applying,
+        CaseState::Elevating,
+        Cause::PullRequestOpened,
+    ),
+    (
+        CaseState::Applying,
+        CaseState::Failed,
+        Cause::ApplicationFailed,
+    ),
+    (
+        CaseState::Applying,
+        CaseState::Superseded,
+        Cause::Supersession,
+    ),
     (CaseState::Applying, CaseState::Expired, Cause::Legacy),
-    (CaseState::Elevating, CaseState::Elevated, Cause::PullRequestResolved),
-    (CaseState::Elevating, CaseState::Abandoned, Cause::PullRequestResolved),
+    (
+        CaseState::Elevating,
+        CaseState::Elevated,
+        Cause::PullRequestResolved,
+    ),
+    (
+        CaseState::Elevating,
+        CaseState::Abandoned,
+        Cause::PullRequestResolved,
+    ),
     (CaseState::Elevating, CaseState::Failed, Cause::Legacy),
     (CaseState::Failed, CaseState::Approved, Cause::Retry),
-    (CaseState::Failed, CaseState::Superseded, Cause::Supersession),
+    (
+        CaseState::Failed,
+        CaseState::Superseded,
+        Cause::Supersession,
+    ),
 ];
 
 /// The cause under which `from → to` is allowed, or `None`.
@@ -636,7 +668,10 @@ fn conditional_update(
     )? == 1)
 }
 
-fn current_status(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<Option<String>> {
+fn current_status(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+) -> rusqlite::Result<Option<String>> {
     use rusqlite::OptionalExtension;
     tx.query_row(
         "SELECT status FROM enrichment_proposals WHERE case_id = ?1",
@@ -810,7 +845,11 @@ fn conflicting_sibling(
          ORDER BY received_at_ms, superseding_event_id",
     )?;
     let rows = st.query_map(rusqlite::params![case_id, SECOND_SUCCESSOR], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
     })?;
     let mut refused_on_chain = Vec::new();
     for row in rows {
@@ -836,10 +875,15 @@ fn conflicting_sibling(
          WHERE case_id = ?1
          ORDER BY received_at_ms, superseding_event_id",
     )?;
-    let rows = st.query_map([case_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = st.query_map([case_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
     for row in rows {
         let (id, target) = row?;
-        if refused_on_chain.iter().any(|sibling| sibling.eq_ignore_ascii_case(&target)) {
+        if refused_on_chain
+            .iter()
+            .any(|sibling| sibling.eq_ignore_ascii_case(&target))
+        {
             return Ok(Some(id));
         }
     }
@@ -892,7 +936,12 @@ pub fn outcome_in_force_of_chain(
              (case_id, outcome, attributed, writeback_triggered, decision_event_id,
               decision_created_at_s, activity_urn, decided_at_ms)
          VALUES (?1, ?2, 1, 0, ?3, ?4, 'urn:visionclaw:forum-view', 0)",
-        rusqlite::params![case_id, root.action, root.event_id.to_ascii_lowercase(), root.signed_at_s],
+        rusqlite::params![
+            case_id,
+            root.action,
+            root.event_id.to_ascii_lowercase(),
+            root.signed_at_s
+        ],
     )?;
     for (n, link) in links.iter().enumerate() {
         let Some(target) = &link.target else { continue };
@@ -933,7 +982,10 @@ fn approval_rule_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result
 /// THE read of a case's outcome in force, inside the caller's transaction
 /// (or on a plain connection for a read). `None` when the case records no
 /// signed decision.
-pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<OutcomeInForce>> {
+pub fn outcome_in_force_tx(
+    c: &rusqlite::Connection,
+    case_id: &str,
+) -> rusqlite::Result<Option<OutcomeInForce>> {
     use rusqlite::OptionalExtension;
     let rule = approval_rule_tx(c, case_id)?;
     let row = c
@@ -959,7 +1011,9 @@ pub fn outcome_in_force_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite:
             ))
         })
         .optional()?;
-    let Some((mut f, ids)) = row else { return Ok(None) };
+    let Some((mut f, ids)) = row else {
+        return Ok(None);
+    };
     let ids: Vec<&str> = ids.split('\u{1f}').collect();
     f.sibling_conflict = conflicting_sibling(c, case_id, &ids, rule)?;
     Ok(Some(f))
@@ -973,7 +1027,11 @@ fn permits_application(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Res
 /// Why an application that may no longer proceed stops: the forum's
 /// conflicting supersessions when that is why, else
 /// `fallback`.
-fn stop_reason(c: &rusqlite::Connection, case_id: &str, fallback: String) -> rusqlite::Result<String> {
+fn stop_reason(
+    c: &rusqlite::Connection,
+    case_id: &str,
+    fallback: String,
+) -> rusqlite::Result<String> {
     Ok(outcome_in_force_tx(c, case_id)?
         .and_then(|f| f.conflict_reason())
         .unwrap_or(fallback))
@@ -981,12 +1039,19 @@ fn stop_reason(c: &rusqlite::Connection, case_id: &str, fallback: String) -> rus
 
 /// Whether `p` names a supersession refused here as a second successor on
 /// its case.
-fn names_refused_sibling_tx(c: &rusqlite::Connection, p: &ParkedSupersession) -> rusqlite::Result<bool> {
+fn names_refused_sibling_tx(
+    c: &rusqlite::Connection,
+    p: &ParkedSupersession,
+) -> rusqlite::Result<bool> {
     c.query_row(
         "SELECT EXISTS(SELECT 1 FROM enrichment_supersession_inbox
                        WHERE case_id = ?1 AND superseding_event_id = ?2 AND state = 'refused'
                          AND substr(reason, 1, length(?3)) = ?3)",
-        rusqlite::params![&p.case_id, p.superseded_event_id.to_ascii_lowercase(), SECOND_SUCCESSOR],
+        rusqlite::params![
+            &p.case_id,
+            p.superseded_event_id.to_ascii_lowercase(),
+            SECOND_SUCCESSOR
+        ],
         |r| r.get(0),
     )
 }
@@ -996,7 +1061,11 @@ fn names_refused_sibling_tx(c: &rusqlite::Connection, p: &ParkedSupersession) ->
 /// `failed → superseded` saying so (the table's supersession rows); an
 /// `applying` one stops at its next step. A legacy row whose body names a
 /// pull request is left for boot to track.
-fn stop_on_conflict_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, by: &str) -> rusqlite::Result<()> {
+fn stop_on_conflict_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+    by: &str,
+) -> rusqlite::Result<()> {
     if !is_elevation_case_id(case_id) || body_pr_url_tx(tx, case_id)?.is_some() {
         return Ok(());
     }
@@ -1024,11 +1093,20 @@ fn stop_on_conflict_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, by: &str) 
 fn body_pr_url_tx(c: &rusqlite::Connection, case_id: &str) -> rusqlite::Result<Option<String>> {
     use rusqlite::OptionalExtension;
     let body: Option<String> = c
-        .query_row("SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1", [case_id], |r| r.get(0))
+        .query_row(
+            "SELECT proposal_json FROM enrichment_proposals WHERE case_id = ?1",
+            [case_id],
+            |r| r.get(0),
+        )
         .optional()?;
     Ok(body
         .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-        .and_then(|b| b.get("pr_url").and_then(|v| v.as_str()).map(str::trim).map(str::to_string))
+        .and_then(|b| {
+            b.get("pr_url")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .map(str::to_string)
+        })
         .filter(|u| !u.is_empty()))
 }
 
@@ -1069,7 +1147,10 @@ impl ProcessMarker {
 
     /// What a claim by this process records as its detail.
     pub fn claim_detail(&self) -> String {
-        format!("claimed by process {} (started at {} ms)", self.id, self.started_at_ms)
+        format!(
+            "claimed by process {} (started at {} ms)",
+            self.id, self.started_at_ms
+        )
     }
 }
 
@@ -1164,7 +1245,9 @@ fn insert_decision_tx(
             to.as_str(),
             Cause::Decision.as_str(),
             None,
-            d.decision_event_id.as_deref().or(Some(d.activity_urn.as_str())),
+            d.decision_event_id
+                .as_deref()
+                .or(Some(d.activity_urn.as_str())),
         )?;
         approved = to == CaseState::Approved;
     }
@@ -1175,7 +1258,11 @@ fn insert_decision_tx(
 /// was being applied, inside `tx`; the supersessions recorded against the
 /// application in flight (`pending-review` with case status `applying`)
 /// become `application-stopped`. True when it moved.
-fn stop_application_tx(tx: &rusqlite::Transaction<'_>, case_id: &str, reason: &str) -> rusqlite::Result<bool> {
+fn stop_application_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+    reason: &str,
+) -> rusqlite::Result<bool> {
     if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Superseded)? {
         return Ok(false);
     }
@@ -1208,13 +1295,19 @@ const LEGACY_UNSIGNED_APPLYING: &str = "an earlier version left this case applyi
 
 /// The case was decided by a signed, attributed approval (whatever is in
 /// force now).
-fn decided_by_signed_approval_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+fn decided_by_signed_approval_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+) -> rusqlite::Result<bool> {
     Ok(outcome_in_force_tx(tx, case_id)?.is_some_and(|f| f.decided_by_approval()))
 }
 
 /// `applying → expired` under the legacy cause for a row with no signed
 /// approval, inside `tx`. True when it moved.
-fn close_legacy_unsigned_applying_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+fn close_legacy_unsigned_applying_tx(
+    tx: &rusqlite::Transaction<'_>,
+    case_id: &str,
+) -> rusqlite::Result<bool> {
     if !conditional_update(tx, case_id, CaseState::Applying, CaseState::Expired)? {
         return Ok(false);
     }
@@ -1311,7 +1404,9 @@ impl SqliteEnrichmentRepository {
     async fn immediate<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,
-        F: FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<std::result::Result<T, EnrichmentStoreError>>
+        F: FnOnce(
+                &rusqlite::Transaction<'_>,
+            ) -> rusqlite::Result<std::result::Result<T, EnrichmentStoreError>>
             + Send
             + 'static,
     {
@@ -1353,7 +1448,15 @@ impl SqliteEnrichmentRepository {
                  VALUES (?1, ?2, ?3, ?4, 'pending', unixepoch(), unixepoch())",
                 rusqlite::params![&case_id, &category, &source_iri, &body],
             )?;
-            log_transition(tx, &case_id, None, CaseState::Pending.as_str(), "opened", None, None)?;
+            log_transition(
+                tx,
+                &case_id,
+                None,
+                CaseState::Pending.as_str(),
+                "opened",
+                None,
+                None,
+            )?;
             Ok(Ok(()))
         })
         .await
@@ -1378,7 +1481,15 @@ impl SqliteEnrichmentRepository {
                 rusqlite::params![&case_id, &category, &source_iri, &body],
             )? == 1;
             if inserted {
-                log_transition(tx, &case_id, None, "pending", "opened", Some("decide stub"), None)?;
+                log_transition(
+                    tx,
+                    &case_id,
+                    None,
+                    "pending",
+                    "opened",
+                    Some("decide stub"),
+                    None,
+                )?;
             }
             Ok(Ok(inserted))
         })
@@ -1403,10 +1514,16 @@ impl SqliteEnrichmentRepository {
         request_event_id: &str,
         reason: &str,
     ) -> Result<bool> {
-        self.stamp_request_as(case_id, request_event_id, Some(reason)).await
+        self.stamp_request_as(case_id, request_event_id, Some(reason))
+            .await
     }
 
-    async fn stamp_request_as(&self, case_id: &str, request_event_id: &str, unconfirmed: Option<&str>) -> Result<bool> {
+    async fn stamp_request_as(
+        &self,
+        case_id: &str,
+        request_event_id: &str,
+        unconfirmed: Option<&str>,
+    ) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
         let unconfirmed = unconfirmed.map(|r| unconfirmed_marker(r, now_ms(), 0));
@@ -1427,11 +1544,7 @@ impl SqliteEnrichmentRepository {
                     "case {case_id} has an unreadable body"
                 ))));
             };
-            if status != "pending"
-                || body
-                    .get("request_event_id")
-                    .is_some_and(|v| !v.is_null())
-            {
+            if status != "pending" || body.get("request_event_id").is_some_and(|v| !v.is_null()) {
                 return Ok(Ok(false));
             }
             body["request_event_id"] = serde_json::json!(request_event_id);
@@ -1454,7 +1567,8 @@ impl SqliteEnrichmentRepository {
     /// case is no longer a pending, unconfirmed case (decided, expired,
     /// closed or confirmed meanwhile).
     pub async fn note_unconfirmed_check(&self, case_id: &str, reason: &str) -> Result<Option<u32>> {
-        self.note_unconfirmed_check_at(case_id, reason, now_ms()).await
+        self.note_unconfirmed_check_at(case_id, reason, now_ms())
+            .await
     }
 
     /// [`Self::note_unconfirmed_check`] at `now_ms`. The marker's `since_ms`
@@ -1463,13 +1577,22 @@ impl SqliteEnrichmentRepository {
     /// rewrote it); only a `since_ms` ahead of `now_ms` (a clock that
     /// stepped back) is brought back to `now_ms`, so the bound is never
     /// pushed out of reach.
-    pub async fn note_unconfirmed_check_at(&self, case_id: &str, reason: &str, now_ms: i64) -> Result<Option<u32>> {
+    pub async fn note_unconfirmed_check_at(
+        &self,
+        case_id: &str,
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<Option<u32>> {
         let case_id = case_id.to_string();
         let reason = reason.to_string();
         self.update_pending_body(case_id, move |body| {
             let marker = body.get(REQUEST_UNCONFIRMED)?;
             let checks = marker.get("checks")?.as_u64()? as u32 + 1;
-            let since = marker.get("since_ms").and_then(|t| t.as_i64()).unwrap_or(now_ms).min(now_ms);
+            let since = marker
+                .get("since_ms")
+                .and_then(|t| t.as_i64())
+                .unwrap_or(now_ms)
+                .min(now_ms);
             body[REQUEST_UNCONFIRMED] = unconfirmed_marker(&reason, since, checks);
             Some(checks)
         })
@@ -1483,7 +1606,9 @@ impl SqliteEnrichmentRepository {
         let case_id = case_id.to_string();
         Ok(self
             .update_pending_body(case_id, |body| {
-                body.as_object_mut()?.remove(REQUEST_UNCONFIRMED).map(|_| ())
+                body.as_object_mut()?
+                    .remove(REQUEST_UNCONFIRMED)
+                    .map(|_| ())
             })
             .await?
             .is_some())
@@ -1556,12 +1681,22 @@ impl SqliteEnrichmentRepository {
                 return Err(illegal("a supersession moves a case only when recorded"))
             }
             Cause::Claim => return Err(illegal("an application is claimed by claim_application")),
-            Cause::PullRequestOpened => return Err(illegal("a pull request is recorded by mark_elevating")),
-            Cause::ApplicationFailed => {
-                return Err(illegal("a failed application is recorded by mark_application_failed"))
+            Cause::PullRequestOpened => {
+                return Err(illegal("a pull request is recorded by mark_elevating"))
             }
-            Cause::Legacy => return Err(illegal("legacy rows are moved by reconcile_legacy_cases at boot")),
-            Cause::PublishRefused if reason.is_none() => return Err(illegal("the reason is required")),
+            Cause::ApplicationFailed => {
+                return Err(illegal(
+                    "a failed application is recorded by mark_application_failed",
+                ))
+            }
+            Cause::Legacy => {
+                return Err(illegal(
+                    "legacy rows are moved by reconcile_legacy_cases at boot",
+                ))
+            }
+            Cause::PublishRefused if reason.is_none() => {
+                return Err(illegal("the reason is required"))
+            }
             _ => {}
         }
         let case_id = case_id.to_string();
@@ -1665,7 +1800,11 @@ impl SqliteEnrichmentRepository {
     /// undecided (`vault apply`, ADR-2234). The
     /// request it replaces is kept in the body (`rebound_from_requests`).
     /// True when rebound; false when the case is not `pending`.
-    pub async fn rebind_pending_request(&self, case_id: &str, request_event_id: &str) -> Result<bool> {
+    pub async fn rebind_pending_request(
+        &self,
+        case_id: &str,
+        request_event_id: &str,
+    ) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
         self.immediate(move |tx| {
@@ -1738,7 +1877,12 @@ impl SqliteEnrichmentRepository {
     /// [`Self::mark_elevating`] with `note` as the transition's reason when
     /// the approval is still in force (e.g. "confirmed by API
     /// only").
-    pub async fn mark_elevating_noted(&self, case_id: &str, pr_url: &str, note: Option<&str>) -> Result<bool> {
+    pub async fn mark_elevating_noted(
+        &self,
+        case_id: &str,
+        pr_url: &str,
+        note: Option<&str>,
+    ) -> Result<bool> {
         let case_id = case_id.to_string();
         let pr_url = pr_url.to_string();
         let note = note.map(str::to_string);
@@ -1883,12 +2027,17 @@ impl SqliteEnrichmentRepository {
     /// lets an application slip past a supersession). The claim records this
     /// process ([`ProcessMarker`], I5). False otherwise.
     pub async fn claim_application(&self, case_id: &str) -> Result<bool> {
-        self.claim_application_as(case_id, ProcessMarker::current()).await
+        self.claim_application_as(case_id, ProcessMarker::current())
+            .await
     }
 
     /// [`Self::claim_application`] recording `marker` as the claiming
     /// process (tests stand another process in with it).
-    pub async fn claim_application_as(&self, case_id: &str, marker: &ProcessMarker) -> Result<bool> {
+    pub async fn claim_application_as(
+        &self,
+        case_id: &str,
+        marker: &ProcessMarker,
+    ) -> Result<bool> {
         let case_id = case_id.to_string();
         let detail = marker.claim_detail();
         self.immediate(move |tx| {
@@ -1908,10 +2057,20 @@ impl SqliteEnrichmentRepository {
                 [&case_id],
                 |r| r.get(0),
             )?;
-            if blocked || !conditional_update(tx, &case_id, CaseState::Approved, CaseState::Applying)? {
+            if blocked
+                || !conditional_update(tx, &case_id, CaseState::Approved, CaseState::Applying)?
+            {
                 return Ok(Ok(false));
             }
-            log_transition(tx, &case_id, Some("approved"), "applying", Cause::Claim.as_str(), None, Some(&detail))?;
+            log_transition(
+                tx,
+                &case_id,
+                Some("approved"),
+                "applying",
+                Cause::Claim.as_str(),
+                None,
+                Some(&detail),
+            )?;
             Ok(Ok(true))
         })
         .await
@@ -1935,7 +2094,10 @@ impl SqliteEnrichmentRepository {
         if case.status != CaseState::Failed.as_str() {
             return Ok(Some((
                 "case_not_failed",
-                format!("case {case_id} is '{}', not a failed application", case.status),
+                format!(
+                    "case {case_id} is '{}', not a failed application",
+                    case.status
+                ),
             )));
         }
         match self.outcome_in_force(case_id).await? {
@@ -1990,7 +2152,10 @@ impl SqliteEnrichmentRepository {
         {
             return Ok(Some((
                 "case_reproposed",
-                format!("case {case_id} was re-proposed as {}; retry that case instead", later.case_id),
+                format!(
+                    "case {case_id} was re-proposed as {}; retry that case instead",
+                    later.case_id
+                ),
             )));
         }
         Ok(None)
@@ -2040,7 +2205,10 @@ impl SqliteEnrichmentRepository {
         let mut moved = Vec::new();
         for case in self.cases_with_prefix(prefix).await? {
             let state = CaseState::parse(&case.status);
-            if !matches!(state, Some(CaseState::Approved) | Some(CaseState::Elevating) | Some(CaseState::Applying)) {
+            if !matches!(
+                state,
+                Some(CaseState::Approved) | Some(CaseState::Elevating) | Some(CaseState::Applying)
+            ) {
                 continue;
             }
             let case_id = case.case_id.clone();
@@ -2651,7 +2819,10 @@ impl SqliteEnrichmentRepository {
     /// the JSON is `None` when it was recorded before signed events were
     /// kept. `None` when the case was decided otherwise. Whether that
     /// approval is still in force is the claim's question, not this one's.
-    pub async fn signed_approval_event(&self, case_id: &str) -> Result<Option<(String, Option<String>)>> {
+    pub async fn signed_approval_event(
+        &self,
+        case_id: &str,
+    ) -> Result<Option<(String, Option<String>)>> {
         let case_id = case_id.to_string();
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
@@ -2844,7 +3015,16 @@ impl SqliteEnrichmentRepository {
     pub async fn record_decision(&self, d: &StoredDecision) -> Result<i64> {
         let d = d.clone();
         let (id, _, approved) = self
-            .immediate(move |tx| insert_decision_tx(tx, &DecisionRow { d: &d, event_json: None }, true))
+            .immediate(move |tx| {
+                insert_decision_tx(
+                    tx,
+                    &DecisionRow {
+                        d: &d,
+                        event_json: None,
+                    },
+                    true,
+                )
+            })
             .await?;
         if approved {
             ring();
@@ -2856,7 +3036,16 @@ impl SqliteEnrichmentRepository {
     pub async fn record_decision_once(&self, d: &StoredDecision) -> Result<(i64, bool)> {
         let d = d.clone();
         let (id, inserted, _) = self
-            .immediate(move |tx| insert_decision_tx(tx, &DecisionRow { d: &d, event_json: None }, true))
+            .immediate(move |tx| {
+                insert_decision_tx(
+                    tx,
+                    &DecisionRow {
+                        d: &d,
+                        event_json: None,
+                    },
+                    true,
+                )
+            })
             .await?;
         Ok((id, inserted))
     }
@@ -2865,7 +3054,16 @@ impl SqliteEnrichmentRepository {
     pub async fn record_unapplied_decision(&self, d: &StoredDecision) -> Result<(i64, bool)> {
         let d = d.clone();
         let (id, inserted, _) = self
-            .immediate(move |tx| insert_decision_tx(tx, &DecisionRow { d: &d, event_json: None }, false))
+            .immediate(move |tx| {
+                insert_decision_tx(
+                    tx,
+                    &DecisionRow {
+                        d: &d,
+                        event_json: None,
+                    },
+                    false,
+                )
+            })
             .await?;
         Ok((id, inserted))
     }
@@ -2874,10 +3072,10 @@ impl SqliteEnrichmentRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use crate::services::signed_decision::test_support::verified;
     use crate::services::signed_decision::ApproverLabel;
     use nostr_sdk::prelude::Keys;
+    use std::sync::Arc;
 
     async fn repo_at(dir: &std::path::Path) -> SqliteEnrichmentRepository {
         SqliteEnrichmentRepository::open(&dir.join("enrichment.sqlite3"))
@@ -2900,7 +3098,12 @@ mod tests {
     /// A signed, attributed approval row on `case_id`, recorded without
     /// moving the case; `with_event` keeps a signed event with it (so it can
     /// be applied here), as every approval this code records does.
-    async fn seed_approval(repo: &SqliteEnrichmentRepository, case_id: &str, event_id: &str, with_event: bool) {
+    async fn seed_approval(
+        repo: &SqliteEnrichmentRepository,
+        case_id: &str,
+        event_id: &str,
+        with_event: bool,
+    ) {
         let d = StoredDecision {
             case_id: case_id.into(),
             outcome: "approve".into(),
@@ -2911,14 +3114,27 @@ mod tests {
             ..Default::default()
         };
         let json = with_event.then(|| "{}".to_string());
-        repo.immediate(move |tx| insert_decision_tx(tx, &DecisionRow { d: &d, event_json: json }, false))
-            .await
-            .unwrap();
+        repo.immediate(move |tx| {
+            insert_decision_tx(
+                tx,
+                &DecisionRow {
+                    d: &d,
+                    event_json: json,
+                },
+                false,
+            )
+        })
+        .await
+        .unwrap();
     }
 
     /// A signed, attributed approval row on `case_id`, recorded without
     /// moving the case (the state the claim and the retry require).
-    async fn seed_signed_approval(repo: &SqliteEnrichmentRepository, case_id: &str, event_id: &str) {
+    async fn seed_signed_approval(
+        repo: &SqliteEnrichmentRepository,
+        case_id: &str,
+        event_id: &str,
+    ) {
         repo.record_unapplied_decision(&StoredDecision {
             case_id: case_id.into(),
             outcome: "approve".into(),
@@ -2971,7 +3187,10 @@ mod tests {
                 let id = format!("vc-elev-pair-{n}-x");
                 // The legacy sweep picks its own destination, so shape the row
                 // so that the only legacy move it could make is `from → to`.
-                let legacy_target = matches!(to, CaseState::Expired | CaseState::Elevating | CaseState::Failed);
+                let legacy_target = matches!(
+                    to,
+                    CaseState::Expired | CaseState::Elevating | CaseState::Failed
+                );
                 let with_pr = (from == CaseState::Approved && to == CaseState::Elevating)
                     || (from == CaseState::Elevating && to != CaseState::Failed);
                 let applicable = !(from == CaseState::Approved && to == CaseState::Expired);
@@ -3002,10 +3221,13 @@ mod tests {
                 if let Some(verb) = verb {
                     let v = verified(&agent, &human, ApproverLabel::Human, &id, verb);
                     tried.push(
-                        repo.record_signed_decision(&v, DecisionProvenance {
-                            activity_urn: format!("urn:visionclaw:execution:pair-{n}"),
-                            ..Default::default()
-                        })
+                        repo.record_signed_decision(
+                            &v,
+                            DecisionProvenance {
+                                activity_urn: format!("urn:visionclaw:execution:pair-{n}"),
+                                ..Default::default()
+                            },
+                        )
                         .await
                         .is_ok(),
                     );
@@ -3034,13 +3256,28 @@ mod tests {
                 let now = repo.get(&id).await.unwrap().unwrap().status;
                 match transition_cause(from, to) {
                     Some(cause) => {
-                        assert_eq!(now, to.as_str(), "{from} -> {to} is allowed but did not happen");
+                        assert_eq!(
+                            now,
+                            to.as_str(),
+                            "{from} -> {to} is allowed but did not happen"
+                        );
                         let last = repo.transitions_for(&id).await.unwrap().pop().unwrap();
-                        assert_eq!(last.cause, cause.as_str(), "{from} -> {to} under the wrong cause");
+                        assert_eq!(
+                            last.cause,
+                            cause.as_str(),
+                            "{from} -> {to} under the wrong cause"
+                        );
                     }
                     None => {
-                        assert_eq!(now, from.as_str(), "{from} -> {to} is not allowed but happened");
-                        assert!(!tried.iter().any(|t| *t) || from == to, "{from} -> {to}: {tried:?}");
+                        assert_eq!(
+                            now,
+                            from.as_str(),
+                            "{from} -> {to} is not allowed but happened"
+                        );
+                        assert!(
+                            !tried.iter().any(|t| *t) || from == to,
+                            "{from} -> {to}: {tried:?}"
+                        );
                     }
                 }
             }
@@ -3055,11 +3292,26 @@ mod tests {
         // the stamping of an unbound pending case (below); and it counts
         // against the open-case budget, as `pending` does.
         const UNCONFIRMED: &str = "pending+unconfirmed";
-        let marker_moves: [&str; 6] = ["pending", "approved", "rejected", "reviewed", "expired", "publish_failed"];
+        let marker_moves: [&str; 6] = [
+            "pending",
+            "approved",
+            "rejected",
+            "reviewed",
+            "expired",
+            "publish_failed",
+        ];
         let row_of = |p: &EnrichmentProposal| {
-            if unconfirmed_checks(p).is_some() { UNCONFIRMED.to_string() } else { p.status.clone() }
+            if unconfirmed_checks(p).is_some() {
+                UNCONFIRMED.to_string()
+            } else {
+                p.status.clone()
+            }
         };
-        let rows: Vec<&str> = CaseState::ALL.iter().map(|s| s.as_str()).chain([UNCONFIRMED]).collect();
+        let rows: Vec<&str> = CaseState::ALL
+            .iter()
+            .map(|s| s.as_str())
+            .chain([UNCONFIRMED])
+            .collect();
         for from in rows.iter().copied() {
             for to in rows.iter().copied() {
                 if from != UNCONFIRMED && to != UNCONFIRMED {
@@ -3081,19 +3333,28 @@ mod tests {
                     seed_approval(&repo, &id, &format!("{n:0>64}"), true).await;
                 }
                 // Every call that writes the marker or moves a pending case.
-                let _ = repo.stamp_unconfirmed_request(&id, &"e".repeat(64), "relay timed out").await;
+                let _ = repo
+                    .stamp_unconfirmed_request(&id, &"e".repeat(64), "relay timed out")
+                    .await;
                 match to {
                     "pending" => {
                         let _ = repo.confirm_request(&id).await.unwrap();
                     }
                     "approved" | "rejected" | "reviewed" => {
-                        let verb = match to { "approved" => "approve", "rejected" => "reject", _ => "amend" };
+                        let verb = match to {
+                            "approved" => "approve",
+                            "rejected" => "reject",
+                            _ => "amend",
+                        };
                         let v = verified(&agent, &human, ApproverLabel::Human, &id, verb);
                         let _ = repo
-                            .record_signed_decision(&v, DecisionProvenance {
-                                activity_urn: format!("urn:visionclaw:execution:pair-{n}"),
-                                ..Default::default()
-                            })
+                            .record_signed_decision(
+                                &v,
+                                DecisionProvenance {
+                                    activity_urn: format!("urn:visionclaw:execution:pair-{n}"),
+                                    ..Default::default()
+                                },
+                            )
                             .await;
                     }
                     "expired" => {
@@ -3108,12 +3369,23 @@ mod tests {
                         .unwrap();
                     }
                     UNCONFIRMED => {
-                        let _ = repo.note_unconfirmed_check(&id, "connection refused").await.unwrap();
+                        let _ = repo
+                            .note_unconfirmed_check(&id, "connection refused")
+                            .await
+                            .unwrap();
                     }
                     _ => {
                         // Every other target: the attempts the 144 make.
                         let t = CaseState::parse(to).unwrap();
-                        let _ = repo.transition(&id, CaseState::Pending, t, Some("why"), Some("https://x/pull/1")).await;
+                        let _ = repo
+                            .transition(
+                                &id,
+                                CaseState::Pending,
+                                t,
+                                Some("why"),
+                                Some("https://x/pull/1"),
+                            )
+                            .await;
                         let _ = repo.claim_application(&id).await.unwrap();
                         let _ = repo.mark_elevating(&id, "https://x/pull/2").await.unwrap();
                         let _ = repo.mark_application_failed(&id, "why").await.unwrap();
@@ -3121,7 +3393,8 @@ mod tests {
                     }
                 }
                 let now = repo.get(&id).await.unwrap().unwrap();
-                let allowed = from == UNCONFIRMED && (marker_moves.contains(&to) || to == UNCONFIRMED);
+                let allowed =
+                    from == UNCONFIRMED && (marker_moves.contains(&to) || to == UNCONFIRMED);
                 let expected = if allowed { to } else { from };
                 assert_eq!(row_of(&now), expected, "{from} -> {to}");
                 // The budget, by the model: a pending row counts, with the
@@ -3138,13 +3411,22 @@ mod tests {
         let mut unbound = case("vc-elev-pair-unbound-x", CaseState::Pending);
         unbound.proposal_json = serde_json::json!({ "content": "d" });
         repo.create_or_update(&unbound).await.unwrap();
-        assert!(repo.stamp_unconfirmed_request("vc-elev-pair-unbound-x", &"f".repeat(64), "timed out").await.unwrap());
-        assert_eq!(row_of(&repo.get("vc-elev-pair-unbound-x").await.unwrap().unwrap()), UNCONFIRMED);
+        assert!(repo
+            .stamp_unconfirmed_request("vc-elev-pair-unbound-x", &"f".repeat(64), "timed out")
+            .await
+            .unwrap());
+        assert_eq!(
+            row_of(&repo.get("vc-elev-pair-unbound-x").await.unwrap().unwrap()),
+            UNCONFIRMED
+        );
         // I4, statically: every state has an exit or is terminal, and every
         // terminal state permits re-proposal except `elevated`.
         for st in CaseState::ALL {
             let exits = TRANSITIONS.iter().any(|(f, _, _)| *f == st);
-            assert!(exits || st.is_terminal(), "{st} has no exit and is not terminal");
+            assert!(
+                exits || st.is_terminal(),
+                "{st} has no exit and is not terminal"
+            );
             assert_eq!(exits, !st.is_terminal(), "{st}: terminal yet has an exit");
             if st.is_terminal() {
                 assert_eq!(st.may_repropose_after(), st != CaseState::Elevated, "{st}");
@@ -3159,7 +3441,9 @@ mod tests {
     async fn the_plain_api_refuses_decisions_claims_and_missing_reasons() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-p", CaseState::Pending)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-p", CaseState::Pending))
+            .await
+            .unwrap();
         for (f, t) in [
             (CaseState::Pending, CaseState::Approved),
             (CaseState::Approved, CaseState::Applying),
@@ -3169,10 +3453,13 @@ mod tests {
             (CaseState::Applying, CaseState::Elevating),
             (CaseState::Elevated, CaseState::Pending),
         ] {
-            assert!(matches!(
-                repo.transition("vc-elev-p", f, t, None, None).await,
-                Err(EnrichmentStoreError::IllegalTransition { .. })
-            ), "{f} -> {t}");
+            assert!(
+                matches!(
+                    repo.transition("vc-elev-p", f, t, None, None).await,
+                    Err(EnrichmentStoreError::IllegalTransition { .. })
+                ),
+                "{f} -> {t}"
+            );
         }
     }
 
@@ -3195,16 +3482,27 @@ mod tests {
             approver_label: Some("unsigned-administrative".into()),
             ..Default::default()
         };
-        for id in ["vc-elev-x", "vc-elev-x--2", "vc-decelev-y", "vc-decelev-y--3"] {
+        for id in [
+            "vc-elev-x",
+            "vc-elev-x--2",
+            "vc-decelev-y",
+            "vc-decelev-y--3",
+        ] {
             repo.open_case(&case(id, CaseState::Pending)).await.unwrap();
-            assert!(matches!(
-                repo.record_unsigned_decision(&admin(id), UnsignedDecision::Administrative).await,
-                Err(EnrichmentStoreError::ElevationNeedsSignedDecision(_))
-            ), "{id}");
+            assert!(
+                matches!(
+                    repo.record_unsigned_decision(&admin(id), UnsignedDecision::Administrative)
+                        .await,
+                    Err(EnrichmentStoreError::ElevationNeedsSignedDecision(_))
+                ),
+                "{id}"
+            );
             assert_eq!(repo.get(id).await.unwrap().unwrap().status, "pending");
             assert!(repo.decisions_for(id).await.unwrap().is_empty());
         }
-        repo.open_case(&case("kanban-z", CaseState::Pending)).await.unwrap();
+        repo.open_case(&case("kanban-z", CaseState::Pending))
+            .await
+            .unwrap();
         let (_, inserted) = repo
             .record_unsigned_decision(&admin("kanban-z"), UnsignedDecision::Administrative)
             .await
@@ -3212,14 +3510,27 @@ mod tests {
         assert!(inserted);
         let row = &repo.decisions_for("kanban-z").await.unwrap()[0];
         assert!(!row.attributed && row.decision_event_id.is_none());
-        assert_eq!(repo.get("kanban-z").await.unwrap().unwrap().status, "approved");
+        assert_eq!(
+            repo.get("kanban-z").await.unwrap().unwrap().status,
+            "approved"
+        );
         // An elevation case approved by an unsigned row (older data): no claim.
-        repo.create_or_update(&case("vc-decelev-old", CaseState::Approved)).await.unwrap();
-        repo.record_unapplied_decision(&StoredDecision { attributed: false, decision_event_id: None, ..admin("vc-decelev-old") })
+        repo.create_or_update(&case("vc-decelev-old", CaseState::Approved))
             .await
             .unwrap();
+        repo.record_unapplied_decision(&StoredDecision {
+            attributed: false,
+            decision_event_id: None,
+            ..admin("vc-decelev-old")
+        })
+        .await
+        .unwrap();
         assert!(!repo.claim_application("vc-decelev-old").await.unwrap());
-        assert!(repo.signed_approval_event("vc-decelev-old").await.unwrap().is_none());
+        assert!(repo
+            .signed_approval_event("vc-decelev-old")
+            .await
+            .unwrap()
+            .is_none());
     }
 
     /// Finding 2, at the store: a parked supersession naming a decision that
@@ -3228,7 +3539,9 @@ mod tests {
     async fn a_waiting_supersession_blocks_the_claim() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-w", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-w", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-w", &"1".repeat(64)).await;
         let parked = ParkedSupersession {
             superseding_event_id: "2".repeat(64),
@@ -3241,21 +3554,38 @@ mod tests {
             reason: None,
         };
         assert!(repo.park_supersession(&parked).await.unwrap());
-        assert!(!repo.park_supersession(&parked).await.unwrap(), "parked once");
+        assert!(
+            !repo.park_supersession(&parked).await.unwrap(),
+            "parked once"
+        );
         assert_eq!(repo.settleable_supersessions().await.unwrap().len(), 1);
-        assert!(!repo.claim_application("vc-elev-w").await.unwrap(), "claimed past a waiting supersession");
+        assert!(
+            !repo.claim_application("vc-elev-w").await.unwrap(),
+            "claimed past a waiting supersession"
+        );
         let SupersessionOutcome::Recorded(s) = repo
-            .record_supersession(&sup("vc-elev-w", &"1".repeat(64), &"2".repeat(64), "reject", 5))
+            .record_supersession(&sup(
+                "vc-elev-w",
+                &"1".repeat(64),
+                &"2".repeat(64),
+                "reject",
+                5,
+            ))
             .await
             .unwrap()
         else {
             panic!("not recorded")
         };
         assert_eq!(s.effect, SupersessionEffect::ApplicationStopped);
-        assert!(repo.supersession_inbox(None).await.unwrap().is_empty(), "the parked copy stays");
+        assert!(
+            repo.supersession_inbox(None).await.unwrap().is_empty(),
+            "the parked copy stays"
+        );
         assert!(!repo.claim_application("vc-elev-w").await.unwrap());
         // A parked supersession whose target is not recorded blocks nothing.
-        repo.create_or_update(&case("vc-elev-v", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-v", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-v", &"3".repeat(64)).await;
         repo.park_supersession(&ParkedSupersession {
             superseding_event_id: "4".repeat(64),
@@ -3277,30 +3607,78 @@ mod tests {
     async fn a_chain_of_supersessions_follows_the_forum() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-c", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-c", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-c", &"1".repeat(64)).await;
         let outcome = |o: SupersessionOutcome| match o {
             SupersessionOutcome::Recorded(s) => s.effect,
             SupersessionOutcome::Replay => panic!("replay"),
         };
         // Same class (the signer re-approves with better reasoning).
-        let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"1".repeat(64), &"2".repeat(64), "approve", 2)).await.unwrap());
+        let e = outcome(
+            repo.record_supersession(&sup(
+                "vc-elev-c",
+                &"1".repeat(64),
+                &"2".repeat(64),
+                "approve",
+                2,
+            ))
+            .await
+            .unwrap(),
+        );
         assert_eq!(e, SupersessionEffect::Recorded);
         // A higher role rejects the re-approval: a supersession of a supersession.
-        let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"2".repeat(64), &"3".repeat(64), "reject", 3)).await.unwrap());
+        let e = outcome(
+            repo.record_supersession(&sup(
+                "vc-elev-c",
+                &"2".repeat(64),
+                &"3".repeat(64),
+                "reject",
+                3,
+            ))
+            .await
+            .unwrap(),
+        );
         assert_eq!(e, SupersessionEffect::ApplicationStopped);
-        assert_eq!(repo.get("vc-elev-c").await.unwrap().unwrap().status, "superseded");
+        assert_eq!(
+            repo.get("vc-elev-c").await.unwrap().unwrap().status,
+            "superseded"
+        );
         // A second successor of the decision arriving late is refused,
         // whatever its date.
         assert!(matches!(
-            repo.record_supersession(&sup("vc-elev-c", &"1".repeat(64), &"5".repeat(64), "reject", 2)).await,
+            repo.record_supersession(&sup(
+                "vc-elev-c",
+                &"1".repeat(64),
+                &"5".repeat(64),
+                "reject",
+                2
+            ))
+            .await,
             Err(EnrichmentStoreError::SecondSuccessor(_))
         ));
         // The reject is itself superseded by an approval: pending review only.
-        let e = outcome(repo.record_supersession(&sup("vc-elev-c", &"3".repeat(64), &"4".repeat(64), "approve", 4)).await.unwrap());
+        let e = outcome(
+            repo.record_supersession(&sup(
+                "vc-elev-c",
+                &"3".repeat(64),
+                &"4".repeat(64),
+                "approve",
+                4,
+            ))
+            .await
+            .unwrap(),
+        );
         assert_eq!(e, SupersessionEffect::PendingReview);
-        assert_eq!(repo.get("vc-elev-c").await.unwrap().unwrap().status, "superseded");
-        assert_eq!(repo.supersessions(Some("vc-elev-c")).await.unwrap().len(), 3);
+        assert_eq!(
+            repo.get("vc-elev-c").await.unwrap().unwrap().status,
+            "superseded"
+        );
+        assert_eq!(
+            repo.supersessions(Some("vc-elev-c")).await.unwrap().len(),
+            3
+        );
     }
 
     /// Finding 7: a failed application is a named state with its reason,
@@ -3311,21 +3689,47 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let repo = repo_at(dir.path()).await;
-            repo.create_or_update(&case("vc-elev-f", CaseState::Approved)).await.unwrap();
+            repo.create_or_update(&case("vc-elev-f", CaseState::Approved))
+                .await
+                .unwrap();
             // Kept with its signed event, as every approval this code records
             // is: a retry needs it.
             seed_approval(&repo, "vc-elev-f", &"1".repeat(64), true).await;
             assert!(repo.claim_application("vc-elev-f").await.unwrap());
-            assert!(repo.mark_application_failed("vc-elev-f", "no GitHub token").await.unwrap());
-            let t = repo.latest_transition_into("vc-elev-f", CaseState::Failed).await.unwrap().unwrap();
+            assert!(repo
+                .mark_application_failed("vc-elev-f", "no GitHub token")
+                .await
+                .unwrap());
+            let t = repo
+                .latest_transition_into("vc-elev-f", CaseState::Failed)
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(t.reason.as_deref(), Some("no GitHub token"));
-            assert!(repo.retry_application("vc-elev-f", "operator").await.unwrap());
-            assert!(!repo.retry_application("vc-elev-f", "operator").await.unwrap(), "retried twice");
+            assert!(repo
+                .retry_application("vc-elev-f", "operator")
+                .await
+                .unwrap());
+            assert!(
+                !repo
+                    .retry_application("vc-elev-f", "operator")
+                    .await
+                    .unwrap(),
+                "retried twice"
+            );
             assert!(repo.claim_application("vc-elev-f").await.unwrap());
-            assert!(repo.mark_elevating("vc-elev-f", "https://github.com/o/r/pull/9").await.unwrap());
+            assert!(repo
+                .mark_elevating("vc-elev-f", "https://github.com/o/r/pull/9")
+                .await
+                .unwrap());
             // A failed case with no signed approval cannot be retried.
-            repo.create_or_update(&case("vc-elev-g", CaseState::Failed)).await.unwrap();
-            assert!(!repo.retry_application("vc-elev-g", "operator").await.unwrap());
+            repo.create_or_update(&case("vc-elev-g", CaseState::Failed))
+                .await
+                .unwrap();
+            assert!(!repo
+                .retry_application("vc-elev-g", "operator")
+                .await
+                .unwrap());
         }
         let repo = repo_at(dir.path()).await;
         assert_eq!(
@@ -3339,9 +3743,21 @@ mod tests {
             .into_iter()
             .map(|t| t.cause)
             .collect();
-        assert_eq!(causes, ["claim", "application_failed", "retry", "claim", "pull_request_opened"]);
+        assert_eq!(
+            causes,
+            [
+                "claim",
+                "application_failed",
+                "retry",
+                "claim",
+                "pull_request_opened"
+            ]
+        );
         assert!(repo.resolve_pull_request("vc-elev-f", true).await.unwrap());
-        assert_eq!(repo.get("vc-elev-f").await.unwrap().unwrap().status, "elevated");
+        assert_eq!(
+            repo.get("vc-elev-f").await.unwrap().unwrap().status,
+            "elevated"
+        );
     }
 
     /// S1: two connections to one file (the decision subscription and the
@@ -3354,18 +3770,29 @@ mod tests {
         let a = Arc::new(repo_at(dir.path()).await);
         let b = Arc::new(repo_at(dir.path()).await);
         for i in 0..40 {
-            a.open_case(&case(&format!("vc-elev-s{i}"), CaseState::Pending)).await.unwrap();
+            a.open_case(&case(&format!("vc-elev-s{i}"), CaseState::Pending))
+                .await
+                .unwrap();
         }
         let (agent, human) = (Keys::generate(), Keys::generate());
         let mut tasks = Vec::new();
         for i in 0..40 {
             let repo = if i % 2 == 0 { a.clone() } else { b.clone() };
-            let v = verified(&agent, &human, ApproverLabel::Human, &format!("vc-elev-s{i}"), "approve");
+            let v = verified(
+                &agent,
+                &human,
+                ApproverLabel::Human,
+                &format!("vc-elev-s{i}"),
+                "approve",
+            );
             tasks.push(tokio::spawn(async move {
-                repo.record_signed_decision(&v, DecisionProvenance {
-                    activity_urn: format!("urn:visionclaw:execution:s{i}"),
-                    ..Default::default()
-                })
+                repo.record_signed_decision(
+                    &v,
+                    DecisionProvenance {
+                        activity_urn: format!("urn:visionclaw:execution:s{i}"),
+                        ..Default::default()
+                    },
+                )
                 .await
                 .map(|_| v.event_id.clone())
             }));
@@ -3378,12 +3805,20 @@ mod tests {
         for (i, id) in ids.into_iter().enumerate() {
             let repo = if i % 2 == 0 { b.clone() } else { a.clone() };
             tasks.push(tokio::spawn(async move {
-                repo.record_supersession(&sup(&format!("vc-elev-s{i}"), &id, &format!("{i:0>64}"), "reject", i64::MAX / 2))
-                    .await
+                repo.record_supersession(&sup(
+                    &format!("vc-elev-s{i}"),
+                    &id,
+                    &format!("{i:0>64}"),
+                    "reject",
+                    i64::MAX / 2,
+                ))
+                .await
             }));
         }
         for t in tasks {
-            t.await.unwrap().expect("a supersession failed across connections");
+            t.await
+                .unwrap()
+                .expect("a supersession failed across connections");
         }
         assert_eq!(a.supersessions(None).await.unwrap().len(), 40);
         assert_eq!(b.count(Some("superseded")).await.unwrap(), 40);
@@ -3433,7 +3868,11 @@ mod tests {
         assert_eq!(st("vc-decelev-merged"), "published");
         assert_eq!(CaseState::parse("published"), Some(CaseState::Elevated));
         // Pending cases with no request id are recognised…
-        let unbound: Vec<_> = all.iter().filter(|p| is_unbound_pending(p)).map(|p| p.case_id.as_str()).collect();
+        let unbound: Vec<_> = all
+            .iter()
+            .filter(|p| is_unbound_pending(p))
+            .map(|p| p.case_id.as_str())
+            .collect();
         assert_eq!(unbound.len(), 2, "{unbound:?}");
         // …and a deliberate re-proposal opens the next generation for both
         // prefixes (a `vc-decelev` id from `main` was blocked for ever).
@@ -3441,14 +3880,22 @@ mod tests {
         assert_eq!(next_generation("vc-decelev-old-decision", &all), Ok(2));
         // The tracked pull request is still read from the old body.
         assert_eq!(
-            repo.pull_request_of("vc-decelev-tracked").await.unwrap().as_deref(),
+            repo.pull_request_of("vc-decelev-tracked")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("https://github.com/o/r/pull/3")
         );
         // The case `main` approved with no signed decision is never applied.
         assert!(!repo.claim_application("vc-decelev-admin").await.unwrap());
-        assert_eq!(repo.get("vc-decelev-admin").await.unwrap().unwrap().status, "approved");
+        assert_eq!(
+            repo.get("vc-decelev-admin").await.unwrap().unwrap().status,
+            "approved"
+        );
         // The new tables and columns are in place, and a new case runs.
-        repo.open_case(&case("vc-elev-new", CaseState::Pending)).await.unwrap();
+        repo.open_case(&case("vc-elev-new", CaseState::Pending))
+            .await
+            .unwrap();
         assert_eq!(repo.transitions_for("vc-elev-new").await.unwrap().len(), 1);
         assert!(repo.supersession_inbox(None).await.unwrap().is_empty());
     }
@@ -3460,7 +3907,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_from_628fd90ac_opens_and_its_cases_can_be_reproposed() {
-        the_data_on_disk_is_kept_and_has_a_way_out(include_str!("testdata/schema_628fd90ac.sql")).await;
+        the_data_on_disk_is_kept_and_has_a_way_out(include_str!("testdata/schema_628fd90ac.sql"))
+            .await;
     }
 
     // -- a supersession in every state ------------
@@ -3475,14 +3923,26 @@ mod tests {
         let repo = repo_at(dir.path()).await;
         let cases = [
             (CaseState::Pending, E::Recorded, CaseState::Pending),
-            (CaseState::Approved, E::ApplicationStopped, CaseState::Superseded),
+            (
+                CaseState::Approved,
+                E::ApplicationStopped,
+                CaseState::Superseded,
+            ),
             (CaseState::Applying, E::PendingReview, CaseState::Applying),
-            (CaseState::Failed, E::ApplicationStopped, CaseState::Superseded),
+            (
+                CaseState::Failed,
+                E::ApplicationStopped,
+                CaseState::Superseded,
+            ),
             (CaseState::Elevating, E::PendingReview, CaseState::Elevating),
             (CaseState::Elevated, E::PendingReview, CaseState::Elevated),
             (CaseState::Abandoned, E::Recorded, CaseState::Abandoned),
             (CaseState::Expired, E::Recorded, CaseState::Expired),
-            (CaseState::PublishFailed, E::Recorded, CaseState::PublishFailed),
+            (
+                CaseState::PublishFailed,
+                E::Recorded,
+                CaseState::PublishFailed,
+            ),
             (CaseState::Superseded, E::Recorded, CaseState::Superseded),
         ];
         for (i, (state, effect, after)) in cases.into_iter().enumerate() {
@@ -3497,32 +3957,83 @@ mod tests {
             else {
                 panic!("replay")
             };
-            assert_eq!((s.effect, repo.get(&id).await.unwrap().unwrap().status), (effect, after.as_str().to_string()), "{state}");
-            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
-            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
+            assert_eq!(
+                (s.effect, repo.get(&id).await.unwrap().unwrap().status),
+                (effect, after.as_str().to_string()),
+                "{state}"
+            );
+            assert!(
+                !repo.claim_application(&id).await.unwrap(),
+                "{state}: claimed"
+            );
+            assert!(
+                !repo.retry_application(&id, "admin").await.unwrap(),
+                "{state}: retried"
+            );
         }
         // An application in flight stops at its next step, and the
         // supersession it was waiting on is then `application-stopped`.
         assert!(!repo.confirm_in_force("vc-elev-h1-2").await.unwrap());
-        assert_eq!(repo.get("vc-elev-h1-2").await.unwrap().unwrap().status, "superseded");
+        assert_eq!(
+            repo.get("vc-elev-h1-2").await.unwrap().unwrap().status,
+            "superseded"
+        );
         let rows = repo.supersessions(Some("vc-elev-h1-2")).await.unwrap();
-        assert_eq!((rows[0].effect, rows[0].case_status.as_str()), (E::ApplicationStopped, "superseded"));
+        assert_eq!(
+            (rows[0].effect, rows[0].case_status.as_str()),
+            (E::ApplicationStopped, "superseded")
+        );
         // The same when the application fails instead: superseded, not a
         // retryable `failed`.
-        repo.create_or_update(&case("vc-elev-h1-x", CaseState::Applying)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-h1-x", CaseState::Applying))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-h1-x", &"7".repeat(64)).await;
-        repo.record_supersession(&sup("vc-elev-h1-x", &"7".repeat(64), &"8".repeat(64), "reject", 2)).await.unwrap();
-        assert!(repo.mark_application_failed("vc-elev-h1-x", "no GitHub token").await.unwrap());
-        assert_eq!(repo.get("vc-elev-h1-x").await.unwrap().unwrap().status, "superseded");
+        repo.record_supersession(&sup(
+            "vc-elev-h1-x",
+            &"7".repeat(64),
+            &"8".repeat(64),
+            "reject",
+            2,
+        ))
+        .await
+        .unwrap();
+        assert!(repo
+            .mark_application_failed("vc-elev-h1-x", "no GitHub token")
+            .await
+            .unwrap());
+        assert_eq!(
+            repo.get("vc-elev-h1-x").await.unwrap().unwrap().status,
+            "superseded"
+        );
         // And when the pull request was already requested: recorded, with why.
-        repo.create_or_update(&case("vc-elev-h1-y", CaseState::Applying)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-h1-y", CaseState::Applying))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-h1-y", &"5".repeat(64)).await;
-        repo.record_supersession(&sup("vc-elev-h1-y", &"5".repeat(64), &"6".repeat(64), "reject", 2)).await.unwrap();
-        assert!(repo.mark_elevating("vc-elev-h1-y", "https://x/pull/5").await.unwrap());
-        let t = repo.latest_transition_into("vc-elev-h1-y", CaseState::Elevating).await.unwrap().unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-h1-y",
+            &"5".repeat(64),
+            &"6".repeat(64),
+            "reject",
+            2,
+        ))
+        .await
+        .unwrap();
+        assert!(repo
+            .mark_elevating("vc-elev-h1-y", "https://x/pull/5")
+            .await
+            .unwrap());
+        let t = repo
+            .latest_transition_into("vc-elev-h1-y", CaseState::Elevating)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(t.reason.unwrap().contains("superseded"));
         // A non-elevation case already written back: pending review, as before.
-        repo.create_or_update(&case("kanban-h1", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("kanban-h1", CaseState::Approved))
+            .await
+            .unwrap();
         repo.record_unapplied_decision(&StoredDecision {
             case_id: "kanban-h1".into(),
             outcome: "approve".into(),
@@ -3536,7 +4047,13 @@ mod tests {
         .await
         .unwrap();
         let SupersessionOutcome::Recorded(s) = repo
-            .record_supersession(&sup("kanban-h1", &"4".repeat(64), &"3".repeat(64), "reject", 2))
+            .record_supersession(&sup(
+                "kanban-h1",
+                &"4".repeat(64),
+                &"3".repeat(64),
+                "reject",
+                2,
+            ))
             .await
             .unwrap()
         else {
@@ -3552,23 +4069,71 @@ mod tests {
     /// say it is not retryable, and a re-proposal remains the way out.
     #[tokio::test]
     async fn r4_h1_the_retry_route_refuses_a_failed_case_whose_approval_is_not_in_force() {
-        use crate::handlers::enrichment_proposals_handler::{case_history_body, lifecycle_status_body, retry_application_body};
+        use crate::handlers::enrichment_proposals_handler::{
+            case_history_body, lifecycle_status_body, retry_application_body,
+        };
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-old-failed", &"1".repeat(64)).await;
-        repo.record_supersession(&sup("vc-elev-old-failed", &"1".repeat(64), &"2".repeat(64), "reject", 2)).await.unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-old-failed",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "reject",
+            2,
+        ))
+        .await
+        .unwrap();
         // As the old version left it.
-        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Failed)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-old-failed", CaseState::Failed))
+            .await
+            .unwrap();
         let (code, body) = retry_application_body(&repo, "vc-elev-old-failed", "admin").await;
-        assert_eq!((code.as_u16(), body["code"].as_str()), (409, Some("approval_superseded")), "{body}");
-        assert!(!repo.retry_application("vc-elev-old-failed", "admin").await.unwrap());
-        assert_eq!(repo.get("vc-elev-old-failed").await.unwrap().unwrap().status, "failed");
-        let history = case_history_body(&repo, "vc-elev-old-failed").await.unwrap();
-        assert_eq!((history["retry"]["retryable"].as_bool(), history["retry"]["code"].as_str()), (Some(false), Some("approval_superseded")));
+        assert_eq!(
+            (code.as_u16(), body["code"].as_str()),
+            (409, Some("approval_superseded")),
+            "{body}"
+        );
+        assert!(!repo
+            .retry_application("vc-elev-old-failed", "admin")
+            .await
+            .unwrap());
+        assert_eq!(
+            repo.get("vc-elev-old-failed")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "failed"
+        );
+        let history = case_history_body(&repo, "vc-elev-old-failed")
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                history["retry"]["retryable"].as_bool(),
+                history["retry"]["code"].as_str()
+            ),
+            (Some(false), Some("approval_superseded"))
+        );
         let status = lifecycle_status_body(&repo).await.unwrap();
-        let row = status["failed"].as_array().unwrap().iter().find(|r| r["case_id"] == "vc-elev-old-failed").unwrap().clone();
-        assert_eq!((row["retryable"].as_bool(), row["retry_refusal"]["code"].as_str()), (Some(false), Some("approval_superseded")));
+        let row = status["failed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["case_id"] == "vc-elev-old-failed")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (
+                row["retryable"].as_bool(),
+                row["retry_refusal"]["code"].as_str()
+            ),
+            (Some(false), Some("approval_superseded"))
+        );
         let all = repo.list(None, 10, 0).await.unwrap();
         assert_eq!(next_generation("vc-elev-old-failed", &all), Ok(2));
     }
@@ -3580,20 +4145,48 @@ mod tests {
     async fn r4_l2_the_outcome_in_force_follows_the_chain_not_the_latest_date() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-l2", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-l2", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-l2", &"1".repeat(64)).await;
         // A higher role rejects the approval (signed at 10)…
-        repo.record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"2".repeat(64), "reject", 10)).await.unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-l2",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "reject",
+            10,
+        ))
+        .await
+        .unwrap();
         // …and the original signer's re-approval of the same decision,
         // dated 600 s ahead, arrives afterwards: a second successor, refused.
         assert!(matches!(
-            repo.record_supersession(&sup("vc-elev-l2", &"1".repeat(64), &"3".repeat(64), "approve", 610)).await,
+            repo.record_supersession(&sup(
+                "vc-elev-l2",
+                &"1".repeat(64),
+                &"3".repeat(64),
+                "approve",
+                610
+            ))
+            .await,
             Err(EnrichmentStoreError::SecondSuccessor(_))
         ));
         let f = repo.outcome_in_force("vc-elev-l2").await.unwrap().unwrap();
-        assert_eq!((f.event_id.as_str(), f.outcome.as_str(), f.depth), ("2".repeat(64).as_str(), "reject", 1));
+        assert_eq!(
+            (f.event_id.as_str(), f.outcome.as_str(), f.depth),
+            ("2".repeat(64).as_str(), "reject", 1)
+        );
         // A link deeper in the chain wins over an earlier-dated one higher up.
-        repo.record_supersession(&sup("vc-elev-l2", &"2".repeat(64), &"4".repeat(64), "approve", 5)).await.unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-l2",
+            &"2".repeat(64),
+            &"4".repeat(64),
+            "approve",
+            5,
+        ))
+        .await
+        .unwrap();
         let f = repo.outcome_in_force("vc-elev-l2").await.unwrap().unwrap();
         assert_eq!((f.event_id, f.depth), ("4".repeat(64), 2));
     }
@@ -3607,30 +4200,65 @@ mod tests {
         let repo = repo_at(dir.path()).await;
         let earlier = ProcessMarker::fresh(now_ms() - 60_000);
         for id in ["vc-elev-m1-mine", "vc-elev-m1-old", "vc-elev-m1-legacy"] {
-            repo.create_or_update(&case(id, CaseState::Approved)).await.unwrap();
-            seed_signed_approval(&repo, id, &format!("{:0>64}", id.len() + id.chars().last().unwrap() as usize)).await;
+            repo.create_or_update(&case(id, CaseState::Approved))
+                .await
+                .unwrap();
+            seed_signed_approval(
+                &repo,
+                id,
+                &format!("{:0>64}", id.len() + id.chars().last().unwrap() as usize),
+            )
+            .await;
         }
-        assert!(repo.claim_application_as("vc-elev-m1-old", &earlier).await.unwrap());
+        assert!(repo
+            .claim_application_as("vc-elev-m1-old", &earlier)
+            .await
+            .unwrap());
         assert!(repo.claim_application("vc-elev-m1-mine").await.unwrap());
         // A row from before the transition log: `applying`, no claim logged.
-        repo.create_or_update(&case("vc-elev-m1-legacy", CaseState::Applying)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-m1-legacy", CaseState::Applying))
+            .await
+            .unwrap();
         // This process boots after the earlier one's claim.
         let me = ProcessMarker::fresh(now_ms() + 1);
         // Seen from `me`, all three are interrupted: the old claim, the
         // legacy row, and the claim this test's own process took, which
         // carries another process id and predates `me`'s start.
-        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await.unwrap();
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me)
+            .await
+            .unwrap();
         assert_eq!(n, 3);
         for id in ["vc-elev-m1-old", "vc-elev-m1-legacy", "vc-elev-m1-mine"] {
-            assert_eq!(repo.get(id).await.unwrap().unwrap().status, "failed", "{id}");
+            assert_eq!(
+                repo.get(id).await.unwrap().unwrap().status,
+                "failed",
+                "{id}"
+            );
         }
         // …whereas the process itself never fails its own claim.
-        repo.create_or_update(&case("vc-elev-m1-live", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-m1-live", CaseState::Approved))
+            .await
+            .unwrap();
         seed_signed_approval(&repo, "vc-elev-m1-live", &"9".repeat(64)).await;
-        assert!(repo.claim_application_as("vc-elev-m1-live", &me).await.unwrap());
-        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me).await.unwrap(), 0);
-        assert_eq!(repo.get("vc-elev-m1-live").await.unwrap().unwrap().status, "applying");
-        let claim = repo.latest_transition_into("vc-elev-m1-live", CaseState::Applying).await.unwrap().unwrap();
+        assert!(repo
+            .claim_application_as("vc-elev-m1-live", &me)
+            .await
+            .unwrap());
+        assert_eq!(
+            crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-m1-", &me)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            repo.get("vc-elev-m1-live").await.unwrap().unwrap().status,
+            "applying"
+        );
+        let claim = repo
+            .latest_transition_into("vc-elev-m1-live", CaseState::Applying)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(claim.detail, Some(me.claim_detail()));
     }
 
@@ -3645,10 +4273,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
         let mut gate = DriveGate::default();
-        repo.create_or_update(&case("vc-elev-gate", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-gate", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-gate", &"6".repeat(64), true).await;
         // The bell rings at boot: the drive asks the gate first.
-        let early = if gate.may_drive() { repo.claim_application("vc-elev-gate").await.unwrap() } else { false };
+        let early = if gate.may_drive() {
+            repo.claim_application("vc-elev-gate").await.unwrap()
+        } else {
+            false
+        };
         assert!(!early, "a drive claimed before reconciliation");
         let report = reconcile_at_boot(&repo, "vc-elev-gate").await.unwrap();
         assert_eq!(report.interrupted, 0);
@@ -3724,17 +4358,23 @@ mod tests {
     /// Boot, as both actors run it for their prefix (the store part).
     async fn boot(repo: &SqliteEnrichmentRepository) {
         for p in ELEVATION_CASE_PREFIXES {
-            crate::actors::case_application::reconcile_at_boot(repo, p).await.unwrap();
+            crate::actors::case_application::reconcile_at_boot(repo, p)
+                .await
+                .unwrap();
         }
     }
 
-    async fn every_old_row_can_leave_or_is_deliberately_terminal(schema: &str, with_superseded: bool) {
+    async fn every_old_row_can_leave_or_is_deliberately_terminal(
+        schema: &str,
+        with_superseded: bool,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("enrichment.sqlite3");
         {
             let c = rusqlite::Connection::open(&path).unwrap();
             c.execute_batch(schema).unwrap();
-            c.execute_batch(&every_old_status_rows(with_superseded)).unwrap();
+            c.execute_batch(&every_old_status_rows(with_superseded))
+                .unwrap();
         }
         let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
         boot(&repo).await;
@@ -3742,12 +4382,15 @@ mod tests {
         assert_eq!(all.len(), if with_superseded { 32 } else { 30 });
         let mut stuck = Vec::new();
         for p in &all {
-            let state = CaseState::parse(&p.status).unwrap_or_else(|| panic!("{} has an unreadable status {}", p.case_id, p.status));
+            let state = CaseState::parse(&p.status)
+                .unwrap_or_else(|| panic!("{} has an unreadable status {}", p.case_id, p.status));
             let base = generation_of(&p.case_id).0;
             let way_out = match state {
                 // Deliberately terminal and permanent: merged into the corpus.
                 CaseState::Elevated => next_generation(base, &all).is_err(),
-                s if s.is_terminal() || s == CaseState::Failed => next_generation(base, &all).is_ok(),
+                s if s.is_terminal() || s == CaseState::Failed => {
+                    next_generation(base, &all).is_ok()
+                }
                 CaseState::Pending => {
                     // Bound: a decision or expiry; unbound: re-proposable now.
                     recorded_request_id(p).is_some() || next_generation(base, &all).is_ok()
@@ -3768,17 +4411,28 @@ mod tests {
                 stuck.push(format!("{} ({})", p.case_id, p.status));
             }
         }
-        assert!(stuck.is_empty(), "rows with no way out after boot: {stuck:?}");
+        assert!(
+            stuck.is_empty(),
+            "rows with no way out after boot: {stuck:?}"
+        );
     }
 
     #[tokio::test]
     async fn r4_m2_every_row_a_main_database_holds_can_leave_or_is_deliberately_terminal() {
-        every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_main.sql"), false).await;
+        every_old_row_can_leave_or_is_deliberately_terminal(
+            include_str!("testdata/schema_main.sql"),
+            false,
+        )
+        .await;
     }
 
     #[tokio::test]
     async fn r4_m2_every_row_a_7a5624582_database_holds_can_leave_or_is_deliberately_terminal() {
-        every_old_row_can_leave_or_is_deliberately_terminal(include_str!("testdata/schema_7a5624582.sql"), true).await;
+        every_old_row_can_leave_or_is_deliberately_terminal(
+            include_str!("testdata/schema_7a5624582.sql"),
+            true,
+        )
+        .await;
     }
 
     // -- refusals, expiry and claims (2026-12-21) ---------------------------------
@@ -3793,32 +4447,68 @@ mod tests {
     async fn r6_f2_an_approval_reinstated_by_a_supersession_is_never_applied_from_any_state() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        for (i, state) in [CaseState::Applying, CaseState::Approved, CaseState::Failed].into_iter().enumerate() {
+        for (i, state) in [CaseState::Applying, CaseState::Approved, CaseState::Failed]
+            .into_iter()
+            .enumerate()
+        {
             let id = format!("vc-elev-f2-{i}");
-            repo.create_or_update(&case(&id, CaseState::Approved)).await.unwrap();
+            repo.create_or_update(&case(&id, CaseState::Approved))
+                .await
+                .unwrap();
             let a = format!("a{i:0>63}");
             seed_approval(&repo, &id, &a, true).await;
             match state {
                 CaseState::Applying => assert!(repo.claim_application(&id).await.unwrap()),
                 CaseState::Failed => {
                     assert!(repo.claim_application(&id).await.unwrap());
-                    assert!(repo.mark_application_failed(&id, "no GitHub token").await.unwrap());
+                    assert!(repo
+                        .mark_application_failed(&id, "no GitHub token")
+                        .await
+                        .unwrap());
                 }
                 _ => {}
             }
             let (s1, s2) = (format!("b{i:0>63}"), format!("c{i:0>63}"));
-            repo.record_supersession(&sup(&id, &a, &s1, "reject", 2)).await.unwrap();
-            repo.record_supersession(&sup(&id, &s1, &s2, "approve", 3)).await.unwrap();
+            repo.record_supersession(&sup(&id, &a, &s1, "reject", 2))
+                .await
+                .unwrap();
+            repo.record_supersession(&sup(&id, &s1, &s2, "approve", 3))
+                .await
+                .unwrap();
             let f = repo.outcome_in_force(&id).await.unwrap().unwrap();
-            assert_eq!((f.outcome.as_str(), f.depth), ("approve", 2), "{state}: the re-approval is in force");
-            assert!(!f.permits_application(), "{state}: a reinstated approval permits application");
+            assert_eq!(
+                (f.outcome.as_str(), f.depth),
+                ("approve", 2),
+                "{state}: the re-approval is in force"
+            );
+            assert!(
+                !f.permits_application(),
+                "{state}: a reinstated approval permits application"
+            );
             // The application's next step stops it (a no-op outside `applying`).
-            assert!(!repo.confirm_in_force(&id).await.unwrap(), "{state}: the pull request would be requested");
-            assert_eq!(repo.get(&id).await.unwrap().unwrap().status, "superseded", "{state}");
-            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
-            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
+            assert!(
+                !repo.confirm_in_force(&id).await.unwrap(),
+                "{state}: the pull request would be requested"
+            );
+            assert_eq!(
+                repo.get(&id).await.unwrap().unwrap().status,
+                "superseded",
+                "{state}"
+            );
+            assert!(
+                !repo.claim_application(&id).await.unwrap(),
+                "{state}: claimed"
+            );
+            assert!(
+                !repo.retry_application(&id, "admin").await.unwrap(),
+                "{state}: retried"
+            );
             let all = repo.list(None, 50, 0).await.unwrap();
-            assert_eq!(next_generation(&id, &all), Ok(2), "{state}: not re-proposable");
+            assert_eq!(
+                next_generation(&id, &all),
+                Ok(2),
+                "{state}: not re-proposable"
+            );
             // Nothing that was waiting on the application is left pending review.
             for s in repo.supersessions(Some(&id)).await.unwrap() {
                 assert_ne!(
@@ -3839,33 +4529,62 @@ mod tests {
     async fn r6_f3_a_second_successor_of_one_decision_is_refused_whatever_its_date() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-f3", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-f3", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-f3", &"1".repeat(64), true).await;
         assert!(repo.claim_application("vc-elev-f3").await.unwrap());
         // A higher role's reject, signed at 500.
-        repo.record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"2".repeat(64), "reject", 500))
-            .await
-            .unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-f3",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "reject",
+            500,
+        ))
+        .await
+        .unwrap();
         // The original approver's sibling approval of the same decision,
         // backdated to 101 (valid: no earlier than the decision it names).
         let r = repo
-            .record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"3".repeat(64), "approve", 101))
+            .record_supersession(&sup(
+                "vc-elev-f3",
+                &"1".repeat(64),
+                &"3".repeat(64),
+                "approve",
+                101,
+            ))
             .await;
         let e = r.expect_err("a second successor of one decision was recorded");
         assert!(e.to_string().contains("successor"), "{e}");
-        assert_eq!(repo.supersessions(Some("vc-elev-f3")).await.unwrap().len(), 1);
+        assert_eq!(
+            repo.supersessions(Some("vc-elev-f3")).await.unwrap().len(),
+            1
+        );
         let f = repo.outcome_in_force("vc-elev-f3").await.unwrap().unwrap();
         assert_eq!((f.event_id, f.outcome.as_str()), ("2".repeat(64), "reject"));
         // So the application stops at its next step.
         assert!(!repo.confirm_in_force("vc-elev-f3").await.unwrap());
         // Dated after the first successor: refused just the same.
         assert!(repo
-            .record_supersession(&sup("vc-elev-f3", &"1".repeat(64), &"4".repeat(64), "approve", 900))
+            .record_supersession(&sup(
+                "vc-elev-f3",
+                &"1".repeat(64),
+                &"4".repeat(64),
+                "approve",
+                900
+            ))
             .await
             .is_err());
         // A successor of the successor (the chain) is still recorded.
         assert!(repo
-            .record_supersession(&sup("vc-elev-f3", &"2".repeat(64), &"5".repeat(64), "approve", 600))
+            .record_supersession(&sup(
+                "vc-elev-f3",
+                &"2".repeat(64),
+                &"5".repeat(64),
+                "approve",
+                600
+            ))
             .await
             .is_ok());
     }
@@ -3879,21 +4598,44 @@ mod tests {
     async fn r6_f5_a_claim_by_another_process_is_interrupted_whatever_the_clock_says() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-f5", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-f5", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-f5", &"5".repeat(64), true).await;
         let before = ProcessMarker::fresh(now_ms());
-        assert!(repo.claim_application_as("vc-elev-f5", &before).await.unwrap());
+        assert!(repo
+            .claim_application_as("vc-elev-f5", &before)
+            .await
+            .unwrap());
         // The next process starts under a clock 60 s behind the claim.
         let behind = ProcessMarker::fresh(now_ms() - 60_000);
-        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5", &behind).await.unwrap();
+        let n = crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5", &behind)
+            .await
+            .unwrap();
         assert_eq!(n, 1, "the interrupted claim was taken for a live one");
-        assert_eq!(repo.get("vc-elev-f5").await.unwrap().unwrap().status, "failed");
+        assert_eq!(
+            repo.get("vc-elev-f5").await.unwrap().unwrap().status,
+            "failed"
+        );
         // A claim this process took is still never failed.
-        repo.create_or_update(&case("vc-elev-f5-mine", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-f5-mine", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-f5-mine", &"6".repeat(64), true).await;
-        assert!(repo.claim_application_as("vc-elev-f5-mine", &behind).await.unwrap());
-        assert_eq!(crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind).await.unwrap(), 0);
-        assert_eq!(repo.get("vc-elev-f5-mine").await.unwrap().unwrap().status, "applying");
+        assert!(repo
+            .claim_application_as("vc-elev-f5-mine", &behind)
+            .await
+            .unwrap());
+        assert_eq!(
+            crate::actors::case_application::fail_interrupted_as(&repo, "vc-elev-f5-mine", &behind)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            repo.get("vc-elev-f5-mine").await.unwrap().unwrap().status,
+            "applying"
+        );
     }
 
     /// F7: a failed case whose approval was recorded before signed events
@@ -3903,16 +4645,30 @@ mod tests {
     /// `failed → approved → applying → failed`.
     #[tokio::test]
     async fn r6_f7_a_failed_case_whose_approval_cannot_be_readmitted_is_not_retryable() {
-        use crate::handlers::enrichment_proposals_handler::{case_history_body, retry_application_body};
+        use crate::handlers::enrichment_proposals_handler::{
+            case_history_body, retry_application_body,
+        };
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-f7", CaseState::Failed)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-f7", CaseState::Failed))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-f7", &"7".repeat(64), false).await;
         let (code, body) = retry_application_body(&repo, "vc-elev-f7", "admin").await;
-        assert_eq!((code.as_u16(), body["code"].as_str()), (409, Some("approval_not_readmittable")), "{body}");
-        assert!(body["error"].as_str().unwrap().contains("re-propose"), "{body}");
+        assert_eq!(
+            (code.as_u16(), body["code"].as_str()),
+            (409, Some("approval_not_readmittable")),
+            "{body}"
+        );
+        assert!(
+            body["error"].as_str().unwrap().contains("re-propose"),
+            "{body}"
+        );
         assert!(!repo.retry_application("vc-elev-f7", "admin").await.unwrap());
-        assert_eq!(repo.get("vc-elev-f7").await.unwrap().unwrap().status, "failed");
+        assert_eq!(
+            repo.get("vc-elev-f7").await.unwrap().unwrap().status,
+            "failed"
+        );
         let history = case_history_body(&repo, "vc-elev-f7").await.unwrap();
         assert_eq!(history["retry"]["retryable"].as_bool(), Some(false));
         let all = repo.list(None, 10, 0).await.unwrap();
@@ -3928,7 +4684,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
         for (id, unsigned) in [("vc-elev-f8-none", false), ("vc-elev-f8-unsigned", true)] {
-            repo.create_or_update(&case(id, CaseState::Applying)).await.unwrap();
+            repo.create_or_update(&case(id, CaseState::Applying))
+                .await
+                .unwrap();
             if unsigned {
                 repo.record_unapplied_decision(&StoredDecision {
                     case_id: id.into(),
@@ -3941,12 +4699,18 @@ mod tests {
                 .unwrap();
             }
         }
-        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-f8-").await.unwrap();
+        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-f8-")
+            .await
+            .unwrap();
         let all = repo.list(None, 10, 0).await.unwrap();
         for id in ["vc-elev-f8-none", "vc-elev-f8-unsigned"] {
             let last = repo.transitions_for(id).await.unwrap().pop().unwrap();
             assert_eq!(last.from_status.as_deref(), Some("applying"), "{id}");
-            assert_eq!(last.cause, Cause::Legacy.as_str(), "{id}: logged as {last:?}");
+            assert_eq!(
+                last.cause,
+                Cause::Legacy.as_str(),
+                "{id}: logged as {last:?}"
+            );
             assert!(last.reason.unwrap().contains("signed approval"), "{id}");
             assert!(repo.supersessions(Some(id)).await.unwrap().is_empty());
             assert_eq!(next_generation(id, &all), Ok(2), "{id}");
@@ -3961,33 +4725,56 @@ mod tests {
     /// interrupted applications were handled for the life of the process.
     #[tokio::test]
     async fn r6_f6_the_drive_gate_opens_only_after_a_boot_reconciliation_succeeds() {
-        use crate::actors::case_application::{reconcile_at_boot_as, DriveGate, RECONCILE_BACKOFF_MAX};
+        use crate::actors::case_application::{
+            reconcile_at_boot_as, DriveGate, RECONCILE_BACKOFF_MAX,
+        };
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-f6", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-f6", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-f6", &"6".repeat(64), true).await;
         let before = ProcessMarker::fresh(now_ms());
-        assert!(repo.claim_application_as("vc-elev-f6", &before).await.unwrap());
+        assert!(repo
+            .claim_application_as("vc-elev-f6", &before)
+            .await
+            .unwrap());
         let me = ProcessMarker::fresh(now_ms());
         let raw = rusqlite::Connection::open(dir.path().join("enrichment.sqlite3")).unwrap();
-        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away").unwrap();
+        raw.execute_batch("ALTER TABLE enrichment_proposals RENAME TO enrichment_proposals_away")
+            .unwrap();
         let mut gate = DriveGate::default();
         let first = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await;
-        assert!(first.is_err(), "a reconciliation that could not read the store reported success");
-        assert_eq!(gate.reconciled(first.is_ok()), Some(std::time::Duration::from_secs(2)));
+        assert!(
+            first.is_err(),
+            "a reconciliation that could not read the store reported success"
+        );
+        assert_eq!(
+            gate.reconciled(first.is_ok()),
+            Some(std::time::Duration::from_secs(2))
+        );
         assert!(!gate.may_drive());
         let second = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await;
-        assert_eq!(gate.reconciled(second.is_ok()), Some(std::time::Duration::from_secs(4)));
+        assert_eq!(
+            gate.reconciled(second.is_ok()),
+            Some(std::time::Duration::from_secs(4))
+        );
         assert!(!gate.may_drive());
         for _ in 0..20 {
             assert!(gate.reconciled(false).unwrap() <= RECONCILE_BACKOFF_MAX);
         }
-        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals").unwrap();
-        let third = reconcile_at_boot_as(&repo, "vc-elev-f6", &me).await.unwrap();
+        raw.execute_batch("ALTER TABLE enrichment_proposals_away RENAME TO enrichment_proposals")
+            .unwrap();
+        let third = reconcile_at_boot_as(&repo, "vc-elev-f6", &me)
+            .await
+            .unwrap();
         assert_eq!(third.interrupted, 1);
         assert_eq!(gate.reconciled(true), None);
         assert!(gate.may_drive());
-        assert_eq!(repo.get("vc-elev-f6").await.unwrap().unwrap().status, "failed");
+        assert_eq!(
+            repo.get("vc-elev-f6").await.unwrap().unwrap().status,
+            "failed"
+        );
     }
 
     /// A link whose signed action contains U+001F cannot make
@@ -3997,23 +4784,46 @@ mod tests {
     async fn r8_n4_a_separator_inside_an_action_does_not_defeat_the_chain_rule() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-n4", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-n4", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-n4", &"1".repeat(64), true).await;
         assert!(repo.claim_application("vc-elev-n4").await.unwrap());
-        repo.record_supersession(&sup("vc-elev-n4", &"1".repeat(64), &"2".repeat(64), "approve\u{1f}approve", 2))
-            .await
-            .unwrap();
-        repo.record_supersession(&sup("vc-elev-n4", &"2".repeat(64), &"3".repeat(64), "approve", 3))
-            .await
-            .unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-n4",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "approve\u{1f}approve",
+            2,
+        ))
+        .await
+        .unwrap();
+        repo.record_supersession(&sup(
+            "vc-elev-n4",
+            &"2".repeat(64),
+            &"3".repeat(64),
+            "approve",
+            3,
+        ))
+        .await
+        .unwrap();
         let f = repo.outcome_in_force("vc-elev-n4").await.unwrap().unwrap();
         assert!(!f.chain_all_approval, "{f:?}");
-        assert!(!repo.confirm_in_force("vc-elev-n4").await.unwrap(), "applied past a crafted middle link");
+        assert!(
+            !repo.confirm_in_force("vc-elev-n4").await.unwrap(),
+            "applied past a crafted middle link"
+        );
     }
 
     /// A refused supersession as the relay intake keeps it: the signed
     /// event's content names the action.
-    fn refused_sibling(case_id: &str, target: &str, id: &str, action: &str, received_at_ms: i64) -> ParkedSupersession {
+    fn refused_sibling(
+        case_id: &str,
+        target: &str,
+        id: &str,
+        action: &str,
+        received_at_ms: i64,
+    ) -> ParkedSupersession {
         ParkedSupersession {
             superseding_event_id: id.into(),
             case_id: case_id.into(),
@@ -4034,14 +4844,26 @@ mod tests {
     /// Record `second` as a successor of `target` the way the relay intake
     /// does: the store refuses it as a second successor, and the intake keeps
     /// the refusal with its reason.
-    async fn refuse_as_second(repo: &SqliteEnrichmentRepository, case_id: &str, target: &str, second: &str, action: &str) {
-        let why = match repo.record_supersession(&sup(case_id, target, second, action, 7)).await {
+    async fn refuse_as_second(
+        repo: &SqliteEnrichmentRepository,
+        case_id: &str,
+        target: &str,
+        second: &str,
+        action: &str,
+    ) {
+        let why = match repo
+            .record_supersession(&sup(case_id, target, second, action, 7))
+            .await
+        {
             Err(EnrichmentStoreError::SecondSuccessor(why)) => why,
             other => panic!("{case_id}: {second} was not refused as a second successor: {other:?}"),
         };
-        repo.refuse_supersession(&refused_sibling(case_id, target, second, action, now_ms()), &why)
-            .await
-            .unwrap();
+        repo.refuse_supersession(
+            &refused_sibling(case_id, target, second, action, now_ms()),
+            &why,
+        )
+        .await
+        .unwrap();
     }
 
     /// Two successors of one decision that disagree in class
@@ -4055,42 +4877,89 @@ mod tests {
     async fn r8_n2_siblings_that_disagree_in_class_never_apply_whichever_was_kept() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        for (i, state) in [CaseState::Approved, CaseState::Applying, CaseState::Failed].into_iter().enumerate() {
+        for (i, state) in [CaseState::Approved, CaseState::Applying, CaseState::Failed]
+            .into_iter()
+            .enumerate()
+        {
             let id = format!("vc-elev-n2-{i}");
-            repo.create_or_update(&case(&id, CaseState::Approved)).await.unwrap();
+            repo.create_or_update(&case(&id, CaseState::Approved))
+                .await
+                .unwrap();
             let a = format!("a{i:0>63}");
             seed_approval(&repo, &id, &a, true).await;
             if state != CaseState::Approved {
                 assert!(repo.claim_application(&id).await.unwrap());
             }
             if state == CaseState::Failed {
-                assert!(repo.mark_application_failed(&id, "no GitHub token").await.unwrap());
+                assert!(repo
+                    .mark_application_failed(&id, "no GitHub token")
+                    .await
+                    .unwrap());
             }
             // P (approve) arrived first and is recorded; R (reject) second.
             let (p, r) = (format!("b{i:0>63}"), format!("c{i:0>63}"));
-            repo.record_supersession(&sup(&id, &a, &p, "approve", 9)).await.unwrap();
+            repo.record_supersession(&sup(&id, &a, &p, "approve", 9))
+                .await
+                .unwrap();
             refuse_as_second(&repo, &id, &a, &r, "reject").await;
             let f = repo.outcome_in_force(&id).await.unwrap().unwrap();
-            assert!(!f.permits_application(), "{state}: siblings that disagree permit application: {f:?}");
-            assert!(!repo.confirm_in_force(&id).await.unwrap(), "{state}: the pull request would be requested");
-            assert!(!repo.claim_application(&id).await.unwrap(), "{state}: claimed");
-            assert!(!repo.retry_application(&id, "admin").await.unwrap(), "{state}: retried");
-            assert_eq!(repo.get(&id).await.unwrap().unwrap().status, "superseded", "{state}");
+            assert!(
+                !f.permits_application(),
+                "{state}: siblings that disagree permit application: {f:?}"
+            );
+            assert!(
+                !repo.confirm_in_force(&id).await.unwrap(),
+                "{state}: the pull request would be requested"
+            );
+            assert!(
+                !repo.claim_application(&id).await.unwrap(),
+                "{state}: claimed"
+            );
+            assert!(
+                !repo.retry_application(&id, "admin").await.unwrap(),
+                "{state}: retried"
+            );
+            assert_eq!(
+                repo.get(&id).await.unwrap().unwrap().status,
+                "superseded",
+                "{state}"
+            );
             let last = repo.transitions_for(&id).await.unwrap().pop().unwrap();
             assert!(
-                last.reason.as_deref().is_some_and(|r| r.contains("conflicting supersessions")),
+                last.reason
+                    .as_deref()
+                    .is_some_and(|r| r.contains("conflicting supersessions")),
                 "{state}: {last:?}"
             );
             let all = repo.list(None, 50, 0).await.unwrap();
-            assert_eq!(next_generation(&id, &all), Ok(2), "{state}: not re-proposable");
+            assert_eq!(
+                next_generation(&id, &all),
+                Ok(2),
+                "{state}: not re-proposable"
+            );
         }
         // Control: two approval-class successors (the second refused) apply.
-        repo.create_or_update(&case("vc-elev-n2-ok", CaseState::Approved)).await.unwrap();
-        seed_approval(&repo, "vc-elev-n2-ok", &"d".repeat(64), true).await;
-        repo.record_supersession(&sup("vc-elev-n2-ok", &"d".repeat(64), &"e".repeat(64), "approve", 9))
+        repo.create_or_update(&case("vc-elev-n2-ok", CaseState::Approved))
             .await
             .unwrap();
-        refuse_as_second(&repo, "vc-elev-n2-ok", &"d".repeat(64), &"f".repeat(64), "approve").await;
+        seed_approval(&repo, "vc-elev-n2-ok", &"d".repeat(64), true).await;
+        repo.record_supersession(&sup(
+            "vc-elev-n2-ok",
+            &"d".repeat(64),
+            &"e".repeat(64),
+            "approve",
+            9,
+        ))
+        .await
+        .unwrap();
+        refuse_as_second(
+            &repo,
+            "vc-elev-n2-ok",
+            &"d".repeat(64),
+            &"f".repeat(64),
+            "approve",
+        )
+        .await;
         assert!(repo.claim_application("vc-elev-n2-ok").await.unwrap());
         assert!(repo.confirm_in_force("vc-elev-n2-ok").await.unwrap());
     }
@@ -4102,11 +4971,25 @@ mod tests {
     async fn r8_n2_parked_supersessions_settle_in_received_order() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-n2p", CaseState::Approved)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-n2p", CaseState::Approved))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-n2p", &"1".repeat(64), true).await;
-        let mut r = refused_sibling("vc-elev-n2p", &"1".repeat(64), &"2".repeat(64), "reject", 1_000);
+        let mut r = refused_sibling(
+            "vc-elev-n2p",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "reject",
+            1_000,
+        );
         r.signed_at_s = 500;
-        let mut p = refused_sibling("vc-elev-n2p", &"1".repeat(64), &"3".repeat(64), "approve", 2_000);
+        let mut p = refused_sibling(
+            "vc-elev-n2p",
+            &"1".repeat(64),
+            &"3".repeat(64),
+            "approve",
+            2_000,
+        );
         p.signed_at_s = 101;
         assert!(repo.park_supersession(&r).await.unwrap());
         assert!(repo.park_supersession(&p).await.unwrap());
@@ -4117,7 +5000,11 @@ mod tests {
             .into_iter()
             .map(|s| s.superseding_event_id)
             .collect();
-        assert_eq!(order, vec!["2".repeat(64), "3".repeat(64)], "settled by signed date, not received order");
+        assert_eq!(
+            order,
+            vec!["2".repeat(64), "3".repeat(64)],
+            "settled by signed date, not received order"
+        );
     }
 
     /// A supersession of a LEGACY `approved` row that carries a
@@ -4134,16 +5021,32 @@ mod tests {
         // A pre-JSON signed approval, as an earlier version recorded it.
         seed_approval(&repo, "vc-elev-n3", &"1".repeat(64), false).await;
         let SupersessionOutcome::Recorded(s) = repo
-            .record_supersession(&sup("vc-elev-n3", &"1".repeat(64), &"2".repeat(64), "reject", 5))
+            .record_supersession(&sup(
+                "vc-elev-n3",
+                &"1".repeat(64),
+                &"2".repeat(64),
+                "reject",
+                5,
+            ))
             .await
             .unwrap()
         else {
             panic!("not recorded")
         };
-        assert_eq!(s.effect, SupersessionEffect::PendingReview, "the pull request was declared never opened");
-        assert_eq!(repo.get("vc-elev-n3").await.unwrap().unwrap().status, "approved");
+        assert_eq!(
+            s.effect,
+            SupersessionEffect::PendingReview,
+            "the pull request was declared never opened"
+        );
+        assert_eq!(
+            repo.get("vc-elev-n3").await.unwrap().unwrap().status,
+            "approved"
+        );
         repo.reconcile_legacy_cases("vc-elev-n3").await.unwrap();
-        assert_eq!(repo.get("vc-elev-n3").await.unwrap().unwrap().status, "elevating");
+        assert_eq!(
+            repo.get("vc-elev-n3").await.unwrap().unwrap().status,
+            "elevating"
+        );
         assert_eq!(
             repo.pull_request_of("vc-elev-n3").await.unwrap().as_deref(),
             Some("https://github.com/o/r/pull/7")
@@ -4158,13 +5061,24 @@ mod tests {
     async fn r8_n3_a_legacy_elevating_row_superseded_before_boot_ends_superseded() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-n3e", CaseState::Elevating)).await.unwrap();
-        seed_approval(&repo, "vc-elev-n3e", &"1".repeat(64), true).await;
-        repo.record_supersession(&sup("vc-elev-n3e", &"1".repeat(64), &"2".repeat(64), "reject", 5))
+        repo.create_or_update(&case("vc-elev-n3e", CaseState::Elevating))
             .await
             .unwrap();
+        seed_approval(&repo, "vc-elev-n3e", &"1".repeat(64), true).await;
+        repo.record_supersession(&sup(
+            "vc-elev-n3e",
+            &"1".repeat(64),
+            &"2".repeat(64),
+            "reject",
+            5,
+        ))
+        .await
+        .unwrap();
         repo.reconcile_legacy_cases("vc-elev-n3e").await.unwrap();
-        assert_eq!(repo.get("vc-elev-n3e").await.unwrap().unwrap().status, "superseded");
+        assert_eq!(
+            repo.get("vc-elev-n3e").await.unwrap().unwrap().status,
+            "superseded"
+        );
         let moves: Vec<(Option<String>, String, String)> = repo
             .transitions_for("vc-elev-n3e")
             .await
@@ -4175,15 +5089,28 @@ mod tests {
         assert_eq!(
             moves,
             vec![
-                (Some("elevating".into()), "failed".into(), "legacy_reconciliation".into()),
-                (Some("failed".into()), "superseded".into(), "supersession".into()),
+                (
+                    Some("elevating".into()),
+                    "failed".into(),
+                    "legacy_reconciliation".into()
+                ),
+                (
+                    Some("failed".into()),
+                    "superseded".into(),
+                    "supersession".into()
+                ),
             ]
         );
         // With an approval still in force, the legacy row stays `failed`.
-        repo.create_or_update(&case("vc-elev-n3f", CaseState::Elevating)).await.unwrap();
+        repo.create_or_update(&case("vc-elev-n3f", CaseState::Elevating))
+            .await
+            .unwrap();
         seed_approval(&repo, "vc-elev-n3f", &"3".repeat(64), true).await;
         repo.reconcile_legacy_cases("vc-elev-n3f").await.unwrap();
-        assert_eq!(repo.get("vc-elev-n3f").await.unwrap().unwrap().status, "failed");
+        assert_eq!(
+            repo.get("vc-elev-n3f").await.unwrap().unwrap().status,
+            "failed"
+        );
     }
 
     /// One unreadable body under a prefix no longer fails
@@ -4193,11 +5120,23 @@ mod tests {
     async fn r8_one_malformed_body_does_not_fail_the_whole_prefix() {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo_at(dir.path()).await;
-        repo.create_or_update(&case("vc-elev-m-good", CaseState::Pending)).await.unwrap();
-        repo.insert_raw_case("vc-elev-m-bad", "pending", "{not json").await.unwrap();
-        let rows = repo.cases_with_prefix("vc-elev-m-").await.expect("one bad row failed the read");
-        assert_eq!(rows.iter().map(|p| p.case_id.as_str()).collect::<Vec<_>>(), vec!["vc-elev-m-good"]);
-        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-m-").await.expect("boot failed");
+        repo.create_or_update(&case("vc-elev-m-good", CaseState::Pending))
+            .await
+            .unwrap();
+        repo.insert_raw_case("vc-elev-m-bad", "pending", "{not json")
+            .await
+            .unwrap();
+        let rows = repo
+            .cases_with_prefix("vc-elev-m-")
+            .await
+            .expect("one bad row failed the read");
+        assert_eq!(
+            rows.iter().map(|p| p.case_id.as_str()).collect::<Vec<_>>(),
+            vec!["vc-elev-m-good"]
+        );
+        crate::actors::case_application::reconcile_at_boot(&repo, "vc-elev-m-")
+            .await
+            .expect("boot failed");
     }
 
     /// An unconfirmed case counts against the open-case
@@ -4210,10 +5149,16 @@ mod tests {
         let mut row = case("vc-elev-n1", CaseState::Pending);
         row.proposal_json = serde_json::json!({ "content": "d" });
         repo.open_case(&row).await.unwrap();
-        assert!(repo.stamp_unconfirmed_request("vc-elev-n1", &"1".repeat(64), "relay timed out").await.unwrap());
+        assert!(repo
+            .stamp_unconfirmed_request("vc-elev-n1", &"1".repeat(64), "relay timed out")
+            .await
+            .unwrap());
         let p = repo.get("vc-elev-n1").await.unwrap().unwrap();
         assert_eq!(unconfirmed_checks(&p), Some(0));
-        assert!(counts_against_budget(&p), "an unconfirmed case is outside the budget");
+        assert!(
+            counts_against_budget(&p),
+            "an unconfirmed case is outside the budget"
+        );
     }
 
     /// A re-check keeps the instant the request first went
@@ -4225,13 +5170,27 @@ mod tests {
         let mut row = case("vc-elev-n1s", CaseState::Pending);
         row.proposal_json = serde_json::json!({ "content": "d" });
         repo.open_case(&row).await.unwrap();
-        repo.stamp_unconfirmed_request("vc-elev-n1s", &"1".repeat(64), "relay timed out").await.unwrap();
-        let since = |p: EnrichmentProposal| p.proposal_json[REQUEST_UNCONFIRMED]["since_ms"].as_i64().unwrap();
+        repo.stamp_unconfirmed_request("vc-elev-n1s", &"1".repeat(64), "relay timed out")
+            .await
+            .unwrap();
+        let since = |p: EnrichmentProposal| {
+            p.proposal_json[REQUEST_UNCONFIRMED]["since_ms"]
+                .as_i64()
+                .unwrap()
+        };
         let first = since(repo.get("vc-elev-n1s").await.unwrap().unwrap());
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        assert_eq!(repo.note_unconfirmed_check("vc-elev-n1s", "connection refused").await.unwrap(), Some(1));
+        assert_eq!(
+            repo.note_unconfirmed_check("vc-elev-n1s", "connection refused")
+                .await
+                .unwrap(),
+            Some(1)
+        );
         let p = repo.get("vc-elev-n1s").await.unwrap().unwrap();
         assert_eq!(since(p.clone()), first, "the re-check moved since_ms");
-        assert_eq!(p.proposal_json[REQUEST_UNCONFIRMED]["reason"], "connection refused");
+        assert_eq!(
+            p.proposal_json[REQUEST_UNCONFIRMED]["reason"],
+            "connection refused"
+        );
     }
 }

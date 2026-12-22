@@ -86,8 +86,14 @@ fn writes_in(text: &str) -> Vec<(usize, String)> {
     statement_pattern()
         .find_iter(&flat)
         .map(|m| {
-            let end = flat[m.end()..].find(';').map_or(flat.len(), |i| m.end() + i).min(m.end() + 80);
-            (lines.get(m.start()).copied().unwrap_or(0), flat[m.start()..end].to_string())
+            let end = flat[m.end()..]
+                .find(';')
+                .map_or(flat.len(), |i| m.end() + i)
+                .min(m.end() + 80);
+            (
+                lines.get(m.start()).copied().unwrap_or(0),
+                flat[m.start()..end].to_string(),
+            )
         })
         .collect()
 }
@@ -99,7 +105,9 @@ fn sources(root: &Path) -> Vec<PathBuf> {
         .map(|d| root.join(d))
         .collect();
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for e in entries.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
@@ -136,12 +144,21 @@ fn no_source_outside_the_lifecycle_module_writes_the_case_tables() {
     );
     let mut offenders = Vec::new();
     for p in files.iter().filter(|p| !allowed.contains(p)) {
-        let Ok(text) = std::fs::read_to_string(p) else { continue };
+        let Ok(text) = std::fs::read_to_string(p) else {
+            continue;
+        };
         for (line, stmt) in writes_in(&text) {
-            offenders.push(format!("{}:{line}: {stmt}", p.strip_prefix(root).unwrap_or(p).display()));
+            offenders.push(format!(
+                "{}:{line}: {stmt}",
+                p.strip_prefix(root).unwrap_or(p).display()
+            ));
         }
     }
-    assert!(offenders.is_empty(), "writes to the case tables outside the state machine:\n{}", offenders.join("\n"));
+    assert!(
+        offenders.is_empty(),
+        "writes to the case tables outside the state machine:\n{}",
+        offenders.join("\n")
+    );
 }
 
 /// The pattern sees what the line-by-line scan before it missed, and
@@ -176,5 +193,8 @@ fn the_scan_matches_whole_statements_qualified_and_quoted_names_and_triggers() {
         assert!(writes_in(sample).is_empty(), "false positive: {sample}");
     }
     // The line reported is where the statement starts.
-    assert_eq!(writes_in("a\nb\nUPDATE\nenrichment_proposals SET x = 1")[0].0, 3);
+    assert_eq!(
+        writes_in("a\nb\nUPDATE\nenrichment_proposals SET x = 1")[0].0,
+        3
+    );
 }

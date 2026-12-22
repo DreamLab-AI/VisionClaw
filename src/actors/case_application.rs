@@ -31,11 +31,11 @@ use log::{info, warn};
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
     is_unbound_pending, recorded_request_id, unconfirmed_marker_of, ProcessMarker,
 };
-use crate::services::acsp::client::RequestCheck;
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
 };
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
+use crate::services::acsp::client::RequestCheck;
 use crate::services::acsp::forum_confirmation;
 use crate::services::signed_decision::{check_applied_draft, VerifiedDecision};
 
@@ -112,7 +112,12 @@ async fn readmit(
     let event: nostr_bbs_core::event::NostrEvent = serde_json::from_str(&json)
         .map_err(|e| format!("the stored approval {event_id} is unreadable: {e}"))?;
     let decision = admit_signed_decision(case_id, &event, None, Some(&case), journal, authority)
-        .map_err(|r| format!("the approval {event_id} is no longer admissible: {} {}", r.code, r.error))?;
+        .map_err(|r| {
+            format!(
+                "the approval {event_id} is no longer admissible: {} {}",
+                r.code, r.error
+            )
+        })?;
     if !decision.event_id.eq_ignore_ascii_case(&event_id)
         || !crate::adapters::sqlite_enrichment_repository::ApprovalRule::of(
             case_id,
@@ -120,7 +125,9 @@ async fn readmit(
         )
         .approves(&decision.action)
     {
-        return Err(format!("the stored approval {event_id} does not approve case {case_id}"));
+        return Err(format!(
+            "the stored approval {event_id} does not approve case {case_id}"
+        ));
     }
     let draft = draft_of(&case).ok_or_else(|| "the case holds no draft".to_string())?;
     check_applied_draft(&decision, recorded_request_id(&case).as_deref(), &draft)?;
@@ -166,7 +173,10 @@ pub(crate) async fn cases_in(
 /// Returns how many moved; `Err` when the store could not be read or
 /// written, so the caller knows the step did
 /// not complete.
-pub(crate) async fn fail_interrupted(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<usize, String> {
+pub(crate) async fn fail_interrupted(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+) -> Result<usize, String> {
     fail_interrupted_as(repo, prefix, ProcessMarker::current()).await
 }
 
@@ -196,11 +206,22 @@ pub(crate) async fn fail_interrupted_as(
             .await
         {
             Ok(true) => {
-                warn!("[Application] case {} was interrupted by a restart; failed", case.case_id);
+                warn!(
+                    "[Application] case {} was interrupted by a restart; failed",
+                    case.case_id
+                );
                 n += 1;
             }
-            Ok(false) => info!("[Application] case {} is being applied by a live process; left alone", case.case_id),
-            Err(e) => return Err(format!("interruption of {} not recorded: {e}", case.case_id)),
+            Ok(false) => info!(
+                "[Application] case {} is being applied by a live process; left alone",
+                case.case_id
+            ),
+            Err(e) => {
+                return Err(format!(
+                    "interruption of {} not recorded: {e}",
+                    case.case_id
+                ))
+            }
         }
     }
     Ok(n)
@@ -226,7 +247,10 @@ pub(crate) struct BootReport {
 /// tries again (before, a failed read was logged
 /// and the gate opened anyway, so neither step ran for the life of the
 /// process).
-pub(crate) async fn reconcile_at_boot(repo: &SqliteEnrichmentRepository, prefix: &str) -> Result<BootReport, String> {
+pub(crate) async fn reconcile_at_boot(
+    repo: &SqliteEnrichmentRepository,
+    prefix: &str,
+) -> Result<BootReport, String> {
     reconcile_at_boot_as(repo, prefix, ProcessMarker::current()).await
 }
 
@@ -247,7 +271,10 @@ pub(crate) async fn reconcile_at_boot_as(
             t.from_status.as_deref().unwrap_or("?"),
             t.to_status,
             t.reason.as_deref().unwrap_or(""),
-            t.detail.as_deref().map(|d| format!(" ({d})")).unwrap_or_default()
+            t.detail
+                .as_deref()
+                .map(|d| format!(" ({d})"))
+                .unwrap_or_default()
         );
     }
     let interrupted = fail_interrupted_as(repo, prefix, marker).await?;
@@ -266,7 +293,11 @@ pub(crate) async fn reconcile_at_boot_as(
         }
         Err(e) => warn!("[Application] unreadable rows under {prefix} not listed: {e}"),
     }
-    Ok(BootReport { legacy, interrupted, unbound })
+    Ok(BootReport {
+        legacy,
+        interrupted,
+        unbound,
+    })
 }
 
 /// Whether an actor may drive (claim and apply) and run its cycle yet: only
@@ -436,8 +467,12 @@ where
         .await
         .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?;
     for p in rows {
-        let Some((_, since_ms, _)) = unconfirmed_marker_of(&p) else { continue };
-        let Some(request) = recorded_request_id(&p) else { continue };
+        let Some((_, since_ms, _)) = unconfirmed_marker_of(&p) else {
+            continue;
+        };
+        let Some(request) = recorded_request_id(&p) else {
+            continue;
+        };
         let id = p.case_id.clone();
         let store = |e: crate::adapters::sqlite_enrichment_repository::EnrichmentStoreError| {
             format!("case {id}: {e}")
@@ -452,14 +487,22 @@ where
             }
             RequestCheck::Refused(why) => {
                 let reason = format!("the signed request was not taken: {why}");
-                if repo.mark_publish_failed(&id, &reason).await.map_err(store)? {
+                if repo
+                    .mark_publish_failed(&id, &reason)
+                    .await
+                    .map_err(store)?
+                {
                     warn!("[Application] case {id} closed as publish_failed: {reason}");
                     report.closed.push((id, reason));
                 }
             }
             RequestCheck::Unreachable(ref why) | RequestCheck::NotResendable(ref why) => {
                 let resendable = matches!(answer, RequestCheck::Unreachable(_));
-                let Some(n) = repo.note_unconfirmed_check_at(&id, why, now_ms).await.map_err(store)? else {
+                let Some(n) = repo
+                    .note_unconfirmed_check_at(&id, why, now_ms)
+                    .await
+                    .map_err(store)?
+                else {
                     continue;
                 };
                 // A clock that stepped back is measured from now (the store
@@ -476,7 +519,11 @@ where
                          and show the case; closed so the subject may be proposed again",
                         elapsed / 60_000
                     );
-                    if repo.mark_publish_failed(&id, &reason).await.map_err(store)? {
+                    if repo
+                        .mark_publish_failed(&id, &reason)
+                        .await
+                        .map_err(store)?
+                    {
                         warn!("[Application] case {id} closed as publish_failed: {reason}");
                         report.at_bound.push(id.clone());
                         report.closed.push((id, reason));
@@ -522,7 +569,10 @@ pub(crate) async fn expire_stale_pending(
         }
         match repo.expire_if_pending(&p.case_id).await {
             Ok(true) => expired.push(p.case_id),
-            Ok(false) => info!("[Application] case {} was decided before it could expire; left as it is", p.case_id),
+            Ok(false) => info!(
+                "[Application] case {} was decided before it could expire; left as it is",
+                p.case_id
+            ),
             Err(e) => warn!("[Application] expiry of {} not recorded: {e}", p.case_id),
         }
     }
@@ -556,7 +606,8 @@ pub(crate) const FORUM_RETRY_MAX: std::time::Duration = std::time::Duration::fro
 /// How long a case may stay unreachable before automatic tries stop and it is
 /// shown as STUCK, for a person; it is then probed (a read only) every
 /// [`FORUM_RETRY_MAX`] and released when the forum answers.
-pub(crate) const FORUM_RETRY_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+pub(crate) const FORUM_RETRY_GIVE_UP: std::time::Duration =
+    std::time::Duration::from_secs(24 * 60 * 60);
 /// How often, while the forum refuses this server's requests (a
 /// configuration fault it reported), one read is tried to see whether it has
 /// cleared.
@@ -683,7 +734,10 @@ pub(crate) fn unconfirmed_plan(
     }
     let class = last.reason.as_deref().and_then(unconfirmed_class)?;
     let streak = unconfirmed_streak(log);
-    let waiting = matches!(class, FailureClass::NotHeld | FailureClass::NotYetConsistent);
+    let waiting = matches!(
+        class,
+        FailureClass::NotHeld | FailureClass::NotYetConsistent
+    );
     let first = if waiting {
         streak.first_waiting
     } else {
@@ -692,15 +746,13 @@ pub(crate) fn unconfirmed_plan(
     let first_at_ms = first.unwrap_or(last.at_ms);
     let give_up = FORUM_RETRY_GIVE_UP.as_millis() as i64;
     let every = FORUM_RETRY_MAX.as_millis() as i64;
-    let stuck = class == FailureClass::Unreachable
-        && last.at_ms.saturating_sub(first_at_ms) >= give_up;
+    let stuck =
+        class == FailureClass::Unreachable && last.at_ms.saturating_sub(first_at_ms) >= give_up;
     let next_at_ms = match class {
         FailureClass::Unreachable if !stuck => {
             Some(last.at_ms + forum_retry_backoff(streak.unreachable).as_millis() as i64)
         }
-        FailureClass::InvalidResponse | FailureClass::NotYetConsistent => {
-            Some(last.at_ms + every)
-        }
+        FailureClass::InvalidResponse | FailureClass::NotYetConsistent => Some(last.at_ms + every),
         // The next read after now.
         FailureClass::NotHeld => {
             Some(last.at_ms + every * (now_ms.saturating_sub(last.at_ms).max(0) / every + 1))
@@ -795,17 +847,22 @@ pub(crate) async fn confirm_at_point_of_use(
             event_id: id,
         }),
         Err(e) => {
-            fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            fail(
+                repo,
+                case_id,
+                &format!("case store unreadable before the pull request: {e}"),
+            )
+            .await;
             return PointOfUse::Failed;
         }
     };
     let answer = match &local_root {
         Some(root) => {
-            let forward = repo
-                .forum_forwards_for(case_id)
-                .await
-                .ok()
-                .and_then(|f| f.into_iter().find(|(id, _)| id.eq_ignore_ascii_case(&root.event_id)).map(|(_, f)| f));
+            let forward = repo.forum_forwards_for(case_id).await.ok().and_then(|f| {
+                f.into_iter()
+                    .find(|(id, _)| id.eq_ignore_ascii_case(&root.event_id))
+                    .map(|(_, f)| f)
+            });
             let admit_root = |ev: &nostr_bbs_core::event::NostrEvent| {
                 admit_signed_decision(case_id, ev, None, Some(case), &journal, authority)
                     .map(|v| forum_confirmation::AdmittedRoot {
@@ -814,12 +871,28 @@ pub(crate) async fn confirm_at_point_of_use(
                         created_at: v.created_at,
                         request_signer: v.request_signer,
                     })
-                    .map_err(|r| format!("the forum's decision {} is not admissible here: {} {}", ev.id, r.code, r.error))
+                    .map_err(|r| {
+                        format!(
+                            "the forum's decision {} is not admissible here: {} {}",
+                            ev.id, r.code, r.error
+                        )
+                    })
             };
-            forum_confirmation::ask_forum(forum, case_id, case, &admit_root, authority, root, forward.as_deref()).await
+            forum_confirmation::ask_forum(
+                forum,
+                case_id,
+                case,
+                &admit_root,
+                authority,
+                root,
+                forward.as_deref(),
+            )
+            .await
         }
         None => forum_confirmation::ForumAnswer {
-            verdict: Err(ForumFailure::disagreement("no signed, attributed approval is recorded here to confirm")),
+            verdict: Err(ForumFailure::disagreement(
+                "no signed, attributed approval is recorded here to confirm",
+            )),
             chain: None,
         },
     };
@@ -833,13 +906,20 @@ pub(crate) async fn confirm_at_point_of_use(
             return PointOfUse::Stopped;
         }
         Err(e) => {
-            fail(repo, case_id, &format!("case store unreadable before the pull request: {e}")).await;
+            fail(
+                repo,
+                case_id,
+                &format!("case store unreadable before the pull request: {e}"),
+            )
+            .await;
             return PointOfUse::Failed;
         }
     }
     match answer.verdict {
         Ok(None) => {
-            info!("[Application] case {case_id}: the forum confirms the approval in force; applying");
+            info!(
+                "[Application] case {case_id}: the forum confirms the approval in force; applying"
+            );
             PointOfUse::Proceed
         }
         Ok(Some(note)) => {
@@ -865,8 +945,14 @@ async fn record_forum_links(
     authority: &DecisionAuthority,
 ) {
     for ev in &chain.supersessions {
-        if let Err(e) =
-            crate::services::acsp::client::record_relayed_supersession(repo, case_id, ev, Some(case), authority).await
+        if let Err(e) = crate::services::acsp::client::record_relayed_supersession(
+            repo,
+            case_id,
+            ev,
+            Some(case),
+            authority,
+        )
+        .await
         {
             warn!("[Application] case {case_id}: the forum's supersession {} was not recorded here: {e}", ev.id);
         }
@@ -876,7 +962,12 @@ async fn record_forum_links(
 /// `applying → failed` with [`FORUM_UNCONFIRMED`], the class, the reason and
 /// what happens next, logged at the level the class calls for (a
 /// disagreement or an answer that does not verify at ERROR).
-async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumFailure, health: Option<&ForumHealth>) {
+async fn hold(
+    repo: &SqliteEnrichmentRepository,
+    case_id: &str,
+    failure: &ForumFailure,
+    health: Option<&ForumHealth>,
+) {
     let log = repo.transitions_for(case_id).await.unwrap_or_default();
     let now = wall_ms();
     let streak = unconfirmed_streak(&log);
@@ -949,7 +1040,9 @@ async fn hold(repo: &SqliteEnrichmentRepository, case_id: &str, failure: &ForumF
     }
     match repo.mark_application_failed(case_id, &reason).await {
         Ok(true) => {}
-        Ok(false) => warn!("[Application] case {case_id} was not applying; the hold was not recorded"),
+        Ok(false) => {
+            warn!("[Application] case {case_id} was not applying; the hold was not recorded")
+        }
         Err(e) => warn!("[Application] hold of {case_id} not recorded: {e}"),
     }
 }
@@ -975,7 +1068,11 @@ pub(crate) async fn prepare_drive(
             if h.fault_is_permanent() {
                 return false;
             }
-            if h.probe_due(&format!("configuration:{prefix}"), now, FORUM_CONFIG_PROBE.as_millis() as i64) {
+            if h.probe_due(
+                &format!("configuration:{prefix}"),
+                now,
+                FORUM_CONFIG_PROBE.as_millis() as i64,
+            ) {
                 if let Some(id) = probe_case(repo, prefix).await {
                     let _ = forum.decisions_page(&id, 0, 1).await;
                 }
@@ -1001,7 +1098,11 @@ async fn probe_case(repo: &SqliteEnrichmentRepository, prefix: &str) -> Option<S
             }
         }
     }
-    cases_in(repo, prefix, CaseState::Approved).await.into_iter().next().map(|c| c.case_id)
+    cases_in(repo, prefix, CaseState::Approved)
+        .await
+        .into_iter()
+        .next()
+        .map(|c| c.case_id)
 }
 
 /// Each drive, before claiming: every `failed` case under `prefix` that the
@@ -1028,8 +1129,12 @@ pub(crate) async fn release_unconfirmed_at(
     let mut released = Vec::new();
     for case in cases_in(repo, prefix, CaseState::Failed).await {
         let id = case.case_id;
-        let Ok(log) = repo.transitions_for(&id).await else { continue };
-        let Some(plan) = unconfirmed_plan(&log, now_ms) else { continue };
+        let Ok(log) = repo.transitions_for(&id).await else {
+            continue;
+        };
+        let Some(plan) = unconfirmed_plan(&log, now_ms) else {
+            continue;
+        };
         let due = match plan.class {
             FailureClass::NotConfigured => enabled,
             FailureClass::Disagreement => false,
@@ -1038,7 +1143,8 @@ pub(crate) async fn release_unconfirmed_at(
             FailureClass::NotHeld => {
                 enabled
                     && now_ms - plan.last_at_ms >= probe_every
-                    && health.is_none_or(|h| h.probe_due(&format!("not-held:{id}"), now_ms, probe_every))
+                    && health
+                        .is_none_or(|h| h.probe_due(&format!("not-held:{id}"), now_ms, probe_every))
                     && match forum_confirmation::read_forum_view(forum, &id).await {
                         Ok(view) if !view.rows.is_empty() => {
                             info!("[Application] case {id}: the forum now holds a decision on it; released");
@@ -1059,7 +1165,9 @@ pub(crate) async fn release_unconfirmed_at(
                 None => {
                     enabled
                         && now_ms - plan.last_at_ms >= probe_every
-                        && health.is_none_or(|h| h.probe_due(&format!("stuck:{id}"), now_ms, probe_every))
+                        && health.is_none_or(|h| {
+                            h.probe_due(&format!("stuck:{id}"), now_ms, probe_every)
+                        })
                         && match forum_confirmation::read_forum_view(forum, &id).await {
                             Ok(_) => {
                                 info!("[Application] case {id} was STUCK; the forum answers again, so it is released");
@@ -1089,7 +1197,10 @@ pub(crate) async fn release_unconfirmed_at(
         }
         match repo.retry_application(&id, FORUM_RETRY_BY).await {
             Ok(true) => {
-                info!("[Application] case {id}: asking the forum again (try {})", plan.attempts + 1);
+                info!(
+                    "[Application] case {id}: asking the forum again (try {})",
+                    plan.attempts + 1
+                );
                 released.push(id);
             }
             Ok(false) => {}
@@ -1120,7 +1231,11 @@ pub(crate) async fn recheck_open_pull_request(
         .await
         .ok()?
         .into_iter()
-        .find(|d| d.decision_event_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(&in_force.decision_event_id)))?;
+        .find(|d| {
+            d.decision_event_id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(&in_force.decision_event_id))
+        })?;
     // The first-order decision was admitted when it was recorded; the
     // forum's must be that same signed event (its request is no longer
     // journaled once the case is elevating).
@@ -1145,7 +1260,13 @@ pub(crate) async fn recheck_open_pull_request(
             return None;
         }
     };
-    let chain = match forum_confirmation::verify_forum_view(case_id, &view, &admit_root, authority, &case) {
+    let chain = match forum_confirmation::verify_forum_view(
+        case_id,
+        &view,
+        &admit_root,
+        authority,
+        &case,
+    ) {
         Ok(c) => c,
         Err(e) => {
             if e.class == FailureClass::InvalidResponse {
@@ -1160,10 +1281,20 @@ pub(crate) async fn recheck_open_pull_request(
     if chain.in_force.permits_application() {
         return None;
     }
-    let marked = |s: Vec<crate::adapters::sqlite_enrichment_repository::StoredSupersession>| s.iter().any(|s| s.pending_review());
-    let before = repo.supersessions(Some(case_id)).await.ok().is_some_and(marked);
+    let marked = |s: Vec<crate::adapters::sqlite_enrichment_repository::StoredSupersession>| {
+        s.iter().any(|s| s.pending_review())
+    };
+    let before = repo
+        .supersessions(Some(case_id))
+        .await
+        .ok()
+        .is_some_and(marked);
     record_forum_links(repo, case_id, &case, &chain, authority).await;
-    let after = repo.supersessions(Some(case_id)).await.ok().is_some_and(marked);
+    let after = repo
+        .supersessions(Some(case_id))
+        .await
+        .ok()
+        .is_some_and(marked);
     if before {
         log::debug!("[Application] case {case_id}: already marked pending-review; not repeated");
         return None;

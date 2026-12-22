@@ -929,7 +929,11 @@ mod tests {
             .get(&format!("{POD_CONTAINER}visionflow.ttl"))
             .await
             .unwrap();
-        assert_eq!(&ttl[..], b"@prefix b: <b> .\n", "the pod holds the new source's content");
+        assert_eq!(
+            &ttl[..],
+            b"@prefix b: <b> .\n",
+            "the pod holds the new source's content"
+        );
         let (manifest, _) = storage
             .get(&format!("{POD_CONTAINER}{MANIFEST}"))
             .await

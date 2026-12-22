@@ -47,11 +47,11 @@
 use std::path::Path;
 
 use vault_core::apply::{apply_promotion, Citation, PAGE_ABSENT};
-use vault_core::proposal::PatchProposal;
 use vault_core::apply::{decision_stamps, DecisionStamp};
 use vault_core::okf::Actor;
 use vault_core::page::Page;
 use vault_core::promotion::PromotionState;
+use vault_core::proposal::PatchProposal;
 use vault_core::roster::Roster;
 
 /// What `vault verify` concluded about one page.
@@ -104,7 +104,11 @@ pub struct Reason {
 impl Reason {
     /// A reason of `kind` with its `detail`.
     pub fn new(kind: &'static str, detail: impl Into<String>) -> Self {
-        Self { kind, detail: detail.into(), other_page: None }
+        Self {
+            kind,
+            detail: detail.into(),
+            other_page: None,
+        }
     }
 
     /// The reason as it may be printed for a page that is `public`, or any
@@ -240,7 +244,8 @@ pub struct Unreadable {
 /// # Errors
 /// When `dir` cannot be walked.
 pub fn load_pages(dir: &Path) -> Result<(Vec<Page>, Vec<Unreadable>), String> {
-    let walk = vault_core::page::walk_vault_root(dir).map_err(|e| format!("the vault cannot be walked: {e}"))?;
+    let walk = vault_core::page::walk_vault_root(dir)
+        .map_err(|e| format!("the vault cannot be walked: {e}"))?;
     let (mut pages, mut unreadable) = (Vec::new(), Vec::new());
     for path in walk.files {
         let rel = path.strip_prefix(dir).unwrap_or(&path).to_path_buf();
@@ -262,7 +267,11 @@ pub fn load_pages(dir: &Path) -> Result<(Vec<Page>, Vec<Unreadable>), String> {
 #[must_use]
 pub fn stable_without_review(pages: &[Page], roster: &Roster) -> usize {
     let stable = |p: &&Page| p.frontmatter.text("status").as_deref() == Some("stable");
-    pages.iter().filter(stable).filter(|p| !in_scope(p, roster)).count()
+    pages
+        .iter()
+        .filter(stable)
+        .filter(|p| !in_scope(p, roster))
+        .count()
 }
 
 /// Whether `page` is in scope: it carries a stamp citing a decision, or the
@@ -276,7 +285,11 @@ fn in_scope(page: &Page, roster: &Roster) -> bool {
 }
 
 /// The verdict on one page, offline unless `events` is given.
-pub fn verify_page(page: &Page, roster: &Roster, events: Option<&mut (dyn EventCheck + '_)>) -> Verdict {
+pub fn verify_page(
+    page: &Page,
+    roster: &Roster,
+    events: Option<&mut (dyn EventCheck + '_)>,
+) -> Verdict {
     let text = page.source.as_str();
     let invalid = |kind: &'static str, detail: String| Verdict::Invalid(Reason::new(kind, detail));
     let stamps = match decision_stamps(text) {
@@ -301,14 +314,24 @@ pub fn verify_page(page: &Page, roster: &Roster, events: Option<&mut (dyn EventC
             String::new(),
         );
     }
-    let decider = stamp.by.strip_prefix(vault_core::principal::DID_NOSTR).unwrap_or(&stamp.by);
+    let decider = stamp
+        .by
+        .strip_prefix(vault_core::principal::DID_NOSTR)
+        .unwrap_or(&stamp.by);
     if !roster.is_human(&Actor::Did(decider.to_owned())) {
-        return invalid("its decider is not a human principal of the corpus roster", stamp.by.clone());
+        return invalid(
+            "its decider is not a human principal of the corpus roster",
+            stamp.by.clone(),
+        );
     }
     let Some(events) = events else {
         return Verdict::UnverifiableOffline;
     };
-    let Backing { source, proposal, citation } = match events.check(&page.id, stamp) {
+    let Backing {
+        source,
+        proposal,
+        citation,
+    } = match events.check(&page.id, stamp) {
         Ok(backing) => backing,
         Err(NotBacked::Refuted(reason)) => return Verdict::Invalid(reason),
         Err(NotBacked::Unanswered(reason)) => return Verdict::NotChecked(reason),
@@ -318,7 +341,12 @@ pub fn verify_page(page: &Page, roster: &Roster, events: Option<&mut (dyn EventC
         Some(PAGE_ABSENT) => None,
         base => match base.and_then(|b| events.prior(page, b)) {
             Some(prior) => Some(prior),
-            None => return Verdict::ContentUnproven { source, shallow: events.shallow(page) },
+            None => {
+                return Verdict::ContentUnproven {
+                    source,
+                    shallow: events.shallow(page),
+                }
+            }
         },
     };
     match apply_promotion(&page.id, prior.as_deref(), &proposal, &citation, roster) {
@@ -360,7 +388,8 @@ pub fn verify_pages<'a>(
     mut events: Option<&mut (dyn EventCheck + '_)>,
 ) -> Result<Vec<PageReport>, String> {
     let pages: Vec<&Page> = pages.into_iter().collect();
-    let held = |id: &String| pages.iter().any(|p| p.id == *id) || unreadable.iter().any(|u| u.id == *id);
+    let held =
+        |id: &String| pages.iter().any(|p| p.id == *id) || unreadable.iter().any(|u| u.id == *id);
     if let Some(missing) = only.iter().find(|id| !held(id)) {
         return Err(format!("the vault holds no page `{missing}`"));
     }
@@ -417,7 +446,9 @@ mod tests {
     const LATER: &str = "the later decision";
 
     fn roster() -> Roster {
-        Roster::from_yaml_str(&format!("principals:\n  - did: did:nostr:{HUMAN}\n    label: owner\n    kind: human\n"))
+        Roster::from_yaml_str(&format!(
+            "principals:\n  - did: did:nostr:{HUMAN}\n    label: owner\n    kind: human\n"
+        ))
     }
 
     fn page(text: &str) -> Page {
@@ -426,8 +457,18 @@ mod tests {
 
     fn backing(decider: &str) -> Backing {
         let diff = "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
-        let proposal = PatchProposal::new(Level::Content, "urn:x:golden", "Golden", "h", diff, vec![], "process:vault/1.0", "g", "2027-01-01T00:00:00Z")
-            .with_base(page_digest(Some(BEFORE)));
+        let proposal = PatchProposal::new(
+            Level::Content,
+            "urn:x:golden",
+            "Golden",
+            "h",
+            diff,
+            vec![],
+            "process:vault/1.0",
+            "g",
+            "2027-01-01T00:00:00Z",
+        )
+        .with_base(page_digest(Some(BEFORE)));
         let citation = Citation {
             case_id: case_id_for(&proposal),
             proposal_event_id: "a".repeat(64),
@@ -437,20 +478,34 @@ mod tests {
             decider: decider.into(),
             human: true,
         };
-        Backing { source: "events".into(), proposal, citation }
+        Backing {
+            source: "events".into(),
+            proposal,
+            citation,
+        }
     }
 
     fn applied(decider: &str) -> String {
         let b = backing(decider);
-        apply_promotion("Golden", Some(BEFORE), &b.proposal, &b.citation, &roster()).unwrap().text
+        apply_promotion("Golden", Some(BEFORE), &b.proposal, &b.citation, &roster())
+            .unwrap()
+            .text
     }
 
     /// The answer for the page's stamp, its prior text, and a later change
     /// with the answer for that.
-    struct Fixed(Result<Backing, NotBacked>, Option<&'static str>, Option<Result<Backing, NotBacked>>);
+    struct Fixed(
+        Result<Backing, NotBacked>,
+        Option<&'static str>,
+        Option<Result<Backing, NotBacked>>,
+    );
     impl EventCheck for Fixed {
         fn check(&mut self, _: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
-            if stamp.decision == LATER { self.2.clone().unwrap() } else { self.0.clone() }
+            if stamp.decision == LATER {
+                self.2.clone().unwrap()
+            } else {
+                self.0.clone()
+            }
         }
         fn shallow(&mut self, _: &Page) -> bool {
             true
@@ -477,20 +532,46 @@ mod tests {
         };
         let source = "events".to_owned();
         assert_eq!(verdict(&text, None), Verdict::UnverifiableOffline);
-        let verified = Verdict::Verified { source: source.clone() };
-        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), None))), verified);
-        assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), None, None))), Verdict::ContentUnproven { source, shallow: true });
+        let verified = Verdict::Verified {
+            source: source.clone(),
+        };
+        assert_eq!(
+            verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), None))),
+            verified
+        );
+        assert_eq!(
+            verdict(&text, Some(Fixed(Ok(backing(HUMAN)), None, None))),
+            Verdict::ContentUnproven {
+                source,
+                shallow: true
+            }
+        );
         let why = Reason::new("no", "the decision is not in force");
-        let (refuted, unanswered) = (NotBacked::Refuted(why.clone()), NotBacked::Unanswered(why.clone()));
-        assert_eq!(verdict(&text, Some(Fixed(Err(refuted.clone()), None, None))), Verdict::Invalid(why.clone()));
-        assert_eq!(verdict(&text, Some(Fixed(Err(unanswered.clone()), None, None))), Verdict::NotChecked(why.clone()));
+        let (refuted, unanswered) = (
+            NotBacked::Refuted(why.clone()),
+            NotBacked::Unanswered(why.clone()),
+        );
+        assert_eq!(
+            verdict(&text, Some(Fixed(Err(refuted.clone()), None, None))),
+            Verdict::Invalid(why.clone())
+        );
+        assert_eq!(
+            verdict(&text, Some(Fixed(Err(unanswered.clone()), None, None))),
+            Verdict::NotChecked(why.clone())
+        );
         // A later change to this very page: it counts when it stands.
         for (later, expected) in [
             (Ok(backing(HUMAN)), Verdict::Superseded { by: LATER.into() }),
             (Err(refuted), verified),
             (Err(unanswered), Verdict::NotChecked(why)),
         ] {
-            assert_eq!(verdict(&text, Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), Some(later)))), expected);
+            assert_eq!(
+                verdict(
+                    &text,
+                    Some(Fixed(Ok(backing(HUMAN)), Some(BEFORE), Some(later)))
+                ),
+                expected
+            );
         }
     }
 
@@ -498,21 +579,40 @@ mod tests {
     /// only for a run in which every page checked is verified.
     #[test]
     fn exit_codes() {
-        let report = |verdict: Verdict| PageReport { id: "Golden".into(), public: true, verdict };
+        let report = |verdict: Verdict| PageReport {
+            id: "Golden".into(),
+            public: true,
+            verdict,
+        };
         let why = || Reason::new("no", "");
         let source = String::new;
         let worst_first = [
             (Verdict::Invalid(why()), 10),
             (Verdict::Superseded { by: String::new() }, 11),
-            (Verdict::ContentUnproven { source: source(), shallow: false }, 12),
-            (Verdict::ContentUnproven { source: source(), shallow: true }, 13),
+            (
+                Verdict::ContentUnproven {
+                    source: source(),
+                    shallow: false,
+                },
+                12,
+            ),
+            (
+                Verdict::ContentUnproven {
+                    source: source(),
+                    shallow: true,
+                },
+                13,
+            ),
             (Verdict::NotChecked(why()), 3),
             (Verdict::UnverifiableOffline, 14),
         ];
         let verified = report(Verdict::Verified { source: source() });
         let mut all = vec![verified.clone()];
         for (verdict, code) in worst_first.into_iter().rev() {
-            assert_eq!(exit_code(&[verified.clone(), report(verdict.clone())], 1), code);
+            assert_eq!(
+                exit_code(&[verified.clone(), report(verdict.clone())], 1),
+                code
+            );
             all.push(report(verdict));
             assert_eq!(exit_code(&all, 0), code);
         }
@@ -527,9 +627,18 @@ mod tests {
     fn a_reason_names_a_private_page_only_when_asked() {
         let mut reason = Reason::new("it is wrong", "see /vault/Secret.md");
         reason.other_page = Some("Hidden".into());
-        assert_eq!(reason.shown(false, false), "it is wrong (--show-private says more)");
-        assert_eq!(reason.shown(true, false), "it is wrong: see /vault/Secret.md");
-        assert_eq!(reason.shown(false, true), "it is wrong: see /vault/Secret.md (`Hidden`)");
+        assert_eq!(
+            reason.shown(false, false),
+            "it is wrong (--show-private says more)"
+        );
+        assert_eq!(
+            reason.shown(true, false),
+            "it is wrong: see /vault/Secret.md"
+        );
+        assert_eq!(
+            reason.shown(false, true),
+            "it is wrong: see /vault/Secret.md (`Hidden`)"
+        );
     }
 
     /// A page edited after its stamp, a hand-written review stamp, and a
@@ -537,20 +646,45 @@ mod tests {
     #[test]
     fn stamps_that_cannot_stand_are_invalid_offline() {
         let edited = applied(HUMAN).replace("body", "body, edited later");
-        assert!(matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("changed after")));
+        assert!(
+            matches!(verify_page(&page(&edited), &roster(), None), Verdict::Invalid(w) if w.kind.contains("changed after"))
+        );
         let hand = format!("---\ntype: Class\nstatus: stable\nverified:\n- by: did:nostr:{HUMAN}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
-        assert!(matches!(verify_page(&page(&hand), &roster(), None), Verdict::Invalid(w) if w.kind.contains("cites a decision")));
+        assert!(
+            matches!(verify_page(&page(&hand), &roster(), None), Verdict::Invalid(w) if w.kind.contains("cites a decision"))
+        );
         let forged = format!("---\ntype: Class\nverified:\n- by: did:nostr:{HUMAN}\n  at: 2026-01-01T00:00:00Z\n  decision: {}\n---\nbody\n", "b".repeat(64));
-        assert!(matches!(verify_page(&page(&forged), &roster(), None), Verdict::Invalid(w) if w.kind.contains("malformed")));
+        assert!(
+            matches!(verify_page(&page(&forged), &roster(), None), Verdict::Invalid(w) if w.kind.contains("malformed"))
+        );
         // In scope: the reviewed pages and the pages citing a decision; an
         // unreviewed page is skipped unless named.
-        let pages = [page(&applied(HUMAN)), Page::parse("Other.md", "Other.md", "Other", BEFORE).unwrap()];
+        let pages = [
+            page(&applied(HUMAN)),
+            Page::parse("Other.md", "Other.md", "Other", BEFORE).unwrap(),
+        ];
         let all = verify_pages(&pages, &[], &[], &roster(), |_| false, None).unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(display_name(&all[0], false).len(), "private:".len() + 12);
         assert_eq!(display_name(&all[0], true), "Golden");
-        let named = verify_pages(&pages, &[], &["Other".to_owned()], &roster(), |_| true, None).unwrap();
+        let named = verify_pages(
+            &pages,
+            &[],
+            &["Other".to_owned()],
+            &roster(),
+            |_| true,
+            None,
+        )
+        .unwrap();
         assert!(matches!(&named[0].verdict, Verdict::Invalid(_)));
-        assert!(verify_pages(&pages, &[], &["Missing".to_owned()], &roster(), |_| true, None).is_err());
+        assert!(verify_pages(
+            &pages,
+            &[],
+            &["Missing".to_owned()],
+            &roster(),
+            |_| true,
+            None
+        )
+        .is_err());
     }
 }

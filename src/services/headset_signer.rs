@@ -455,9 +455,7 @@ impl SignerError {
             | Self::BadDevice(m)
             | Self::BadRelays(m)
             | Self::Transport(m)
-            | Self::Protocol(m) => {
-                m.clone()
-            }
+            | Self::Protocol(m) => m.clone(),
             Self::TimedOut => "the signer did not answer in time".into(),
             Self::Refused(m) => format!("the signer refused: {m}"),
             Self::WrongUser { expected, got } => {
@@ -803,8 +801,9 @@ pub fn begin_nostrconnect(
     let relays = relays
         .iter()
         .map(|r| {
-            RelayUrl::parse(r.trim())
-                .map_err(|e| SignerError::BadRelays(format!("'{}' is not a relay URL: {e}", r.trim())))
+            RelayUrl::parse(r.trim()).map_err(|e| {
+                SignerError::BadRelays(format!("'{}' is not a relay URL: {e}", r.trim()))
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let client_keys = Keys::generate();
@@ -1053,9 +1052,9 @@ impl PairingSaveError {
 impl std::fmt::Display for PairingSaveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::PairedToOther => f.write_str(
-                "this headset is paired to someone else; they must unpair it first",
-            ),
+            Self::PairedToOther => {
+                f.write_str("this headset is paired to someone else; they must unpair it first")
+            }
             Self::Store(e) => f.write_str(e),
         }
     }
@@ -1556,7 +1555,9 @@ pub(crate) mod test_support {
             let NostrConnectURI::Client { public_key, .. } = parsed else {
                 panic!("not a nostrconnect:// code: {uri}");
             };
-            let (_, secret) = uri.rsplit_once("&secret=").expect("the code carries a secret");
+            let (_, secret) = uri
+                .rsplit_once("&secret=")
+                .expect("the code carries a secret");
             let result = match how {
                 Scan::Honest => secret.to_string(),
                 Scan::WrongSecret => format!("not-{secret}"),
@@ -1797,8 +1798,11 @@ pub(crate) mod test_support {
             .await
             .expect("connect to the loopback relay");
         ws.send(Message::Text(
-            serde_json::json!(["EVENT", serde_json::from_str::<serde_json::Value>(&event.as_json()).unwrap()])
-                .to_string(),
+            serde_json::json!([
+                "EVENT",
+                serde_json::from_str::<serde_json::Value>(&event.as_json()).unwrap()
+            ])
+            .to_string(),
         ))
         .await
         .unwrap();
@@ -1842,9 +1846,9 @@ pub(crate) mod test_support {
             loop {
                 let found = {
                     let mut inbox = self.inbox.lock().unwrap();
-                    let at = inbox.iter().position(|e| {
-                        e.tags.public_keys().any(|p| p == client) && matches(e)
-                    });
+                    let at = inbox
+                        .iter()
+                        .position(|e| e.tags.public_keys().any(|p| p == client) && matches(e));
                     at.map(|i| inbox.remove(i))
                 };
                 if let Some(event) = found {
@@ -2188,7 +2192,9 @@ mod tests {
 
     async fn signer_service(dir: &tempfile::TempDir, signer: Arc<FakeSigner>) -> HeadsetSigner {
         HeadsetSigner {
-            store: PairingStore::open(&dir.path().join("hs.sqlite3")).await.unwrap(),
+            store: PairingStore::open(&dir.path().join("hs.sqlite3"))
+                .await
+                .unwrap(),
             transport: signer,
             timeout: T,
             requests: SignerRequests::default(),
@@ -2201,10 +2207,16 @@ mod tests {
     fn a_nostrconnect_code_carries_the_client_key_relays_name_and_secret() {
         let human = Keys::generate().public_key();
         let device = Keys::generate().public_key().to_hex();
-        let offer = begin_nostrconnect(&human, &device.to_ascii_uppercase(), &[RELAY.into()]).unwrap();
+        let offer =
+            begin_nostrconnect(&human, &device.to_ascii_uppercase(), &[RELAY.into()]).unwrap();
         assert!(offer.uri.starts_with("nostrconnect://"));
         let parsed = NostrConnectURI::parse(&offer.uri).unwrap();
-        let NostrConnectURI::Client { public_key, relays, metadata } = parsed else {
+        let NostrConnectURI::Client {
+            public_key,
+            relays,
+            metadata,
+        } = parsed
+        else {
             panic!("not a client URI")
         };
         assert_eq!(public_key, offer.client_keys.public_key());
@@ -2216,7 +2228,10 @@ mod tests {
         // Two codes never share a key or a secret.
         let other = begin_nostrconnect(&human, &device, &[RELAY.into()]).unwrap();
         assert_ne!(other.secret, offer.secret);
-        assert_ne!(other.client_keys.public_key(), offer.client_keys.public_key());
+        assert_ne!(
+            other.client_keys.public_key(),
+            offer.client_keys.public_key()
+        );
     }
 
     #[test]
@@ -2224,15 +2239,33 @@ mod tests {
         let human = Keys::generate().public_key();
         let device = Keys::generate().public_key().to_hex();
         let code = |r: Result<NostrConnectOffer, SignerError>| r.err().map(|e| e.code());
-        assert_eq!(code(begin_nostrconnect(&human, "nope", &[RELAY.into()])), Some("device_key_invalid"));
-        assert_eq!(code(begin_nostrconnect(&human, &device, &[])), Some("relays_invalid"));
         assert_eq!(
-            code(begin_nostrconnect(&human, &device, &["https://not-a-relay.example".into()])),
+            code(begin_nostrconnect(&human, "nope", &[RELAY.into()])),
+            Some("device_key_invalid")
+        );
+        assert_eq!(
+            code(begin_nostrconnect(&human, &device, &[])),
             Some("relays_invalid")
         );
-        assert_eq!(code(begin_nostrconnect(&human, &device, &["junk".into()])), Some("relays_invalid"));
-        let many: Vec<String> = (0..=MAX_NOSTRCONNECT_RELAYS).map(|i| format!("wss://r{i}.example")).collect();
-        assert_eq!(code(begin_nostrconnect(&human, &device, &many)), Some("relays_invalid"));
+        assert_eq!(
+            code(begin_nostrconnect(
+                &human,
+                &device,
+                &["https://not-a-relay.example".into()]
+            )),
+            Some("relays_invalid")
+        );
+        assert_eq!(
+            code(begin_nostrconnect(&human, &device, &["junk".into()])),
+            Some("relays_invalid")
+        );
+        let many: Vec<String> = (0..=MAX_NOSTRCONNECT_RELAYS)
+            .map(|i| format!("wss://r{i}.example"))
+            .collect();
+        assert_eq!(
+            code(begin_nostrconnect(&human, &device, &many)),
+            Some("relays_invalid")
+        );
     }
 
     #[tokio::test]
@@ -2245,18 +2278,29 @@ mod tests {
         let offer = begin_nostrconnect(&human.public_key(), &device, &[RELAY.into()]).unwrap();
         let client_pubkey = offer.client_keys.public_key().to_hex();
         let id = hs.attempts.start(&human.public_key().to_hex());
-        assert_eq!(hs.attempts.state_for(&id, &human.public_key().to_hex()), Some(NostrConnectState::Waiting));
+        assert_eq!(
+            hs.attempts.state_for(&id, &human.public_key().to_hex()),
+            Some(NostrConnectState::Waiting)
+        );
 
         signer.scan(&offer.uri, Scan::Honest);
         let state = run_nostrconnect(&hs, &id, offer, Duration::from_secs(5), T).await;
-        let NostrConnectState::Paired { pairing } = &state else { panic!("{state:?}") };
+        let NostrConnectState::Paired { pairing } = &state else {
+            panic!("{state:?}")
+        };
         assert_eq!(pairing.human_pubkey, human.public_key().to_hex());
         assert_eq!(pairing.device_pubkey, device);
         assert_eq!(pairing.signer_pubkey, human.public_key().to_hex());
         assert_eq!(pairing.client_pubkey, client_pubkey);
-        assert_eq!(hs.attempts.state_for(&id, &human.public_key().to_hex()), Some(state.clone()));
+        assert_eq!(
+            hs.attempts.state_for(&id, &human.public_key().to_hex()),
+            Some(state.clone())
+        );
         // The same check as the bunker path: get_public_key was asked.
-        assert_eq!(signer.seen.lock().unwrap().as_slice(), &[NostrConnectRequest::GetPublicKey]);
+        assert_eq!(
+            signer.seen.lock().unwrap().as_slice(),
+            &[NostrConnectRequest::GetPublicKey]
+        );
         let stored = hs.store.for_device(&device).await.unwrap().unwrap();
         assert_eq!(stored.human_pubkey, human.public_key());
         assert_eq!(stored.view(), *pairing);
@@ -2274,7 +2318,10 @@ mod tests {
         signer.scan(&offer.uri, Scan::WrongSecret);
         let state = run_nostrconnect(&hs, &id, offer, Duration::from_millis(300), T).await;
         assert_eq!(state, NostrConnectState::TimedOut);
-        assert!(signer.seen.lock().unwrap().is_empty(), "no get_public_key was sent to an impostor");
+        assert!(
+            signer.seen.lock().unwrap().is_empty(),
+            "no get_public_key was sent to an impostor"
+        );
         assert!(hs.store.for_device(&device).await.unwrap().is_none());
     }
 
@@ -2289,11 +2336,18 @@ mod tests {
         let id = hs.attempts.start(&human.public_key().to_hex());
         signer.scan(&offer.uri, Scan::Honest);
         let state = run_nostrconnect(&hs, &id, offer, Duration::from_secs(5), T).await;
-        let NostrConnectState::Failed { code, error } = state else { panic!("{state:?}") };
+        let NostrConnectState::Failed { code, error } = state else {
+            panic!("{state:?}")
+        };
         assert_eq!(code, "signer_user_mismatch");
         assert!(error.contains(&other.public_key().to_hex()));
         assert!(hs.store.for_device(&device).await.unwrap().is_none());
-        assert!(hs.store.for_human(&human.public_key().to_hex()).await.unwrap().is_empty());
+        assert!(hs
+            .store
+            .for_human(&human.public_key().to_hex())
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -2302,7 +2356,10 @@ mod tests {
         let human = Keys::generate().public_key().to_hex();
         let stranger = Keys::generate().public_key().to_hex();
         let id = attempts.start(&human);
-        assert_eq!(attempts.state_for(&id, &human.to_ascii_uppercase()), Some(NostrConnectState::Waiting));
+        assert_eq!(
+            attempts.state_for(&id, &human.to_ascii_uppercase()),
+            Some(NostrConnectState::Waiting)
+        );
         assert_eq!(attempts.state_for(&id, &stranger), None);
         assert_eq!(attempts.state_for("unknown", &human), None);
     }
@@ -2327,7 +2384,14 @@ mod tests {
         let task = {
             let (hs, id) = (hs.clone(), id.clone());
             tokio::spawn(async move {
-                run_nostrconnect(&hs, &id, offer, Duration::from_secs(20), Duration::from_secs(10)).await
+                run_nostrconnect(
+                    &hs,
+                    &id,
+                    offer,
+                    Duration::from_secs(20),
+                    Duration::from_secs(10),
+                )
+                .await
             })
         };
         // The signer scans; publish until the server (which may still be
@@ -2341,7 +2405,10 @@ mod tests {
                 break task.await.unwrap();
             }
         };
-        assert!(matches!(state, NostrConnectState::Paired { .. }), "{state:?}");
+        assert!(
+            matches!(state, NostrConnectState::Paired { .. }),
+            "{state:?}"
+        );
         let stored = hs.store.for_device(&device).await.unwrap().unwrap();
         assert_eq!(stored.human_pubkey, human.public_key());
         assert_eq!(stored.relays, vec![relay]);

@@ -450,8 +450,14 @@ mod tests {
         let inline = Keys::generate();
         let panel = Keys::generate();
         let got = load_service_secret_with(env(&[
-            ("ACSP_PANEL_NOSTR_PRIVKEY", &panel.secret_key().to_secret_hex()),
-            ("VISIONCLAW_NOSTR_PRIVKEY", &inline.secret_key().to_secret_hex()),
+            (
+                "ACSP_PANEL_NOSTR_PRIVKEY",
+                &panel.secret_key().to_secret_hex(),
+            ),
+            (
+                "VISIONCLAW_NOSTR_PRIVKEY",
+                &inline.secret_key().to_secret_hex(),
+            ),
             ("VISIONCLAW_NOSTR_KEY_FILE", path.to_str().unwrap()),
         ]))
         .unwrap()
@@ -460,8 +466,14 @@ mod tests {
 
         // Inline only: the bridge identity is unchanged.
         let got = load_service_secret_with(env(&[
-            ("ACSP_PANEL_NOSTR_PRIVKEY", &panel.secret_key().to_secret_hex()),
-            ("VISIONCLAW_NOSTR_PRIVKEY", &inline.secret_key().to_secret_hex()),
+            (
+                "ACSP_PANEL_NOSTR_PRIVKEY",
+                &panel.secret_key().to_secret_hex(),
+            ),
+            (
+                "VISIONCLAW_NOSTR_PRIVKEY",
+                &inline.secret_key().to_secret_hex(),
+            ),
         ]))
         .unwrap()
         .unwrap();

@@ -319,10 +319,17 @@ pub fn page_digest(text: Option<&str>) -> String {
 /// `Some(claimed)`.
 #[must_use]
 pub fn attested_page_digest(text: &str, claimed: &str) -> Option<String> {
-    if !is_sha256_digest(claimed) || claimed == PAGE_DIGEST_PLACEHOLDER || text.matches(claimed).count() != 1 {
+    if !is_sha256_digest(claimed)
+        || claimed == PAGE_DIGEST_PLACEHOLDER
+        || text.matches(claimed).count() != 1
+    {
         return None;
     }
-    Some(page_digest(Some(&text.replacen(claimed, PAGE_DIGEST_PLACEHOLDER, 1))))
+    Some(page_digest(Some(&text.replacen(
+        claimed,
+        PAGE_DIGEST_PLACEHOLDER,
+        1,
+    ))))
 }
 
 /// `sha256:` followed by 64 lowercase hex characters.
@@ -392,7 +399,8 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
         detail,
     };
     crate::page::page_rel_path(&proposal.page).map_err(&bad_page)?;
-    if proposal.kind == ProposalKind::Create && !crate::page::is_valid_page_filename(&proposal.page) {
+    if proposal.kind == ProposalKind::Create && !crate::page::is_valid_page_filename(&proposal.page)
+    {
         return Err(bad_page(format!(
             "a creation must be one flat, visible name, not {:?}",
             proposal.page
@@ -402,7 +410,11 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
         case: case.clone(),
         detail: format!("the diff is unreadable: {e}"),
     })?;
-    let expected_old = if proposal.kind == ProposalKind::Create { "/dev/null" } else { proposal.page.as_str() };
+    let expected_old = if proposal.kind == ProposalKind::Create {
+        "/dev/null"
+    } else {
+        proposal.page.as_str()
+    };
     match files.as_slice() {
         [one] if one.old_name == expected_old && one.new_name == proposal.page => {}
         [one] => {
@@ -411,7 +423,12 @@ pub fn bind_request(case_id: &str, request_content: &str) -> Result<PatchProposa
                 one.old_name, one.new_name, proposal.page
             )))
         }
-        many => return Err(bad_page(format!("the diff names {} files, not the one page", many.len()))),
+        many => {
+            return Err(bad_page(format!(
+                "the diff names {} files, not the one page",
+                many.len()
+            )))
+        }
     }
     let base_ok = match (proposal.kind, proposal.base.as_deref()) {
         (ProposalKind::Create, Some(PAGE_ABSENT)) => true,
@@ -610,7 +627,10 @@ pub fn apply_promotion(
     let before_state = before_page
         .as_ref()
         .map(|p| PromotionState::of(&p.okf(), roster));
-    let stamps_before = before_page.as_ref().map(verified_entries).unwrap_or_default();
+    let stamps_before = before_page
+        .as_ref()
+        .map(verified_entries)
+        .unwrap_or_default();
     let stamps_after = verified_entries(&page);
     if !citation.human {
         if proposal.level == Level::Demotion {
@@ -693,13 +713,9 @@ pub fn apply_promotion(
                 } else {
                     state
                 };
-                let outcome = promotion::apply(
-                    from,
-                    &Transition::Approve { by: decider, at },
-                    &[],
-                    roster,
-                )
-                .map_err(refuse)?;
+                let outcome =
+                    promotion::apply(from, &Transition::Approve { by: decider, at }, &[], roster)
+                        .map_err(refuse)?;
                 text = set_status(&text, outcome.status).map_err(uneditable)?;
                 decision_stamp = outcome
                     .stamp
@@ -865,7 +881,12 @@ impl DecisionStamp {
         };
         match self.by.strip_prefix("did:nostr:") {
             Some(k) if is_hex64(k) => {}
-            _ => return Err(format!("its decider `{}` is not did:nostr:<64 hex>", self.by)),
+            _ => {
+                return Err(format!(
+                    "its decider `{}` is not did:nostr:<64 hex>",
+                    self.by
+                ))
+            }
         }
         hex_id("decision", Some(&self.decision))?;
         hex_id("proposal", self.proposal.as_deref())?;
@@ -887,7 +908,9 @@ impl DecisionStamp {
         }
         match self.content_digest.as_deref() {
             Some(d) if d.starts_with("sha256-v1:") => Ok(()),
-            Some(d) => Err(format!("its content_digest `{d}` is not ontomark's sha256-v1 binding")),
+            Some(d) => Err(format!(
+                "its content_digest `{d}` is not ontomark's sha256-v1 binding"
+            )),
             None => Err("it has no content_digest".to_owned()),
         }
     }
@@ -912,7 +935,9 @@ impl DecisionStamp {
             self.content_digest.as_deref(),
         );
         if fresh != ontomark_parse::certification::Freshness::Current {
-            return Err(format!("ontomark's binding of the stamp is not current ({fresh:?})"));
+            return Err(format!(
+                "ontomark's binding of the stamp is not current ({fresh:?})"
+            ));
         }
         Ok(())
     }
@@ -1140,7 +1165,10 @@ mod tests {
         assert_eq!(code(bind_request(p.digest_hex(), &json)), "LEGACY_CASE_ID");
         let old = format!("{LEGACY_VAULT_CASE_PREFIX}{}", p.digest_hex());
         assert_eq!(code(bind_request(&old, &json)), "LEGACY_CASE_ID");
-        assert!(bind_request(&old, &json).unwrap_err().to_string().contains("vault-<digest>"));
+        assert!(bind_request(&old, &json)
+            .unwrap_err()
+            .to_string()
+            .contains("vault-<digest>"));
         assert_eq!(code(bind_request("some-case", &json)), "NOT_A_VAULT_CASE");
         let upper = format!("{VAULT_CASE_PREFIX}{}", p.digest_hex().to_uppercase());
         assert_eq!(code(bind_request(&upper, &json)), "NOT_A_VAULT_CASE");
@@ -1246,8 +1274,7 @@ mod tests {
         let after = before.replace("status: stable", "status: deprecated");
         let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
         let c = citation(&p, B41, true);
-        let (text, state) =
-            written(apply_bound(PAGE, Some(&before), &p, &c, &roster()).unwrap());
+        let (text, state) = written(apply_bound(PAGE, Some(&before), &p, &c, &roster()).unwrap());
         assert_eq!(state, PromotionState::Deprecated);
         let page = parse_page(PAGE, &text).unwrap();
         assert_eq!(
@@ -1291,10 +1318,7 @@ mod tests {
     fn an_amendment_needs_the_page() {
         let p = amend();
         let c = citation(&p, B41, true);
-        assert_eq!(
-            code(apply_bound(PAGE, None, &p, &c, &roster())),
-            "NO_PAGE"
-        );
+        assert_eq!(code(apply_bound(PAGE, None, &p, &c, &roster())), "NO_PAGE");
     }
 
     #[test]
@@ -1315,7 +1339,10 @@ mod tests {
         let p = amend().with_base(page_digest(Some(DRAFT)));
         let c = citation(&p, B41, true);
         let (text, _) = written(apply_promotion(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap());
-        assert_eq!(code(apply_promotion(PAGE, Some(&text), &p, &c, &roster())), "STALE");
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(&text), &p, &c, &roster())),
+            "STALE"
+        );
     }
 
     /// An edit made after proposing,
@@ -1338,7 +1365,10 @@ mod tests {
         let unbound = proposal_with(Level::Content, swap_diff(DRAFT, DRAFT_AFTER));
         let json = serde_json::to_string(&unbound).unwrap();
         assert_eq!(code(bind_request(&case_id_for(&unbound), &json)), "NO_BASE");
-        assert_eq!(code(apply_promotion(PAGE, Some(DRAFT), &unbound, &c, &roster())), "NO_BASE");
+        assert_eq!(
+            code(apply_promotion(PAGE, Some(DRAFT), &unbound, &c, &roster())),
+            "NO_BASE"
+        );
     }
 
     /// The stamp attests the digest of the whole page written: the page with
@@ -1350,10 +1380,21 @@ mod tests {
         let c = citation(&p, B41, true);
         let a = apply_bound(PAGE, Some(DRAFT), &p, &c, &roster()).unwrap();
         assert!(is_sha256_digest(&a.page_digest));
-        assert_eq!(attested_page_digest(&a.text, &a.page_digest).as_deref(), Some(a.page_digest.as_str()));
-        assert!(a.text.contains(&format!("base: {}", page_digest(Some(DRAFT)))), "{}", a.text);
+        assert_eq!(
+            attested_page_digest(&a.text, &a.page_digest).as_deref(),
+            Some(a.page_digest.as_str())
+        );
+        assert!(
+            a.text
+                .contains(&format!("base: {}", page_digest(Some(DRAFT)))),
+            "{}",
+            a.text
+        );
         let edited = a.text.replace("body", "body!");
-        assert_ne!(attested_page_digest(&edited, &a.page_digest).as_deref(), Some(a.page_digest.as_str()));
+        assert_ne!(
+            attested_page_digest(&edited, &a.page_digest).as_deref(),
+            Some(a.page_digest.as_str())
+        );
         assert_eq!(page_digest(None), PAGE_ABSENT);
     }
 
@@ -1377,8 +1418,9 @@ mod tests {
         let before = stable_page();
         let after = before.replace("type: Class", "type: Concept");
         let p = proposal_with(Level::Content, swap_diff(&before, &after));
-        let (text, state) =
-            written(apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+        let (text, state) = written(
+            apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap(),
+        );
         assert_eq!(state, PromotionState::HumanReviewed);
         assert!(text.contains("type: Concept"), "{text}");
         assert!(cites_decision(&text, &"b".repeat(64)), "{text}");
@@ -1387,7 +1429,13 @@ mod tests {
         // A custodial decision cannot amend it: the human's earlier stamp
         // would read as a review of content no human saw.
         assert_eq!(
-            code(apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster())),
+            code(apply_bound(
+                PAGE,
+                Some(&before),
+                &p,
+                &citation(&p, STRANGER, false),
+                &roster()
+            )),
             "CUSTODIAL_OVER_REVIEW"
         );
     }
@@ -1403,7 +1451,13 @@ mod tests {
             "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -1,8 +1,5 @@\n ---\n-type: Class\n-status: stable\n-verified:\n-- by: did:nostr:{B41}\n-  at: 2026-01-01T00:00:00Z\n+type: Concept\n+status: draft\n ---\n body\n"
         );
         let p = proposal_with(Level::Content, diff);
-        let r = apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster());
+        let r = apply_bound(
+            PAGE,
+            Some(&before),
+            &p,
+            &citation(&p, STRANGER, false),
+            &roster(),
+        );
         assert_eq!(r.map_err(|e| e.code()).err(), Some("CUSTODIAL_OVER_REVIEW"));
     }
 
@@ -1415,22 +1469,47 @@ mod tests {
         let before = format!("---\ntype: Class\nverified:\n- by: process:vault/1.0\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
         let without = "---\ntype: Class\n---\nbody\n".to_owned();
         let forged = format!("---\ntype: Class\nverified:\n- by: did:nostr:{B41}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n");
-        for (from, to) in [(before.clone(), forged.clone()), (DRAFT.to_owned(), DRAFT.replace("type: Class", "type: Class\nstatus: stable"))] {
+        for (from, to) in [
+            (before.clone(), forged.clone()),
+            (
+                DRAFT.to_owned(),
+                DRAFT.replace("type: Class", "type: Class\nstatus: stable"),
+            ),
+        ] {
             let diff = whole_diff(&from, &to);
             let p = proposal_with(Level::Content, diff);
-            let r = apply_bound(PAGE, Some(&from), &p, &citation(&p, STRANGER, false), &roster());
+            let r = apply_bound(
+                PAGE,
+                Some(&from),
+                &p,
+                &citation(&p, STRANGER, false),
+                &roster(),
+            );
             assert!(
-                matches!(r.as_ref().map_err(ApplyRefusal::code), Err("REVIEW_STAMP_CHANGED" | "CUSTODIAL_OVER_REVIEW")),
+                matches!(
+                    r.as_ref().map_err(ApplyRefusal::code),
+                    Err("REVIEW_STAMP_CHANGED" | "CUSTODIAL_OVER_REVIEW")
+                ),
                 "{from:?} -> {to:?}: {r:?}"
             );
         }
         let diff = whole_diff(&before, &without);
         let p = proposal_with(Level::Content, diff);
         assert_eq!(
-            apply_bound(PAGE, Some(&before), &p, &citation(&p, STRANGER, false), &roster()).map_err(|e| e.code()).err(),
+            apply_bound(
+                PAGE,
+                Some(&before),
+                &p,
+                &citation(&p, STRANGER, false),
+                &roster()
+            )
+            .map_err(|e| e.code())
+            .err(),
             Some("REVIEW_STAMP_CHANGED")
         );
-        let (text, _) = written(apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap());
+        let (text, _) = written(
+            apply_bound(PAGE, Some(&before), &p, &citation(&p, B41, true), &roster()).unwrap(),
+        );
         assert!(!text.contains("at: 2026-01-01T00:00:00Z"), "{text}");
     }
 
@@ -1448,7 +1527,9 @@ mod tests {
         assert_eq!(s.decision, c.decision_event_id);
         s.well_formed().unwrap();
         s.matches_page(&a.text).unwrap();
-        assert!(s.matches_page(&a.text.replace("body", "edited body")).is_err());
+        assert!(s
+            .matches_page(&a.text.replace("body", "edited body"))
+            .is_err());
         let forged = format!(
             "---\ntype: Class\nverified:\n- by: did:nostr:{B41}\n  at: 2026-12-21T09:30:00Z\n  decision: {}\n---\nunrelated\n",
             c.decision_event_id
@@ -1464,27 +1545,76 @@ mod tests {
     /// `sub/dir` bound, and the diff's file names were never compared.
     #[test]
     fn bad_page_ids_and_foreign_diff_headers_are_refused() {
-        for page in ["../../outside", "/tmp/r19-absolute", "sub/../../x", ".hidden", "templates/x"] {
-            let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("/{PAGE}"), &format!("/{page}"));
-            let p = PatchProposal::new(Level::Content, "urn:x", page, "h", diff, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
-                .with_base(page_digest(Some(DRAFT)));
+        for page in [
+            "../../outside",
+            "/tmp/r19-absolute",
+            "sub/../../x",
+            ".hidden",
+            "templates/x",
+        ] {
+            let diff =
+                swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("/{PAGE}"), &format!("/{page}"));
+            let p = PatchProposal::new(
+                Level::Content,
+                "urn:x",
+                page,
+                "h",
+                diff,
+                vec![],
+                "process:vault/1.0",
+                "g",
+                "2026-12-30T00:00:00Z",
+            )
+            .with_base(page_digest(Some(DRAFT)));
             let json = serde_json::to_string(&p).unwrap();
-            assert_eq!(code(bind_request(&case_id_for(&p), &json)), "BAD_PAGE", "{page:?}");
+            assert_eq!(
+                code(bind_request(&case_id_for(&p), &json)),
+                "BAD_PAGE",
+                "{page:?}"
+            );
         }
-        let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("a/{PAGE}"), "a/Other").replace(&format!("b/{PAGE}"), "b/Other");
+        let diff = swap_diff(DRAFT, DRAFT_AFTER)
+            .replace(&format!("a/{PAGE}"), "a/Other")
+            .replace(&format!("b/{PAGE}"), "b/Other");
         let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(DRAFT)));
         let json = serde_json::to_string(&p).unwrap();
         assert_eq!(code(bind_request(&case_id_for(&p), &json)), "BAD_PAGE");
         // A subdirectory page the vault loads binds; a creation must be flat.
         let diff = swap_diff(DRAFT, DRAFT_AFTER).replace(&format!("/{PAGE}"), "/ETSI/Domain");
-        let p = PatchProposal::new(Level::Content, "urn:x", "ETSI/Domain", "h", diff, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
-            .with_base(page_digest(Some(DRAFT)));
+        let p = PatchProposal::new(
+            Level::Content,
+            "urn:x",
+            "ETSI/Domain",
+            "h",
+            diff,
+            vec![],
+            "process:vault/1.0",
+            "g",
+            "2026-12-30T00:00:00Z",
+        )
+        .with_base(page_digest(Some(DRAFT)));
         assert!(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap()).is_ok());
         let create = format!("--- /dev/null\n+++ b/ETSI/New\n@@ -0,0 +1,1 @@\n+x\n");
-        let p = PatchProposal::new(Level::Content, "urn:x", "ETSI/New", "h", create, vec![], "process:vault/1.0", "g", "2026-12-30T00:00:00Z")
-            .with_kind(ProposalKind::Create)
-            .with_base(PAGE_ABSENT);
-        assert_eq!(code(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap())), "BAD_PAGE");
+        let p = PatchProposal::new(
+            Level::Content,
+            "urn:x",
+            "ETSI/New",
+            "h",
+            create,
+            vec![],
+            "process:vault/1.0",
+            "g",
+            "2026-12-30T00:00:00Z",
+        )
+        .with_kind(ProposalKind::Create)
+        .with_base(PAGE_ABSENT);
+        assert_eq!(
+            code(bind_request(
+                &case_id_for(&p),
+                &serde_json::to_string(&p).unwrap()
+            )),
+            "BAD_PAGE"
+        );
     }
 
     /// A page carries a change until the change is taken out: restored to the
@@ -1520,7 +1650,11 @@ mod tests {
         assert!(carries(&after));
         assert!(carries(&after.replace("first claim", "another claim")));
         assert!(carries(&after.replace("second claim\n", "")));
-        assert!(!carries(&after.replace("first claim", "x").replace("second claim", "y")));
+        assert!(!carries(
+            &after
+                .replace("first claim", "x")
+                .replace("second claim", "y")
+        ));
         // A change that only removed a line is taken out by putting it back.
         let shorter = DRAFT.replace("body\n", "");
         let p = proposal_with(Level::Content, whole_diff(DRAFT, &shorter))
@@ -1540,15 +1674,23 @@ mod tests {
             .text;
         for (current, expected) in [
             (page.clone(), None),
-            (format!("{page}an edit by hand\n"), Some("EDITED_AFTER_REVIEW")),
+            (
+                format!("{page}an edit by hand\n"),
+                Some("EDITED_AFTER_REVIEW"),
+            ),
         ] {
             let after = format!("{current}the change proposed\n");
             let p = proposal_with(Level::Content, whole_diff(&current, &after))
                 .with_base(page_digest(Some(&current)));
-            let refused =
-                apply_promotion(PAGE, Some(&current), &p, &citation(&p, B41, true), &roster())
-                    .err()
-                    .map(|e| e.code());
+            let refused = apply_promotion(
+                PAGE,
+                Some(&current),
+                &p,
+                &citation(&p, B41, true),
+                &roster(),
+            )
+            .err()
+            .map(|e| e.code());
             assert_eq!(refused, expected);
         }
     }

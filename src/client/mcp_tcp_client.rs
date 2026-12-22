@@ -339,8 +339,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_mcp_client_with_timeout() {
-        let client =
-            McpTelemetryClient::new("mcp.test".to_string(), 9500).with_timeout(Duration::from_secs(5));
+        let client = McpTelemetryClient::new("mcp.test".to_string(), 9500)
+            .with_timeout(Duration::from_secs(5));
         assert_eq!(client.request_timeout, Duration::from_secs(5));
     }
 }

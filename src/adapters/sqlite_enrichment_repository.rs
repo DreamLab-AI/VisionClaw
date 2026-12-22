@@ -256,7 +256,11 @@ pub enum EnrichmentStoreError {
     /// A status change the state machine does not allow
     /// ([`lifecycle::TRANSITIONS`]), or not through this call.
     #[error("transition {from} -> {to} refused: {why}")]
-    IllegalTransition { from: String, to: String, why: String },
+    IllegalTransition {
+        from: String,
+        to: String,
+        why: String,
+    },
     /// An unsigned decision would have moved an elevation case: only a
     /// signed, attributed decision moves one towards application.
     #[error("case {0} is an elevation case: only a signed, attributed decision moves it")]
@@ -874,13 +878,19 @@ impl SqliteEnrichmentRepository {
 
     /// The rows under `prefix` whose body cannot be read, with the error:
     /// `(case_id, error)`. Every other read skips them.
-    pub async fn unreadable_cases_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+    pub async fn unreadable_cases_with_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<(String, String)>> {
         Ok(self.read_prefix(prefix).await?.1)
     }
 
     /// The rows under `prefix`: those whose body reads, and `(case_id,
     /// error)` for those whose body does not.
-    async fn read_prefix(&self, prefix: &str) -> Result<(Vec<EnrichmentProposal>, Vec<(String, String)>)> {
+    async fn read_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<(Vec<EnrichmentProposal>, Vec<(String, String)>)> {
         let prefix = prefix.to_string();
         let rows: Vec<RawProposalRow> = self
             .conn
@@ -1470,15 +1480,25 @@ mod tests {
     #[tokio::test]
     async fn boot_expiry_never_overwrites_a_decision_recorded_after_the_read() {
         let repo = temp_repo().await;
-        repo.create_or_update(&proposal("vc-elev-race")).await.unwrap();
+        repo.create_or_update(&proposal("vc-elev-race"))
+            .await
+            .unwrap();
         repo.record_decision(&signed_decision("vc-elev-race", &"e".repeat(64)))
             .await
             .unwrap();
         assert!(!repo.expire_if_pending("vc-elev-race").await.unwrap());
-        assert_eq!(repo.get("vc-elev-race").await.unwrap().unwrap().status, "approved");
-        repo.create_or_update(&proposal("vc-elev-idle")).await.unwrap();
+        assert_eq!(
+            repo.get("vc-elev-race").await.unwrap().unwrap().status,
+            "approved"
+        );
+        repo.create_or_update(&proposal("vc-elev-idle"))
+            .await
+            .unwrap();
         assert!(repo.expire_if_pending("vc-elev-idle").await.unwrap());
-        assert_eq!(repo.get("vc-elev-idle").await.unwrap().unwrap().status, "expired");
+        assert_eq!(
+            repo.get("vc-elev-idle").await.unwrap().unwrap().status,
+            "expired"
+        );
         assert!(!repo.expire_if_pending("vc-elev-idle").await.unwrap());
         assert!(!repo.expire_if_pending("vc-elev-missing").await.unwrap());
     }
@@ -1495,7 +1515,8 @@ mod tests {
         closed.status = "rejected".into();
         repo.create_or_update(&closed).await.unwrap();
         let mut again = proposal("vc-elev-a");
-        again.proposal_json = serde_json::json!({"request_event_id": "b".repeat(64), "content": "two"});
+        again.proposal_json =
+            serde_json::json!({"request_event_id": "b".repeat(64), "content": "two"});
         match repo.open_case(&again).await {
             Err(EnrichmentStoreError::CaseExists { status, .. }) => assert_eq!(status, "rejected"),
             other => panic!("reopened: {other:?}"),
@@ -1517,11 +1538,25 @@ mod tests {
         let a = bindings.iter().find(|b| b.case_id == "vc-elev-a").unwrap();
         assert_eq!(a.request_event_id.as_deref(), Some("a".repeat(64).as_str()));
         assert_eq!(a.status, "rejected");
-        assert!(bindings.iter().find(|b| b.case_id == "vc-elev-b").unwrap().request_event_id.is_none());
+        assert!(bindings
+            .iter()
+            .find(|b| b.case_id == "vc-elev-b")
+            .unwrap()
+            .request_event_id
+            .is_none());
         // A request is stamped once, on a pending case only.
-        assert!(repo.stamp_request("vc-elev-b", &"C".repeat(64)).await.unwrap());
-        assert!(!repo.stamp_request("vc-elev-b", &"d".repeat(64)).await.unwrap());
-        assert!(!repo.stamp_request("vc-elev-a", &"d".repeat(64)).await.unwrap());
+        assert!(repo
+            .stamp_request("vc-elev-b", &"C".repeat(64))
+            .await
+            .unwrap());
+        assert!(!repo
+            .stamp_request("vc-elev-b", &"d".repeat(64))
+            .await
+            .unwrap());
+        assert!(!repo
+            .stamp_request("vc-elev-a", &"d".repeat(64))
+            .await
+            .unwrap());
         assert_eq!(
             repo.get("vc-elev-b").await.unwrap().unwrap().proposal_json["request_event_id"],
             "c".repeat(64)
@@ -1593,13 +1628,23 @@ mod tests {
         };
         // Approved, nothing written: stopped, and the claim then fails.
         repo.create_or_update(&proposal("c1")).await.unwrap();
-        repo.record_decision(&signed_decision("c1", &"1".repeat(64))).await.unwrap();
-        let o = repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap();
-        assert_eq!(effect(o), (SupersessionEffect::ApplicationStopped, "superseded".into()));
+        repo.record_decision(&signed_decision("c1", &"1".repeat(64)))
+            .await
+            .unwrap();
+        let o = repo
+            .record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject"))
+            .await
+            .unwrap();
+        assert_eq!(
+            effect(o),
+            (SupersessionEffect::ApplicationStopped, "superseded".into())
+        );
         assert!(!repo.claim_application("c1").await.unwrap());
         // Replayed: nothing changes.
         assert_eq!(
-            repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject")).await.unwrap(),
+            repo.record_supersession(&sup("c1", &"1".repeat(64), 'a', "reject"))
+                .await
+                .unwrap(),
             SupersessionOutcome::Replay
         );
         // A second supersession of the same decision is refused: one
@@ -1608,14 +1653,19 @@ mod tests {
         // is recorded, and the outcome in force is still not an
         // approval, so nothing changes.
         assert!(matches!(
-            repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend")).await,
+            repo.record_supersession(&sup("c1", &"1".repeat(64), 'b', "amend"))
+                .await,
             Err(EnrichmentStoreError::SecondSuccessor(_))
         ));
-        let o = repo.record_supersession(&sup("c1", &"a".repeat(64), 'b', "amend")).await.unwrap();
+        let o = repo
+            .record_supersession(&sup("c1", &"a".repeat(64), 'b', "amend"))
+            .await
+            .unwrap();
         assert_eq!(effect(o).0, SupersessionEffect::Recorded);
         // A decision not recorded here is still refused.
         assert!(matches!(
-            repo.record_supersession(&sup("c1", &"9".repeat(64), 'c', "amend")).await,
+            repo.record_supersession(&sup("c1", &"9".repeat(64), 'c', "amend"))
+                .await,
             Err(EnrichmentStoreError::SupersessionTarget(_))
         ));
         // Approved and written back: pending review, the status untouched.
@@ -1623,31 +1673,57 @@ mod tests {
         let mut written = signed_decision("c2", &"2".repeat(64));
         written.activity_urn = "urn:visionclaw:execution:sha256-12-c2c2c2c2c2c2".into();
         repo.record_decision(&written).await.unwrap();
-        repo.mark_writeback_committed("c2", &written.activity_urn, 5).await.unwrap();
-        let o = repo.record_supersession(&sup("c2", &"2".repeat(64), 'c', "reject")).await.unwrap();
-        assert_eq!(effect(o), (SupersessionEffect::PendingReview, "approved".into()));
+        repo.mark_writeback_committed("c2", &written.activity_urn, 5)
+            .await
+            .unwrap();
+        let o = repo
+            .record_supersession(&sup("c2", &"2".repeat(64), 'c', "reject"))
+            .await
+            .unwrap();
+        assert_eq!(
+            effect(o),
+            (SupersessionEffect::PendingReview, "approved".into())
+        );
         // A rejection superseded by an approval: the case is not reopened.
         repo.create_or_update(&proposal("c3")).await.unwrap();
         let mut rejected = signed_decision("c3", &"3".repeat(64));
         rejected.outcome = "reject".into();
         rejected.activity_urn = "urn:visionclaw:execution:sha256-12-c3c3c3c3c3c3".into();
         repo.record_decision(&rejected).await.unwrap();
-        let o = repo.record_supersession(&sup("c3", &"3".repeat(64), 'd', "approve")).await.unwrap();
-        assert_eq!(effect(o), (SupersessionEffect::PendingReview, "rejected".into()));
+        let o = repo
+            .record_supersession(&sup("c3", &"3".repeat(64), 'd', "approve"))
+            .await
+            .unwrap();
+        assert_eq!(
+            effect(o),
+            (SupersessionEffect::PendingReview, "rejected".into())
+        );
         // Same class: recorded.
         repo.create_or_update(&proposal("c4")).await.unwrap();
         let mut a4 = signed_decision("c4", &"4".repeat(64));
         a4.activity_urn = "urn:visionclaw:execution:sha256-12-c4c4c4c4c4c4".into();
         repo.record_decision(&a4).await.unwrap();
-        let o = repo.record_supersession(&sup("c4", &"4".repeat(64), 'e', "approve")).await.unwrap();
+        let o = repo
+            .record_supersession(&sup("c4", &"4".repeat(64), 'e', "approve"))
+            .await
+            .unwrap();
         assert_eq!(effect(o), (SupersessionEffect::Recorded, "approved".into()));
         // A target on another case, or unknown, is refused.
-        assert!(repo.record_supersession(&sup("c4", &"3".repeat(64), '5', "reject")).await.is_err());
-        assert!(repo.record_supersession(&sup("c4", &"9".repeat(64), '6', "reject")).await.is_err());
+        assert!(repo
+            .record_supersession(&sup("c4", &"3".repeat(64), '5', "reject"))
+            .await
+            .is_err());
+        assert!(repo
+            .record_supersession(&sup("c4", &"9".repeat(64), '6', "reject"))
+            .await
+            .is_err());
         let all = repo.supersessions(None).await.unwrap();
         assert_eq!(all.len(), 5, "c1 holds two (a chain), c2 to c4 one each");
         assert_eq!(all.iter().filter(|s| s.pending_review()).count(), 2);
-        assert_eq!(repo.supersessions(Some("c1")).await.unwrap()[0].case_status, "superseded");
+        assert_eq!(
+            repo.supersessions(Some("c1")).await.unwrap()[0].case_status,
+            "superseded"
+        );
     }
 
     #[tokio::test]
@@ -1972,10 +2048,26 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("urn:visionclaw:execution:sha256-12-case-c".into(), label("custodial"), false),
-                ("urn:visionclaw:execution:sha256-12-case-h".into(), label("human"), false),
-                ("urn:visionclaw:execution:sha256-12-case-n".into(), label("custodial"), true),
-                ("urn:visionclaw:execution:sha256-12-case-u".into(), None, false),
+                (
+                    "urn:visionclaw:execution:sha256-12-case-c".into(),
+                    label("custodial"),
+                    false
+                ),
+                (
+                    "urn:visionclaw:execution:sha256-12-case-h".into(),
+                    label("human"),
+                    false
+                ),
+                (
+                    "urn:visionclaw:execution:sha256-12-case-n".into(),
+                    label("custodial"),
+                    true
+                ),
+                (
+                    "urn:visionclaw:execution:sha256-12-case-u".into(),
+                    None,
+                    false
+                ),
             ]
         );
 
@@ -2088,9 +2180,18 @@ mod tests {
     #[tokio::test]
     async fn a_decision_moves_only_a_pending_case() {
         let repo = temp_repo().await;
-        for (i, status) in ["approved", "rejected", "reviewed", "applying", "elevating", "published", "expired", "abandoned"]
-            .into_iter()
-            .enumerate()
+        for (i, status) in [
+            "approved",
+            "rejected",
+            "reviewed",
+            "applying",
+            "elevating",
+            "published",
+            "expired",
+            "abandoned",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let case = format!("case-closed-{i}");
             let mut p = proposal(&case);
@@ -2101,12 +2202,16 @@ mod tests {
                 Err(EnrichmentStoreError::CaseNotOpen { status: s, .. }) => assert_eq!(s, status),
                 other => panic!("{status}: {other:?}"),
             }
-            assert!(repo.decisions_for(&case).await.unwrap().is_empty(), "{status}: row left");
+            assert!(
+                repo.decisions_for(&case).await.unwrap().is_empty(),
+                "{status}: row left"
+            );
             assert_eq!(repo.get(&case).await.unwrap().unwrap().status, status);
         }
         // A missing case is not open either.
         assert!(matches!(
-            repo.record_decision(&signed_decision("case-none", &"9".repeat(64))).await,
+            repo.record_decision(&signed_decision("case-none", &"9".repeat(64)))
+                .await,
             Err(EnrichmentStoreError::CaseNotOpen { .. }) | Err(EnrichmentStoreError::Database(_))
         ));
     }
@@ -2126,7 +2231,10 @@ mod tests {
             repo.record_decision(&older).await,
             Err(EnrichmentStoreError::StaleDecision(_))
         ));
-        assert_eq!(repo.get("case-old").await.unwrap().unwrap().status, "pending");
+        assert_eq!(
+            repo.get("case-old").await.unwrap().unwrap().status,
+            "pending"
+        );
         // The same instant is not older.
         let mut same = signed_decision("case-old", &"3".repeat(64));
         same.decision_created_at_s = Some(2_000);

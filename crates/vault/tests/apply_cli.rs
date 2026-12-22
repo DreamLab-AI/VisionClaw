@@ -55,12 +55,31 @@ fn pk(secret: &str) -> String {
 }
 
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
 }
 
-fn sign(secret: &str, kind: u64, tags: Vec<Vec<String>>, content: String, created_at: u64) -> NostrEvent {
+fn sign(
+    secret: &str,
+    kind: u64,
+    tags: Vec<Vec<String>>,
+    content: String,
+    created_at: u64,
+) -> NostrEvent {
     let key = vault::nostr::signing_key_from_hex(secret).unwrap();
-    vault::nostr::sign(UnsignedEvent { pubkey: pk(secret), created_at, kind, tags, content }, &key).unwrap()
+    vault::nostr::sign(
+        UnsignedEvent {
+            pubkey: pk(secret),
+            created_at,
+            kind,
+            tags,
+            content,
+        },
+        &key,
+    )
+    .unwrap()
 }
 
 fn tag(parts: &[&str]) -> Vec<String> {
@@ -68,7 +87,10 @@ fn tag(parts: &[&str]) -> Vec<String> {
 }
 
 fn d_tag(e: &NostrEvent) -> Option<&str> {
-    e.tags.iter().find(|t| t.len() >= 2 && t[0] == "d").map(|t| t[1].as_str())
+    e.tags
+        .iter()
+        .find(|t| t.len() >= 2 && t[0] == "d")
+        .map(|t| t[1].as_str())
 }
 
 // ---------------------------------------------------------------------------
@@ -82,17 +104,19 @@ struct Relay {
 
 fn filter_matches(f: &Value, e: &NostrEvent) -> bool {
     let any = |key: &str, value: &str| {
-        f.get(key)
-            .and_then(Value::as_array)
-            .is_none_or(|vs| vs.iter().any(|v| v.as_str().is_some_and(|v| v.eq_ignore_ascii_case(value))))
+        f.get(key).and_then(Value::as_array).is_none_or(|vs| {
+            vs.iter()
+                .any(|v| v.as_str().is_some_and(|v| v.eq_ignore_ascii_case(value)))
+        })
     };
     let kind_ok = f
         .get("kinds")
         .and_then(Value::as_array)
         .is_none_or(|ks| ks.iter().any(|k| k.as_u64() == Some(e.kind)));
-    let d_ok = f.get("#d").and_then(Value::as_array).is_none_or(|ds| {
-        d_tag(e).is_some_and(|d| ds.iter().any(|v| v.as_str() == Some(d)))
-    });
+    let d_ok = f
+        .get("#d")
+        .and_then(Value::as_array)
+        .is_none_or(|ds| d_tag(e).is_some_and(|d| ds.iter().any(|v| v.as_str() == Some(d))));
     kind_ok && d_ok && any("authors", &e.pubkey) && any("ids", &e.id)
 }
 
@@ -110,7 +134,9 @@ fn serve_relay(state: Arc<Mutex<Relay>>) -> String {
 
 fn relay_connection(stream: TcpStream, state: &Mutex<Relay>) {
     use tungstenite::Message;
-    let Ok(mut ws) = tungstenite::accept(stream) else { return };
+    let Ok(mut ws) = tungstenite::accept(stream) else {
+        return;
+    };
     loop {
         let text = match ws.read() {
             Ok(Message::Text(t)) => t,
@@ -121,19 +147,26 @@ fn relay_connection(stream: TcpStream, state: &Mutex<Relay>) {
             Ok(Message::Close(_)) | Err(_) => return,
             Ok(_) => continue,
         };
-        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         match v[0].as_str() {
             Some("REQ") => {
                 let sub = v[1].clone();
                 let filters: Vec<Value> = v.as_array().map(|a| a[2..].to_vec()).unwrap_or_default();
                 let events = state.lock().unwrap().events.clone();
-                for e in events.iter().filter(|e| filters.iter().any(|f| filter_matches(f, e))) {
+                for e in events
+                    .iter()
+                    .filter(|e| filters.iter().any(|f| filter_matches(f, e)))
+                {
                     let _ = ws.send(Message::Text(json!(["EVENT", sub, e]).to_string()));
                 }
                 let _ = ws.send(Message::Text(json!(["EOSE", sub]).to_string()));
             }
             Some("EVENT") => {
-                let Ok(e) = serde_json::from_value::<NostrEvent>(v[1].clone()) else { continue };
+                let Ok(e) = serde_json::from_value::<NostrEvent>(v[1].clone()) else {
+                    continue;
+                };
                 let id = e.id.clone();
                 state.lock().unwrap().events.push(e);
                 let _ = ws.send(Message::Text(json!(["OK", id, true, ""]).to_string()));
@@ -171,13 +204,18 @@ impl Forum {
     /// A 31402 the relay took: its author raised the case.
     fn raise(&mut self, request: &NostrEvent) {
         let case = d_tag(request).unwrap().to_string();
-        self.cases.entry(case).or_insert_with(|| request.pubkey.clone());
+        self.cases
+            .entry(case)
+            .or_insert_with(|| request.pubkey.clone());
     }
 
     /// A 31403 the relay projected: a decision row and its receipt at
     /// `projection-committed`; a supersession marks the row it names.
     fn project(&mut self, e: &NostrEvent) {
-        let action = serde_json::from_str::<Value>(&e.content).unwrap()["action"].as_str().unwrap().to_string();
+        let action = serde_json::from_str::<Value>(&e.content).unwrap()["action"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let id = format!("dec-{}", &e.id[..16]);
         let prior = e
             .tags
@@ -192,7 +230,8 @@ impl Forum {
             }
         }
         let case = d_tag(e).unwrap().to_string();
-        self.receipts.insert(e.id.clone(), ("projection-committed".into(), case.clone()));
+        self.receipts
+            .insert(e.id.clone(), ("projection-committed".into(), case.clone()));
         self.rows.push(json!({
             "decision_id": id, "case_id": case, "outcome": action, "outcome_detail": null,
             "broker_pubkey": e.pubkey, "reasoning": "", "prior_decision_id": prior, "superseded_by": null,
@@ -202,21 +241,47 @@ impl Forum {
 
     fn decisions(&self, url: &reqwest_free::Url) -> (u16, String) {
         let case = url.query("case_id").unwrap_or_default();
-        let limit: usize = url.query("limit").and_then(|l| l.parse().ok()).unwrap_or(100).clamp(1, 200);
-        let offset: usize = url.query("offset").and_then(|o| o.parse().ok()).unwrap_or(0);
-        let mut rows: Vec<&Value> = self.rows.iter().filter(|r| r["case_id"].as_str() == Some(case.as_str())).collect();
-        rows.sort_by(|a, b| b["decided_at"].as_f64().partial_cmp(&a["decided_at"].as_f64()).unwrap());
+        let limit: usize = url
+            .query("limit")
+            .and_then(|l| l.parse().ok())
+            .unwrap_or(100)
+            .clamp(1, 200);
+        let offset: usize = url
+            .query("offset")
+            .and_then(|o| o.parse().ok())
+            .unwrap_or(0);
+        let mut rows: Vec<&Value> = self
+            .rows
+            .iter()
+            .filter(|r| r["case_id"].as_str() == Some(case.as_str()))
+            .collect();
+        rows.sort_by(|a, b| {
+            b["decided_at"]
+                .as_f64()
+                .partial_cmp(&a["decided_at"].as_f64())
+                .unwrap()
+        });
         let page: Vec<&Value> = rows.into_iter().skip(offset).take(limit).collect();
-        (200, json!({ "decisions": page, "limit": limit, "offset": offset }).to_string())
+        (
+            200,
+            json!({ "decisions": page, "limit": limit, "offset": offset }).to_string(),
+        )
     }
 
     /// `POST /api/governance/receipts/{id}/application`, in the forum's order.
     fn receipt(&mut self, event_id: &str, caller: &str, body: &[u8]) -> (u16, String) {
         let err = |s: u16, m: &str| (s, json!({ "error": m }).to_string());
-        let Ok(v) = serde_json::from_slice::<Value>(body) else { return err(400, "bad body: not JSON") };
-        let unknown = "stage must be one of consumer-received, applied, not-applied, applied-manually";
-        let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else { return err(400, unknown) };
-        let Some((current, case)) = self.receipts.get(event_id).cloned() else { return err(404, "receipt not found") };
+        let Ok(v) = serde_json::from_slice::<Value>(body) else {
+            return err(400, "bad body: not JSON");
+        };
+        let unknown =
+            "stage must be one of consumer-received, applied, not-applied, applied-manually";
+        let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else {
+            return err(400, unknown);
+        };
+        let Some((current, case)) = self.receipts.get(event_id).cloned() else {
+            return err(404, "receipt not found");
+        };
         let current = ReceiptStage::parse(&current).unwrap();
         if !requested.is_application_stage() {
             return err(400, unknown);
@@ -224,7 +289,10 @@ impl Forum {
         let admin = self.admins.contains(caller);
         if !admin {
             if !self.agents.contains(caller) {
-                return err(403, "only a registered agent or an admin may report an application stage");
+                return err(
+                    403,
+                    "only a registered agent or an admin may report an application stage",
+                );
             }
             if self.cases.get(&case).map(String::as_str) != Some(caller) {
                 return err(403, "only the agent that raised this case, or an admin, may report its application stage");
@@ -236,8 +304,15 @@ impl Forum {
         if std::mem::take(&mut self.lose_next_swap) {
             return err(409, "receipt stage changed concurrently; re-read and retry");
         }
-        self.receipts.insert(event_id.to_string(), (requested.as_str().to_string(), case.clone()));
-        self.accepted.push((event_id.to_string(), requested.as_str().to_string(), caller.to_string()));
+        self.receipts.insert(
+            event_id.to_string(),
+            (requested.as_str().to_string(), case.clone()),
+        );
+        self.accepted.push((
+            event_id.to_string(),
+            requested.as_str().to_string(),
+            caller.to_string(),
+        ));
         (
             200,
             json!({
@@ -249,7 +324,10 @@ impl Forum {
     }
 
     fn applied_count(&self, decision: &str) -> usize {
-        self.accepted.iter().filter(|(d, s, _)| d == decision && s == "applied").count()
+        self.accepted
+            .iter()
+            .filter(|(d, s, _)| d == decision && s == "applied")
+            .count()
     }
 }
 
@@ -270,10 +348,16 @@ mod reqwest_free {
                     (k.to_string(), v.replace("%3A", ":").replace("%2F", "/"))
                 })
                 .collect();
-            Self { path: path.to_string(), query }
+            Self {
+                path: path.to_string(),
+                query,
+            }
         }
         pub fn query(&self, key: &str) -> Option<String> {
-            self.query.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+            self.query
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
         }
     }
 }
@@ -311,7 +395,9 @@ fn forum_connection(mut stream: TcpStream, state: &Mutex<Forum>, origin: &str) {
             .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
             .map(|(_, v)| v.trim().to_string())
     };
-    let length: usize = header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
+    let length: usize = header("content-length")
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(0);
     while buf.len() < head_end + length {
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return,
@@ -325,7 +411,10 @@ fn forum_connection(mut stream: TcpStream, state: &Mutex<Forum>, origin: &str) {
     let url = reqwest_free::Url::parse(&target);
     let payload = (method == "POST").then_some(body.as_slice());
     let caller = header("authorization")
-        .and_then(|a| nostr_bbs_core::nip98::verify_token(&a, &format!("{origin}{target}"), &method, payload).ok())
+        .and_then(|a| {
+            nostr_bbs_core::nip98::verify_token(&a, &format!("{origin}{target}"), &method, payload)
+                .ok()
+        })
         .map(|t| t.pubkey.to_ascii_lowercase());
     let receipt_of = url
         .path
@@ -383,7 +472,10 @@ impl World {
         std::fs::write(repo.join("ontology/vocabulary.yaml"), VOCABULARY).unwrap();
         std::fs::write(
             repo.join("ontology/attribution.yaml"),
-            format!("principals:\n  - did: did:nostr:{}\n    label: owner\n    kind: human\n", pk(HUMAN)),
+            format!(
+                "principals:\n  - did: did:nostr:{}\n    label: owner\n    kind: human\n",
+                pk(HUMAN)
+            ),
         )
         .unwrap();
         std::fs::write(repo.join(format!("knowledge/{PAGE}.md")), BEFORE).unwrap();
@@ -393,7 +485,15 @@ impl World {
         let relay_url = serve_relay(relay.clone());
         let forum_url = serve_forum(forum.clone());
         let data = dir.path().join("applier");
-        Self { repo, data, relay_url, forum_url, relay, forum, _dir: dir }
+        Self {
+            repo,
+            data,
+            relay_url,
+            forum_url,
+            relay,
+            forum,
+            _dir: dir,
+        }
     }
 
     fn page_path(&self) -> PathBuf {
@@ -433,8 +533,12 @@ impl World {
         ] {
             cmd.env_remove(var);
         }
-        cmd.env("NO_PROXY", "127.0.0.1,localhost").env("no_proxy", "127.0.0.1,localhost");
-        cmd.env("VISIONCLAW_DECISION_APPROVERS", format!("{},{}:custodial", pk(HUMAN), pk(CUSTODIAN)));
+        cmd.env("NO_PROXY", "127.0.0.1,localhost")
+            .env("no_proxy", "127.0.0.1,localhost");
+        cmd.env(
+            "VISIONCLAW_DECISION_APPROVERS",
+            format!("{},{}:custodial", pk(HUMAN), pk(CUSTODIAN)),
+        );
         cmd.arg("--repo").arg(repo);
         cmd
     }
@@ -478,11 +582,23 @@ impl World {
             .arg(PAGE)
             .env("VAULT_NOSTR_SECRET", PROPOSER);
         let run = Self::run(cmd);
-        assert_eq!(run.code, 0, "vault propose failed: {}{}", run.stdout, run.stderr);
+        assert_eq!(
+            run.code, 0,
+            "vault propose failed: {}{}",
+            run.stdout, run.stderr
+        );
         let out: Value = serde_json::from_str(&run.stdout).unwrap();
         let case_id = out["case_id"].as_str().unwrap().to_string();
         let event_id = out["event_id"].as_str().unwrap().to_string();
-        let request = self.relay.lock().unwrap().events.iter().find(|e| e.id == event_id).cloned().unwrap();
+        let request = self
+            .relay
+            .lock()
+            .unwrap()
+            .events
+            .iter()
+            .find(|e| e.id == event_id)
+            .cloned()
+            .unwrap();
         self.forum.lock().unwrap().raise(&request);
         (case_id, request)
     }
@@ -504,7 +620,10 @@ impl World {
         let d = sign(
             secret,
             31403,
-            vec![tag(&["d", d_tag(request).unwrap()]), tag(&["e", &request.id])],
+            vec![
+                tag(&["d", d_tag(request).unwrap()]),
+                tag(&["e", &request.id]),
+            ],
             content.to_string(),
             request.created_at.max(now()),
         );
@@ -540,7 +659,10 @@ impl World {
         let d = sign(
             HUMAN,
             31403,
-            vec![tag(&["d", d_tag(request).unwrap()]), tag(&["e", &request.id])],
+            vec![
+                tag(&["d", d_tag(request).unwrap()]),
+                tag(&["e", &request.id]),
+            ],
             content.to_string(),
             request.created_at.max(now()),
         );
@@ -653,7 +775,11 @@ fn a_custodial_approval_is_refused_by_the_command_line_without_the_flag() {
     let (case_id, request) = w.propose(AFTER);
     w.decide(CUSTODIAN, &request, "approve");
     let run = w.apply(&case_id, false, &[]);
-    assert_eq!(run.code, 2, "applied without a human: {}{}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, 2,
+        "applied without a human: {}{}",
+        run.stdout, run.stderr
+    );
     assert!(run.stdout.contains("REFUSED"), "{}", run.stdout);
     assert_eq!(w.page(), BEFORE);
     assert!(w.forum.lock().unwrap().accepted.is_empty());
@@ -673,11 +799,21 @@ fn the_no_human_signer_flag_is_loud_and_refused_in_production() {
         .arg(&case_id)
         .arg("--data-dir")
         .arg(&w.data)
-        .args(["--forum-api", &w.forum_url, "--relay", &w.relay_url, "--allow-no-human-signer"])
+        .args([
+            "--forum-api",
+            &w.forum_url,
+            "--relay",
+            &w.relay_url,
+            "--allow-no-human-signer",
+        ])
         .env("VAULT_NOSTR_SECRET", PROPOSER);
     let run = World::run(cmd);
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("NO_HUMAN_SIGNER_REFUSED"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("NO_HUMAN_SIGNER_REFUSED"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(w.page(), BEFORE);
     let run = w.apply(&case_id, false, &["--allow-no-human-signer"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
@@ -701,7 +837,10 @@ fn a_hand_written_stamp_naming_the_decision_is_not_receipted() {
     let run = w.apply(&case_id, false, &[]);
     assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(w.page(), forged);
-    assert!(w.forum.lock().unwrap().accepted.is_empty(), "the forum was told it was applied");
+    assert!(
+        w.forum.lock().unwrap().accepted.is_empty(),
+        "the forum was told it was applied"
+    );
 }
 
 /// `vault verify` through the binary: after a real apply, the page is
@@ -723,20 +862,46 @@ fn vault_verify_gives_each_verdict() {
     };
     let offline = verify(&[]);
     assert_eq!(offline.code, 14, "{}{}", offline.stdout, offline.stderr);
-    assert!(offline.stdout.contains(&format!("UNVERIFIABLE OFFLINE {PAGE}")), "{}", offline.stdout);
+    assert!(
+        offline
+            .stdout
+            .contains(&format!("UNVERIFIABLE OFFLINE {PAGE}")),
+        "{}",
+        offline.stdout
+    );
     let online = verify(&["--forum-api", &w.forum_url, "--relay", &w.relay_url]);
     assert_eq!(online.code, 0, "{}{}", online.stdout, online.stderr);
-    assert!(online.stdout.contains(&format!("VERIFIED {PAGE}")), "{}", online.stdout);
+    assert!(
+        online.stdout.contains(&format!("VERIFIED {PAGE}")),
+        "{}",
+        online.stdout
+    );
     let events = w.repo.parent().unwrap().join("events");
     std::fs::create_dir_all(&events).unwrap();
-    std::fs::write(events.join("case.json"), json!([request, decision]).to_string()).unwrap();
+    std::fs::write(
+        events.join("case.json"),
+        json!([request, decision]).to_string(),
+    )
+    .unwrap();
     let from_dir = verify(&["--events", events.to_str().unwrap()]);
     assert_eq!(from_dir.code, 0, "{}{}", from_dir.stdout, from_dir.stderr);
-    assert!(from_dir.stdout.contains(&format!("VERIFIED {PAGE}")), "{}", from_dir.stdout);
-    std::fs::write(w.page_path(), w.page().replace("body", "body, edited by hand")).unwrap();
+    assert!(
+        from_dir.stdout.contains(&format!("VERIFIED {PAGE}")),
+        "{}",
+        from_dir.stdout
+    );
+    std::fs::write(
+        w.page_path(),
+        w.page().replace("body", "body, edited by hand"),
+    )
+    .unwrap();
     let edited = verify(&[]);
     assert_eq!(edited.code, 10, "{}{}", edited.stdout, edited.stderr);
-    assert!(edited.stdout.contains(&format!("INVALID {PAGE}")), "{}", edited.stdout);
+    assert!(
+        edited.stdout.contains(&format!("INVALID {PAGE}")),
+        "{}",
+        edited.stdout
+    );
 }
 
 /// Item 6b (B7): when the forum already holds a different terminal stage
@@ -747,11 +912,23 @@ fn a_receipt_the_forum_holds_at_another_stage_is_not_claimed() {
     let w = World::new();
     let (case_id, request) = w.propose(AFTER);
     let decision = w.decide(HUMAN, &request, "approve");
-    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), ("not-applied".into(), case_id.clone()));
+    w.forum
+        .lock()
+        .unwrap()
+        .receipts
+        .insert(decision.id.clone(), ("not-applied".into(), case_id.clone()));
     let run = w.apply(&case_id, false, &[]);
     assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert!(!run.stdout.contains("the forum holds the applied receipt"), "{}", run.stdout);
-    assert!(run.stdout.contains("receipt state unknown"), "{}", run.stdout);
+    assert!(
+        !run.stdout.contains("the forum holds the applied receipt"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains("receipt state unknown"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 0);
 }
 
@@ -775,8 +952,16 @@ fn the_libraries_warnings_and_the_api_only_note_are_shown() {
         .env("VAULT_NOSTR_SECRET", PROPOSER);
     let run = World::run(cmd);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("confirmed by API only"), "stdout: {}", run.stdout);
-    assert!(run.stderr.contains("confirmed by the API only"), "stderr: {}", run.stderr);
+    assert!(
+        run.stdout.contains("confirmed by API only"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        run.stderr.contains("confirmed by the API only"),
+        "stderr: {}",
+        run.stderr
+    );
 }
 
 /// Item 7: the command line end to end. Propose, decide with a human key,
@@ -793,20 +978,36 @@ fn propose_decide_apply_end_to_end_through_the_binary() {
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     let out: Value = serde_json::from_str(&run.stdout).unwrap();
     assert_eq!(out["outcome"], "applied");
-    assert_eq!(out["decision_event_id"].as_str(), Some(decision.id.as_str()));
+    assert_eq!(
+        out["decision_event_id"].as_str(),
+        Some(decision.id.as_str())
+    );
     assert_eq!(out["proposal_event_id"].as_str(), Some(request.id.as_str()));
     assert_eq!(out["state"], "human-reviewed");
     let page = w.page();
-    assert!(page.contains("quality: 0.55") && page.contains(&format!("decision: {}", decision.id)), "{page}");
-    assert!(page.contains(&format!("proposal: {}", request.id)) && page.contains("page_digest: sha256:"), "{page}");
+    assert!(
+        page.contains("quality: 0.55") && page.contains(&format!("decision: {}", decision.id)),
+        "{page}"
+    );
+    assert!(
+        page.contains(&format!("proposal: {}", request.id))
+            && page.contains("page_digest: sha256:"),
+        "{page}"
+    );
     {
         let f = w.forum.lock().unwrap();
         assert_eq!(f.applied_count(&decision.id), 1);
-        assert!(f.accepted.iter().all(|(_, _, caller)| *caller == pk(PROPOSER)));
+        assert!(f
+            .accepted
+            .iter()
+            .all(|(_, _, caller)| *caller == pk(PROPOSER)));
     }
     let again = w.apply(&case_id, true, &[]);
     assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
-    assert_eq!(serde_json::from_str::<Value>(&again.stdout).unwrap()["outcome"], "already-applied");
+    assert_eq!(
+        serde_json::from_str::<Value>(&again.stdout).unwrap()["outcome"],
+        "already-applied"
+    );
     assert_eq!(w.page(), page);
     assert_eq!(w.forum.lock().unwrap().applied_count(&decision.id), 1);
 }
@@ -820,13 +1021,25 @@ fn refusals_and_exit_codes_through_the_binary() {
     let w = World::new();
     let (case_id, request) = w.propose(AFTER);
     let digest = case_id.strip_prefix("vault-").unwrap().to_string();
-    for (id, code) in [(format!("vc-vault-{digest}"), "LEGACY_CASE_ID"), (digest.clone(), "LEGACY_CASE_ID"), ("vc-elev-x".to_string(), "NOT_A_VAULT_CASE")] {
+    for (id, code) in [
+        (format!("vc-vault-{digest}"), "LEGACY_CASE_ID"),
+        (digest.clone(), "LEGACY_CASE_ID"),
+        ("vc-elev-x".to_string(), "NOT_A_VAULT_CASE"),
+    ] {
         let run = w.apply(&id, false, &[]);
         assert_eq!(run.code, 2, "{id}: {}{}", run.stdout, run.stderr);
-        assert!(run.stdout.contains(&format!("[{code}]")), "{id}: {}", run.stdout);
+        assert!(
+            run.stdout.contains(&format!("[{code}]")),
+            "{id}: {}",
+            run.stdout
+        );
     }
     let legacy = w.apply(&format!("vc-vault-{digest}"), false, &[]);
-    assert!(legacy.stdout.contains("vault-<digest>"), "{}", legacy.stdout);
+    assert!(
+        legacy.stdout.contains("vault-<digest>"),
+        "{}",
+        legacy.stdout
+    );
     let none = w.apply(&case_id, false, &[]);
     assert_eq!(none.code, 2);
     assert!(none.stdout.contains("[NO_DECISION]"), "{}", none.stdout);
@@ -837,13 +1050,18 @@ fn refusals_and_exit_codes_through_the_binary() {
     assert!(down.stdout.starts_with("HELD"), "{}", down.stdout);
     assert_eq!(w.page(), BEFORE);
     let mut cmd = w.command();
-    cmd.args(["apply", &case_id]).env("VAULT_NOSTR_SECRET", PROPOSER);
+    cmd.args(["apply", &case_id])
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
     assert_eq!(World::run(cmd).code, 2, "clap refuses a missing --data-dir");
     let mut cmd = w.command();
     cmd.args(["apply", &case_id, "--data-dir"]).arg(&w.data);
     let nokey = World::run(cmd);
     assert_eq!(nokey.code, 1, "{}{}", nokey.stdout, nokey.stderr);
-    assert!(nokey.stderr.contains("signing key is required"), "{}", nokey.stderr);
+    assert!(
+        nokey.stderr.contains("signing key is required"),
+        "{}",
+        nokey.stderr
+    );
 
     let w = World::new();
     let (case_id, request) = w.propose(AFTER);
@@ -866,7 +1084,11 @@ fn the_receipt_needs_a_registered_agent_and_survives_a_lost_swap() {
     let decision = w.decide(HUMAN, &request, "approve");
     let run = w.apply(&case_id, false, &[]);
     assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("[not-configured]") && run.stdout.contains("registered agent"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("[not-configured]") && run.stdout.contains("registered agent"),
+        "{}",
+        run.stdout
+    );
     let written = w.page();
     assert!(written.contains("quality: 0.55"));
     {
@@ -888,20 +1110,39 @@ fn a_page_outside_the_vault_is_refused_through_the_binary() {
     let w = World::new();
     let diff = "--- a/../../outside\n+++ b/../../outside\n@@ -1,1 +1,1 @@\n-x\n+y\n";
     let p = vault_core::proposal::PatchProposal::new(
-        vault_core::proposal::Level::Content, "urn:x", "../../outside", "h", diff, vec![], "process:vault/1.0", "g",
+        vault_core::proposal::Level::Content,
+        "urn:x",
+        "../../outside",
+        "h",
+        diff,
+        vec![],
+        "process:vault/1.0",
+        "g",
         "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some("x\n")));
     let case_id = vault_core::apply::case_id_for(&p);
-    let request = sign(PROPOSER, 31402, vec![tag(&["d", &case_id])], serde_json::to_string(&p).unwrap(), now() - 10);
+    let request = sign(
+        PROPOSER,
+        31402,
+        vec![tag(&["d", &case_id])],
+        serde_json::to_string(&p).unwrap(),
+        now() - 10,
+    );
     w.relay.lock().unwrap().events.push(request.clone());
     w.forum.lock().unwrap().raise(&request);
     let run = w.apply(&case_id, false, &[]);
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("[BAD_PAGE]"), "{}", run.stdout);
-    assert!(!w.repo.parent().unwrap().parent().unwrap().join("outside.md").exists());
+    assert!(!w
+        .repo
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("outside.md")
+        .exists());
 }
-
 
 /// A header whose values a YAML writer would spell differently: the signed
 /// diff shows only the change, and only that, `status` and `verified` are
@@ -1324,30 +1565,57 @@ fn a_hand_edit_is_not_covered_by_the_next_signed_change() {
     let staged = w.repo.parent().unwrap().join("staged.md");
     std::fs::write(&staged, &after).unwrap();
     let mut cmd = w.command();
-    cmd.args(["propose", "--dry-run", "--level", "content", "--hypothesis", "quality again", "--diff"])
-        .arg(&staged)
-        .arg(PAGE)
-        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    cmd.args([
+        "propose",
+        "--dry-run",
+        "--level",
+        "content",
+        "--hypothesis",
+        "quality again",
+        "--diff",
+    ])
+    .arg(&staged)
+    .arg(PAGE)
+    .env("VAULT_NOSTR_SECRET", PROPOSER);
     let run = World::run(cmd);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("EDITED_AFTER_REVIEW"), "{}", run.stdout);
 
     // A request signed all the same.
     let at = edited.lines().position(|l| l == "quality: 0.55").unwrap() + 1;
-    let diff = format!("--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{at},1 +{at},1 @@\n-quality: 0.55\n+quality: 0.65\n");
+    let diff = format!(
+        "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{at},1 +{at},1 @@\n-quality: 0.55\n+quality: 0.65\n"
+    );
     let p = vault_core::proposal::PatchProposal::new(
-        vault_core::proposal::Level::Content, IRI, PAGE, "h", diff, vec![], "process:vault/1.0", "g",
+        vault_core::proposal::Level::Content,
+        IRI,
+        PAGE,
+        "h",
+        diff,
+        vec![],
+        "process:vault/1.0",
+        "g",
         "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some(&edited)));
     let case_id = vault_core::apply::case_id_for(&p);
-    let request = sign(PROPOSER, 31402, vec![tag(&["d", &case_id])], serde_json::to_string(&p).unwrap(), now() - 10);
+    let request = sign(
+        PROPOSER,
+        31402,
+        vec![tag(&["d", &case_id])],
+        serde_json::to_string(&p).unwrap(),
+        now() - 10,
+    );
     w.relay.lock().unwrap().events.push(request.clone());
     w.forum.lock().unwrap().raise(&request);
     w.decide(HUMAN, &request, "approve");
     let run = w.apply(&case_id, false, &[]);
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("[EDITED_AFTER_REVIEW]"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("[EDITED_AFTER_REVIEW]"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(w.page(), edited);
 
     // Put back as it was reviewed, the page takes the change.
@@ -1370,12 +1638,20 @@ fn a_change_is_not_written_over_an_overturned_one() {
     w.relay.lock().unwrap().events.push(rejection.clone());
     let run = w.apply(&second, false, &[]);
     assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("[not-yet-consistent]"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("[not-yet-consistent]"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(w.page(), page);
     w.forum.lock().unwrap().project(&rejection);
     let run = w.apply(&second, false, &[]);
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("[OVERTURNED_BENEATH]"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("[OVERTURNED_BENEATH]"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(w.page(), page);
     w.change(&page.replace("quality: 0.55", "quality: 0.35"));
 }
@@ -1385,20 +1661,32 @@ fn a_change_is_not_written_over_an_overturned_one() {
 #[test]
 fn an_overturned_change_partly_left_in_the_page_is_reported() {
     let w = World::new();
-    let (case_id, request) = w.propose(&BEFORE.replace("body\n", "body\nfirst claim\nsecond claim\nthird claim\n"));
+    let (case_id, request) =
+        w.propose(&BEFORE.replace("body\n", "body\nfirst claim\nsecond claim\nthird claim\n"));
     let decision = w.decide(HUMAN, &request, "approve");
     let row = w.hold_receipt(&decision);
     assert_eq!(w.apply(&case_id, false, &[]).code, 3);
-    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), row);
+    w.forum
+        .lock()
+        .unwrap()
+        .receipts
+        .insert(decision.id.clone(), row);
     w.supersede(HUMAN, &decision, "reject");
     let page = w.page();
-    let (at, end) = (page.find("verified:\n").unwrap(), page.find("---\nbody").unwrap());
+    let (at, end) = (
+        page.find("verified:\n").unwrap(),
+        page.find("---\nbody").unwrap(),
+    );
     let left = format!("{}{}", &page[..at], &page[end..]).replace("second claim", "another claim");
     std::fs::write(w.page_path(), left).unwrap();
     for n in 0..2 {
         let run = w.apply(&case_id, false, &[]);
         assert_eq!(run.code, 2, "run {n}: {}{}", run.stdout, run.stderr);
-        assert!(run.stdout.contains("[WRITTEN_NOT_IN_FORCE]"), "run {n}: {}", run.stdout);
+        assert!(
+            run.stdout.contains("[WRITTEN_NOT_IN_FORCE]"),
+            "run {n}: {}",
+            run.stdout
+        );
     }
     std::fs::write(w.page_path(), BEFORE).unwrap();
     let run = w.apply(&case_id, false, &[]);
@@ -1432,7 +1720,11 @@ fn a_page_put_back_to_an_earlier_version_is_superseded() {
     std::fs::write(w.page_path(), &first).unwrap();
     let run = w.verify(&[]);
     assert_eq!(run.code, 11, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains(&format!("SUPERSEDED {PAGE}")) && run.stdout.contains(&decision.id), "{}", run.stdout);
+    assert!(
+        run.stdout.contains(&format!("SUPERSEDED {PAGE}")) && run.stdout.contains(&decision.id),
+        "{}",
+        run.stdout
+    );
     w.supersede(HUMAN, &decision, "reject");
     let run = w.verify(&[]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
@@ -1457,9 +1749,19 @@ fn verify_exit_codes_through_the_binary() {
         .arg(&shallow)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let mut cmd = w.command_in(&shallow);
-    cmd.args(["verify", "--forum-api", &w.forum_url, "--relay", &w.relay_url]);
+    cmd.args([
+        "verify",
+        "--forum-api",
+        &w.forum_url,
+        "--relay",
+        &w.relay_url,
+    ]);
     let run = World::run(cmd);
     assert_eq!(run.code, 13, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("shallow clone"), "{}", run.stdout);
@@ -1467,19 +1769,30 @@ fn verify_exit_codes_through_the_binary() {
     w.forum.lock().unwrap().down = true;
     let run = w.verify(&[]);
     assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains(&format!("NOT CHECKED {PAGE}")), "{}", run.stdout);
+    assert!(
+        run.stdout.contains(&format!("NOT CHECKED {PAGE}")),
+        "{}",
+        run.stdout
+    );
 }
 
 /// A tab after a key's colon is the author's, and stays.
 #[test]
 fn a_page_with_a_tab_after_a_colon_is_changed_in_place() {
     let w = World::new();
-    let tabbed = |text: &str| text.replace("type: ", "type:\t").replace("status: ", "status:\t");
+    let tabbed = |text: &str| {
+        text.replace("type: ", "type:\t")
+            .replace("status: ", "status:\t")
+    };
     std::fs::write(w.page_path(), tabbed(BEFORE)).unwrap();
     w.commit();
     w.change(&tabbed(AFTER));
     let page = w.page();
-    assert!(page.starts_with("---\ntype:\tClass\n") && page.contains("status:\tstable\nquality: 0.55\n"), "{page}");
+    assert!(
+        page.starts_with("---\ntype:\tClass\n")
+            && page.contains("status:\tstable\nquality: 0.55\n"),
+        "{page}"
+    );
     let run = w.verify(&[]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
 }
@@ -1491,11 +1804,21 @@ fn a_page_with_a_tab_after_a_colon_is_changed_in_place() {
 fn the_signed_subject_is_read_one_way_only() {
     let other = "urn:ngm:class:something-else";
     for content in [
-        format!(r#"{{"action":"promote","iri":"{other}","iri":"{IRI}","reasoning":"Checked against the source."}}"#),
-        format!(r#"{{"action":"approve","iri":["{IRI}"],"reasoning":"Checked against the source."}}"#),
-        format!(r#"{{"action":"approve","iri":"{other}","reasoning":"Checked against the source."}}"#),
-        format!(r#"{{"action":"promote","iri":" {IRI}","reasoning":"Checked against the source."}}"#),
-        format!(r#"{{"action":"reject","action":"promote","iri":"{IRI}","reasoning":"Checked against the source."}}"#),
+        format!(
+            r#"{{"action":"promote","iri":"{other}","iri":"{IRI}","reasoning":"Checked against the source."}}"#
+        ),
+        format!(
+            r#"{{"action":"approve","iri":["{IRI}"],"reasoning":"Checked against the source."}}"#
+        ),
+        format!(
+            r#"{{"action":"approve","iri":"{other}","reasoning":"Checked against the source."}}"#
+        ),
+        format!(
+            r#"{{"action":"promote","iri":" {IRI}","reasoning":"Checked against the source."}}"#
+        ),
+        format!(
+            r#"{{"action":"reject","action":"promote","iri":"{IRI}","reasoning":"Checked against the source."}}"#
+        ),
     ] {
         let w = World::new();
         let (case_id, request) = w.propose(AFTER);
@@ -1508,7 +1831,12 @@ fn the_signed_subject_is_read_one_way_only() {
     // names none.
     let w = World::new();
     let (case_id, request) = w.propose(AFTER);
-    let first = w.decide_with(&request, &format!(r#"{{"action":"approve","iri":"{IRI}","reasoning":"Checked against the source."}}"#));
+    let first = w.decide_with(
+        &request,
+        &format!(
+            r#"{{"action":"approve","iri":"{IRI}","reasoning":"Checked against the source."}}"#
+        ),
+    );
     w.supersede(HUMAN, &first, "promote");
     let run = w.apply(&case_id, false, &[]);
     assert_ne!(run.code, 0, "{}{}", run.stdout, run.stderr);
@@ -1531,7 +1859,11 @@ fn a_later_change_made_to_another_page_does_not_carry_the_receipt() {
     assert!(honest.contains(&base), "{honest}");
     let other = vault_core::apply::page_digest(Some("another page"));
     std::fs::write(w.page_path(), restamp(&honest.replace(&base, &other))).unwrap();
-    w.forum.lock().unwrap().receipts.insert(decision.id.clone(), row);
+    w.forum
+        .lock()
+        .unwrap()
+        .receipts
+        .insert(decision.id.clone(), row);
     let run = w.apply(&first, false, &[]);
     assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("[PAGE_CHANGED]"), "{}", run.stdout);
@@ -1551,7 +1883,11 @@ fn stopped_at(w: &World, case_id: &str, at: &str) {
         .env("VAULT_NOSTR_SECRET", PROPOSER)
         .env("VAULT_APPLY_FAULT", at);
     let run = World::run(cmd);
-    assert_eq!(run.code, -1, "{at}: not stopped: {}{}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, -1,
+        "{at}: not stopped: {}{}",
+        run.stdout, run.stderr
+    );
 }
 
 /// A run killed at each step from noting what it will write to its last
@@ -1576,10 +1912,21 @@ fn a_run_killed_at_any_step_is_finished_by_the_next() {
         assert_eq!(w.page() != BEFORE, written, "{at}");
         let run = w.apply(&case_id, false, &[]);
         assert_eq!(run.code, 0, "{at}: {}{}", run.stdout, run.stderr);
-        assert_eq!(w.page().matches(&decision.id).count(), 1, "{at}: {}", w.page());
+        assert_eq!(
+            w.page().matches(&decision.id).count(),
+            1,
+            "{at}: {}",
+            w.page()
+        );
         assert!(w.others().is_empty(), "{at}: {:?}", w.others());
-        let accepted: Vec<String> =
-            w.forum.lock().unwrap().accepted.iter().map(|(_, stage, _)| stage.clone()).collect();
+        let accepted: Vec<String> = w
+            .forum
+            .lock()
+            .unwrap()
+            .accepted
+            .iter()
+            .map(|(_, stage, _)| stage.clone())
+            .collect();
         assert_eq!(accepted, ["consumer-received", "applied"], "{at}");
         assert_eq!(w.verify(&[]).code, 0, "{at}");
     }
@@ -1594,14 +1941,22 @@ fn a_save_taken_out_by_a_killed_run_is_kept() {
     let (case_id, request) = w.propose(AFTER);
     w.decide(HUMAN, &request, "approve");
     stopped_at(&w, &case_id, "exchanged");
-    let [left] = &w.others()[..] else { panic!("{:?}", w.others()) };
+    let [left] = &w.others()[..] else {
+        panic!("{:?}", w.others())
+    };
     assert_eq!(std::fs::read_to_string(left).unwrap(), BEFORE);
     // What the file would hold had the save come just before the exchange.
     std::fs::write(left, "an editor's save\n").unwrap();
     let run = w.apply(&case_id, false, &[]);
     assert_eq!(run.code, 4, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("NEEDS A PERSON"), "{}", run.stdout);
-    let [kept] = &w.others()[..] else { panic!("{:?}", w.others()) };
+    let [kept] = &w.others()[..] else {
+        panic!("{:?}", w.others())
+    };
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "an editor's save\n");
-    assert!(run.stdout.contains(&kept.display().to_string()), "{}", run.stdout);
+    assert!(
+        run.stdout.contains(&kept.display().to_string()),
+        "{}",
+        run.stdout
+    );
 }

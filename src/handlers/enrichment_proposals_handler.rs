@@ -36,8 +36,8 @@ use serde::{Deserialize, Serialize};
 use crate::actors::messages::{BroadcastAudience, BroadcastMessage};
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
-    EnrichmentProposal as StoredProposal, EnrichmentStoreError, SqliteEnrichmentRepository,
-    StoredDecision, DecisionProvenance, UnsignedDecision, CaseState,
+    CaseState, DecisionProvenance, EnrichmentProposal as StoredProposal, EnrichmentStoreError,
+    SqliteEnrichmentRepository, StoredDecision, UnsignedDecision,
 };
 use crate::adapters::OxigraphOntologyRepository;
 use crate::domain::broker::{
@@ -852,7 +852,8 @@ pub(crate) fn admit_decision(
     let supplied = signed_request
         .map(|raw| signed_decision::parse_event(&raw, "signed_request"))
         .transpose()?;
-    let verified = admit_signed_decision(case_id, &decision, supplied, stored, journal, &authority)?;
+    let verified =
+        admit_signed_decision(case_id, &decision, supplied, stored, journal, &authority)?;
 
     let claimed = body.outcome.trim();
     if !claimed.is_empty() && !claimed.eq_ignore_ascii_case(&verified.action) {
@@ -961,8 +962,10 @@ pub(crate) fn admit_signed_decision(
             // `failed`) has lost it: say so
             // (before, a re-admission at application time reported the
             // `applying` case as "not pending").
-            None if !crate::adapters::sqlite_enrichment_repository::CaseState::parse(&stored.status)
-                .is_some_and(|s| s.keeps_request()) =>
+            None if !crate::adapters::sqlite_enrichment_repository::CaseState::parse(
+                &stored.status,
+            )
+            .is_some_and(|s| s.keeps_request()) =>
             {
                 return Err(AdmissionRefusal::new(
                     StatusCode::CONFLICT,
@@ -1984,13 +1987,15 @@ pub(crate) async fn case_history_body(
         .map_err(|e| e.to_string())?
         .into_iter()
         .filter(|p| p.case_id == case_id)
-        .map(|p| serde_json::json!({
-            "superseding_event_id": p.superseding_event_id,
-            "superseded_event_id": p.superseded_event_id,
-            "state": p.state,
-            "reason": p.reason,
-            "signed_at_s": p.signed_at_s,
-        }))
+        .map(|p| {
+            serde_json::json!({
+                "superseding_event_id": p.superseding_event_id,
+                "superseded_event_id": p.superseded_event_id,
+                "state": p.state,
+                "reason": p.reason,
+                "signed_at_s": p.signed_at_s,
+            })
+        })
         .collect();
     let stored = repo.get(case_id).await.map_err(|e| e.to_string())?;
     let status = stored.as_ref().map(|p| p.status.clone());
@@ -2000,11 +2005,21 @@ pub(crate) async fn case_history_body(
         .and_then(|t| t.reason.clone());
     // Whether the Retry button may be offered, and why not:
     // the same refusal the retry route gives.
-    let outcome_in_force = repo.outcome_in_force(case_id).await.map_err(|e| e.to_string())?;
-    let retry = if crate::adapters::sqlite_enrichment_repository::lifecycle::is_elevation_case_id(case_id) {
-        repo.retry_refusal(case_id).await.map_err(|e| e.to_string())?
+    let outcome_in_force = repo
+        .outcome_in_force(case_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let retry = if crate::adapters::sqlite_enrichment_repository::lifecycle::is_elevation_case_id(
+        case_id,
+    ) {
+        repo.retry_refusal(case_id)
+            .await
+            .map_err(|e| e.to_string())?
     } else {
-        Some(("not_an_elevation_case", "only an elevation case is applied".to_string()))
+        Some((
+            "not_an_elevation_case",
+            "only an elevation case is applied".to_string(),
+        ))
     };
     Ok(serde_json::json!({
         "case_id": case_id,
@@ -2049,7 +2064,11 @@ pub(crate) async fn case_history_body(
 pub(crate) async fn lifecycle_status_body(
     repo: &SqliteEnrichmentRepository,
 ) -> Result<serde_json::Value, String> {
-    lifecycle_status_body_with(repo, &crate::services::acsp::forum_confirmation::process_health()).await
+    lifecycle_status_body_with(
+        repo,
+        &crate::services::acsp::forum_confirmation::process_health(),
+    )
+    .await
 }
 
 /// [`lifecycle_status_body`] with the forum confirmation's `health` (tests
@@ -2061,7 +2080,8 @@ pub(crate) async fn lifecycle_status_body_with(
     health: &crate::services::acsp::forum_confirmation::ForumHealth,
 ) -> Result<serde_json::Value, String> {
     use crate::adapters::sqlite_enrichment_repository::lifecycle::{
-        is_unbound_pending, unconfirmed_marker_of, CaseState as S, Cause, ELEVATION_CASE_PREFIXES, TRANSITIONS,
+        is_unbound_pending, unconfirmed_marker_of, CaseState as S, Cause, ELEVATION_CASE_PREFIXES,
+        TRANSITIONS,
     };
     let mut failed = Vec::new();
     let mut publish_failed = Vec::new();
@@ -2074,18 +2094,32 @@ pub(crate) async fn lifecycle_status_body_with(
     let mut pending_unconfirmed = Vec::new();
     let mut unreadable = Vec::new();
     for prefix in ELEVATION_CASE_PREFIXES {
-        for (case_id, error) in repo.unreadable_cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
+        for (case_id, error) in repo
+            .unreadable_cases_with_prefix(prefix)
+            .await
+            .map_err(|e| e.to_string())?
+        {
             unreadable.push(serde_json::json!({ "case_id": case_id, "error": error }));
         }
-        for p in repo.cases_with_prefix(prefix).await.map_err(|e| e.to_string())? {
+        for p in repo
+            .cases_with_prefix(prefix)
+            .await
+            .map_err(|e| e.to_string())?
+        {
             if let Some((reason, since_ms, checks)) = unconfirmed_marker_of(&p) {
                 pending_unconfirmed.push(serde_json::json!({
                     "case_id": p.case_id, "reason": reason, "since_ms": since_ms, "checks": checks,
                 }));
             }
-            let transitions = repo.transitions_for(&p.case_id).await.map_err(|e| e.to_string())?;
+            let transitions = repo
+                .transitions_for(&p.case_id)
+                .await
+                .map_err(|e| e.to_string())?;
             let reason = transitions.last().and_then(|t| t.reason.clone());
-            for t in transitions.iter().filter(|t| t.cause == Cause::Legacy.as_str()) {
+            for t in transitions
+                .iter()
+                .filter(|t| t.cause == Cause::Legacy.as_str())
+            {
                 legacy_reconciled.push(serde_json::json!({
                     "case_id": t.case_id, "from": t.from_status, "to": t.to_status,
                     "reason": t.reason, "detail": t.detail, "at_ms": t.at_ms,
@@ -2157,7 +2191,10 @@ pub(crate) async fn lifecycle_status_body_with(
             }
         }
     }
-    let inbox = repo.supersession_inbox(None).await.map_err(|e| e.to_string())?;
+    let inbox = repo
+        .supersession_inbox(None)
+        .await
+        .map_err(|e| e.to_string())?;
     let forwards: Vec<_> = repo
         .forum_forward_refusals()
         .await
@@ -2246,12 +2283,10 @@ pub(crate) async fn retry_application_body(
         // Moved between the check and the transition (a supersession or a
         // concurrent retry): say what it is now.
         Ok(false) => {
-            let (code, reason) = repo
-                .retry_refusal(case_id)
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or(("case_not_failed", format!("case {case_id} is no longer a failed application")));
+            let (code, reason) = repo.retry_refusal(case_id).await.ok().flatten().unwrap_or((
+                "case_not_failed",
+                format!("case {case_id} is no longer a failed application"),
+            ));
             (
                 StatusCode::CONFLICT,
                 serde_json::json!({ "success": false, "code": code, "error": reason }),
@@ -2276,7 +2311,10 @@ pub async fn retry_application(
     let case_id = path.into_inner();
     let (status, body) =
         retry_application_body(&state.sqlite_enrichment_repository, &case_id, &user.pubkey).await;
-    info!("[enrichment-decide] retry of case={case_id} by {}: {status}", user.pubkey);
+    info!(
+        "[enrichment-decide] retry of case={case_id} by {}: {status}",
+        user.pubkey
+    );
     HttpResponse::build(status).json(body)
 }
 
@@ -2992,7 +3030,6 @@ mod signed_decision_tests {
         None
     }
 
-
     /// Finding 1: the decide routes and
     /// the relay share one admission. A decision citing another request than
     /// the one the case is bound to is refused on this path too, before any
@@ -3006,15 +3043,37 @@ mod signed_decision_tests {
         let stored = stored_case(Some(&r2.id));
         let journal = |id: &str| [&r1, &r2].into_iter().find(|r| r.id == id).cloned();
         let stale = decision(&human, CASE, &r1.id, "approve");
-        let r = admit_decision(CASE, signed_body(&stale, None), Some(&stored), journal, &roster_of(&[&human]))
-            .unwrap_err();
-        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_binding_mismatch"));
+        let r = admit_decision(
+            CASE,
+            signed_body(&stale, None),
+            Some(&stored),
+            journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_binding_mismatch")
+        );
         let current = decision(&human, CASE, &r2.id, "approve");
-        assert!(admit_decision(CASE, signed_body(&current, None), Some(&stored), journal, &roster_of(&[&human])).is_ok());
+        assert!(admit_decision(
+            CASE,
+            signed_body(&current, None),
+            Some(&stored),
+            journal,
+            &roster_of(&[&human])
+        )
+        .is_ok());
         let mut closed = stored_case(Some(&r2.id));
         closed.status = "expired".into();
-        let r = admit_decision(CASE, signed_body(&current, None), Some(&closed), no_journal, &roster_of(&[&human]))
-            .unwrap_err();
+        let r = admit_decision(
+            CASE,
+            signed_body(&current, None),
+            Some(&closed),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap_err();
         assert_eq!(r.code, "decision_case_closed");
     }
 
@@ -3026,16 +3085,31 @@ mod signed_decision_tests {
         let stored = stored_case(Some(&req.id));
         let ahead: NostrEvent = {
             use nostr_sdk::prelude::{EventBuilder, JsonUtil, Kind, Tag, Timestamp};
-            let ev = EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve","reasoning":"fine"}"#)
-                .tags([Tag::identifier(CASE), Tag::parse(["e", req.id.as_str()]).unwrap()])
-                .custom_created_at(Timestamp::from(now_s() + 86_400))
-                .sign_with_keys(&human)
-                .unwrap();
+            let ev = EventBuilder::new(
+                Kind::Custom(31403),
+                r#"{"action":"approve","reasoning":"fine"}"#,
+            )
+            .tags([
+                Tag::identifier(CASE),
+                Tag::parse(["e", req.id.as_str()]).unwrap(),
+            ])
+            .custom_created_at(Timestamp::from(now_s() + 86_400))
+            .sign_with_keys(&human)
+            .unwrap();
             serde_json::from_str(&ev.as_json()).unwrap()
         };
-        let r = admit_decision(CASE, signed_body(&ahead, Some(&req)), Some(&stored), no_journal, &roster_of(&[&human]))
-            .unwrap_err();
-        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_future_dated"));
+        let r = admit_decision(
+            CASE,
+            signed_body(&ahead, Some(&req)),
+            Some(&stored),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_future_dated")
+        );
     }
 
     /// Finding 3 on the decide route: a superseding decision is refused here
@@ -3055,9 +3129,18 @@ mod signed_decision_tests {
             ],
             r#"{"action":"reject","reasoning":"withdrawn"}"#,
         );
-        let r = admit_decision(CASE, signed_body(&sup, None), Some(&stored), no_journal, &roster_of(&[&human]))
-            .unwrap_err();
-        assert_eq!((r.status, r.code), (StatusCode::CONFLICT, "decision_supersession_via_forum"));
+        let r = admit_decision(
+            CASE,
+            signed_body(&sup, None),
+            Some(&stored),
+            no_journal,
+            &roster_of(&[&human]),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (r.status, r.code),
+            (StatusCode::CONFLICT, "decision_supersession_via_forum")
+        );
     }
 
     /// Finding 3: what the API and the control centre read. The supersession
@@ -3065,13 +3148,17 @@ mod signed_decision_tests {
     /// agent-only list's effective policy (item 5).
     #[tokio::test]
     async fn supersessions_and_the_agent_only_policy_are_visible_on_the_status_routes() {
-        use crate::adapters::sqlite_enrichment_repository::{StoredSupersession, SupersessionEffect, SupersessionOutcome};
+        use crate::adapters::sqlite_enrichment_repository::{
+            StoredSupersession, SupersessionEffect, SupersessionOutcome,
+        };
         let dir = tempfile::tempdir().unwrap();
         let (onto, enrich) = repos(dir.path()).await;
         let (agent, human) = (Keys::generate(), Keys::generate());
         let auth = || authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
         // A decide-route approval, written back.
-        decide_signed(&enrich, &onto, "vc-elev-sv", &agent, &human, auth()).await.unwrap();
+        decide_signed(&enrich, &onto, "vc-elev-sv", &agent, &human, auth())
+            .await
+            .unwrap();
         let rows = enrich.decisions_for("vc-elev-sv").await.unwrap();
         let superseded = rows[0].decision_event_id.clone().unwrap();
         let out = enrich
@@ -3094,7 +3181,9 @@ mod signed_decision_tests {
             })
             .await
             .unwrap();
-        let SupersessionOutcome::Recorded(s) = out else { panic!("not recorded") };
+        let SupersessionOutcome::Recorded(s) = out else {
+            panic!("not recorded")
+        };
         // The `:summary` write-back had landed, but for an elevation case the
         // application is the pull request, which had not been requested: the
         // application is stopped (H1 path 2; before,
@@ -3120,7 +3209,10 @@ mod signed_decision_tests {
         // The agent-only list always carries the effective policy.
         let list = agent_only_body(&enrich).await.unwrap();
         for key in ["allowed", "production", "overridden", "determined_from"] {
-            assert!(list["policy"].get(key).is_some(), "policy lacks {key}: {list}");
+            assert!(
+                list["policy"].get(key).is_some(),
+                "policy lacks {key}: {list}"
+            );
         }
     }
 
@@ -3228,7 +3320,14 @@ mod signed_decision_tests {
         ] {
             let mut stored = stored_case(Some(&req.id));
             stored.status = status.into();
-            let r = admit_decision(CASE, signed_body(&dec, None), Some(&stored), no_journal, &roster).unwrap_err();
+            let r = admit_decision(
+                CASE,
+                signed_body(&dec, None),
+                Some(&stored),
+                no_journal,
+                &roster,
+            )
+            .unwrap_err();
             assert_eq!(r.code, code, "{status}");
         }
     }
@@ -3555,7 +3654,9 @@ mod signed_decision_tests {
         let (onto, enrich) = repos(dir.path()).await;
         let (agent, human) = (Keys::generate(), Keys::generate());
         let auth = || authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
-        decide_signed(&enrich, &onto, "vc-elev-s2", &agent, &human, auth()).await.unwrap();
+        decide_signed(&enrich, &onto, "vc-elev-s2", &agent, &human, auth())
+            .await
+            .unwrap();
         let event_id = enrich.decisions_for("vc-elev-s2").await.unwrap()[0]
             .decision_event_id
             .clone()
@@ -3565,16 +3666,29 @@ mod signed_decision_tests {
             .await
             .unwrap();
         let history = case_history_body(&enrich, "vc-elev-s2").await.unwrap();
-        assert_eq!(history["forum_forward"][&event_id], "refused: forum rejected: blocked: admin only");
+        assert_eq!(
+            history["forum_forward"][&event_id],
+            "refused: forum rejected: blocked: admin only"
+        );
         assert_eq!(history["status"], "approved");
         let status = lifecycle_status_body(&enrich).await.unwrap();
-        assert_eq!(status["forum_forward_not_published"][0]["decision_event_id"], event_id);
+        assert_eq!(
+            status["forum_forward_not_published"][0]["decision_event_id"],
+            event_id
+        );
         assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
-        assert_eq!(status["transitions"].as_array().unwrap().len(), 18, "the transition table (with applying -> expired)");
+        assert_eq!(
+            status["transitions"].as_array().unwrap().len(),
+            18,
+            "the transition table (with applying -> expired)"
+        );
 
         // A failed application: listed with its reason, retried once.
         assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
-        assert!(enrich.mark_application_failed("vc-elev-s2", "no GitHub token").await.unwrap());
+        assert!(enrich
+            .mark_application_failed("vc-elev-s2", "no GitHub token")
+            .await
+            .unwrap());
         let status = lifecycle_status_body(&enrich).await.unwrap();
         assert_eq!(status["failed"][0]["reason"], "no GitHub token");
         assert_eq!(status["failed"][0]["retryable"], true);
@@ -3584,22 +3698,37 @@ mod signed_decision_tests {
         assert_eq!(history["retry"]["retryable"], true);
         let (code, _) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
         assert_eq!(code, StatusCode::OK);
-        assert_eq!(enrich.get("vc-elev-s2").await.unwrap().unwrap().status, "approved");
+        assert_eq!(
+            enrich.get("vc-elev-s2").await.unwrap().unwrap().status,
+            "approved"
+        );
         let (code, body) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
-        assert_eq!((code, body["code"].as_str()), (StatusCode::CONFLICT, Some("case_not_failed")));
+        assert_eq!(
+            (code, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("case_not_failed"))
+        );
         // Not an elevation case; or a case re-proposed since: refused.
         let (code, _) = retry_application_body(&enrich, "kanban-1", "operator").await;
         assert_eq!(code, StatusCode::CONFLICT);
         assert!(enrich.claim_application("vc-elev-s2").await.unwrap());
-        assert!(enrich.mark_application_failed("vc-elev-s2", "again").await.unwrap());
+        assert!(enrich
+            .mark_application_failed("vc-elev-s2", "again")
+            .await
+            .unwrap());
         let mut later = stored_case(None);
         later.case_id = "vc-elev-s2--2".into();
         enrich.open_case(&later).await.unwrap();
         let (code, body) = retry_application_body(&enrich, "vc-elev-s2", "operator").await;
-        assert_eq!((code, body["code"].as_str()), (StatusCode::CONFLICT, Some("case_reproposed")));
+        assert_eq!(
+            (code, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("case_reproposed"))
+        );
         // A pending case with no request is listed as one to re-propose.
         let status = lifecycle_status_body(&enrich).await.unwrap();
-        assert_eq!(status["pending_without_request"][0]["case_id"], "vc-elev-s2--2");
+        assert_eq!(
+            status["pending_without_request"][0]["case_id"],
+            "vc-elev-s2--2"
+        );
     }
 
     /// The lifecycle view lists every pending case
@@ -3625,11 +3754,22 @@ mod signed_decision_tests {
         assert_eq!(u["checks"], 0);
         assert!(u["since_ms"].as_i64().is_some_and(|t| t > 0), "{u}");
         let history = case_history_body(&enrich, "vc-elev-u1").await.unwrap();
-        assert_eq!(history["request_unconfirmed"]["reason"], "relay timed out", "{history}");
+        assert_eq!(
+            history["request_unconfirmed"]["reason"], "relay timed out",
+            "{history}"
+        );
         assert_eq!(history["request_unconfirmed"]["checks"], 0);
-        enrich.insert_raw_case("vc-elev-bad", "approved", "{not json").await.unwrap();
-        let status = lifecycle_status_body(&enrich).await.expect("one unreadable row failed the view");
-        assert_eq!(status["unreadable_cases"][0]["case_id"], "vc-elev-bad", "{status}");
+        enrich
+            .insert_raw_case("vc-elev-bad", "approved", "{not json")
+            .await
+            .unwrap();
+        let status = lifecycle_status_body(&enrich)
+            .await
+            .expect("one unreadable row failed the view");
+        assert_eq!(
+            status["unreadable_cases"][0]["case_id"], "vc-elev-bad",
+            "{status}"
+        );
         assert!(status["unreadable_cases"][0]["error"].as_str().is_some());
         assert_eq!(status["pending_unconfirmed"][0]["case_id"], "vc-elev-u1");
     }

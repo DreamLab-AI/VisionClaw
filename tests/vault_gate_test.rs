@@ -366,10 +366,7 @@ fn a_genuine_display_title_still_becomes_the_label() {
     );
 
     assert_eq!(graph.nodes[0].label, "Invented Episode");
-    assert_eq!(
-        graph.nodes[0].metadata_id,
-        "field-notes/invented-episode"
-    );
+    assert_eq!(graph.nodes[0].metadata_id, "field-notes/invented-episode");
 }
 
 #[test]

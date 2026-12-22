@@ -228,9 +228,11 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             ))
             // Records every successful write-back: it cites no signed decision
             // (the owner's decision is pending; see `unsigned_write_audit`).
-            .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
-                crate::middleware::unsigned_write_audit::Surface::IngestWriteback,
-            ))
+            .wrap(
+                crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                    crate::middleware::unsigned_write_audit::Surface::IngestWriteback,
+                ),
+            )
             .route(web::post().to(writeback)),
     );
 }
@@ -403,11 +405,22 @@ mod tests {
             EnrichmentProposal, SqliteEnrichmentRepository,
         };
         use crate::adapters::OxigraphOntologyRepository;
-        use crate::handlers::enrichment_proposals_handler::{decide_core, AdmittedDecision, BrokerDecisionRequest};
+        use crate::handlers::enrichment_proposals_handler::{
+            decide_core, AdmittedDecision, BrokerDecisionRequest,
+        };
         let dir = tempfile::tempdir().unwrap();
-        let onto = OxigraphOntologyRepository::open(&dir.path().join("oxi")).await.unwrap();
-        let enrich = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3")).await.unwrap();
-        for case_id in ["vc-decelev-sig", "vc-decelev-sig--2", "vc-elev-term", "vc-elev-term--4"] {
+        let onto = OxigraphOntologyRepository::open(&dir.path().join("oxi"))
+            .await
+            .unwrap();
+        let enrich = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        for case_id in [
+            "vc-decelev-sig",
+            "vc-decelev-sig--2",
+            "vc-elev-term",
+            "vc-elev-term--4",
+        ] {
             enrich
                 .open_case(&EnrichmentProposal {
                     case_id: case_id.into(),
@@ -431,15 +444,24 @@ mod tests {
                 },
             )
             .unwrap_err();
-            assert_eq!(refused.0, "elevation_case_needs_signed_decision", "{case_id}");
+            assert_eq!(
+                refused.0, "elevation_case_needs_signed_decision",
+                "{case_id}"
+            );
             // Even an administrative admission built by hand is refused by
             // the decide core's store write, with nothing recorded.
             let by_hand = AdmittedDecision::administrative(
-                BrokerDecisionRequest { outcome: "approve".into(), ..Default::default() },
+                BrokerDecisionRequest {
+                    outcome: "approve".into(),
+                    ..Default::default()
+                },
                 Some(PK.into()),
             );
             assert!(decide_core(case_id, by_hand, &enrich, &onto).await.is_err());
-            assert_eq!(enrich.get(case_id).await.unwrap().unwrap().status, "pending");
+            assert_eq!(
+                enrich.get(case_id).await.unwrap().unwrap().status,
+                "pending"
+            );
             assert!(enrich.decisions_for(case_id).await.unwrap().is_empty());
             // (2)+(3) Nothing can be claimed for application at boot.
             assert!(!enrich.claim_application(case_id).await.unwrap());

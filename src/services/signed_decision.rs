@@ -785,7 +785,10 @@ pub fn check_applied_draft(
             verified.case_id
         ));
     };
-    if !verified.request_event_id.eq_ignore_ascii_case(case_request_id) {
+    if !verified
+        .request_event_id
+        .eq_ignore_ascii_case(case_request_id)
+    {
         return Err(format!(
             "the approval answers request {}, but case {} holds the draft of request {}",
             verified.request_event_id, verified.case_id, case_request_id
@@ -966,7 +969,9 @@ pub fn verify_signed_supersession(
         }
     }
     let content: DecisionContent = serde_json::from_str(&event.content).map_err(|e| {
-        DecisionRefusal::Malformed(format!("supersession content is not an ActionResponse: {e}"))
+        DecisionRefusal::Malformed(format!(
+            "supersession content is not an ActionResponse: {e}"
+        ))
     })?;
     let action = content.action.trim().to_string();
     if action.is_empty() {
@@ -975,7 +980,9 @@ pub fn verify_signed_supersession(
         ));
     }
     check_contract_action(&action)?;
-    let tier = tier.map(|t| RiskTier::parse(&t.trim().to_ascii_lowercase())).unwrap_or_default();
+    let tier = tier
+        .map(|t| RiskTier::parse(&t.trim().to_ascii_lowercase()))
+        .unwrap_or_default();
     check_rationale(tier, &action, content.reasoning.as_deref()).map_err(|e| {
         DecisionRefusal::RationaleRequired(format!(
             "a {}-tier case needs the superseding human's own rationale: {e}",
@@ -1165,7 +1172,9 @@ pub(crate) mod test_support {
         let dec = decision(decider, case_id, &req.id, action);
         let entry = match label {
             super::ApproverLabel::Human => decider.public_key().to_hex(),
-            super::ApproverLabel::Custodial => format!("{}:custodial", decider.public_key().to_hex()),
+            super::ApproverLabel::Custodial => {
+                format!("{}:custodial", decider.public_key().to_hex())
+            }
         };
         let roster = super::ApproverRoster::parse(&entry).unwrap();
         let v = super::verify_signed_decision(case_id, &dec, &req, &roster).unwrap();
@@ -1607,7 +1616,12 @@ mod tests {
                 31403,
                 vec![
                     vec!["d".into(), CASE.into()],
-                    vec!["e".into(), target.event_id.clone(), "".into(), "supersedes".into()],
+                    vec![
+                        "e".into(),
+                        target.event_id.clone(),
+                        "".into(),
+                        "supersedes".into(),
+                    ],
                 ],
                 &serde_json::json!({ "action": action, "reasoning": "second look" }).to_string(),
             )
@@ -1616,20 +1630,42 @@ mod tests {
             let ev = sup(action);
             let now = ev.created_at;
             verify_signed_supersession(
-                CASE, &ev, &target, &roster, &agents, &AgentOnlyPolicy::refused(),
-                DecisionChannel::ForumRelay, None, now,
+                CASE,
+                &ev,
+                &target,
+                &roster,
+                &agents,
+                &AgentOnlyPolicy::refused(),
+                DecisionChannel::ForumRelay,
+                None,
+                now,
             )
         };
-        for bad in ["approve\u{1f}approve", "accept", "approved", "Approve", "rubber-stamp"] {
-            let e = verify_signed_decision(CASE, &decision(&human, CASE, &req.id, bad), &req, &roster)
-                .expect_err(bad);
+        for bad in [
+            "approve\u{1f}approve",
+            "accept",
+            "approved",
+            "Approve",
+            "rubber-stamp",
+        ] {
+            let e =
+                verify_signed_decision(CASE, &decision(&human, CASE, &req.id, bad), &req, &roster)
+                    .expect_err(bad);
             assert_eq!(e.code(), "decision_malformed", "{bad}");
-            assert!(e.message().contains("not a decision the contract allows"), "{bad}: {}", e.message());
+            assert!(
+                e.message().contains("not a decision the contract allows"),
+                "{bad}: {}",
+                e.message()
+            );
             let e = supersede(bad).expect_err(bad);
             assert_eq!(e.code(), "decision_malformed", "{bad}");
         }
         for ok in DECISION_ACTIONS {
-            assert!(verify_signed_decision(CASE, &decision(&human, CASE, &req.id, ok), &req, &roster).is_ok(), "{ok}");
+            assert!(
+                verify_signed_decision(CASE, &decision(&human, CASE, &req.id, ok), &req, &roster)
+                    .is_ok(),
+                "{ok}"
+            );
             assert!(supersede(ok).is_ok(), "{ok}");
         }
     }
@@ -1637,8 +1673,12 @@ mod tests {
     /// Finding 3: supersession authority as the forum contract states it.
     #[test]
     fn supersession_authority_follows_the_forum_contract() {
-        let (agent, original, admin, backup) =
-            (Keys::generate(), Keys::generate(), Keys::generate(), Keys::generate());
+        let (agent, original, admin, backup) = (
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+        );
         let roster = ApproverRoster::parse(&format!(
             "{},{},{}:custodial",
             original.public_key().to_hex(),
@@ -1668,7 +1708,9 @@ mod tests {
         };
         let now = sup(&original, &target.event_id).created_at;
         let check = |ev: &NostrEvent, channel| {
-            verify_signed_supersession(CASE, ev, &target, &roster, &agents, &refused, channel, None, now)
+            verify_signed_supersession(
+                CASE, ev, &target, &roster, &agents, &refused, channel, None, now,
+            )
         };
         // The original signer, on any channel.
         for channel in [DecisionChannel::Direct, DecisionChannel::ForumRelay] {
@@ -1682,20 +1724,44 @@ mod tests {
             "decision_supersession_unauthorised"
         );
         assert_eq!(
-            check(&other, DecisionChannel::ForumRelay).unwrap().authority,
+            check(&other, DecisionChannel::ForumRelay)
+                .unwrap()
+                .authority,
             SupersessionAuthority::ForumHigherRole
         );
         // Off the roster, a custodial key on an agent's case (agent-only),
         // another target, a future date: refused.
-        assert_eq!(check(&sup(&Keys::generate(), &target.event_id), DecisionChannel::ForumRelay).unwrap_err(), DecisionRefusal::NotOnRoster);
-        assert_eq!(check(&sup(&backup, &target.event_id), DecisionChannel::ForumRelay).unwrap_err(), DecisionRefusal::AgentOnlySignoff);
         assert_eq!(
-            check(&sup(&original, &"b".repeat(64)), DecisionChannel::ForumRelay).unwrap_err().code(),
+            check(
+                &sup(&Keys::generate(), &target.event_id),
+                DecisionChannel::ForumRelay
+            )
+            .unwrap_err(),
+            DecisionRefusal::NotOnRoster
+        );
+        assert_eq!(
+            check(&sup(&backup, &target.event_id), DecisionChannel::ForumRelay).unwrap_err(),
+            DecisionRefusal::AgentOnlySignoff
+        );
+        assert_eq!(
+            check(
+                &sup(&original, &"b".repeat(64)),
+                DecisionChannel::ForumRelay
+            )
+            .unwrap_err()
+            .code(),
             "decision_binding_mismatch"
         );
         let late = verify_signed_supersession(
-            CASE, &sup(&original, &target.event_id), &target, &roster, &agents, &refused,
-            DecisionChannel::ForumRelay, None, now - FUTURE_SKEW_SECS - 1,
+            CASE,
+            &sup(&original, &target.event_id),
+            &target,
+            &roster,
+            &agents,
+            &refused,
+            DecisionChannel::ForumRelay,
+            None,
+            now - FUTURE_SKEW_SECS - 1,
         );
         assert_eq!(late.unwrap_err().code(), "decision_future_dated");
     }
@@ -1703,17 +1769,28 @@ mod tests {
     #[test]
     fn the_startup_line_names_the_profile_its_input_and_the_agent_only_state() {
         use crate::config::security_profile::ProductionDetermination;
-        let dev = ProductionDetermination { production: false, from: "build debug/dev-auth, NODE_ENV=development".into() };
+        let dev = ProductionDetermination {
+            production: false,
+            from: "build debug/dev-auth, NODE_ENV=development".into(),
+        };
         let line = profile_line(&dev, &AgentOnlyPolicy::resolve(false, None, None).unwrap());
         assert_eq!(
             line,
             "decision profile: development (from build debug/dev-auth, NODE_ENV=development); \
              agent-only sign-off ON (profile default)"
         );
-        let prod = ProductionDetermination { production: true, from: "VISIONCLAW_SECURITY_PROFILE=single-tenant".into() };
+        let prod = ProductionDetermination {
+            production: true,
+            from: "VISIONCLAW_SECURITY_PROFILE=single-tenant".into(),
+        };
         let line = profile_line(&prod, &AgentOnlyPolicy::resolve(true, None, None).unwrap());
-        assert!(line.starts_with("decision profile: production (from VISIONCLAW_SECURITY_PROFILE=single-tenant)"));
-        assert!(line.ends_with("agent-only sign-off OFF (profile default)"), "{line}");
+        assert!(line.starts_with(
+            "decision profile: production (from VISIONCLAW_SECURITY_PROFILE=single-tenant)"
+        ));
+        assert!(
+            line.ends_with("agent-only sign-off OFF (profile default)"),
+            "{line}"
+        );
     }
 
     #[test]

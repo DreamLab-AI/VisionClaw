@@ -819,7 +819,6 @@ impl OxigraphOntologyRepository {
         activity_urn: &str,
         summary_triples: Vec<(String, String, String)>,
     ) -> RepoResult<()> {
-
         if !iri_is_safe(activity_urn) {
             return Err(db_err(format!("unsafe activity URN: {activity_urn}")));
         }

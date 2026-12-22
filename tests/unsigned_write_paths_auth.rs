@@ -189,7 +189,11 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         ("POST", "/api/ontology/graph", [F, F, A, A]),
         ("POST", "/api/ontology/classes", [F, F, A, A]),
         ("PUT", "/api/ontology/classes/urn%3Ax%3AThing", [F, F, A, A]),
-        ("DELETE", "/api/ontology/classes/urn%3Ax%3AThing", [F, F, A, A]),
+        (
+            "DELETE",
+            "/api/ontology/classes/urn%3Ax%3AThing",
+            [F, F, A, A],
+        ),
         ("POST", "/api/ontology/properties", [F, F, A, A]),
         ("PUT", "/api/ontology/properties/urn%3Ax%3Ap", [F, F, A, A]),
         ("POST", "/api/ontology/axioms", [F, F, A, A]),

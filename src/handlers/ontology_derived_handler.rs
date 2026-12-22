@@ -110,7 +110,10 @@ pub(crate) fn validate_derived_quads(quads: &[DerivedQuad]) -> Result<(), HttpRe
             .iter()
             .any(|prefix| bare(&q.s).starts_with(prefix))
         {
-            warn!("[ontology-derived] rejected write to a decision subject: {}", q.s);
+            warn!(
+                "[ontology-derived] rejected write to a decision subject: {}",
+                q.s
+            );
             return Err(HttpResponse::BadRequest().json(json!({
                 "error": "reserved subject",
                 "subject": q.s,
@@ -118,7 +121,10 @@ pub(crate) fn validate_derived_quads(quads: &[DerivedQuad]) -> Result<(), HttpRe
             })));
         }
         if RESERVED_PREDICATES.contains(&bare(&q.p)) {
-            warn!("[ontology-derived] rejected reserved predicate write: {}", q.p);
+            warn!(
+                "[ontology-derived] rejected reserved predicate write: {}",
+                q.p
+            );
             return Err(HttpResponse::BadRequest().json(json!({
                 "error": "reserved predicate",
                 "predicate": q.p,
@@ -224,12 +230,11 @@ pub(crate) async fn regenerate_derived(
         .await
         .map_err(|e| format!("clear observed failed: {e}"))?;
 
-    let (administrative, writebacks): (Vec<_>, Vec<_>) =
-        writebacks.into_iter().partition(|d| {
-            !d.attributed
-                && d.approver_label.as_deref()
-                    == Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL)
-        });
+    let (administrative, writebacks): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
+        !d.attributed
+            && d.approver_label.as_deref()
+                == Some(crate::services::signed_decision::UNSIGNED_ADMINISTRATIVE_LABEL)
+    });
     let (verified, unverified): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
         d.decision_event_id
             .as_deref()
@@ -371,9 +376,11 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
         web::scope("/ontology/derived")
             // Records every successful write (no signed decision is cited;
             // the owner's decision is pending), inside the auth layer.
-            .wrap(crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
-                crate::middleware::unsigned_write_audit::Surface::OntologyDerived,
-            ))
+            .wrap(
+                crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
+                    crate::middleware::unsigned_write_audit::Surface::OntologyDerived,
+                ),
+            )
             .wrap(RequireAuth::power_user())
             .route("", web::post().to(write_derived))
             .route("/regenerate", web::post().to(regenerate))
@@ -507,7 +514,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (onto, _enrich) = repos(dir.path()).await;
         let forged = [
-            ("https://narrativegoldmine.com/ns/v1#enrichmentDecision", "approve"),
+            (
+                "https://narrativegoldmine.com/ns/v1#enrichmentDecision",
+                "approve",
+            ),
             (P_APPROVER_LABEL, "human"),
             (P_NO_HUMAN_SIGNER, "false"),
         ];
@@ -520,7 +530,10 @@ mod tests {
             }];
             if validate_derived_quads(&quads).is_ok() {
                 onto.append_derived_quads(
-                    quads.into_iter().map(|q| (q.graph, q.s, q.p, q.o)).collect(),
+                    quads
+                        .into_iter()
+                        .map(|q| (q.graph, q.s, q.p, q.o))
+                        .collect(),
                 )
                 .await
                 .unwrap();
@@ -601,7 +614,10 @@ mod tests {
             }];
             if validate_derived_quads(&quads).is_ok() {
                 onto.append_derived_quads(
-                    quads.into_iter().map(|q| (q.graph, q.s, q.p, q.o)).collect(),
+                    quads
+                        .into_iter()
+                        .map(|q| (q.graph, q.s, q.p, q.o))
+                        .collect(),
                 )
                 .await
                 .unwrap();
@@ -642,7 +658,10 @@ mod tests {
             ),
             ..decision("case-admin", true, false, 10)
         };
-        enrich.create_or_update(&proposal("case-admin")).await.unwrap();
+        enrich
+            .create_or_update(&proposal("case-admin"))
+            .await
+            .unwrap();
         enrich.record_decision(&admin).await.unwrap();
         onto.append_derived_summary(
             admin.owner_did.as_deref(),
@@ -670,12 +689,18 @@ mod tests {
             proposal_urn: Some(format!("urn:visionclaw:kg:{PK}:case-admin-x")),
             ..admin.clone()
         };
-        enrich.create_or_update(&proposal("case-admin-x")).await.unwrap();
+        enrich
+            .create_or_update(&proposal("case-admin-x"))
+            .await
+            .unwrap();
         enrich.record_decision(&uncommitted).await.unwrap();
 
         let report = regenerate_derived(&onto, &enrich).await.unwrap();
         let after = summary_text(&onto).await;
-        assert!(after.contains("case-admin"), "administrative write-back lost: {after}");
+        assert!(
+            after.contains("case-admin"),
+            "administrative write-back lost: {after}"
+        );
         assert!(!after.contains("case-admin-x"), "{after}");
         assert!(
             after.contains("unsigned-administrative"),
@@ -763,7 +788,13 @@ mod tests {
         // decisions) but counted apart from the human one.
         let s = report.replayed_by_signer;
         assert_eq!(
-            (s.human, s.custodial, s.no_human_signer, s.unlabelled, s.system),
+            (
+                s.human,
+                s.custodial,
+                s.no_human_signer,
+                s.unlabelled,
+                s.system
+            ),
             (1, 1, 1, 0, 0)
         );
         assert_eq!(report.unverified_not_replayed, 2);

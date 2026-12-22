@@ -473,7 +473,9 @@ fn load(root: &Path, kinds: &[VaultKind]) -> anyhow::Result<Vec<Vault>> {
 /// library (`services::vault_apply`); this is its command line.
 #[cfg(feature = "apply")]
 fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
-    use visionclaw_server::services::vault_apply::{apply_vault_case, VaultApplyConfig, VaultApplyOutcome};
+    use visionclaw_server::services::vault_apply::{
+        apply_vault_case, VaultApplyConfig, VaultApplyOutcome,
+    };
     let secret = args
         .secret
         .clone()
@@ -488,21 +490,45 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         allow_no_human_signer: args.allow_no_human_signer,
     };
     if args.allow_no_human_signer {
-        eprintln!("{}", visionclaw_server::services::vault_apply::NO_HUMAN_SIGNER_WARNING);
+        eprintln!(
+            "{}",
+            visionclaw_server::services::vault_apply::NO_HUMAN_SIGNER_WARNING
+        );
     }
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let report = runtime.block_on(apply_vault_case(&cfg, &args.case)).map_err(anyhow::Error::msg)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let report = runtime
+        .block_on(apply_vault_case(&cfg, &args.case))
+        .map_err(anyhow::Error::msg)?;
     emit(json_out, &serde_json::to_value(&report)?, || {
         match &report.outcome {
-            VaultApplyOutcome::Applied { case_id, page, decision_event_id, proposal_event_id, state, note } => {
+            VaultApplyOutcome::Applied {
+                case_id,
+                page,
+                decision_event_id,
+                proposal_event_id,
+                state,
+                note,
+            } => {
                 println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum accepted the applied receipt from this key");
                 if let Some(n) = note {
                     println!("  note: {n}");
                 }
             }
-            VaultApplyOutcome::AlreadyApplied { case_id } => println!("{case_id} was already applied; nothing written or posted"),
-            VaultApplyOutcome::Refused { case_id, code, reason } => println!("REFUSED {case_id} [{code}]: {reason}"),
-            VaultApplyOutcome::Held { case_id, class, reason } => println!("HELD {case_id} [{class}]: {reason}"),
+            VaultApplyOutcome::AlreadyApplied { case_id } => {
+                println!("{case_id} was already applied; nothing written or posted")
+            }
+            VaultApplyOutcome::Refused {
+                case_id,
+                code,
+                reason,
+            } => println!("REFUSED {case_id} [{code}]: {reason}"),
+            VaultApplyOutcome::Held {
+                case_id,
+                class,
+                reason,
+            } => println!("HELD {case_id} [{class}]: {reason}"),
         }
         for n in &report.needs_person {
             println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
@@ -519,7 +545,12 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
 
 /// `vault verify`: the offline checks here, the events through the server
 /// library when asked (the `apply` build).
-fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool) -> anyhow::Result<ExitCode> {
+fn verify_cmd(
+    root: &Path,
+    vocab: &Vocabulary,
+    args: &VerifyArgs,
+    json_out: bool,
+) -> anyhow::Result<ExitCode> {
     use vault::verify::Verdict;
     let dir = root.join(VaultKind::Knowledge.dir_name());
     let (pages, unreadable) = vault::verify::load_pages(&dir).map_err(anyhow::Error::msg)?;
@@ -560,7 +591,9 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
         count("INVALID"),
     );
     let reason = |r: &vault::verify::PageReport| match &r.verdict {
-        Verdict::Invalid(why) | Verdict::NotChecked(why) => Some(why.shown(r.public, args.show_private)),
+        Verdict::Invalid(why) | Verdict::NotChecked(why) => {
+            Some(why.shown(r.public, args.show_private))
+        }
         _ => None,
     };
     let rows: Vec<serde_json::Value> = reports
@@ -755,11 +788,21 @@ fn verify_with_events(
                 }),
                 Err(e) => {
                     let (into, kind): (fn(_) -> _, _) = if e.unanswered {
-                        (NotBacked::Unanswered, "the forum could not be asked; run it again later")
+                        (
+                            NotBacked::Unanswered,
+                            "the forum could not be asked; run it again later",
+                        )
                     } else {
-                        (NotBacked::Refuted, "the signed events do not back its stamp")
+                        (
+                            NotBacked::Refuted,
+                            "the signed events do not back its stamp",
+                        )
                     };
-                    Err(into(vault::verify::Reason { kind, detail: e.why, other_page: e.other_page }))
+                    Err(into(vault::verify::Reason {
+                        kind,
+                        detail: e.why,
+                        other_page: e.other_page,
+                    }))
                 }
             }
         }
@@ -772,19 +815,40 @@ fn verify_with_events(
             vault::history::is_shallow(&page.path)
         }
 
-        fn later(&mut self, page: &vault_core::page::Page) -> Vec<vault_core::apply::DecisionStamp> {
+        fn later(
+            &mut self,
+            page: &vault_core::page::Page,
+        ) -> Vec<vault_core::apply::DecisionStamp> {
             let digest = vault_core::apply::page_digest(Some(&page.source));
             vault::history::changes_made_to(&page.path, &digest)
         }
     }
     let source = match &args.events {
         Some(dir) => EventSource::Directory(dir.clone()),
-        None => EventSource::Forum { api: args.forum_api.clone(), relay_url: args.relay.clone(), secret_hex: args.secret.clone() },
+        None => EventSource::Forum {
+            api: args.forum_api.clone(),
+            relay_url: args.relay.clone(),
+            secret_hex: args.secret.clone(),
+        },
     };
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let verifier = runtime.block_on(VaultVerifier::connect(source)).map_err(anyhow::Error::msg)?;
-    let mut check = Check { runtime: &runtime, verifier: &verifier };
-    let reports = vault::verify::verify_pages(pages, unreadable, &args.pages, roster, is_public, Some(&mut check));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let verifier = runtime
+        .block_on(VaultVerifier::connect(source))
+        .map_err(anyhow::Error::msg)?;
+    let mut check = Check {
+        runtime: &runtime,
+        verifier: &verifier,
+    };
+    let reports = vault::verify::verify_pages(
+        pages,
+        unreadable,
+        &args.pages,
+        roster,
+        is_public,
+        Some(&mut check),
+    );
     drop(check);
     runtime.block_on(verifier.close());
     Ok(reports)
@@ -1374,8 +1438,13 @@ mod tests {
         // name now belongs to the governed `vault apply <case>` (ADR-2234),
         // which takes no `--expect`: the old invocation is still refused
         // (exit 2) before anything is read or written.
-        let error = parse(&["apply", "proposal.json", "--expect", "docs=1"]).expect_err("the old apply must be rejected");
-        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument, "{error}");
+        let error = parse(&["apply", "proposal.json", "--expect", "docs=1"])
+            .expect_err("the old apply must be rejected");
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::UnknownArgument,
+            "{error}"
+        );
         assert_eq!(error.exit_code(), 2);
     }
 

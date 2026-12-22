@@ -128,8 +128,8 @@ impl BotsClient {
 
     /// A client for `target` (`None`: not configured).
     pub fn for_target(target: Option<(String, u16)>) -> Self {
-        let mcp_client = target
-            .map(|(host, port)| create_mcp_client(&McpServerType::ClaudeFlow, &host, port));
+        let mcp_client =
+            target.map(|(host, port)| create_mcp_client(&McpServerType::ClaudeFlow, &host, port));
         Self {
             mcp_client,
             graph_service_addr: None,
@@ -150,9 +150,9 @@ impl BotsClient {
     }
 
     fn client(&self) -> Result<&McpTcpClient> {
-        self.mcp_client.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("the MCP server is not configured (set MCP_HOST)")
-        })
+        self.mcp_client
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("the MCP server is not configured (set MCP_HOST)"))
     }
 
     pub async fn connect(&self, _bots_url: &str) -> Result<()> {

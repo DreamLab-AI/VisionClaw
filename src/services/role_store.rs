@@ -359,14 +359,14 @@ pub fn default_role_and_source(raw: Option<Result<&str, ()>>) -> (UserRole, Stri
         ),
         Some(Ok(v)) => {
             let role = parse_default_role(Some(v));
-            let recognised = matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "editor" | "viewer"
-            );
+            let recognised = matches!(v.trim().to_ascii_lowercase().as_str(), "editor" | "viewer");
             let source = if recognised {
                 format!("from {RBAC_DEFAULT_ROLE_ENV}={}", v.trim())
             } else {
-                format!("failed closed: {RBAC_DEFAULT_ROLE_ENV}='{}' is not editor or viewer", v.trim())
+                format!(
+                    "failed closed: {RBAC_DEFAULT_ROLE_ENV}='{}' is not editor or viewer",
+                    v.trim()
+                )
             };
             (
                 role,
@@ -1188,10 +1188,26 @@ mod tests {
     #[test]
     fn the_default_role_line_names_the_role_and_its_source() {
         let cases: [(Option<Result<&str, ()>>, UserRole, &str); 7] = [
-            (None, UserRole::Viewer, "viewer (code default: RBAC_DEFAULT_ROLE is unset)"),
-            (Some(Ok("")), UserRole::Viewer, "viewer (code default: RBAC_DEFAULT_ROLE is empty)"),
-            (Some(Ok("editor")), UserRole::Editor, "editor (from RBAC_DEFAULT_ROLE=editor)"),
-            (Some(Ok(" Viewer ")), UserRole::Viewer, "viewer (from RBAC_DEFAULT_ROLE=Viewer)"),
+            (
+                None,
+                UserRole::Viewer,
+                "viewer (code default: RBAC_DEFAULT_ROLE is unset)",
+            ),
+            (
+                Some(Ok("")),
+                UserRole::Viewer,
+                "viewer (code default: RBAC_DEFAULT_ROLE is empty)",
+            ),
+            (
+                Some(Ok("editor")),
+                UserRole::Editor,
+                "editor (from RBAC_DEFAULT_ROLE=editor)",
+            ),
+            (
+                Some(Ok(" Viewer ")),
+                UserRole::Viewer,
+                "viewer (from RBAC_DEFAULT_ROLE=Viewer)",
+            ),
             (
                 Some(Ok("admin")),
                 UserRole::Viewer,
@@ -1211,7 +1227,10 @@ mod tests {
         for (raw, role, tail) in cases {
             let (got, line) = default_role_and_source(raw);
             assert_eq!(got, role, "{raw:?}");
-            assert_eq!(line, format!("RBAC: unassigned-signer default role is {tail}"));
+            assert_eq!(
+                line,
+                format!("RBAC: unassigned-signer default role is {tail}")
+            );
         }
     }
 
@@ -1836,20 +1855,32 @@ mod tests {
     async fn audit_one_record_per_change_with_actor_old_new() {
         let store = mem_store().await;
         let owner = caller_with_role(&store, PK_B, UserRole::Owner).await;
-        store.assign_checked(PK_A, UserRole::Editor, &owner).await.unwrap();
-        store.assign_checked(PK_A, UserRole::Admin, &owner).await.unwrap();
+        store
+            .assign_checked(PK_A, UserRole::Editor, &owner)
+            .await
+            .unwrap();
+        store
+            .assign_checked(PK_A, UserRole::Admin, &owner)
+            .await
+            .unwrap();
         let log = store.audit_for(PK_A).await.unwrap();
         assert_eq!(log.len(), 2);
         assert_eq!(log[0].actor, PK_B);
         assert_eq!(log[0].target, PK_A);
-        assert_eq!((log[0].old_role, log[0].new_role), (None, Some(UserRole::Editor)));
+        assert_eq!(
+            (log[0].old_role, log[0].new_role),
+            (None, Some(UserRole::Editor))
+        );
         assert_eq!(
             (log[1].old_role, log[1].new_role),
             (Some(UserRole::Editor), Some(UserRole::Admin))
         );
         assert!(log[0].at > 0 && log[1].id > log[0].id);
         // Re-assigning the same role is not a change: no record.
-        store.assign_checked(PK_A, UserRole::Admin, &owner).await.unwrap();
+        store
+            .assign_checked(PK_A, UserRole::Admin, &owner)
+            .await
+            .unwrap();
         assert_eq!(store.audit_for(PK_A).await.unwrap().len(), 2);
     }
 
@@ -1857,7 +1888,10 @@ mod tests {
     async fn retried_revoke_is_idempotent_and_writes_no_second_record() {
         let store = mem_store().await;
         let owner = caller_with_role(&store, PK_B, UserRole::Owner).await;
-        store.assign_checked(PK_A, UserRole::Editor, &owner).await.unwrap();
+        store
+            .assign_checked(PK_A, UserRole::Editor, &owner)
+            .await
+            .unwrap();
         store.remove_checked(PK_A, false, &owner).await.unwrap();
         let after_first = store.get(PK_A).await.unwrap();
         let retry = store.remove_checked(PK_A, false, &owner).await.unwrap();
@@ -1865,9 +1899,16 @@ mod tests {
         assert_eq!(store.get(PK_A).await.unwrap(), after_first);
         assert_eq!(after_first, None);
         let log = store.audit_for(PK_A).await.unwrap();
-        assert_eq!(log.len(), 2, "grant + one revoke; the no-op retry writes nothing");
+        assert_eq!(
+            log.len(),
+            2,
+            "grant + one revoke; the no-op retry writes nothing"
+        );
         assert_eq!(log[1].actor, PK_B);
-        assert_eq!((log[1].old_role, log[1].new_role), (Some(UserRole::Editor), None));
+        assert_eq!(
+            (log[1].old_role, log[1].new_role),
+            (Some(UserRole::Editor), None)
+        );
     }
 
     #[tokio::test]

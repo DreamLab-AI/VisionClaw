@@ -183,9 +183,7 @@ where
             }
             chunk
         });
-        req.set_payload(Payload::from(
-            Box::pin(hashed) as BoxedPayloadStream
-        ));
+        req.set_payload(Payload::from(Box::pin(hashed) as BoxedPayloadStream));
         let method = req.method().to_string();
         let path = match req.query_string() {
             "" => req.path().to_string(),
@@ -282,7 +280,10 @@ mod tests {
         let app = test::init_service(
             App::new().service(
                 web::scope("/api/ontology")
-                    .wrap(UnsignedWriteAudit::with_store(Surface::Ontology, store.clone()))
+                    .wrap(UnsignedWriteAudit::with_store(
+                        Surface::Ontology,
+                        store.clone(),
+                    ))
                     .wrap(actix_web::middleware::from_fn(as_actor))
                     .route("/classes", web::post().to(echo_len))
                     .route("/axioms/{id}", web::delete().to(echo_len))

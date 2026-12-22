@@ -86,7 +86,10 @@ fn run_to_exit(mut cmd: Command) -> (Option<i32>, String) {
             child.kill().ok();
             child.wait().ok();
             let out: Vec<String> = rx.try_iter().collect();
-            panic!("the server did not exit within two minutes:\n{}", out.join("\n"));
+            panic!(
+                "the server did not exit within two minutes:\n{}",
+                out.join("\n")
+            );
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -105,7 +108,10 @@ fn an_unknown_roster_label_refuses_start_up_in_development() {
     cmd.env(APPROVERS, format!("{KEY}:deputy"));
     let (code, out) = run_to_exit(cmd);
     assert_eq!(code, Some(2), "{out}");
-    assert!(out.contains("FATAL:") && out.contains("unknown label 'deputy'"), "{out}");
+    assert!(
+        out.contains("FATAL:") && out.contains("unknown label 'deputy'"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -186,7 +192,13 @@ fn a_data_directory_in_use_refuses_start_up() {
     cmd.env("DATA_DIR", &data);
     let (code, out) = run_to_exit(cmd);
     assert_eq!(code, Some(1), "{out}");
-    assert!(out.contains("another VisionClaw server already uses"), "{out}");
-    let stores: Vec<_> = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(
+        out.contains("another VisionClaw server already uses"),
+        "{out}"
+    );
+    let stores: Vec<_> = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     assert_eq!(stores, ["visionclaw-server.lock"], "no store was opened");
 }

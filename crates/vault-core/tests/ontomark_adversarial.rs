@@ -219,7 +219,11 @@ fn a_promotion_does_not_change_what_is_published() {
     let vocab = Vocabulary::load(vault.join("ontology/vocabulary.yaml")).unwrap();
     for case in cases() {
         let text = std::fs::read_to_string(vault.join(&case.rel)).unwrap();
-        assert!(text.ends_with('\n'), "{}: the diff below needs a final newline", case.id);
+        assert!(
+            text.ends_with('\n'),
+            "{}: the diff below needs a final newline",
+            case.id
+        );
         let page = case.id.rsplit('/').next().unwrap();
         let n = text.lines().count();
         let mut diff = format!("--- a/{page}\n+++ b/{page}\n@@ -1,{n} +1,{} @@\n", n + 1);

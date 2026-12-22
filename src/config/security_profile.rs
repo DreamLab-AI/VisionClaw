@@ -291,7 +291,11 @@ pub fn determine_production(
     build: BuildIdentity,
     get: impl Fn(&str) -> Option<String>,
 ) -> ProductionDetermination {
-    let set = |name: &str| get(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let set = |name: &str| {
+        get(name)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
     if build.is_production_artefact() {
         return ProductionDetermination {
             production: true,
@@ -1210,24 +1214,33 @@ mod tests {
         assert!(d.from.contains("NODE_ENV=development"), "{}", d.from);
         // Declaring a deployment profile makes it production, whatever NODE_ENV says.
         for p in ["single-tenant", "demo-open", "multi-user-locked"] {
-            let d = determine_production(
-                dev_build,
-                move |n: &str| match n {
-                    SECURITY_PROFILE_ENV => Some(p.to_string()),
-                    "NODE_ENV" => Some("development".into()),
-                    _ => None,
-                },
-            );
+            let d = determine_production(dev_build, move |n: &str| match n {
+                SECURITY_PROFILE_ENV => Some(p.to_string()),
+                "NODE_ENV" => Some("development".into()),
+                _ => None,
+            });
             assert!(d.production, "{p}");
-            assert!(d.from.starts_with(&format!("{SECURITY_PROFILE_ENV}={p}")), "{}", d.from);
+            assert!(
+                d.from.starts_with(&format!("{SECURITY_PROFILE_ENV}={p}")),
+                "{}",
+                d.from
+            );
         }
         // An unknown declared value fails closed; a blank one is unset.
         let d = determine_production(dev_build, env(&[(SECURITY_PROFILE_ENV, "staging")]));
-        assert!(d.production && d.from.contains("not a ratified profile"), "{}", d.from);
+        assert!(
+            d.production && d.from.contains("not a ratified profile"),
+            "{}",
+            d.from
+        );
         assert!(!determine_production(dev_build, env(&[(SECURITY_PROFILE_ENV, "  ")])).production);
         // The release artefact is production whatever the environment says.
         let d = determine_production(PRODUCTION, env(&[("NODE_ENV", "development")]));
-        assert!(d.production && d.from.contains("release/no-dev-auth"), "{}", d.from);
+        assert!(
+            d.production && d.from.contains("release/no-dev-auth"),
+            "{}",
+            d.from
+        );
         // NODE_ENV / APP_ENV still count, case-insensitively.
         let d = determine_production(dev_build, env(&[("APP_ENV", "Production")]));
         assert!(d.production && d.from == "APP_ENV=production", "{}", d.from);

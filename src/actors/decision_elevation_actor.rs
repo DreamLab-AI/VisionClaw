@@ -168,7 +168,9 @@ fn is_production_env() -> bool {
 }
 
 /// The draft a decision-elevation case holds (its body's `draft`).
-fn decision_draft(p: &crate::adapters::sqlite_enrichment_repository::EnrichmentProposal) -> Option<String> {
+fn decision_draft(
+    p: &crate::adapters::sqlite_enrichment_repository::EnrichmentProposal,
+) -> Option<String> {
     p.proposal_json
         .get("draft")
         .and_then(|v| v.as_str())
@@ -209,11 +211,17 @@ async fn maintain_pending(
     recheck: bool,
 ) -> Result<(usize, case_application::RecheckReport), String> {
     let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
-    let expired = case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
+    let expired =
+        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
     if let Some(acsp) = acsp {
         for case_id in &expired {
             if let Err(e) = acsp
-                .publish(&build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, ""))
+                .publish(&build_case_status_update(
+                    PANEL_ID,
+                    case_id,
+                    EXPIRED_STATUS,
+                    "",
+                ))
                 .await
             {
                 warn!("[DecisionElevation] expiry receipt publish failed for {case_id}: {e}");
@@ -222,15 +230,21 @@ async fn maintain_pending(
     }
     let report = match acsp.filter(|_| recheck) {
         Some(acsp) => {
-            let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
-                acsp.recheck_request(&id).await
-            })
-            .await?;
+            let report =
+                case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+                    acsp.recheck_request(&id).await
+                })
+                .await?;
             // The same receipt an expired case gets, for a case closed at
             // the unconfirmed bound, best effort.
             for case_id in &report.at_bound {
                 if let Err(e) = acsp
-                    .publish(&build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, ""))
+                    .publish(&build_case_status_update(
+                        PANEL_ID,
+                        case_id,
+                        EXPIRED_STATUS,
+                        "",
+                    ))
                     .await
                 {
                     warn!("[DecisionElevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
@@ -392,11 +406,16 @@ fn spawn_decision_subscription(client: Arc<AcspClient>, addr: Addr<DecisionEleva
         let cursor = match SqliteEnrichmentRepository::open(&db_path).await {
             Ok(repo) => Some(Arc::new(repo)),
             Err(e) => {
-                warn!("[DecisionElevation] decision cursor store unavailable at {}: {e}", db_path.display());
+                warn!(
+                    "[DecisionElevation] decision cursor store unavailable at {}: {e}",
+                    db_path.display()
+                );
                 None
             }
         };
-        client.run_decision_subscription(CASE_PREFIX.into(), tx, cursor).await;
+        client
+            .run_decision_subscription(CASE_PREFIX.into(), tx, cursor)
+            .await;
     });
     tokio::spawn(async move {
         while let Some(d) = rx.recv().await {
@@ -504,11 +523,17 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
     /// decision id from local `main` could never be proposed again.
     fn handle(&mut self, ElevateDecision(dec): ElevateDecision, ctx: &mut Self::Context) {
         let Some(acsp) = self.acsp.clone() else {
-            warn!("[DecisionElevation] not connected; decision {} stays runtime-only", dec.decision_urn);
+            warn!(
+                "[DecisionElevation] not connected; decision {} stays runtime-only",
+                dec.decision_urn
+            );
             return;
         };
         let Some(store) = self.store.clone() else {
-            warn!("[DecisionElevation] no durable store; decision {} stays runtime-only", dec.decision_urn);
+            warn!(
+                "[DecisionElevation] no durable store; decision {} stays runtime-only",
+                dec.decision_urn
+            );
             return;
         };
         let (file_path, draft) = draft_decision_page(&dec);
@@ -516,7 +541,10 @@ impl Handler<ElevateDecision> for DecisionElevationActor {
         let base = format!("{CASE_PREFIX}{slug}");
         // In-flight guard, set before any await (finding 5).
         if !self.opening.insert(base.clone()) {
-            info!("[DecisionElevation] decision {} is already being proposed", dec.decision_urn);
+            info!(
+                "[DecisionElevation] decision {} is already being proposed",
+                dec.decision_urn
+            );
             return;
         }
         let summary = if dec.input.summary.trim().is_empty() {
@@ -619,7 +647,9 @@ impl Handler<Decision> for DecisionElevationActor {
             v.approver_label.as_str(),
             v.reasoning
         );
-        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action) == "approved" {
+        if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
+            == "approved"
+        {
             ctx.address().do_send(Drive);
         } else {
             self.rejected_count += 1;
@@ -789,7 +819,8 @@ impl Handler<Drive> for DecisionElevationActor {
                 // released; while the forum cannot confirm anything for a
                 // configuration reason nothing
                 // is claimed.
-                let may_claim = case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
+                let may_claim =
+                    case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
                 let mut opened = Vec::new();
                 let mut failed = 0u32;
                 let approved = if may_claim {
@@ -853,8 +884,14 @@ async fn apply_case(
         Claimed::Failed => return Err(()),
     };
     let body = &case.proposal_json;
-    let text = |k: &str| body.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-    let (decision_urn, file_path, summary) = (text("decision_urn"), text("file_path"), text("summary"));
+    let text = |k: &str| {
+        body.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (decision_urn, file_path, summary) =
+        (text("decision_urn"), text("file_path"), text("summary"));
     let draft = decision_draft(&case).unwrap_or_default();
     if file_path.is_empty() {
         case_application::fail(repo, case_id, "the case body holds no corpus path").await;
@@ -884,7 +921,9 @@ async fn apply_case(
     )
     .await
     {
-        case_application::PointOfUse::Stopped | case_application::PointOfUse::Held(_) => return Ok(None),
+        case_application::PointOfUse::Stopped | case_application::PointOfUse::Held(_) => {
+            return Ok(None)
+        }
         case_application::PointOfUse::Failed => return Err(()),
         proceed => proceed.note().map(str::to_string),
     };
@@ -909,14 +948,30 @@ async fn apply_case(
         decision.event_id
     );
     match GitHubPRService::new()
-        .open_owned_pull_request(&PrOwner::Case(case_id.to_string()), &file_path, &draft, &title, &pr_body, &agent_ctx)
+        .open_owned_pull_request(
+            &PrOwner::Case(case_id.to_string()),
+            &file_path,
+            &draft,
+            &title,
+            &pr_body,
+            &agent_ctx,
+        )
         .await
     {
         Ok(url) => {
-            match repo.mark_elevating_noted(case_id, &url, note.as_deref()).await {
-                Ok(true) => info!("[DecisionElevation] PR created: {url} (case {case_id} elevating)"),
-                Ok(false) => warn!("[DecisionElevation] PR {url} opened but case {case_id} was no longer applying"),
-                Err(e) => error!("[DecisionElevation] PR {url} opened but not recorded on {case_id}: {e}"),
+            match repo
+                .mark_elevating_noted(case_id, &url, note.as_deref())
+                .await
+            {
+                Ok(true) => {
+                    info!("[DecisionElevation] PR created: {url} (case {case_id} elevating)")
+                }
+                Ok(false) => warn!(
+                    "[DecisionElevation] PR {url} opened but case {case_id} was no longer applying"
+                ),
+                Err(e) => {
+                    error!("[DecisionElevation] PR {url} opened but not recorded on {case_id}: {e}")
+                }
             }
             Ok(Some(url))
         }
@@ -1155,8 +1210,14 @@ mod tests {
 
     #[test]
     fn terminal_pr_state_maps_merge_and_abandon() {
-        assert_eq!(terminal_for_pr_state(PrState::Merged), Some("decision_elevated"));
-        assert_eq!(terminal_for_pr_state(PrState::ClosedUnmerged), Some("decision_abandoned"));
+        assert_eq!(
+            terminal_for_pr_state(PrState::Merged),
+            Some("decision_elevated")
+        );
+        assert_eq!(
+            terminal_for_pr_state(PrState::ClosedUnmerged),
+            Some("decision_abandoned")
+        );
         assert_eq!(terminal_for_pr_state(PrState::Open), None);
     }
 

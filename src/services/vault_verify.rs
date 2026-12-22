@@ -43,10 +43,13 @@ use vault_core::proposal::PatchProposal;
 use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal;
 use crate::handlers::enrichment_proposals_handler::{admit_signed_decision, DecisionAuthority};
 use crate::services::acsp::forum_confirmation::{
-    self, decision_id_for_event, FailureClass, ForumDecisionRow, ForumFailure, ForumHealth, ForumReader, LiveForum,
+    self, decision_id_for_event, FailureClass, ForumDecisionRow, ForumFailure, ForumHealth,
+    ForumReader, LiveForum,
+};
+use crate::services::signed_decision::{
+    supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster,
 };
 use crate::services::vault_apply::rfc3339;
-use crate::services::signed_decision::{supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster};
 
 /// The signed events behind a stamp, checked.
 #[derive(Debug, Clone)]
@@ -135,15 +138,19 @@ impl DirectoryForum {
     /// Read every `*.json` file under `dir` (not following links).
     pub(crate) fn load(dir: &Path) -> Result<Self, String> {
         let mut events = Vec::new();
-        let entries = std::fs::read_dir(dir).map_err(|e| format!("events directory {}: {e}", dir.display()))?;
+        let entries = std::fs::read_dir(dir)
+            .map_err(|e| format!("events directory {}: {e}", dir.display()))?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            if path.extension().and_then(|e| e.to_str()) != Some("json")
+                || !entry.file_type().is_ok_and(|t| t.is_file())
+            {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let value: serde_json::Value =
-                serde_json::from_str(&text).map_err(|e| format!("{}: not JSON: {e}", path.display()))?;
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let value: serde_json::Value = serde_json::from_str(&text)
+                .map_err(|e| format!("{}: not JSON: {e}", path.display()))?;
             let items = match value {
                 serde_json::Value::Array(a) => a,
                 other => vec![other],
@@ -151,7 +158,10 @@ impl DirectoryForum {
             for item in items {
                 let e: NostrEvent = serde_json::from_value(item)
                     .map_err(|e| format!("{}: not a signed event: {e}", path.display()))?;
-                if !events.iter().any(|x: &NostrEvent| x.id.eq_ignore_ascii_case(&e.id)) {
+                if !events
+                    .iter()
+                    .any(|x: &NostrEvent| x.id.eq_ignore_ascii_case(&e.id))
+                {
                     events.push(e);
                 }
             }
@@ -170,17 +180,28 @@ impl DirectoryForum {
     }
 
     fn by_id(&self, id: &str) -> Option<NostrEvent> {
-        self.events.iter().find(|e| e.id.eq_ignore_ascii_case(id)).cloned()
+        self.events
+            .iter()
+            .find(|e| e.id.eq_ignore_ascii_case(id))
+            .cloned()
     }
 }
 
 impl ForumReader for DirectoryForum {
-    async fn decisions_page(&self, case_id: &str, offset: u32, limit: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
+    async fn decisions_page(
+        &self,
+        case_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
         let mut decisions = self.decisions(case_id);
         decisions.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
         let successor: HashMap<String, String> = decisions
             .iter()
-            .filter_map(|e| supersedes_target(&e.tags).map(|t| (decision_id_for_event(t), decision_id_for_event(&e.id))))
+            .filter_map(|e| {
+                supersedes_target(&e.tags)
+                    .map(|t| (decision_id_for_event(t), decision_id_for_event(&e.id)))
+            })
             .collect();
         Ok(decisions
             .into_iter()
@@ -210,7 +231,10 @@ impl ForumReader for DirectoryForum {
 }
 
 enum Reader {
-    Live { forum: LiveForum, relay: nostr_sdk::Client },
+    Live {
+        forum: LiveForum,
+        relay: nostr_sdk::Client,
+    },
     Directory(DirectoryForum),
 }
 
@@ -270,7 +294,11 @@ impl VaultVerifier {
                 (Reader::Live { forum, relay }, label)
             }
         };
-        Ok(Self { reader, roster, source })
+        Ok(Self {
+            reader,
+            roster,
+            source,
+        })
     }
 
     /// Disconnect from the relay, if any.
@@ -296,12 +324,19 @@ impl VaultVerifier {
     /// be read ([`NotBacked::unanswered`]).
     pub async fn check(&self, page_id: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
         let case_id = stamp.case.as_deref().ok_or("the stamp names no case")?;
-        let request_id = stamp.proposal.as_deref().ok_or("the stamp names no proposal")?;
+        let request_id = stamp
+            .proposal
+            .as_deref()
+            .ok_or("the stamp names no proposal")?;
         // The proposal.
         let request = self
             .request(request_id)
             .await
-            .map_err(|e| NotBacked::unanswered(format!("the proposal {request_id} could not be fetched: {e}")))?
+            .map_err(|e| {
+                NotBacked::unanswered(format!(
+                    "the proposal {request_id} could not be fetched: {e}"
+                ))
+            })?
             .ok_or_else(|| format!("the proposal {request_id} the stamp cites is not found"))?;
         nostr_bbs_core::event::verify_event_strict(&request)
             .map_err(|e| format!("the proposal {request_id} does not verify: {e}"))?;
@@ -313,7 +348,8 @@ impl VaultVerifier {
             )
             .into());
         }
-        let proposal = bind_request(case_id, &request.content).map_err(|r| format!("the proposal does not bind: {r}"))?;
+        let proposal = bind_request(case_id, &request.content)
+            .map_err(|r| format!("the proposal does not bind: {r}"))?;
         if proposal.page != page_id {
             return Err(NotBacked {
                 why: "the proposal is for another page, not this page".into(),
@@ -329,7 +365,12 @@ impl VaultVerifier {
             Reader::Directory(d) => forum_confirmation::read_forum_view(d, case_id).await,
             Reader::Live { forum, .. } => forum_confirmation::read_forum_view(forum, case_id).await,
         }
-        .map_err(|f| NotBacked::of(&f, format!("the forum's decisions on {case_id} could not be read: {f}")))?;
+        .map_err(|f| {
+            NotBacked::of(
+                &f,
+                format!("the forum's decisions on {case_id} could not be read: {f}"),
+            )
+        })?;
         let authority = DecisionAuthority {
             roster: self.roster.clone(),
             agent_keys: [request.pubkey.to_ascii_lowercase()].into_iter().collect(),
@@ -349,17 +390,32 @@ impl VaultVerifier {
             updated_at: 0,
         };
         let admit_root = |ev: &NostrEvent| {
-            admit_signed_decision(case_id, ev, Some(request.clone()), Some(&stored), |_| None, &authority)
-                .map(|v| forum_confirmation::AdmittedRoot {
-                    action: v.action,
-                    signer: v.signer,
-                    created_at: v.created_at,
-                    request_signer: v.request_signer,
-                })
-                .map_err(|r| format!("the decision {} is not admissible: {} {}", ev.id, r.code, r.error))
+            admit_signed_decision(
+                case_id,
+                ev,
+                Some(request.clone()),
+                Some(&stored),
+                |_| None,
+                &authority,
+            )
+            .map(|v| forum_confirmation::AdmittedRoot {
+                action: v.action,
+                signer: v.signer,
+                created_at: v.created_at,
+                request_signer: v.request_signer,
+            })
+            .map_err(|r| {
+                format!(
+                    "the decision {} is not admissible: {} {}",
+                    ev.id, r.code, r.error
+                )
+            })
         };
-        let chain = forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &authority, &stored)
-            .map_err(|f| NotBacked::of(&f, format!("the decisions on {case_id} do not verify: {f}")))?;
+        let chain =
+            forum_confirmation::verify_forum_view(case_id, &view, &admit_root, &authority, &stored)
+                .map_err(|f| {
+                    NotBacked::of(&f, format!("the decisions on {case_id} do not verify: {f}"))
+                })?;
         let f = &chain.in_force;
         if !f.permits_application() {
             return Err(format!(
@@ -457,8 +513,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proposer = Keys::generate();
         let diff = "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
-        let p = PatchProposal::new(Level::Content, "urn:x:golden", "Golden", "h", diff, vec![], "process:vault/1.0", "g", "2027-01-01T00:00:00Z")
-            .with_base(page_digest(Some(BEFORE)));
+        let p = PatchProposal::new(
+            Level::Content,
+            "urn:x:golden",
+            "Golden",
+            "h",
+            diff,
+            vec![],
+            "process:vault/1.0",
+            "g",
+            "2027-01-01T00:00:00Z",
+        )
+        .with_base(page_digest(Some(BEFORE)));
         let case_id = case_id_for(&p);
         let now = Timestamp::now().as_u64();
         let request = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
@@ -467,11 +533,14 @@ mod tests {
             .sign_with_keys(&proposer)
             .unwrap();
         let decide = |keys: &Keys| {
-            EventBuilder::new(Kind::Custom(31403), r#"{"action":"approve","reasoning":"Checked."}"#)
-                .tags([Tag::identifier(&case_id), Tag::event(request.id)])
-                .custom_created_at(Timestamp::from(now - 50))
-                .sign_with_keys(keys)
-                .unwrap()
+            EventBuilder::new(
+                Kind::Custom(31403),
+                r#"{"action":"approve","reasoning":"Checked."}"#,
+            )
+            .tags([Tag::identifier(&case_id), Tag::event(request.id)])
+            .custom_created_at(Timestamp::from(now - 50))
+            .sign_with_keys(keys)
+            .unwrap()
         };
         let decision = decide(&human());
         let roster = vault_core::roster::Roster::from_yaml_str(&format!(
@@ -487,11 +556,22 @@ mod tests {
             decider: human().public_key().to_hex(),
             human: true,
         };
-        let text = apply_promotion("Golden", Some(BEFORE), &p, &citation, &roster).unwrap().text;
+        let text = apply_promotion("Golden", Some(BEFORE), &p, &citation, &roster)
+            .unwrap()
+            .text;
         let stamp = decision_stamps(&text).unwrap().pop().unwrap();
-        std::fs::write(dir.path().join("events.json"), serde_json::json!([json(&request), json(&decision)]).to_string()).unwrap();
+        std::fs::write(
+            dir.path().join("events.json"),
+            serde_json::json!([json(&request), json(&decision)]).to_string(),
+        )
+        .unwrap();
         let approvers = ApproverRoster::parse(&human().public_key().to_hex()).unwrap();
-        let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers.clone()).await.unwrap();
+        let v = VaultVerifier::connect_with(
+            EventSource::Directory(dir.path().to_path_buf()),
+            approvers.clone(),
+        )
+        .await
+        .unwrap();
         let backing = v.check("Golden", &stamp).await.unwrap();
         assert!(
             backing.source.contains("in force among those events only"),
@@ -507,20 +587,34 @@ mod tests {
         assert_eq!(other.other_page.as_deref(), Some("Golden"));
 
         // A rejection superseding the approval: not in force.
-        let reject = EventBuilder::new(Kind::Custom(31403), r#"{"action":"reject","reasoning":"Withdrawn."}"#)
-            .tags([Tag::identifier(&case_id), Tag::parse(["e", &decision.id.to_hex(), "", "supersedes"]).unwrap()])
-            .custom_created_at(Timestamp::from(now - 40))
-            .sign_with_keys(&human())
-            .unwrap();
+        let reject = EventBuilder::new(
+            Kind::Custom(31403),
+            r#"{"action":"reject","reasoning":"Withdrawn."}"#,
+        )
+        .tags([
+            Tag::identifier(&case_id),
+            Tag::parse(["e", &decision.id.to_hex(), "", "supersedes"]).unwrap(),
+        ])
+        .custom_created_at(Timestamp::from(now - 40))
+        .sign_with_keys(&human())
+        .unwrap();
         std::fs::write(dir.path().join("later.json"), json(&reject).to_string()).unwrap();
-        let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), approvers).await.unwrap();
+        let v = VaultVerifier::connect_with(
+            EventSource::Directory(dir.path().to_path_buf()),
+            approvers,
+        )
+        .await
+        .unwrap();
         let why = v.check("Golden", &stamp).await.unwrap_err();
         assert!(why.why.contains("not an approval in force"), "{why:?}");
 
         // A decider VisionClaw's roster does not hold: not admitted.
         std::fs::remove_file(dir.path().join("later.json")).unwrap();
         let other = ApproverRoster::parse(&Keys::generate().public_key().to_hex()).unwrap();
-        let v = VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), other).await.unwrap();
+        let v =
+            VaultVerifier::connect_with(EventSource::Directory(dir.path().to_path_buf()), other)
+                .await
+                .unwrap();
         assert!(v.check("Golden", &stamp).await.is_err());
     }
 }

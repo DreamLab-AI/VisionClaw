@@ -20,9 +20,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use vault_core::page::{Page, Vault};
 use vault_core::header_edit::{check_editable, set_status};
 use vault_core::okf::Status;
+use vault_core::page::{Page, Vault};
 use vault_core::promotion::Blocker;
 use vault_core::proposal::{Level, PatchProposal, ProposalKind, STALE_AFTER_DAYS};
 use vault_core::vocabulary::Vocabulary;
@@ -647,7 +647,8 @@ pub fn build_with_certificates(
     // (its bytes as read, or `absent` for a creation): `vault apply` refuses
     // a page that differs in any byte.
     if !proposal.is_grouped() {
-        let base = vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
+        let base =
+            vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
         proposal = proposal.with_base(base);
     }
     Ok(Built {
@@ -1050,7 +1051,10 @@ scalars:
         assert_eq!(p.generation, "visionGraph@abc");
         // Item 3: bound to the whole page it was
         // made against, inside the digest (and so the case id).
-        assert_eq!(p.base.as_deref(), Some(vault_core::apply::page_digest(Some(GOOD)).as_str()));
+        assert_eq!(
+            p.base.as_deref(),
+            Some(vault_core::apply::page_digest(Some(GOOD)).as_str())
+        );
         assert_eq!(p.digest, p.recompute_digest());
         assert_ne!(p.digest, p.clone().with_base("absent").digest);
     }
@@ -1469,7 +1473,16 @@ scalars:
         let base = p.base.clone().unwrap();
         assert_eq!(
             p.digest,
-            PatchProposal::compute_digest_full(p.level, p.kind, &p.iri, &p.page, &p.hypothesis, &p.diff, &[], Some(&base))
+            PatchProposal::compute_digest_full(
+                p.level,
+                p.kind,
+                &p.iri,
+                &p.page,
+                &p.hypothesis,
+                &p.diff,
+                &[],
+                Some(&base)
+            )
         );
         assert_eq!(serde_json::to_value(&p).unwrap()["kind"], "amend");
     }

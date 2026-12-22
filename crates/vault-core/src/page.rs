@@ -583,7 +583,9 @@ pub fn page_rel_path(id: &str) -> std::result::Result<PathBuf, String> {
         return Err(format!("page id {id:?} is empty or has surrounding space"));
     }
     if id.chars().any(char::is_control) || id.contains('\\') {
-        return Err(format!("page id {id:?} holds a control character or a backslash"));
+        return Err(format!(
+            "page id {id:?} holds a control character or a backslash"
+        ));
     }
     if id.starts_with('/') || Path::new(id).is_absolute() {
         return Err(format!("page id {id:?} is an absolute path"));
@@ -597,7 +599,10 @@ pub fn page_rel_path(id: &str) -> std::result::Result<PathBuf, String> {
         }
     }
     if FURNITURE_DIRS.contains(&parts[0]) && parts.len() > 1 {
-        return Err(format!("page id {id:?} is under `{}`, which is not part of the vault's pages", parts[0]));
+        return Err(format!(
+            "page id {id:?} is under `{}`, which is not part of the vault's pages",
+            parts[0]
+        ));
     }
     Ok(PathBuf::from(format!("{id}.md")))
 }
@@ -811,11 +816,25 @@ mod page_path_tests {
     #[test]
     fn page_ids_stay_inside_the_vault() {
         for ok in ["Golden", "ETSI/Domain", "Knowledge Graph", "x.md"] {
-            assert_eq!(page_rel_path(ok).unwrap(), PathBuf::from(format!("{ok}.md")), "{ok}");
+            assert_eq!(
+                page_rel_path(ok).unwrap(),
+                PathBuf::from(format!("{ok}.md")),
+                "{ok}"
+            );
         }
         for bad in [
-            "", " Golden", "../../outside", "/tmp/r19-absolute", "sub/../../x", "a//b", "./a", ".hidden",
-            "a/.git/x", "journals/2026", "a\\b", "a\u{0}b",
+            "",
+            " Golden",
+            "../../outside",
+            "/tmp/r19-absolute",
+            "sub/../../x",
+            "a//b",
+            "./a",
+            ".hidden",
+            "a/.git/x",
+            "journals/2026",
+            "a\\b",
+            "a\u{0}b",
         ] {
             assert!(page_rel_path(bad).is_err(), "{bad:?} was accepted");
         }
@@ -825,7 +844,13 @@ mod page_path_tests {
     #[test]
     fn every_loaded_page_id_is_accepted() {
         let dir = tempfile::tempdir().unwrap();
-        for rel in ["A.md", "ETSI/Domain.md", "deep/er/Page.md", "templates/T.md", ".hidden/H.md"] {
+        for rel in [
+            "A.md",
+            "ETSI/Domain.md",
+            "deep/er/Page.md",
+            "templates/T.md",
+            ".hidden/H.md",
+        ] {
             let p = dir.path().join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, "---\ntype: Class\n---\nbody\n").unwrap();
@@ -833,7 +858,12 @@ mod page_path_tests {
         let vault = Vault::load(dir.path(), VaultKind::Knowledge).unwrap();
         assert_eq!(vault.pages.len(), 3);
         for page in &vault.pages {
-            assert_eq!(page_rel_path(&page.id).unwrap(), page.rel_path, "{}", page.id);
+            assert_eq!(
+                page_rel_path(&page.id).unwrap(),
+                page.rel_path,
+                "{}",
+                page.id
+            );
         }
     }
 }

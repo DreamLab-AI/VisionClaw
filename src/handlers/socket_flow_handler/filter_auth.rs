@@ -197,73 +197,79 @@ pub(crate) fn handle_authenticate(
 
     ctx.spawn(
         actix::fut::wrap_future::<_, SocketFlowServer>(async move {
-            let verified =
-                super::ws_auth::verify(nostr_service.as_ref().map(|n| n.get_ref()), &credential, &ws_url).await;
+            let verified = super::ws_auth::verify(
+                nostr_service.as_ref().map(|n| n.get_ref()),
+                &credential,
+                &ws_url,
+            )
+            .await;
             (verified, client_id, cm_addr)
         })
-        .map(move |(verified, client_id, cm_addr), act, ctx| match verified {
-            Ok(id) => {
-                act.standing.set(Some(id.clone()));
-                act.pubkey = Some(id.pubkey.clone());
-                act.is_power_user = id.is_power_user;
-                act.access = id.access.clone();
-                act.dev_asserted = false;
-                // codex round-2: identity changed — invalidate any in-flight
-                // (pre-auth) sync so its public-only result cannot land after
-                // the post-auth sync below.
-                act.bump_sync_generation();
+        .map(
+            move |(verified, client_id, cm_addr), act, ctx| match verified {
+                Ok(id) => {
+                    act.standing.set(Some(id.clone()));
+                    act.pubkey = Some(id.pubkey.clone());
+                    act.is_power_user = id.is_power_user;
+                    act.access = id.access.clone();
+                    act.dev_asserted = false;
+                    // codex round-2: identity changed — invalidate any in-flight
+                    // (pre-auth) sync so its public-only result cannot land after
+                    // the post-auth sync below.
+                    act.bump_sync_generation();
 
-                if let Some(cid) = client_id {
-                    use crate::actors::messages::AuthenticateClient;
-                    cm_addr.do_send(AuthenticateClient {
-                        client_id: cid,
-                        pubkey: id.pubkey.clone(),
-                        is_power_user: id.is_power_user,
-                        read_access: super::ws_auth::read_access(&id.access, false),
-                        ephemeral: is_ephemeral,
-                    });
-                }
-
-                let mut response = serde_json::json!({
-                    "type": "authenticate_success",
-                    "pubkey": id.pubkey,
-                    "is_power_user": id.is_power_user,
-                    "timestamp": chrono::Utc::now().timestamp_millis()
-                });
-                if carrier == super::ws_auth::WsCarrier::AuthenticateToken {
-                    response["ephemeral"] = serde_json::json!(is_ephemeral);
-                }
-                if let Ok(msg_str) = serde_json::to_string(&response) {
-                    ctx.text(msg_str);
-                }
-                info!(
-                    "WS authenticated ({:?}): pubkey={}, power_user={}, access={:?}",
-                    carrier, id.pubkey, id.is_power_user, id.access
-                );
-                // #1 (codex): the visibility drop-set in `send_full_state_sync`
-                // snapshots `pubkey` at send time. A client that requested
-                // initial data BEFORE authenticating received the anon
-                // (public-only) view; now that `act.pubkey` is set, re-push a
-                // fresh filtered sync so the owner's private nodes appear
-                // without needing to reconnect.
-                act.send_full_state_sync(ctx);
-            }
-            Err(e) => {
-                // A refused frame leaves the socket's existing identity as it
-                // was (the upgrade already decided whether it may be open).
-                let message = match carrier {
-                    super::ws_auth::WsCarrier::AuthenticateEvent => {
-                        "NIP-98 WebSocket authentication failed"
+                    if let Some(cid) = client_id {
+                        use crate::actors::messages::AuthenticateClient;
+                        cm_addr.do_send(AuthenticateClient {
+                            client_id: cid,
+                            pubkey: id.pubkey.clone(),
+                            is_power_user: id.is_power_user,
+                            read_access: super::ws_auth::read_access(&id.access, false),
+                            ephemeral: is_ephemeral,
+                        });
                     }
-                    _ => "Authentication failed: invalid token or pubkey mismatch",
-                };
-                let error_msg = serde_json::json!({ "type": "error", "message": message });
-                if let Ok(msg_str) = serde_json::to_string(&error_msg) {
-                    ctx.text(msg_str);
+
+                    let mut response = serde_json::json!({
+                        "type": "authenticate_success",
+                        "pubkey": id.pubkey,
+                        "is_power_user": id.is_power_user,
+                        "timestamp": chrono::Utc::now().timestamp_millis()
+                    });
+                    if carrier == super::ws_auth::WsCarrier::AuthenticateToken {
+                        response["ephemeral"] = serde_json::json!(is_ephemeral);
+                    }
+                    if let Ok(msg_str) = serde_json::to_string(&response) {
+                        ctx.text(msg_str);
+                    }
+                    info!(
+                        "WS authenticated ({:?}): pubkey={}, power_user={}, access={:?}",
+                        carrier, id.pubkey, id.is_power_user, id.access
+                    );
+                    // #1 (codex): the visibility drop-set in `send_full_state_sync`
+                    // snapshots `pubkey` at send time. A client that requested
+                    // initial data BEFORE authenticating received the anon
+                    // (public-only) view; now that `act.pubkey` is set, re-push a
+                    // fresh filtered sync so the owner's private nodes appear
+                    // without needing to reconnect.
+                    act.send_full_state_sync(ctx);
                 }
-                warn!("WS authentication ({:?}) refused: {}", carrier, e);
-            }
-        }),
+                Err(e) => {
+                    // A refused frame leaves the socket's existing identity as it
+                    // was (the upgrade already decided whether it may be open).
+                    let message = match carrier {
+                        super::ws_auth::WsCarrier::AuthenticateEvent => {
+                            "NIP-98 WebSocket authentication failed"
+                        }
+                        _ => "Authentication failed: invalid token or pubkey mismatch",
+                    };
+                    let error_msg = serde_json::json!({ "type": "error", "message": message });
+                    if let Ok(msg_str) = serde_json::to_string(&error_msg) {
+                        ctx.text(msg_str);
+                    }
+                    warn!("WS authentication ({:?}) refused: {}", carrier, e);
+                }
+            },
+        ),
     );
 }
 

@@ -72,7 +72,9 @@ use serde::Deserialize;
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
     outcome_in_force_of_chain, ChainLink, OutcomeInForce, CHAIN_DEPTH_BOUND,
 };
-use crate::adapters::sqlite_enrichment_repository::{status_for_outcome, StoredDecision, StoredSupersession, SupersessionEffect};
+use crate::adapters::sqlite_enrichment_repository::{
+    status_for_outcome, StoredDecision, StoredSupersession, SupersessionEffect,
+};
 use crate::handlers::enrichment_proposals_handler::{admit_supersession, DecisionAuthority};
 use crate::services::signed_decision::{supersedes_target, ApproverRoster, DecisionChannel};
 
@@ -97,8 +99,9 @@ pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
     let raw = raw.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| {
         format!("{FORUM_API_URL_ENV} is not set, so no approved case can be confirmed with the forum and none is applied")
     })?;
-    let url = reqwest::Url::parse(raw)
-        .map_err(|e| format!("{FORUM_API_URL_ENV} '{raw}' is refused: not a URL ({e}); applying is disabled"))?;
+    let url = reqwest::Url::parse(raw).map_err(|e| {
+        format!("{FORUM_API_URL_ENV} '{raw}' is refused: not a URL ({e}); applying is disabled")
+    })?;
     let loopback = match url.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
@@ -135,7 +138,9 @@ pub fn forum_http_client_builder() -> reqwest::ClientBuilder {
 /// # Errors
 /// When the TLS back end cannot be initialised.
 pub fn forum_http_client() -> Result<reqwest::Client, String> {
-    forum_http_client_builder().build().map_err(|e| format!("the forum's HTTP client: {e}"))
+    forum_http_client_builder()
+        .build()
+        .map_err(|e| format!("the forum's HTTP client: {e}"))
 }
 
 /// A `30x` from the forum's API: refused, not followed.
@@ -211,7 +216,10 @@ pub struct ForumFailure {
 
 impl ForumFailure {
     pub fn new(class: FailureClass, why: impl Into<String>) -> Self {
-        Self { class, why: why.into() }
+        Self {
+            class,
+            why: why.into(),
+        }
     }
     pub fn not_configured(why: impl Into<String>) -> Self {
         Self::new(FailureClass::NotConfigured, why)
@@ -282,7 +290,11 @@ impl ForumHealth {
 
     /// A configuration fault read from the environment at start-up.
     pub fn set_permanent_fault(&self, why: &str) {
-        self.state().fault = Some(ConfigFault { why: why.to_string(), permanent: true, since_ms: wall_ms() });
+        self.state().fault = Some(ConfigFault {
+            why: why.to_string(),
+            permanent: true,
+            since_ms: wall_ms(),
+        });
     }
 
     /// A configuration fault the forum reported (it refused this server's
@@ -296,7 +308,11 @@ impl ForumHealth {
         if s.fault.is_none() {
             log::error!("[ACSP] applying is disabled until the forum accepts this server's requests again: {why}");
         }
-        s.fault = Some(ConfigFault { why: why.to_string(), permanent: false, since_ms });
+        s.fault = Some(ConfigFault {
+            why: why.to_string(),
+            permanent: false,
+            since_ms,
+        });
     }
 
     /// A page was read: a fault the forum reported is over.
@@ -408,7 +424,12 @@ pub fn decision_id_for_event(event_id: &str) -> String {
 /// What VisionClaw reads from the forum about one case.
 pub(crate) trait ForumReader {
     /// One page of the forum's decision rows on `case_id`, newest first.
-    async fn decisions_page(&self, case_id: &str, offset: u32, limit: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure>;
+    async fn decisions_page(
+        &self,
+        case_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ForumDecisionRow>, ForumFailure>;
     /// Every kind-31403 the relay still stores for `case_id` (`#d`).
     async fn case_events(&self, case_id: &str) -> Result<Vec<NostrEvent>, String>;
     /// The health this reader reports into, when it has one (the live forum).
@@ -430,15 +451,27 @@ pub(crate) struct ForumView {
 /// read must end on a short page; a failed page or more than
 /// [`DECISIONS_MAX_PAGES`] is `Err`, never "no decisions"), then the relay's
 /// `#d` answer, best effort.
-pub(crate) async fn read_forum_view(forum: &impl ForumReader, case_id: &str) -> Result<ForumView, ForumFailure> {
+pub(crate) async fn read_forum_view(
+    forum: &impl ForumReader,
+    case_id: &str,
+) -> Result<ForumView, ForumFailure> {
     let mut rows: Vec<ForumDecisionRow> = Vec::new();
     let mut seen = HashSet::new();
     let mut offset = 0u32;
     let mut complete = false;
     for _ in 0..DECISIONS_MAX_PAGES {
-        let page = forum.decisions_page(case_id, offset, DECISIONS_PAGE_LIMIT).await.map_err(|f| {
-            ForumFailure::new(f.class, format!("the forum's decisions API could not be read (offset {offset}): {}", f.why))
-        })?;
+        let page = forum
+            .decisions_page(case_id, offset, DECISIONS_PAGE_LIMIT)
+            .await
+            .map_err(|f| {
+                ForumFailure::new(
+                    f.class,
+                    format!(
+                        "the forum's decisions API could not be read (offset {offset}): {}",
+                        f.why
+                    ),
+                )
+            })?;
         let n = page.len() as u32;
         for row in page {
             // Offset paging over a list that only grows at its head can
@@ -529,7 +562,10 @@ pub(crate) fn verify_forum_view(
         }
         let event: NostrEvent = match &row.signed_event {
             Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| {
-                ForumFailure::invalid(format!("the forum's signed event of decision {} is unreadable: {e}", row.decision_id))
+                ForumFailure::invalid(format!(
+                    "the forum's signed event of decision {} is unreadable: {e}",
+                    row.decision_id
+                ))
             })?,
             _ => {
                 let found = relay_events
@@ -588,7 +624,10 @@ pub(crate) fn verify_forum_view(
         events.push(event);
     }
     // 2. Exactly one first-order decision; at most one successor of each.
-    let roots: Vec<&NostrEvent> = events.iter().filter(|e| supersedes_target(&e.tags).is_none()).collect();
+    let roots: Vec<&NostrEvent> = events
+        .iter()
+        .filter(|e| supersedes_target(&e.tags).is_none())
+        .collect();
     let root = match roots.as_slice() {
         // Not "no decision": the forum serves a part of the chain, or its
         // relay holds what the API leaves out.
@@ -614,8 +653,13 @@ pub(crate) fn verify_forum_view(
         }
     };
     let mut successor: HashMap<String, &NostrEvent> = HashMap::new();
-    for e in events.iter().filter(|e| supersedes_target(&e.tags).is_some()) {
-        let target = supersedes_target(&e.tags).unwrap_or_default().to_ascii_lowercase();
+    for e in events
+        .iter()
+        .filter(|e| supersedes_target(&e.tags).is_some())
+    {
+        let target = supersedes_target(&e.tags)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         if let Some(other) = successor.insert(target.clone(), e) {
             return Err(ForumFailure::invalid(format!(
                 "the forum serves two successors of decision {target} on case {case_id} ({} and {})",
@@ -726,12 +770,17 @@ pub(crate) fn verify_forum_view(
         match &row.superseded_by {
             Some(next) if stated.len() <= by_decision.len() => at = next.to_ascii_lowercase(),
             Some(_) => {
-                return Err(ForumFailure::invalid(format!("the forum's superseded_by marks on case {case_id} form a loop")))
+                return Err(ForumFailure::invalid(format!(
+                    "the forum's superseded_by marks on case {case_id} form a loop"
+                )))
             }
             None => break,
         }
     }
-    let verified: Vec<String> = links.iter().map(|l| decision_id_for_event(&l.event_id)).collect();
+    let verified: Vec<String> = links
+        .iter()
+        .map(|l| decision_id_for_event(&l.event_id))
+        .collect();
     if stated != verified {
         return Err(ForumFailure::invalid(format!(
             "the forum states the chain {} with {} in force; the verified links give {} with {} in force",
@@ -746,8 +795,17 @@ pub(crate) fn verify_forum_view(
     // signer is on the roster or already signs a link of the API's own
     // chain. Anything else on the relay for this `d` is ignored, so nobody
     // can deny a case by publishing junk under its id.
-    let chain_signers: HashSet<String> = events.iter().map(|e| e.pubkey.to_ascii_lowercase()).collect();
-    relay_omission(case_id, relay_events, &by_decision, &chain_signers, authority)?;
+    let chain_signers: HashSet<String> = events
+        .iter()
+        .map(|e| e.pubkey.to_ascii_lowercase())
+        .collect();
+    relay_omission(
+        case_id,
+        relay_events,
+        &by_decision,
+        &chain_signers,
+        authority,
+    )?;
     // 6. The outcome in force, by THE statement over the verified links.
     let in_force = outcome_in_force_of_chain(case_id, &stored.proposal_json, &links)
         .map_err(|e| {
@@ -829,7 +887,11 @@ fn off_roster(case_id: &str, link: &NostrEvent, what: &str) -> ForumFailure {
 /// with every link approval-class ([`OutcomeInForce::permits_application`]).
 /// `forward` is what forwarding the local approval to the forum did, if
 /// recorded, so an approval the forum never stored says why.
-pub(crate) fn judge(chain: &VerifiedChain, local_root: &str, forward: Option<&str>) -> Result<(), ForumFailure> {
+pub(crate) fn judge(
+    chain: &VerifiedChain,
+    local_root: &str,
+    forward: Option<&str>,
+) -> Result<(), ForumFailure> {
     let root = &chain.links[0].event_id;
     if !root.eq_ignore_ascii_case(local_root) {
         return Err(ForumFailure::disagreement(format!(
@@ -906,7 +968,12 @@ pub(crate) async fn ask_forum(
 ) -> ForumAnswer {
     let view = match read_forum_view(forum, case_id).await {
         Ok(v) => v,
-        Err(e) => return ForumAnswer { verdict: Err(e), chain: None },
+        Err(e) => {
+            return ForumAnswer {
+                verdict: Err(e),
+                chain: None,
+            }
+        }
     };
     let api_only = view.relay.as_ref().err().map(|why| {
         warn!(
@@ -918,7 +985,10 @@ pub(crate) async fn ask_forum(
     match verify_forum_view(case_id, &view, admit_root, authority, stored) {
         Ok(chain) => {
             let verdict = judge(&chain, &local.event_id, forward).map(|()| api_only);
-            ForumAnswer { verdict, chain: Some(chain) }
+            ForumAnswer {
+                verdict,
+                chain: Some(chain),
+            }
         }
         Err(e) if e.why.starts_with("the forum holds no decision") => {
             let refused_forward = forward.is_some_and(|f| !f.starts_with("published"));
@@ -953,9 +1023,15 @@ pub(crate) async fn ask_forum(
                     crate::actors::case_application::FORUM_RETRY_MAX.as_secs() / 60
                 ),
             };
-            ForumAnswer { verdict: Err(ForumFailure::new(class, why)), chain: None }
+            ForumAnswer {
+                verdict: Err(ForumFailure::new(class, why)),
+                chain: None,
+            }
         }
-        Err(e) => ForumAnswer { verdict: Err(e), chain: None },
+        Err(e) => ForumAnswer {
+            verdict: Err(e),
+            chain: None,
+        },
     }
 }
 
@@ -979,12 +1055,18 @@ pub struct LiveForum {
 /// Forum-controlled text in a reason or a log line: at most `n` characters,
 /// control characters replaced.
 fn quoted(text: &str, n: usize) -> String {
-    text.chars().take(n).map(|c| if c.is_control() { ' ' } else { c }).collect()
+    text.chars()
+        .take(n)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// Read at most [`FORUM_MAX_BODY_BYTES`] of a response body; longer is `Err`.
 pub(crate) async fn bounded_body(mut resp: reqwest::Response) -> Result<Vec<u8>, ForumFailure> {
-    if resp.content_length().is_some_and(|n| n as usize > FORUM_MAX_BODY_BYTES) {
+    if resp
+        .content_length()
+        .is_some_and(|n| n as usize > FORUM_MAX_BODY_BYTES)
+    {
         return Err(ForumFailure::invalid(format!(
             "the answer declares {} bytes, more than the {FORUM_MAX_BODY_BYTES} read",
             resp.content_length().unwrap_or_default()
@@ -1010,7 +1092,9 @@ pub(crate) async fn bounded_body(mut resp: reqwest::Response) -> Result<Vec<u8>,
 /// seconds, when the answer carries one.
 fn clock_skew_s(resp: &reqwest::Response) -> Option<i64> {
     let date = resp.headers().get(reqwest::header::DATE)?.to_str().ok()?;
-    let theirs = chrono::DateTime::parse_from_rfc2822(date.trim()).ok()?.timestamp();
+    let theirs = chrono::DateTime::parse_from_rfc2822(date.trim())
+        .ok()?
+        .timestamp();
     Some(chrono::Utc::now().timestamp() - theirs)
 }
 
@@ -1025,26 +1109,58 @@ impl LiveForum {
         relay: nostr_sdk::Client,
         health: ForumHealth,
     ) -> Self {
-        Self { api: forum_api_url(api), http, secret, relay, health }
+        Self {
+            api: forum_api_url(api),
+            http,
+            secret,
+            relay,
+            health,
+        }
     }
 
     /// The request URL of one page (the exact URL the NIP-98 token signs).
-    fn page_url(api: &str, case_id: &str, offset: u32, limit: u32) -> Result<reqwest::Url, ForumFailure> {
+    fn page_url(
+        api: &str,
+        case_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<reqwest::Url, ForumFailure> {
         let api = forum_api_url(Some(api)).map_err(ForumFailure::not_configured)?;
         let base = format!("{api}/api/governance/decisions");
         reqwest::Url::parse_with_params(
             &base,
-            &[("case_id", case_id.to_string()), ("limit", limit.to_string()), ("offset", offset.to_string())],
+            &[
+                ("case_id", case_id.to_string()),
+                ("limit", limit.to_string()),
+                ("offset", offset.to_string()),
+            ],
         )
-        .map_err(|e| ForumFailure::not_configured(format!("{FORUM_API_URL_ENV} '{api}' is not a usable URL: {e}")))
+        .map_err(|e| {
+            ForumFailure::not_configured(format!(
+                "{FORUM_API_URL_ENV} '{api}' is not a usable URL: {e}"
+            ))
+        })
     }
 
     /// One page, classified (the module documentation's table).
-    async fn read_page(&self, case_id: &str, offset: u32, limit: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
-        let api = self.api.as_deref().map_err(|why| ForumFailure::not_configured(why.clone()))?;
+    async fn read_page(
+        &self,
+        case_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
+        let api = self
+            .api
+            .as_deref()
+            .map_err(|why| ForumFailure::not_configured(why.clone()))?;
         let url = Self::page_url(api, case_id, offset, limit)?;
-        let auth = nostr_bbs_core::nip98::sign_request_header(&self.secret, url.as_str(), "GET", None)
-            .map_err(|e| ForumFailure::not_configured(format!("the NIP-98 token could not be signed: {e}")))?;
+        let auth =
+            nostr_bbs_core::nip98::sign_request_header(&self.secret, url.as_str(), "GET", None)
+                .map_err(|e| {
+                    ForumFailure::not_configured(format!(
+                        "the NIP-98 token could not be signed: {e}"
+                    ))
+                })?;
         let resp = self
             .http
             .get(url.clone())
@@ -1055,8 +1171,17 @@ impl LiveForum {
             .map_err(|e| ForumFailure::unreachable(format!("GET {url}: {e}")))?;
         let status = resp.status();
         if status.is_redirection() {
-            let location = resp.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_string);
-            return Err(redirect_refused("GET", url.as_str(), status.as_u16(), location.as_deref()));
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|l| l.to_str().ok())
+                .map(str::to_string);
+            return Err(redirect_refused(
+                "GET",
+                url.as_str(),
+                status.as_u16(),
+                location.as_deref(),
+            ));
         }
         let skew = clock_skew_s(&resp);
         let body = bounded_body(resp)
@@ -1099,18 +1224,26 @@ impl LiveForum {
 }
 
 impl ForumReader for LiveForum {
-    async fn decisions_page(&self, case_id: &str, offset: u32, limit: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
+    async fn decisions_page(
+        &self,
+        case_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
         let page = self.read_page(case_id, offset, limit).await;
         match &page {
             Ok(_) => self.health.note_ok(),
-            Err(f) if f.class == FailureClass::NotConfigured && self.api.is_ok() => self.health.set_fault(&f.why),
+            Err(f) if f.class == FailureClass::NotConfigured && self.api.is_ok() => {
+                self.health.set_fault(&f.why)
+            }
             Err(_) => {}
         }
         page
     }
 
     async fn case_events(&self, case_id: &str) -> Result<Vec<NostrEvent>, String> {
-        crate::services::acsp::client::case_events(&self.relay, case_id, FORUM_REQUEST_TIMEOUT).await
+        crate::services::acsp::client::case_events(&self.relay, case_id, FORUM_REQUEST_TIMEOUT)
+            .await
     }
 
     fn health(&self) -> Option<&ForumHealth> {
@@ -1164,7 +1297,10 @@ pub(crate) async fn roster_coverage(
 ) -> Vec<String> {
     let timeout = std::time::Duration::from_secs(5);
     let mut out = Vec::new();
-    let keys: Vec<(String, String)> = roster.entries().map(|(k, l)| (k.to_string(), l.as_str().to_string())).collect();
+    let keys: Vec<(String, String)> = roster
+        .entries()
+        .map(|(k, l)| (k.to_string(), l.as_str().to_string()))
+        .collect();
     if keys.is_empty() {
         return out;
     }
@@ -1173,7 +1309,13 @@ pub(crate) async fn roster_coverage(
     if let Some(api) = api {
         let url = format!("{api}/api/governance/roles");
         if let Ok(auth) = nostr_bbs_core::nip98::sign_request_header(secret, &url, "GET", None) {
-            if let Ok(resp) = http.get(&url).header(reqwest::header::AUTHORIZATION, auth).timeout(timeout).send().await {
+            if let Ok(resp) = http
+                .get(&url)
+                .header(reqwest::header::AUTHORIZATION, auth)
+                .timeout(timeout)
+                .send()
+                .await
+            {
                 if resp.status().is_success() {
                     if let Ok(body) = bounded_body(resp).await {
                         if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
@@ -1239,19 +1381,26 @@ pub(crate) async fn roster_coverage(
     out
 }
 
-
 impl LiveForum {
     /// The newest kind-31402 on the relay with `d` = `case_id` signed by
     /// `author` (hex), or `None` when the relay holds none (`vault apply`).
-    pub(crate) async fn case_request(&self, case_id: &str, author: &str) -> Result<Option<NostrEvent>, String> {
+    pub(crate) async fn case_request(
+        &self,
+        case_id: &str,
+        author: &str,
+    ) -> Result<Option<NostrEvent>, String> {
         use nostr_sdk::prelude::{Filter, Kind, PublicKey};
         let author = PublicKey::from_hex(author).map_err(|e| format!("author key: {e}"))?;
         let filter = Filter::new()
-            .kind(Kind::Custom(nostr_bbs_core::governance::KIND_ACTION_REQUEST as u16))
+            .kind(Kind::Custom(
+                nostr_bbs_core::governance::KIND_ACTION_REQUEST as u16,
+            ))
             .identifier(case_id)
             .author(author)
             .limit(10);
-        let events = crate::services::acsp::client::fetch_filter(&self.relay, filter, FORUM_REQUEST_TIMEOUT).await?;
+        let events =
+            crate::services::acsp::client::fetch_filter(&self.relay, filter, FORUM_REQUEST_TIMEOUT)
+                .await?;
         let newest = events.into_iter().max_by_key(|e| e.created_at);
         newest
             .map(|e| {
@@ -1266,7 +1415,12 @@ impl LiveForum {
     pub(crate) async fn event_by_id(&self, id: &str) -> Result<Option<NostrEvent>, String> {
         use nostr_sdk::prelude::{EventId, Filter};
         let id = EventId::from_hex(id).map_err(|e| format!("event id: {e}"))?;
-        let events = crate::services::acsp::client::fetch_filter(&self.relay, Filter::new().id(id).limit(1), FORUM_REQUEST_TIMEOUT).await?;
+        let events = crate::services::acsp::client::fetch_filter(
+            &self.relay,
+            Filter::new().id(id).limit(1),
+            FORUM_REQUEST_TIMEOUT,
+        )
+        .await?;
         events
             .into_iter()
             .next()
@@ -1300,14 +1454,24 @@ impl LiveForum {
         stage: &str,
         acknowledgement: &str,
     ) -> Result<ReceiptAnswer, ForumFailure> {
-        let api = self.api.as_deref().map_err(|why| ForumFailure::not_configured(why.clone()))?;
+        let api = self
+            .api
+            .as_deref()
+            .map_err(|why| ForumFailure::not_configured(why.clone()))?;
         let id = response_event_id.to_ascii_lowercase();
         let url = format!("{api}/api/governance/receipts/{id}/application");
-        let body = serde_json::to_vec(&serde_json::json!({ "stage": stage, "acknowledgement": acknowledgement }))
-            .map_err(|e| ForumFailure::invalid(e.to_string()))?;
+        let body = serde_json::to_vec(
+            &serde_json::json!({ "stage": stage, "acknowledgement": acknowledgement }),
+        )
+        .map_err(|e| ForumFailure::invalid(e.to_string()))?;
         for attempt in 0..2 {
-            let auth = nostr_bbs_core::nip98::sign_request_header(&self.secret, &url, "POST", Some(&body))
-                .map_err(|e| ForumFailure::not_configured(format!("the NIP-98 token could not be signed: {e}")))?;
+            let auth =
+                nostr_bbs_core::nip98::sign_request_header(&self.secret, &url, "POST", Some(&body))
+                    .map_err(|e| {
+                        ForumFailure::not_configured(format!(
+                            "the NIP-98 token could not be signed: {e}"
+                        ))
+                    })?;
             let resp = self
                 .http
                 .post(&url)
@@ -1320,7 +1484,11 @@ impl LiveForum {
                 .map_err(|e| ForumFailure::unreachable(format!("POST {url}: {e}")))?;
             let status = resp.status().as_u16();
             if resp.status().is_redirection() {
-                let location = resp.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_string);
+                let location = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|l| l.to_str().ok())
+                    .map(str::to_string);
                 return Err(redirect_refused("POST", &url, status, location.as_deref()));
             }
             let raw = bounded_body(resp).await?;
@@ -1349,7 +1517,9 @@ impl LiveForum {
                 _ => return Err(ForumFailure::unreachable(format!("POST {url} answered {status}: {answer}"))),
             }
         }
-        Err(ForumFailure::unreachable(format!("POST {url}: the receipt kept changing concurrently")))
+        Err(ForumFailure::unreachable(format!(
+            "POST {url}: the receipt kept changing concurrently"
+        )))
     }
 }
 
@@ -1432,8 +1602,10 @@ pub(crate) mod test_forum {
     impl Forum {
         /// A request (31402) the relay took: the case is raised by its signer.
         pub(crate) fn raise(&mut self, request: &Event) {
-            self.cases
-                .insert(request.tags.identifier().unwrap().to_string(), request.pubkey.to_hex());
+            self.cases.insert(
+                request.tags.identifier().unwrap().to_string(),
+                request.pubkey.to_hex(),
+            );
         }
 
         /// Project a 31403 as the forum's relay does: a decision row (and
@@ -1444,7 +1616,11 @@ pub(crate) mod test_forum {
             let target = e
                 .tags
                 .iter()
-                .find(|t| t.as_slice().len() >= 4 && t.as_slice()[0] == "e" && t.as_slice()[3] == "supersedes")
+                .find(|t| {
+                    t.as_slice().len() >= 4
+                        && t.as_slice()[0] == "e"
+                        && t.as_slice()[3] == "supersedes"
+                })
                 .map(|t| t.as_slice()[1].clone());
             let id = decision_id_for_event(&e.id.to_hex());
             if let Some(t) = &target {
@@ -1454,7 +1630,10 @@ pub(crate) mod test_forum {
                 }
             }
             let case_id = e.tags.identifier().unwrap().to_string();
-            self.receipts.insert(e.id.to_hex(), ("projection-committed".into(), case_id.clone()));
+            self.receipts.insert(
+                e.id.to_hex(),
+                ("projection-committed".into(), case_id.clone()),
+            );
             self.rows.push(Row {
                 decision_id: id,
                 case_id,
@@ -1474,7 +1653,10 @@ pub(crate) mod test_forum {
 
         /// How many `applied` stages the endpoint accepted for `decision`.
         pub(crate) fn applied_count(&self, decision: &str) -> usize {
-            self.accepted.iter().filter(|(d, s, _)| d == decision && s == "applied").count()
+            self.accepted
+                .iter()
+                .filter(|(d, s, _)| d == decision && s == "applied")
+                .count()
         }
 
         fn answer(&mut self, url: &reqwest::Url) -> (u16, String) {
@@ -1484,8 +1666,15 @@ pub(crate) mod test_forum {
                 return (503, r#"{"error":"unavailable"}"#.into());
             }
             self.asked.push(url.to_string());
-            let limit = q.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(100).clamp(1, 200);
-            let offset = q.get("offset").and_then(|o| o.parse::<usize>().ok()).unwrap_or(0);
+            let limit = q
+                .get("limit")
+                .and_then(|l| l.parse::<usize>().ok())
+                .unwrap_or(100)
+                .clamp(1, 200);
+            let offset = q
+                .get("offset")
+                .and_then(|o| o.parse::<usize>().ok())
+                .unwrap_or(0);
             let mut rows: Vec<&Row> = self.rows.iter().filter(|r| r.case_id == case).collect();
             rows.sort_by(|a, b| b.decided_at.cmp(&a.decided_at));
             let page: Vec<serde_json::Value> = rows
@@ -1501,16 +1690,25 @@ pub(crate) mod test_forum {
                     })
                 })
                 .collect();
-            (200, serde_json::json!({ "decisions": page, "limit": limit, "offset": offset }).to_string())
+            (
+                200,
+                serde_json::json!({ "decisions": page, "limit": limit, "offset": offset })
+                    .to_string(),
+            )
         }
 
         /// `POST /api/governance/receipts/{id}/application` by `caller`.
         fn receipt(&mut self, decision: &str, caller: &str, body: &[u8]) -> (u16, String) {
             use nostr_bbs_core::governance::{can_advance_stage, ReceiptStage};
             let err = |s: u16, m: &str| (s, serde_json::json!({ "error": m }).to_string());
-            let unknown = "stage must be one of consumer-received, applied, not-applied, applied-manually";
-            let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return err(400, "bad body: not JSON") };
-            let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else { return err(400, unknown) };
+            let unknown =
+                "stage must be one of consumer-received, applied, not-applied, applied-manually";
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+                return err(400, "bad body: not JSON");
+            };
+            let Some(requested) = v["stage"].as_str().and_then(ReceiptStage::parse) else {
+                return err(400, unknown);
+            };
             let Some((current, case_id)) = self.receipts.get(decision).cloned() else {
                 return err(404, "receipt not found");
             };
@@ -1520,7 +1718,10 @@ pub(crate) mod test_forum {
             }
             if !self.admins.contains(caller) {
                 if !self.agents.contains(caller) {
-                    return err(403, "only a registered agent or an admin may report an application stage");
+                    return err(
+                        403,
+                        "only a registered agent or an admin may report an application stage",
+                    );
                 }
                 if self.cases.get(&case_id).map(String::as_str) != Some(caller) {
                     return err(403, "only the agent that raised this case, or an admin, may report its application stage");
@@ -1532,8 +1733,15 @@ pub(crate) mod test_forum {
             if std::mem::take(&mut self.lose_next_swap) {
                 return err(409, "receipt stage changed concurrently; re-read and retry");
             }
-            self.receipts.insert(decision.to_string(), (requested.as_str().to_string(), case_id.clone()));
-            self.accepted.push((decision.to_string(), requested.as_str().to_string(), caller.to_string()));
+            self.receipts.insert(
+                decision.to_string(),
+                (requested.as_str().to_string(), case_id.clone()),
+            );
+            self.accepted.push((
+                decision.to_string(),
+                requested.as_str().to_string(),
+                caller.to_string(),
+            ));
             (
                 200,
                 serde_json::json!({
@@ -1575,7 +1783,9 @@ pub(crate) mod test_forum {
                             .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
                             .map(|(_, v)| v.trim().to_string())
                     };
-                    let length: usize = header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
+                    let length: usize = header("content-length")
+                        .and_then(|l| l.parse().ok())
+                        .unwrap_or(0);
                     while buf.len() < head_end + length {
                         match stream.read(&mut chunk).await {
                             Ok(0) | Err(_) => return,
@@ -1588,10 +1798,13 @@ pub(crate) mod test_forum {
                     let target = request_line.split(' ').nth(1).unwrap_or("/").to_string();
                     let url = reqwest::Url::parse(&format!("{origin}{target}")).unwrap();
                     let payload = (method == "POST").then_some(body.as_slice());
-                    let token = header("authorization")
-                        .and_then(|a| nostr_bbs_core::nip98::verify_token(&a, url.as_str(), &method, payload).ok());
+                    let token = header("authorization").and_then(|a| {
+                        nostr_bbs_core::nip98::verify_token(&a, url.as_str(), &method, payload).ok()
+                    });
                     let authed = token.is_some();
-                    let caller = token.map(|t| t.pubkey.to_ascii_lowercase()).unwrap_or_default();
+                    let caller = token
+                        .map(|t| t.pubkey.to_ascii_lowercase())
+                        .unwrap_or_default();
                     let path = url.path().to_string();
                     let receipt_of = path
                         .strip_prefix("/api/governance/receipts/")
@@ -1600,9 +1813,17 @@ pub(crate) mod test_forum {
                     let (status, body) = match (method.as_str(), path.as_str(), receipt_of) {
                         // The relay worker's public whitelist check.
                         ("GET", "/api/check-whitelist", _) => {
-                            let pk = url.query_pairs().find(|(k, _)| k == "pubkey").map(|(_, v)| v.to_string());
-                            let admin = pk.is_some_and(|pk| forum.lock().unwrap().admins.contains(&pk));
-                            (200, serde_json::json!({ "isWhitelisted": admin, "isAdmin": admin }).to_string())
+                            let pk = url
+                                .query_pairs()
+                                .find(|(k, _)| k == "pubkey")
+                                .map(|(_, v)| v.to_string());
+                            let admin =
+                                pk.is_some_and(|pk| forum.lock().unwrap().admins.contains(&pk));
+                            (
+                                200,
+                                serde_json::json!({ "isWhitelisted": admin, "isAdmin": admin })
+                                    .to_string(),
+                            )
                         }
                         (_, _, _) if !authed || forum.lock().unwrap().unauthorised => {
                             (401, r#"{"error":"Invalid NIP-98 token"}"#.to_string())
@@ -1617,8 +1838,12 @@ pub(crate) mod test_forum {
                                 .collect();
                             (200, serde_json::json!({ "roles": roles }).to_string())
                         }
-                        ("GET", "/api/governance/decisions", _) => forum.lock().unwrap().answer(&url),
-                        ("POST", _, Some(decision)) => forum.lock().unwrap().receipt(&decision, &caller, &body),
+                        ("GET", "/api/governance/decisions", _) => {
+                            forum.lock().unwrap().answer(&url)
+                        }
+                        ("POST", _, Some(decision)) => {
+                            forum.lock().unwrap().receipt(&decision, &caller, &body)
+                        }
                         _ => (404, "{}".to_string()),
                     };
                     let date = forum.lock().unwrap().skew_s.map(|s| {
@@ -1657,14 +1882,19 @@ mod tests {
 
     use nostr_sdk::prelude::*;
 
+    use super::test_forum::{serve_api, Forum};
     use crate::actors::case_application::{
         claim_for_application, confirm_at_point_of_use, prepare_drive, recheck_open_pull_request,
-        release_unconfirmed_at, unconfirmed_plan, Claimed, PointOfUse, FORUM_RETRY_MAX, FORUM_UNCONFIRMED,
+        release_unconfirmed_at, unconfirmed_plan, Claimed, PointOfUse, FORUM_RETRY_MAX,
+        FORUM_UNCONFIRMED,
     };
-    use crate::adapters::sqlite_enrichment_repository::{EnrichmentProposal, SqliteEnrichmentRepository};
-    use crate::services::acsp::client::test_support::{intake as make_intake, journal_request, ws_relay_shared, ForumRelay};
+    use crate::adapters::sqlite_enrichment_repository::{
+        EnrichmentProposal, SqliteEnrichmentRepository,
+    };
+    use crate::services::acsp::client::test_support::{
+        intake as make_intake, journal_request, ws_relay_shared, ForumRelay,
+    };
     use crate::services::acsp::client::DecisionIntake;
-    use super::test_forum::{serve_api, Forum};
     use crate::services::acsp::events::KIND_ACTION_RESPONSE;
     use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
 
@@ -1679,8 +1909,12 @@ mod tests {
     }
 
     fn roster() -> ApproverRoster {
-        ApproverRoster::parse(&format!("{},{}", approver().public_key().to_hex(), higher_role().public_key().to_hex()))
-            .unwrap()
+        ApproverRoster::parse(&format!(
+            "{},{}",
+            approver().public_key().to_hex(),
+            higher_role().public_key().to_hex()
+        ))
+        .unwrap()
     }
 
     /// A store, a journal, this server's panel key, and the fake forum
@@ -1711,7 +1945,11 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let journal = dir.path().join("acsp-requests");
             std::fs::create_dir_all(&journal).unwrap();
-            let repo = Arc::new(SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3")).await.unwrap());
+            let repo = Arc::new(
+                SqliteEnrichmentRepository::open(&dir.path().join("enrich.sqlite3"))
+                    .await
+                    .unwrap(),
+            );
             let forum = Arc::new(Mutex::new(Forum::default()));
             let base = if api {
                 serve_api(forum.clone()).await
@@ -1729,7 +1967,9 @@ mod tests {
             client.add_relay(url.as_str()).await.unwrap();
             client.connect().await;
             if relay_up {
-                client.wait_for_connection(std::time::Duration::from_secs(5)).await;
+                client
+                    .wait_for_connection(std::time::Duration::from_secs(5))
+                    .await;
             }
             let live = LiveForum::new(
                 Some(&base),
@@ -1738,7 +1978,18 @@ mod tests {
                 client,
                 ForumHealth::default(),
             );
-            Self { _dir: dir, journal, repo, panel, forum, relay, _relay_down: relay_down, relay_reqs, live, base }
+            Self {
+                _dir: dir,
+                journal,
+                repo,
+                panel,
+                forum,
+                relay,
+                _relay_down: relay_down,
+                relay_reqs,
+                live,
+                base,
+            }
         }
 
         /// The same forum reached with another `FORUM_API_URL` value (`None`:
@@ -1748,11 +1999,25 @@ mod tests {
             if let Err(why) = forum_api_url(api) {
                 health.set_permanent_fault(&why);
             }
-            LiveForum::new(api, self.live.http.clone(), self.live.secret, self.live.relay.clone(), health)
+            LiveForum::new(
+                api,
+                self.live.http.clone(),
+                self.live.secret,
+                self.live.relay.clone(),
+                health,
+            )
         }
 
         fn intake(&self) -> DecisionIntake {
-            make_intake(&self.journal, &self.panel, "vc-elev-", Some(self.repo.clone()), roster(), AgentOnlyPolicy::refused(), NOW)
+            make_intake(
+                &self.journal,
+                &self.panel,
+                "vc-elev-",
+                Some(self.repo.clone()),
+                roster(),
+                AgentOnlyPolicy::refused(),
+                NOW,
+            )
         }
 
         fn authority(&self) -> DecisionAuthority {
@@ -1765,7 +2030,11 @@ mod tests {
         }
 
         fn journaled(&self, id: &str) -> Option<NostrEvent> {
-            let raw = std::fs::read_to_string(self.journal.join(format!("{}.json", id.to_ascii_lowercase()))).ok()?;
+            let raw = std::fs::read_to_string(
+                self.journal
+                    .join(format!("{}.json", id.to_ascii_lowercase())),
+            )
+            .ok()?;
             serde_json::from_str(&raw).ok()
         }
 
@@ -1800,7 +2069,11 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert!(self.repo.stamp_request(case_id, &request.id.to_hex()).await.unwrap());
+            assert!(self
+                .repo
+                .stamp_request(case_id, &request.id.to_hex())
+                .await
+                .unwrap());
             request
         }
 
@@ -1823,7 +2096,15 @@ mod tests {
 
         /// Claim `case_id` as the actors do; it must be claimable.
         async fn claim(&self, case_id: &str) -> EnrichmentProposal {
-            match claim_for_application(&self.repo, case_id, &self.authority(), |id| self.journaled(id), content_of).await {
+            match claim_for_application(
+                &self.repo,
+                case_id,
+                &self.authority(),
+                |id| self.journaled(id),
+                content_of,
+            )
+            .await
+            {
                 Claimed::Ready { case, .. } => case,
                 other => panic!("{case_id} was not claimable: {other:?}"),
             }
@@ -1831,14 +2112,25 @@ mod tests {
 
         /// The point-of-use decision for a claimed case.
         async fn confirm(&self, case: &EnrichmentProposal) -> PointOfUse {
-            confirm_at_point_of_use(&self.repo, &case.case_id, case, &self.live, &self.authority(), |id| self.journaled(id))
-                .await
+            confirm_at_point_of_use(
+                &self.repo,
+                &case.case_id,
+                case,
+                &self.live,
+                &self.authority(),
+                |id| self.journaled(id),
+            )
+            .await
         }
 
         /// What the store alone says (all 122a64c33 asked before the pull
         /// request): an approval from a signed decision in force throughout.
         async fn store_alone_permits(&self, case_id: &str) -> bool {
-            self.repo.outcome_in_force(case_id).await.unwrap().is_some_and(|f| f.permits_application())
+            self.repo
+                .outcome_in_force(case_id)
+                .await
+                .unwrap()
+                .is_some_and(|f| f.permits_application())
         }
 
         async fn status(&self, case_id: &str) -> String {
@@ -1846,20 +2138,33 @@ mod tests {
         }
 
         async fn last_reason(&self, case_id: &str) -> String {
-            self.repo.transitions_for(case_id).await.unwrap().pop().and_then(|t| t.reason).unwrap_or_default()
+            self.repo
+                .transitions_for(case_id)
+                .await
+                .unwrap()
+                .pop()
+                .and_then(|t| t.reason)
+                .unwrap_or_default()
         }
     }
 
     fn content_of(p: &EnrichmentProposal) -> Option<String> {
-        p.proposal_json.get("content").and_then(|v| v.as_str()).map(str::to_string)
+        p.proposal_json
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
     }
 
     fn decide(decider: &Keys, request: &Event, action: &str, at: u64) -> Event {
         EventBuilder::new(
             Kind::Custom(KIND_ACTION_RESPONSE),
-            serde_json::json!({"action": action, "reasoning": "Checked against the cited source."}).to_string(),
+            serde_json::json!({"action": action, "reasoning": "Checked against the cited source."})
+                .to_string(),
         )
-        .tags([Tag::identifier(request.tags.identifier().unwrap()), Tag::event(request.id)])
+        .tags([
+            Tag::identifier(request.tags.identifier().unwrap()),
+            Tag::event(request.id),
+        ])
         .custom_created_at(Timestamp::from(at))
         .sign_with_keys(decider)
         .unwrap()
@@ -1868,7 +2173,8 @@ mod tests {
     fn supersede(signer: &Keys, case_id: &str, superseded: &Event, action: &str, at: u64) -> Event {
         EventBuilder::new(
             Kind::Custom(KIND_ACTION_RESPONSE),
-            serde_json::json!({"action": action, "reasoning": "Withdrawn after a second review."}).to_string(),
+            serde_json::json!({"action": action, "reasoning": "Withdrawn after a second review."})
+                .to_string(),
         )
         .tags([
             Tag::identifier(case_id),
@@ -1903,9 +2209,16 @@ mod tests {
         assert_eq!(w.status("vc-elev-ok").await, "applying");
         let asked = w.forum.lock().unwrap().asked.clone();
         assert_eq!(asked.len(), 1, "{asked:?}");
-        assert!(asked[0].contains("case_id=vc-elev-ok") && asked[0].contains("limit=200"), "{asked:?}");
+        assert!(
+            asked[0].contains("case_id=vc-elev-ok") && asked[0].contains("limit=200"),
+            "{asked:?}"
+        );
         let reqs = w.relay_reqs.lock().unwrap().clone();
-        assert!(reqs.iter().any(|f| f["#d"] == serde_json::json!(["vc-elev-ok"])), "{reqs:?}");
+        assert!(
+            reqs.iter()
+                .any(|f| f["#d"] == serde_json::json!(["vc-elev-ok"])),
+            "{reqs:?}"
+        );
     }
 
     /// A rejection the subscription never delivered (missed at boot, after a
@@ -1922,9 +2235,16 @@ mod tests {
         let approval = w.approved("vc-elev-missed", 1_000).await;
         let rejection = supersede(&approver(), "vc-elev-missed", &approval, "reject", 1_100);
         w.publish(&rejection);
-        assert_eq!(w.relay.lock().unwrap().events.len(), 1, "the relay did not replace the approval");
+        assert_eq!(
+            w.relay.lock().unwrap().events.len(),
+            1,
+            "the relay did not replace the approval"
+        );
         let case = w.claim("vc-elev-missed").await;
-        assert!(w.store_alone_permits("vc-elev-missed").await, "the store alone would not have applied it");
+        assert!(
+            w.store_alone_permits("vc-elev-missed").await,
+            "the store alone would not have applied it"
+        );
         assert_eq!(w.confirm(&case).await, PointOfUse::Stopped);
         assert_eq!(w.status("vc-elev-missed").await, "superseded");
         let chain = w.repo.supersessions(Some("vc-elev-missed")).await.unwrap();
@@ -1934,7 +2254,13 @@ mod tests {
         // The same with a higher role's rejection, which the forum's relay
         // checked and VisionClaw admits only as relayed by the forum.
         let approval = w.approved("vc-elev-missed2", 2_000).await;
-        w.publish(&supersede(&higher_role(), "vc-elev-missed2", &approval, "reject", 2_100));
+        w.publish(&supersede(
+            &higher_role(),
+            "vc-elev-missed2",
+            &approval,
+            "reject",
+            2_100,
+        ));
         let case = w.claim("vc-elev-missed2").await;
         assert!(w.store_alone_permits("vc-elev-missed2").await);
         assert_eq!(w.confirm(&case).await, PointOfUse::Stopped);
@@ -1955,27 +2281,49 @@ mod tests {
         let a = w.claim("vc-elev-a").await;
         let b = w.claim("vc-elev-b").await;
         let why = held(&w.confirm(&a).await).to_string();
-        assert!(why.contains("could not be read") && why.contains("503"), "{why}");
+        assert!(
+            why.contains("could not be read") && why.contains("503"),
+            "{why}"
+        );
         assert_eq!(w.confirm(&b).await, PointOfUse::Proceed);
         assert_eq!(w.status("vc-elev-a").await, "failed");
         let reason = w.last_reason("vc-elev-a").await;
-        assert!(reason.starts_with(FORUM_UNCONFIRMED) && reason.contains("tried again automatically in 60 s"), "{reason}");
+        assert!(
+            reason.starts_with(FORUM_UNCONFIRMED)
+                && reason.contains("tried again automatically in 60 s"),
+            "{reason}"
+        );
         let log = w.repo.transitions_for("vc-elev-a").await.unwrap();
         let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
         assert_eq!(plan.attempts, 1);
         let next = plan.next_at_ms.unwrap();
         // The lifecycle view shows it, with when it is tried again.
-        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(&w.repo).await.unwrap();
-        let entry = view["failed"].as_array().unwrap().iter().find(|f| f["case_id"] == "vc-elev-a").unwrap().clone();
+        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body(&w.repo)
+            .await
+            .unwrap();
+        let entry = view["failed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["case_id"] == "vc-elev-a")
+            .unwrap()
+            .clone();
         assert_eq!(entry["forum_unconfirmed"]["attempts"], 1);
         assert_eq!(entry["forum_unconfirmed"]["stuck"], false);
         assert_eq!(entry["retryable"], true);
         // Not before the back-off.
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", next - 1, &w.live).await.is_empty());
+        assert!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", next - 1, &w.live)
+                .await
+                .is_empty()
+        );
         assert_eq!(w.status("vc-elev-a").await, "failed");
         // The forum answers again; after the back-off it is asked again and applied.
         w.forum.lock().unwrap().failing.clear();
-        assert_eq!(release_unconfirmed_at(&w.repo, "vc-elev-", next, &w.live).await, vec!["vc-elev-a".to_string()]);
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", next, &w.live).await,
+            vec!["vc-elev-a".to_string()]
+        );
         assert_eq!(w.status("vc-elev-a").await, "approved");
         let a = w.claim("vc-elev-a").await;
         assert_eq!(w.confirm(&a).await, PointOfUse::Proceed);
@@ -2005,16 +2353,36 @@ mod tests {
         w.approved("vc-elev-norelay", 1_000).await;
         let case = w.claim("vc-elev-norelay").await;
         let p = w.confirm(&case).await;
-        let note = p.note().expect("the case was not marked as confirmed by the API only").to_string();
-        assert!(matches!(p, PointOfUse::ProceedApiOnly(_)) && note.starts_with("confirmed by API only"), "{p:?}");
-        assert!(w.repo.mark_elevating_noted("vc-elev-norelay", "https://github.com/o/r/pull/3", Some(&note)).await.unwrap());
-        assert!(w.last_reason("vc-elev-norelay").await.starts_with("confirmed by API only"));
+        let note = p
+            .note()
+            .expect("the case was not marked as confirmed by the API only")
+            .to_string();
+        assert!(
+            matches!(p, PointOfUse::ProceedApiOnly(_)) && note.starts_with("confirmed by API only"),
+            "{p:?}"
+        );
+        assert!(w
+            .repo
+            .mark_elevating_noted(
+                "vc-elev-norelay",
+                "https://github.com/o/r/pull/3",
+                Some(&note)
+            )
+            .await
+            .unwrap());
+        assert!(w
+            .last_reason("vc-elev-norelay")
+            .await
+            .starts_with("confirmed by API only"));
 
         let approval = w.approved("vc-elev-null", 2_000).await;
         w.forum.lock().unwrap().row(&approval).signed_event = None;
         let case = w.claim("vc-elev-null").await;
         let why = held(&w.confirm(&case).await).to_string();
-        assert!(why.contains("without its signed event") && why.contains("could not be asked"), "{why}");
+        assert!(
+            why.contains("without its signed event") && why.contains("could not be asked"),
+            "{why}"
+        );
     }
 
     /// A row written before forum 0731f75e (`signed_event: null`): verified
@@ -2026,7 +2394,11 @@ mod tests {
         let approval = w.approved("vc-elev-old", 1_000).await;
         w.forum.lock().unwrap().row(&approval).signed_event = None;
         let case = w.claim("vc-elev-old").await;
-        assert_eq!(w.confirm(&case).await, PointOfUse::Proceed, "the relay still holds it");
+        assert_eq!(
+            w.confirm(&case).await,
+            PointOfUse::Proceed,
+            "the relay still holds it"
+        );
 
         let approval = w.approved("vc-elev-old2", 2_000).await;
         let link = supersede(&approver(), "vc-elev-old2", &approval, "approve", 2_100);
@@ -2036,7 +2408,10 @@ mod tests {
         let case = w.claim("vc-elev-old2").await;
         assert!(w.store_alone_permits("vc-elev-old2").await);
         let why = held(&w.confirm(&case).await).to_string();
-        assert!(why.contains("without its signed event") && why.contains("no longer holds it"), "{why}");
+        assert!(
+            why.contains("without its signed event") && why.contains("no longer holds it"),
+            "{why}"
+        );
     }
 
     /// A forged link (its content changed after signing, so the signature
@@ -2059,7 +2434,12 @@ mod tests {
         assert!(w.store_alone_permits("vc-elev-forged").await);
         let why = held(&w.confirm(&case).await).to_string();
         assert!(why.contains("does not verify"), "{why}");
-        assert!(w.repo.supersessions(Some("vc-elev-forged")).await.unwrap().is_empty());
+        assert!(w
+            .repo
+            .supersessions(Some("vc-elev-forged"))
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     /// A link signed by a key that is not on VisionClaw's roster (the forum
@@ -2073,23 +2453,42 @@ mod tests {
         let w = World::new().await;
         let approval = w.approved("vc-elev-outsider", 1_000).await;
         let outsider = Keys::generate();
-        w.publish(&supersede(&outsider, "vc-elev-outsider", &approval, "approve", 1_100));
+        w.publish(&supersede(
+            &outsider,
+            "vc-elev-outsider",
+            &approval,
+            "approve",
+            1_100,
+        ));
         let case = w.claim("vc-elev-outsider").await;
         assert!(w.store_alone_permits("vc-elev-outsider").await);
         let p = w.confirm(&case).await;
         let f = held_failure(&p);
         assert_eq!(f.class, FailureClass::Disagreement, "{f}");
         assert!(
-            f.why.contains(&format!("the forum holds a link signed by {}", outsider.public_key().to_hex()))
-                && f.why.contains("which VisionClaw's roster does not include"),
+            f.why.contains(&format!(
+                "the forum holds a link signed by {}",
+                outsider.public_key().to_hex()
+            )) && f.why.contains("which VisionClaw's roster does not include"),
             "{f}"
         );
         let reason = w.last_reason("vc-elev-outsider").await;
-        assert!(reason.contains("[disagreement]") && reason.contains("a person must look"), "{reason}");
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-outsider").await.unwrap(), wall_ms()).unwrap();
+        assert!(
+            reason.contains("[disagreement]") && reason.contains("a person must look"),
+            "{reason}"
+        );
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-outsider").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
         assert!(plan.needs_person && plan.next_at_ms.is_none(), "{plan:?}");
         // Never released by the drive, however long it waits.
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 7 * 86_400_000, &w.live).await.is_empty());
+        assert!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 7 * 86_400_000, &w.live)
+                .await
+                .is_empty()
+        );
         assert_eq!(w.status("vc-elev-outsider").await, "failed");
     }
 
@@ -2110,7 +2509,12 @@ mod tests {
         let why = held(&w.confirm(&case).await).to_string();
         let first = decision_id_for_event(&approval.id.to_hex());
         let second = decision_id_for_event(&reapproval.id.to_hex());
-        assert!(why.contains("the forum states the chain") && why.contains(&first) && why.contains(&second), "{why}");
+        assert!(
+            why.contains("the forum states the chain")
+                && why.contains(&first)
+                && why.contains(&second),
+            "{why}"
+        );
     }
 
     /// The relay holds a verified rejection on the case that the API leaves
@@ -2119,11 +2523,20 @@ mod tests {
     async fn a_decision_on_the_relay_that_the_api_omits_holds_the_case() {
         let w = World::new().await;
         let approval = w.approved("vc-elev-omitted", 1_000).await;
-        let rejection = supersede(&higher_role(), "vc-elev-omitted", &approval, "reject", 1_100);
+        let rejection = supersede(
+            &higher_role(),
+            "vc-elev-omitted",
+            &approval,
+            "reject",
+            1_100,
+        );
         w.relay.lock().unwrap().store(rejection.clone());
         let case = w.claim("vc-elev-omitted").await;
         let why = held(&w.confirm(&case).await).to_string();
-        assert!(why.contains("does not list") && why.contains(&rejection.id.to_hex()), "{why}");
+        assert!(
+            why.contains("does not list") && why.contains(&rejection.id.to_hex()),
+            "{why}"
+        );
     }
 
     /// A divergence: an approval recorded through VisionClaw's own
@@ -2137,14 +2550,21 @@ mod tests {
         let d = decide(&approver(), &r, "approve", 1_010);
         assert!(w.intake().accept_for_test(&d).await.is_some());
         w.repo
-            .record_forum_forward(&d.id.to_hex(), "refused: forum rejected: blocked: admin only")
+            .record_forum_forward(
+                &d.id.to_hex(),
+                "refused: forum rejected: blocked: admin only",
+            )
             .await
             .unwrap();
         let case = w.claim("vc-elev-local").await;
         assert!(w.store_alone_permits("vc-elev-local").await);
         let p = w.confirm(&case).await;
         let why = held(&p).to_string();
-        assert!(why.contains("holds no decision") && why.contains("forwarding it to the forum did not succeed"), "{why}");
+        assert!(
+            why.contains("holds no decision")
+                && why.contains("forwarding it to the forum did not succeed"),
+            "{why}"
+        );
         assert!(why.contains("blocked: admin only"), "{why}");
         // The reason names the roster key whose approval the forum
         // refused, and it is a disagreement for a person, not an outage.
@@ -2171,13 +2591,22 @@ mod tests {
         let r = w.open("vc-elev-other", 1_000).await;
         let local = decide(&approver(), &r, "approve", 1_010);
         assert!(w.intake().accept_for_test(&local).await.is_some());
-        w.repo.record_forum_forward(&local.id.to_hex(), "refused: forum rejected: blocked: admin only").await.unwrap();
+        w.repo
+            .record_forum_forward(
+                &local.id.to_hex(),
+                "refused: forum rejected: blocked: admin only",
+            )
+            .await
+            .unwrap();
         let theirs = decide(&higher_role(), &r, "approve", 1_020);
         w.publish(&theirs);
         let case = w.claim("vc-elev-other").await;
         assert!(w.store_alone_permits("vc-elev-other").await);
         let why = held(&w.confirm(&case).await).to_string();
-        assert!(why.contains(&theirs.id.to_hex()) && why.contains(&local.id.to_hex()), "{why}");
+        assert!(
+            why.contains(&theirs.id.to_hex()) && why.contains(&local.id.to_hex()),
+            "{why}"
+        );
         assert!(why.contains("did not succeed"), "{why}");
     }
 
@@ -2207,18 +2636,39 @@ mod tests {
         let approval = w.approved("vc-elev-open", 1_000).await;
         let case = w.claim("vc-elev-open").await;
         assert_eq!(w.confirm(&case).await, PointOfUse::Proceed);
-        assert!(w.repo.mark_elevating("vc-elev-open", "https://github.com/o/r/pull/9").await.unwrap());
-        assert!(recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority()).await.is_none());
-        w.publish(&supersede(&approver(), "vc-elev-open", &approval, "reject", 1_100));
+        assert!(w
+            .repo
+            .mark_elevating("vc-elev-open", "https://github.com/o/r/pull/9")
+            .await
+            .unwrap());
+        assert!(
+            recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority())
+                .await
+                .is_none()
+        );
+        w.publish(&supersede(
+            &approver(),
+            "vc-elev-open",
+            &approval,
+            "reject",
+            1_100,
+        ));
         let warning = recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority())
             .await
             .expect("the overturned approval was left silent");
-        assert!(warning.contains("still open") && warning.contains("pending-review"), "{warning}");
+        assert!(
+            warning.contains("still open") && warning.contains("pending-review"),
+            "{warning}"
+        );
         let chain = w.repo.supersessions(Some("vc-elev-open")).await.unwrap();
         assert!(chain.iter().any(|s| s.pending_review()), "{chain:?}");
         assert_eq!(w.status("vc-elev-open").await, "elevating");
         // Said once: the next poll does not repeat it.
-        assert!(recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority()).await.is_none());
+        assert!(
+            recheck_open_pull_request(&w.repo, "vc-elev-open", &w.live, &w.authority())
+                .await
+                .is_none()
+        );
     }
 
     /// Several pages: the read follows the API's paging to the end (a short
@@ -2227,9 +2677,20 @@ mod tests {
     async fn the_read_follows_the_apis_paging_to_the_end() {
         struct Paged(Vec<ForumDecisionRow>, Mutex<Vec<(u32, u32)>>);
         impl ForumReader for Paged {
-            async fn decisions_page(&self, _: &str, offset: u32, limit: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
+            async fn decisions_page(
+                &self,
+                _: &str,
+                offset: u32,
+                limit: u32,
+            ) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
                 self.1.lock().unwrap().push((offset, limit));
-                Ok(self.0.iter().skip(offset as usize).take(limit as usize).cloned().collect())
+                Ok(self
+                    .0
+                    .iter()
+                    .skip(offset as usize)
+                    .take(limit as usize)
+                    .cloned()
+                    .collect())
             }
             async fn case_events(&self, _: &str) -> Result<Vec<NostrEvent>, String> {
                 Err("not asked".into())
@@ -2247,22 +2708,31 @@ mod tests {
         let forum = Paged((0..450).map(row).collect(), Mutex::new(Vec::new()));
         let view = read_forum_view(&forum, "vc-elev-p").await.unwrap();
         assert_eq!(view.rows.len(), 450);
-        assert_eq!(*forum.1.lock().unwrap(), vec![(0, 200), (200, 200), (400, 200)]);
+        assert_eq!(
+            *forum.1.lock().unwrap(),
+            vec![(0, 200), (200, 200), (400, 200)]
+        );
         // A page that fails is never "no more rows".
         struct Failing;
         impl ForumReader for Failing {
-            async fn decisions_page(&self, _: &str, offset: u32, _: u32) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
+            async fn decisions_page(
+                &self,
+                _: &str,
+                offset: u32,
+                _: u32,
+            ) -> Result<Vec<ForumDecisionRow>, ForumFailure> {
                 if offset == 0 {
-                    Ok((0..200).map(|i| ForumDecisionRow {
-                        decision_id: format!("dec-{i:016x}"),
-                        case_id: "vc-elev-p".into(),
-                        outcome: "approve".into(),
-                        broker_pubkey: None,
-                        prior_decision_id: None,
-                        superseded_by: None,
-                        signed_event: None,
-                    })
-                    .collect())
+                    Ok((0..200)
+                        .map(|i| ForumDecisionRow {
+                            decision_id: format!("dec-{i:016x}"),
+                            case_id: "vc-elev-p".into(),
+                            outcome: "approve".into(),
+                            broker_pubkey: None,
+                            prior_decision_id: None,
+                            superseded_by: None,
+                            signed_event: None,
+                        })
+                        .collect())
                 } else {
                     Err(ForumFailure::unreachable("timed out"))
                 }
@@ -2273,7 +2743,10 @@ mod tests {
         }
         let err = read_forum_view(&Failing, "vc-elev-p").await.unwrap_err();
         assert_eq!(err.class, FailureClass::Unreachable);
-        assert!(err.why.contains("offset 200") && err.why.contains("timed out"), "{err}");
+        assert!(
+            err.why.contains("offset 200") && err.why.contains("timed out"),
+            "{err}"
+        );
     }
 
     /// A case that stays unconfirmable: tried again with a growing back-off
@@ -2292,7 +2765,10 @@ mod tests {
             at_ms,
         };
         let held = format!("{FORUM_UNCONFIRMED} unreachable");
-        let auto = format!("retry requested by {}", crate::actors::case_application::FORUM_RETRY_BY);
+        let auto = format!(
+            "retry requested by {}",
+            crate::actors::case_application::FORUM_RETRY_BY
+        );
         let mut log = vec![t("decision", "approved", None, 0)];
         let mut at = 1_000;
         let mut waits = Vec::new();
@@ -2312,16 +2788,29 @@ mod tests {
         assert_eq!(&waits[..6], &[1, 2, 4, 8, 16, 30]);
         assert!(waits[6..].iter().all(|w| *w == 30));
         let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
-        assert!(plan.last_at_ms - plan.first_at_ms >= 24 * 3_600_000, "{plan:?}");
+        assert!(
+            plan.last_at_ms - plan.first_at_ms >= 24 * 3_600_000,
+            "{plan:?}"
+        );
         // A person's retry starts a new run.
-        log.push(t("retry", "approved", Some("retry requested by npub-admin"), at + 1));
+        log.push(t(
+            "retry",
+            "approved",
+            Some("retry requested by npub-admin"),
+            at + 1,
+        ));
         log.push(t("claim", "applying", None, at + 2));
         log.push(t("application_failed", "failed", Some(&held), at + 3));
         let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
         assert_eq!(plan.attempts, 1);
         assert_eq!(plan.next_at_ms, Some(at + 3 + 60_000));
         // Any other failure is not an unconfirmed one.
-        log.push(t("application_failed", "failed", Some("no GitHub token"), at + 4));
+        log.push(t(
+            "application_failed",
+            "failed",
+            Some("no GitHub token"),
+            at + 4,
+        ));
         assert!(unconfirmed_plan(&log, wall_ms()).is_none());
     }
 
@@ -2335,12 +2824,24 @@ mod tests {
     /// at first use as an unreachable forum).
     #[tokio::test]
     async fn a_forum_api_url_must_be_https_or_loopback_http() {
-        assert_eq!(forum_api_url(Some("https://forum-api.example/")).unwrap(), "https://forum-api.example");
+        assert_eq!(
+            forum_api_url(Some("https://forum-api.example/")).unwrap(),
+            "https://forum-api.example"
+        );
         assert!(forum_api_url(Some("http://127.0.0.1:8787")).is_ok());
         assert!(forum_api_url(Some("http://localhost:8787")).is_ok());
         assert!(forum_api_url(Some("http://[::1]:8787")).is_ok());
-        for refused in ["http://forum-api.example", "http://10.0.0.5", "ftp://forum-api.example", "forum-api.example", ""] {
-            assert!(forum_api_url(Some(refused)).is_err(), "{refused} was accepted");
+        for refused in [
+            "http://forum-api.example",
+            "http://10.0.0.5",
+            "ftp://forum-api.example",
+            "forum-api.example",
+            "",
+        ] {
+            assert!(
+                forum_api_url(Some(refused)).is_err(),
+                "{refused} was accepted"
+            );
         }
         assert!(forum_api_url(None).unwrap_err().contains("not set"));
         // A process configured with one is never asked, and the case is held
@@ -2349,10 +2850,22 @@ mod tests {
         w.approved("vc-elev-http", 1_000).await;
         let case = w.claim("vc-elev-http").await;
         let live = w.live_with(Some("http://forum-api.example"));
-        let p = confirm_at_point_of_use(&w.repo, "vc-elev-http", &case, &live, &w.authority(), |id| w.journaled(id)).await;
+        let p = confirm_at_point_of_use(
+            &w.repo,
+            "vc-elev-http",
+            &case,
+            &live,
+            &w.authority(),
+            |id| w.journaled(id),
+        )
+        .await;
         let f = held_failure(&p);
         assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
-        assert!(f.why.contains("plain http is accepted only for a loopback host"), "{f}");
+        assert!(
+            f.why
+                .contains("plain http is accepted only for a loopback host"),
+            "{f}"
+        );
         assert!(w.forum.lock().unwrap().asked.is_empty());
     }
 
@@ -2368,22 +2881,45 @@ mod tests {
         w.approved("vc-elev-unset", 1_000).await;
         let unset = w.live_with(None);
         for _ in 0..5 {
-            assert!(!prepare_drive(&w.repo, "vc-elev-", &unset).await, "a drive claimed with no FORUM_API_URL");
+            assert!(
+                !prepare_drive(&w.repo, "vc-elev-", &unset).await,
+                "a drive claimed with no FORUM_API_URL"
+            );
         }
         assert_eq!(w.status("vc-elev-unset").await, "approved");
-        assert!(w.repo.transitions_for("vc-elev-unset").await.unwrap().iter().all(|t| t.to_status != "failed"));
-        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(&w.repo, unset.health().unwrap())
+        assert!(w
+            .repo
+            .transitions_for("vc-elev-unset")
             .await
-            .unwrap();
+            .unwrap()
+            .iter()
+            .all(|t| t.to_status != "failed"));
+        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(
+            &w.repo,
+            unset.health().unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(view["forum_confirmation"]["applying_enabled"], false);
-        assert!(view["forum_confirmation"]["disabled_because"].as_str().unwrap().contains("FORUM_API_URL is not set"));
+        assert!(view["forum_confirmation"]["disabled_because"]
+            .as_str()
+            .unwrap()
+            .contains("FORUM_API_URL is not set"));
         assert_eq!(view["forum_confirmation"]["needs_restart"], true);
         // Restarted with the setting: the same case is applied, no retry.
         let configured = w.live_with(Some(&w.base));
         assert!(prepare_drive(&w.repo, "vc-elev-", &configured).await);
         let case = w.claim("vc-elev-unset").await;
         assert_eq!(
-            confirm_at_point_of_use(&w.repo, "vc-elev-unset", &case, &configured, &w.authority(), |id| w.journaled(id)).await,
+            confirm_at_point_of_use(
+                &w.repo,
+                "vc-elev-unset",
+                &case,
+                &configured,
+                &w.authority(),
+                |id| w.journaled(id)
+            )
+            .await,
             PointOfUse::Proceed
         );
     }
@@ -2407,18 +2943,34 @@ mod tests {
         let p = w.confirm(&case).await;
         let f = held_failure(&p);
         assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
-        assert!(f.why.contains("401") && f.why.contains("s from the forum's"), "{f}");
+        assert!(
+            f.why.contains("401") && f.why.contains("s from the forum's"),
+            "{f}"
+        );
         let reason = w.last_reason("vc-elev-skew").await;
-        assert!(reason.contains("[not-configured]") && reason.contains("does not count towards STUCK"), "{reason}");
+        assert!(
+            reason.contains("[not-configured]") && reason.contains("does not count towards STUCK"),
+            "{reason}"
+        );
         assert!(w.live.health.disabled().is_some());
         // Nothing else is claimed while it stands, and the held case waits.
         assert!(!prepare_drive(&w.repo, "vc-elev-", &w.live).await);
         assert_eq!(w.status("vc-elev-next").await, "approved");
         assert_eq!(w.status("vc-elev-skew").await, "failed");
         // A day of the same fault never makes it STUCK.
-        w.repo.backdate_transitions("vc-elev-skew", 25 * 3_600_000).await.unwrap();
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-skew").await.unwrap(), wall_ms()).unwrap();
-        assert!(!plan.stuck && plan.class == FailureClass::NotConfigured, "{plan:?}");
+        w.repo
+            .backdate_transitions("vc-elev-skew", 25 * 3_600_000)
+            .await
+            .unwrap();
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-skew").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
+        assert!(
+            !plan.stuck && plan.class == FailureClass::NotConfigured,
+            "{plan:?}"
+        );
         // The forum accepts the token again: the next drive's probe clears it.
         {
             let mut f = w.forum.lock().unwrap();
@@ -2428,7 +2980,11 @@ mod tests {
         w.live.health.probes_clear_for_test();
         assert!(prepare_drive(&w.repo, "vc-elev-", &w.live).await);
         assert!(w.live.health.disabled().is_none());
-        assert_eq!(w.status("vc-elev-skew").await, "approved", "the held case was not released by itself");
+        assert_eq!(
+            w.status("vc-elev-skew").await,
+            "approved",
+            "the held case was not released by itself"
+        );
     }
 
     /// A case STUCK after a day of outage is probed (a read only)
@@ -2439,12 +2995,25 @@ mod tests {
     async fn a_stuck_case_is_released_when_the_forum_answers_again() {
         let w = World::new().await;
         w.approved("vc-elev-stuck", 1_000).await;
-        w.forum.lock().unwrap().failing.insert("vc-elev-stuck".into());
+        w.forum
+            .lock()
+            .unwrap()
+            .failing
+            .insert("vc-elev-stuck".into());
         let case = w.claim("vc-elev-stuck").await;
-        assert_eq!(held_failure(&w.confirm(&case).await).class, FailureClass::Unreachable);
+        assert_eq!(
+            held_failure(&w.confirm(&case).await).class,
+            FailureClass::Unreachable
+        );
         // A day later, tried again and still unreachable: STUCK.
-        w.repo.backdate_transitions("vc-elev-stuck", 25 * 3_600_000).await.unwrap();
-        assert_eq!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live).await, vec!["vc-elev-stuck".to_string()]);
+        w.repo
+            .backdate_transitions("vc-elev-stuck", 25 * 3_600_000)
+            .await
+            .unwrap();
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live).await,
+            vec!["vc-elev-stuck".to_string()]
+        );
         let case = w.claim("vc-elev-stuck").await;
         w.confirm(&case).await;
         let plan = unconfirmed_plan(
@@ -2456,11 +3025,24 @@ mod tests {
         assert!(w.last_reason("vc-elev-stuck").await.contains("STUCK"));
         // Still down at the next probe: still stuck.
         let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await.is_empty());
+        assert!(release_unconfirmed_at(
+            &w.repo,
+            "vc-elev-",
+            wall_ms() + half_hour + 1_000,
+            &w.live
+        )
+        .await
+        .is_empty());
         // The forum answers: the next probe releases it.
         w.forum.lock().unwrap().failing.clear();
         assert_eq!(
-            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 2 * half_hour + 2_000, &w.live).await,
+            release_unconfirmed_at(
+                &w.repo,
+                "vc-elev-",
+                wall_ms() + 2 * half_hour + 2_000,
+                &w.live
+            )
+            .await,
             vec!["vc-elev-stuck".to_string()]
         );
         assert_eq!(w.status("vc-elev-stuck").await, "approved");
@@ -2492,18 +3074,40 @@ mod tests {
         )
         .unwrap();
         assert!(plan.possible_tampering, "{plan:?}");
-        assert_eq!(plan.next_at_ms, Some(plan.last_at_ms + FORUM_RETRY_MAX.as_millis() as i64));
-        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(&w.repo, &w.live.health)
-            .await
-            .unwrap();
+        assert_eq!(
+            plan.next_at_ms,
+            Some(plan.last_at_ms + FORUM_RETRY_MAX.as_millis() as i64)
+        );
+        let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(
+            &w.repo,
+            &w.live.health,
+        )
+        .await
+        .unwrap();
         assert_eq!(view["forum_confirmation"]["invalid_responses"], 1);
-        assert_eq!(view["forum_confirmation"]["last_invalid_response"]["case_id"], "vc-elev-tamper");
-        let entry = view["failed"].as_array().unwrap().iter().find(|f| f["case_id"] == "vc-elev-tamper").unwrap().clone();
+        assert_eq!(
+            view["forum_confirmation"]["last_invalid_response"]["case_id"],
+            "vc-elev-tamper"
+        );
+        let entry = view["failed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["case_id"] == "vc-elev-tamper")
+            .unwrap()
+            .clone();
         assert_eq!(entry["forum_unconfirmed"]["class"], "invalid-response");
         assert_eq!(entry["forum_unconfirmed"]["possible_tampering"], true);
         let next = plan.next_at_ms.unwrap();
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", next - 1, &w.live).await.is_empty());
-        assert_eq!(release_unconfirmed_at(&w.repo, "vc-elev-", next, &w.live).await, vec!["vc-elev-tamper".to_string()]);
+        assert!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", next - 1, &w.live)
+                .await
+                .is_empty()
+        );
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", next, &w.live).await,
+            vec!["vc-elev-tamper".to_string()]
+        );
     }
 
     /// A verified disagreement (the forum's first decision is another
@@ -2518,9 +3122,20 @@ mod tests {
         let case = w.claim("vc-elev-disagree").await;
         let p = w.confirm(&case).await;
         assert_eq!(held_failure(&p).class, FailureClass::Disagreement);
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-disagree").await.unwrap(), wall_ms()).unwrap();
-        assert!(plan.needs_person && plan.next_at_ms.is_none() && !plan.stuck, "{plan:?}");
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 86_400_000, &w.live).await.is_empty());
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-disagree").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
+        assert!(
+            plan.needs_person && plan.next_at_ms.is_none() && !plan.stuck,
+            "{plan:?}"
+        );
+        assert!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 86_400_000, &w.live)
+                .await
+                .is_empty()
+        );
     }
 
     /// Anything on the relay for the case that VisionClaw could not
@@ -2533,13 +3148,29 @@ mod tests {
         let w = World::new().await;
         let approval = w.approved("vc-elev-junk", 1_000).await;
         let stranger = Keys::generate();
-        w.relay.lock().unwrap().store(supersede(&stranger, "vc-elev-junk", &approval, "reject", 1_100));
+        w.relay.lock().unwrap().store(supersede(
+            &stranger,
+            "vc-elev-junk",
+            &approval,
+            "reject",
+            1_100,
+        ));
         let mut forged = serde_json::from_str::<serde_json::Value>(
-            &supersede(&Keys::generate(), "vc-elev-junk", &approval, "reject", 1_101).as_json(),
+            &supersede(
+                &Keys::generate(),
+                "vc-elev-junk",
+                &approval,
+                "reject",
+                1_101,
+            )
+            .as_json(),
         )
         .unwrap();
         forged["content"] = serde_json::json!(r#"{"action":"reject","reasoning":"forged"}"#);
-        w.relay.lock().unwrap().store(Event::from_json(forged.to_string()).unwrap());
+        w.relay
+            .lock()
+            .unwrap()
+            .store(Event::from_json(forged.to_string()).unwrap());
         let case = w.claim("vc-elev-junk").await;
         assert_eq!(w.confirm(&case).await, PointOfUse::Proceed);
     }
@@ -2550,7 +3181,12 @@ mod tests {
     #[test]
     fn a_chain_deeper_than_the_bound_is_unknown_and_not_applied() {
         use crate::adapters::sqlite_enrichment_repository::lifecycle::CHAIN_DEPTH_BOUND;
-        let mut links = vec![ChainLink { event_id: format!("{:064x}", 0), target: None, action: "approve".into(), signed_at_s: 1 }];
+        let mut links = vec![ChainLink {
+            event_id: format!("{:064x}", 0),
+            target: None,
+            action: "approve".into(),
+            signed_at_s: 1,
+        }];
         for i in 1..=CHAIN_DEPTH_BOUND as usize {
             links.push(ChainLink {
                 event_id: format!("{i:064x}"),
@@ -2570,8 +3206,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(in_force.depth >= CHAIN_DEPTH_BOUND, "{}", in_force.depth);
-        assert!(!in_force.permits_application(), "a truncated chain permitted the application");
-        let chain = VerifiedChain { links, supersessions: Vec::new(), in_force };
+        assert!(
+            !in_force.permits_application(),
+            "a truncated chain permitted the application"
+        );
+        let chain = VerifiedChain {
+            links,
+            supersessions: Vec::new(),
+            in_force,
+        };
         let f = judge(&chain, &format!("{:064x}", 0), None).unwrap_err();
         assert_eq!(f.class, FailureClass::InvalidResponse, "{f}");
     }
@@ -2595,18 +3238,42 @@ mod tests {
             outsider.public_key().to_hex()
         ))
         .unwrap();
-        let lines = roster_coverage(&w.live.http, Some(&w.base), Some(&w.base), &w.live.secret, &roster).await;
+        let lines = roster_coverage(
+            &w.live.http,
+            Some(&w.base),
+            Some(&w.base),
+            &w.live.secret,
+            &roster,
+        )
+        .await;
         assert_eq!(lines.len(), 1, "{lines:?}");
         // A: a key the public check does not list may
         // be a static admin, so it is "could not be checked", never "not a
         // forum admin" (at 23a0e07b2 it was a warning naming the key as not
         // an admin, on every start).
-        assert!(lines[0].contains(&outsider.public_key().to_hex()) && lines[0].contains("could not be checked"), "{lines:?}");
+        assert!(
+            lines[0].contains(&outsider.public_key().to_hex())
+                && lines[0].contains("could not be checked"),
+            "{lines:?}"
+        );
         assert!(!lines[0].contains("is not a forum admin"), "{lines:?}");
         // No answer: said, not silently passed.
-        let lines = roster_coverage(&w.live.http, Some("http://127.0.0.1:9"), None, &w.live.secret, &roster).await;
-        assert!(lines.iter().any(|l| l.contains("no answer from the relay")), "{lines:?}");
-        assert_eq!(relay_http_origin("wss://relay.example/ws").as_deref(), Some("https://relay.example"));
+        let lines = roster_coverage(
+            &w.live.http,
+            Some("http://127.0.0.1:9"),
+            None,
+            &w.live.secret,
+            &roster,
+        )
+        .await;
+        assert!(
+            lines.iter().any(|l| l.contains("no answer from the relay")),
+            "{lines:?}"
+        );
+        assert_eq!(
+            relay_http_origin("wss://relay.example/ws").as_deref(),
+            Some("https://relay.example")
+        );
         assert_eq!(relay_http_origin("ws://relay.example").as_deref(), None);
     }
 
@@ -2625,22 +3292,48 @@ mod tests {
         let case = w.claim("vc-elev-empty").await;
         let f = held_failure(&w.confirm(&case).await).clone();
         assert_eq!(f.class, FailureClass::NotHeld, "{f}");
-        assert!(f.why.contains("the forum does not hold this decision"), "{f}");
-        let plan = unconfirmed_plan(&w.repo.transitions_for("vc-elev-empty").await.unwrap(), wall_ms()).unwrap();
-        assert!(!plan.needs_person && !plan.stuck && !plan.possible_tampering, "{plan:?}");
+        assert!(
+            f.why.contains("the forum does not hold this decision"),
+            "{f}"
+        );
+        let plan = unconfirmed_plan(
+            &w.repo.transitions_for("vc-elev-empty").await.unwrap(),
+            wall_ms(),
+        )
+        .unwrap();
+        assert!(
+            !plan.needs_person && !plan.stuck && !plan.possible_tampering,
+            "{plan:?}"
+        );
         let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
         assert_eq!(plan.next_at_ms, Some(plan.last_at_ms + half_hour));
         // Still empty at the next probe: not released.
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await.is_empty());
+        assert!(release_unconfirmed_at(
+            &w.repo,
+            "vc-elev-",
+            wall_ms() + half_hour + 1_000,
+            &w.live
+        )
+        .await
+        .is_empty());
         assert_eq!(w.status("vc-elev-empty").await, "failed");
         // The forum serves it: released at the next probe, then confirmed.
         w.publish(&d);
         assert_eq!(
-            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + 2 * half_hour + 2_000, &w.live).await,
+            release_unconfirmed_at(
+                &w.repo,
+                "vc-elev-",
+                wall_ms() + 2 * half_hour + 2_000,
+                &w.live
+            )
+            .await,
             vec!["vc-elev-empty".to_string()]
         );
         let case = w.claim("vc-elev-empty").await;
-        assert!(matches!(w.confirm(&case).await, PointOfUse::Proceed | PointOfUse::ProceedApiOnly(_)));
+        assert!(matches!(
+            w.confirm(&case).await,
+            PointOfUse::Proceed | PointOfUse::ProceedApiOnly(_)
+        ));
     }
 
     /// A forum that has not held the decision for a day
@@ -2711,9 +3404,14 @@ mod tests {
             assert_eq!(plan.needs_person, needs_person, "{plan:?}");
         }
         let half_hour = FORUM_RETRY_MAX.as_millis() as i64;
-        assert!(release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live).await.is_empty());
+        assert!(
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms(), &w.live)
+                .await
+                .is_empty()
+        );
         assert_eq!(
-            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live).await,
+            release_unconfirmed_at(&w.repo, "vc-elev-", wall_ms() + half_hour + 1_000, &w.live)
+                .await,
             vec!["vc-elev-omit".to_string()]
         );
     }
@@ -2732,7 +3430,9 @@ mod tests {
         tokio::spawn(async move {
             while let Ok((mut s, _)) = target.accept().await {
                 h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"decisions\":[]}").await;
+                let _ = s
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"decisions\":[]}")
+                    .await;
             }
         });
         let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2742,7 +3442,9 @@ mod tests {
             while let Ok((mut s, _)) = origin.accept().await {
                 let mut buf = [0u8; 8192];
                 let _ = s.read(&mut buf).await;
-                let reply = format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
+                let reply = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n"
+                );
                 let _ = s.write_all(reply.as_bytes()).await;
             }
         });
@@ -2757,8 +3459,15 @@ mod tests {
         let f = live.decisions_page("vc-elev-x", 0, 1).await.unwrap_err();
         assert_eq!(f.class, FailureClass::NotConfigured, "{f}");
         assert!(f.why.contains("redirects are not followed"), "{f}");
-        let f = live.post_receipt_stage(&"a".repeat(64), "consumer-received", "x").await.unwrap_err();
+        let f = live
+            .post_receipt_stage(&"a".repeat(64), "consumer-received", "x")
+            .await
+            .unwrap_err();
         assert!(f.why.contains("redirects are not followed"), "{f}");
-        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the redirect was followed");
+        assert_eq!(
+            hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "the redirect was followed"
+        );
     }
 }
