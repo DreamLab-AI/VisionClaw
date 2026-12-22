@@ -89,6 +89,10 @@ enum Command {
     /// exits 1 on any INVALID. Private pages are named only with
     /// `--show-private` (VisionClaw ADR-2234).
     Verify(VerifyArgs),
+    /// Where the corpus is thin: linked pages with no source, pages nothing
+    /// links to, and pages past their review date. Reads only. Private pages
+    /// are counted, and named only with `--show-private`.
+    Gaps(GapsArgs),
     /// Fix corpus defects in place.
     #[command(subcommand)]
     Repair(RepairCommand),
@@ -323,6 +327,19 @@ struct VerifyArgs {
     show_private: bool,
 }
 
+/// `vault gaps` arguments.
+#[derive(Debug, Args)]
+struct GapsArgs {
+    #[command(flatten)]
+    selector: VaultSelector,
+    /// Name at most this many pages per list. The counts are always complete.
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
+    /// Name private pages too (by default they are only counted).
+    #[arg(long)]
+    show_private: bool,
+}
+
 #[derive(Debug, Args)]
 struct GateArgs {
     #[command(flatten)]
@@ -537,6 +554,92 @@ fn verify_cmd(root: &Path, vocab: &Vocabulary, args: &VerifyArgs, json_out: bool
         println!("{verified} verified, {offline} unverifiable offline, {invalid} invalid");
     })?;
     Ok(if invalid > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
+}
+
+/// `vault gaps`: three ranked lists per vault. Always exits 0: a gap is a
+/// question for a person, not a failure.
+fn gaps_cmd(
+    root: &Path,
+    vocab: &Vocabulary,
+    args: &GapsArgs,
+    json_out: bool,
+) -> anyhow::Result<ExitCode> {
+    use vault::gaps::{Gap, Listed};
+    let named = |list: &Listed| -> Vec<Gap> {
+        let private: &[Gap] = if args.show_private {
+            &list.private
+        } else {
+            &[]
+        };
+        list.public
+            .iter()
+            .take(args.limit)
+            .chain(private.iter().take(args.limit))
+            .cloned()
+            .collect()
+    };
+    let now = time::OffsetDateTime::now_utc();
+    let vaults = load(root, &args.selector.kinds())?;
+    let found: Vec<_> = vaults
+        .iter()
+        .map(|v| (v.kind.dir_name(), vault::gaps::find(v, vocab, now)))
+        .collect();
+    let lists = |g: &vault::gaps::Gaps| {
+        [
+            (
+                "unsourced",
+                "linked to, but naming no source",
+                g.unsourced.clone(),
+            ),
+            ("orphaned", "linked to by no other page", g.orphaned.clone()),
+            ("overdue", "past their review date", g.overdue.clone()),
+            (
+                "unreadable_date",
+                "with a review date that is not a date",
+                g.unreadable_date.clone(),
+            ),
+        ]
+    };
+    let value: serde_json::Map<String, serde_json::Value> = found
+        .iter()
+        .map(|(name, gaps)| {
+            let mut out = serde_json::Map::new();
+            out.insert("pages".into(), json!(gaps.pages));
+            for (key, _, list) in lists(gaps) {
+                let pages: Vec<_> = named(&list)
+                    .iter()
+                    .map(|g| json!({ "path": g.path, "links": g.links, "stale_after": g.stale_after }))
+                    .collect();
+                out.insert(
+                    key.into(),
+                    json!({ "public": list.public.len(), "private": list.private.len(), "listed": pages }),
+                );
+            }
+            ((*name).to_owned(), out.into())
+        })
+        .collect();
+    emit(json_out, &value.into(), || {
+        for (name, gaps) in &found {
+            println!("{name}: {} pages", gaps.pages);
+            for (key, meaning, list) in lists(gaps) {
+                println!(
+                    "  {key}: {} public, {} private ({meaning})",
+                    list.public.len(),
+                    list.private.len()
+                );
+                for g in named(&list) {
+                    match (key, &g.stale_after) {
+                        ("unsourced", _) => println!("    {} ({} links)", g.path, g.links),
+                        ("overdue" | "unreadable_date", Some(date)) => {
+                            println!("    {} ({date})", g.path);
+                        }
+                        _ => println!("    {}", g.path),
+                    }
+                }
+            }
+        }
+    })?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The events behind each stamp, through the server library's verifier.
@@ -861,6 +964,7 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Panel(_) => unreachable!("handled before the repository is resolved"),
         Command::Apply(args) => apply_case(&root, args, cli.json),
         Command::Verify(args) => verify_cmd(&root, &vocab, args, cli.json),
+        Command::Gaps(args) => gaps_cmd(&root, &vocab, args, cli.json),
 
         Command::Gate(args) => {
             let tier = gate::Tier::parse(&args.tier);
