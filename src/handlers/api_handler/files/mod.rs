@@ -471,7 +471,7 @@ mod content_visibility_tests {
         // (`FileService::mirror_admits`, tested there).
         assert_eq!(
             wrong,
-            ["case 21: working/X.md (a version 3 working page must state visibility: public (R7 finding 9))"]
+            ["case 21: working/X.md (a version 3 working page must state visibility: public)"]
         );
         assert_eq!(withheld, [19, 30], "working pages with visibility alone");
     }

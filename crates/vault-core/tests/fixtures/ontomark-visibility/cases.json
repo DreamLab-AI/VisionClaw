@@ -146,7 +146,7 @@
       "path": "X.md",
       "fields": "public: true\n",
       "public": false,
-      "why": "a version 3 working page must state visibility: public (R7 finding 9)"
+      "why": "a version 3 working page must state visibility: public"
     },
     {
       "vault": "working",
@@ -188,7 +188,7 @@
       "path": "misc/X.md",
       "fields": "public: true\nvisibility: public\n",
       "public": false,
-      "why": "misc/ is held back (R7 finding 9)"
+      "why": "misc/ is held back"
     },
     {
       "vault": "working",
@@ -206,7 +206,7 @@
     },
     {
       "vault": "working",
-      "path": "podcast-evidence/X.md",
+      "path": "field-notes/X.md",
       "fields": "visibility: public\n",
       "public": true,
       "why": "an ordinary subfolder publishes"
@@ -216,7 +216,7 @@
       "path": "X.md",
       "fields": "public: true\nvisibility: !!str public\n",
       "public": false,
-      "why": "a tagged value is not a plain `public`, whatever the tag (ninth review, N3: the compiler read it as public, the model and the engine as private)"
+      "why": "a tagged value is not a plain `public`, whatever the tag (the compiler read it as public, the model and the engine as private)"
     },
     {
       "vault": "working",
