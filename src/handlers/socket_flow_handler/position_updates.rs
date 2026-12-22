@@ -180,6 +180,146 @@ pub(crate) fn release_holds(
     });
 }
 
+/// A message that changes the shared layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LayoutWrite {
+    DragStart,
+    DragUpdate,
+    DragEnd,
+    Pin,
+    Unpin,
+}
+
+impl LayoutWrite {
+    pub(crate) fn from_type(kind: &str) -> Option<Self> {
+        Some(match kind {
+            "nodeDragStart" => Self::DragStart,
+            "nodeDragUpdate" => Self::DragUpdate,
+            "nodeDragEnd" => Self::DragEnd,
+            "nodePin" => Self::Pin,
+            "nodeUnpin" => Self::Unpin,
+            _ => return None,
+        })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::DragStart => "nodeDragStart",
+            Self::DragUpdate => "nodeDragUpdate",
+            Self::DragEnd => "nodeDragEnd",
+            Self::Pin => "nodePin",
+            Self::Unpin => "nodeUnpin",
+        }
+    }
+
+    fn is_pin(self) -> bool {
+        matches!(self, Self::Pin | Self::Unpin)
+    }
+
+    /// Part of a drag that an earlier message began.
+    fn continues_a_drag(self) -> bool {
+        matches!(self, Self::DragUpdate | Self::DragEnd)
+    }
+}
+
+/// The one way in to the drag and pin handlers (VULN-01, VCX-01). The caller's
+/// role is read from the role store for every message, by the function REST
+/// uses, so a changed role holds from the next message on a socket that is
+/// already open, whichever process changed it. A drag needs Editor; a pin also
+/// needs the power-user list, as `/api/physics/nodes/pin` does.
+///
+/// The connection handles nothing else until the role is known, so its messages
+/// keep their order.
+pub(crate) fn handle_layout_write(
+    act: &mut SocketFlowServer,
+    write: LayoutWrite,
+    msg: serde_json::Value,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    let pubkey = act.pubkey.clone();
+    // The development token grants Admin to a key the role store may not know.
+    let granted = act.dev_asserted.then(|| act.access.clone());
+    let nostr = act.app_state.nostr_service.clone();
+    let role = async move {
+        match (granted, pubkey, nostr) {
+            (Some(access), _, _) => access,
+            (None, Some(pubkey), Some(nostr)) => {
+                crate::utils::auth::effective_access_level(&pubkey, &nostr).await
+            }
+            _ => crate::utils::auth::AccessLevel::ReadOnly,
+        }
+    };
+    ctx.wait(
+        actix::fut::wrap_future::<_, SocketFlowServer>(role).map(move |access, act, ctx| {
+            act.access = access;
+            if let Some(refusal) = super::ws_auth::layout_refusal(
+                act.pubkey.as_deref(),
+                &act.access,
+                act.is_power_user,
+                write.is_pin(),
+            ) {
+                refuse_layout_write(act, write, &msg, refusal, ctx);
+                return;
+            }
+            act.layout_refusal_told = false;
+            match write {
+                LayoutWrite::DragStart => handle_node_drag_start(act, &msg, ctx),
+                LayoutWrite::DragUpdate => handle_node_drag_update(act, &msg, ctx),
+                LayoutWrite::DragEnd => handle_node_drag_end(act, &msg, ctx),
+                LayoutWrite::Pin => handle_node_pin(act, &msg, ctx),
+                LayoutWrite::Unpin => handle_node_unpin(act, &msg, ctx),
+            }
+        }),
+    );
+}
+
+/// Let go of whatever the caller may no longer hold, and say why. The rest of a
+/// refused drag is refused without repeating it for every frame.
+fn refuse_layout_write(
+    act: &mut SocketFlowServer,
+    write: LayoutWrite,
+    msg: &serde_json::Value,
+    refusal: super::ws_auth::LayoutRefusal,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access)
+        && !act.dragged_nodes.is_empty()
+    {
+        let held = act.dragged_nodes.drain().collect();
+        act.drag_last_update.clear();
+        act.drag_pending.clear();
+        release_holds(&act.app_state, act.hold_id, held, false);
+    }
+    if write.continues_a_drag() && act.layout_refusal_told {
+        return;
+    }
+    act.layout_refusal_told = true;
+    warn!(
+        "[Layout] {} refused for {}: role {}, needs {}",
+        write.name(),
+        act.pubkey.as_deref().unwrap_or("anonymous"),
+        refusal.role,
+        refusal.requires
+    );
+    let node_id = msg
+        .get("data")
+        .and_then(|d| d.get("nodeId"))
+        .and_then(|v| v.as_u64())
+        .filter(|id| *id <= u32::MAX as u64);
+    let frame = serde_json::json!({
+        "type": "layoutWriteRefused",
+        "data": {
+            "action": write.name(),
+            "nodeId": node_id,
+            "role": refusal.role,
+            "requires": refusal.requires,
+            "message": refusal.message,
+        },
+        "timestamp": chrono::Utc::now().timestamp_millis()
+    });
+    ctx.text(frame.to_string());
+}
+
 /// Handle `nodeDragStart` from client.
 ///
 /// The connection takes hold of the node at the reported position. The GPU keeps it there and
@@ -190,17 +330,11 @@ pub(crate) fn release_holds(
 /// ```json
 /// { "type": "nodeDragStart", "data": { "nodeId": 42, "position": { "x": 1.0, "y": 2.0, "z": 3.0 } } }
 /// ```
-pub(crate) fn handle_node_drag_start(
+fn handle_node_drag_start(
     act: &mut SocketFlowServer,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
-    // resolved from the role store when the socket authenticated.
-    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
-        warn!("[Drag] Rejecting drag from a client without graph-write access");
-        return;
-    }
     let Some(data) = msg.get("data") else {
         warn!("[Drag] nodeDragStart missing 'data' field");
         return;
@@ -261,17 +395,11 @@ pub(crate) fn handle_node_drag_start(
 /// ```json
 /// { "type": "nodeDragUpdate", "data": { "nodeId": 42, "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "timestamp": 1234567890 } }
 /// ```
-pub(crate) fn handle_node_drag_update(
+fn handle_node_drag_update(
     act: &mut SocketFlowServer,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
-    // resolved from the role store when the socket authenticated.
-    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
-        warn!("[Drag] Rejecting drag from a client without graph-write access");
-        return;
-    }
     let Some(data) = msg.get("data") else {
         return;
     };
@@ -366,17 +494,11 @@ fn flush_pending_drag(
 /// ```json
 /// { "type": "nodeDragEnd", "data": { "nodeId": 42 } }
 /// ```
-pub(crate) fn handle_node_drag_end(
+fn handle_node_drag_end(
     act: &mut SocketFlowServer,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01 / VCX-01: shared layout needs the REST write level (Editor+),
-    // resolved from the role store when the socket authenticated.
-    if !super::ws_auth::may_write_graph(act.pubkey.as_deref(), &act.access) {
-        warn!("[Drag] Rejecting drag from a client without graph-write access");
-        return;
-    }
     let Some(data) = msg.get("data") else {
         warn!("[Drag] nodeDragEnd missing 'data' field");
         return;
@@ -423,17 +545,11 @@ pub(crate) fn handle_node_drag_end(
 /// ```json
 /// { "type": "nodePin", "data": { "nodeId": 42, "position": { "x": 1.0, "y": 2.0, "z": 3.0 } } }
 /// ```
-pub(crate) fn handle_node_pin(
+fn handle_node_pin(
     act: &mut SocketFlowServer,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01 / VCX-01: as REST `/api/physics/nodes/pin`: graph-write
-    // access from the role store and the power-user flag.
-    if !super::ws_auth::may_pin(act.pubkey.as_deref(), &act.access, act.is_power_user) {
-        warn!("[Pin] Rejecting pin from a client without pin access");
-        return;
-    }
     let Some(data) = msg.get("data") else {
         warn!("[Pin] nodePin missing 'data' field");
         return;
@@ -476,17 +592,11 @@ pub(crate) fn handle_node_pin(
 /// ```json
 /// { "type": "nodeUnpin", "data": { "nodeId": 42 } }
 /// ```
-pub(crate) fn handle_node_unpin(
+fn handle_node_unpin(
     act: &mut SocketFlowServer,
     msg: &serde_json::Value,
     ctx: &mut <SocketFlowServer as Actor>::Context,
 ) {
-    // VULN-01 / VCX-01: as REST `/api/physics/nodes/unpin`: graph-write
-    // access from the role store and the power-user flag.
-    if !super::ws_auth::may_pin(act.pubkey.as_deref(), &act.access, act.is_power_user) {
-        warn!("[Unpin] Rejecting unpin from a client without pin access");
-        return;
-    }
     let Some(data) = msg.get("data") else {
         warn!("[Unpin] nodeUnpin missing 'data' field");
         return;

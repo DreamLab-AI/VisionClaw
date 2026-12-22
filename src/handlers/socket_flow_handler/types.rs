@@ -56,6 +56,9 @@ pub struct SocketFlowServer {
     /// as REST resolves it. Meaningful only with `pubkey`; gates the socket's
     /// shared-layout writes (VCX-01).
     pub(crate) access: crate::utils::auth::AccessLevel,
+    /// The identity came from the development token, which asserts a public key
+    /// without proving it.
+    pub(crate) dev_asserted: bool,
     /// Whether the dev-session-token bypass is permitted for THIS connection —
     /// computed once at the WS handshake from the peer address + env opt-in via
     /// `crate::utils::auth::dev_bypass_permitted_for_addr`, so the WS auth path
@@ -72,6 +75,8 @@ pub struct SocketFlowServer {
     pub(crate) relay_unauth_reported: bool,
 
     // Server-side drag handling state
+    /// The client has been told that its present drag is refused.
+    pub(crate) layout_refusal_told: bool,
     /// Set of node IDs currently being dragged by this client.
     /// Nodes are pinned on the server when added and unpinned when removed.
     pub(crate) dragged_nodes: HashSet<u32>,
@@ -135,11 +140,13 @@ impl SocketFlowServer {
             pubkey: None,
             is_power_user: false,
             access: crate::utils::auth::AccessLevel::ReadOnly,
+            dev_asserted: false,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok: false,
             connection_url: String::new(),
             relay_throttles: HashMap::new(),
             relay_unauth_reported: false,
+            layout_refusal_told: false,
             dragged_nodes: HashSet::new(),
             drag_last_update: HashMap::new(),
             drag_pending: HashMap::new(),

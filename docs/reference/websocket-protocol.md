@@ -120,6 +120,25 @@ server decodes and both clients assert against a golden frame.
 Unknown types are logged and ignored; malformed JSON returns a
 `{"type":"error"}` frame.
 
+#### Refused layout writes — `layoutWriteRefused` (server → client)
+
+A drag needs the Editor role; a pin or unpin also needs the caller's key on the
+power-user list (ADR-2010). The role is read for each message, so a role change
+applies to a socket that is already open, and a hold ends when its owner may no
+longer drag. A refused message is answered with:
+
+```json
+{"type":"layoutWriteRefused",
+ "data":{"action":"nodeDragStart","nodeId":42,"role":"viewer","requires":"editor",
+         "message":"Your role is Viewer. Moving nodes needs the Editor role. An administrator can grant it."},
+ "timestamp":1797899129000}
+```
+
+`role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
+`editor`, or `power_user` when only that is missing. Every refused
+`nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
+a drag already refused are not. Clients show `message`.
+
 ### Live linkage — `graphUpdated` (server → client)
 
 When the reasoned graph changes shape at runtime, `GraphServiceSupervisor`

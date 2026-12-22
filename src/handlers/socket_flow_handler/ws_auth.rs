@@ -31,9 +31,10 @@
 //!   leaves the existing identity in place.
 //! * A session token on the upgrade names no pubkey (the token alone is the
 //!   credential, as on REST); the frame carries `pubkey` and must match.
-//! * The role is resolved when the identity is established, not per frame: a
-//!   role change reaches an open socket on its next authentication or
-//!   reconnect. REST resolves per request.
+//! * The role found here is the one held when the identity was established. A
+//!   message that changes the shared layout reads it again
+//!   (`position_updates::handle_layout_write`), as REST does per request, so a
+//!   role change reaches an open socket.
 //! * Development-only carriers (`?token=`, `dev-session-token`,
 //!   `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) stay behind
 //!   `#[cfg(any(debug_assertions, feature = "dev-auth"))]` in the carriers and
@@ -237,6 +238,65 @@ pub(crate) fn may_write_graph(pubkey: Option<&str>, access: &AccessLevel) -> boo
 /// (`physics_handler::pin_nodes`); the socket now asks for the same.
 pub(crate) fn may_pin(pubkey: Option<&str>, access: &AccessLevel, is_power_user: bool) -> bool {
     may_write_graph(pubkey, access) && is_power_user
+}
+
+/// What a refused layout message is answered with: the role the caller has,
+/// what the message needs, and a sentence to show the user.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LayoutRefusal {
+    /// `none` (not signed in), `viewer`, `editor` or `admin`.
+    pub role: &'static str,
+    /// `editor`, or `power_user` when only that is missing.
+    pub requires: &'static str,
+    pub message: String,
+}
+
+/// The refusal due to a caller who may not move nodes, or, when `pin`, may not
+/// pin them; `None` when they may.
+pub(crate) fn layout_refusal(
+    pubkey: Option<&str>,
+    access: &AccessLevel,
+    is_power_user: bool,
+    pin: bool,
+) -> Option<LayoutRefusal> {
+    let allowed = if pin {
+        may_pin(pubkey, access, is_power_user)
+    } else {
+        may_write_graph(pubkey, access)
+    };
+    if allowed {
+        return None;
+    }
+    let role = match access {
+        _ if pubkey.is_none() => "none",
+        AccessLevel::Admin | AccessLevel::PowerUser => "admin",
+        _ if may_write_graph(pubkey, access) => "editor",
+        _ => "viewer",
+    };
+    if may_write_graph(pubkey, access) {
+        return Some(LayoutRefusal {
+            role,
+            requires: "power_user",
+            message: "Pinning nodes needs your key on the server's power-user list, and it is \
+                      not there. An administrator can add it."
+                .into(),
+        });
+    }
+    let have = if role == "none" {
+        "You are not signed in."
+    } else {
+        "Your role is Viewer."
+    };
+    let need = if pin {
+        "Pinning nodes needs the Editor role and your key on the server's power-user list."
+    } else {
+        "Moving nodes needs the Editor role."
+    };
+    Some(LayoutRefusal {
+        role,
+        requires: "editor",
+        message: format!("{have} {need} An administrator can grant it."),
+    })
 }
 
 #[cfg(test)]
@@ -560,6 +620,29 @@ mod tests {
         .unwrap();
         assert!(may_write_graph(Some(&id.pubkey), &id.access));
         assert!(!may_pin(Some(&id.pubkey), &id.access, id.is_power_user));
+    }
+
+    /// A refusal names the role the caller has and the one thing to ask for.
+    #[test]
+    fn a_layout_refusal_names_the_role_and_what_is_missing() {
+        use AccessLevel::{Admin, Authenticated, ReadOnly};
+        let key = Some("key");
+        for (who, level, power, pin, want) in [
+            (None, ReadOnly, false, false, Some(("none", "editor"))),
+            // An anonymous socket has no right to a level it may carry.
+            (None, Admin, true, true, Some(("none", "editor"))),
+            (key, ReadOnly, false, false, Some(("viewer", "editor"))),
+            (key, ReadOnly, true, true, Some(("viewer", "editor"))),
+            (key, Authenticated, false, false, None),
+            (key, Authenticated, false, true, Some(("editor", "power_user"))),
+            (key, Authenticated, true, true, None),
+            (key, Admin, false, true, Some(("admin", "power_user"))),
+            (key, Admin, false, false, None),
+        ] {
+            let got = layout_refusal(who, &level, power, pin);
+            let named = got.as_ref().map(|r| (r.role, r.requires));
+            assert_eq!(named, want, "{who:?} {level:?} power={power} pin={pin}");
+        }
     }
 
     #[actix_web::test]
