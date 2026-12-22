@@ -72,6 +72,7 @@ pub mod domains;
 pub mod error;
 pub mod frontmatter;
 pub mod graph;
+pub mod header_edit;
 pub mod json;
 pub mod lifecycle;
 pub mod okf;

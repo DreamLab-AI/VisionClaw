@@ -21,6 +21,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use vault_core::page::{Page, Vault};
+use vault_core::header_edit::{check_editable, set_status};
+use vault_core::okf::Status;
 use vault_core::promotion::Blocker;
 use vault_core::proposal::{Level, PatchProposal, ProposalKind, STALE_AFTER_DAYS};
 use vault_core::vocabulary::Vocabulary;
@@ -448,7 +450,7 @@ fn single_change(
     };
     Ok(PageChange {
         id: page.id.clone(),
-        before: Some(page.render()?),
+        before: Some(page.source.clone()),
         after,
     })
 }
@@ -563,6 +565,22 @@ pub fn build_with_certificates(
                 push_unique(&mut blockers, Blocker::new(vault_core::promotion::RESOURCE_IMMUTABLE,
                     format!("`{id}` changes its resource IRI; amend content without reminting identity")));
             }
+        }
+    }
+
+    // A change that `vault apply` could not write without touching bytes the
+    // diff does not show is blocked here, before a human is asked to sign it.
+    if let [change] = effective.as_slice() {
+        let status = if options.level == Level::Demotion {
+            Status::Deprecated
+        } else {
+            Status::Stable
+        };
+        if let Err(e) = check_editable(&change.after, status) {
+            push_unique(&mut blockers, Blocker::new(
+                "HEADER_NOT_EDITABLE",
+                format!("the header of the proposed `{}` cannot take the review stamp without changing more than is signed: {e}", change.id),
+            ));
         }
     }
 
@@ -715,7 +733,7 @@ fn read_manifest(vault: &Vault, root: &Path) -> anyhow::Result<Vec<PageChange>> 
         let id = rel.with_extension("").to_string_lossy().replace('\\', "/");
         let after = read_proposed(&path)?;
         let before = match vault.get(&id) {
-            Some(page) => Some(page.render()?),
+            Some(page) => Some(page.source.clone()),
             None if declared_title(&after).as_deref() == Some(id.as_str()) => None,
             None => anyhow::bail!(
                 "the manifest names `{id}`, which is not a page (a new page must \
@@ -737,12 +755,11 @@ fn read_proposed(path: &Path) -> anyhow::Result<String> {
     std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))
 }
 
-/// The demotion form: the same page with `status: deprecated`.
+/// The demotion form: the same page with `status: deprecated`, every other
+/// byte as it is.
 fn demote(page: &Page) -> anyhow::Result<String> {
-    let mut next = page.clone();
-    next.frontmatter
-        .set("status", serde_yaml::Value::String("deprecated".to_owned()));
-    Ok(next.render()?)
+    set_status(&page.source, Status::Deprecated)
+        .map_err(|e| anyhow::anyhow!("the status of `{}` cannot be edited in place: {e}", page.id))
 }
 
 #[cfg(test)]
@@ -1057,6 +1074,40 @@ scalars:
         )
         .unwrap();
         assert!(p.diff.contains("+status: deprecated"));
+    }
+
+    /// A page whose header `vault apply` could not write without changing
+    /// more than is signed is blocked before anybody is asked to sign.
+    #[test]
+    fn a_header_the_applier_cannot_edit_is_a_blocker() {
+        let anchored = GOOD.replace("quality: 0.35", "quality: &q 0.35");
+        let vault = vault_of(vec![("A", &anchored)]);
+        let corpus = Corpus::build(&vault, &vocab());
+        let (_dir, root) = manifest(&[("A", &anchored.replace("body", "a better body"))]);
+        let p = build(
+            &vault,
+            &corpus,
+            &vocab(),
+            "g",
+            &options(Level::Content, Some(root)),
+        )
+        .unwrap();
+        assert!(
+            p.blockers.iter().any(|b| b.code == "HEADER_NOT_EDITABLE"),
+            "{:?}",
+            p.blockers
+        );
+        let demotion = build(
+            &vault,
+            &corpus,
+            &vocab(),
+            "g",
+            &options(Level::Demotion, None),
+        );
+        assert!(demotion
+            .unwrap_err()
+            .to_string()
+            .contains("cannot be edited in place"));
     }
 
     #[test]
