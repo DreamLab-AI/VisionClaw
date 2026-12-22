@@ -406,18 +406,19 @@ pub enum BodyBinding {
     /// every mutating route.
     #[default]
     Required,
-    /// The route takes an optional body; when one is supplied the tag must
-    /// match, but a body with no tag is tolerated. Retained for the legacy
-    /// callers that pass a body through a shared helper which cannot yet say
-    /// whether the route needs it bound. New routes must not choose this.
-    RequiredWhenTagged,
+    /// For a shared helper that cannot say whether the route takes a body. A
+    /// body the caller supplies must be bound, exactly as under
+    /// [`BodyBinding::Required`]. With no body supplied, a `payload` tag is not
+    /// checked: the caller may not have read the body yet, so its absence here
+    /// proves nothing. New routes must not choose this.
+    RequiredWhenSupplied,
 }
 
 /// Validate a NIP-98 token with the route's declared body binding (ADR-2002).
 ///
-/// [`validate_nip98_token`] delegates here with [`BodyBinding::RequiredWhenTagged`],
-/// preserving the pre-ADR-2002 behaviour for existing callers; a route that
-/// mutates state should call this directly with [`BodyBinding::Required`].
+/// [`validate_nip98_token`] delegates here with
+/// [`BodyBinding::RequiredWhenSupplied`]; a route that mutates state should call
+/// this directly with [`BodyBinding::Required`].
 pub fn validate_nip98_token_bound(
     token: &str,
     expected_url: &str,
@@ -445,7 +446,7 @@ pub fn validate_nip98_token_bound(
 
 /// The binding [`validate_nip98_token`] applies for callers that do not declare
 /// one.
-const SHARED_BINDING: BodyBinding = BodyBinding::RequiredWhenTagged;
+const SHARED_BINDING: BodyBinding = BodyBinding::RequiredWhenSupplied;
 
 pub fn validate_nip98_token(
     token: &str,
@@ -557,13 +558,13 @@ fn validate_nip98_token_at(
         }
         (BodyBinding::NoBody, _, None) => {}
 
-        // Body must be bound: an absent tag leaves the body unauthenticated.
-        (BodyBinding::Required, Some(body), Some(token_hash)) => {
-            if compute_payload_hash(body) != token_hash {
+        // A supplied body must be bound: an absent tag leaves it unauthenticated.
+        (BodyBinding::Required | BodyBinding::RequiredWhenSupplied, Some(body), Some(hash)) => {
+            if compute_payload_hash(body) != hash {
                 return Err(Nip98ValidationError::PayloadHashMismatch);
             }
         }
-        (BodyBinding::Required, Some(_), None) => {
+        (BodyBinding::Required | BodyBinding::RequiredWhenSupplied, Some(_), None) => {
             return Err(Nip98ValidationError::PayloadHashMissing)
         }
         // No body supplied on a body-binding route: the tag, if present, has
@@ -572,14 +573,8 @@ fn validate_nip98_token_at(
             return Err(Nip98ValidationError::PayloadHashMismatch)
         }
         (BodyBinding::Required, None, None) => {}
-
-        // Legacy tolerance: compare only when both halves are present.
-        (BodyBinding::RequiredWhenTagged, Some(body), Some(token_hash)) => {
-            if compute_payload_hash(body) != token_hash {
-                return Err(Nip98ValidationError::PayloadHashMismatch);
-            }
-        }
-        (BodyBinding::RequiredWhenTagged, _, _) => {}
+        // The caller has not said there is no body, so the tag proves nothing.
+        (BodyBinding::RequiredWhenSupplied, None, _) => {}
     }
 
     // Verify the Nostr event signature
@@ -1517,13 +1512,14 @@ mod tests {
         let url = "https://example.org/api/mutate";
         let unbound = token_for(&keys, url, "POST", None);
 
-        // The legacy policy accepts it — this is the behaviour the ADR names.
-        assert!(
-            validate_nip98_token(&unbound, url, "POST", Some("{\"drop\":\"everything\"}")).is_ok(),
-            "the legacy policy is the reproduced gap"
-        );
+        // Refused through the shared entry point, which accepted it until the
+        // conformance corpus was run (ADR-2002, 2026-12-21).
+        assert!(matches!(
+            validate_nip98_token(&unbound, url, "POST", Some("{\"drop\":\"everything\"}")),
+            Err(Nip98ValidationError::PayloadHashMissing)
+        ));
 
-        // The route-declared policy refuses it.
+        // The route-declared policy refuses it too.
         assert!(matches!(
             validate_nip98_token_bound(
                 &unbound,
@@ -1600,21 +1596,23 @@ mod tests {
         assert!(validate_nip98_token_bound(&plain, url, "GET", None, BodyBinding::NoBody).is_ok());
     }
 
-    /// The legacy policy remains what the existing callers get, so the change
-    /// is additive rather than a silent behavioural break.
+    /// A caller that has not read the body still authenticates a token that
+    /// carries a payload tag; one that supplies a body has it checked.
     #[test]
-    fn the_default_policy_is_strict_and_legacy_callers_are_unchanged() {
+    fn the_default_policy_is_strict_and_the_shared_one_checks_a_supplied_body() {
         // The DEFAULT for a newly written route is the strict one...
         assert_eq!(BodyBinding::default(), BodyBinding::Required);
 
         let keys = Keys::generate();
         let url = "https://example.org/api/mutate";
         let bound = token_for(&keys, url, "POST", Some("{\"a\":1}"));
-        // Mismatch is still caught under the legacy policy.
+        // A substituted body is refused by the shared entry point...
         assert!(matches!(
             validate_nip98_token(&bound, url, "POST", Some("{\"a\":2}")),
             Err(Nip98ValidationError::PayloadHashMismatch)
         ));
+        // ...and a caller with no body in hand is not refused for the tag.
+        assert!(validate_nip98_token(&bound, url, "POST", None).is_ok());
     }
 
     /// Every binding policy claims the event id exactly once, so declaring a

@@ -228,3 +228,27 @@ Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golde
 ## Re-verification — 2026-12-20 (`f397dbcfd`)
 
 Governed change in `aafb185d2..f397dbcfd` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `docs/SECURITY-profiles.md` changed only in its "Who may approve a change to shared knowledge" section (approver-roster labels, the agent-only sign-off setting and its production acknowledgement, headset signing through NIP-46). The NIP-98 replay-resistance section and `src/utils/nip98.rs` are untouched. The decision holds.
+
+## Conformance corpus — 2026-12-21
+
+The forum's NIP-98 corpus (`contracts/nip98/v1`, nostr-rust-forum `8ee00aaf`, 17 signed vectors) is
+vendored at `tests/fixtures/nip98/v1/` and run by `src/utils/nip98/conformance.rs` through
+`validate_nip98_token_at`, the function every entry point now ends in, with the vector's clock and
+the production admission code.
+
+- **A route that declares its binding** (`/pay`, the session-key bind) agrees with all 17.
+- **`validate_nip98_token` given a body** accepted `payload-tag-missing`, a signed request whose
+  token does not cover its body. The verifier was wrong. The policy is now
+  `BodyBinding::RequiredWhenSupplied` (was `RequiredWhenTagged`): a supplied body must be bound.
+  It now agrees with all 17. No production caller supplied a body, so no route changes.
+- **`validate_nip98_token` given no body** still accepts `payload-tag-missing` and
+  `payload-mismatch`. This is a live gap, recorded in the test as a known difference: the REST gate
+  (`src/utils/auth.rs`), the settings extractor and the Solid proxy authenticate before the body is
+  read, so on those mutating routes a signature does not cover the body even when the client tagged
+  it. Within the freshness window, whoever can alter a request in transit can change its body.
+  Closing it means buffering the body before authentication, and refusing untagged clients is a
+  choice for the owner.
+
+The corpus does not cover `urls_match`, which is looser than the corpus's equality rule: it ignores
+the scheme, accepts an origin-form `u`, and drops an `/api` prefix and trailing slashes. The
+decision (two replay layers, one single-use cache per process) is unchanged.

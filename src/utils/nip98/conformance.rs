@@ -79,11 +79,7 @@ impl Caller {
     fn known_differences(self) -> &'static [(&'static str, &'static str, &'static str)] {
         match self {
             Caller::DeclaresItsBinding => &[],
-            Caller::SuppliesTheBody => &[(
-                "payload-tag-missing",
-                "ok",
-                "the shared policy lets an unbound body through; to be fixed (ADR-2002)",
-            )],
+            Caller::SuppliesTheBody => &[],
             Caller::HasNotReadTheBody => &[
                 (
                     "payload-mismatch",
