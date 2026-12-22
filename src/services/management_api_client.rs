@@ -170,6 +170,8 @@ pub enum ManagementApiError {
     Timeout,
     /// No Management API host is configured (`MANAGEMENT_API_HOST` unset).
     NotConfigured,
+    /// The id is not one the Management API mints; nothing was sent.
+    InvalidId,
 }
 
 impl std::fmt::Display for ManagementApiError {
@@ -186,6 +188,7 @@ impl std::fmt::Display for ManagementApiError {
             ManagementApiError::NotConfigured => {
                 write!(f, "Management API not configured (set MANAGEMENT_API_HOST)")
             }
+            ManagementApiError::InvalidId => write!(f, "Not a Management API id"),
         }
     }
 }
@@ -239,6 +242,22 @@ impl ManagementApiClient {
     /// Whether a Management API host is configured.
     pub fn is_configured(&self) -> bool {
         self.base_url.is_some()
+    }
+
+    /// `id` as one segment of a request path. The API mints its ids (URNs:
+    /// letters, digits, `:`, `.`, `_`, `-`), and an id also comes from the
+    /// caller of this server, so anything else is refused rather than sent:
+    /// `../` or `?` would turn the call into another one, made with the key.
+    fn id_segment(id: &str) -> Result<String, ManagementApiError> {
+        let minted = (1..=256).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
+            && !id.bytes().all(|b| b == b'.');
+        if !minted {
+            return Err(ManagementApiError::InvalidId);
+        }
+        Ok(crate::services::github::url_path::encode_path_segment(id))
     }
 
     fn base(&self) -> Result<&str, ManagementApiError> {
@@ -363,7 +382,7 @@ impl ManagementApiClient {
     }
 
     pub async fn get_task_status(&self, task_id: &str) -> Result<TaskStatus, ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base()?, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, Self::id_segment(task_id)?);
 
         debug!("[ManagementApiClient] Getting task status: {}", task_id);
 
@@ -462,7 +481,7 @@ impl ManagementApiClient {
     }
 
     pub async fn stop_task(&self, task_id: &str) -> Result<(), ManagementApiError> {
-        let url = format!("{}/v1/tasks/{}", self.base()?, task_id);
+        let url = format!("{}/v1/tasks/{}", self.base()?, Self::id_segment(task_id)?);
 
         info!("[ManagementApiClient] Stopping task: {}", task_id);
 
@@ -583,7 +602,11 @@ impl ManagementApiClient {
         user_context: &UserContext,
         epic_bead_id: Option<&str>,
     ) -> Result<Vec<crate::types::user_context::RoleTask>, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/execute", self.base()?, brief_id);
+        let url = format!(
+            "{}/v1/briefs/{}/execute",
+            self.base()?,
+            Self::id_segment(brief_id)?
+        );
 
         let mut body = serde_json::json!({
             "brief_path": brief_path,
@@ -631,7 +654,11 @@ impl ManagementApiClient {
         role_tasks: &[crate::types::user_context::RoleTask],
         user_context: &UserContext,
     ) -> Result<String, ManagementApiError> {
-        let url = format!("{}/v1/briefs/{}/debrief", self.base()?, brief_id);
+        let url = format!(
+            "{}/v1/briefs/{}/debrief",
+            self.base()?,
+            Self::id_segment(brief_id)?
+        );
 
         let body = serde_json::json!({
             "role_responses": role_tasks.iter().map(|rt| serde_json::json!({
@@ -722,6 +749,84 @@ mod tests {
             Err(ManagementApiError::NotConfigured)
         ));
         assert!(ManagementApiClient::new("h".into(), 1, "k".into()).is_configured());
+    }
+
+    /// Ids that would leave their place in the path of a request.
+    const HOSTILE_IDS: [&str; 10] = [
+        "../status",
+        "..",
+        ".",
+        "a/../../v1/status",
+        "t1?x=1",
+        "t1#frag",
+        "a%2fb",
+        "%2e%2e",
+        "http://169.254.169.254/latest",
+        "",
+    ];
+
+    #[tokio::test]
+    async fn an_id_that_leaves_its_path_segment_is_never_sent() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = ManagementApiClient::new("127.0.0.1".into(), port, "key".into());
+        let user = UserContext {
+            user_id: "u".into(),
+            pubkey: "p".into(),
+            display_name: "n".into(),
+            session_id: "s".into(),
+            is_power_user: false,
+        };
+        let wait = std::time::Duration::from_millis(500);
+        for id in HOSTILE_IDS {
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.get_task_status(id)) => false,
+            };
+            assert!(!sent, "task status sent {id:?}");
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.stop_task(id)) => false,
+            };
+            assert!(!sent, "stop sent {id:?}");
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.create_debrief(id, &[], &user)) => false,
+            };
+            assert!(!sent, "debrief sent {id:?}");
+            let sent = tokio::select! {
+                _ = listener.accept() => true,
+                _ = tokio::time::timeout(wait, client.execute_brief(id, "b", &[], &user, None)) => false,
+            };
+            assert!(!sent, "brief sent {id:?}");
+        }
+    }
+
+    /// The Management API mints its ids as URNs, so a colon is part of one.
+    #[tokio::test]
+    async fn a_minted_task_id_reaches_the_api_as_it_is() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let id = format!(
+            "urn:agentbox:activity:{}:sha256-12-0a1b2c3d4e5f",
+            "0".repeat(64)
+        );
+        let served = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            stream.write_all(reply).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let client = ManagementApiClient::new("127.0.0.1".into(), port, "key".into());
+        client.stop_task(&id).await.unwrap();
+        let request = served.await.unwrap();
+        assert!(
+            request.starts_with(&format!("DELETE /v1/tasks/{id} HTTP/1.1")),
+            "{request}"
+        );
     }
 
     #[test]
