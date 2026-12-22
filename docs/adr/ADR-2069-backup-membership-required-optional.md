@@ -70,3 +70,13 @@ fi
 
 No code was changed. `docs/DATA-authority-erasure.md` was edited in the same change to replace the
 incorrect sentence and to record this ADR under `## Remediation — 2026-09-05`.
+
+## Correction — 2026-12-21 (a fourth required member; Oxigraph has a backup)
+
+Two statements above are out of date, and both of this record's review triggers have fired.
+`REQUIRED_DBS` in `scripts/backup-sqlite.sh:75` has a fourth member, `shares.sqlite3`. Oxigraph is
+no longer without a backup: `crates/visionclaw-backup` (ADR-2103, on `main` since merge
+`4f02b817c`, 2026-11-16) dumps it, and applies this record's contract to its own run, with Oxigraph
+and the same four databases required and `liveness` optional
+(`crates/visionclaw-backup/src/run.rs:16-24`). The membership decision holds in both tools.
+There is still no cross-store consistent restore. Checked by reading.
