@@ -1863,7 +1863,7 @@ async fn an_access_document_needs_control() {
     assert_eq!(code, 422, "the owner: POST of what holds no rules");
     let patch = [("Content-Type", "application/sparql-update")];
     let code = pod_ask(&w, &w.editor, "PATCH", &rule, &patch).await;
-    assert_eq!(code, 422, "the owner: PATCH that leaves no rules");
+    assert_eq!(code, 409, "the owner: PATCH of what is not N-Triples");
     let (code, _) = pod(&w, &w.editor, "GET", &rule, "").await;
     assert_eq!(code, 200, "the owner still controls the folder");
 }
@@ -2056,6 +2056,143 @@ async fn a_rule_that_cannot_be_read_is_not_an_absent_one() {
         let code = pod_ask(&w, &w.other_editor, method, &path, &more).await;
         assert_eq!(code, 403, "{method}");
     }
+}
+
+/// `PATCH` as SPARQL, and its answer.
+async fn patch(w: &World, keys: &Keys, path: &str, update: &str) -> (u16, String) {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, "PATCH", &url, 0);
+    let reply = reqwest::Client::new()
+        .patch(url)
+        .header("Authorization", as_header(&event))
+        .header("Content-Type", "application/sparql-update")
+        .body(update.to_string())
+        .send()
+        .await
+        .unwrap();
+    (reply.status().as_u16(), reply.text().await.unwrap())
+}
+
+/// A patch changes what a document says; one the server cannot read stays as it
+/// is, and nothing is stored.
+#[actix_web::test]
+async fn a_patch_never_replaces_what_it_cannot_read() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let add = r#"INSERT DATA { <http://e/s> <http://e/p> "new" . }"#;
+    let acl = "http://www.w3.org/ns/auth/acl#";
+    let a_reader = format!(
+        "INSERT DATA {{ <http://e/#r> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{acl}Authorization> . \
+         <http://e/#r> <{acl}agent> <did:nostr:{}> . <http://e/#r> <{acl}accessTo> <http://e/> . \
+         <http://e/#r> <{acl}default> <http://e/> . <http://e/#r> <{acl}mode> <{acl}Read> . }}",
+        w.other_editor.public_key().to_hex()
+    );
+    // The rule the server itself wrote, and the owner still rules.
+    let rule = format!("{home}/.acl");
+    let (_, rules) = pod(&w, &w.editor, "GET", &rule, "").await;
+    let (code, said) = patch(&w, &w.editor, &rule, &a_reader).await;
+    assert_eq!(code, 409, "{said}");
+    assert_eq!(
+        pod(&w, &w.editor, "GET", &rule, "").await,
+        (200, rules.clone())
+    );
+    assert_eq!(pod(&w, &w.editor, "PUT", &rule, &rules).await.0, 201);
+
+    let root = w._data.path().join("solid");
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let triple = "<http://e/s> <http://e/p> \"";
+    for (name, body) in [
+        ("json", br#"{"a": 1}"#.to_vec()),
+        (
+            "turtle",
+            b"@prefix e: <http://e/> .\ne:s e:p 1 ; e:q 2 .".to_vec(),
+        ),
+        ("text", b"plain words".to_vec()),
+        (
+            "part",
+            format!("{triple}old\" .\nnot a triple\n").into_bytes(),
+        ),
+        ("latin1", [triple.as_bytes(), b"caf\xe9\" .\n"].concat()),
+    ] {
+        let at = root.join(&npub).join("preferences").join(name);
+        std::fs::write(&at, &body).unwrap();
+        let path = format!("{home}/preferences/{name}");
+        let (code, said) = patch(&w, &w.editor, &path, add).await;
+        assert_eq!(code, 409, "{name}: {said}");
+        assert_eq!(std::fs::read(&at).unwrap(), body, "{name}");
+    }
+
+    // One it can read keeps what it said, and one that is not there is made.
+    let path = format!("{home}/preferences/triples");
+    let old = format!("{triple}old\" .\n");
+    assert_eq!(pod(&w, &w.editor, "PUT", &path, &old).await.0, 201);
+    assert_eq!(patch(&w, &w.editor, &path, add).await.0, 200);
+    let (_, now) = pod(&w, &w.editor, "GET", &path, "").await;
+    assert!(now.contains("\"old\"") && now.contains("\"new\""), "{now}");
+    let absent = format!("{home}/preferences/absent");
+    assert_eq!(patch(&w, &w.editor, &absent, add).await.0, 201);
+
+    // A rule kept as triples can be patched, but not until none is left.
+    let rule = format!("{home}/inbox/note.acl");
+    let owned: String = [
+        (
+            &"http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string(),
+            format!("{acl}Authorization"),
+        ),
+        (
+            &format!("{acl}agent"),
+            format!("did:nostr:{}", w.editor.public_key().to_hex()),
+        ),
+        (&format!("{acl}accessTo"), "./".to_string()),
+        (&format!("{acl}default"), "./".to_string()),
+        (&format!("{acl}mode"), format!("{acl}Control")),
+        (&format!("{acl}mode"), format!("{acl}Read")),
+    ]
+    .map(|(what, value)| format!("<http://e/#own> <{what}> <{value}> .\n"))
+    .concat();
+    let (code, said) = pod(&w, &w.editor, "PUT", &rule, &owned).await;
+    assert_eq!(code, 201, "{said}");
+    let (code, said) = patch(&w, &w.editor, &rule, "DELETE WHERE { ?s ?p ?o }").await;
+    assert_eq!(code, 422, "{said}");
+    assert_eq!(pod(&w, &w.editor, "GET", &rule, "").await, (200, owned));
+    let (code, said) = patch(&w, &w.editor, &rule, &a_reader).await;
+    assert_eq!(code, 200, "{said}");
+    let (code, now) = pod(&w, &w.editor, "GET", &rule, "").await;
+    assert_eq!(code, 200, "the owner still controls it");
+    let guest = w.other_editor.public_key().to_hex();
+    assert!(now.contains("#own>") && now.contains(&guest), "{now}");
+}
+
+/// `If-None-Match: *` means "only if there is none"; a document that is there
+/// and cannot be read is not none.
+#[actix_web::test]
+async fn a_document_that_cannot_be_read_is_not_an_absent_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let outside = w._data.path().join("outside");
+    std::fs::write(&outside, "elsewhere").unwrap();
+    let at = w._data.path().join("solid").join(npub).join("inbox/link");
+    std::os::unix::fs::symlink(&outside, &at).unwrap();
+    let there = || {
+        std::fs::symlink_metadata(&at)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    };
+    let path = format!("{home}/inbox/link");
+    let code = pod_ask(&w, &w.editor, "PUT", &path, &[("If-None-Match", "*")]).await;
+    assert_eq!((code, there()), (500, true), "PUT");
+    let (code, _) = patch(
+        &w,
+        &w.editor,
+        &path,
+        "INSERT DATA { <http://e/s> <http://e/p> 1 . }",
+    )
+    .await;
+    assert_eq!((code, there()), (500, true), "PATCH");
 }
 
 /// `solid-0.1`: one line of text to a frame.

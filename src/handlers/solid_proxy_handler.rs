@@ -609,7 +609,18 @@ async fn handle_put(
         }
     } else {
         // Check preconditions
-        let existing_etag = storage.head(path).await.ok().map(|m| m.etag);
+        let existing_etag = match storage.head(path).await {
+            Ok(meta) => Some(meta.etag),
+            Err(PodError::NotFound(_)) => None,
+            // It is there, or may be: `If-None-Match: *` must not take it for absent.
+            Err(e) => {
+                error!("Storage HEAD for PUT error on {}: {}", path, e);
+                return HttpResponse::InternalServerError().json(SolidProxyError {
+                    error: "Storage error".to_string(),
+                    details: Some(e.to_string()),
+                });
+            }
+        };
         let if_match = req.headers().get("if-match").and_then(|v| v.to_str().ok());
         let if_none_match = req
             .headers()
@@ -834,11 +845,22 @@ async fn handle_patch(
 
     match current {
         Ok((current_body, _meta)) => {
-            // Parse current body as N-Triples graph for RDF patches
-            let current_str = String::from_utf8_lossy(&current_body).to_string();
-            let graph = match ldp::Graph::parse_ntriples(&current_str) {
-                Ok(g) => g,
-                Err(_) => ldp::Graph::new(), // Non-RDF resource, start empty
+            // What the patch does not mention has to survive it, so a document
+            // that cannot be read whole is not patched.
+            let read = std::str::from_utf8(&current_body)
+                .map_err(|e| e.to_string())
+                .and_then(|text| ldp::Graph::parse_ntriples(text).map_err(|e| e.to_string()));
+            let graph = match read {
+                Ok(graph) => graph,
+                Err(why) => {
+                    return HttpResponse::Conflict().json(SolidProxyError {
+                        error: "The stored document cannot be patched".to_string(),
+                        details: Some(format!(
+                            "It is not N-Triples, and was left as it is ({why}). \
+                             Read it, change it and store it with PUT"
+                        )),
+                    });
+                }
             };
 
             let outcome = match dialect {

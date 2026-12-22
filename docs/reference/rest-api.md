@@ -1566,9 +1566,10 @@ Replace resource. Supports `If-Match` for optimistic concurrency.
 
 #### POST /solid/{path}
 
-Create resource in container. Optional `Slug` header for suggested name.
+Create resource in container, with or without the container's trailing `/`. Optional `Slug` header for
+suggested name. The container's own access rule decides.
 
-**Response**: 201 Created with `Location` header.
+**Response**: 201 Created with `Location` header; 405 if `{path}` is a file.
 
 #### DELETE /solid/{path}
 
@@ -1579,16 +1580,16 @@ Remove resource. Returns 204 No Content.
 Apply partial update using SPARQL UPDATE or N3 Patch.
 
 ```http
-PATCH /solid/pods/npub1abc.../profile/card
+PATCH /solid/npub1abc.../preferences/theme.nt
 Content-Type: application/sparql-update
 
-PREFIX foaf: <http://xmlns.com/foaf/0.1/>
-DELETE { <#me> foaf:name ?old }
-INSERT { <#me> foaf:name "New Name" }
-WHERE { <#me> foaf:name ?old }
+INSERT DATA { <https://example.org/me> <https://example.org/theme> "dark" . }
 ```
 
-**Response** (200 OK): `{ "success": true, "triples": { "added": 1, "removed": 1 } }`
+**Response**: 200 OK with an `ETag`; 201 Created if there was no such document. The result is stored as
+N-Triples. The server patches only what it can read, which is N-Triples: any other stored document
+(JSON-LD, Turtle, plain text), the pod's own `.acl` and `profile/card` among them, gets 409 Conflict and
+stays as it is. Read it, change it and store it with `PUT`.
 
 ### Solid Pod Error Codes
 
