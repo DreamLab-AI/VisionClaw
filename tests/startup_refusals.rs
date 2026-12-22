@@ -14,7 +14,8 @@
 //!   sign-off is enabled by default, and goes on starting (the test stops it
 //!   there, before it reaches the device);
 //! * a data directory another server is using refuses start-up, since what
-//!   makes a signature single-use is in one process's memory.
+//!   makes a signature single-use is in one process's memory;
+//! * a first word that is no command starts no server.
 //!
 //! The route table is not built here: it is constructed inside
 //! `HttpServer::new` from the application state, which needs the GPU actors,
@@ -40,6 +41,8 @@ fn server(dir: &tempfile::TempDir) -> Command {
         .env("RUST_LOG", "info")
         .env("NO_COLOR", "1")
         .env("SYSTEM_NETWORK_PORT", "0")
+        .env("BIND_ADDRESS", "127.0.0.1")
+        .env("SOLID_DATA_ROOT", dir.path().join("solid"))
         .env("LOG_DIR", dir.path().join("logs"))
         .env("TELEMETRY_LOG_DIR", dir.path().join("telemetry"))
         .env_remove(APPROVERS)
@@ -201,4 +204,22 @@ fn a_data_directory_in_use_refuses_start_up() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(stores, ["visionclaw-server.lock"], "no store was opened");
+}
+
+/// A command the program does not know is a mistake, not a request to serve.
+/// The directory is claimed, so that nothing would be served here either way.
+#[test]
+fn an_unknown_command_starts_no_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
+    for word in ["root-acces-rule", "serve", "help"] {
+        let mut cmd = server(&dir);
+        cmd.env("DATA_DIR", &data).args([word, "--apply"]);
+        let (code, out) = run_to_exit(cmd);
+        assert_eq!(code, Some(2), "{word}: {out}");
+        assert!(out.contains("unknown command"), "{word}: {out}");
+        assert!(out.contains("root-access-rule"), "{word}: {out}");
+    }
+    assert!(!dir.path().join("solid").exists(), "no store was opened");
 }
