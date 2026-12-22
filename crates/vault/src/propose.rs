@@ -53,6 +53,8 @@ pub struct Options {
     pub proposer: String,
     /// `now`, ISO-8601, so the whole thing stays deterministic under test.
     pub now: time::OffsetDateTime,
+    /// The corpus's principal roster (`ontology/attribution.yaml`).
+    pub roster: vault_core::roster::Roster,
 }
 
 /// Locate the subject page by id, title or `resource` IRI.
@@ -569,13 +571,21 @@ pub fn build_with_certificates(
     }
 
     // An edit made since the page's last reviewed change is not in the diff,
-    // so nobody would be shown it, and the new stamp would cover it.
+    // so nobody would be shown it, and the new stamp would cover it. And no diff
+    // writes, or takes away, the record of a review.
     for change in &effective {
-        if let Some(Err(e)) = change
-            .before
-            .as_deref()
-            .map(vault_core::apply::check_own_stamp)
-        {
+        let before = change.before.as_deref();
+        if let Some(Err(e)) = before.map(vault_core::apply::decision_stamps) {
+            push_unique(&mut blockers, Blocker::new("MALFORMED", format!("`{}` as it is now: {e}", change.id)));
+            continue;
+        }
+        if let Err(e) = vault_core::apply::check_review_entries(before, &change.after, &options.roster) {
+            push_unique(&mut blockers, Blocker::new(
+                "REVIEW_STAMP_CHANGED",
+                format!("the proposed `{}` cannot be reviewed: {e}", change.id),
+            ));
+        }
+        if let Some(Err(e)) = before.map(vault_core::apply::check_own_stamp) {
             push_unique(&mut blockers, Blocker::new(
                 "EDITED_AFTER_REVIEW",
                 format!("`{}` was edited after its last reviewed change ({e}); put the page back as it was reviewed (`git log` has it) and propose the edit itself", change.id),
@@ -839,6 +849,7 @@ scalars:
             diff_source,
             proposer: "process:vault/1.0".into(),
             now: time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap(),
+            roster: vault_core::roster::Roster::default(),
         }
     }
 

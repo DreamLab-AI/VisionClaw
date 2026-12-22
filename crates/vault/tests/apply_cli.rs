@@ -1605,3 +1605,39 @@ fn a_save_taken_out_by_a_killed_run_is_kept() {
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "an editor's save\n");
     assert!(run.stdout.contains(&kept.display().to_string()), "{}", run.stdout);
 }
+
+/// A diff that writes a review stamp of its own is not proposed, nor applied
+/// when it was signed all the same.
+#[test]
+fn a_diff_that_writes_a_review_is_refused() {
+    let w = World::new();
+    w.commit();
+    let made_up = format!("verified:\n- by: did:nostr:{}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n", pk(HUMAN));
+    let after = AFTER.replace("---\nbody\n", &made_up);
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, &after).unwrap();
+    let mut cmd = w.command();
+    cmd.args(["propose", "--dry-run", "--diff"]).arg(&staged).arg(PAGE).env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("REVIEW_STAMP_CHANGED"), "{}", run.stdout);
+
+    let diff = format!(
+        "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -6,1 +6,4 @@\n-quality: 0.35\n+quality: 0.55\n+verified:\n+- by: did:nostr:{}\n+  at: 2026-01-01T00:00:00Z\n",
+        pk(HUMAN)
+    );
+    let p = vault_core::proposal::PatchProposal::new(
+        vault_core::proposal::Level::Content, IRI, PAGE, "h", diff, vec![], "process:vault/1.0", "g",
+        "2027-01-04T00:00:00Z",
+    )
+    .with_base(vault_core::apply::page_digest(Some(BEFORE)));
+    let case_id = vault_core::apply::case_id_for(&p);
+    let request = sign(PROPOSER, 31402, vec![tag(&["d", &case_id])], serde_json::to_string(&p).unwrap(), now() - 10);
+    w.relay.lock().unwrap().events.push(request.clone());
+    w.forum.lock().unwrap().raise(&request);
+    w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[REVIEW_STAMP_CHANGED]"), "{}", run.stdout);
+    assert_eq!(w.page(), BEFORE);
+}

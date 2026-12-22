@@ -812,6 +812,7 @@ fn run() -> anyhow::Result<ExitCode> {
             );
             let generation =
                 build::generation::generation_id(&build::generation::git_sha(&root), dirty);
+            let roster = vault_core::roster::Roster::load(&root).map_err(anyhow::Error::msg)?;
             let options = propose::Options {
                 subject: args.iri.clone(),
                 title: args.title.clone(),
@@ -820,6 +821,7 @@ fn run() -> anyhow::Result<ExitCode> {
                 diff_source: args.diff.clone(),
                 proposer: args.proposer.clone(),
                 now: time::OffsetDateTime::now_utc(),
+                roster,
             };
             let built =
                 propose::build_with_certificates(&vault, &corpus, &vocab, &generation, &options)?;
