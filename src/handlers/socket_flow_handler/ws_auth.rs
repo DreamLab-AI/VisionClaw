@@ -227,19 +227,6 @@ pub(crate) fn frame_credential(msg: &serde_json::Value) -> Option<(WsCarrier, Ws
     ))
 }
 
-/// May this socket identity change shared layout (drag)? The REST rule for
-/// any mutation under `/api` (`RbacGate`: `WriteGraph`, so Editor or above).
-pub(crate) fn may_write_graph(pubkey: Option<&str>, access: &AccessLevel) -> bool {
-    pubkey.is_some() && access.has_permission(&AccessLevel::WriteGraph)
-}
-
-/// May this socket identity pin or unpin nodes? REST's `/api/physics/nodes/pin`
-/// needs `WriteGraph` from the gate and the power-user flag
-/// (`physics_handler::pin_nodes`); the socket now asks for the same.
-pub(crate) fn may_pin(pubkey: Option<&str>, access: &AccessLevel, is_power_user: bool) -> bool {
-    may_write_graph(pubkey, access) && is_power_user
-}
-
 /// What a refused layout message is answered with: the role the caller has,
 /// what the message needs, and a sentence to show the user.
 #[derive(Debug, PartialEq, Eq)]
@@ -297,6 +284,19 @@ pub(crate) fn layout_refusal(
         requires: "editor",
         message: format!("{have} {need} An administrator can grant it."),
     })
+}
+
+/// May this socket identity change shared layout (drag)? The REST rule for
+/// any mutation under `/api` (`RbacGate`: `WriteGraph`, so Editor or above).
+pub(crate) fn may_write_graph(pubkey: Option<&str>, access: &AccessLevel) -> bool {
+    pubkey.is_some() && access.has_permission(&AccessLevel::WriteGraph)
+}
+
+/// May this socket identity pin or unpin nodes? REST's `/api/physics/nodes/pin`
+/// needs `WriteGraph` from the gate and the power-user flag
+/// (`physics_handler::pin_nodes`); the socket now asks for the same.
+pub(crate) fn may_pin(pubkey: Option<&str>, access: &AccessLevel, is_power_user: bool) -> bool {
+    may_write_graph(pubkey, access) && is_power_user
 }
 
 #[cfg(test)]
