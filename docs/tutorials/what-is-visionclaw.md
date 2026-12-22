@@ -101,7 +101,7 @@ You do not need any of this to use VisionClaw, but it helps to know the shape of
 | Backend | Rust + Actix. A hexagonal (hexser) design with 44 command and query handlers, 9 ports and 12 adapters, organised across 8 workspace crates. No message bus — handlers dispatch directly (ADR-089). |
 | Live system | 35 Actix actors supervise the running stack (19 service + 16 GPU), plus a per-connection WebSocket session actor for each client. |
 | Graph store | Embedded **Oxigraph** RDF triple store (W3C SPARQL 1.1), in-process. SQLite holds settings. No Neo4j, no external database, no separate DB browser. |
-| Ontology | **Whelk-rs** OWL 2 EL reasoner with SHACL-lite and JSON-LD validation, and PROV-O provenance on every inferred fact (PRD-022). Exposed to agents through 7 MCP tools (discover, read, query, traverse, propose, validate, status). |
+| Ontology | **Whelk-rs** OWL 2 EL reasoner with SHACL-lite and JSON-LD validation, and PROV-O provenance on every inferred fact (PRD-022). Exposed to agents through 7 MCP tools (discover, read, query, traverse, validate, check, status). |
 | GPU physics | 82 CUDA kernels across 9 source files. The full graph (17,147 nodes captured live) lays out interactively on the GPU; the CPU path stays usable to roughly 10K nodes. |
 | Client | React + Three.js / React Three Fiber, organised into 16 feature modules. Renders the live graph smoothly while positions stream in. |
 | Wire protocol | Binary WebSocket. The default V4 format sends only deltas; the fixed frame formats are 36 bytes per node (V2) and 52 bytes (V3). All far smaller than JSON. |
@@ -118,7 +118,7 @@ You now have the mental model. Time to run it.
 1. **[Installation](installation.md)** — get the stack up with Docker, or build it natively with GPU support.
 2. **[Build your first graph](first-graph.md)** — go from a fresh install to a live 3D knowledge graph with agents running, step by step.
 
-When you are ready to grow your own ontology, [Promoting a Note to the Ontology](promote-note-to-ontology.md) walks through turning a single vault page into a live OWL class.
+When you are ready to grow your own ontology, [Promoting a Note to the Ontology](promote-note-to-ontology.md) says where decisions on proposed changes are made.
 
 ---
 

@@ -75,7 +75,6 @@ cargo test --features memory-backend # Memory backend tests
 
 Not applicable as a library. Consumer-side pod data backup:
 - **VisionClaw**: Pod data in configured `SOLID_POD_DATA_DIR`
-- **agentbox**: `/data/pods/` in container (see agentbox-runbook.md)
 
 ## RTO / RPO Targets
 

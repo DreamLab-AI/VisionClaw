@@ -185,9 +185,13 @@ Agents reason over the ontology through **7 MCP ontology tools** (`crates/vision
 | `ontology_read` | read a note with full ontology context and inferred axioms |
 | `ontology_query` | validated read-only graph query |
 | `ontology_traverse` | walk the ontology graph from a start IRI to a depth |
-| `ontology_propose` | propose a new note or amendment (staged → PR) |
+| `ontology_check` | check a claim against the reasoned ontology |
 | `ontology_validate` | check candidate axioms for Whelk consistency |
 | `ontology_status` | reasoner / store health and statistics |
+
+`POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
+
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 SPARQL reaches the store through a fenced read path. `clamp_select_limit` injects or clamps a top-level `LIMIT` (default and hard cap 10,000 rows); serialisation enforces an 8 MB byte ceiling; `validate_read_only_sparql` rejects mutations; and the SPARQL `SERVICE` keyword is blocked at the handler boundary to prevent SSRF and data exfiltration (auth enforcement, ADR-011). The legacy Cypher endpoint was removed in the Oxigraph migration; tool inputs that still carry a `cypher` field resolve against Oxigraph via SPARQL for backward compatibility.
 
@@ -197,7 +201,7 @@ The pervasive ontology binding (ADR-112, `ontology_ask`) layers a budget-bounded
 
 ## 8. Crate layout and actor wiring
 
-The ontology subsystem is the `visionclaw-ontology` crate, extracted under the hexagonal modularisation (ADR-090 Phase A4). It is one of eight workspace crates — `visionclaw-{contracts, domain, protocol, adapters, gpu, ontology, actors, xr-presence}` — and sits at the tail of the dependency DAG: `contracts → domain → adapters → ontology`.
+The ontology subsystem is the `visionclaw-ontology` crate, extracted under the hexagonal modularisation (ADR-090 Phase A4). It is one of the 18 workspace crates and sits at the tail of the dependency DAG: `contracts → domain → adapters → ontology`.
 
 | Module | Responsibility |
 |--------|----------------|
@@ -214,9 +218,9 @@ The `OntologyActor` (`src/actors/ontology_actor.rs`) handles **validation and co
 
 ---
 
-## 9. Cross-pack — agentbox elevation bridge
+## 9. Agent runtimes
 
-VisionClaw is the **host** ontology platform: it ingests, reasons, validates, and stores. The agentbox subsystem is where personal-pod knowledge graphs are **elevated** into this shared ontology. An agent grows a private knowledge graph on its Solid pod, and selected concepts are promoted into VisionClaw's shared ontology behind a Whelk consistency gate and ACSP approval, with PROV-O provenance crossing the federation boundary. VisionClaw links into that subsystem; it never duplicates it. See the agentbox [ecosystem](../../agentbox/docs/developer/ecosystem.md) developer guide for the elevation path and the BC20 anti-corruption mapping between the `urn:visionclaw:*` and `urn:agentbox:*` namespaces.
+VisionClaw ingests, reasons, validates and stores. Agent runtimes are separate. Agentbox, the former one, was retired on 19 December 2026; Stratum is the current runtime. The mapping between `urn:visionclaw:*` and `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
 
 ---
 

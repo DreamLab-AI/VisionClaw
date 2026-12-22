@@ -18,6 +18,8 @@ lineage: ADR-2044 (request-credential realm fails closed, vc-core — the sessio
 
 # ADR-2090 — WebSocket upgrades resolve the token through the session realm and fail closed
 
+> **Current state, 2026-12-21.** **Correction: the header-only rule does not cover every upgrade path.** `/wss/agent-events` still accepts `?token=` in a release build. The token is a legacy session, and legacy sessions are off by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default that socket refuses every token. The two MCP sockets governed here are header-only and fail closed, as stated.
+
 ## Context
 
 Two WebSocket upgrade handlers accepted **any non-empty string** as a

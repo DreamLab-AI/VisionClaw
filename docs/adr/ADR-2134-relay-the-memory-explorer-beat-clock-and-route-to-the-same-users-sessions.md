@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 01196ca74206359e715febfed56e77fc6d1affc2
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -146,3 +146,9 @@ Governed-path change: `src/actors/client_coordinator_actor.rs` applies the parse
 `client_coordinator_actor.rs` recomputes every client's filter and sends its counts on each graph change, sends `filter_update_error` when the graph cannot be read, and maps `filter_update` through `apply_filter_update`. Same-user relay is untouched. **Decision unaffected.**
 
 **Owner ruling (2026-11-16).** Accepted. The owner ratified this record in session on 16 November 2026; `decision_status` is `accepted`. Implementation and activation are unchanged by the ruling: activation stays `staged` until the run its review trigger names.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `01196ca74..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `client_coordinator_actor.rs`: each broadcast names its audience, and four text frames now go only to sessions that may read their source (ADR-2136).
+
+The relay to the same user's other sessions is untouched, and its test passes. The decision holds.

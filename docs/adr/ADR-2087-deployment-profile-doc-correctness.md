@@ -18,6 +18,8 @@ lineage: ADR-2027 (three named profiles), ADR-2026 (fail-closed posture), ADR-20
 
 # ADR-2087 — Correct the deployment-profile documentation to match the code defaults
 
+> **Current state, 2026-12-21.** The documentation corrected here has drifted again: `docs/SECURITY-profiles.md` still says the query token is accepted on `/wss`, which is now true only in dev builds, and that ADR-2038 is proposed.
+
 ## Context
 
 Phase 1 diagrams ES-10.1, ES-10.3, ES-10.4 and ES-10.5 were drawn from code and

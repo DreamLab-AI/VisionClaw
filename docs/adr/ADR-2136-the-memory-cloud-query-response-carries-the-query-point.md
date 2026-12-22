@@ -144,3 +144,17 @@ Re-verified 2026-10-30 at c75004696: `crates/visionclaw-memory-cloud/src/wire.rs
 ## Re-verification — 2026-11-07 (`7bd25427e`)
 
 Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in `crates/visionclaw-memory-cloud/src/wire.rs` and `src/services/memory_cloud_service.rs`. I re-ran `rustfmt --edition 2021` on each Rust file as of `bd170e81a^` and got byte-for-byte what `bd170e81a` committed, so no Rust token changed. Lines moved: `query_position` is now defined at `memory_cloud_service.rs:922` and called at `:714` (cited `:685`, `:854`), and `project_literal` is at `:693`. **Decision unaffected.** Re-run: `git diff c75004696..7bd25427e -- <verified_paths>`. Checked by reading that diff and re-running rustfmt; no test was re-run for this stamp.
+
+## Note — 2026-12-21: `memory_flash` bypassed the read gate, and no longer does
+
+**The defect.** Reading the memory cloud needs `PowerUser`, but `memory_flash` frames carry the memory key and namespace and went to every connected session, whatever its role. In a debug or `dev-auth` build that included sessions that had not signed in; a release build refuses those at the upgrade.
+
+**The change.** Each broadcast now names its audience, and the coordinator sends it only to sessions whose access admits it. The access is computed on the server when the session authenticates, from the level the REST routes check; no field the client sends takes part. `memory_flash` goes to verified power users and administrators, and, like the REST route, not to the development token.
+
+**The same fault in three more frames,** corrected with it: `enrichment_decision`, `broker:new_case` and `broker:case_decided` went to everyone although `/api/broker/*` needs `PowerUser`. They now go to sessions those routes accept.
+
+**Two limits.**
+- The access is taken when the session authenticates. A role that is withdrawn takes effect at the next authentication or reconnection, not in an open session.
+- A session below power user no longer sees the embedding cloud pulse or an agent drift towards it.
+
+**Tests:** `memory_keys_reach_only_sessions_that_may_read_the_memory_cloud` and `broker_events_reach_only_sessions_that_may_read_the_broker_inbox` failed before the change. Restricted frames are also no longer buffered for a disconnected session or written to the debug log.

@@ -8,6 +8,8 @@ updated-date: 2026-04-18
 
 # The Insight Migration Loop
 
+> **This is a design that is not in the current source.** There is no `BRIDGE_TO` edge, no candidate scoring, no `/api/bridge` route and no migration lane. Changes to the ontology are proposed with `vault propose` and decided on the forum or in the control centre's governance queue. See [identity and authority](../IDENTITY-authority-chain.md) and [ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md).
+
 ## Opening
 
 Think of every note you write as a concept asking to become a class. Your team has been building, over years of note-taking, a shared vocabulary — a set of recurring terms, relationships, and distinctions that sit inside people's heads and inside thousands of vault pages. Those concepts are real. They do real work in conversations and documents. They just have not yet been declared. Nobody has said: this term means exactly this, it relates to these other terms in exactly these ways, and from now on Whelk can reason over it.

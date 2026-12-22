@@ -16,6 +16,8 @@ extends Node3D
 ## Emitted when a button is chosen. `action` is the item dict's "action" value.
 signal item_selected(action: String)
 
+const XRTheme := preload("res://scripts/xr_theme.gd")
+
 ## Items beyond this count trigger the rotating overflow window.
 const VISIBLE_LIMIT: int = 10
 
@@ -34,6 +36,7 @@ var _items: Array = []               # Array[Dictionary]: label, action, count?
 var _buttons: Array[Button] = []
 var _rotation_offset: float = 0.0    # radians added to every item's base angle
 var _click_was_down: bool = false    # edge-detect for pointer_input clicks
+var _armed: bool = false             # the trigger has been seen up since the menu opened
 var _last_pointer_pos: Vector2 = Vector2.ZERO  # last viewport-space sample, for a clean release on close()
 var _backdrop: Control
 var _debug: bool = false             # set_debug() — mirrors graph_scene QB_DEBUG
@@ -53,7 +56,7 @@ const OVERLAY_RENDER_PRIORITY := 20
 func _ready() -> void:
 	($MenuPanel.material_override as StandardMaterial3D).albedo_texture = _viewport.get_texture()
 	($MenuPanel.material_override as StandardMaterial3D).render_priority = OVERLAY_RENDER_PRIORITY
-	$MenuViewport/MenuControl.theme = preload("res://scripts/xr_theme.gd").create()
+	$MenuViewport/MenuControl.theme = XRTheme.create()
 	_backdrop = Control.new()
 	_backdrop.set_script(preload("res://scripts/radial_backdrop.gd"))
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -76,6 +79,10 @@ func open(items: Array, world_pos: Vector3) -> void:
 	global_position = world_pos
 	_rotation_offset = 0.0
 	_click_was_down = false
+	# A trigger already held when the menu appears must not select the item under
+	# the ray. Repopulating a menu that is already open keeps it armed.
+	if not visible:
+		_armed = false
 	_build_buttons()
 	var overflow := _items.size() > VISIBLE_LIMIT
 	if _slider != null:
@@ -88,7 +95,7 @@ func open(items: Array, world_pos: Vector3) -> void:
 
 
 ## Hide the menu. Safe to call when already closed. If a synthetic press is still
-## held (e.g. close() fires mid-click, or from the selected button's handler),
+## held (e.g. from the selected button's handler, which runs during the press),
 ## push a release first so the SubViewport doesn't latch that button pressed into
 ## the next open().
 func close() -> void:
@@ -102,8 +109,9 @@ func close() -> void:
 ##
 ## `px` is a NORMALISED coordinate in [0,1] x [0,1] (u right, v down) taken from
 ## the integrator's existing ray->quad UV hit; it is multiplied by the viewport
-## size here. `click` is the current trigger-down state; a press+release pair is
-## synthesised on the rising edge (was-up -> now-down). Always emits motion.
+## size here. `click` is the current trigger-down state: its rising edge pushes a
+## mouse press, which fires the button (ADR-2033), and its falling edge the
+## release. Always emits motion.
 func pointer_input(px: Vector2, click: bool) -> void:
 	if _viewport == null or not visible:
 		return
@@ -113,11 +121,16 @@ func pointer_input(px: Vector2, click: bool) -> void:
 	motion.position = pos
 	motion.global_position = pos
 	_viewport.push_input(motion)
-	if click and not _click_was_down:
+	if not click:
+		_armed = true
+	# Recorded before the dispatch: a press runs the button's handler at once, and
+	# the close() it calls must know there is a press to release.
+	var was_down := _click_was_down
+	_click_was_down = click and (was_down or _armed)
+	if _click_was_down and not was_down:
 		_push_mouse(pos, true)
-	elif not click and _click_was_down:
+	elif was_down and not _click_was_down:
 		_push_mouse(pos, false)
-	_click_was_down = click
 
 
 func _push_mouse(pos: Vector2, pressed: bool) -> void:
@@ -135,7 +148,7 @@ func _build_buttons() -> void:
 	_buttons.clear()
 	for i in _items.size():
 		var item: Dictionary = _items[i]
-		var btn := Button.new()
+		var btn := XRTheme.press_fire(Button.new()) as Button
 		var label: String = str(item.get("label", ""))
 		if item.has("count"):
 			label += " (%d)" % int(item["count"])

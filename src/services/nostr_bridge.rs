@@ -10,12 +10,13 @@
 //!
 //! Configure via environment:
 //!   VISIONCLAW_NOSTR_KEY_FILE / VISIONCLAW_NOSTR_PRIVKEY — bridge bot signing key
-//!   (file first, as for the publisher)
+//!   (file first)
 //!   NOSTR_RELAY_URL           — source relay URL (default: ws://localhost:7000)
 //!   FORUM_RELAY_URL           — wss://relay.dreamlab-ai.com (required)
 //!
-//! When `solid-pod-embed` is enabled, the bridge reads from NOSTR_RELAY_URL
-//! (the bead publisher's target) instead of the former JSS sidecar relay.
+//! Nothing in this repository publishes kind 30001 bead events any more: the
+//! briefing workflow that did was deleted on 2026-12-21 (ADR-2085). The bridge
+//! forwards only what another service puts on the source relay.
 //!
 //! The bridge is designed as a long-running background task. Spawn with:
 //!   tokio::spawn(NostrBridge::from_env().unwrap().run());

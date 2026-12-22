@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.3
+version: 0.1.4
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157, ADR-2160 and ADR-2161 add a Proposed section: the RoomAdmission port, key pinning, the single credential path and revocation of a LiveKit token (per-SFU key custody, a reconciler), and the single node federation key held by agentbox (audit round 2). Current State and Invariants untouched; ADR-2013 reading recorded. Drafted against e74bcddc7."
   - "0.1.2 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
   - "0.1.1 — corrected three off-by-a-few-lines citations (auth.rs dev-bypass, rbac_gate.rs Viewer-write test, http_handler.rs token block/query-param)"
@@ -240,32 +241,21 @@ the socket is rejected in release; the insecure-allow branch is
   are frozen (2026-07-03). Pod signing can fall back unsigned (legacy agentbox
   ADR-026). Until this lands, no request can be attributed to a user *through*
   an agent.
-- **`?token=` accepted on `/wss`** (`http_handler.rs:155`) contradicts legacy
-  ADR-011's header-only stance. Medium severity, log-hygiene (tokens leak into
-  proxy/access logs). The header path exists and is preferred. Deprecated for one
-  release by ADR-2044 (2026-09-05) rather than removed, because XR and native
-  clients cannot set headers on an upgrade; retirement is that record's review
-  trigger. The pattern is systemic, not one route — it also appears in
-  `client_messages_handler.rs:127`, `mcp_relay_handler.rs:461`,
-  `multi_mcp_websocket_handler.rs:798` and
-  `socket_flow_handler/filter_auth.rs:138` (WS message body); the
-  `fastwebsockets_handler.rs` instance went with that never-routed server
-  (deleted 2026-11-06).
-- **WebSocket upgrades that accept any non-empty token** — partially resolved.
-  `client_messages_handler` checked only that a token was present, never that it
-  named a live session: **Resolved — ADR-2044 (2026-09-05)**. The same defect
-  remains in `mcp_relay_handler.rs` and `multi_mcp_websocket_handler.rs`, which
-  reference `NostrService` nowhere at all; routed to the estate lead, so ADR-2044
-  is `implementation_status: partial` until those land. `speech_socket_handler`
-  is **not** affected — it performs full NIP-98 verification (`:230`).
+- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
+  socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
+  (ADR-2058); a release build ignores it. **One path still reads it in a release
+  build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off
+  by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default it refuses every token.
+- **WebSocket upgrades that accept any non-empty token: resolved** (ADR-2044).
+  `client_messages_handler`, `mcp_relay_handler` and `multi_mcp_websocket_handler`
+  resolve the bearer token to a live session. `speech_socket_handler` verifies
+  NIP-98.
 - **Open-by-default posture** (RBAC_PUBLIC_READS, RBAC_ALLOW_OWNERLESS,
-  Editor-default) is intentional but unnamed. Needs a ratified security profile
+  and the dev service's `RBAC_DEFAULT_ROLE=editor`) is intentional but unnamed. Needs a ratified security profile
   distinguishing single-operator from multi-tenant.
 - **OIDC parked.** Legacy ADR-040 (OIDC) is superseded-in-part by ADR-142; the
   public-key identity foundation supports both signed requests and legacy session credentials (ADR-2009). Enterprise federation remains deferred for VisionClaw (ADR-2013).
-- **agentbox AoE :9095 token auth** was `--auth none` on loopback with tokenless
-  direct routes; token auth is staged for the next image rebuild (landing
-  2026-08-31, not yet in the running image).
+- **Agentbox** was retired on 19 December 2026; its open items are closed with it.
 - **PUBKEY_VISIBILITY_FILTER** default flipped ON this rebuild (privacy encoder
   existed but was inert). Landing 2026-08-31.
 

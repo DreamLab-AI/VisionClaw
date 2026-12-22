@@ -19,6 +19,8 @@ acceptance_boundary: integration requirements I1–I5 met before any Phase 2 wor
 
 # ADR-2176 — The learned relation law is the shared epistemic layer for multi-principal agents, built into the estate, not beside it
 
+> **Current state, 2026-12-21.** **Requirement M4 has nothing to join.** The trajectory and judgement loop it names ran in Agentbox, which was retired on 19 December 2026; I found no successor. The rest of the proposal does not depend on it. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 - ADR-2174 proposes learning a spring law per relation type and proving it offline first. Since then the design has grown, in the Innovate UK bid (competition 2582) and its whitepaper, into accountable federated inference. The spring energy is read as a Gaussian factor graph. Each company keeps its private factors on its own machine and sees "ghosts": the shared layout conditioned on its own evidence. It releases only bounded summaries with fixed public precision and declared noise. Each release is charged in a signed leakage ledger, and a departing company is removed by cheap retraining.

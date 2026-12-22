@@ -17,6 +17,8 @@ domain: SECURITY-profiles
 
 # ADR-2086 — CI asserts release/production builds exclude the dev-auth cargo feature
 
+> **Current state, 2026-12-21.** What the gate proves: it searches the Dockerfiles and entry points for the feature name. It does not build or inspect a binary. The check on the running artefact is the boot assertion of ADR-2038. The positive control now accepts `scripts/rust-backend-wrapper.sh` as well as the dev entry point.
+
 ## Context
 
 Diagrams ES-09.5 and ES-10.2 exposed: `src/main.rs:169`

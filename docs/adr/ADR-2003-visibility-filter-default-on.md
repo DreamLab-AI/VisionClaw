@@ -15,6 +15,8 @@ repo: visionclaw
 
 # ADR-2003 — The pubkey visibility filter defaults ON
 
+> **Current state, 2026-12-21.** The note of 2026-09-05 that four REST surfaces carry no filter is out of date: the graph, export and page routes take the caller's view from `src/handlers/graph_access.rs`. `/api/ontology/class-count` still counts every class, including private ones.
+
 ## Context
 
 The fail-closed private-node drop filter (`visibility_filter.rs`) was fully

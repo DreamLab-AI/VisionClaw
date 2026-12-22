@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 7f7a147de25a573021a3b129f7a9331ac19940e3
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -17,6 +17,8 @@ lineage: "ADR-2014 (GitHub `public:: true` gate; `owl:class::` bypass), legacy A
 ---
 
 # ADR-2040 — The authored corpus is an Obsidian vault; frontmatter gates inclusion
+
+> **Current state, 2026-12-21.** **No Agentbox consumer needs to move to a `[vault]` path authority.** Agentbox was retired on 19 December 2026. This record is superseded by ADR-2112; read that one.
 
 ## Context
 
@@ -257,3 +259,9 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 - `src/services/ontology_mutation_service.rs` (`b7b9efd49`): only the pull-request call changed (a branch per proposal, fourth independent review, H2). The vault markdown it commits, and the frontmatter gate before it, are unchanged.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `7f7a147de..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/VAULT-corpus-format.md` 3.1.2 names `vault apply` and `vault verify` among the readers and writers; the format did not change.
+
+The frontmatter gate is untouched. The decision holds.

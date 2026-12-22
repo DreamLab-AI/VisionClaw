@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::actors::messages::{
-    BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings, ResetPositions,
-    SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams, UpdateConstraints,
-    UpdateSettings, UpdateSimulationParams,
+    BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
+    ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
+    UpdateConstraints, UpdateSettings, UpdateSimulationParams,
 };
 use crate::adapters::SqliteSettingsRepository;
 use crate::config::{PhysicsSettings, RenderingSettings};
@@ -497,9 +497,10 @@ fn broadcast_settings_change(state: &web::Data<AppState>, category: &str, update
     });
     match serde_json::to_string(&payload) {
         Ok(message) => {
-            state
-                .client_manager_addr
-                .do_send(BroadcastMessage { message });
+            state.client_manager_addr.do_send(BroadcastMessage {
+                message,
+                audience: BroadcastAudience::Everyone,
+            });
             info!("{category} settings change broadcast sent to connected clients");
         }
         Err(e) => warn!("failed to serialise {category} settings broadcast: {e}"),
@@ -1246,9 +1247,10 @@ pub async fn update_node_filter_settings(
         chrono::Utc::now().timestamp_millis(),
     );
     if let Ok(msg_str) = serde_json::to_string(&broadcast_payload) {
-        state
-            .client_manager_addr
-            .do_send(BroadcastMessage { message: msg_str });
+        state.client_manager_addr.do_send(BroadcastMessage {
+            message: msg_str,
+            audience: BroadcastAudience::Everyone,
+        });
         info!("Node filter settings change broadcast sent to connected clients");
     }
 

@@ -21,10 +21,51 @@ pub struct UnregisterClient {
     pub client_id: usize,
 }
 
+/// What a session's authenticated identity may read beyond the public view.
+///
+/// Decided on the server when the session authenticates, from the same access
+/// level the REST routes check, and never from anything the client states. A
+/// session that has not authenticated is [`SessionReadAccess::General`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SessionReadAccess {
+    /// Not signed in, or signed in below power user.
+    #[default]
+    General,
+    /// The development token, which asserts a public key without proving it.
+    /// The broker routes accept it; the memory cloud does not.
+    DevAsserted,
+    /// A verified power user or administrator.
+    PowerUser,
+}
+
+/// Which sessions a [`BroadcastMessage`] is for. The sender names it every
+/// time, so a new broadcast cannot reach everyone by omission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BroadcastAudience {
+    /// Every session. Only for what an unauthenticated reader may see.
+    Everyone,
+    /// Sessions that may read the broker inbox (`/api/broker/*`).
+    BrokerReaders,
+    /// Sessions that may read the memory cloud (`/api/memory-cloud`).
+    MemoryReaders,
+}
+
+impl BroadcastAudience {
+    /// Whether a session with this access may be sent the message.
+    pub fn admits(self, access: SessionReadAccess) -> bool {
+        match self {
+            Self::Everyone => true,
+            Self::BrokerReaders => access != SessionReadAccess::General,
+            Self::MemoryReaders => access == SessionReadAccess::PowerUser,
+        }
+    }
+}
+
 #[derive(Message)]
 #[rtype(result = "Result<(), String>")]
 pub struct BroadcastMessage {
     pub message: String,
+    pub audience: BroadcastAudience,
 }
 
 #[derive(Message)]
@@ -63,6 +104,8 @@ pub struct AuthenticateClient {
     pub client_id: usize,
     pub pubkey: String,
     pub is_power_user: bool,
+    /// What this identity may read, from its server-side access level.
+    pub read_access: SessionReadAccess,
     /// Whether this client uses an ephemeral (dev-mode) session identity
     pub ephemeral: bool,
 }

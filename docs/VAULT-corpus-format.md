@@ -1,6 +1,6 @@
 ---
 title: VAULT — authored corpus format (Obsidian vault)
-version: 3.1.1
+version: 3.1.2
 status: living
 verified_commit: 6775a789cbbf3b56d645bcee7dc08815fbe18548
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
@@ -99,6 +99,8 @@ call it; nothing else parses the corpus.
 | `ontomark edit --expect docs=N blocks=M` / `create` / `apply` | guarded mutation; refused without a declared blast radius (ported from `vault`, ADR-OM-005) | C2 |
 | `vault propose` | `PatchProposal` (C4) + Whelk and conflict blockers + the RDFS consequence delta (`consequences`, ADR-2147) + forum 31402 (single-page only: grouped proposals are assessed locally but event construction refuses them until the consumer applies a group atomically); `--certificate-dir` writes the base and proposed derivation certificates for `oo-cert` | C4, C5 |
 | `vault certify` | the `oo-cert/1` derivation certificate of the published graph, with the Whelk-parity check (ADR-2147) | C3 |
+| `vault apply <case>` | writes a forum-decided page with a `verified` stamp citing the decision and the proposal; needs `--features apply`; ADR-2234, proposed, inactive | C2 |
+| `vault verify` | checks stamped pages; offline it can only say consistent or invalid, with forum or saved events it checks the cited decision | C2 |
 | `vault gate` / `vault conflicts` | the autonomous quality gate and the conflict detector | C2 |
 | `vault build` | the bundle (C3), Quartz `static/`, the Loom bundle | C3 |
 | `CorpusSource::LocalDirectory` | VisionClaw ingest over the mounted named volume, via `vault-core` | ADR-2114 |
@@ -571,6 +573,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
+| 3.1.2 | 2026-12-21 | Readers and writers table names vault apply and vault verify (ADR-2234, proposed). No format change. |
 | 3.1.1 | 2026-11-25 | V10 rule 1 corrected after the independent review: `visibility` is honoured only for working pages under vocabulary 3 or later; vocabulary 2 and knowledge pages read `public: true` alone, as ontomark does; a conflict fails closed. |
 | 3.1.0 | 2026-11-25 | ADR-2221: V10 records vocabulary 3 (decided, being rolled out) and how VisionClaw reads both header forms: one visibility reading, `did:nostr:` stamps with `via`, the roster and human certification by kind, typed sources, the new working kinds and per-type statuses, one recall rule, and the ontomark parity fixture. The corpus is still written in vocabulary 2; no rule of vocabulary 2 was loosened. |
 | 3.0.0 | 2026-11-01 | ADR-2168: shared Ontomark filesystem checks reject ambiguous or escaping roots; local child symlinks are skipped. Default crate features enable the checks; runtime deployment is separate. |

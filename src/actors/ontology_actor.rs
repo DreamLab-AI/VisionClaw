@@ -378,6 +378,7 @@ impl OntologyActor {
                         if let Ok(msg_str) = serde_json::to_string(&update_msg) {
                             client_mgr.do_send(crate::actors::messages::BroadcastMessage {
                                 message: msg_str,
+                                audience: crate::actors::messages::BroadcastAudience::Everyone,
                             });
                         }
                     }

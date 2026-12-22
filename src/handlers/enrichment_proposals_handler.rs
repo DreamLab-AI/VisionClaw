@@ -33,7 +33,7 @@ use actix_web::{web, HttpRequest, HttpResponse};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 
-use crate::actors::messages::BroadcastMessage;
+use crate::actors::messages::{BroadcastAudience, BroadcastMessage};
 use crate::actors::ClientCoordinatorActor;
 use crate::adapters::sqlite_enrichment_repository::{
     EnrichmentProposal as StoredProposal, EnrichmentStoreError, SqliteEnrichmentRepository,
@@ -1619,12 +1619,16 @@ async fn finish_decision(
     state: &AppState,
     client_coordinator: &actix::Addr<ClientCoordinatorActor>,
 ) -> HttpResponse {
-    // Broadcast to connected clients so the loop is observable.
+    // Broadcast to the sessions that may read the broker inbox, so the loop is
+    // observable to them.
     if let Ok(json) = serde_json::to_string(&DecisionBroadcast {
         type_: "enrichment_decision",
         data: &record,
     }) {
-        client_coordinator.do_send(BroadcastMessage { message: json });
+        client_coordinator.do_send(BroadcastMessage {
+            message: json,
+            audience: BroadcastAudience::BrokerReaders,
+        });
     }
 
     // REC-2 / D3: publish the broker case-queue events over the multiplexed
@@ -2834,6 +2838,7 @@ mod tests {
         assert_eq!(classify("Accepted"), (true, "approved"));
         assert_eq!(classify("reject"), (false, "rejected"));
         assert_eq!(classify("amend"), (false, "reviewed"));
+        assert_eq!(classify("delegate"), (false, "reviewed"));
     }
 
     #[test]
@@ -3970,6 +3975,38 @@ mod signed_decision_tests {
             !enrich.claim_application(CASE).await.unwrap(),
             "the application could be claimed a second time: a second pull request"
         );
+    }
+
+    /// ADR-2006: `amend` and `delegate` are accepted verbs whose meaning the
+    /// owner has not decided. Until then neither may act as an approval: the
+    /// case closes as `reviewed`, nothing is written back and no application
+    /// can be claimed.
+    #[tokio::test]
+    async fn amend_and_delegate_close_the_case_and_apply_nothing() {
+        for verb in ["amend", "delegate"] {
+            let dir = tempfile::tempdir().unwrap();
+            let (onto, enrich) = repos(dir.path()).await;
+            let (agent, human) = (Keys::generate(), Keys::generate());
+            let req = request(&agent, CASE);
+            enrich
+                .create_or_update(&stored_case(Some(&req.id)))
+                .await
+                .unwrap();
+            let before = summary_text(&onto).await;
+            let dec = decision(&human, CASE, &req.id, verb);
+            let done = decide_on_case(&enrich, &onto, &dec, &req, &roster_of(&[&human]))
+                .await
+                .unwrap();
+            assert!(done.outcome.inserted, "{verb} is recorded");
+            assert!(!done.outcome.writeback_committed, "{verb} was written back");
+            let after = summary_text(&onto).await;
+            assert_eq!(after, before, "{verb} wrote to the graph");
+            assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "reviewed");
+            assert!(
+                !enrich.claim_application(CASE).await.unwrap(),
+                "{verb} could be claimed for application"
+            );
+        }
     }
 
     /// Neighbours of finding 3: a rejected or expired case is not reopened, a

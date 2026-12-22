@@ -28,7 +28,7 @@ How the running system is layered, from the CUDA force engine up to the browser 
 | [Physics GPU Engine](physics-gpu-engine.md) | The 82 CUDA kernels across 9 source files; force-directed layout on the GPU. |
 | [Agent–Physics Bridge](agent-physics-bridge.md) | Deep-dive — how agent nodes enter the same force graph as knowledge and ontology nodes. |
 | [XR Architecture](xr-architecture.md) | Quest 3 / WebXR plus the Godot presence layer and the `visionclaw-xr-presence` crate. |
-| [Deployment Topology](deployment-topology.md) | Container and network layout — API :4000, nginx :3001, Solid pod :8484, legacy MCP TCP :9500. |
+| [Deployment Topology](deployment-topology.md) | Container and network layout — API :4000 and nginx :3001; the Solid pod is embedded. |
 | [Technology Choices](technology-choices.md) | Why Rust + Actix + CUDA + Oxigraph + React, and the trade-offs behind each pick. |
 
 ---
@@ -66,13 +66,13 @@ How notes become a reasoned, governed knowledge graph and how learnt insight flo
 
 ## Platform & Subsystems
 
-VisionClaw as a coordination platform, and how it composes with the agentbox subsystem.
+VisionClaw as a coordination platform, and how it composed with Agentbox, the former agent runtime (retired on 19 December 2026).
 
 | Page | What it explains |
 |------|------------------|
 | [VisionClaw Coordination Platform](visionflow-coordination-platform.md) | VisionClaw as a multi-agent coordination surface over the graph. |
 | [VisionClaw Wardley Map](visionflow-wardley-map.md) | A strategic Wardley map of the platform's value chain and evolution. |
-| [Subsystems](subsystems.md) | How VisionClaw composes with the [agentbox subsystem](../../agentbox/docs/README.md) — what each owns and where the seam sits. |
+| [Subsystems](subsystems.md) | What each subsystem owns and where the seams sit, including the seam to the retired [Agentbox](../../agentbox/docs/README.md). |
 | [Agent Control Surface](agent-control-surface.md) | How agents are observed and steered through the live graph. |
 | [Ecosystem Convergence](ecosystem-convergence.md) | The convergence of the knowledge-graph, agent, and pod ecosystems. |
 | [Solid Sidecar Architecture](solid-sidecar-architecture.md) | The Solid pod sidecar (:8484) and the URN → Solid resource mapping. |
@@ -94,5 +94,5 @@ VisionClaw as a coordination platform, and how it composes with the agentbox sub
 
 - [Tutorials](../tutorials/README.md) · [How-To Guides](../how-to/README.md) · [Reference](../reference/README.md)
 - [DDD Documents](../archive/ddd/README.md) · [Product Requirement Documents](../archive/prd/README.md)
-- [agentbox subsystem documentation](../../agentbox/docs/README.md)
+- [Agentbox documentation](../../agentbox/docs/README.md) (retired runtime, kept for history)
 - Governing ADRs: [ADR-090 — Hexagonal Crate Modularisation](../archive/adr/ADR-090-hexagonal-crate-modularisation.md) · [ADR-089 — CQRS Bus Removal](../archive/adr/ADR-089-cqrs-bus-removal.md) · [ADR-112 — Ontology Augmentation Retrieval Spine](../archive/adr/ADR-112-ontology-augmentation-retrieval-spine.md) · [ADR-011 — Auth Enforcement](../archive/adr/ADR-011-auth-enforcement.md)

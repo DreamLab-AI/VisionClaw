@@ -256,3 +256,9 @@ decision (two replay layers, one single-use cache per process) is unchanged.
 ## Re-verification — 2026-12-22 (`bd1b49b28`)
 
 Governed change since `f397dbcfd`: `src/utils/nip98.rs` only, the two commits described in the section above. Both layers hold. The freshness window is still symmetric at 60 s, now against a clock passed in by the entry point; the claim is still the last step, after the signature, and goes through `admit_signed_in` under one lock. The corpus's `replay` vectors run that code. `cargo test --lib nip98`: 48 passed.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `f397dbcfd..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/SECURITY-profiles.md` 0.1.9: the dev bypass default, the unassigned-signer role and the query-string token items were brought to the code.
+
+The replay cache and its description are untouched. The decision holds.

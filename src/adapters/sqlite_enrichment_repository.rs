@@ -1525,6 +1525,44 @@ mod tests {
         );
     }
 
+    /// ADR-2006: neither verb with an undecided meaning keeps an approval in
+    /// force when it supersedes one.
+    #[tokio::test]
+    async fn an_amend_or_delegate_supersession_stops_the_approval() {
+        let repo = temp_repo().await;
+        for (case, id, action) in [("m1", '1', "amend"), ("m2", '2', "delegate")] {
+            let target = id.to_string().repeat(64);
+            repo.create_or_update(&proposal(case)).await.unwrap();
+            let mut approval = signed_decision(case, &target);
+            approval.activity_urn = format!("urn:visionclaw:execution:sha256-12-{id}aaaaaaaaaaa");
+            repo.record_decision(&approval).await.unwrap();
+            let recorded = repo
+                .record_supersession(&StoredSupersession {
+                    superseding_event_id: if id == '1' { "a" } else { "b" }.repeat(64),
+                    case_id: case.into(),
+                    superseded_event_id: target,
+                    superseded_outcome: String::new(),
+                    superseded_signer: None,
+                    signer: "f".repeat(64),
+                    approver_label: Some("human".into()),
+                    action: action.into(),
+                    reasoning: None,
+                    signed_at_s: 1_700_000_100,
+                    recorded_at_ms: 2,
+                    authority: "original-signer".into(),
+                    effect: SupersessionEffect::Recorded,
+                    case_status: String::new(),
+                })
+                .await
+                .unwrap();
+            let SupersessionOutcome::Recorded(s) = recorded else {
+                panic!("replay")
+            };
+            assert_eq!(s.effect, SupersessionEffect::ApplicationStopped, "{action}");
+            assert!(!repo.claim_application(case).await.unwrap(), "{action}");
+        }
+    }
+
     /// Finding 3: what a supersession does, by outcome class and by whether
     /// the superseded decision was applied.
     #[tokio::test]

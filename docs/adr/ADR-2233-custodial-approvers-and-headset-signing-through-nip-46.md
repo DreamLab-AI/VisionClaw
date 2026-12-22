@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -21,6 +21,8 @@ acceptance_boundary: Source and unit tests on branch fix/golden-thread-2026-12-2
 ---
 
 # ADR-2233 — Approver keys are labelled human or custodial, and the headset signs through the human's own remote signer (NIP-46)
+
+> **Current state, 2026-12-21.** The decisions are built and tested in source. The header stays `partial`/`inactive`, because nothing has been run against a live relay, forum or signer, or on a headset.
 
 > **Accepted 2026-12-20 by the owner's rulings, quoted below. Built on branch `fix/golden-thread-2026-12-20` (`4c772288d`, `aafb185d2`); not running anywhere.** Activation needs the roster set in the operator's environment, a signer paired from the control centre, and a rebuild and restart.
 
@@ -527,3 +529,9 @@ A module-level type and functions in `services::acsp::forum_confirmation`: `Fail
 **Tests.** `a_redirect_from_the_forum_api_is_not_followed`, `an_empty_answer_is_not_held_and_released_when_the_forum_serves_the_decision` (at `23a0e07b2` the class was `disagreement` and the case was never released), `the_start_up_check_names_roster_keys_the_forum_does_not_list` (now "could not be checked").
 
 **Not established.** Nobody has run this against a live relay or forum.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `enrichment_proposals_handler.rs`: the decision broadcast names its audience (ADR-2136); two tests were added. `sqlite_enrichment_repository.rs`: one test was added (ADR-2006); no other line changed. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
+
+Approver labels and headset signing are untouched. Approve and Deny on the headset now fire on press. The decision holds.

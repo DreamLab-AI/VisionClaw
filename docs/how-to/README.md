@@ -24,7 +24,7 @@ Day-to-day tasks for deploying, building, and driving the system.
 | [Performance Profiling](performance-profiling.md) | Identify and diagnose bottlenecks across GPU physics, WebSocket throughput, the render pipeline, and Oxigraph queries. |
 | [Quest 3 Setup](xr-quest3-setup.md) | Side-load the Godot 4 + OpenXR XR APK onto a Meta Quest 3, enable developer mode, pair LiveKit voice, and verify multi-user presence. |
 | [Navigation Guide](navigation-guide.md) | Drive the 3D interface — camera movement, controls, and spatial navigation. |
-| [Use the Broker Inbox](use-broker-inbox.md) | Review and action governed proposals through the Judgment Broker Inbox. |
+| [Use the Broker Inbox](use-broker-inbox.md) | Where decisions on proposed changes are made; the bridge-candidate inbox is not in the source. |
 | [ComfyUI SAM3D Setup](comfyui-sam3d-setup.md) | Stand up the ComfyUI SAM3D Docker service for 3D asset generation. |
 
 ---
@@ -84,7 +84,6 @@ Running and maintaining VisionClaw in production. See the [Operations index](ope
 | [Power-User Pod Bootstrap](operations/power-user-bootstrap.md) | Bootstrap a power-user Solid Pod for advanced workflows. |
 | [Server Nostr Identity](operations/server-nostr-identity.md) | Manage the server's Nostr identity and key operations. |
 | [Forum Runbook](operations/forum-runbook.md) | Operate the nostr-rust-forum (nostr-bbs-rs) service. |
-| [agentbox Runbook](operations/agentbox-runbook.md) | Operate the agentbox subsystem. |
 | [solid-pod-rs Runbook](operations/solid-pod-rs-runbook.md) | Operate the solid-pod-rs Solid server. |
 | [Corpus Regeneration Scaling](operations/corpus-regen-scaling-runbook.md) | Scale corpus regeneration (R3) under load. |
 | [Bridge Audit Drift](operations/bridge-audit-drift-runbook.md) | Detect and remediate bridge audit drift (R1). |

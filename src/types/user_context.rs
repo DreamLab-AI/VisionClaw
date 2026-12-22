@@ -3,7 +3,7 @@
 //! When a VisionClaw user triggers agent work (via UI, voice, or API), this
 //! struct carries their identity across the container boundary into the
 //! multi-agent Docker environment. Agents use this to create user-scoped
-//! workspaces, attribute beads, and file briefing responses.
+//! workspaces and attribute beads.
 
 use serde::{Deserialize, Serialize};
 
@@ -53,55 +53,4 @@ pub struct CreateTaskOptions {
 
     /// Optional parent bead ID for sub-task creation (swarm/team coordination).
     pub parent_bead_id: Option<String>,
-}
-
-/// Briefing request from a user — the input to the briefing workflow.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BriefingRequest {
-    /// The brief content (markdown). May come from voice transcription + refinement.
-    pub content: String,
-
-    /// Roles to involve in the response (e.g., ["architect", "dev", "ciso"]).
-    pub roles: Vec<String>,
-
-    /// Optional version string (e.g., "v0.2.33").
-    pub version: Option<String>,
-
-    /// Optional brief type (e.g., "daily-brief", "feature-request").
-    pub brief_type: Option<String>,
-
-    /// Optional slug for the filename.
-    pub slug: Option<String>,
-}
-
-/// Response from brief execution — links to the debrief and individual role responses.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BriefingResponse {
-    /// The brief ID (for tracking).
-    pub brief_id: String,
-
-    /// Path to the brief file in the repo.
-    pub brief_path: String,
-
-    /// Bead ID for the epic tracking this brief.
-    pub bead_id: Option<String>,
-
-    /// Task IDs spawned per role.
-    pub role_tasks: Vec<RoleTask>,
-}
-
-/// A single role's task within a briefing workflow execution.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RoleTask {
-    /// The role name (e.g., "architect").
-    pub role: String,
-
-    /// The Management API task ID.
-    pub task_id: String,
-
-    /// The bead ID for this role's sub-task.
-    pub bead_id: Option<String>,
-
-    /// Path where the role will write its response.
-    pub response_path: String,
 }

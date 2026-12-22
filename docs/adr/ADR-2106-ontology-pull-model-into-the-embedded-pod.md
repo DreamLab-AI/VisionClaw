@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4c284ab5f411753feb8a41a8dd8b5ea0f0a65851
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -17,6 +17,8 @@ lineage: completes ADR-2098 (SOLID_POD_URL names the in-process endpoint); relat
 ---
 
 # ADR-2106 — The published ontology is pulled into the embedded pod, not pushed from CI
+
+> **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. dreamlab-stratum `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner (`w6-visionclaw-ontomark-release-build.patch` in the estate audit of 20 December). Nothing runs the build on a schedule. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
 
@@ -284,3 +286,9 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 
 The decision holds.
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `4c284ab5f..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `src/main.rs`: the briefing service, the bead publisher and their route registration are gone (ADR-2085), and one comment changed.
+
+The ontology pull is untouched. The decision holds.

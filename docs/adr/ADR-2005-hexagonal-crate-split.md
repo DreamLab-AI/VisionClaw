@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 90bac7b14f2ae5785efde29b4bc247900efcb3e8
+verified_commit: ed35652a5e504542ae144176a33f78690c42772e
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -525,3 +525,9 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710
 ## Re-verification — 2026-12-21 (`90bac7b14`)
 
 Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; w36, independent review 19's conditions): `src/actors/case_application.rs` releases a case of the new `not-held` class by a read; a new root-library module `src/services/vault_verify.rs` (the event checks of `vault verify`) sits beside `vault_apply.rs` because the admission and the forum confirmation it reuses live there. No crate boundary moved and no crate was added; the `vault` crate's optional dependency on the server library is unchanged and gains an optional `env_logger`. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
+
+## Re-verification — 2026-12-21 (`ed35652a5`)
+
+Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `visionclaw-actors`: `BroadcastMessage` names its audience and `AuthenticateClient` carries the session's read access (ADR-2136); the callers under `src/actors` follow.
+
+No crate or dependency direction changed. The decision holds.

@@ -25,6 +25,7 @@ impl Handler<SetClientId> for SocketFlowServer {
                 client_id: msg.0,
                 pubkey,
                 is_power_user: self.is_power_user,
+                read_access: super::ws_auth::read_access(&self.access, self.dev_asserted),
                 ephemeral: false,
             });
         }

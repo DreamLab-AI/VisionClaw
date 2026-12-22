@@ -74,6 +74,7 @@ pub(crate) fn handle_authenticate(
             act.pubkey = Some(pubkey.clone());
             act.is_power_user = true;
             act.access = crate::utils::auth::AccessLevel::Admin;
+            act.dev_asserted = false;
             // identity changed — invalidate any in-flight (pre-auth) sync.
             act.bump_sync_generation();
             if let Some(cid) = act.client_id {
@@ -82,6 +83,7 @@ pub(crate) fn handle_authenticate(
                     client_id: cid,
                     pubkey: pubkey.clone(),
                     is_power_user: true,
+                    read_access: super::ws_auth::read_access(&act.access, act.dev_asserted),
                     ephemeral: false,
                 });
             }
@@ -137,6 +139,7 @@ pub(crate) fn handle_authenticate(
             act.pubkey = Some(pubkey.clone());
             act.is_power_user = true;
             act.access = crate::utils::auth::AccessLevel::Admin;
+            act.dev_asserted = true;
             // codex round-2: identity changed — invalidate in-flight sync.
             act.bump_sync_generation();
             if let Some(cid) = act.client_id {
@@ -145,6 +148,7 @@ pub(crate) fn handle_authenticate(
                     client_id: cid,
                     pubkey: pubkey.clone(),
                     is_power_user: true,
+                    read_access: super::ws_auth::read_access(&act.access, act.dev_asserted),
                     ephemeral: is_ephemeral,
                 });
             }
@@ -200,6 +204,7 @@ pub(crate) fn handle_authenticate(
                 act.pubkey = Some(id.pubkey.clone());
                 act.is_power_user = id.is_power_user;
                 act.access = id.access.clone();
+                act.dev_asserted = false;
                 // codex round-2: identity changed — invalidate any in-flight
                 // (pre-auth) sync so its public-only result cannot land after
                 // the post-auth sync below.
@@ -211,6 +216,7 @@ pub(crate) fn handle_authenticate(
                         client_id: cid,
                         pubkey: id.pubkey.clone(),
                         is_power_user: id.is_power_user,
+                        read_access: super::ws_auth::read_access(&id.access, false),
                         ephemeral: is_ephemeral,
                     });
                 }

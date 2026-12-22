@@ -14,6 +14,14 @@ const CYAN := Color("79dfef")
 ## canvas batch at every symbol.
 const FONT_PATH := "res://fonts/HudSans-SemiBold.ttf"
 
+## ADR-2033: the one place a ray-driven button's press mode is set. Pulling the
+## trigger jolts the ray, so a click that waits for the release is often lost.
+## Returns the button so it can wrap a constructor.
+static func press_fire(b: BaseButton) -> BaseButton:
+	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	return b
+
+
 static func box(fill: Color, border: Color, radius: int = 10, width: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = fill

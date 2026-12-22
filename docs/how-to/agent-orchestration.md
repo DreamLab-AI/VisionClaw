@@ -1,6 +1,6 @@
 ---
 title: VisionClaw Agent Orchestration Guide
-description: Comprehensive guide to deploying, configuring, and orchestrating VisionClaw's multi-agent AI system using Docker multi-container setup, MCP tools, and the Control Center's agent status surface
+description: How external agents connect to VisionClaw, the ontology tools they use, and the Control Center's agent status surface
 category: how-to
 tags: [agents, ai, orchestration, mcp, multi-agent, docker, claude-flow]
 updated-date: 2026-07-04
@@ -10,191 +10,33 @@ updated-date: 2026-07-04
 
 ## Overview
 
-VisionClaw integrates a multi-agent AI system that extends the core knowledge graph with autonomous reasoning, research, and knowledge-authoring capabilities. The system is composed of:
+Agents run outside this repository. VisionClaw accepts their activity on `/wss/agent-events` and, if `MCP_HOST` or `MANAGEMENT_API_HOST` is set, polls them. Compose sets both hosts by default.
 
-- **83 specialist agent skills** across code, research, media, infrastructure, and knowledge domains
-- **7 MCP Ontology Tools** — `ontology_discover`, `ontology_read`, `ontology_query`, `ontology_traverse`, `ontology_propose`, `ontology_validate`, `ontology_status`
-- **Perplexity AI** (Sonar API) for real-time web research with citations
-- **RAGFlow** for document ingestion and semantic search
-- **DeepSeek Reasoning** for complex multi-step analysis
-- **Claude Flow v3** for swarm coordination and agent lifecycle management
-- **Docker multi-container deployment** across VisionClaw, Agentic Workstation, and GUI Tools containers
+VisionClaw gives agents:
 
-```mermaid
-graph TB
-    subgraph "VisionClaw Core"
-        API[VisionClaw API :4000]
-        WS[WebSocket Server :3001]
-        Oxigraph[(Oxigraph embedded RDF store)]
-        Whelk[Whelk EL++ Reasoner]
-    end
-
-    subgraph "Agent Layer"
-        AgentMgr[AgentManagerActor]
-        Pipeline[PipelineActor]
-        Perplexity[Perplexity AI Sonar]
-        RagFlow[RAGFlow Service]
-        DeepSeek[DeepSeek Reasoner]
-    end
-
-    subgraph "MCP Ontology Tools"
-        MCP1[ontology_discover]
-        MCP2[ontology_read]
-        MCP3[ontology_query]
-        MCP4[ontology_traverse]
-        MCP5[ontology_propose]
-        MCP6[ontology_validate]
-        MCP7[ontology_status]
-    end
-
-    subgraph "Orchestration"
-        ClaudeFlow[Claude Flow v3]
-        Skills[88 Skills]
-        GOAP[GOAP Planner]
-    end
-
-    API --> AgentMgr
-    AgentMgr --> Pipeline
-    AgentMgr --> Perplexity
-    AgentMgr --> RagFlow
-    AgentMgr --> DeepSeek
-    Pipeline --> MCP1
-    Pipeline --> MCP2
-    Pipeline --> MCP3
-    Pipeline --> MCP4
-    Pipeline --> MCP5
-    Pipeline --> MCP6
-    Pipeline --> MCP7
-    MCP5 --> Oxigraph
-    MCP3 --> Oxigraph
-    MCP6 --> Whelk
-    ClaudeFlow --> Skills
-    ClaudeFlow --> API
-    GOAP --> AgentMgr
-```
+- seven read-only ontology tools: `ontology_discover`, `ontology_read`, `ontology_query`, `ontology_traverse`, `ontology_validate`, `ontology_check` and `ontology_status`
+- optional Perplexity and RAGFlow services
+- the agent status surface in the Control Center
 
 ---
 
 ## Quick Start
 
 ```bash
-# Start the full multi-container stack (dev profile)
-docker compose --profile dev up -d
+./scripts/launch.sh up dev
 
-# Verify agent manager is responding
+# Agents VisionClaw currently knows about
 curl http://localhost:4000/api/bots/agents
 
-# Check the MCP TCP server
-nc -zv localhost 9500   # raw JSON-RPC over TCP, not HTTP
-
-# Verify VisionClaw API health
+# API health
 curl http://localhost:4000/api/health
-
-# Spawn a researcher agent via REST
-curl -X POST http://localhost:4000/api/bots/spawn-agent-hybrid \
-  -H "Content-Type: application/json" \
-  -d '{"agent-type":"researcher","swarm-id":"main-swarm","method":"mcp-fallback","priority":"medium","strategy":"adaptive"}'
 ```
 
 ---
 
-## Docker Multi-Container Setup
+## The 7 ontology tools
 
-VisionClaw uses three cooperating containers on a shared Docker network (`visionclaw_network`).
-
-```mermaid
-graph LR
-    subgraph "visionclaw_network network"
-        VF["VisionClaw Container\n:4000 API\n:3001 Client\n16GB RAM / 4 CPUs / NVIDIA GPU"]
-        AW["Agentic Workstation\n:9500 MCP TCP\n:3002 MCP WS\n16GB RAM / 4 CPUs"]
-        GUI["GUI Tools Container\n:5901 VNC\n:9876-9878 MCP\n8GB RAM / 2 CPUs"]
-    end
-    VF <--> AW
-    AW --> GUI
-```
-
-### VisionClaw Container (`visionclaw` service)
-
-The core graph and physics engine:
-
-- Rust backend (`visionclaw-server`, Actix-web)
-- Embedded Oxigraph RDF triple store (in-process graph store — ADR-2004)
-- CUDA physics engine (NVIDIA 12.0)
-- React + Three.js desktop client (the Quest 3 XR client is now a native Godot APK — ADR-071)
-- Whelk EL++ ontology reasoner
-- All 7 ontology MCP tool handlers
-
-**Resource requirements**: 16 GB RAM, 4 CPUs, NVIDIA GPU
-
-### Agentic Workstation Container
-
-Hosts Claude Code and skill execution:
-
-- Claude Code with MCP protocol
-- Curated specialist skills projected into `/home/devuser/.claude/skills/`
-- Polyglot runtime (Python, Node.js, Rust, Deno)
-- Docker socket mounted for container management
-- MCP TCP server (port 9500) and WebSocket (port 3002)
-- SSH and Code Server access
-
-**Key networking**:
-- Docker socket: `/var/run/docker.sock` (container management)
-- Shared workspace volume with VisionClaw container
-- Bridge to GUI container via TCP ports 9876–9878
-
-#### Current Claude routing and Fable 5.1 constraints
-
-Agentbox owns the executable model routing; VisionClaw consumes that agent
-surface and should not duplicate model pins in its own service configuration.
-As of 2026-09-01, the Agentbox routing baseline is:
-
-- `claude-fable-5-1` for architecture, difficult implementation escalation,
-  security analysis, and debugging
-- `claude-opus-5` for design and testing escalation
-- `claude-sonnet-5` for specification, review, and release work
-- `claude-haiku-4-5-20251001` only where the dated low-cost snapshot is an
-  intentional direct-API worker
-
-Fable 5.1 uses always-on adaptive thinking. Code that maintains Anthropic
-multi-turn histories must keep them append-only and replay thinking blocks
-unchanged; it must not edit prior turns or force tool choice. Agent prompts for
-long-running VisionClaw operations should request concise progress updates,
-allow independent tool calls to be batched, require completion of already
-authorised work without asking again, and prefer targeted edits and tests.
-The authoritative pins and routing table live in
-`agentbox/agentbox.toml`; the harness guidance lives in
-`agentbox/CLAUDE.md`.
-
-### GUI Tools Container
-
-Resource-intensive GUI applications:
-
-- Blender 4.x — 3D modelling via Python API
-- QGIS 3.x — geospatial analysis
-- XFCE desktop (accessible via VNC at `:5901`, password: `turboflow`)
-- MCP bridges for remote AI control over TCP
-
-### Rebuild and Restart
-
-```bash
-# Rebuild only the VisionClaw service
-docker compose --profile dev up -d --build visionclaw
-
-# View VisionClaw logs
-docker logs visionclaw_container -f
-
-# Execute a command inside VisionClaw
-docker exec visionclaw_container cargo test
-
-# Check resource usage across containers
-docker stats
-```
-
----
-
-## The 7 MCP Ontology Tools
-
-All 7 tools are invokable as MCP tool calls (`POST` to the MCP TCP server on `:9500`) or directly via the VisionClaw REST API (`POST /api/ontology-agent/<tool-name>`).
+The tools are served by the VisionClaw REST API under `/api/ontology-agent/`.
 
 ### Tool Architecture
 
@@ -327,60 +169,11 @@ Walk the ontology graph via breadth-first search from a starting class.
 
 ---
 
-### 5. `ontology_propose` — Propose Create or Amend
+### 5. `ontology_propose` — retired
 
-Create new notes or amend existing ones, with full Whelk consistency checks and optional GitHub PR creation.
+`POST /api/ontology-agent/propose` is retired ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)) and answers `410 Gone` to every caller, with no authentication and no rate limit. The HTTP surface is read-only: `discover`, `read`, `query`, `traverse`, `validate`, `check` and `status`.
 
-**REST**: `POST /api/ontology-agent/propose`
-
-**Create input**:
-```json
-{
-  "action": "create",
-  "preferred_term": "Quantum Computing",
-  "definition": "A type of computation using quantum mechanics",
-  "owl_class": "tc:QuantumComputing",
-  "physicality": "non-physical",
-  "role": "concept",
-  "domain": "tc",
-  "is_subclass_of": ["mv:Technology"],
-  "relationships": { "requires": ["tc:Qubit"] },
-  "alt_terms": ["QC"],
-  "owner_user_id": "user-123",
-  "agent_context": {
-    "agent_id": "researcher-001",
-    "agent_type": "researcher",
-    "task_description": "Research quantum computing concepts",
-    "confidence": 0.85,
-    "user_id": "user-123"
-  }
-}
-```
-
-**Amend input**:
-```json
-{
-  "action": "amend",
-  "target_iri": "mv:Person",
-  "amendment": {
-    "add_relationships": { "has-part": ["mv:Brain"] },
-    "update_definition": "A human being or sentient entity"
-  },
-  "agent_context": { "..." : "..." }
-}
-```
-
-**Proposal pipeline**:
-1. Generate vault markdown with `OntologyBlock` header
-2. OntologyParser round-trip validation
-3. Whelk EL++ consistency check
-4. Quality score computation (0.0–1.0)
-5. Stage in OntologyRepository
-6. Create GitHub PR if `GITHUB_TOKEN` is set
-
-**Output** (`ProposalResult`): `proposal_id`, `consistency`, `quality_score`, `markdown_preview`, `pr_url`, `status` (Staged | PRCreated | Merged | Rejected).
-
-Proposals scoring above `auto_merge_threshold` (default 0.95) merge automatically; lower-scoring proposals await human review.
+A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
 ---
 
@@ -400,7 +193,7 @@ Pre-flight axiom consistency against Whelk without creating a proposal.
 }
 ```
 
-**Output** (`ConsistencyReport`): consistency status and explanation. Use before `ontology_propose` to avoid failed proposals.
+**Output** (`ConsistencyReport`): consistency status and explanation. Use it before `vault propose` to avoid failed proposals.
 
 ---
 
@@ -498,7 +291,7 @@ Perplexity is best used for:
 - Technical documentation lookups with cited sources
 - UK/European-centric research queries
 
-Responses from `perplexity_research` can be piped into `ontology_propose` to create new knowledge graph nodes from discovered research.
+Responses from `perplexity_research` can inform a proposal made with `vault propose`.
 
 ---
 
@@ -549,7 +342,7 @@ Agents translate natural language queries into ontology tool calls or Perplexity
 | Definition of a concept | `ontology_read` |
 | Real-time / current information | Perplexity `sonar-pro` |
 | Document search | RAGFlow vector search |
-| New concept proposal | `ontology_propose` |
+| New concept proposal | `vault propose` (not an HTTP tool) |
 | Consistency check | `ontology_validate` |
 
 **Example natural language → tool mapping**:
@@ -602,27 +395,13 @@ POST /api/bots/spawn-agent-hybrid
 }
 ```
 
-Via Claude Flow CLI:
-```bash
-# Initialise a hierarchical swarm
-claude-flow swarm init --topology hierarchical --max-agents 10 --strategy adaptive
-
-# Spawn specialist workers
-claude-flow agent spawn researcher --capabilities="research,analysis"
-claude-flow agent spawn coder --capabilities="implementation,testing"
-
-# Orchestrate a task across the swarm
-claude-flow task orchestrate "Build authentication service" \
-  --strategy=sequential --priority=high
-```
-
-Via MCP tools:
+Via REST:
 ```bash
 # List active agents
 GET /api/bots/agents
 
-# Terminate a specific agent
-DELETE /api/bots/agents/{agent_id}
+# Remove a task (there is no route that terminates an agent)
+DELETE /api/bots/remove-task/{id}
 ```
 
 ### Per-User Note Ownership
@@ -655,8 +434,6 @@ Ownership rules:
 GET /api/bots/agents
 # Returns: agent ID, type, health%, tasks completed, uptime
 
-# View agent logs
-docker logs agentic-workstation -f
 ```
 
 ---
@@ -738,29 +515,11 @@ Disable graph visualisation for swarms larger than 20 agents to maintain render 
 
 ### Agents Won't Spawn
 
-```bash
-# Check concurrent agent limit
-GET /api/bots/agents   # count active agents
-
-# Terminate idle agents
-DELETE /api/bots/agents/{id}
-
-# Increase limit in settings
-settings.agents.spawn.maxConcurrentAgents = 20
-```
+`GET /api/bots/agents` lists the agents VisionClaw knows about. Spawning is done by the external agent host, so check that `MCP_HOST` or `MANAGEMENT_API_HOST` names a reachable one.
 
 ### MCP Server Unresponsive
 
-```bash
-# TCP server health
-nc -zv localhost 9500   # raw JSON-RPC over TCP, not HTTP
-
-# Check MCP server process
-docker exec agentic-workstation mcp-tcp-status
-
-# Restart agentic workstation
-docker restart agentic-workstation
-```
+The MCP TCP server (port 9500) runs on the external agent host. Check `MCP_HOST` and `MCP_TCP_PORT`, then check the service there.
 
 ### Ontology Tools Return Errors
 
@@ -773,19 +532,6 @@ curl http://localhost:4000/api/ontology-agent/status
 
 # Review VisionClaw logs for Whelk errors
 docker logs visionclaw_container | grep -i whelk
-```
-
-### GUI Skills Timeout (Blender, QGIS, KiCad)
-
-```bash
-# Check GUI container is running
-docker ps | grep gui-tools-container
-
-# Access GUI via VNC
-# vnc://localhost:5901  password: turboflow
-
-# Check TCP bridge ports
-docker exec agentic-workstation nc -zv gui-tools-container 9876
 ```
 
 ### Perplexity / RAGFlow Not Responding

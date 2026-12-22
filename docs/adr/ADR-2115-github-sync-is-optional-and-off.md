@@ -18,6 +18,8 @@ lineage: "ADR-2041 (the bounded `logseq` read alias), ADR-2114 (the CorpusSource
 
 # ADR-2115 — GitHub sync is optional and off; the `logseq` settings alias is removed
 
+> **Current state, 2026-12-21.** The change is committed; the comment on `verified_paths` in the header is historical. One exception to "removed everywhere": the client still maps the old `logseq` path segment when it reads persisted browser state (`client/src/api/settings/schemaMappings.ts`, `toVisualKey`).
+
 ## Context
 
 Two leftovers from the Logseq era outlived their release. `GitHubConfig::from_env()`

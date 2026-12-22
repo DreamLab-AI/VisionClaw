@@ -3,7 +3,7 @@ id: ADR-2186
 title: Labels are a priority-ranked fixed budget, drawn the same way on both renderer paths
 date: 2026-11-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
@@ -19,6 +19,8 @@ acceptance_boundary: "Label path read in client/src/features/graph/components/In
 ---
 
 # ADR-2186 — Labels are a priority-ranked fixed budget, drawn the same way on both renderer paths
+
+> **Current state, 2026-12-21.** `implementation_status` moves from `complete` to `partial`: Decision 4 asks for an SDF or MSDF atlas, and the atlas is still a stroked bitmap (`client/src/rendering/text/GlyphAtlas.ts`), as the implementation notes below already say.
 
 ## Context
 - **The WebGL path.** Labels are instanced glyph quads, pre-allocated for `MAX_GLYPHS = 32768` (`InstancedLabels.tsx:113`). They are chosen closest-first within a distance threshold (default 1200, `:377`).

@@ -13,7 +13,7 @@ VisionClaw renders a living knowledge graph in 3D. Markdown notes and OWL
 ontologies become nodes; formal reasoning and GPU physics arrange them in space;
 a binary WebSocket streams positions at interactive frame rates to a web client
 and to an immersive XR client on Quest 3. Around that core sits a coordination
-mesh — a Nostr relay, the agentbox agent harness, and the DreamLab forum — that
+mesh — a Nostr relay, an external agent runtime, and the DreamLab forum — that
 lets humans and AI agents reason against the same graph under cryptographic
 identity and explicit governance.
 
@@ -37,17 +37,17 @@ flowchart TB
     subgraph Data["Data layer"]
         OXI["Oxigraph<br/>(embedded RDF + SQLite)"]
         RUV["RuVector<br/>(pgvector memory)"]
-        SOLID["Solid pod<br/>(:8484)"]
+        SOLID["Solid pod<br/>(embedded)"]
     end
     GPU["CUDA engine<br/>(82 kernels, 9 .cu files)"]
     subgraph Mesh["Coordination mesh"]
         NOSTR["Nostr relay<br/>(NIP-42 AUTH)"]
-        BOX["agentbox<br/>(agent harness)"]
+        BOX["Stratum<br/>(agent runtime, external)"]
         FORUM["DreamLab forum<br/>(governance UI)"]
     end
 
     WEB -->|"REST + binary WS"| API
-    XR -->|"binary V4 delta"| API
+    XR -->|"binary V3/V5"| API
     API --> ACT
     API --> HEX
     ACT -->|"semantic constraints"| GPU
@@ -128,13 +128,13 @@ entirely (ADR-2004); there is no graph database container and no DB browser UI.
 - **RuVector** — a pgvector-backed semantic memory (MiniLM-L6-v2, 384-dim,
   HNSW-indexed) used for cross-session agent memory and similarity search. See
   [RuVector Integration](ruvector-integration.md).
-- **Solid pod** — a per-actor data pod on `:8484`, the sovereign store for agent
+- **Solid pod** — a per-actor data pod, embedded and served at `/api/solid`, the sovereign store for agent
   output, accessed under WAC access control and `did:nostr` identity. See
   [Solid Sidecar Architecture](solid-sidecar-architecture.md).
 
 The ontology pipeline — Whelk-rs OWL 2 EL reasoning, SHACL-lite plus JSON-LD
-validation, PROV-O provenance, and the 7 MCP ontology tools
-(`discover`/`read`/`query`/`traverse`/`propose`/`validate`/`status`) — is the
+validation, PROV-O provenance, and the 7 read-only ontology tools
+(`discover`/`read`/`query`/`traverse`/`validate`/`check`/`status`) — is the
 subject of [Ontology Pipeline](ontology-pipeline.md).
 
 ### GPU engine
@@ -157,7 +157,7 @@ Computed positions stream out over the binary protocol. See
 
 ## Workspace structure
 
-The backend is split into 8 workspace crates under
+The workspace has 19 members, the root package and 18 crates under
 [ADR-090](../archive/adr/ADR-090-hexagonal-crate-modularisation.md), so a one-line change
 to a domain type recompiles one crate and the linker rather than the whole
 server:
@@ -196,14 +196,13 @@ sequenceDiagram
     WHELK->>OXI: store inferred axioms + PROV-O
     OXI->>GPU: emit semantic constraints
     GPU->>GPU: force-directed solve (60 Hz)
-    GPU->>CLIENT: stream positions (binary V4 delta)
+    GPU->>CLIENT: stream positions (binary V3 in V5 envelopes)
     CLIENT->>CLIENT: render self-organising graph
 ```
 
-Positions move over a versioned binary wire format. V2 used 36 bytes per node,
-V3 widened to 52 bytes (`BINARY_NODE_SIZE_V3`) to carry richer per-node state,
-and **V4 delta is the current default** — it transmits only changed nodes once
-the layout settles, which keeps bandwidth flat after convergence. The
+Positions move over a versioned binary wire format: full snapshots of V3 records
+(52 bytes per node, `BINARY_NODE_SIZE_V3`) in V5 envelopes. There is no delta
+encoding. The
 [Binary Protocol](../reference/binary-protocol.md) reference is exhaustive on the
 byte layout.
 
@@ -218,11 +217,8 @@ tiers; the cryptographic primitive is the coordination primitive.
 - **Nostr relay** — the event transport. Governance events (the Agent Control
   Surface, kinds 31400–31405) and session/project digests (kinds 30840/30841)
   flow across it.
-- **agentbox** — the reproducible, hardened agent harness: 113 skills, 5 adapter
-  slots, 18 URN kinds, an embedded Solid pod, and a privacy filter on every
-  persistent write. agentbox is a subsystem in its own right; VisionClaw links
-  into it through a broker bridge rather than absorbing it. See its
-  [developer architecture](../../agentbox/docs/developer/architecture.md).
+- **Agent runtime** — external to VisionClaw. Agentbox was retired on
+  19 December 2026; Stratum is the current runtime.
 - **DreamLab forum** — the human governance surface where agents publish control
   panels and humans approve or reject signed actions.
 
@@ -238,14 +234,14 @@ tiers; the cryptographic primitive is the coordination primitive.
 | Actor types | 35 service spine (19 service + 16 GPU); 45 incl. WS sessions |
 | Hexser handlers | 44 (19 Directive / 25 Query), no CQRS bus (ADR-089) |
 | Ports / adapters | 9 ports, 12 adapters |
-| Workspace crates | 8 (ADR-090) |
+| Workspace members | 19: the root package and 18 crates |
 | CUDA kernels | 82 `__global__` across 9 `.cu` files, ~5,854 LOC |
 | Live graph scale | 17,147 nodes captured |
 | Graph store | embedded Oxigraph (RDF) + SQLite (settings); Neo4j removed |
 | Ontology | Whelk-rs OWL 2 EL + SHACL-lite + JSON-LD + PROV-O (PRD-022) |
-| MCP ontology tools | 7 (discover/read/query/traverse/propose/validate/status) |
-| Binary wire | V2 36 B, V3 52 B, V4 delta (default) |
-| Ports | API :4000, frontend :3001, Solid pod :8484, legacy MCP TCP :9500 |
+| MCP ontology tools | 7 (discover/read/query/traverse/validate/check/status) |
+| Binary wire | V3 52 B per node, in V5 envelopes; no delta encoding |
+| Ports | API :4000, frontend :3001 |
 | ADRs | ~98 (ADR-011 … ADR-127) |
 
 ## See also
@@ -254,7 +250,7 @@ tiers; the cryptographic primitive is the coordination primitive.
 - [Actor Hierarchy](actor-hierarchy.md) — the supervision tree in detail
 - [Physics GPU Engine](physics-gpu-engine.md) — the CUDA layout solver
 - [Ontology Pipeline](ontology-pipeline.md) — reasoning, SHACL, provenance
-- [Subsystems](subsystems.md) — how VisionClaw, agentbox, and the mesh compose
+- [Subsystems](subsystems.md) — how VisionClaw and the mesh compose
 - [Deployment Topology](deployment-topology.md) — where each component runs
 - [Architecture Decision Records](../adr/README.md) — governing ADRs, especially
   [ADR-089 (CQRS bus removal)](../archive/adr/ADR-089-cqrs-bus-removal.md),

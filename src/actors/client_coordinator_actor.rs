@@ -35,6 +35,9 @@ pub struct ClientState {
     pub last_update: Instant,
     pub pubkey: Option<String>,
     pub is_power_user: bool,
+    /// What the session may be sent of a restricted broadcast; replaced on
+    /// every authentication.
+    pub read_access: SessionReadAccess,
     pub filter: ClientFilter,
     /// Per-user settings override. When set, the client has customised
     /// settings that differ from the global defaults. For the MVP this is
@@ -407,6 +410,7 @@ impl ClientManager {
             last_update: now,
             pubkey: None,
             is_power_user: false,
+            read_access: SessionReadAccess::default(),
             filter: ClientFilter::default(),
             settings_override: None,
             ephemeral_session: false,
@@ -721,9 +725,13 @@ impl ClientManager {
         result
     }
 
-    pub fn broadcast_message(&self, message: String) -> usize {
+    /// Hand `message` to the sessions `audience` admits. Returns how many.
+    pub fn broadcast_message(&self, message: String, audience: BroadcastAudience) -> usize {
         let mut broadcast_count = 0;
         for client_state in self.clients.values() {
+            if !audience.admits(client_state.read_access) {
+                continue;
+            }
             client_state
                 .addr
                 .text
@@ -1419,8 +1427,12 @@ impl Handler<BroadcastMessage> for ClientCoordinatorActor {
     type Result = Result<(), String>;
 
     fn handle(&mut self, msg: BroadcastMessage, _ctx: &mut Self::Context) -> Self::Result {
-        // ADR-031 gap 3b: buffer text messages for disconnected clients.
-        self.buffer_to_disconnected(msg.message.as_bytes());
+        // ADR-031 gap 3b: buffer text messages for disconnected clients. A
+        // restricted message is not buffered: whoever takes the slot next has
+        // not authenticated yet when the buffer is replayed.
+        if msg.audience == BroadcastAudience::Everyone {
+            self.buffer_to_disconnected(msg.message.as_bytes());
+        }
 
         let client_count = {
             let manager = match handle_rwlock_error(self.client_manager.read()) {
@@ -1430,18 +1442,16 @@ impl Handler<BroadcastMessage> for ClientCoordinatorActor {
                     return Err(format!("Failed to acquire client manager lock: {}", e));
                 }
             };
-            manager.broadcast_message(msg.message.clone())
+            manager.broadcast_message(msg.message.clone(), msg.audience)
         };
 
         if client_count > 0 {
+            // Never the text: a restricted message carries memory keys.
             debug!(
-                "Broadcasted message to {} clients: {}",
+                "Broadcast {} bytes to {} clients ({:?})",
+                msg.message.len(),
                 client_count,
-                if msg.message.len() > 100 {
-                    format!("{}...", &msg.message[..100])
-                } else {
-                    msg.message.clone()
-                }
+                msg.audience
             );
         }
 
@@ -1654,6 +1664,7 @@ impl Handler<AuthenticateClient> for ClientCoordinatorActor {
         if let Some(client) = manager.get_client_mut(msg.client_id) {
             client.pubkey = Some(msg.pubkey.clone());
             client.is_power_user = msg.is_power_user;
+            client.read_access = msg.read_access;
             client.ephemeral_session = msg.ephemeral;
             info!(
                 "Client {} authenticated as pubkey {} (power_user: {}, ephemeral: {})",
@@ -1981,6 +1992,167 @@ mod tests {
             anon.lock().unwrap().is_empty(),
             "never to an unauthenticated session"
         );
+    }
+
+    /// A coordinator with one signed-in session per `(pubkey, access)` entry, and what each
+    /// session was sent.
+    async fn coordinator_with_sessions(
+        sessions: &[(&str, SessionReadAccess)],
+    ) -> (
+        Addr<ClientCoordinatorActor>,
+        Vec<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
+    ) {
+        let coordinator = ClientCoordinatorActor::new().start();
+        let mut seen = Vec::new();
+        for (pubkey, access) in sessions {
+            let (recipients, frames) = probe();
+            let client_id = coordinator
+                .send(RegisterClient { recipients })
+                .await
+                .unwrap()
+                .unwrap();
+            if !pubkey.is_empty() {
+                coordinator
+                    .send(AuthenticateClient {
+                        client_id,
+                        pubkey: (*pubkey).to_string(),
+                        is_power_user: *access != SessionReadAccess::General,
+                        read_access: *access,
+                        ephemeral: false,
+                    })
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            seen.push(frames);
+        }
+        (coordinator, seen)
+    }
+
+    const FOUR_SESSIONS: [(&str, SessionReadAccess); 4] = [
+        ("power", SessionReadAccess::PowerUser),
+        ("editor", SessionReadAccess::General),
+        ("", SessionReadAccess::General),
+        ("dev", SessionReadAccess::DevAsserted),
+    ];
+
+    /// The frames of one type a session was sent.
+    fn frames_of(seen: &std::sync::Arc<std::sync::Mutex<Vec<String>>>, kind: &str) -> usize {
+        let needle = format!("\"type\":\"{kind}\"");
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame.contains(&needle))
+            .count()
+    }
+
+    #[actix::test]
+    async fn memory_keys_reach_only_sessions_that_may_read_the_memory_cloud() {
+        use crate::handlers::memory_flash_handler as flash;
+        use actix_web::web;
+        let (coordinator, seen) = coordinator_with_sessions(&FOUR_SESSIONS).await;
+        let coordinator = web::Data::new(coordinator);
+        let event = || -> flash::MemoryFlashRequest {
+            serde_json::from_str(r#"{"key":"private-key","namespace":"personal-context"}"#).unwrap()
+        };
+        flash::handle_memory_flash(web::Json(event()), coordinator.clone()).await;
+        flash::handle_memory_flash_batch(
+            web::Json(flash::MemoryFlashBatchRequest {
+                events: vec![event(), event()],
+            }),
+            coordinator.clone(),
+        )
+        .await;
+        actix::clock::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(frames_of(&seen[0], "memory_flash"), 3, "a power user");
+        assert_eq!(frames_of(&seen[1], "memory_flash"), 0, "a signed-in editor");
+        assert_eq!(frames_of(&seen[2], "memory_flash"), 0, "not signed in");
+        assert_eq!(frames_of(&seen[3], "memory_flash"), 0, "a dev token");
+    }
+
+    /// Losing the role takes effect at the next authentication, and a message
+    /// for everyone still reaches every session.
+    #[actix::test]
+    async fn a_session_that_signs_in_again_without_the_role_stops_receiving_memory_keys() {
+        let (coordinator, seen) = coordinator_with_sessions(&FOUR_SESSIONS).await;
+        coordinator
+            .send(AuthenticateClient {
+                client_id: 1,
+                pubkey: "power".into(),
+                // The old flag alone grants nothing.
+                is_power_user: true,
+                read_access: SessionReadAccess::General,
+                ephemeral: false,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        for (kind, audience) in [
+            ("memory_flash", BroadcastAudience::MemoryReaders),
+            ("graphUpdated", BroadcastAudience::Everyone),
+        ] {
+            coordinator
+                .send(BroadcastMessage {
+                    message: format!("{{\"type\":\"{kind}\"}}"),
+                    audience,
+                })
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        actix::clock::sleep(std::time::Duration::from_millis(50)).await;
+        for session in &seen {
+            assert_eq!(frames_of(session, "memory_flash"), 0);
+            assert_eq!(frames_of(session, "graphUpdated"), 1);
+        }
+    }
+
+    /// A restricted message is not kept for a disconnected session: the buffer
+    /// is replayed to whoever takes the slot, before it authenticates.
+    #[actix::test]
+    async fn only_a_message_for_everyone_is_buffered_for_a_disconnected_session() {
+        let mut actor = ClientCoordinatorActor::new();
+        actor.disconnected_queue.track_disconnect(1);
+        let coordinator = actor.start();
+        for (message, audience) in [
+            ("memory", BroadcastAudience::MemoryReaders),
+            ("broker", BroadcastAudience::BrokerReaders),
+            ("graph", BroadcastAudience::Everyone),
+        ] {
+            coordinator
+                .send(BroadcastMessage {
+                    message: message.into(),
+                    audience,
+                })
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        let (recipients, frames) = capture_client();
+        let id = coordinator
+            .send(RegisterClient { recipients })
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(id, 1, "the tracked slot");
+        actix::clock::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(frames.lock().unwrap().as_slice(), [b"graph".to_vec()]);
+    }
+
+    #[actix::test]
+    async fn broker_events_reach_only_sessions_that_may_read_the_broker_inbox() {
+        use crate::services::broker_events;
+        let (coordinator, seen) = coordinator_with_sessions(&FOUR_SESSIONS).await;
+        broker_events::broadcast_new_case(&coordinator, "case-1", "Title", "enrichment");
+        broker_events::broadcast_case_decided(&coordinator, "case-1", "d-1", "approve", None);
+        actix::clock::sleep(std::time::Duration::from_millis(50)).await;
+        for kind in ["broker:new_case", "broker:case_decided"] {
+            assert_eq!(frames_of(&seen[0], kind), 1, "{kind} to a power user");
+            assert_eq!(frames_of(&seen[1], kind), 0, "{kind} to an editor");
+            assert_eq!(frames_of(&seen[2], kind), 0, "{kind} to nobody signed in");
+            // `/api/broker/*` accepts the dev token, so the socket does too.
+            assert_eq!(frames_of(&seen[3], kind), 1, "{kind} to a dev token");
+        }
     }
 
     /// Captures every binary frame it is handed, so a test can decode what a session received.

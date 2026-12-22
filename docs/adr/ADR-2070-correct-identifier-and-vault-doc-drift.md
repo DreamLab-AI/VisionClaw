@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2070 — Correct identifier and vault documentation drift where the code already leads
 
+> **Current state, 2026-12-21.** The behaviour described holds; the line numbers have drifted again. Find code by symbol name.
+
 ## Context
 Phase 1 diagram verification (VC-23.7, VC-21.2, VC-21.12, VC-23.6, VC-26.4) found five places where
 `docs/IDENTIFIER-taxonomy.md` and `docs/VAULT-corpus-format.md` describe behaviour the code has

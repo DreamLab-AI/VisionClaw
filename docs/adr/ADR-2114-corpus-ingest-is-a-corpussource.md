@@ -18,6 +18,8 @@ lineage: "ADR-2040 (vault layout and the inclusion gate), ADR-2112 (frontmatter-
 
 # ADR-2114 — Corpus ingest is a `CorpusSource`; the local vault directory is the default source
 
+> **Current state, 2026-12-21.** **Do not create the volume `multi-agent-docker_workspace` to get past a failed start.** It was Agentbox's workspace volume; Agentbox was retired on 19 December 2026, and a new one is an empty corpus. Use dreamlab-stratum `visionclaw/dev-overlay.yml`, which mounts the host's visionGraph checkout at `/vault/visionGraph` read-only. The rest of the decision holds. This is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it.
+
 ## Context
 
 Ingest was spelled "GitHub". `GitHubSyncService` reached into the GitHub content

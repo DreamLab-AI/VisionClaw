@@ -20,7 +20,7 @@ By the end you can point VisionClaw at your own notes, navigate the result in 3D
 | 1 | [What is VisionClaw?](what-is-visionclaw.md) | The mental model — what each part does and where your data flows, no commands typed | ~10 min |
 | 2 | [Installation](installation.md) | System requirements, Docker Compose setup, and optional NVIDIA GPU acceleration | ~20 min |
 | 3 | [Build Your First Graph](first-graph.md) | Start the stack, load notes from GitHub or JSON, navigate the 3D space, and enable GPU physics | 15–45 min |
-| 4 | [Promote a Note to the Ontology](promote-note-to-ontology.md) | Turn a Markdown page into a governed OWL class with SHACL validation and PROV-O provenance | ~30 min |
+| 4 | [Promote a Note to the Ontology](promote-note-to-ontology.md) | Withdrawn: says where decisions on proposed changes are made now | — |
 
 ## Before you begin
 

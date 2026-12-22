@@ -3,11 +3,11 @@ id: ADR-2159
 title: The XR client holds one backend connection per content source
 date: 2026-10-30
 decision_status: accepted
-implementation_status: none
-activation_status: inactive
+implementation_status: complete
+activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 00669b7a2b8bca15702b8173df1dab268144c3ec
+verified_commit: 75e7ec8c9f0f2fef78629cd87ac7b72efd72e20e
 verified_paths: []
 owner: jjohare
 review_trigger: the tokio/gdext two-client check failing or passing; a third content source; Codescape gaining NIP-98 (its P6) and presence; any change to the position acknowledgement (ADR-2141); the frame-budget allocator changing its inputs
@@ -16,9 +16,13 @@ domain: XR-client
 depends_on: [ADR-2141, ADR-2143]
 amends: []
 relates: [ADR-2135, ADR-2157, ADR-2158, ADR-2161, ADR-2164]
+evidence_class: source+test
+acceptance_boundary: "Source and headless tests only (GUT on Godot 4.8-beta2 and the gdext crate's Rust tests, 2026-12-21). Trial E3 on a headset has not been run, so its expectations are unproven on a device."
 ---
 
 # ADR-2159 — The XR client holds one backend connection per content source
+
+> **Current state, 2026-12-21.** `BackendConnection` (`xr-client/scripts/backend_connection.gd`) replaced the exclusive switch, the two-client preflight exists (`xr-client/rust/tests/two_clients.rs`) and the frame budget is split per volume; "Nothing is built" under Verification is history. The status moves from `none`/`inactive` to `complete`/`staged` with this note; trial E3 on a headset is what activation waits for.
 
 Plan: `docs/proposals/spatial-rooms/PLAN.md` §4 (VisionClaw), §5 (P3b). Trial E3 in ADR-2158 needs this.
 

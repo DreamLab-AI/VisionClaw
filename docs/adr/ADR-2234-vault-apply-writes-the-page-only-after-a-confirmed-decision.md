@@ -21,6 +21,8 @@ acceptance_boundary: Source and library tests on branch fix/golden-thread-2026-1
 
 # ADR-2234 — A vault case is applied by `vault apply`, which writes the page only after the decision is admitted and confirmed with the forum, and cites both signed events
 
+> **Current state, 2026-12-21.** **The case prefix is `vault-`, not `vc-vault-` as point 2 of the Decision says.** See "The case prefix" later in this record. A forum operator must assign `vault-` to the vault key.
+
 > **Proposed 2026-12-21.** Written by an engineer under the coordinator's recommendation, applying the owner's general instruction of 2026-12-21 ("keep pushing on, follow your own recommendations and re-engineer around the design toward best utility"). Accepting it is the owner's act; the owner did not choose this design in their own words and may reverse it. The implementation exists on the branch named in the header and runs nowhere.
 
 ## Context

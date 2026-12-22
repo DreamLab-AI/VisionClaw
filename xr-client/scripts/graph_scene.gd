@@ -1067,6 +1067,10 @@ var _query_sent_revision: int = -1
 # pull can therefore never drive both overlapping panels.
 var _hud_owner: XRController3D = null
 var _radial_owner: XRController3D = null
+# The hand whose trigger pull went to the radial menu, until it lets go. A press
+# fires and closes the menu at once (ADR-2033), so without this the same pull
+# would go on to press the HUD, or grab a node, behind the menu.
+var _radial_click_ctrl: XRController3D = null
 
 # Semantic planes (Phase D). Execute POSTs the full pattern; each binding spawns a
 # result subgraph on a +Y-stacked plane via PlaneManager. Separate HTTPRequest so a
@@ -4921,8 +4925,9 @@ func _update_radial_menu() -> void:
 	_radial_ax_was_down = ax_down
 
 	# Drive the menu with the wand ray while it is open.
-	_radial_pointer_controller = null
+	_radial_pointer_controller = _radial_click_ctrl
 	if not _radial.visible:
+		_radial_trigger_was_down = false
 		return
 	var panel := _radial.get_node_or_null("MenuPanel") as Node3D
 	if panel == null:
@@ -4953,8 +4958,10 @@ func _update_radial_menu() -> void:
 	var click := _controller_trigger(hit_ctrl) >= 0.6
 	if QB_DEBUG and click != _radial_trigger_was_down:
 		print("[QB] radial pointer %s at uv=(%.2f,%.2f)" % ["PRESS" if click else "RELEASE", hit_uv.x, hit_uv.y])
-	_radial.pointer_input(hit_uv, click)
+	if click:
+		_radial_click_ctrl = hit_ctrl
 	_radial_trigger_was_down = click
+	_radial.pointer_input(hit_uv, click)
 
 
 # Open the radial on the node the given controller's ray is aimed at. No-op when
@@ -5348,7 +5355,9 @@ func _clear_query() -> void:
 # unassigned. Right controller is considered first for a stable tie.
 func _arbitrate_pointers() -> void:
 	_hud_owner = null
-	_radial_owner = null
+	if _radial_click_ctrl != null and _controller_trigger(_radial_click_ctrl) < GRAB_RELEASE:
+		_radial_click_ctrl = null
+	_radial_owner = _radial_click_ctrl
 	var hud_panel: Node3D = null
 	if hud != null:
 		hud_panel = hud.get_node_or_null("HudPanel") as Node3D
@@ -5359,6 +5368,8 @@ func _arbitrate_pointers() -> void:
 		return
 	for controller: XRController3D in [right_controller, left_controller]:
 		if controller == null or not controller.get_is_active():
+			continue
+		if controller == _radial_click_ctrl:
 			continue
 		var hud_d := _panel_ray_distance(controller, hud_panel, HUD_QUAD_W, HUD_QUAD_H)
 		var rad_d := _panel_ray_distance(controller, radial_panel, RADIAL_QUAD, RADIAL_QUAD)

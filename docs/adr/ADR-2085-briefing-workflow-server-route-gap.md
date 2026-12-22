@@ -4,7 +4,7 @@ title: The briefing workflow client calls agentbox routes that do not exist
 date: 2026-09-05
 decision_status: accepted
 implementation_status: complete
-activation_status: staged
+activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: b0bc275f6501aae7751b85a72ce15fe1e730e7e8
@@ -16,6 +16,13 @@ domain: BASELINE-architecture
 ---
 
 # ADR-2085 — The briefing workflow client calls agentbox routes that do not exist
+
+## Current state — 2026-12-21, read this first
+
+- **The routes this record asked for were built, in Agentbox** (`management-api/routes/briefing.js`, Agentbox ADR-2072). Agentbox was retired on 19 December 2026, and nothing that replaced it serves `/v1/briefs`.
+- **The VisionClaw half is deleted:** `/api/briefs` and its debrief route, `BriefingService`, the three brief calls of `ManagementApiClient`, and the bead publisher that only the debrief route used. No client, test or sibling repository called them.
+- **Do not build these routes or wire this workflow** from the text below. The deletion is the coordinator's recommendation, applied under the owner's general instruction; the owner may reverse it by reverting its one commit.
+- `NostrBridge` stays. It has no producer in this repository now.
 
 ## Context
 
