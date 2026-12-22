@@ -1913,14 +1913,19 @@ mod tests {
     fn wal_database(path: &Path) {
         rusqlite::Connection::open(path)
             .unwrap()
-            .execute_batch("PRAGMA journal_mode = WAL;")
+            .execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = WAL;")
             .unwrap();
     }
 
     /// A store on the existing database at `path`, on its own connection with
-    /// rusqlite's default busy timeout, as in production.
+    /// rusqlite's default busy timeout, as in production. Commits do not wait
+    /// for the disk: locking is under test, not durability, and on a busy disk
+    /// one side's commits can outlast the other's 5 s busy timeout.
     async fn file_store(path: &Path) -> Result<RoleStore, String> {
         let conn = Connection::open(path).await.map_err(|e| e.to_string())?;
+        conn.call(|c| c.pragma_update(None, "synchronous", "OFF"))
+            .await
+            .map_err(|e| e.to_string())?;
         RoleStore::new_with_default(Arc::new(conn), UserRole::Viewer)
             .await
             .map_err(|e| e.to_string())
@@ -1939,12 +1944,15 @@ mod tests {
         std::fs::rename(tmp, path).unwrap();
     }
 
-    fn label<T>(r: Result<T, RoleStoreError>) -> String {
-        match r {
+    /// What came of `op`. An unexpected error says how long it took, which tells
+    /// a wait that ran out (5 s) from a refusal without waiting.
+    async fn label<T>(op: impl std::future::Future<Output = Result<T, RoleStoreError>>) -> String {
+        let started = Instant::now();
+        match op.await {
             Ok(_) => "ok".into(),
             Err(RoleStoreError::CallerAuthorityChanged { .. }) => "caller-changed".into(),
             Err(RoleStoreError::LastOwner) => "last-owner".into(),
-            Err(e) => format!("error: {e}"),
+            Err(e) => format!("error after {} ms: {e}", started.elapsed().as_millis()),
         }
     }
 
@@ -1982,23 +1990,23 @@ mod tests {
                 ("owners", Some(store)) => {
                     let (me, other) = [(PK_A, PK_B), (PK_B, PK_A)][side];
                     let me = CallerAuthority::new(me, false, UserRole::Owner);
-                    label(store.remove_checked(other, false, &me).await)
+                    label(store.remove_checked(other, false, &me)).await
                 }
                 // The Owner demotes an Admin while that Admin grants a role.
                 ("demotion", Some(store)) if side == 0 => {
                     let owner = CallerAuthority::new(PK_B, false, UserRole::Owner);
-                    label(store.assign_checked(PK_A, UserRole::Viewer, &owner).await)
+                    label(store.assign_checked(PK_A, UserRole::Viewer, &owner)).await
                 }
                 ("demotion", Some(store)) => {
                     let admin = CallerAuthority::new(PK_A, false, UserRole::Admin);
-                    label(store.assign_checked(PK_C, UserRole::Editor, &admin).await)
+                    label(store.assign_checked(PK_C, UserRole::Editor, &admin)).await
                 }
                 // One server bootstraps the Owner named in its environment
                 // while the other gives that key an explicit role.
                 ("bootstrap", Some(store)) if side == 0 => {
-                    label(store.bootstrap_owner_from_env().await)
+                    label(store.bootstrap_owner_from_env()).await
                 }
-                ("bootstrap", Some(store)) => label(store.set(PK_A, UserRole::Viewer, None).await),
+                ("bootstrap", Some(store)) => label(store.set(PK_A, UserRole::Viewer, None)).await,
                 // Both sides change one target's role, 25 times each.
                 ("chain", Some(store)) => {
                     let owner = CallerAuthority::new(PK_B, false, UserRole::Owner);
@@ -2006,7 +2014,7 @@ mod tests {
                     for i in 0..25 {
                         let role =
                             [UserRole::Viewer, UserRole::Editor, UserRole::Admin][(i + side) % 3];
-                        let r = label(store.assign_checked(PK_A, role, &owner).await);
+                        let r = label(store.assign_checked(PK_A, role, &owner)).await;
                         if r != "ok" {
                             result = r;
                         }
