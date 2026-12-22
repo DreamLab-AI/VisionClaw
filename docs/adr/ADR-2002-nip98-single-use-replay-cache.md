@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: abce1099ab6b8ea8864c571e00b144f287248b6d
+verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -330,3 +330,11 @@ One governed path changed, `docs/SECURITY-profiles.md`: its entry on query-strin
 ## Note — 2026-12-22 (`6deedff78`)
 
 **The pod store is claimed as well.** Start-up now also takes a lock in `SOLID_DATA_ROOT`, so a second server or a command with another `DATA_DIR` but the same pods is refused. A server for which both directories are others is still not seen. The replay cache and its window are unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`24013ddff`)
+
+The pod, socket and command changes of `fix/socket-followups-2026-12-22` are merged with the published main. Governed changes:
+
+- `docs/SECURITY-profiles.md`: what the locks cannot see, as the two notes above describe. `src/utils/nip98.rs` is unchanged since the last check.
+
+**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.

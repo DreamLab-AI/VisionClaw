@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-22: pods, sockets that end with a role, and two commands for old data
+
+Rebuild and restart the server to get this. **Before the first start, check every pod store** as described
+under "Existing pod stores".
+
+#### Existing pod stores
+
+Earlier releases wrote an access rule at the root of the pod store (`$SOLID_DATA_ROOT/.acl`) when a pod was
+made. It holds for everything that has no nearer rule. This release writes none, but it does not
+remove one that is there: it logs an error at each start. `root-access-rule` shows the rule and
+every other rule that gives Control to somebody outside their own pod, and with `--apply` removes the root rule.
+`fold-respelt-keys` does the same service for settings, profiles and pod rules stored under a key in capitals.
+Both only print unless told to apply. Steps, backup and undo:
+[`docs/reference/cli.md`](docs/reference/cli.md#commands-of-the-server-binary).
+
+#### Pods
+
+- Signed writes to a pod, and creating a pod with a signed request, work. They used to answer `401`.
+- Making a pod writes only inside that pod.
+- Reading or writing an access document (`.acl`) needs Control. One that holds no rule is refused with
+  `422`, because nobody could read or repair what it governs.
+- Adding to a folder never replaces what is there unless the caller may write to it; the new resource gets another name.
+- The notification socket announces changes, to those who may read what changed.
+
+#### Sockets and rooms
+
+- A socket ends at once when its caller loses the role it needs, logs out, or has the session key revoked,
+  even if the client has stopped reading.
+- Only a listed route can be upgraded to a socket.
+- A person taken off a private room's list leaves the room. If the list cannot be read, nobody new is admitted,
+  and those inside stay for about five seconds (five failed reads, one second apart).
+- The browser reads analytics progress from the socket the server has.
+
+#### Starting the server
+
+- The server also locks `.visionclaw-pods.lock` in `SOLID_DATA_ROOT`, so two servers with different data
+  directories cannot share one pod store. Never delete a lock file.
+- A first argument that is neither a known command nor a flag is refused with exit code 2.
+
 ### 2026-12-22: sign-in, sockets and shared-knowledge decisions — read before you upgrade
 
 **Rebuild and restart the server at the same time as you merge this.** Several texts in this change
@@ -78,8 +117,8 @@ together. No setting turns this off.
 #### 5. Data and cases
 
 - Back up the data directory first. The server applies migrations `0007` to `0010` itself.
-- Per-user settings are read under the lower-case key. A row saved under an upper-case key is not found,
-  and nothing moves it.
+- Per-user settings are read under the lower-case key. A row saved under an upper-case key is not found
+  until `fold-respelt-keys --apply` moves it (see the entry above).
 - Propose older pending cases again; they cannot be decided as they are.
 - The write-back route no longer approves an elevation case; that takes a signed decision.
 - When the consistency gate refuses an approved case, the case becomes `failed` and can be retried. It
@@ -102,12 +141,6 @@ held by the maintainers. Without each one:
 | Launcher warning about the development decision profile | No warning when a development server is published beyond this machine. |
 | CI check for development sign-in in release binaries | No automatic check. |
 | Agent instructions and comments | Some stay out of date. |
-
-#### 7. Known not to work, as before
-
-- Signed writes to a pod, and creating a pod with a signed request, answer `401`.
-- Pod notifications in the browser connect but deliver nothing.
-- The browser's analytics socket uses a path the server does not serve.
 
 ### 2026-11-01: three.js 0.183.0 → 0.187.0 (ADR-2170 decision 2)
 
