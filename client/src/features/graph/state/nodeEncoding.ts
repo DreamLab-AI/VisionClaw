@@ -34,7 +34,7 @@ import {
   ANALYTICS_CENTRALITY_OFFSET,
 } from '../../analytics/analyticsLayout';
 import { type NodeIndexResolver, sharedNodeIndexResolver, slotCountFor } from './nodeIndex';
-import { anomalyRgb, centralityHsl } from './analyticColours';
+import { anomalyRgb, centralityRank, rampColor } from './analyticColours';
 import { clusterColours, communityColours } from './groupColours';
 
 /** The `visualisation.graphs.knowledge.nodes.colorScheme` values. */
@@ -50,8 +50,6 @@ export interface EncodingContext {
   baseNodeColor?: string | null;
   /** `nodeAnalyticsStore.getIndexedBuffer(map)`: stride ANALYTICS_STRIDE, by render index. */
   analytics?: Float32Array | null;
-  /** Live maximum centrality over `analytics` (GemNodes' maxCentralityRef). */
-  maxCentrality?: number;
   /** `qualityGates.showAnomalies`: the red anomaly overlay wins over every scheme. */
   showAnomalies?: boolean;
   /** `visualisation.graphs.knowledge.nodes.nodeSize`; GemNodes falls back to 1.0. */
@@ -99,7 +97,7 @@ function defaultColor(node: GraphNode, index: number, ctx: EncodingContext, out:
     if (scheme === 'cluster' && clusterColours.active) { clusterColours.paint(cluster, out); return; }
     const centrality = a[b + ANALYTICS_CENTRALITY_OFFSET];
     if (scheme === 'centrality' && centrality > 0) {
-      out.setHSL(...centralityHsl(centrality / (ctx.maxCentrality || 1)));
+      rampColor(centralityRank(a, centrality), out);
       return;
     }
   }

@@ -22,7 +22,7 @@ import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
 import { sharedNodeIndexResolver } from '../state/nodeIndex';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
-  ANALYTICS_STRIDE, ANALYTICS_CENTRALITY_OFFSET, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET,
+  ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET,
 } from '../../analytics/analyticsLayout';
 import { clusterColours, communityColours, countGroups } from '../state/groupColours';
 
@@ -57,7 +57,6 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
   const graphTypeVisuals = useSettingsStore((s) => s.get<GraphTypeVisualsSettings>('visualisation.graphTypeVisuals'));
 
   const analyticsRef = useRef<Float32Array | null>(null);
-  const maxCentralityRef = useRef(0);
   const frameRef = useRef(0);
   const lastRef = useRef<Key | null>(null);
   const ctxRef = useRef<EncodingContext>({ connectionCountMap });
@@ -71,9 +70,6 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
       const buf = nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap as Map<string, number>);
       if (buf !== analyticsRef.current) {
         analyticsRef.current = buf;
-        let maxC = 0;
-        if (buf) for (let b = ANALYTICS_CENTRALITY_OFFSET; b < buf.length; b += ANALYTICS_STRIDE) if (buf[b] > maxC) maxC = buf[b];
-        maxCentralityRef.current = maxC;
         communityColours.setCounts(countGroups(buf, ANALYTICS_STRIDE, ANALYTICS_COMMUNITY_OFFSET));
         clusterColours.setCounts(countGroups(buf, ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET));
       }
@@ -99,7 +95,6 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
     ctx.colorScheme = colorScheme;
     ctx.baseNodeColor = baseNodeColor ?? null;
     ctx.analytics = analyticsRef.current;
-    ctx.maxCentrality = maxCentralityRef.current;
     ctx.showAnomalies = showAnomalies;
     ctx.nodeSize = nodeSize;
     ctx.graphMode = 'knowledge_graph';

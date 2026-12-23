@@ -86,7 +86,7 @@ describe('default node encoder (ADR-2184 D4) reproduces GemNodes', () => {
         for (const withAnalytics of [false, true]) {
           const enc = encode({
             connectionCountMap: CC, colorScheme: scheme, baseNodeColor,
-            analytics: withAnalytics ? ANALYTICS : null, maxCentrality: 0.04, showAnomalies: true,
+            analytics: withAnalytics ? ANALYTICS : null, showAnomalies: true,
           });
           expect(Array.from(enc.colors, (v) => Number(v.toFixed(6))), `${scheme}/${baseNodeColor ?? 'none'}/${withAnalytics}`)
             .toMatchSnapshot();
@@ -134,7 +134,7 @@ describe('explore.colorBy default (ADR-2184 D4)', () => {
   it('under the shipped settings defaults, reproduces GemNodes (today\'s look)', () => {
     const scheme = DEFAULT_NODES_SETTINGS.colorScheme;
     const base = DEFAULT_NODES_SETTINGS.baseColor;
-    const enc = encode({ connectionCountMap: CC, colorScheme: scheme, baseNodeColor: base, analytics: ANALYTICS, maxCentrality: 0.04, showAnomalies: true });
+    const enc = encode({ connectionCountMap: CC, colorScheme: scheme, baseNodeColor: base, analytics: ANALYTICS, showAnomalies: true });
     // The shipped defaults are a pinned GOLDEN combination ('community/#4a6fa5/true').
     expect([scheme, base]).toEqual(['community', '#4a6fa5']);
     expect(SCHEMES).toContain(scheme);

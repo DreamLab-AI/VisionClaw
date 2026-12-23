@@ -22,10 +22,11 @@ import { writeEmphasis } from './filterRegistry';
 import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
 import { domainMixLine, partitionSignature, provenanceLine, type CommunityLabelsResponse } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
+import { rampCss } from '../state/analyticColours';
 import type { NodeColumns } from './tableSchema';
 import { getEdgeTypeColor } from '../hooks/useGraphNodeColors';
 import { relationVisibility, UNTYPED, type RelationCount } from '../state/relationVisibility';
-import { NULL_COLOR, OTHER_COLOR, rampCss, type LegendEntry, type LegendModel } from './columnEncoder';
+import { NULL_COLOR, OTHER_COLOR, type LegendEntry, type LegendModel } from './columnEncoder';
 
 const nf = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
 const df = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -135,7 +136,7 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
         <div style={css.count}>No values on the graph load</div>
       ) : entry.channel === 'color' ? (
         <div role="img" aria-label={`${name} from ${min} to ${max}`}>
-          <div style={{ ...css.ramp, background: entry.gradient ?? css.ramp.background }} />
+          <div style={css.ramp} />
           <div style={css.ends}><span>{min}</span><span>{max}</span></div>
         </div>
       ) : (
