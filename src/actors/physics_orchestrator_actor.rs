@@ -1803,6 +1803,14 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                      resume until the GPU recovers and physics is re-triggered.",
                     self.consecutive_gpu_failures
                 );
+                // With the switch off this was an initial layout (ADR-2241), and clients
+                // must now read off, not settling. A resume carries it on.
+                if !self.simulation_params.enabled {
+                    if let Some(ref gpu_addr) = self.gpu_compute_addr {
+                        gpu_addr
+                            .do_send(crate::actors::messages::SetPhysicsSettled { settled: true });
+                    }
+                }
                 self.broadcast_physics_paused();
                 return;
             }
@@ -2733,6 +2741,54 @@ mod freeze_switch_tests {
             set(&addr, params(false, 100.0)).await;
             assert_eq!(steps_over_a_while(&addr).await, 0, "off wins at once");
         }
+    }
+
+    /// Steps that keep failing stop an initial layout as they stop a run. The switch shows off,
+    /// so the clients must then be told it is off, not that it is still settling; a later resume
+    /// carries the layout on.
+    #[actix::test]
+    async fn an_initial_layout_whose_steps_keep_failing_reports_off() {
+        use crate::actors::messages::{GetSettlementState, InitialLayout, PhysicsStepCompleted};
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor =
+            PhysicsOrchestratorActor::new(params(false, 100.0), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        let settled = || async {
+            gpu.send(GetSettlementState)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_settled
+        };
+        assert!(!settled().await, "arranging");
+
+        for _ in 0..MAX_CONSECUTIVE_GPU_FAILURES {
+            addr.send(PhysicsStepCompleted {
+                step_duration_ms: 0.0,
+                nodes_broadcast: 0,
+                iteration: 0,
+                kinetic_energy: f64::MAX,
+                skipped: false,
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(steps_over_a_while(&addr).await, 0, "stopped");
+        assert!(settled().await, "and says so");
+
+        addr.send(ForceResumePhysics {
+            reason: "test".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(steps_over_a_while(&addr).await > 0, "carried on");
+        assert!(!settled().await);
     }
 
     /// GPU initialisation can fail once without a word. While the layout is frozen no step runs,
