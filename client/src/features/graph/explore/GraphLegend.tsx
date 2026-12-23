@@ -65,7 +65,7 @@ const css = {
   ramp: { height: 8, borderRadius: 4, background: rampCss(), margin: '4px 0 2px' } as React.CSSProperties,
   ends: { display: 'flex', justifyContent: 'space-between', opacity: 0.8, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties,
   strip: { display: 'flex', flexWrap: 'wrap', gap: 3, flex: 1 } as React.CSSProperties,
-  section: { marginTop: 8 } as React.CSSProperties,
+  section: { marginTop: 5 } as React.CSSProperties,
 };
 
 /** What a row does; omitted, the rows are plain text. */
@@ -105,7 +105,7 @@ const Row: React.FC<{
 };
 
 /** Rows a legend list shows before it folds. */
-const FOLD_COLOURS = 7;
+const FOLD_COLOURS = 5;
 const FOLD_RELATIONS = 3;
 
 /**
@@ -168,7 +168,7 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
             <Row color={entry.nullColor ?? NULL_COLOR} label={entry.nullLabel ?? 'No value'} count={entry.nulls} column={entry.column} />
           )}
         </FoldedList>
-        {entry.note && <div style={css.count}>{entry.note}</div>}
+        {entry.note && <div style={{ ...css.count, ...css.value }} title={entry.note}>{entry.note}</div>}
       </section>
     );
   }
@@ -177,10 +177,8 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
   const noData = !Number.isFinite(entry.min);
   return (
     <section style={css.section} aria-labelledby={titleId} data-testid={`legend-${entry.channel}`}>
-      <div id={titleId} style={css.title}>{title}</div>
-      {noData ? (
-        <div style={css.count}>No values on the graph load</div>
-      ) : entry.channel === 'color' ? (
+      <div id={titleId} style={css.title}>{title}{noData && <span style={{ ...css.count, fontWeight: 400 }}> (no values)</span>}</div>
+      {noData ? null : entry.channel === 'color' ? (
         <div role="img" aria-label={`${name} from ${min} to ${max}`}>
           <div style={css.ramp} />
           <div style={css.ends}><span>{min}</span><span>{max}</span></div>

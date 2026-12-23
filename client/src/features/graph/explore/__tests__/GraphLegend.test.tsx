@@ -222,12 +222,12 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
 
     it('shows the largest rows and Other; the button names the rest, shows their colours and unfolds them', () => {
       render(view(19));
-      expect(screen.queryByText('v6')).toBeInTheDocument();
-      expect(screen.queryByText('v7')).toBeNull();
+      expect(screen.queryByText('v4')).toBeInTheDocument();
+      expect(screen.queryByText('v5')).toBeNull();
       expect(screen.getByText('Other')).toBeInTheDocument();
-      const more = screen.getByRole('button', { name: '12 more' });
-      expect(more.title.split('\n')).toHaveLength(12);
-      expect(more.querySelectorAll('[aria-hidden] > span')).toHaveLength(12);
+      const more = screen.getByRole('button', { name: '14 more' });
+      expect(more.title.split('\n')).toHaveLength(14);
+      expect(more.querySelectorAll('[aria-hidden] > span')).toHaveLength(14);
       fireEvent.click(more);
       expect(screen.getByText('v18')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
@@ -237,9 +237,9 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
     it('never folds a row that is in use, nor a list one row too long', () => {
       const { unmount } = render(view(19, ['v15']));
       expect(screen.getByRole('button', { name: /v15/ })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('button', { name: '11 more' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '13 more' })).toBeInTheDocument();
       unmount();
-      render(view(8));
+      render(view(6));
       expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
     });
 
