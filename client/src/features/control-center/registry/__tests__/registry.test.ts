@@ -342,7 +342,7 @@ describe('control-center settings registry', () => {
   it('(b4b) each dial reports the strongest scope of the paths it writes (dock and rows agree)', () => {
     const rank = { browser: 0, server: 1, shared: 2 } as const;
     for (const m of MACROS) {
-      const scopes = [0, 0.5, 1].flatMap((t) => m.apply(t).map((w) => scopeFor(w.path)));
+      const scopes = [0, 0.5, 1].flatMap((t) => m.apply(t, () => undefined).map((w) => scopeFor(w.path)));
       const strongest = scopes.reduce((a, b) => (rank[b] > rank[a] ? b : a), 'browser' as keyof typeof rank);
       expect(m.scope, m.id).toBe(strongest);
     }

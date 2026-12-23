@@ -11,17 +11,11 @@
  *   - The `cluster_id != community_id` post-fix invariant on response payloads.
  *   - The /anomaly/detect (GPU structural) vs /anomaly/toggle (agent-health)
  *     surface separation (D4) — asserted as a contract on the response schema.
- *
- * What is GPU-gated (#[ignore]):
- *   - A live HTTP round-trip that drives a real clustering/anomaly pass and
- *     asserts the returned values match the CPU oracle. Requires the server +
- *     a CUDA device. Binds to the intended /api/analytics routes.
  */
 
 #[path = "analytics_fixtures.rs"]
 mod fx;
 
-use fx::*;
 use serde_json::json;
 
 // ---------------------------------------------------------------------------
@@ -121,30 +115,4 @@ fn anomaly_values_are_real_lof_ratio_domain() {
         max > 1.5,
         "a real LOF outlier exceeds 1.5; the broken 1/density kernel cannot, so this gates the D4 fix"
     );
-}
-
-// ---------------------------------------------------------------------------
-// GPU-gated live HTTP value round-trips.
-// ---------------------------------------------------------------------------
-
-/// Drive a real Louvain pass via the HTTP API and assert the returned partition
-/// clears the modularity gate and matches the CPU oracle's community count.
-#[test]
-#[ignore = "needs GPU + running server: live /api/analytics/clustering/run round-trip"]
-fn live_clustering_run_matches_oracle() {
-    // Intended:
-    //   POST /api/analytics/clustering/run { method: "louvain" } on two_clique
-    //   -> response.clusters.len() == 2
-    //   -> modularity(reconstructed partition) >= 0.3
-    let g = two_clique();
-    let expected_communities = distinct_communities(&two_clique_optimal_partition(&g));
-    assert_eq!(expected_communities, 2); // oracle precondition
-    panic!("bind to live /api/analytics/clustering/run once server+GPU available");
-}
-
-/// Drive a real anomaly detect pass and assert returned LOF matches the oracle.
-#[test]
-#[ignore = "needs GPU + running server: live /api/analytics/anomaly/detect round-trip"]
-fn live_anomaly_detect_matches_oracle() {
-    panic!("bind to live /api/analytics/anomaly/detect once server+GPU available");
 }

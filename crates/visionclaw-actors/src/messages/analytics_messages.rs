@@ -68,7 +68,8 @@ pub enum AnomalyDetectionMethod {
 pub struct AnomalyParams {
     pub method: AnomalyMethod,
     pub k_neighbors: i32,
-    pub radius: f32,
+    /// Furthest a neighbour may be, in layout units; `None` = no limit. LOF only.
+    pub radius: Option<f32>,
     pub feature_data: Option<Vec<f32>>,
     pub threshold: f32,
 }

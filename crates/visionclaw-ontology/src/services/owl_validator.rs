@@ -1,4 +1,3 @@
-use crate::utils::time;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
@@ -13,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use uuid::Uuid;
+use visionclaw_domain::utils::time;
 
 #[derive(Error, Debug)]
 pub enum ValidationError {

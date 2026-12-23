@@ -170,17 +170,14 @@ Server encode: `encode_node_data_extended_with_sssp` (`src/utils/binary_protocol
 
 Server decode errors (`binary_protocol.rs:588-640`): `Unknown protocol version: N` (`:620`), `Data size N is not a multiple of V3 wire item size 52` (`:633`).
 
-Client decode, `parseBinaryNodeData` (`client/src/types/binaryProtocol.ts:163`), reached from `handlePositionUpdate` (`client/src/store/websocket/binaryProtocol.ts:307`, parse at `:320`). Failures degrade silently to "no nodes", which is why this layer hides drops:
+Client decode, `openPositionFrame` (`client/src/types/binaryProtocol.ts`), read once by `handlePositionFrame` (`client/src/store/websocket/binaryProtocol.ts`) for analytics and node types and once by the graph worker for positions. Failures degrade silently to "no nodes", which is why this layer hides drops:
 
 | Console message | Line | Meaning |
 |---|---|---|
-| `Declining V2 position frame...` | `types/binaryProtocol.ts:192` | Stale sender. |
-| `Declining frame for sibling opcode 0x..` | `:219` | A non-position frame reached the position decoder. |
-| `Declining frame with unknown protocol version N` | `:230` | Version byte not 3 or 5 (4 goes to the delta decoder). |
-| `Binary data length (N bytes) is not a multiple of node size (52)` | `:243` | Truncated or wrong-stride frame; only whole nodes are used. |
-| `Skipping corrupted node at index i` | `:315` | Non-finite or invalid record. |
-| `Error parsing binary node data:` | `store/websocket/binaryProtocol.ts:322` | Exception; the frame is dropped. |
-| `Unsupported framed-header version` | `services/BinaryWebSocketProtocol.ts:313` | Framed header carries a version outside {3, 5}. |
+| `Declining frame for sibling opcode 0x..` | `types/binaryProtocol.ts` (`openPositionFrame`) | A non-position frame reached the position decoder. |
+| `Declining frame with protocol version N` | the same | Version byte not 3 or 5: a stale sender. |
+| `Binary stream names N nodes missing from the topology` | `workers/lib/binary-processor.ts` | The graph held is older than the server's; the client fetches it again, at most every 30 s. |
+| `Error processing position frame:` | `store/websocket/binaryProtocol.ts` | The worker could not apply the chunk, so it is not acknowledged. |
 
 Commands (browser console on the client page, or via the `browser` skill; storage keys from `client/src/utils/clientDebugState.ts:10-11`; data logging needs both `debug.enabled` and `debug.data` (`isDataDebugEnabled`, `:134`); the accepted stored value format is **UNVERIFIED**):
 
@@ -195,7 +192,7 @@ cargo test -p visionclaw-protocol                                               
 
 Door C leaves the position path: `AgentBeamActor` projects actions and sends a coalesced `0x23` AGENT_ACTION frame (`src/actors/agent_beam_actor.rs:13-27`, `encode_agent_actions`). The client decodes `0x23` in `client/src/services/binaryProtocol/agentMessages.ts`. A `0x23` frame given to `parseBinaryNodeData` is declined as a sibling opcode (row `:219` above).
 
-Do not use `tests/test_wire_format.rs` as evidence: it still asserts a 26-byte format.
+`test_wire_format_size` in `src/utils/binary_protocol.rs` asserts the record size.
 
 ## Layer 7. WAC inheritance
 

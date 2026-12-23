@@ -255,19 +255,3 @@ pub fn create_test_ontology_repo() -> Arc<MockOntologyRepository> {
 
     Arc::new(repo)
 }
-
-/// Create an `OntologyReasoner` backed by a mock repository for unit testing.
-pub fn create_test_reasoner() -> crate::services::ontology_reasoner::OntologyReasoner {
-    let repo = create_test_ontology_repo();
-    crate::services::ontology_reasoner::OntologyReasoner::new(repo)
-}
-
-/// Create an `OntologyEnrichmentService` backed by mock implementations for unit testing.
-pub fn create_test_enrichment_service(
-) -> crate::services::ontology_enrichment_service::OntologyEnrichmentService {
-    let reasoner = Arc::new(create_test_reasoner());
-    let classifier = Arc::new(crate::services::edge_classifier::EdgeClassifier::new());
-    crate::services::ontology_enrichment_service::OntologyEnrichmentService::new(
-        reasoner, classifier,
-    )
-}

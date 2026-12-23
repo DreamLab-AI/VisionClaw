@@ -1,9 +1,11 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.11
+version: 0.1.13
 status: draft-for-ratification
 changelog:
+  - "0.1.13 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
+  - "0.1.12 (2026-12-23): The boot-time profile assertion (ADR-2038) is described as built throughout; decision traces and KPI lineage need a power user under public reads."
   - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
   - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
   - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
@@ -41,15 +43,15 @@ shipped posture — that gap is called out in Known divergences.
 | Flag | Purpose | Code default | Source (file:line) |
 |------|---------|--------------|--------------------|
 | `RBAC_PUBLIC_READS` | Allow anonymous safe-method (`GET`/`HEAD`/`OPTIONS`) reads across `/api` | **OFF** (fail-closed: absence requires auth) | `src/middleware/rbac_gate.rs:135-141` |
-| `RBAC_ALLOW_OWNERLESS` | Permit boot with no Owner assigned in the role store | **OFF** (fail-closed: refuses to start, exit on no Owner) | `src/main.rs:795-818`, `src/services/role_store.rs:33` |
+| `RBAC_ALLOW_OWNERLESS` | Permit boot with no Owner assigned in the role store | **OFF** (fail-closed: refuses to start, exit on no Owner) | `src/main.rs:746-768`, `src/services/role_store.rs:33` |
 | `PUBKEY_VISIBILITY_FILTER` | ADR-060 drop-set: strip private nodes not owned by the session pubkey from the wire frame | **ON** (secure-by-default; only explicit `0`/`false`/`off`/`no` disables) | `crates/visionclaw-domain/src/utils/visibility_filter.rs:31-55` (env constant `:31`, `parse_visibility_flag` `:34`, memoised `filter_enabled` `:46`; moved out of `position_updates.rs` by the visibility-filter extraction) |
 | `RBAC_GATE_MODE` | `report` downgrades `/api` denials to logs instead of 401/403 | **enforce** (`report` refuses to activate in release without dated `RBAC_REPORT_MODE_ACK`) | `src/middleware/rbac_gate.rs:83-125` |
-| `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:117-163` |
-| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`, ADR-2039 as accepted on 2026-11-16); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:118-137` |
-| `ALLOW_INSECURE_DEFAULTS` / `--allow-skip-auth` | Dev auth relaxations | Same release refusal as above | `src/main.rs:118-137` |
-| `APP_ENV` | Production signal; drives strict env validation & CORS lockdown | unset ⇒ non-production (permissive) | `src/main.rs:85`, `src/main.rs:1005` |
-| `RBAC_OWNER_PUBKEY` | Bootstrap the Owner role at startup | unset ⇒ no owner bootstrapped | `src/main.rs:787`, `src/services/role_store.rs` (`bootstrap_owner_from_env`) |
-| `POWER_USER_PUBKEYS` | Legacy pubkeys mapped to `Admin` when unassigned | unset ⇒ no power users | `src/services/role_store.rs:194-203` |
+| `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:105-150` |
+| `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`, ADR-2039 as accepted on 2026-11-16); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:105-150` |
+| `ALLOW_INSECURE_DEFAULTS` / `--allow-skip-auth` | Dev auth relaxations | Same release refusal as above | `src/main.rs:105-150` |
+| `APP_ENV` | Production signal; drives strict env validation & CORS lockdown | unset ⇒ non-production (permissive) | `src/main.rs:72-90`, `src/main.rs:957` |
+| `RBAC_OWNER_PUBKEY` | Bootstrap the Owner role at startup | unset ⇒ no owner bootstrapped | `src/main.rs:738`, `src/services/role_store.rs` (`bootstrap_owner_from_env`) |
+| `POWER_USER_PUBKEYS` | Legacy pubkeys mapped to `Admin` when unassigned | unset ⇒ no power users | `src/services/role_store.rs:512-527` (`effective_role`) |
 | `VISIONCLAW_DEV_TOKEN` | Dev session token (`.env:197`) | dev builds only | `.env:197` |
 | `RUVECTOR_PG_CONNINFO` | ADR-2133 memory cloud: libpq conninfo for the RuVector sidecar; use the SELECT-only `ruvector_reader` role. Sessions also force `default_transaction_read_only=on` | unset ⇒ `/api/memory-cloud*` answer 503 (disabled) | `src/services/memory_cloud_service.rs:41,56` |
 | `MEMORY_CLOUD_EXCLUDE_NAMESPACES` | ADR-2133 privacy exclusion: namespaces (globs) never sampled, searched, counted or named on the wire | `personal-context`; an empty value keeps the default (fail-closed) | `crates/visionclaw-memory-cloud/src/config.rs:18,201` |
@@ -72,7 +74,7 @@ optionality are governed structurally, not by these named vars (see divergences)
   single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
-  (`src/services/role_store.rs:204-208`).
+  (`src/services/role_store.rs:523-526`).
 - `/api` gate policy (`rbac_gate.rs:144-190`): public allowlist
   (`/api/auth/*`, health probes); `/api/client-logs` needs any signed-in user;
   `/api/admin/*` needs `Admin` for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
@@ -157,7 +159,7 @@ public address.
 
 ### Pubkey visibility filter (landing 2026-08-31)
 
-Default **ON**: `parse_visibility_flag` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:34`) is the single reader, consulted through `filter_enabled()` (`:46`) by every position path (the live stream and a client's catch-up chunk, `client_coordinator_actor.rs:513`, `:539`) and by the agent-action fan-out (`:471`). The
+Default **ON**: `parse_visibility_flag` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:34`) is the single reader, consulted through `filter_enabled()` (`:46`) by every position path (the live stream and a client's catch-up chunk, `client_coordinator_actor.rs:657`, `:684`) and by the agent-action fan-out (`:614`). The
 pure drop-set logic (`visibility_filter.rs`) is fail-closed: a missing session
 pubkey drops every private node, yielding a public-only graph. Public nodes are
 unaffected, so default-on is behaviour-neutral for all-public deployments.
@@ -173,7 +175,7 @@ Every path that carries node ids, labels, metadata or per-node values to a calle
 - **Shares.** A share is never created without an authenticated creator; its creator may delete it, and a power user may delete a legacy share recorded with no creator (`graph_export_handler.rs` `may_delete_share_as`).
 - **Metadata scrub.** Besides `topic_counts`, `is_subclass_of`, `belongs_to_domain` and `tags`, wikilinks to hidden pages are cut out of the authored `definition` (row and node). Plain frontmatter text (`domain`, `source_domain`) is still left alone, by design.
 - **Ontology store, per-caller deny-list (0.1.6).** `vault/mod.rs:168-170` admits a formal class page with `public: false` into the KG, so the Oxigraph ontology store holds classes the graph hides. Every `/api/ontology` read and every `/api/ontology-agent/*` route now builds a per-caller deny-list of the class IRIs of graph nodes hidden from that caller (`graph_access::caller_hidden_classes`, which fails closed with 503 when the graph cannot be read) and scrubs through `services/ontology_visibility.rs` (`HiddenClasses`, a pass-through when the set is empty). A hidden class answers exactly as a class never stored (same status and body); the class hierarchy shows gaps where hidden classes were (operator decision). Tests: `ontology_agent_handler::hidden_class_tests`, `ontology_handler` hidden-class tests, `graph_access` deny-list tests. Residuals, not filtered faithfully: SPARQL `ASK`, aggregates, queries that do not project the class, and literal forms (both SPARQL routes are power-user only); inferences computed over the whole store on routes outside per-view reasoning (the SPARQL routes over the inferred named graph, which still holds the whole-store closure; the OWL validator's `inferred_triples` in `GET /api/ontology/inferences` and the validation reports, scrubbed only of triples naming a hidden class; `POST /api/ontology/apply`, not reviewed); store-wide totals in validation reports; ontology nodes without `owl_class_iri` (stored under a slug-derived IRI the deny-list does not catch); `jev_nlq` and `natural_language_query_service`, which query the store outside these routes.
-- **Ontology store, per-view reasoning (0.1.8).** The Whelk closure is computed over the whole store, so `A ⊑ H ⊑ B` yields `A ⊑ B` even with `H` hidden, and the deny-list scrub (which drops only pairs naming `H`) served it, placing `H` in the hierarchy. For a caller whose deny-list is non-empty, every inferred read is now re-derived over that caller's view: `services/ontology_view_reasoner.rs` (`ViewReasoner::closure`, `:203`) runs a fresh Whelk over the visible class declarations and asserted axioms (`HiddenClasses::axioms`, every axiom naming a hidden class dropped) plus the NarrativeGoldmine property hierarchy, the same input the post-sync reasoner uses. The reply serves only inferences both the view's closure and the whole-store closure hold, so a gated answer never states more than a full-access one. In the current wiring the agent routes' shared engine (`main.rs:532`) is never classified, so those routes serve no Whelk inference to any caller and no view is reasoned over for them. The live exposure was the stored-run reads. Routes: `/api/ontology-agent/check`, `/discover`, `/read`, `/traverse` (`ontology_query_service.rs` `hierarchy_for`, `:271`, through `loaded_hiding`, `:299`), `/api/ontology/inference/results` and `/api/ontology/inferred` (`ontology_handler.rs` `view_inference_results`, `:686`, and `view_inferred_graph`, `:1164`). The gated `/inferred` graph is the view's run written into a scratch in-memory store by the production writer and read back, so its `runId` and run activity are content-addressed over the view's run and the whole-store run id is never named. A full-access caller (empty deny-list) keeps the shared cached path, pinned by a golden captured before the change and by a reasoner that always fails and is never run. Fail closed: an unreadable store, a reasoner error or a reasoner panic answers 503 (`VIEW_REASONING_UNAVAILABLE`), never the whole-store result. Cost, measured on a synthetic corpus shaped like the live store (9,244 classes, branching ≈5, depth to 16, 10,243 axioms, 5% hidden; `dev` profile, `opt-level = 1`; `ontology_handler::per_view_reasoning_tests::per_view_reasoning_cost`, `#[ignore]`d): whole-store Whelk 0.88 s for 148,247 inferences, per-view Whelk 0.78–0.86 s (118,139 inferences). Over the ~500 ms threshold, so the closure is cached per view: one slot per deny-list (SHA-256 of the hidden set; no caller-view digest existed to reuse) holding the closure of one store state (SHA-256 over the visible input), up to 32 views with the oldest evicted. A store change replaces the view's slot, so a stale closure is neither served nor kept, and concurrent misses reason once. The derived replies are cached the same way, their state being the view's and the stored run id: a gated `/inference/results` costs 2.2 s on first read and 0.37 s after that, and a gated `/inferred` costs 10 s (the scratch render) on first read and 0.34 s after that. The warm cost is the repo reads that build the digest; full-access `/inferred` takes 0.05 s. Release-profile (`opt-level = 3`) timings are not measured. Tests: `ontology_agent_handler::per_view_reasoning_tests`, `ontology_handler::per_view_reasoning_tests`, `ontology_view_reasoner::tests`.
+- **Ontology store, per-view reasoning (0.1.8).** The Whelk closure is computed over the whole store, so `A ⊑ H ⊑ B` yields `A ⊑ B` even with `H` hidden, and the deny-list scrub (which drops only pairs naming `H`) served it, placing `H` in the hierarchy. For a caller whose deny-list is non-empty, every inferred read is now re-derived over that caller's view: `services/ontology_view_reasoner.rs` (`ViewReasoner::closure`, `:203`) runs a fresh Whelk over the visible class declarations and asserted axioms (`HiddenClasses::axioms`, every axiom naming a hidden class dropped) plus the NarrativeGoldmine property hierarchy, the same input the post-sync reasoner uses. The reply serves only inferences both the view's closure and the whole-store closure hold, so a gated answer never states more than a full-access one. In the current wiring the agent routes' shared engine (`main.rs:553-565`) is never classified, so those routes serve no Whelk inference to any caller and no view is reasoned over for them. The live exposure was the stored-run reads. Routes: `/api/ontology-agent/check`, `/discover`, `/read`, `/traverse` (`ontology_query_service.rs` `hierarchy_for`, `:271`, through `loaded_hiding`, `:299`), `/api/ontology/inference/results` and `/api/ontology/inferred` (`ontology_handler.rs` `view_inference_results`, `:686`, and `view_inferred_graph`, `:1164`). The gated `/inferred` graph is the view's run written into a scratch in-memory store by the production writer and read back, so its `runId` and run activity are content-addressed over the view's run and the whole-store run id is never named. A full-access caller (empty deny-list) keeps the shared cached path, pinned by a golden captured before the change and by a reasoner that always fails and is never run. Fail closed: an unreadable store, a reasoner error or a reasoner panic answers 503 (`VIEW_REASONING_UNAVAILABLE`), never the whole-store result. Cost, measured on a synthetic corpus shaped like the live store (9,244 classes, branching ≈5, depth to 16, 10,243 axioms, 5% hidden; `dev` profile, `opt-level = 1`; `ontology_handler::per_view_reasoning_tests::per_view_reasoning_cost`, `#[ignore]`d): whole-store Whelk 0.88 s for 148,247 inferences, per-view Whelk 0.78–0.86 s (118,139 inferences). Over the ~500 ms threshold, so the closure is cached per view: one slot per deny-list (SHA-256 of the hidden set; no caller-view digest existed to reuse) holding the closure of one store state (SHA-256 over the visible input), up to 32 views with the oldest evicted. A store change replaces the view's slot, so a stale closure is neither served nor kept, and concurrent misses reason once. The derived replies are cached the same way, their state being the view's and the stored run id: a gated `/inference/results` costs 2.2 s on first read and 0.37 s after that, and a gated `/inferred` costs 10 s (the scratch render) on first read and 0.34 s after that. The warm cost is the repo reads that build the digest; full-access `/inferred` takes 0.05 s. Release-profile (`opt-level = 3`) timings are not measured. Tests: `ontology_agent_handler::per_view_reasoning_tests`, `ontology_handler::per_view_reasoning_tests`, `ontology_view_reasoner::tests`.
 
 ### Named validated profiles
 
@@ -209,13 +211,13 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 
 | Combination | Why it is illegal | Enforcement |
 |-------------|-------------------|-------------|
-| `SETTINGS_AUTH_BYPASS` / `VISIONCLAW_DEV_MODE` / `ALLOW_INSECURE_DEFAULTS` set in a release build | Promotes dev auth relaxation to production | **Hard-fail at boot**, `src/main.rs:117-163` |
-| `--allow-skip-auth` argv in release | Same | Hard-fail, `src/main.rs:120-126` |
-| `NODE_ENV=development` + `DOCKER_ENV` both set | Dev config in a container image | Hard-fail, `src/main.rs:141-147` |
+| `SETTINGS_AUTH_BYPASS` / `VISIONCLAW_DEV_MODE` / `ALLOW_INSECURE_DEFAULTS` set in a release build | Promotes dev auth relaxation to production | **Hard-fail at boot**, `src/main.rs:105-150` |
+| `--allow-skip-auth` argv in release | Same | Hard-fail, `src/main.rs:107-113` |
+| `NODE_ENV=development` + `DOCKER_ENV` both set | Dev config in a container image | Hard-fail, `src/main.rs:127-134` |
 | `RBAC_GATE_MODE=report` in release without `RBAC_REPORT_MODE_ACK=<today UTC>` | Would silently disable `/api` auth | Refuses to activate, falls back to enforce, `rbac_gate.rs:96-111` |
-| `RBAC_ALLOW_OWNERLESS=0` with no `RBAC_OWNER_PUBKEY` and no prior Owner | Permanent lockout / unmanageable RBAC | Refuses to start (`PermissionDenied`), `src/main.rs:794-820` |
+| `RBAC_ALLOW_OWNERLESS=0` with no `RBAC_OWNER_PUBKEY` and no prior Owner | Permanent lockout / unmanageable RBAC | Refuses to start (`PermissionDenied`), `src/main.rs:746-768` |
 | `RBAC_PUBLIC_READS=1` with `PUBKEY_VISIBILITY_FILTER=0` | Anonymous reads *and* private nodes on the wire = full data disclosure | **Machine-enforced — ADR-2043** (2026-09-05): an unconditional rule in `evaluate_effective_profile` (`src/config/security_profile.rs:422`) keyed on the pair itself, so it fires whether or not a profile is declared. Before ADR-2043 this pair was caught only *indirectly* — it matches no named profile, so it raised `ProfileDrift` when a profile was declared but merely classified as `Unnamed` when none was, and `Unnamed` is not itself fatal |
-| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:85,1005`) | Not enforced; profiles pin `APP_ENV=production` |
+| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:72-90,957`) | Not enforced; profiles pin `APP_ENV=production` |
 
 ## Known divergences & open items
 
@@ -223,7 +225,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   `docker-compose.unified.yml:111-112` sets `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"`
   and `RBAC_ALLOW_OWNERLESS: "${RBAC_ALLOW_OWNERLESS:-1}"` — both are code-default
   **OFF/fail-closed** (`rbac_gate.rs:135-141`, `public_reads_enabled()` ending
-  `.unwrap_or(false)`; `main.rs:794-820`, which refuses to start without an Owner
+  `.unwrap_or(false)`; `main.rs:746-768`, which refuses to start without an Owner
   unless the flag is set). The image therefore boots owner-less with anonymous
   reads unless an operator overrides the `.env`. `PUBKEY_VISIBILITY_FILTER=1`
   (`docker-compose.unified.yml:125`) matches the code default
@@ -231,10 +233,18 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   posture ≈ `demo-open`. This is a deliberate compatibility trade-off (matches
   legacy ADR-142 open-by-default) and **stays**: the profile it realises is now
   named and ratified by ADR-2027, so the earlier "needs a named profile"
-  condition is met. What remains open is *machine* selection — nothing at boot
-  asserts the running env matches a named profile (ADR-2038, `proposed`).
+  condition is met. The running env is checked against the named profiles at
+  boot (ADR-2038, built: `assert_effective_profile_or_exit`,
+  `src/config/security_profile.rs`): any finding, a missing declaration
+  included, stops a non-debug build before it listens.
   The code default and the compose default are two distinct facts and are cited
   separately here per ADR-2087.
+- **What public reads show.** With `RBAC_PUBLIC_READS=1` anonymous callers read
+  the graph and `/api/kpi/summary`. The routes that name who proposed or decided
+  something need a power user in every profile: `/api/trace`,
+  `/api/insight-loop/trace` (and `/{case_id}`), `/api/decisions/{urn}/trace`,
+  `/api/kpi/lineage/{snapshot_id}` and `/api/broker/*`
+  (`tests/governance_reads_auth.rs`).
 - **Unassigned authenticated pubkey is a Viewer by code default**
   (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
   compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
@@ -265,7 +275,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
    mapping are load-bearing: changing the default role silently re-grants or
    revokes write access estate-wide.
 3. Release builds must retain the boot-time refusal of dev-auth env/argv
-   (`main.rs:117-155`) and the report-mode acknowledgement gate.
+   (`main.rs:105-150`) and the report-mode acknowledgement gate.
 4. NIP-98 must keep both layers — window **and** single-use cache. Removing the
    cache re-opens replay-within-60s. The cache is **process-local** by design:
    replay protection does not span replicas, so any multi-replica deployment must
@@ -291,8 +301,8 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
    deployed profile (full-disclosure combination). Enforced at boot by ADR-2043
    as an unconditional rule, independent of whether a profile is declared.
 6. The security profile is asserted **before the listener binds**
-   (`assert_effective_profile_or_exit`, `src/main.rs:950`, called from the block
-   at `:937-955`, ahead of `HttpServer::new` at `:970` and `.bind()` at `:1259`).
+   (`assert_effective_profile_or_exit`, `src/main.rs:905`, called from the block
+   at `:900-910`, ahead of `HttpServer::new` at `:948` and `.bind()` at `:1103`).
    A production artefact with any finding exits 2 rather than serving a request
    (ADR-2038).
 7. Every `/api/memory-cloud*` endpoint, health included, requires a
@@ -340,12 +350,12 @@ ADR-2012 is partial: report mode is reachable with acknowledgement in a non-debu
   `:204`); re-cites the `?token=` WS path from `http_handler.rs:342-354` to the
   actual `:139-152` (query lookup at `:148`); re-cites the open-by-default bullet
   to `docker-compose.unified.yml:111-112` / `rbac_gate.rs:135-141` /
-  `main.rs:794-820`; and records that ADR-2027 satisfies the "needs a named,
-  ratified profile" condition while machine selection remains ADR-2038's open
-  item. Compose defaults are unchanged — demo-open is ADR-2027's decision.
+  `main.rs:746-768`; and records that ADR-2027 satisfies the "needs a named,
+  ratified profile" condition. Machine selection was ADR-2038's open item then;
+  it has since landed (below). Compose defaults are unchanged — demo-open is ADR-2027's decision.
 - **ADR-2086** — Assert in CI that release images exclude the `dev-auth` cargo
   feature, implementing ADR-2037's decision as an actual gate in
-  `.github/workflows/ci.yml`. `src/main.rs:169` remains the no-op hygiene stub
+  `.github/workflows/ci.yml`. `src/main.rs:154-156` remains the no-op hygiene stub
   under `#[cfg(any(debug_assertions, feature = "dev-auth"))]`, so the gate is what
   prevents such a binary reaching production.
 - **ADR-2038 landed (vc-core, 2026-09-05)** — the profile matrix above is now

@@ -3,13 +3,16 @@
 //! Supports dual-auth: NIP-98 Schnorr (primary) + Bearer token (legacy fallback)
 
 use actix_web::{
-    dev::Payload, error::ErrorUnauthorized, web, Error as ActixError, FromRequest, HttpRequest,
+    dev::Payload,
+    error::{ErrorForbidden, ErrorUnauthorized},
+    web, Error as ActixError, FromRequest, HttpRequest,
 };
 use log::{debug, info, warn};
 use std::future::Future;
 use std::pin::Pin;
 
 use crate::services::nostr_service::NostrService;
+use crate::utils::auth::{effective_access_level, AccessLevel};
 
 /// Try the dev-mode unauthenticated bypass.
 ///
@@ -27,6 +30,7 @@ fn try_dev_bypass(req: &HttpRequest) -> Option<AuthenticatedUser> {
         return Some(AuthenticatedUser {
             pubkey: crate::utils::auth::DEV_MODE_PUBKEY.to_string(),
             is_power_user: true,
+            may_pin: true,
         });
     }
     let auth = req
@@ -47,6 +51,7 @@ fn try_dev_bypass(req: &HttpRequest) -> Option<AuthenticatedUser> {
         return Some(AuthenticatedUser {
             pubkey: crate::utils::auth::DEV_TOKEN_USER.to_string(),
             is_power_user: true,
+            may_pin: true,
         });
     }
     None
@@ -63,16 +68,48 @@ fn try_dev_bypass(_req: &HttpRequest) -> Option<AuthenticatedUser> {
 #[derive(Clone, Debug)]
 pub struct AuthenticatedUser {
     pub pubkey: String,
+    /// Whether the caller's persisted role grants `PowerUser` (Admin or
+    /// Owner): the answer `RbacGate` and `RequireAuth` give. A key listed in
+    /// `POWER_USER_PUBKEYS` with no stored role counts as Admin; a stored role
+    /// always wins over the list.
     pub is_power_user: bool,
+    /// Whether the key is on the `POWER_USER_PUBKEYS` list, whatever its stored
+    /// role. Pinning alone asks this, over REST and on the socket.
+    pub may_pin: bool,
 }
 
 impl AuthenticatedUser {
-    /// Check if user has power user privileges
+    /// The caller behind a verified `pubkey`, with the rights of its role.
+    async fn with_role(pubkey: String, nostr_service: &NostrService) -> Self {
+        let is_power_user = effective_access_level(&pubkey, nostr_service)
+            .await
+            .has_permission(&AccessLevel::PowerUser);
+        let may_pin = nostr_service.is_power_user(&pubkey).await;
+        Self {
+            pubkey,
+            is_power_user,
+            may_pin,
+        }
+    }
+
+    /// `403` unless the caller's key is on the `POWER_USER_PUBKEYS` list.
+    pub fn require_may_pin(&self) -> Result<(), ActixError> {
+        if self.may_pin {
+            Ok(())
+        } else {
+            Err(ErrorForbidden(
+                "Power user access required: pinning goes by the POWER_USER_PUBKEYS list",
+            ))
+        }
+    }
+
+    /// `403` unless the caller is a power user. The caller is known here, so
+    /// `401` would wrongly ask it to sign in again.
     pub fn require_power_user(&self) -> Result<(), ActixError> {
         if self.is_power_user {
             Ok(())
         } else {
-            Err(ErrorUnauthorized("Power user access required"))
+            Err(ErrorForbidden("Power user access required"))
         }
     }
 }
@@ -114,10 +151,7 @@ impl FromRequest for AuthenticatedUser {
                     .get_user(&identity.pubkey)
                     .await
                     .ok_or_else(|| ErrorUnauthorized("Authenticated user unavailable"))?;
-                Ok(AuthenticatedUser {
-                    pubkey: user.pubkey,
-                    is_power_user: user.is_power_user,
-                })
+                Ok(AuthenticatedUser::with_role(user.pubkey, &nostr_service).await)
             });
         }
 
@@ -150,10 +184,7 @@ impl FromRequest for AuthenticatedUser {
                 {
                     Ok(user) => {
                         info!("NIP-98 authenticated user: {}", user.pubkey);
-                        Ok(AuthenticatedUser {
-                            pubkey: user.pubkey,
-                            is_power_user: user.is_power_user,
-                        })
+                        Ok(AuthenticatedUser::with_role(user.pubkey, &nostr_service).await)
                     }
                     Err(e) => {
                         warn!("NIP-98 auth failed: {}", e);
@@ -177,10 +208,7 @@ impl FromRequest for AuthenticatedUser {
             match nostr_service.get_session(&token).await {
                 Some(user) => {
                     debug!("Successfully authenticated user: {}", user.pubkey);
-                    Ok(AuthenticatedUser {
-                        pubkey: user.pubkey,
-                        is_power_user: user.is_power_user,
-                    })
+                    Ok(AuthenticatedUser::with_role(user.pubkey, &nostr_service).await)
                 }
                 None => {
                     debug!("Session validation failed");
@@ -263,14 +291,20 @@ mod tests {
         let power_user = AuthenticatedUser {
             pubkey: "test_pubkey".to_string(),
             is_power_user: true,
+            may_pin: true,
         };
         assert!(power_user.require_power_user().is_ok());
 
         let regular_user = AuthenticatedUser {
             pubkey: "test_pubkey".to_string(),
             is_power_user: false,
+            may_pin: false,
         };
-        assert!(regular_user.require_power_user().is_err());
+        let refusal = regular_user.require_power_user().unwrap_err();
+        assert_eq!(
+            refusal.as_response_error().status_code(),
+            actix_web::http::StatusCode::FORBIDDEN
+        );
     }
 
     /// The REST extractor's dev-token path must go through the same loopback +

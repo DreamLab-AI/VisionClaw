@@ -30,6 +30,32 @@ pub(super) fn modularity_csr(
     degrees: &[f32],
     total_weight: f32,
 ) -> f32 {
+    modularity_at_resolution(
+        labels,
+        offsets,
+        indices,
+        weights,
+        degrees,
+        total_weight,
+        1.0,
+    )
+}
+
+/// [`modularity_csr`] with the null-model term scaled by `resolution` (Reichardt and Bornholdt):
+///
+///   Q_γ = Σ_c [ intra_c / 2m − γ (Σtot_c / 2m)² ]
+///
+/// This is what a run at resolution γ optimises, so it is what its levels are compared by.
+/// Values at different γ are not comparable with each other; report `modularity_csr`.
+pub(super) fn modularity_at_resolution(
+    labels: &[i32],
+    offsets: &[i32],
+    indices: &[i32],
+    weights: &[f32],
+    degrees: &[f32],
+    total_weight: f32,
+    resolution: f32,
+) -> f32 {
     let m = total_weight as f64;
     if m <= 0.0 {
         return 0.0;
@@ -63,7 +89,7 @@ pub(super) fn modularity_csr(
     let mut q = 0.0f64;
     for c in 0..num_comm as usize {
         let frac = sigtot[c] / two_m;
-        q += intra[c] / two_m - frac * frac;
+        q += intra[c] / two_m - f64::from(resolution) * frac * frac;
     }
     q as f32
 }
@@ -399,7 +425,7 @@ impl UnifiedGPUCompute {
         let mut orig_to_super: Vec<i32> = (0..n0 as i32).collect();
 
         let mut best_labels = orig_to_super.clone();
-        let mut best_modularity = f32::NEG_INFINITY;
+        let mut best_quality = f32::NEG_INFINITY;
         let mut total_iterations = 0u32;
         let mut any_converged = false;
 
@@ -504,22 +530,23 @@ impl UnifiedGPUCompute {
             // meaningful quality measure across levels). Computed on the host from
             // the already-resident level-0 CSR — correct Newman Q with the global
             // sigma_tot^2 null model, zero extra GPU work.
-            let modularity = modularity_csr(
+            let quality = modularity_at_resolution(
                 &orig_to_super,
                 &offsets_host0,
                 &indices_host0,
                 &weights_host0,
                 &degrees_host0,
                 total_weight,
+                resolution,
             );
 
             if level_converged {
                 any_converged = true;
             }
 
-            let improved_level = modularity > best_modularity + 1e-6;
-            if modularity > best_modularity {
-                best_modularity = modularity;
+            let improved_level = quality > best_quality + 1e-6;
+            if quality > best_quality {
+                best_quality = quality;
                 best_labels = orig_to_super.clone();
             }
 
@@ -608,15 +635,24 @@ impl UnifiedGPUCompute {
         }
         let num_communities = sizes.len();
 
+        let modularity = modularity_csr(
+            &labels,
+            &offsets_host0,
+            &indices_host0,
+            &weights_host0,
+            &degrees_host0,
+            total_weight,
+        );
+
         info!(
             "GPU Louvain (multi-level): {} communities, modularity={:.4}, iterations={}, converged={}",
-            num_communities, best_modularity, total_iterations, any_converged
+            num_communities, modularity, total_iterations, any_converged
         );
 
         Ok((
             labels,
             num_communities,
-            best_modularity,
+            modularity,
             total_iterations,
             sizes,
             any_converged,

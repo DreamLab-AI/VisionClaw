@@ -2,7 +2,7 @@ import React, { useRef, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createGlyphAtlas, type GlyphAtlasResult } from '../../../rendering/text/GlyphAtlas';
-import { layoutText, layoutTextInline, type GlyphInstance } from '../../../rendering/text/textLayout';
+import { layoutTextInline, LINE_SPACING } from '../../../rendering/text/textLayout';
 import { createTextUniforms, createTslTextMaterial } from '../../../rendering/text/createTextMaterial';
 import { debounceFault, onPipelineError, onRenderFault } from '../../../rendering/renderFaults';
 import { isOverviewFaulted, markOverviewFault } from '../overview/overviewLive';
@@ -14,9 +14,13 @@ import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
 import { getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
-import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
-import { LabelBudgetRunner, worldPerPx, labelMaxWidth } from '../overview/labelRunner';
+import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
+import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
+import { fitTitle, measureEm } from '../../../rendering/text/textLayout';
 import { clusterLabelText } from '../overview/clusterLabels';
+import { groupNames } from '../overview/groupNames';
+import { linkWords, SOURCE_COLOUR, type NodeDistances } from '../paths/pathStore';
 import { glyphCapacityFor, type LabelBudgets } from '../overview/labelBudget';
 
 /** ADR-2186 label settings, defaults under the stored values. */
@@ -35,9 +39,28 @@ function useLabelBudgets(): LabelBudgets & { fontPx: number; clusterMinDistance:
   }), [l?.budget, l?.dynamicBudget, l?.selectedBudget, l?.fontPx, d.budget, d.dynamicBudget, d.selectedBudget, d.fontPx, clusterMinDistance]);
 }
 
+/** Nodes the user is on: only these carry metadata lines. */
+const METADATA_BITS = HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED;
+
+/**
+ * One title colour for every node: the node's own colour already says what it
+ * is, and a domain-tinted title falls below readable contrast on the backdrop.
+ * The server stores its old grey default as if a user had picked it, so that
+ * one value reads as "not set"; any other stored colour is kept.
+ */
+const LABEL_TITLE_COLOR = DEFAULT_LABELS_SETTINGS.textColor;
+const RETIRED_DEFAULT_TITLE_COLOR = '#676565';
+export function titleColor(stored: string | undefined): string {
+  return stored && stored.toLowerCase() !== RETIRED_DEFAULT_TITLE_COLOR ? stored : LABEL_TITLE_COLOR;
+}
+
 /** Cluster labels: a touch larger than node titles, a cool tint (ADR-2186 D2). */
 const CLUSTER_FONT_SCALE = 1.25;
 const CLUSTER_LABEL_COLOR = '#9fd3ff';
+
+/** Community names: the largest text in the scene, in the community's colour (ADR-2206 D6). */
+const NAME_FONT_SCALE = 1.4;
+const NO_NODES: GraphNode[] = [];
 
 /** The cluster labels of the runner's last selection, as label lines + world centroid. */
 function forEachClusterLabel(
@@ -54,13 +77,6 @@ function forEachClusterLabel(
       c.x[j], c.y[j], c.z[j], c.sx[j], c.sy[j]);
   }
 }
-
-/**
- * Metadata lines (domain, links, depth…) only under this camera distance; the
- * title is never distance-gated (ADR-2186). 720 = the retired draw distance's
- * default 1200 × 0.6, the gate's previous value.
- */
-const METADATA_DISTANCE_THRESHOLD = 720;
 
 /** Font size factor of the title line relative to the metadata lines' base. */
 const META_SCALE = 0.8;
@@ -141,12 +157,6 @@ interface HierarchyNodeLike {
   childIds: string[];
 }
 
-interface SSSPResult {
-  sourceNodeId: string;
-  distances?: Record<string, number>;
-  normalizedDistances?: Record<string, number>;
-}
-
 export interface InstancedLabelsProps {
   nodes: GraphNode[];
   nodeIdToIndexMap: Map<string, number>;
@@ -158,7 +168,7 @@ export interface InstancedLabelsProps {
   connectionCountMap: Map<string, number>;
   hierarchyMap: Map<string, HierarchyNodeLike>;
   graphTypeVisuals: GraphTypeVisualsSettings | undefined;
-  ssspResult: SSSPResult | null;
+  distances: NodeDistances | null;
 }
 
 /** Hard ceiling of the glyph buffer; the live size is glyphCapacityFor(budgets) (ADR-2186 D1). */
@@ -178,22 +188,17 @@ function buildLabelLines(
   showMetadata: boolean,
   connectionCountMap: Map<string, number>,
   hierarchyMap: Map<string, HierarchyNodeLike>,
-  ssspResult: SSSPResult | null,
+  distances: NodeDistances | null,
 ): LabelLine[] {
   const lines: LabelLine[] = [];
 
-  // SSSP distance overlay
-  if (ssspResult && ssspResult.distances) {
-    const dist = ssspResult.distances[node.id];
-    let distanceInfo: string;
-    if (node.id === ssspResult.sourceNodeId) distanceInfo = 'Source (0)';
-    else if (dist === undefined || !isFinite(dist)) distanceInfo = 'Unreachable';
-    else distanceInfo = `Distance: ${dist.toFixed(2)}`;
-
-    const dColor = node.id === ssspResult.sourceNodeId ? '#00FFFF'
-      : (!isFinite(ssspResult.distances[node.id] || 0) ? '#666666' : '#FFFF00');
+  if (distances) {
+    const hops = distances.hops.get(String(node.id));
     lines.push({ text: labelText, color: textColor, fontSize });
-    lines.push({ text: distanceInfo, color: dColor, fontSize: fontSize * 0.7 });
+    lines.push({
+      text: hops === undefined ? 'not joined' : hops === 0 ? 'start' : `${linkWords(hops)} away`,
+      color: hops === undefined ? '#B0BEC5' : hops === 0 ? SOURCE_COLOUR : '#FFFFFF', fontSize: fontSize * 0.7,
+    });
     return lines;
   }
 
@@ -212,7 +217,7 @@ function buildLabelLines(
     const line2 = line2Parts.join('  ');
     const line3 = `\u27E8${connectionCount} link${connectionCount !== 1 ? 's' : ''}\u27E9`;
 
-    lines.push({ text: labelText, color: sourceDomain ? domainColor : textColor, fontSize });
+    lines.push({ text: labelText, color: textColor, fontSize });
     if (showMetadata && line2) lines.push({ text: line2, color: sourceDomain ? domainColor : '#B0BEC5', fontSize: metaFontSize });
     if (showMetadata) lines.push({ text: line3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && recencyText) lines.push({ text: recencyText, color: recencyColor, fontSize: metaFontSize * 0.85 });
@@ -229,7 +234,7 @@ function buildLabelLines(
       : (node.metadata?.constraintValid !== undefined ? '\u2713 Valid' : '');
     const constraintColor = violations > 0 ? '#F39C12' : '#2ECC71';
 
-    lines.push({ text: labelText, color: depthColor, fontSize });
+    lines.push({ text: labelText, color: textColor, fontSize });
     if (showMetadata) lines.push({ text: depthLine, color: depthColor, fontSize: metaFontSize });
     if (showMetadata) lines.push({ text: categoryDisplay, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
     if (showMetadata && constraintLine) lines.push({ text: constraintLine, color: constraintColor, fontSize: metaFontSize * 0.85 });
@@ -244,7 +249,7 @@ function buildLabelLines(
     const agentLine2 = `\u25CF ${statusLabel}  \u2665 ${health}%`;
     const agentLine3 = `\u26A1 ${tokenRate} tok/min \u00B7 ${activeTasks} task${activeTasks !== 1 ? 's' : ''}`;
 
-    lines.push({ text: agentType, color: statusColor, fontSize });
+    lines.push({ text: agentType, color: textColor, fontSize });
     if (showMetadata) lines.push({ text: agentLine2, color: statusColor, fontSize: metaFontSize });
     if (showMetadata) lines.push({ text: agentLine3, color: '#B0BEC5', fontSize: metaFontSize * 0.9 });
   } else {
@@ -284,7 +289,7 @@ export const InstancedLabels: React.FC<InstancedLabelsProps> = (props) => {
     connectionCountMap: props.connectionCountMap,
     hierarchyMap: props.hierarchyMap,
     graphTypeVisuals: props.graphTypeVisuals,
-    ssspResult: props.ssspResult,
+    distances: props.distances,
   };
 
   return <InstancedLabelsGlyph {...forwardedProps} />;
@@ -297,9 +302,9 @@ export const InstancedLabels: React.FC<InstancedLabelsProps> = (props) => {
 type GlyphProps = InstancedLabelsProps;
 
 const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
-  nodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
+  nodes: allNodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
-  hierarchyMap, graphTypeVisuals, ssspResult,
+  hierarchyMap, graphTypeVisuals, distances,
 }) => {
   const { camera, size } = useThree();
   const meshRef = useRef<THREE.Mesh>(null);
@@ -324,6 +329,9 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     glyphCount: number;       // number of glyphs for this node
     labelOffsetY: number;     // Y offset above node center
   }>>([]);
+
+  /** Fitted titles by local node index; width measurement is the costly part of a collision box. */
+  const titleCacheRef = useRef<{ nodes: unknown; maxEm: number; titles: Map<number, { text: string; em: number }> }>({ nodes: null, maxEm: 0, titles: new Map() });
 
   // Create atlas, material, and geometry once
   const { geometry, uniforms, atlas } = useMemo(() => {
@@ -423,7 +431,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     uniforms.uCamRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
     uniforms.uCamUp.value.setFromMatrixColumn(camera.matrixWorld, 1);
 
-    // --- Camera motion detection: hide labels during fast movement ---
+    // --- Camera motion detection: re-selection waits until the camera rests ---
     frameCountRef.current++;
     const prev = prevCameraRef.current;
     const cdx = camera.position.x - prev.x;
@@ -444,16 +452,8 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     if (cameraMovingFast) motionStateRef.current.lastFastTime = now;
     // ADR-2186 D5: label selection at ~4 Hz and on camera stop, never per frame.
     const labelDue = runnerRef.current.due(now, cameraMovingFast || now - motionStateRef.current.lastFastTime < 150);
-    if (cameraMovingFast) {
-      // Hide all labels immediately — node spheres keep rendering at full framerate
-      geometry.instanceCount = 0;
-      nodeGlyphMapRef.current = [];
-      return;
-    }
-    // Debounce: wait 150ms of stillness before rebuilding labels
-    if (now - motionStateRef.current.lastFastTime < 150) return;
-
-    // --- EVERY STILL FRAME: patch label world positions from the drawn array ---
+    // --- EVERY FRAME: patch label world positions from the drawn array, so the glyphs
+    // already laid out stay on their nodes while the camera moves ---
     const labelPosAttr = geometry.getAttribute('aLabelPos') as THREE.InstancedBufferAttribute;
     const labelPosArr = labelPosAttr.array as Float32Array;
     const nodeMap = nodeGlyphMapRef.current;
@@ -514,7 +514,11 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     const currentLabelPositions = labelPositionsRef.current;
 
     const labelSettings = (settings as any)?.visualisation?.graphs?.knowledge?.labels ?? (settings as any)?.visualisation?.labels;
-    if (!labelSettings?.enableLabels || nodes.length === 0) {
+    // Community names have their own switch (clusterHulls.labelsEnabled): with node
+    // labels off they are all that is laid out.
+    const nodesOn = !!labelSettings?.enableLabels;
+    const names = groupNames.list;
+    if (allNodes.length === 0 || (!nodesOn && names.length === 0)) {
       geometry.instanceCount = 0;
       nodeGlyphMapRef.current = [];
       return;
@@ -522,10 +526,11 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
 
     const nodeSettingsObj = (settings as any)?.visualisation?.graphs?.knowledge?.nodes ?? (settings as any)?.visualisation?.nodes;
     const nodeSize = nodeSettingsObj?.nodeSize ?? 0.5;
+    const nodes = nodesOn ? allNodes : NO_NODES;
     const metadataEnabled = labelSettings?.showMetadata !== false;
-    const textColor = labelSettings.textColor || '#ffffff';
-    const textPadding = labelSettings.textPadding ?? 0.3;
-    const maxWidth = labelSettings.maxLabelWidth ?? 5.0;
+    const textColor = titleColor(labelSettings?.textColor);
+    const textPadding = labelSettings?.textPadding ?? 0.3;
+    const maxWidth = labelSettings?.maxLabelWidth ?? 5.0;
 
     // Get attribute arrays for direct writing
     const localOffArr = (geometry.getAttribute('aLocalOffset') as THREE.InstancedBufferAttribute).array as Float32Array;
@@ -542,7 +547,65 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     // dynamic tiers, greyed nodes excluded, screen collisions removed) —
     // the same selection the WebGPU path draws.
     const runner = runnerRef.current;
-    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance);
+    const maxEm = labelMaxWidth(maxWidth, 1);
+    const cache = titleCacheRef.current;
+    if (cache.nodes !== nodes || cache.maxEm !== maxEm) { cache.nodes = nodes; cache.maxEm = maxEm; cache.titles.clear(); }
+    const titleOf = (i: number): { text: string; em: number } => {
+      let t = cache.titles.get(i);
+      if (!t) {
+        const text = fitTitle(String(nodes[i].label || nodes[i].id), atlas, maxEm);
+        t = { text, em: measureEm(text, atlas) };
+        cache.titles.set(i, t);
+      }
+      return t;
+    };
+    const modeOf = (node: GraphNode): GraphVisualMode => perNodeVisualModeMap.get(String(node.id)) || graphMode;
+    const radiusOf = (node: GraphNode, mode: GraphVisualMode): number =>
+      computeNodeScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals) * nodeSize;
+    const linesOf = (i: number, bits: number, fontSize: number): LabelLine[] => {
+      const node = nodes[i];
+      return buildLabelLines(
+        node, modeOf(node), titleOf(i).text, textColor, fontSize, fontSize * META_SCALE,
+        metadataEnabled && (bits & METADATA_BITS) !== 0, connectionCountMap, hierarchyMap, distances,
+      );
+    };
+    const measure: LabelMeasure = {
+      node: (i, bits, out) => {
+        const ri = runner.renderIndexOf(i);
+        _tempVec3.set(0, 0, 0);
+        const p = nodes[i].position;
+        if (rawPositionsForLayout && ri >= 0 && ri * 3 + 2 < rawPositionsForLayout.length) _tempVec3.fromArray(rawPositionsForLayout, ri * 3);
+        else if (p) _tempVec3.set(p.x, p.y, p.z);
+        const em = budgets.fontPx * worldPerPx(camera, _tempVec3.distanceTo(camera.position), size.height);
+        const node = nodes[i];
+        const mode = modeOf(node);
+        out.lift = radiusOf(node, mode) + textPadding * em;
+        out.upEm = atlas.lineHeight;
+        if (mode !== 'agent' && !distances && (bits & METADATA_BITS) === 0) { out.widthEm = titleOf(i).em; return; }
+        // More than a plain title: measure the lines that will be drawn.
+        out.widthEm = 0;
+        linesOf(i, bits, 1).forEach((line, k) => {
+          out.widthEm = Math.max(out.widthEm, Math.min(maxEm, measureEm(line.text, atlas) * line.fontSize));
+          if (k > 0) out.downEm += atlas.lineHeight * LINE_SPACING * line.fontSize;
+        });
+      },
+      cluster: (j, out) => {
+        const top = nodes[runner.clusters.top[j]];
+        const name = top ? String(top.label || top.id) : `Cluster ${runner.clusters.id[j]}`;
+        out.widthEm = Math.min(maxEm, measureEm(clusterLabelText(name, runner.clusters.members[j]), atlas)) * CLUSTER_FONT_SCALE;
+        out.upEm = atlas.lineHeight * CLUSTER_FONT_SCALE;
+      },
+      name: (j, out) => {
+        out.widthEm = measureEm(names[j].text, atlas) * NAME_FONT_SCALE;
+        out.upEm = atlas.lineHeight * NAME_FONT_SCALE;
+        const { detail } = names[j];
+        if (!detail) return;
+        out.widthEm = Math.max(out.widthEm, measureEm(detail, atlas) * META_SCALE);
+        out.downEm += atlas.lineHeight * LINE_SPACING * META_SCALE;
+      },
+    };
+    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
+    const mask = highlightMask.getMask();
 
     for (let k = 0; k < sel.count; k++) {
       const nodeIdx = sel.nodes[k];
@@ -567,20 +630,10 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       const distanceToCamera = _tempVec3.distanceTo(camera.position);
       // Labels are sized in CSS px (graphView.labels.fontPx) at this node's depth.
       const fontSize = budgets.fontPx * worldPerPx(camera, distanceToCamera, size.height);
-      const metaFontSize = fontSize * META_SCALE;
       const opacity = 1;
-      const showMetadata = metadataEnabled && distanceToCamera <= METADATA_DISTANCE_THRESHOLD;
-      const nodeLabelVisualMode = perNodeVisualModeMap.get(String(node.id)) || graphMode;
-      const scale = computeNodeScale(node, connectionCountMap, nodeLabelVisualMode, hierarchyMap, graphTypeVisuals);
-      const labelOffsetY = scale * nodeSize + textPadding * fontSize;
-
-      const labelText = node.label && node.label.length > 40
-        ? node.label.substring(0, 37) + '...' : (node.label || node.id);
-
-      const lines = buildLabelLines(
-        node, nodeLabelVisualMode, labelText, textColor, fontSize, metaFontSize,
-        showMetadata, connectionCountMap, hierarchyMap, ssspResult,
-      );
+      const labelOffsetY = radiusOf(node, modeOf(node)) + textPadding * fontSize;
+      const bits = originalIndex >= 0 && originalIndex < mask.length ? mask[originalIndex] : 0;
+      const lines = linesOf(nodeIdx, bits, fontSize);
 
       // Zero-alloc layout: write glyphs directly into attribute buffers
       const glyphStart = glyphIdx;
@@ -604,6 +657,24 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         glyphCount,
         labelOffsetY,
       });
+    }
+
+    // ADR-2206 D6: community names, refreshed with the selection like cluster labels.
+    for (let k = 0; k < sel.nameCount && glyphIdx < glyphCap - 200; k++) {
+      const n = names[sel.names[k]];
+      const em = budgets.fontPx * worldPerPx(camera, _tempVec3.set(n.x, n.y, n.z).distanceTo(camera.position), size.height);
+      const glyphStart = glyphIdx;
+      const glyphCount = layoutTextInline(
+        [
+          { text: n.text, color: n.color, fontSize: em * NAME_FONT_SCALE },
+          ...(n.detail ? [{ text: n.detail, color: textColor, fontSize: em * META_SCALE }] : []),
+        ], atlas, Infinity,
+        localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
+        n.x, n.y, n.z, 1, glyphIdx, glyphCap,
+        _tempColor as unknown as { r: number; g: number; b: number; set(c: string): void },
+      );
+      for (let g = glyphStart; g < glyphStart + glyphCount; g++) localOffArr[g * 2 + 1] += sel.nameShiftEm[k] * em;
+      glyphIdx += glyphCount;
     }
 
     // ADR-2186 D2: cluster labels at their centroids, sized in px at their depth.

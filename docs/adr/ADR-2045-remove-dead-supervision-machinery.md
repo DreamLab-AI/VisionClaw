@@ -7,8 +7,8 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
-verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, crates/visionclaw-actors/src/supervisor.rs, tests/orchestration_improvements_test.rs]
+verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
+verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
 repo: visionclaw
@@ -254,3 +254,52 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/mod.rs`: comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Amendment — 2026-12-23 (the supervisor reports a lost child, and restarts nothing)
+
+This record calls `GraphServiceSupervisor` the real supervision path. It could not detect a dead child: a 15 s timer
+marked every child healthy whose address was stored, whether or not the actor was running. Nothing sent `RestartActor`,
+`RestartAllActors`, `SupervisorMessage` or `GetSupervisorStatus`, and nothing filled the message buffer that a restart
+would replay. A restart would also have been wrong as written: other parts of the server hold the graph state actor's
+address, and a new client coordinator would have had no clients.
+
+- The self-heartbeat is replaced by `Addr::connected()` on each child every 30 s. A loss is logged once and added to
+  `AppState::degraded_reason`, so `/readyz` answers 503 and names the actor. **Operators:** an orchestrator that restarts
+  on failed readiness will now restart the server after an actor dies; before, it kept serving without that actor.
+- The restart, backoff, escalation, buffering and routing code, including the `Escalate` branch described above, is
+  deleted as unreachable.
+- `GraphServiceSupervisor::new` takes `AppState`'s `ClientCoordinatorActor`. It no longer starts one of its own to be
+  replaced by `SetClientCoordinatorAddr`, which is deleted.
+
+Automatic restart, if wanted, needs a design that republishes addresses, as `PhysicsSupervisor` does for
+`ForceComputeActor`. Tests: `graph_service_supervisor::child_health_tests`.
+
+The last copy of the generic `SupervisorActor`, in `crates/visionclaw-actors/src/supervisor.rs`, is deleted too. Only its
+own tests and one drain test in `tests/orchestration_improvements_test.rs` used it.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth` are those of the amendment above. `crates/visionclaw-actors/src/supervisor.rs` is deleted, so it leaves `verified_paths`. **The decision holds:** `GraphServiceSupervisor` is the only supervisor outside the GPU tree.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `src/actors/graph_service_supervisor.rs`: `UpdateGraphData` and `AddNodesFromMetadata` tell clients of a change after it is applied, not before.
+- `tests/orchestration_improvements_test.rs`: one new field in a `BroadcastResult` literal.
+
+Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/actors/graph_service_supervisor.rs`: it announces a graph change after the graph is replaced. `tests/orchestration_improvements_test.rs`: the field noted above. The supervisor still restarts nothing, and the removed machinery has not returned.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
+
+`graph_service_supervisor.rs` gains one scheduled community run per graph load, with at most five tries. No restart, backoff or supervision machinery returns.
+
+**The decision holds.** Checked by reading the diff.

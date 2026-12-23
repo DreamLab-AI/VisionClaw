@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -202,3 +202,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/scripts/space_portals.gd`: `change_in_dark` runs a caller's change at the dark point of the existing dim, and refuses while another transition runs.
+- `xr-client/scripts/graph_scene.gd`: a reduced-motion teleport uses that dim; the two-hand gesture is refused in an entered or changing room; presses, hover and labels changed.
+- `xr-client/scripts/hud.gd`: rail width, Key, Help and Pins text, and the case panel's growth. Enter and Leave are unchanged.
+
+**The decision holds, with item 4 narrowed.** Item 4 says the two-hand binding is unchanged. It is now refused while a room is entered or changing, because it turned and scaled the room around the user; in the ring it works as before. That agrees with item 1, under which the room cannot be moved or resized. A grab still starts only in the entered volume.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`graph_scene.gd` changes in one comment only.
+
+**The decision holds.** Checked by reading the diff.

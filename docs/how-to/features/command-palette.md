@@ -89,8 +89,6 @@ Categories are ordered by priority (lower number = higher priority):
 
 | Command ID | Title | Shortcut |
 |-----------|-------|---------|
-| `settings.undo` | Undo Settings Change | Ctrl+Z |
-| `settings.redo` | Redo Settings Change | Ctrl+Shift+Z |
 | `settings.reset` | Reset All Settings | — |
 | `settings.export` | Export Settings | — |
 | `settings.import` | Import Settings | — |
@@ -99,28 +97,20 @@ Categories are ordered by priority (lower number = higher priority):
 
 | Command ID | Title | Shortcut |
 |-----------|-------|---------|
-| `view.fullscreen` | Toggle Fullscreen | Ctrl+Shift+F |
-| `view.theme.toggle` | Toggle Theme | — |
-| `view.refresh` | Refresh View | Ctrl+R |
+| `view.fullscreen` | Toggle Fullscreen | — |
 
 ### Help (priority 4)
 
 | Command ID | Title | Shortcut |
 |-----------|-------|---------|
-| `help.search` | Search Help Topics | — |
 | `help.keyboard` | Show Keyboard Shortcuts | Shift+? |
-| `help.tour` | Start Tutorial Tour | — |
-| `onboarding.welcome` | Start Welcome Tour | — |
-| `onboarding.settings` | Start Settings Tour | — |
-| `onboarding.advanced` | Advanced Features Tour | — |
-| `onboarding.reset` | Reset All Tours | — |
 
 ### System (priority 5)
 
 | Command ID | Title | Shortcut |
 |-----------|-------|---------|
-| `system.reload` | Reload Application | Ctrl+Shift+R |
-| `system.save` | Save All Changes | Ctrl+S |
+| `system.reload` | Reload Application | — |
+| `system.save` | Save All Changes | — |
 
 ---
 
@@ -196,6 +186,6 @@ interface CommandRegistryOptions {
 
 ## See Also
 
-- [Onboarding](onboarding.md) — the command palette step in the Welcome Tour
+- [Onboarding](onboarding.md) — the tour, which is switched off
 - [Keyboard Shortcuts](../../reference/glossary.md) — full shortcut reference (Shift+? in-app)
 - [Navigation Guide](../navigation-guide.md) — mouse and keyboard graph controls

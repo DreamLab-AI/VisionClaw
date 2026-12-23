@@ -114,7 +114,11 @@ var _dim: float = 0.0
 var _dim_applied: float = -1.0
 var _buffer_dirty: bool = true
 var _sprite: float = 1.0
-var _opacity: float = 0.12
+## Sprite opacity and off-route dim on the headset. The desktop's 0.12 and 0.75 left the
+## cloud close to black behind a route, so a route had no visible context.
+const XR_OPACITY := 0.3
+const XR_DIM_OFF_ROUTE := 0.5
+var _opacity: float = XR_OPACITY
 var _rotation_per_sec: float = 0.03
 var _hover_accum: float = 0.0
 var _hover_row: int = -1
@@ -756,7 +760,7 @@ func _apply_placement(delta: float) -> void:
 
 
 func _step_dim(delta: float) -> void:
-	var goal: float = 0.75 if route_active() else 0.0
+	var goal: float = XR_DIM_OFF_ROUTE if route_active() else 0.0
 	var step: float = 1.0 if reduced_motion else minf(1.0, delta / DIM_FADE)
 	_dim += (goal - _dim) * (1.0 if absf(goal - _dim) < 0.005 else step)
 	if absf(_dim - _dim_applied) >= DIM_STEP or (_dim == goal and _dim != _dim_applied):

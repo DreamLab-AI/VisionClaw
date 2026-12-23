@@ -1,6 +1,5 @@
 import { useEffect, useCallback, useState } from 'react'
 import AppInitializer from './AppInitializer'
-import { ApplicationModeProvider } from '../contexts/ApplicationModeContext';
 import { useSettingsStore } from '../store/settingsStore';
 import { createLogger } from '../utils/loggerConfig';
 import MainLayout from './MainLayout';
@@ -11,7 +10,6 @@ import { registerSettingsCommands } from '../features/control-center/registry/pa
 import { HelpProvider } from '../features/help/components/HelpProvider';
 import { registerSettingsHelp } from '../features/help/settingsHelp';
 import { OnboardingProvider } from '../features/onboarding/components/OnboardingProvider';
-import { registerOnboardingCommands } from '../features/onboarding/flows/defaultFlows';
 import { Toaster } from '../features/design-system/components/Toast';
 import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
@@ -37,8 +35,7 @@ function App() {
   // Auth state
   const { authenticated, isLoading: isAuthLoading, user } = useNostrAuth();
 
-  const botsConnectionStatus = useBotsWebSocketIntegration();
-
+  useBotsWebSocketIntegration();
 
   useAutoBalanceNotifications();
 
@@ -90,17 +87,6 @@ function App() {
       initializeCommandPalette();
       registerSettingsCommands();
       registerSettingsHelp();
-      registerOnboardingCommands();
-
-      const hasVisited = localStorage.getItem('hasVisited');
-      if (!hasVisited) {
-        localStorage.setItem('hasVisited', 'true');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('start-onboarding', {
-            detail: { flowId: 'welcome' }
-          }));
-        }, 1000);
-      }
     }
   }, [initialized])
 
@@ -110,9 +96,8 @@ function App() {
     const debugEnabled = settings?.system?.debug?.enabled === true;
     if (debugEnabled) {
       logger.debug('Application initialized');
-      logger.debug('Bots WebSocket connection status:', botsConnectionStatus);
     }
-  }, [botsConnectionStatus]);
+  }, []);
 
   const handleInitializationError = useCallback((error: Error) => {
     setInitializationError(error);
@@ -170,23 +155,21 @@ function App() {
         <HelpProvider>
           <OnboardingProvider>
             <ErrorBoundary>
-              <ApplicationModeProvider>
-                <div id="main-content">
-                {renderContent()}
-                </div>
-                {initializationState === 'loading' && (
-                  <AppInitializer onInitialized={handleInitialized} onError={handleInitializationError} />
-                )}
-                {initializationState === 'initialized' && (
-                  <>
-                    <ConnectionWarning />
-                    <LayoutRefusalNotice />
-                    <CommandPalette />
-                    <DebugControlPanel />
-                    <WorkerErrorModal />
-                  </>
-                )}
-              </ApplicationModeProvider>
+              <div id="main-content">
+              {renderContent()}
+              </div>
+              {initializationState === 'loading' && (
+                <AppInitializer onInitialized={handleInitialized} onError={handleInitializationError} />
+              )}
+              {initializationState === 'initialized' && (
+                <>
+                  <ConnectionWarning />
+                  <LayoutRefusalNotice />
+                  <CommandPalette />
+                  <DebugControlPanel />
+                  <WorkerErrorModal />
+                </>
+              )}
             </ErrorBoundary>
           </OnboardingProvider>
         </HelpProvider>

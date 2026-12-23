@@ -10,7 +10,7 @@ description: Exhaustive reference for every VisionClaw force-directed layout par
 This page documents every parameter that drives the GPU force-directed layout. The
 authoritative source of truth is the Rust `PhysicsSettings` struct
 (`crates/visionclaw-domain/src/types/physics_config.rs`), which the backend converts to
-the GPU-aligned `SimParams` (`src/models/simulation_params.rs`, a 172-byte `#[repr(C)]`
+the GPU-aligned `SimParams` (`src/models/simulation_params.rs`, a 212-byte `#[repr(C)]`
 mirror of the CUDA `SimParams`) before each compute pass. Defaults quoted here are the
 canonical boot defaults from `PhysicsSettings::default()` — the values the simulation
 starts with whenever the SQLite `physics` key is absent. The [Control Center](../explanation/control-center.md)'s
@@ -86,7 +86,7 @@ apart.
 | Max Velocity | `maxVelocity` | f32 | 0.1 – 500 | **100.0** | Per-step speed cap. Lower = smoother settling, fewer overshoots |
 | Max Force | `maxForce` | f32 | 1 – 1000 | **150.0** | Per-node force cap. Lower prevents explosion on high-degree hubs |
 | Temperature | `temperature` | f32 | 0.001 – 100 | **0.0** | Simulated-annealing energy injected per step. 0 = no random jitter (deterministic) |
-| Cooling Rate | `coolingRate` | f32 | 0.00001 – 0.01 | **0.001** | Annealing decay rate. Faster cooling = quicker, more stable layout; slower = more exploration |
+| Cooling Rate | `coolingRate` | f32 | 0.00001 – 0.01 | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
 | Iterations | `iterations` | u32 | 1 – 5000 | **50** | Solver iterations per frame in batched modes |
 | Warmup Iterations | `warmupIterations` | u32 | 0 – 500 | **100** | Initial stabilisation steps before convergence is checked, so residual reheat energy does not trigger false early termination |
 
@@ -199,6 +199,16 @@ layout re-explores rather than staying pinned in its current minimum.
 - **Decay**: `reheat_factor *= 0.997` each step (~230-step half-life), cleared once it falls
   below `0.02`. The slow decay sustains exploration across the stability-warmup window instead of
   snapping back to the nearest local minimum.
+
+---
+
+## Switching physics off
+
+`physics.enabled` off freezes the layout: no step runs, and every node keeps its place. A held node
+still follows the hand that holds it; whether it should is not yet decided by the owner
+(`HELD_NODES_MOVE_WHILE_FROZEN`, `src/actors/gpu/force_compute_actor.rs`). The switch is honoured at
+boot, and a physics reset keeps it as it was. Forces changed while it is off take effect when it is
+switched on again.
 
 ---
 

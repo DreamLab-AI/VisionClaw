@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 9b98f7f389826bb1c70b0f6c13d1b92c7fcf5dc7
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -403,3 +403,23 @@ Section counts are now explore 30, layout 82 and system 27, pinned in `registry.
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397: `git diff 7a6adcc83..b188b0397 -- client/src/features/control-center/registry/ia.json xr-client/data/ia.json`. Both copies gain the same two toggles under Layers > Cluster hulls (`clusterHullLabels`, `clusterHullBridges`, ADR-2206, `scope: server`); the document still has seven sections, so the seven-section architecture holds, and the two committed copies stay identical. The "11 groups, 268 fields" in the Context is the pre-change audit and is not restated. The Vitest test that regenerates `ia.json` and compares both copies was not run (no npm in this pass); the two diffs were compared by eye and are identical.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from search results has a "Back to results" button that restores the scroll position, and its label follows an edit to the node. The seven sections, their order and the two-level rule are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Amendment — 2026-12-23 (advanced subsections start folded on the desktop)
+
+The desktop panel shows 20 subsections folded until someone opens them: the advanced forces, semantic forces and simulation tuning in Layout, close-up node, glow, animation and motion tuning in Look, agent colours and the governance timeline, and services and developer logging in System. Layout opens with 23 controls showing instead of 82. The divider becomes a button that says how many settings are inside, and the choice is kept in the browser (`controlCenter.unfoldedSubsections`), not in the stored settings.
+
+- The list is `client/src/features/control-center/registry/advancedSubsections.ts`. `placement.ts` and `ia.json` are unchanged, so the headset menu is too.
+- Search still covers every section, and jumping to a setting from the command palette unfolds the subsection it is in.
+- Tests: `advancedSubsections.test.tsx`, `shell.test.tsx`. Not tried in a running browser.
+
+## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
+
+`MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).

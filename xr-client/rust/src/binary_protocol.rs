@@ -14,8 +14,8 @@
 // (176 bytes); that generated code is outside this crate's control.
 #![allow(clippy::result_large_err)]
 
-use bytes::Bytes;
 use thiserror::Error;
+#[cfg(not(test))]
 use tracing::{debug, error, warn};
 
 #[cfg(not(test))]
@@ -113,28 +113,6 @@ pub struct NodeUpdate {
     pub anomaly: f32,
     pub community_id: u32,
     pub centrality: f32,
-}
-
-/// Quantised visual identity of a node. Two updates with the same key render
-/// identically, so `node_visuals_updated` only fires when the key changes —
-/// per-frame signal traffic stays near zero once communities stabilise.
-/// Centrality is bucketed to 1/64ths (visually sub-perceptual), anomaly to
-/// 1/16ths.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VisualsKey {
-    pub community_id: u32,
-    pub centrality_bucket: u8,
-    pub anomaly_bucket: u8,
-}
-
-impl VisualsKey {
-    pub fn of(u: &NodeUpdate) -> Self {
-        Self {
-            community_id: u.community_id,
-            centrality_bucket: (u.centrality.clamp(0.0, 1.0) * 63.0) as u8,
-            anomaly_bucket: (u.anomaly.clamp(0.0, 1.0) * 15.0) as u8,
-        }
-    }
 }
 
 /// One edge from the `initialGraphLoad` topology message. `edge_type` is the
@@ -495,6 +473,28 @@ pub fn build_drag_msg(msg_type: &str, node_id: u32, position: Option<[f32; 3]>) 
     serde_json::json!({ "type": msg_type, "data": data }).to_string()
 }
 
+/// Whether a node's class bit is set in `mask`; false for an unrecorded class.
+fn class_in_mask(class: Option<u8>, mask: i64) -> bool {
+    mask > 0 && class.is_some_and(|c| c < 63 && mask & (1i64 << c) != 0)
+}
+
+/// Ids within `radius` of `center` whose class is in `mask`, nearest first, at most
+/// `max`. An id with no recorded class is never selected.
+pub fn nodes_near_in_mask(
+    store: &crate::render_store::RenderStore,
+    center: [f32; 3],
+    radius: f32,
+    max: usize,
+    mask: i64,
+    class_of: impl Fn(u32) -> Option<u8>,
+) -> Vec<i32> {
+    store
+        .nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
+        .into_iter()
+        .map(|id| id as i32)
+        .collect()
+}
+
 /// Ids from `ids` whose class code bit is set in `mask` (bit `1 << class_code`, XR phase-1
 /// contract §1: knowledge `0b0001`, ontology `0b0010`, agent `0b0100`, plain/Codescape `0b1000`).
 /// An id with no recorded class is skipped. Order follows `ids`. Pure, so the `cfg(test)` module
@@ -509,11 +509,7 @@ pub fn ids_for_class_mask(
     }
     ids.iter()
         .copied()
-        .filter(|&id| {
-            class_of(id)
-                .map(|c| c < 63 && mask & (1i64 << c) != 0)
-                .unwrap_or(false)
-        })
+        .filter(|&id| class_in_mask(class_of(id), mask))
         .map(|id| id as i32)
         .collect()
 }
@@ -620,7 +616,7 @@ pub fn edges_for_class_mask(
 /// Full-extent (0th to 100th percentile) AABB `[minx, miny, minz, maxx, maxy, maxz]` over the
 /// positions of `ids`, skipping every id in `exclude` (the grabbed nodes: up to one per hand, so
 /// a set, ADR-2172), ids `position_of` does not know, and non-finite positions. `None` when
-/// nothing qualifies. Unlike `render_aabb`, nothing is trimmed: a volume's fit must contain every
+/// nothing qualifies. Nothing is trimmed: a volume's fit must contain every
 /// node it draws (ADR-2158 E7).
 pub fn full_aabb_of(
     ids: &[i32],
@@ -759,8 +755,8 @@ pub enum Freshness {
     AcceptUnsequenced,
     /// The first sequenced frame after a reconnect, re-baselining the sequence space. The
     /// sequence may legitimately move backwards here (the producer restarted), which is
-    /// precisely why a bare `seq > watermark` rule is not sufficient. Every position frame is
-    /// a full snapshot, so any frame can re-baseline.
+    /// precisely why a bare `seq > watermark` rule is not sufficient. Every record is a
+    /// whole position, never a delta, so any frame can re-baseline.
     AcceptResync {
         sequence: u64,
         previous: Option<u64>,
@@ -804,7 +800,8 @@ pub struct FreshnessStats {
 /// A sequence *envelope* only supplies ordering information; it does not enforce
 /// it. Ordered delivery on one socket does not prove that concurrent producers, or a
 /// reconnect to a restarted producer, can never hand this consumer older state than it
-/// already has. (Every frame is a full snapshot: there are no deltas to order.) This gate is the missing half:
+/// already has. (A frame carries whole positions for some of the nodes, so there are no
+/// deltas to order.) This gate is the missing half:
 ///
 /// | Situation | Verdict |
 /// |---|---|
@@ -1001,23 +998,6 @@ fn parse_node_record(bytes: &[u8]) -> NodeUpdate {
 /// Protocol version byte of a frame, or `None` if empty.
 pub fn frame_version(bytes: &[u8]) -> Option<u8> {
     bytes.first().copied()
-}
-
-pub fn ingest_frame<F: FnMut(NodeUpdate)>(frame: Bytes, mut sink: F) {
-    match decode_position_frame(&frame) {
-        Ok(updates) => {
-            debug!(count = updates.len(), "decoded position frame");
-            for u in updates {
-                sink(u);
-            }
-        }
-        Err(DecodeError::BadVersion { version, .. }) => {
-            warn!(version, "ignoring frame with unsupported protocol version");
-        }
-        Err(e) => {
-            error!(err = %e, "graph position frame decode failed");
-        }
-    }
 }
 
 /// Message-type byte prefixing a binary `0x23 AGENT_ACTION` beam frame (server
@@ -1222,10 +1202,6 @@ pub struct BinaryProtocolClient {
     inbox: Arc<Mutex<VecDeque<GraphInbound>>>,
     handle: Option<crate::transport::ConnHandle>,
     outbound: Option<tokio::sync::mpsc::UnboundedSender<crate::transport::Outbound>>,
-    /// Per-node visual identity cache: `node_visuals_updated` fires only when a
-    /// node's quantised (community, centrality, anomaly) key changes, so signal
-    /// traffic collapses to near-zero once analytics stabilise.
-    visuals: std::collections::HashMap<u32, VisualsKey>,
     /// Latest edge topology from `initialGraphLoad`, flattened for Godot.
     edges_flat: Vec<i32>,
     edge_weights: Vec<f32>,
@@ -1244,10 +1220,6 @@ pub struct BinaryProtocolClient {
     /// (VisionClaw) and annotated code nodes (Codescape). Rebuilt on every initialGraphLoad.
     iri_ids: std::collections::HashMap<String, Vec<u32>>,
     code_refs: Vec<crate::link_index::CodeRef>,
-    /// Wall-clock instant of the most recent `0x23` agent action, for the P1
-    /// data-plane liveness diagnostic (`last_agent_action_age_ms`). `None` until
-    /// the first action arrives.
-    last_agent_action: Option<Instant>,
     /// ADR-2018 consumer freshness gate for the V5 broadcast sequence. Decoding
     /// a frame and deciding whether to apply it are separate steps: a stale frame
     /// is perfectly well-formed, and only this gate stops it overwriting newer
@@ -1286,15 +1258,7 @@ pub struct BinaryProtocolClient {
 #[godot_api]
 impl BinaryProtocolClient {
     #[signal]
-    fn position_updated(node_id: u32, position: Vector3, velocity: Vector3);
-
-    #[signal]
     fn connection_changed(connected: bool);
-
-    /// Fired when a node's visual identity (community colour group, centrality
-    /// size bucket, anomaly bucket) first arrives or changes.
-    #[signal]
-    fn node_visuals_updated(node_id: u32, community_id: u32, centrality: f32, anomaly: f32);
 
     /// Fired when an `initialGraphLoad` topology lands; read the edge list via
     /// `get_edges()` / `get_edge_weights()`.
@@ -1320,7 +1284,6 @@ impl BinaryProtocolClient {
             inbox: Arc::new(Mutex::new(VecDeque::new())),
             handle: None,
             outbound: None,
-            visuals: std::collections::HashMap::new(),
             edges_flat: Vec::new(),
             edge_weights: Vec::new(),
             edge_types: Vec::new(),
@@ -1328,7 +1291,6 @@ impl BinaryProtocolClient {
             node_class: std::collections::HashMap::new(),
             iri_ids: std::collections::HashMap::new(),
             code_refs: Vec::new(),
-            last_agent_action: None,
             freshness: FreshnessGate::new(),
             clock_anchor: None,
             settings: crate::settings_sync::SettingsSync::new(),
@@ -1354,7 +1316,6 @@ impl BinaryProtocolClient {
     /// server; without it the stream is anonymous and read-only.
     #[func]
     fn connect_to_url(&mut self, url: GString, nostr_secret_hex: GString) {
-        self.visuals.clear();
         self.store.clear();
         self.node_class.clear();
         self.iri_ids.clear();
@@ -1394,7 +1355,7 @@ impl BinaryProtocolClient {
     }
 
     /// Drain queued network events on the scene-tree thread, decoding frames and
-    /// emitting `position_updated` / `connection_changed`. Call once per frame.
+    /// emitting this client's signals. Call once per frame.
     #[func]
     fn poll(&mut self) {
         let drained: Vec<GraphInbound> = {
@@ -1412,7 +1373,7 @@ impl BinaryProtocolClient {
                 GraphInbound::Disconnected => {
                     // ADR-2018: the producer may restart its sequence space, so the
                     // watermark can no longer be compared against incoming
-                    // sequences. Arm a resync — the next full snapshot re-baselines.
+                    // sequences. Arm a resync — the next frame re-baselines.
                     self.freshness.reconnect();
                     // A new connection gets a fresh initialGraphLoad and a fresh
                     // server-side requestInitialData cooldown.
@@ -1502,19 +1463,6 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// Attention heat (desktop parity, on by default): agent touches brighten
-    /// their target nodes and cool with a 20 s half-life.
-    #[func]
-    fn set_attention_heat(&mut self, on: bool) {
-        self.store.set_heat_enabled(on);
-    }
-
-    /// Current normalised attention heat (0..1) of a node.
-    #[func]
-    fn get_node_heat(&self, node_id: u32) -> f32 {
-        self.store.heat_of(node_id) as f32
-    }
-
     /// Flattened edge topology `[src0, tgt0, src1, tgt1, ...]` from the most
     /// recent `initialGraphLoad`. Pair i = (edges[2i], edges[2i+1]).
     #[func]
@@ -1553,9 +1501,8 @@ impl BinaryProtocolClient {
         self.send_drag(DRAG_UPDATE_TYPE, node_id, Some(position));
     }
 
-    /// End a drag: the server PINS the node in place (persistent fx/fy/fz) until an
-    /// explicit `send_node_unpin`. (Backend semantics changed — drag-end no longer
-    /// releases the node; call `send_node_unpin` to hand it back to physics.)
+    /// End a drag: the server PINS the node in place until an explicit
+    /// `send_node_unpin` hands it back to physics.
     #[func]
     fn send_drag_end(&mut self, node_id: u32) {
         self.send_drag(DRAG_END_TYPE, node_id, None);
@@ -1588,6 +1535,13 @@ impl BinaryProtocolClient {
     #[func]
     fn get_color_mode(&self) -> i64 {
         self.store.color_mode().code()
+    }
+
+    /// Whether the server has computed communities; without them Community colouring is
+    /// one grey, and the HUD says so.
+    #[func]
+    fn has_communities(&self) -> bool {
+        self.store.has_communities()
     }
 
     /// The colour mode a backend selects by default ("codescape" → 2, else 0).
@@ -1704,15 +1658,6 @@ impl BinaryProtocolClient {
         self.store.set_highlight_ids(bit as u8, &v)
     }
 
-    /// Highlight flag byte of a node (0 when unknown).
-    #[func]
-    fn highlight_flags_of(&self, node_id: i64) -> i64 {
-        if node_id < 0 {
-            return 0;
-        }
-        self.store.highlight_flags_of(node_id as u32) as i64
-    }
-
     /// ADR-2183 level of a node: 0 greyed out, 1 normal, 2 emphasised.
     #[func]
     fn highlight_level_of(&self, node_id: i64) -> i64 {
@@ -1726,12 +1671,6 @@ impl BinaryProtocolClient {
     #[func]
     fn filtered_out_count(&self) -> i64 {
         self.store.filtered_out_count() as i64
-    }
-
-    /// Changes whenever any highlight byte changes.
-    #[func]
-    fn highlight_version(&self) -> i64 {
-        self.store.highlight_version() as i64
     }
 
     /// Whether a node filter is active: the headset's quality toggle, or a received
@@ -1857,27 +1796,11 @@ impl BinaryProtocolClient {
     // --- Agent-swarm data plane (Pillar 1-3, P1) --------------------------------
 
     /// Number of live agents in the swarm registry. P1 diagnostics surface: a
-    /// non-zero count with a fresh `last_agent_action_age_ms` confirms the `0x23`
+    /// non-zero count confirms the `0x23`
     /// beam stream is flowing to the XR socket before any visuals exist.
     #[func]
     fn agent_count(&self) -> i64 {
         self.store.agent_count() as i64
-    }
-
-    /// Milliseconds since the last `0x23` agent-action frame, or `-1` if none has
-    /// arrived. Verifiable from the HP log to prove data-plane liveness.
-    #[func]
-    fn last_agent_action_age_ms(&self) -> i64 {
-        match self.last_agent_action {
-            Some(t) => t.elapsed().as_millis().min(i64::MAX as u128) as i64,
-            None => -1,
-        }
-    }
-
-    /// Monotonic total of agent actions ingested this session (liveness counter).
-    #[func]
-    fn agent_actions_total(&self) -> i64 {
-        self.store.agent_actions_total().min(i64::MAX as u64) as i64
     }
 
     /// Sorted live agent ids — roster order for the Swarm tab (P5) and a probe
@@ -2008,17 +1931,6 @@ impl BinaryProtocolClient {
             Some(ms) => ms as i64,
             None => -1,
         }
-    }
-
-    /// Refine an agent's status + task from the JSON `state` channel. The GDScript
-    /// scene layer already receives text frames via `text_message`; when a real
-    /// `agent:state` producer lands server-side (a `BroadcastMessage` text frame,
-    /// the documented follow-up), the scene calls this with the parsed fields.
-    /// `status` accepts the wire strings (`idle|busy|active|blocked|done|…`).
-    #[func]
-    fn apply_agent_state(&mut self, agent_id: i64, status: GString, task: GString) {
-        self.store
-            .set_agent_state(agent_id as u32, &status.to_string(), &task.to_string());
     }
 
     // --- hot-path render API (PRD-008): the store owns positions; GDScript calls
@@ -2346,13 +2258,6 @@ impl BinaryProtocolClient {
         out
     }
 
-    /// All node ids currently in the store (for the LOD/topology selection).
-    #[func]
-    fn get_node_ids(&self) -> PackedInt32Array {
-        let ids: Vec<i32> = self.store.all_ids().iter().map(|&id| id as i32).collect();
-        PackedInt32Array::from(ids.as_slice())
-    }
-
     /// Node count in the store.
     #[func]
     fn node_count(&self) -> i64 {
@@ -2367,6 +2272,12 @@ impl BinaryProtocolClient {
         Vector3::new(p[0], p[1], p[2])
     }
 
+    /// The node's drawn radius over its volume's base radius, for the packer's size range.
+    #[func]
+    fn drawn_scale_of(&self, node_id: u32, size_lo: f32, size_hi: f32) -> f32 {
+        self.store.drawn_scale_of(node_id, size_lo, size_hi)
+    }
+
     /// The graph's robust bounds `[cx, cy, cz, radius]` in server (GraphRoot)
     /// space over every node position — the desktop's `graphBoundsFor` of the
     /// live position buffer, used to frame the memory cloud. The separated
@@ -2378,21 +2289,6 @@ impl BinaryProtocolClient {
             Some(b) => {
                 PackedFloat32Array::from(&[b.centre[0], b.centre[1], b.centre[2], b.radius][..])
             }
-            None => PackedFloat32Array::new(),
-        }
-    }
-
-    /// Per-axis percentile AABB `[minx,miny,minz,maxx,maxy,maxz]` over render
-    /// positions, excluding `exclude_id` (< 0 = none). Empty array when no nodes.
-    #[func]
-    fn render_aabb(&self, lo_q: f32, hi_q: f32, exclude_id: i64) -> PackedFloat32Array {
-        let excl = if exclude_id < 0 {
-            None
-        } else {
-            Some(exclude_id as u32)
-        };
-        match self.store.aabb_percentile(lo_q, hi_q, excl) {
-            Some(bb) => PackedFloat32Array::from(bb.as_slice()),
             None => PackedFloat32Array::new(),
         }
     }
@@ -2551,15 +2447,26 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// Ids of nodes within `radius` (server space) of `center`, nearest first,
-    /// capped at `max` — drives the proximity label overlay.
+    /// [`Self::nodes_near`] over the node classes in `mask` only (as
+    /// [`Self::node_ids_for_mask`]), filtered before the cap: one volume's label
+    /// candidates, however many of another volume's nodes are nearer in graph space.
     #[func]
-    fn nodes_near(&self, center: Vector3, radius: f32, max: u32) -> PackedInt32Array {
-        let ids = self
-            .store
-            .nodes_near([center.x, center.y, center.z], radius, max as usize);
-        let out: Vec<i32> = ids.into_iter().map(|id| id as i32).collect();
-        PackedInt32Array::from(out.as_slice())
+    fn nodes_near_masked(
+        &self,
+        center: Vector3,
+        radius: f32,
+        max: u32,
+        mask: i64,
+    ) -> PackedInt32Array {
+        let ids = nodes_near_in_mask(
+            &self.store,
+            [center.x, center.y, center.z],
+            radius,
+            max as usize,
+            mask,
+            |id| self.node_class.get(&id).copied(),
+        );
+        PackedInt32Array::from(ids.as_slice())
     }
 
     /// Case-insensitive label search: node ids whose label matches `query`,
@@ -2731,16 +2638,6 @@ impl BinaryProtocolClient {
         ])
     }
 
-    /// Whether a node class is currently visible (Feature 3).
-    #[func]
-    fn is_type_visible(&self, class_code: i64) -> bool {
-        if (0..4).contains(&class_code) {
-            self.store.is_type_visible(class_code as u8)
-        } else {
-            true
-        }
-    }
-
     /// Additively merge expansion edges into the topology (Wave 2, Feature 1 —
     /// GraphDBViewerWeb additive-merge principle: no rebuild, no re-fit). The
     /// returned nodes are already in the position stream, so this only extends the
@@ -2812,7 +2709,6 @@ impl BinaryProtocolClient {
         if bytes.first().copied() == Some(MSG_AGENT_ACTION) {
             if let Some(actions) = decode_agent_action_frame(bytes) {
                 if !actions.is_empty() {
-                    self.last_agent_action = Some(Instant::now());
                     // ADR-2034: anchor the server clock on the newest timestamp in
                     // this batch so expiry can age evidence without a server clock
                     // of its own. Wrap-safe: only a genuinely newer stamp re-anchors.
@@ -2843,8 +2739,8 @@ impl BinaryProtocolClient {
             return;
         }
         // ADR-2018: gate on the V5 broadcast sequence before applying anything.
-        // Position frames on this socket are full-state broadcasts, so a snapshot
-        // after a reconnect is what re-baselines the watermark.
+        // Frames are chunks of the nodes this client does not hold yet (ADR-2141);
+        // the first one after a reconnect re-baselines the watermark.
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
@@ -2864,9 +2760,8 @@ impl BinaryProtocolClient {
                 }
             };
         for u in emit_buf {
-            // The Rust render store now owns positions (hunted per poll, packed into
-            // MultiMesh buffers) — no per-node position_updated signal, which at 13k
-            // nodes was a ~13k-emit-per-frame storm across the gdext boundary.
+            // The render store owns positions, colours and sizes and packs them into MultiMesh
+            // buffers. No signal per node: at 13k nodes that was 13k emits a frame.
             self.store.upsert(
                 u.node_id,
                 u.position,
@@ -2880,20 +2775,6 @@ impl BinaryProtocolClient {
             let class = node_class_code(u.kind);
             self.store.set_node_kind(u.node_id, class);
             self.node_class.insert(u.node_id, class);
-            // Visuals still surface to GDScript, throttled to quantised-key changes
-            // (the scene no longer mirrors them; the signal stays for consumers).
-            let key = VisualsKey::of(&u);
-            if self.visuals.insert(u.node_id, key) != Some(key) {
-                self.base_mut().emit_signal(
-                    "node_visuals_updated",
-                    &[
-                        Variant::from(u.node_id),
-                        Variant::from(u.community_id),
-                        Variant::from(u.centrality),
-                        Variant::from(u.anomaly),
-                    ],
-                );
-            }
         }
         // Applied: tell the server, which then builds this client's next chunk (ADR-2141).
         if let (Some(ack), Some(tx)) = (ack, self.outbound.as_ref()) {
@@ -3322,14 +3203,6 @@ mod tests {
     }
 
     #[test]
-    fn ingest_fires_callback_per_record() {
-        let frame = build_frame(&[(1, [0.0; 3], [0.0; 3]), (2, [1.0, 0.0, 0.0], [0.0; 3])]);
-        let mut count = 0usize;
-        ingest_frame(Bytes::from(frame), |_| count += 1);
-        assert_eq!(count, 2);
-    }
-
-    #[test]
     fn decodes_multi_node_frame() {
         let records = [
             (1u32, [1.0f32, 2.0, 3.0], [0.1f32, 0.2, 0.3]),
@@ -3358,14 +3231,6 @@ mod tests {
         assert_eq!(frame_version(&[PROTOCOL_V3, 0x00, 0x01]), Some(PROTOCOL_V3));
         assert_eq!(frame_version(&[0x04]), Some(0x04));
         assert_eq!(frame_version(&[]), None);
-    }
-
-    #[test]
-    fn ingest_frame_bad_version_is_silent() {
-        let frame = vec![0x99, 0x00, 0x00, 0x00];
-        let mut count = 0usize;
-        ingest_frame(Bytes::from(frame), |_| count += 1);
-        assert_eq!(count, 0);
     }
 
     #[test]
@@ -3423,30 +3288,6 @@ mod tests {
         assert_eq!(u.centrality, 0.875);
     }
 
-    #[test]
-    fn visuals_key_quantises_and_detects_change() {
-        let frame = build_record_with_tail(1, 0.0, -1, 0, 0.5, 6, 0.5);
-        let u = decode_position_frame(&frame).unwrap()[0];
-        let k1 = VisualsKey::of(&u);
-
-        // Sub-bucket centrality wiggle (< 1/64) must NOT change the key.
-        let frame2 = build_record_with_tail(1, 0.0, -1, 0, 0.5, 6, 0.505);
-        let u2 = decode_position_frame(&frame2).unwrap()[0];
-        assert_eq!(k1, VisualsKey::of(&u2));
-
-        // Community change must change the key.
-        let frame3 = build_record_with_tail(1, 0.0, -1, 0, 0.5, 7, 0.5);
-        let u3 = decode_position_frame(&frame3).unwrap()[0];
-        assert_ne!(k1, VisualsKey::of(&u3));
-
-        // Out-of-range values clamp instead of overflowing the bucket byte.
-        let frame4 = build_record_with_tail(1, 0.0, -1, 0, 9.0, 6, -3.0);
-        let u4 = decode_position_frame(&frame4).unwrap()[0];
-        let k4 = VisualsKey::of(&u4);
-        assert_eq!(k4.centrality_bucket, 0);
-        assert_eq!(k4.anomaly_bucket, 15);
-    }
-
     /// Fixture frames: two knowledge nodes, one ontology class, one agent, one plain node, all
     /// decoded through the real V3 decoder so the class codes come from the wire flags.
     type ClassStore = (Vec<u32>, std::collections::HashMap<u32, (u8, [f32; 3])>);
@@ -3466,6 +3307,37 @@ mod tests {
             .map(|u| (u.node_id, (node_class_code(u.kind), u.position)))
             .collect();
         (ids, map)
+    }
+
+    #[test]
+    fn nodes_near_in_mask_is_not_starved_by_a_nearer_class() {
+        use crate::render_store::RenderStore;
+        let mut store = RenderStore::new();
+        // 100 ontology nodes (class 1) crowd the eye; two knowledge nodes sit behind.
+        for id in 0..100u32 {
+            store.upsert(id, [0.01 * id as f32, 0.0, 0.0], 0, 0.0, 0.0);
+        }
+        store.upsert(200, [3.0, 0.0, 0.0], 0, 0.0, 0.0);
+        store.upsert(201, [2.0, 0.0, 0.0], 0, 0.0, 0.0);
+        let class_of = |id: u32| match id {
+            0..=99 => Some(1),
+            200 | 201 => Some(0),
+            _ => None,
+        };
+        let near = |mask, max| nodes_near_in_mask(&store, [0.0; 3], 5.0, max, mask, class_of);
+        assert_eq!(
+            near(0b0001, 64),
+            vec![201, 200],
+            "nearest first, own class only"
+        );
+        assert_eq!(near(0b0001, 1), vec![201], "the cap still holds");
+        assert_eq!(near(0b0010, 64).len(), 64);
+        assert!(near(0, 64).is_empty());
+        // Unmasked, the same query never reaches them: the fault this guards.
+        assert!(store
+            .nodes_near([0.0; 3], 5.0, 64)
+            .iter()
+            .all(|&id| id < 100));
     }
 
     #[test]
@@ -3931,7 +3803,7 @@ mod tests {
         .is_empty());
     }
 
-    // ---- hard rule: position updates are full snapshots, never deltas ----
+    // ---- hard rule: position records are whole positions, never deltas ----
 
     #[test]
     fn a_retired_v4_delta_frame_is_refused_not_applied() {
@@ -3960,7 +3832,7 @@ mod tests {
         gate.reconnect();
         assert!(gate.awaiting_resync());
         // The producer restarted: the sequence moves BACKWARDS, and the frame is still taken
-        // because every frame is a complete snapshot that can re-baseline on its own.
+        // because its records are whole positions and need nothing before them.
         let (verdict, updates) = gate.admit_frame(&v5_frame(7, 3)).unwrap();
         assert!(
             matches!(

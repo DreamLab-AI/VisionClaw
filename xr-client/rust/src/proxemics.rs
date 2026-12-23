@@ -216,13 +216,6 @@ impl ProxemicsSolver {
         })
     }
 
-    /// Override the social band (metres). Values are ordered defensively.
-    #[func]
-    fn set_band(&mut self, min_m: f32, max_m: f32) {
-        self.cfg.band_min_m = min_m.min(max_m);
-        self.cfg.band_max_m = min_m.max(max_m);
-    }
-
     /// Solve placement for `count` agents around the user; returns one Vector3
     /// per agent in scene space.
     #[func]

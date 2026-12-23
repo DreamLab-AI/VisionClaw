@@ -1,10 +1,6 @@
-// frontend/src/api/layoutApi.ts
-// REAL API client for layout mode management - NO MOCKS
-// Auth handled by global axios interceptor in settingsApi.ts
+// The layout-mode endpoints.
 
-import axios, { AxiosResponse } from 'axios';
-
-const API_BASE = '/api';
+import { unifiedApiClient, type ApiResponse } from '../services/api/UnifiedApiClient';
 
 // ============================================================================
 // Type Definitions (matching Rust backend)
@@ -64,21 +60,21 @@ export const LAYOUT_MODES = [
 // ============================================================================
 
 export const layoutApi = {
-  getModes: (): Promise<AxiosResponse<LayoutModesResponse>> =>
-    axios.get(`${API_BASE}/layout/modes`),
+  getModes: (): Promise<ApiResponse<LayoutModesResponse>> =>
+    unifiedApiClient.get('/layout/modes'),
 
   setMode: (
     mode: string,
     transitionMs = 500
-  ): Promise<AxiosResponse<LayoutModeResponse>> =>
-    axios.post<LayoutModeResponse>(`${API_BASE}/layout/mode`, {
+  ): Promise<ApiResponse<LayoutModeResponse>> =>
+    unifiedApiClient.post<LayoutModeResponse>('/layout/mode', {
       mode,
       transitionMs,
     }),
 
-  getStatus: (): Promise<AxiosResponse<LayoutStatusResponse>> =>
-    axios.get(`${API_BASE}/layout/status`),
+  getStatus: (): Promise<ApiResponse<LayoutStatusResponse>> =>
+    unifiedApiClient.get('/layout/status'),
 
-  resetLayout: (): Promise<AxiosResponse<LayoutModeResponse>> =>
-    axios.post(`${API_BASE}/layout/reset`),
+  resetLayout: (): Promise<ApiResponse<LayoutModeResponse>> =>
+    unifiedApiClient.post('/layout/reset'),
 };

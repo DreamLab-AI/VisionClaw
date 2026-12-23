@@ -706,6 +706,15 @@ func _begin_dim(pending: Callable) -> void:
 	_phase_t = 0.0
 
 
+## Runs `change` while the view is fully dark, for a jump that is not a portal's own (a
+## reduced-motion teleport). False, and nothing runs, while another transition is under way.
+func change_in_dark(change: Callable) -> bool:
+	if _phase != Phase.IDLE or arrangement == null:
+		return false
+	_begin_dim(change)
+	return true
+
+
 static func _smooth(u: float) -> float:
 	var k := clampf(u, 0.0, 1.0)
 	return k * k * (3.0 - 2.0 * k)

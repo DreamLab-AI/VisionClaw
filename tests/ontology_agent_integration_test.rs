@@ -36,9 +36,10 @@ use visionclaw_server::types::ontology_tools::*;
 /// through (ADR-060), registered as `main.rs` registers it, over an empty in-memory graph.
 fn graph_supervisor() -> actix::Addr<GraphServiceSupervisor> {
     let store = oxigraph::store::Store::new().expect("in-memory store");
-    GraphServiceSupervisor::new(Arc::new(OxigraphGraphRepository::from_store(Arc::new(
-        store,
-    ))))
+    GraphServiceSupervisor::new(
+        Arc::new(OxigraphGraphRepository::from_store(Arc::new(store))),
+        visionclaw_server::actors::ClientCoordinatorActor::new().start(),
+    )
     .start()
 }
 

@@ -4,9 +4,8 @@
 //! The decoder reads id/pos/vel from the first 28 bytes of each record and
 //! ignores the 24-byte analytics tail (sssp/cluster/anomaly/community/centrality).
 
-use bytes::Bytes;
 use visionclaw_xr_gdext::binary_protocol::{
-    decode_position_frame, ingest_frame, NODE_RECORD_BYTES, PROTOCOL_V3,
+    decode_position_frame, FreshnessGate, NODE_RECORD_BYTES, PROTOCOL_V3, PROTOCOL_V5,
 };
 
 /// Helper: build a valid V3 frame from a slice of (node_id, position, velocity).
@@ -75,16 +74,27 @@ fn header_only_zero_nodes() {
 }
 
 #[test]
-fn ingest_frame_100_nodes_fires_all_callbacks() {
+fn a_current_100_node_frame_is_admitted_whole_and_acknowledged() {
     let records: Vec<(u32, [f32; 3], [f32; 3])> =
         (0u32..100).map(|i| (i, [i as f32; 3], [0.0; 3])).collect();
-    let frame = build_frame(&records);
-    let mut count = 0usize;
-    let mut last_id: Option<u32> = None;
-    ingest_frame(Bytes::from(frame), |u| {
-        count += 1;
-        last_id = Some(u.node_id);
-    });
-    assert_eq!(count, 100);
-    assert_eq!(last_id, Some(99));
+    let mut frame = vec![PROTOCOL_V5];
+    frame.extend_from_slice(&7u64.to_le_bytes());
+    frame.extend_from_slice(&build_frame(&records)[1..]);
+
+    let mut gate = FreshnessGate::default();
+    let (_, updates, ack) = gate.admit_and_ack(&frame, 0).unwrap();
+    let updates = updates.expect("a first frame is applied");
+    assert_eq!(updates.len(), 100);
+    assert_eq!(updates[99].node_id, 99);
+    assert!(ack.is_some());
+
+    // The same frame again is refused, and not acknowledged a second time.
+    let (_, updates, ack) = gate.admit_and_ack(&frame, 0).unwrap();
+    assert!(updates.is_none() && ack.is_none());
+}
+
+#[test]
+fn a_frame_of_an_unknown_version_is_an_error() {
+    let mut gate = FreshnessGate::default();
+    assert!(gate.admit_and_ack(&[0x99, 0, 0, 0], 0).is_err());
 }

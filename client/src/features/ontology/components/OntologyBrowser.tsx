@@ -26,6 +26,7 @@ import {
   OntologyClass,
   OntologyProperty
 } from '../hooks/useOntologyStore';
+import { useClassLabel } from '../hooks/useClassLabel';
 
 interface OntologyBrowserProps {
   className?: string;
@@ -119,6 +120,7 @@ function EntityDetails({
   type: 'class' | 'property';
 }) {
   const { getClassByIri, getPropertyByIri } = useOntologyContributionStore();
+  const classLabel = useClassLabel();
 
   const entity = type === 'class'
     ? getClassByIri(iri)
@@ -182,9 +184,7 @@ function EntityDetails({
           {cls.parentClass && (
             <div>
               <div className="text-muted-foreground mb-1">Parent Class</div>
-              <code className="text-xs bg-muted px-2 py-1 rounded break-all">
-                {cls.parentClass}
-              </code>
+              <span className="break-words" title={cls.parentClass}>{classLabel(cls.parentClass)}</span>
             </div>
           )}
 
@@ -249,18 +249,14 @@ function EntityDetails({
         {prop.domain && (
           <div>
             <div className="text-muted-foreground mb-1">Domain</div>
-            <code className="text-xs bg-muted px-2 py-1 rounded break-all">
-              {prop.domain}
-            </code>
+            <span className="break-words" title={prop.domain}>{classLabel(prop.domain)}</span>
           </div>
         )}
 
         {prop.range && (
           <div>
             <div className="text-muted-foreground mb-1">Range</div>
-            <code className="text-xs bg-muted px-2 py-1 rounded break-all">
-              {prop.range}
-            </code>
+            <span className="break-words" title={prop.range}>{classLabel(prop.range)}</span>
           </div>
         )}
 

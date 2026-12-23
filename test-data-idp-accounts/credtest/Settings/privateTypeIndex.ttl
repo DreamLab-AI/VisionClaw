@@ -1,7 +1,0 @@
-{
-  "@context": {
-    "solid": "http://www.w3.org/ns/solid/terms#"
-  },
-  "@id": "http://localhost:3101/credtest/Settings/privateTypeIndex.ttl",
-  "@type": "solid:TypeIndex"
-}

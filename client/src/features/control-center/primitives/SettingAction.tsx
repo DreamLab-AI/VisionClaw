@@ -12,10 +12,12 @@ import { RefreshCw } from 'lucide-react';
 import type { RegistryField } from '../registry/types';
 import { webSocketService } from '../../../store/websocketStore';
 import { activeBackendIsWebGPU, setForceWebGLOverride } from '../../../rendering/rendererFactory';
+import { runGrouping, useGroupingRun } from '../hooks/useGroupingRun';
 import { useAgentDemo } from '../../bots/agentDemo';
 import { agentOffsetsEnabled, setAgentOffsetsEnabled, subscribeAgentOffsets } from '../../../store/agentOffsetPrefs';
 import { createLogger } from '../../../utils/loggerConfig';
 import { cn } from '../../../utils/classNameUtils';
+import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('SettingAction');
 
@@ -43,10 +45,12 @@ export const SettingAction: React.FC<SettingActionProps> = ({
   testId,
   localValues,
   disabled,
-  onSuccess,
-  onError,
+  onSuccess: notifySuccess,
+  onError: notifyError,
 }) => {
-  const [running, setRunning] = useState(false);
+  const grouping = useGroupingRun();
+  const running = grouping.phase === 'running';
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   // The shared demo's server state (ADR-2142); the Agents pill uses the same control.
   const demo = useAgentDemo();
   const demoActive = demo.running;
@@ -57,21 +61,23 @@ export const SettingAction: React.FC<SettingActionProps> = ({
   const agentOffsetsOn = useSyncExternalStore(subscribeAgentOffsets, agentOffsetsEnabled);
   const webgpuActive = isWebGPUToggle ? activeBackendIsWebGPU() : false;
 
+  // Every outcome is shown under the button; the callbacks are for a host that wants it too.
+  const onSuccess = useCallback((message: string) => { setResult({ ok: true, message }); notifySuccess?.(message); }, [notifySuccess]);
+  const onError = useCallback((message: string) => { setResult({ ok: false, message }); notifyError?.(message); }, [notifyError]);
+
   const handleAction = useCallback(async () => {
     if (field.action === 'refresh_graph') {
       webSocketService.forceRefreshFilter();
-      onSuccess?.('Graph refresh triggered - applying current filter settings');
+      onSuccess('Graph refresh triggered - applying current filter settings');
       return;
     }
 
     if (field.action === 'reset_layout') {
       try {
-        const { default: axios } = await import('axios');
-        await axios.post('/api/settings/physics/reset-layout');
-        onSuccess?.('Layout reset — positions re-randomized with safe physics defaults');
+        await unifiedApiClient.post('/settings/physics/reset-layout');
+        onSuccess('Layout reset — positions re-randomized with safe physics defaults');
       } catch (err) {
-        const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-        onError?.(message || 'Failed to reset layout');
+        onError(serverReason(err) || 'Failed to reset layout');
       }
       return;
     }
@@ -85,47 +91,36 @@ export const SettingAction: React.FC<SettingActionProps> = ({
 
     if (field.action === 'toggle-agent-offsets') {
       setAgentOffsetsEnabled(!agentOffsetsEnabled());
-      onSuccess?.(agentOffsetsEnabled()
+      onSuccess(agentOffsetsEnabled()
         ? 'Agent offsets on: agents animate toward their work target (this browser only)'
         : 'Agent offsets off: agents are drawn at the server position (this browser only)');
       return;
     }
 
     if (field.action === 'toggle-demo') {
+      // The button's own label follows the server's demo state; a refusal is in demo.error.
       await demo.toggle();
-      onSuccess?.(demo.error ? `Demo: ${demo.error}` : 'Agent demo toggled for every connected client');
       return;
     }
 
     if (field.action === 'run_clustering') {
-      if (running) return;
-      setRunning(true);
-      try {
-        const method = (localValues?.method as string) ?? 'communities';
-        const params: Record<string, number> = {};
-        if (method === 'kmeans') {
-          params.numClusters = (localValues?.numClusters as number) ?? 8;
-        } else if (method === 'dbscan') {
-          params.eps = (localValues?.eps as number) ?? 5.0;
-          params.minSamples = (localValues?.minSamples as number) ?? 3;
-        } else {
-          params.resolution = (localValues?.resolution as number) ?? 1.0;
-        }
-        const { default: axios } = await import('axios');
-        await axios.post('/api/analytics/clustering/run', { method, params });
-        onSuccess?.(`Grouping started (${method}) — colours and hulls update when the GPU run completes`);
-      } catch (err) {
-        const status = (err as { response?: { status?: number } })?.response?.status;
-        const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-        onError?.(status === 401 ? 'Sign in to run grouping (authentication required)' : message || 'Failed to start grouping');
-      } finally {
-        setRunning(false);
+      const method = (localValues?.method as string) ?? 'communities';
+      const params: Record<string, number> = {};
+      if (method === 'kmeans') {
+        params.numClusters = (localValues?.numClusters as number) ?? 8;
+      } else if (method === 'dbscan') {
+        params.eps = (localValues?.eps as number) ?? 5.0;
+        params.minSamples = (localValues?.minSamples as number) ?? 3;
+      } else {
+        params.resolution = (localValues?.resolution as number) ?? 1.0;
       }
+      const outcome = await runGrouping(method, params);
+      (outcome.ok ? onSuccess : onError)(outcome.message);
       return;
     }
 
     logger.warn('Unknown action:', field.action);
-  }, [field.action, localValues, onError, onSuccess, running]);
+  }, [field.action, localValues, demo, onError, onSuccess]);
 
   const label = isWebGPUToggle
     ? webgpuActive
@@ -157,6 +152,13 @@ export const SettingAction: React.FC<SettingActionProps> = ({
         : 'bg-cyan-600 hover:bg-cyan-500 shadow-cyan-600/30'
       : BUTTON_STYLE[field.action ?? ''] ?? 'bg-primary hover:bg-primary/90 shadow-primary/30';
 
+  // A grouping run outlives this button, so its state comes from the shared run. The demo's comes from the server.
+  const shown = isRunClustering
+    ? grouping.message && { ok: grouping.phase !== 'failed', message: grouping.message }
+    : isDemoToggle
+      ? demo.error && { ok: false, message: demo.error }
+      : result;
+
   return (
     <div className="flex flex-col gap-1">
       <button
@@ -175,6 +177,15 @@ export const SettingAction: React.FC<SettingActionProps> = ({
         <RefreshCw size={13} className={isRunClustering && running ? 'animate-spin' : undefined} />
         {label}
       </button>
+      {shown && (
+        <p
+          role={shown.ok ? 'status' : 'alert'}
+          data-testid={`action-result-${testId}`}
+          className={cn('text-center text-[11px]', shown.ok ? 'text-foreground' : 'text-red-400')}
+        >
+          {shown.message}
+        </p>
+      )}
       {field.description && <p className="cc-helper-text text-center">{field.description}</p>}
     </div>
   );

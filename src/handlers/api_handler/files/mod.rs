@@ -1,132 +1,35 @@
-use crate::actors::messages::{
-    AddNodesFromMetadata, GetNodeData as GetGpuNodeData, GetSettings, UpdateMetadata,
-};
 use crate::{error_json, ok_json};
 use actix_web::{web, Error as ActixError, HttpResponse, Responder, Result};
 use log::{debug, error, info};
 use serde_json::json;
 use std::sync::Arc;
 
-use crate::services::file_service::{FileService, MARKDOWN_DIR};
+use crate::handlers::admin_sync_handler::{pages_stored, sync_and_reload};
+use crate::services::file_service::MARKDOWN_DIR;
+use crate::services::github_sync_service::GitHubSyncService;
 use crate::AppState;
 
-pub async fn fetch_and_process_files(state: web::Data<AppState>) -> Result<impl Responder> {
-    info!("Initiating optimized file fetch and processing");
-
-    let mut metadata_store = match FileService::load_or_create_metadata() {
-        Ok(store) => store,
-        Err(e) => {
-            error!("Failed to load or create metadata: {}", e);
-            return Ok(HttpResponse::InternalServerError().json(json!({
-                "status": "error",
-                "message": format!("Failed to initialize metadata: {}", e)
-            })));
-        }
-    };
-
-    let settings = match state.settings_addr.send(GetSettings).await {
-        Ok(Ok(s)) => Arc::new(tokio::sync::RwLock::new(s)),
-        _ => {
-            error!("Failed to retrieve settings from OptimizedSettingsActor");
-            return Ok(HttpResponse::InternalServerError().json(json!({
-                "status": "error",
-                "message": "Failed to retrieve application settings"
-            })));
-        }
-    };
-
-    let file_service = FileService::new(settings.clone());
-
-    match file_service
-        .fetch_and_process_files(
-            state.content_api.clone(),
-            settings.clone(),
-            &mut metadata_store,
-        )
-        .await
+/// `POST /api/files/process`: sync the configured corpus and reload the graph.
+/// The reply names the published pages the sync stored, and counts its errors in
+/// `errors` when it met any.
+pub async fn fetch_and_process_files(
+    state: web::Data<AppState>,
+    sync_service: web::Data<Arc<GitHubSyncService>>,
+) -> Result<impl Responder> {
+    match sync_and_reload(
+        &sync_service,
+        state.graph_service_addr.clone().recipient(),
+        false,
+    )
+    .await
+    .and_then(pages_stored)
     {
-        Ok(processed_files) => {
-            let file_names: Vec<String> = processed_files
-                .iter()
-                .map(|pf| pf.file_name.clone())
-                .collect();
-
-            info!(
-                "Successfully processed {} public markdown files",
-                processed_files.len()
-            );
-
-            {
-                if let Err(e) = state
-                    .metadata_addr
-                    .send(UpdateMetadata {
-                        metadata: metadata_store.clone(),
-                    })
-                    .await
-                {
-                    error!(
-                        "Failed to send UpdateMetadata message to MetadataActor: {}",
-                        e
-                    );
-                }
+        Ok((pages, errors)) => {
+            let mut reply = json!({ "status": "success", "processed_files": pages });
+            if errors > 0 {
+                reply["errors"] = json!(errors);
             }
-
-            if let Err(e) = FileService::save_metadata(&metadata_store) {
-                error!("Failed to save metadata: {}", e);
-                return Ok(HttpResponse::InternalServerError().json(json!({
-                    "status": "error",
-                    "message": format!("Failed to save metadata: {}", e)
-                })));
-            }
-
-            match state
-                .graph_service_addr
-                .send(AddNodesFromMetadata {
-                    metadata: metadata_store.clone(),
-                })
-                .await
-            {
-                Ok(Ok(())) => {
-                    info!("Graph data structure updated successfully via GraphServiceActor");
-
-                    #[cfg(feature = "gpu")]
-                    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                        match gpu_addr.send(GetGpuNodeData).await {
-                            Ok(Ok(_nodes)) => {
-                                debug!("GPU node data fetched successfully after graph update");
-                            }
-                            Ok(Err(e)) => {
-                                error!("Failed to get node data from GPU actor: {}", e);
-                            }
-                            Err(e) => {
-                                error!("Mailbox error getting node data from GPU actor: {}", e);
-                            }
-                        }
-                    }
-
-                    ok_json!(json!({
-                        "status": "success",
-                        "processed_files": file_names
-                    }))
-                }
-                Ok(Err(e)) => {
-                    error!(
-                        "GraphServiceActor failed to build graph from metadata: {}",
-                        e
-                    );
-                    error_json!(json!({
-                        "status": "error",
-                        "message": format!("Failed to build graph: {}", e)
-                    }))
-                }
-                Err(e) => {
-                    error!("Failed to build graph data: {}", e);
-                    error_json!(json!({
-                        "status": "error",
-                        "message": format!("Failed to build graph data: {}", e)
-                    }))
-                }
-            }
+            ok_json!(reply)
         }
         Err(e) => {
             error!("Error processing files: {}", e);
@@ -298,64 +201,32 @@ pub async fn refresh_graph(
     }
 }
 
-pub async fn update_graph(state: web::Data<AppState>) -> Result<HttpResponse, ActixError> {
-    let metadata_store = match FileService::load_or_create_metadata() {
-        Ok(store) => store,
-        Err(e) => {
-            error!("Failed to load metadata: {}", e);
-            return Ok(HttpResponse::InternalServerError().json(json!({
-                "status": "error",
-                "message": format!("Failed to load metadata: {}", e)
-            })));
-        }
-    };
-
-    match state
-        .graph_service_addr
-        .send(AddNodesFromMetadata {
-            metadata: metadata_store.clone(),
-        })
-        .await
+/// `POST /api/files/update_graph`: the same sync and reload, with the reply
+/// this route has always given.
+pub async fn update_graph(
+    state: web::Data<AppState>,
+    sync_service: web::Data<Arc<GitHubSyncService>>,
+) -> Result<HttpResponse, ActixError> {
+    match sync_and_reload(
+        &sync_service,
+        state.graph_service_addr.clone().recipient(),
+        false,
+    )
+    .await
+    .and_then(pages_stored)
     {
-        Ok(Ok(())) => {
-            info!(
-                "Graph data structure updated successfully via GraphServiceActor in update_graph"
-            );
-
-            #[cfg(feature = "gpu")]
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                match gpu_addr.send(GetGpuNodeData).await {
-                    Ok(Ok(_nodes)) => {
-                        debug!(
-                            "GPU node data fetched successfully after graph update in update_graph"
-                        );
-                    }
-                    Ok(Err(e)) => {
-                        error!("Failed to get node data from GPU actor after update in update_graph: {}", e);
-                    }
-                    Err(e) => {
-                        error!("Mailbox error getting node data from GPU actor after update in update_graph: {}", e);
-                    }
-                }
-            }
-
-            Ok(HttpResponse::Ok().json(json!({
+        Ok((_, errors)) => {
+            let mut reply = json!({
                 "status": "success",
                 "message": "Graph updated successfully"
-            })))
+            });
+            if errors > 0 {
+                reply["errors"] = json!(errors);
+            }
+            Ok(HttpResponse::Ok().json(reply))
         }
         Err(e) => {
             error!("Failed to build graph: {}", e);
-            Ok(HttpResponse::InternalServerError().json(json!({
-                "status": "error",
-                "message": format!("Failed to build graph: {}", e)
-            })))
-        }
-        Ok(Err(e)) => {
-            error!(
-                "GraphServiceActor failed to build graph from metadata: {}",
-                e
-            );
             Ok(HttpResponse::InternalServerError().json(json!({
                 "status": "error",
                 "message": format!("Failed to build graph: {}", e)
@@ -366,12 +237,28 @@ pub async fn update_graph(state: web::Data<AppState>) -> Result<HttpResponse, Ac
 
 // Configure routes using snake_case
 pub fn config(cfg: &mut web::ServiceConfig) {
+    use crate::middleware::unsigned_write_audit::{Surface, UnsignedWriteAudit};
+    use crate::middleware::RequireAuth;
+
+    // `/process` and `/update_graph` reload the stored graph for everyone, so
+    // they need a power user, like `/graph/update`,
+    // and each reload is recorded.
     cfg.service(
         web::scope("/files")
-            .route("/process", web::post().to(fetch_and_process_files))
+            .service(
+                web::resource("/process")
+                    .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
+                    .wrap(RequireAuth::power_user())
+                    .route(web::post().to(fetch_and_process_files)),
+            )
             .route("/get_content/{filename}", web::get().to(get_file_content))
             .route("/refresh_graph", web::post().to(refresh_graph))
-            .route("/update_graph", web::post().to(update_graph)),
+            .service(
+                web::resource("/update_graph")
+                    .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
+                    .wrap(RequireAuth::power_user())
+                    .route(web::post().to(update_graph)),
+            ),
     );
 }
 

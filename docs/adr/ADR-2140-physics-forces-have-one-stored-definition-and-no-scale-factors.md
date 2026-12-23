@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -273,3 +273,50 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`src/models/simulation_params.rs`: one comment now names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. No field, conversion or assertion changed. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
+
+- `src/settings/api/settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the client coordinator. It is not a physics value; the physics write path, its validator and the stored definition are untouched.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Amendment — 2026-12-23: `enabled` and `temperature` now act as stored (re-verified at `79ce9dde5`)
+
+Two stored values did not do what this record says of every value. Both do now:
+
+- **`physics.enabled`.** Off freezes the layout: no step runs for any caller, at boot included, and only a held node moves. A physics reset keeps the stored value and hands the settings actor the whole stored document (`settings_routes.rs`).
+- **`temperature`.** Its decay was counted from the engine's start, so after some minutes the setting did nothing. It now counts from the last change of temperature, cooling rate or graph, or the last reheat (`g_anneal_start`).
+
+An identical write no longer keeps the engine awake. The new repulsion path computes the same stored force, chosen by grid shape and node count, not by a setting. `docs/reference/physics-parameters.md` describes both values. No scale factor, clamp or second copy was added.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`force_compute_actor.rs` changes in one comment only. No behaviour changes, and no value between the store and the GPU is touched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+No force, setting or range changes. Community cohesion now fails with an error when its kernel is missing instead of skipping the step in silence, which is what item 4 asks for.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+While a node is held, the force pass shares out its neighbours' spring stiffness differently (ADR-2169 item 11, `HOLD_FOLLOW_SHARE`). Like item 9's gain, this is a hold-only overlay outside the stored settings; with nothing held, every stored value is applied as stored. Item 11 is proposed and awaits the owner.
+
+**The decision holds** outside a hold; inside one, ADR-2169 is the exception. Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**The decision holds.**

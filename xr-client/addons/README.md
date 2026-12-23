@@ -17,7 +17,7 @@ compile on Godot ≥ 4.5 (its `Logger` shadows the engine's new native class), a
 `AccessibilityServer`; `stub_params.gd:16` returns null as `StringName`), so
 GUT 9.7.1 was replaced by 9.6.1 on 2026-10-07. Update it only by replacing
 `addons/gut/` wholesale from an upstream release tag and recording the tag and
-commit above. The other addons are not committed; CI runs `godot --headless --import` first
+commit above. Then re-apply the local patch below if upstream still lacks it. The other addons are not committed; CI runs `godot --headless --import` first
 which populates `addons/` from AssetLib. After install, the directory contains:
 
 ```
@@ -27,5 +27,11 @@ addons/
     config/
     extension/
 ```
+
+## Local patches to GUT
+
+| File | Change | Why |
+|---|---|---|
+| `gut/signal_watcher.gd`, `clear()` | `for obj in _watched_signals.keys():` instead of `for obj in _watched_signals:` | On Godot 4.8-beta2, iterating a Dictionary that holds two freed-object keys can go on for ever (seen when the second object was allocated after the first was freed). A test that watched and freed two objects then hung the whole suite until the CI time limit. Not yet reported upstream. |
 
 LiveKit Android AAR (PRD-008 §5.5) lands here in a follow-up sprint.

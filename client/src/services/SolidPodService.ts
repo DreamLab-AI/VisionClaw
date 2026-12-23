@@ -268,21 +268,24 @@ class SolidPodService {
     } catch { logger.warn(`Graph view "${name}" not found in Pod`); return null; }
   }
 
-  public async listGraphViews(): Promise<string[]> {
+  /** Names of the saved views, or null when the Pod could not be read. */
+  public async listGraphViews(): Promise<string[] | null> {
     const structure = await this.getPodStructure();
-    if (!structure) return [];
+    if (!structure) return null;
     try {
       const response = await fetchWithAuth(`/solid${structure.preferences}graph-views/`, {
         headers: { Accept: 'application/ld+json' },
       });
-      if (!response.ok) return [];
+      // The folder is created by the first save, so a missing one holds no views.
+      if (response.status === 404) return [];
+      if (!response.ok) return null;
       const data = await response.json();
       const contains = data['ldp:contains'] || data['contains'] || [];
       const items: Array<{ '@id'?: string; url?: string }> = Array.isArray(contains) ? contains : [contains];
       return items
         .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? decodeURIComponent(m[1]) : ''; })
         .filter(Boolean);
-    } catch { return []; }
+    } catch { return null; }
   }
 
   public async deleteGraphView(name: string): Promise<boolean> {

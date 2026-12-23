@@ -154,22 +154,11 @@ __global__ void pagerank_convergence_kernel(
 
     // Parallel reduction in shared memory with unrolling
     #pragma unroll
-    for (int stride = blockDim.x / 2; stride > 32; stride >>= 1) {
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
         if (local_tid < stride) {
             shared_diff[local_tid] += shared_diff[local_tid + stride];
         }
         __syncthreads();
-    }
-
-    // Final warp reduction without synchronization
-    if (local_tid < 32) {
-        volatile float* smem = shared_diff;
-        if (blockDim.x >= 64) smem[local_tid] += smem[local_tid + 32];
-        if (blockDim.x >= 32) smem[local_tid] += smem[local_tid + 16];
-        if (blockDim.x >= 16) smem[local_tid] += smem[local_tid + 8];
-        if (blockDim.x >= 8)  smem[local_tid] += smem[local_tid + 4];
-        if (blockDim.x >= 4)  smem[local_tid] += smem[local_tid + 2];
-        if (blockDim.x >= 2)  smem[local_tid] += smem[local_tid + 1];
     }
 
     // First thread writes block result
@@ -204,22 +193,11 @@ __global__ void pagerank_dangling_sum_kernel(
 
     // Parallel reduction in shared memory
     #pragma unroll
-    for (int stride = blockDim.x / 2; stride > 32; stride >>= 1) {
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
         if (local_tid < stride) {
             sdata[local_tid] += sdata[local_tid + stride];
         }
         __syncthreads();
-    }
-
-    // Warp-level reduction (no sync needed within a warp)
-    if (local_tid < 32) {
-        volatile float* smem = sdata;
-        if (blockDim.x >= 64) smem[local_tid] += smem[local_tid + 32];
-        if (blockDim.x >= 32) smem[local_tid] += smem[local_tid + 16];
-        if (blockDim.x >= 16) smem[local_tid] += smem[local_tid + 8];
-        if (blockDim.x >= 8)  smem[local_tid] += smem[local_tid + 4];
-        if (blockDim.x >= 4)  smem[local_tid] += smem[local_tid + 2];
-        if (blockDim.x >= 2)  smem[local_tid] += smem[local_tid + 1];
     }
 
     if (local_tid == 0) {
@@ -268,66 +246,6 @@ __global__ void pagerank_dangling_distribute_kernel(
 // deleted; the correct global path is the two-kernel reduction
 // (`pagerank_dangling_sum_kernel` 5a -> `pagerank_dangling_distribute_kernel`
 // 5b) driven by the `pagerank_handle_dangling_global` wrapper below.
-
-/**
- * Kernel 6: Normalize PageRank values to sum to 1.0
- * Ensures numerical stability
- */
-__global__ void pagerank_normalize_kernel(
-    float* __restrict__ pagerank,
-    float* __restrict__ sum_buffer,         // Workspace for reduction
-    const int num_nodes)
-{
-    extern __shared__ float shared_sum[];
-
-    int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    int local_tid = threadIdx.x;
-
-    // Load and sum in shared memory
-    float local_val = (tid < num_nodes) ? pagerank[tid] : 0.0f;
-    shared_sum[local_tid] = local_val;
-    __syncthreads();
-
-    // Reduction with unrolling
-    #pragma unroll
-    for (int stride = blockDim.x / 2; stride > 32; stride >>= 1) {
-        if (local_tid < stride) {
-            shared_sum[local_tid] += shared_sum[local_tid + stride];
-        }
-        __syncthreads();
-    }
-
-    // Final warp reduction without synchronization
-    if (local_tid < 32) {
-        volatile float* smem = shared_sum;
-        if (blockDim.x >= 64) smem[local_tid] += smem[local_tid + 32];
-        if (blockDim.x >= 32) smem[local_tid] += smem[local_tid + 16];
-        if (blockDim.x >= 16) smem[local_tid] += smem[local_tid + 8];
-        if (blockDim.x >= 8)  smem[local_tid] += smem[local_tid + 4];
-        if (blockDim.x >= 4)  smem[local_tid] += smem[local_tid + 2];
-        if (blockDim.x >= 2)  smem[local_tid] += smem[local_tid + 1];
-    }
-
-    // First thread of first block normalizes
-    if (threadIdx.x == 0) {
-        sum_buffer[blockIdx.x] = shared_sum[0];
-    }
-    __syncthreads();
-
-    // After all blocks done, normalize (simplified - assumes single block)
-    if (blockIdx.x == 0 && threadIdx.x == 0) {
-        float total_sum = 0.0f;
-        for (int i = 0; i < gridDim.x; i++) {
-            total_sum += sum_buffer[i];
-        }
-
-        if (total_sum > 0.0f) {
-            for (int i = 0; i < num_nodes; i++) {
-                pagerank[i] /= total_sum;
-            }
-        }
-    }
-}
 
 // C-style wrappers for Rust FFI
 extern "C" {

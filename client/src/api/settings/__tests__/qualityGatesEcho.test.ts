@@ -9,12 +9,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const get = vi.fn();
 const put = vi.fn();
-vi.mock('axios', () => ({
-  default: {
+vi.mock('../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: {
     get: (...a: unknown[]) => get(...a),
     put: (...a: unknown[]) => put(...a),
     post: vi.fn(),
-    interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } },
   },
 }));
 

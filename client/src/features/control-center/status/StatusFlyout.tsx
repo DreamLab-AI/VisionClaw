@@ -32,8 +32,6 @@ import {
 import { GlassPanel } from '../primitives/GlassPanel';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { MultiAgentInitializationPrompt } from '../../bots/components';
-import { botsWebSocketIntegration } from '../../bots/services/BotsWebSocketIntegration';
-import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { useConstraintStats } from '../../ontology/hooks/useConstraintStats';
 import { useInferredEdgesStore } from '../../ontology/store/useInferredEdgesStore';
 import { useSettingsStore } from '../../../store/settingsStore';
@@ -129,8 +127,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const [graphData, setGraphData] = useState<GraphData | null>(() => graphDataManager.getLastGraphData());
   useEffect(() => graphDataManager.onGraphDataChange(setGraphData), []);
 
-  const botsCtx = useBotsDataOptional();
-  const botsData = botsCtx?.botsData ?? null;
+  const botsData = useBotsDataOptional()?.botsData ?? null;
 
   const { stats: constraintStats } = useConstraintStats(8000);
   const inferredCount = useInferredEdgesStore((s) => s.report.count);
@@ -278,7 +275,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       <SettingsSyncToggle />
 
       {/* (b) Agents summary */}
-      <AgentsSection botsData={botsData} updateBotsData={botsCtx?.updateBotsData} />
+      <AgentsSection botsData={botsData} />
 
       {/* (c) SpacePilot — connection, device name, connect button, and the
           support/secure-context guidance folded in from SpaceMouseStatus. */}
@@ -315,33 +312,13 @@ export function layoutModeLabel(mode: string | undefined): string {
 }
 
 /**
- * Agents summary + the multi-agent lifecycle affordances ported from the
- * deleted BotsStatusPanel: Initialize (the only entry point to
- * MultiAgentInitializationPrompt) and Disconnect. Per-agent steering / New Task
- * live in the Agent Ops surface, reachable via the Manage link.
+ * Agents summary, and Initialize (the only entry point to
+ * MultiAgentInitializationPrompt). Per-agent steering / New Task live in the Agent
+ * Ops surface, reachable via the Manage link.
  */
-const AgentsSection: React.FC<{
-  botsData: BotsSummary | null;
-  updateBotsData?: NonNullable<ReturnType<typeof useBotsDataOptional>>['updateBotsData'];
-}> = ({ botsData, updateBotsData }) => {
+const AgentsSection: React.FC<{ botsData: BotsSummary | null }> = ({ botsData }) => {
   const [showInitPrompt, setShowInitPrompt] = useState(false);
   const nodeCount = botsData?.nodeCount ?? 0;
-
-  const handleDisconnect = async () => {
-    try {
-      const response = await unifiedApiClient.post('/bots/disconnect-multi-agent');
-      if (response.status >= 200 && response.status < 300) {
-        botsWebSocketIntegration.clearAgents();
-        updateBotsData?.({
-          nodeCount: 0, edgeCount: 0, tokenCount: 0,
-          mcpConnected: false, dataSource: 'disconnected',
-          agents: [], edges: [],
-        });
-      }
-    } catch {
-      /* disconnect failed — leave the current state in place */
-    }
-  };
 
   return (
     <section data-testid="status-agents" className="mt-2 border-t border-border/40 pt-2">
@@ -390,14 +367,6 @@ const AgentsSection: React.FC<{
               </span>
             </div>
           )}
-          <button
-            type="button"
-            data-testid="status-agents-disconnect"
-            onClick={handleDisconnect}
-            className="mt-1 w-full rounded bg-red-500/15 px-2 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-500/25"
-          >
-            Disconnect
-          </button>
         </>
       )}
 

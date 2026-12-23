@@ -40,7 +40,7 @@ function syntheticAtlas(): GlyphAtlasResult {
   for (let c = 32; c < 127; c++) {
     const ch = String.fromCharCode(c);
     const advance = ch === ' ' ? 0.25 : 0.25 + r() * 0.35;
-    metrics.set(ch, { u: 0, v: 0, w: 0.03, h: 0.05, advance, xOffset: 0, yOffset: 0 });
+    metrics.set(ch, { u: 0, v: 0, w: 0.03, h: 0.05, emW: 0.6, emH: 1.1, advance, xOffset: 0, yOffset: 0 });
   }
   return { texture: null as unknown as THREE.CanvasTexture, metrics, lineHeight: 52 / 48 };
 }

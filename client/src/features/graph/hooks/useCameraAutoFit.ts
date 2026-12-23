@@ -1,3 +1,4 @@
+import { heldCamera } from '../state/heldView';
 import { useRef, useEffect, useCallback } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -131,7 +132,8 @@ export function useCameraAutoFit(
   nodeCount: number,
 ): { tickFit: () => void } {
   const { camera, controls, gl } = useThree();
-  const hasAutoFittedRef = useRef(false);
+  // A canvas rebuilt with a held camera (heldView.ts) is already framed.
+  const hasAutoFittedRef = useRef(heldCamera() !== null);
   const pendingFitRef = useRef(false);
   // One-shot target from a CAMERA_FIT_EVENT detail; null = the stored scope.
   const pendingTargetRef = useRef<FitTarget | null>(null);

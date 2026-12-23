@@ -23,7 +23,9 @@ export interface ApiError extends Error {
 
 export interface RequestConfig extends RequestInit {
   timeout?: number;
+  /** Repeats after a failed first attempt; 0 means one attempt. Default: 3 for GET and HEAD, else 0. */
   retries?: number;
+  /** Wait before the first repeat, in ms; it doubles each time. */
   retryDelay?: number;
   skipAuth?: boolean;
   skipInterceptors?: boolean;
@@ -54,23 +56,20 @@ const DEFAULT_TIMEOUT = 30000;
 const DEFAULT_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
   retryDelay: 1000,
-  retryCondition: (error: ApiError, attempt: number) => {
-    
-    return (
-      attempt < 3 &&
-      (!error.status || error.status >= 500 || error.status === 0) &&
-      error.status !== 401 &&
-      error.status !== 403
-    );
-  },
+  retryCondition: (error: ApiError) => !error.status || error.status >= 500,
   onRetry: (error: ApiError, attempt: number) => {
-    logger.warn(`Retrying request (attempt ${attempt + 1}/3):`, {
+    logger.warn(`Retrying request (repeat ${attempt + 1}):`, {
       status: error.status,
       message: error.message
     });
   }
 };
 
+/**
+ * Methods repeated without being asked. A write that failed or timed out may still have been
+ * carried out, so repeating it could run it twice.
+ */
+const REPEATABLE_METHODS = new Set(['GET', 'HEAD']);
 
 /** RequestConfig keys that do not change what a GET asks for or how it is signed. */
 const COALESCE_SAFE_KEYS = new Set(['method', 'timeout', 'retries', 'retryDelay']);
@@ -184,9 +183,11 @@ export class UnifiedApiClient {
       return await this.executeRequest<T>(url, config);
     } catch (error) {
       const apiError = error as ApiError;
+      const maxRetries = config.retries
+        ?? (REPEATABLE_METHODS.has(config.method ?? 'GET') ? this.retryConfig.maxRetries : 0);
 
       if (
-        attempt < this.retryConfig.maxRetries &&
+        attempt < maxRetries &&
         this.retryConfig.retryCondition(apiError, attempt)
       ) {
         if (this.retryConfig.onRetry) {
@@ -194,7 +195,7 @@ export class UnifiedApiClient {
         }
 
         
-        const delay = this.retryConfig.retryDelay * Math.pow(2, attempt);
+        const delay = (config.retryDelay ?? this.retryConfig.retryDelay) * Math.pow(2, attempt);
         await new Promise(resolve => setTimeout(resolve, delay));
 
         return this.executeWithRetry<T>(url, config, attempt + 1);
@@ -562,6 +563,12 @@ export const createApiClient = (baseURL: string, retryConfig?: Partial<RetryConf
 // Type guards
 export const isApiError = (error: any): error is ApiError => {
   return error && typeof error === 'object' && error.isApiError === true;
+};
+
+/** The reason the server gave for refusing a request, if it gave one. */
+export const serverReason = (error: unknown): string | undefined => {
+  const reason = (error as { data?: { error?: unknown } } | null | undefined)?.data?.error;
+  return typeof reason === 'string' && reason ? reason : undefined;
 };
 
 // Default export for easy importing

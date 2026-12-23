@@ -1,7 +1,9 @@
 //! Pins today's authorisation on the three write surfaces that change shared
 //! facts with no signed decision: `POST /api/ingest/writeback`,
 //! `POST /api/decisions/record`, and the mutating `/api/ontology/*` routes
-//! with `/api/ontology/derived`.
+//! with `/api/ontology/derived`. It also pins who may reload the stored graph
+//! from the corpus (`/api/files/process`, `/api/files/update_graph`,
+//! `/api/graph/update`).
 //!
 //! The first two are off unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
 //! (`middleware::unsigned_write_switch`): the first phase checks that nobody
@@ -104,7 +106,7 @@ async fn who_may_write_through_each_unsigned_surface_today() {
     }
     // `viewer` has no assignment: an unknown signer is a Viewer by default.
     assert!(
-        set_global_role_store(roles).is_ok(),
+        set_global_role_store(roles.clone()).is_ok(),
         "install role store once"
     );
 
@@ -115,6 +117,9 @@ async fn who_may_write_through_each_unsigned_surface_today() {
                 .wrap(RbacGate::from_env())
                 .configure(visionclaw_server::handlers::configure_ontology_derived_routes)
                 .configure(visionclaw_server::handlers::api_handler::ontology::config)
+                .configure(visionclaw_server::handlers::api_handler::files::config)
+                .configure(visionclaw_server::handlers::api_handler::graph::config)
+                .configure(visionclaw_server::handlers::admin_sync_handler::configure_routes)
                 .configure(visionclaw_server::handlers::configure_decision_routes)
                 .configure(visionclaw_server::handlers::configure_ingest_writeback_routes),
         ),
@@ -208,6 +213,13 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         // Power user for the derived graphs.
         ("POST", "/api/ontology/derived", [F, F, A, A]),
         ("POST", "/api/ontology/derived/regenerate", [F, F, A, A]),
+        // Power user for every route that reloads the stored graph from the
+        // corpus; the other `/files` POST only reads counts.
+        ("POST", "/api/files/process", [F, F, A, A]),
+        ("POST", "/api/files/update_graph", [F, F, A, A]),
+        ("POST", "/api/graph/update", [F, F, A, A]),
+        ("POST", "/api/admin/sync", [F, F, A, A]),
+        ("POST", "/api/files/refresh_graph", [F, A, A, A]),
     ];
 
     let mut mismatches = Vec::new();
@@ -259,4 +271,26 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         "authorisation on the unsigned write surfaces changed:\n{}",
         mismatches.join("\n")
     );
+
+    // Each reload that got through is on record, and nobody's refused attempt
+    // is. Without the application state each ended in a 500, which counts: a
+    // reload may have changed the store before it failed.
+    let records = roles.unsigned_writes(None, 500).await.expect("read audit");
+    for route in [
+        "/api/files/process",
+        "/api/files/update_graph",
+        "/api/graph/update",
+        "/api/admin/sync",
+    ] {
+        let mut actors: Vec<_> = records
+            .iter()
+            .map(|r| &r.write)
+            .filter(|w| w.surface == "corpus-reload" && w.path.split('?').next() == Some(route))
+            .map(|w| w.actor.clone())
+            .collect();
+        actors.sort();
+        let mut expected = [admin.public_key().to_hex(), owner.public_key().to_hex()];
+        expected.sort();
+        assert_eq!(actors, expected, "{route}");
+    }
 }

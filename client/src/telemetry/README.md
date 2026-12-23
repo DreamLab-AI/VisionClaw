@@ -8,7 +8,6 @@ A comprehensive client-side telemetry and debugging system for the hive mind vis
 - 📡 **WebSocket Message Flow**: Log all incoming/outgoing messages with size and metadata
 - 🎮 **Three.js Debugging**: Track mesh positions, monitor rendering performance
 - ⚡ **Performance Monitoring**: Frame rate analysis, render time tracking, memory usage
-- 🔍 **Real-time Debug Overlay**: Interactive debug panel with live telemetry (Ctrl+Shift+D)
 - 💾 **Offline Logging**: localStorage backup when upload fails
 - 📤 **Backend Upload**: Automatic telemetry upload every 30 seconds
 
@@ -18,9 +17,7 @@ A comprehensive client-side telemetry and debugging system for the hive mind vis
 import {
   initializeTelemetry,
   useTelemetry,
-  useThreeJSTelemetry,
-  DebugOverlay,
-  useDebugOverlay
+  useThreeJSTelemetry
 } from '../telemetry';
 
 // 1. Initialize in your main app component
@@ -57,38 +54,7 @@ function MyThreeJSObject({ objectId }) {
     });
   };
 }
-
-// 4. Add debug overlay
-function App() {
-  const debugOverlay = useDebugOverlay();
-
-  return (
-    <>
-      <YourApp />
-      <DebugOverlay
-        visible={debugOverlay.visible}
-        onToggle={debugOverlay.toggle}
-      />
-    </>
-  );
-}
 ```
-
-## Debug Overlay
-
-Press **Ctrl+Shift+D** to toggle the debug overlay:
-
-- **📊 Metrics**: Live performance metrics and system stats
-- **🤖 Agents**: Recent agent activities and state changes
-- **📡 WebSocket**: Message flow and connection status
-- **🎮 Three.js**: Rendering operations and position tracking
-
-### Position Tracking
-
-The system logs all position updates for debugging:
-
-- **Telemetry data**: Position tracking with timestamps
-- **Debug logs**: Detailed position information for manual analysis
 
 ## Manual Logging
 
@@ -167,7 +133,6 @@ Telemetry automatically uploads to `/api/telemetry/upload` every 30 seconds:
 
 - `client/src/telemetry/AgentTelemetry.ts` - Main telemetry service
 - `client/src/telemetry/useTelemetry.ts` - React hooks
-- `client/src/telemetry/DebugOverlay.tsx` - Debug overlay component
 - `client/src/utils/loggerConfig.ts` - Agent logger factory (`createAgentLogger`)
 
 (There is no `index.ts` barrel in this directory; import the modules directly.)

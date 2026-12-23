@@ -37,6 +37,15 @@ const EDGE_ROLES: Array[String] = ["edges", "ribbons"]
 ## Node size range passed to the packer (graph_scene's 0.7 .. 1.9 centrality lerp).
 const SIZE_LO := 0.7
 const SIZE_HI := 1.9
+## Base node radius: this share of the mean spacing of the drawn nodes in the box, in
+## metres between the two limits. The upper limit is the old fixed 3 cm, so a sparse
+## graph looks as it did; a dense one gets nodes small enough to tell apart.
+const NODE_RADIUS_SHARE := 0.13
+const NODE_RADIUS_MIN_M := 0.004
+const NODE_RADIUS_MAX_M := 0.03
+## The radius follows its target only past this relative change: each step re-plans the
+## pack, and nodes must not breathe as single nodes come and go.
+const NODE_RADIUS_STEP := 0.1
 const NodeLod := preload("res://scripts/node_lod.gd")
 ## Edge limit (sized from this volume's edge count, bounded by the triangle-budget
 ## ceiling) and the dropped-edge count: ADR-2188 D2.
@@ -53,6 +62,12 @@ var root: Node3D = null
 var instances: Dictionary = {}
 ## Render-store pack slot on the connection's client (unique per client).
 var slot: int = 0
+## World radius (metres) of a node of drawn scale 1, before the HUD size factor. The
+## packer, the pick tests, the focus ring and the labels all read it.
+var base_radius: float = NODE_RADIUS_MAX_M
+var _base_radius_set: bool = false
+## `base_radius` with the HUD size factor, as last packed.
+var node_radius: float = NODE_RADIUS_MAX_M
 ## Instance counts from the last pack, by role.
 var counts: Dictionary = {}
 ## Edges with both ends in this volume's class mask, before any limit (read with
@@ -98,6 +113,33 @@ func set_templates(templates: Dictionary) -> void:
 	_templates = templates.duplicate()
 
 
+## Pure: the base radius for `n` drawn nodes in a box of `size` metres.
+static func radius_for(size: Vector3, n: int) -> float:
+	var side: float = minf(size.x, minf(size.y, size.z))
+	return clampf(NODE_RADIUS_SHARE * side * pow(maxf(float(n), 1.0), -1.0 / 3.0), NODE_RADIUS_MIN_M, NODE_RADIUS_MAX_M)
+
+
+## Re-derive the radii for this frame. `size`: the box in world metres; `size_factor`:
+## the HUD Node ± factor. Counts what the last pack drew, or every node before the first.
+func update_node_radius(size: Vector3, size_factor: float) -> void:
+	var drawn: int = int(demand()["nodes"])
+	var n: int = drawn if drawn > 0 else content_ids().size()
+	if n > 0:
+		var want: float = radius_for(size, n)
+		if not _base_radius_set or absf(want - base_radius) > base_radius * NODE_RADIUS_STEP:
+			base_radius = want
+			_base_radius_set = true
+	node_radius = base_radius * size_factor
+
+
+## World radius (metres) node `id` is drawn at.
+func drawn_radius_of(id: int) -> float:
+	var client: RefCounted = conn.client if conn != null else null
+	if client == null or not client.has_method("drawn_scale_of"):
+		return node_radius * SIZE_HI
+	return node_radius * float(client.drawn_scale_of(id, SIZE_LO, SIZE_HI))
+
+
 ## Wire ids this volume draws, current generation.
 func content_ids() -> PackedInt32Array:
 	if conn == null:
@@ -113,6 +155,7 @@ func content_ids() -> PackedInt32Array:
 
 ## Forget the cached id list (topology change, reconnect).
 func invalidate() -> void:
+	_base_radius_set = false
 	_ids_read_ms = -1
 	_ids_generation = -1
 	_pairs_read_ms = -1

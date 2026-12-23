@@ -92,7 +92,6 @@ const signed = () => new Promise((resolve) => setTimeout(resolve, 0));
 const storeEmit = vi.fn();
 vi.mock('../connectionManager', () => ({
   emit: storeEmit,
-  notifyBinaryMessageHandlers: vi.fn(),
 }));
 
 type PodModule = typeof import('../../../services/solidPod/podNotifications');

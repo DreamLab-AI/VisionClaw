@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -20,7 +20,7 @@ acceptance_boundary: committed H1 result and machine-readable gate summary revie
 # ADR-2174 — Layout forces are learned per relation type, proved offline before they touch the kernel
 
 ## Context
-- The current force path already consumes typed registry weights. The default edge attraction is LinLog (`crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu:434-437`, `crates/visionclaw-domain/src/types/physics_config.rs:645`); Hooke attraction is the alternative branch (`visionclaw_unified.cu:439-451`). The semantic pass adds configured attribute and relation forces (`src/utils/unified_gpu_compute/execution.rs:955-970`, `crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu:382-388,560-563`). These hand-set laws are distinct from the proposed learned relation law; the experiment's B0 is a specified CPU comparator, not a measurement of every live GPU force.
+- The current force path already consumes typed registry weights. The default edge attraction is LinLog (`crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu:455-458`, `crates/visionclaw-domain/src/types/physics_config.rs:713`); Hooke attraction is the alternative branch (`visionclaw_unified.cu:459-475`). The semantic pass adds configured attribute and relation forces (`src/utils/unified_gpu_compute/execution.rs:1051-1073`, `crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu:382-388,560-563`). These hand-set laws are distinct from the proposed learned relation law; the experiment's B0 is a specified CPU comparator, not a measurement of every live GPU force.
 - The visionGraph corpus feeding the ontology volume is 9,610 `Class` pages carrying about fourteen typed relation keys (`is-a`, `has-part`, `requires`, `enables`, `uses`, `contrasts-with`, `bridges-to`, `depends-on`, `implements`, `supports`, `standardized-by`, `related-to`, plus the generic `links`) and a `domain` label.
 - Codescape renders the code graph through the same PTX (ADR-2143), and RuVector already adjusts edge weights over time, so a typed, learned force law would serve the knowledge, ontology and code volumes alike.
 - `SimParams` is a 212-byte ABI mirrored in CUDA (ADR-2028), and the `ForceChannel` registry (`src/models/force_channels.rs`, ADR-2029) is the mapping layer over it, with the spring and DAG radial-bias channels already in the kernel.
@@ -66,3 +66,25 @@ This review compares the committed result and summary, including all six numeric
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff a6d05ed1a..b188b0397 -- crates/visionclaw-domain/src/types/physics_config.rs src/utils/unified_gpu_compute/execution.rs`). The claims about the force path hold: the default is still LinLog (`lin_log_mode: true`, `physics_config.rs:713`) and no CUDA source changed. The two file:line anchors have moved: the LinLog default is at `physics_config.rs:713` (cited `:645`). `execution.rs` has been edited at `:190` and `:685` and by a 700-line test module; the cited `:955-970` was not re-located. The record also says the registry has no entry for `uses`, `supports` and others; unchanged (46 entries). This record's own status (proposed, partial) is unchanged.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. The Context's citations into `visionclaw_unified.cu`, `execution.rs` and `physics_config.rs` are corrected to the current lines. LinLog is still the default attraction, Hooke the alternative, and the semantic pass still adds its forces before integration. The new all-pairs repulsion path and the restarted anneal change neither attraction law. No learned parameter has reached the kernel.
+
+The decision, still proposed, does not depend on these changes. Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The changes to the kernel files are deletions of code nothing launched, plus the source of the community centres. No per-relation force, `SimParams` field, settings key or wire frame is added.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+The hold-only follow share is not a per-relation force and adds no `SimParams` field, settings key or wire frame.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**The decision holds.**

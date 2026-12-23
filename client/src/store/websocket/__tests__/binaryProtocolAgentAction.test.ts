@@ -4,12 +4,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 /**
  * ADR-2099 — agent-action (0x23) frame routing.
  *
- * These tests pin the invariant that made the old V4-headered `handleAgentAction`
- * branch dead code: `processBinaryData` peels the 0x23 tag and returns BEFORE
- * `parseHeader` is ever consulted, and `parseHeader` reads its type byte from
- * offset 0 — the same byte — so no agent-action frame can reach the type switch.
- * If someone reintroduces a framed decode path for 0x23, the extractPayload
- * assertions here fail.
+ * An agent-action frame is a bare one-byte tag before the batch, so the decoder must be handed
+ * everything after exactly one byte. No other unframed tag may reach it or the position path.
  */
 
 // --- Mock all external dependencies before importing the module under test ---
@@ -54,41 +50,16 @@ vi.mock('../../transientBeamStore', () => ({
 
 vi.mock('../connectionManager', () => ({
   emit: vi.fn(),
-  notifyBinaryMessageHandlers: vi.fn(),
 }));
 
-vi.mock('../../../utils/BatchQueue', () => ({
-  NodePositionBatchQueue: class {},
-  createWebSocketBatchProcessor: vi.fn(),
-}));
-
-vi.mock('../../../utils/validation', () => ({
-  validateNodePositions: () => ({ valid: true, errors: [] }),
-  createValidationMiddleware: vi.fn(),
-}));
-
-vi.mock('../../../services/BinaryWebSocketProtocol', () => ({
-  // Mirrors the live tag space (frameTypes.ts). AGENT_ACTION is the server tag.
-  MessageType: {
-    GRAPH_UPDATE: 0x01,
-    VOICE_DATA: 0x02,
-    POSITION_UPDATE: 0x10,
-    AGENT_POSITIONS: 0x11,
-    AGENT_STATE_FULL: 0x20,
-    AGENT_ACTION: 0x23,
-    CONTROL_BITS: 0x30,
-    BROADCAST_ACK: 0x34,
-  },
-  GraphTypeFlag: { KNOWLEDGE_GRAPH: 0, ONTOLOGY: 1 },
-  binaryProtocol: {
-    parseHeader: vi.fn(),
-    extractPayload: vi.fn(),
-    decodeAgentActions: vi.fn(() => []),
-  },
-}));
+vi.mock('../../../services/BinaryWebSocketProtocol', async (original) => {
+  const real = await original<typeof import('../../../services/BinaryWebSocketProtocol')>();
+  return { ...real, binaryProtocol: { ...real.binaryProtocol, decodeAgentActions: vi.fn(() => []) } };
+});
 
 import { processBinaryData } from '../binaryProtocol';
 import { binaryProtocol } from '../../../services/BinaryWebSocketProtocol';
+import { graphDataManager } from '../../../features/graph/managers/graphDataManager';
 import { emit } from '../connectionManager';
 import { pushTransientBeams } from '../../transientBeamStore';
 
@@ -110,32 +81,14 @@ describe('ADR-2099: agent-action 0x23 frame routing', () => {
     (binaryProtocol.decodeAgentActions as ReturnType<typeof vi.fn>).mockReturnValue([]);
   });
 
-  it('decodes a tagged 0x23 frame by peeling exactly one byte, never the framed header', async () => {
+  it('decodes a tagged 0x23 frame by peeling exactly one byte', async () => {
     const frame = agentActionFrame(64);
 
     await processBinaryData(frame, noopGet, noopSet);
 
     expect(binaryProtocol.decodeAgentActions).toHaveBeenCalledTimes(1);
     const payload = (binaryProtocol.decodeAgentActions as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    // 1-byte tag peeled — NOT the 6-byte MESSAGE_HEADER_SIZE.
     expect(payload.byteLength).toBe(frame.byteLength - 1);
-  });
-
-  it('never routes an agent-action frame through parseHeader/extractPayload', async () => {
-    await processBinaryData(agentActionFrame(64), noopGet, noopSet);
-
-    // The deleted `case MessageType.AGENT_ACTION` was the only extractPayload
-    // caller for this tag; reaching either of these means the dead branch is back.
-    expect(binaryProtocol.parseHeader).not.toHaveBeenCalled();
-    expect(binaryProtocol.extractPayload).not.toHaveBeenCalled();
-  });
-
-  it('holds the no-framed-path invariant across every frame size', async () => {
-    for (const size of [1, 17, 18, 19, 128, 4096]) {
-      vi.clearAllMocks();
-      await processBinaryData(agentActionFrame(size), noopGet, noopSet);
-      expect(binaryProtocol.extractPayload).not.toHaveBeenCalled();
-    }
   });
 
   it('fans decoded actions out to both sinks', async () => {
@@ -184,30 +137,14 @@ describe('ADR-2099: agent-action 0x23 frame routing', () => {
     expect(pushTransientBeams).not.toHaveBeenCalled();
   });
 
-  it('fails closed on an unknown lead byte — never decoded as agent actions (ADR-2078)', async () => {
+  it.each([0x01, 0x02, 0x10, 0x99])('fails closed on lead byte %i: neither actions nor positions (ADR-2078)', async (lead) => {
     const buf = new ArrayBuffer(64);
-    new DataView(buf).setUint8(0, 0x99); // not V3, not V5, not a known tag
-    (binaryProtocol.parseHeader as ReturnType<typeof vi.fn>).mockReturnValue(null);
+    new DataView(buf).setUint8(0, lead);
 
     await processBinaryData(buf, noopGet, noopSet);
 
     expect(binaryProtocol.decodeAgentActions).not.toHaveBeenCalled();
     expect(pushTransientBeams).not.toHaveBeenCalled();
-  });
-
-  it('does not synthesise agent actions from an unsupported framed header version', async () => {
-    const buf = new ArrayBuffer(64);
-    new DataView(buf).setUint8(0, 0x01); // GRAPH_UPDATE tag, bogus version byte
-    new DataView(buf).setUint8(1, 4);
-    (binaryProtocol.parseHeader as ReturnType<typeof vi.fn>).mockReturnValue({
-      type: 0x01,
-      version: 4,
-      payloadLength: 0,
-    });
-    (binaryProtocol.extractPayload as ReturnType<typeof vi.fn>).mockReturnValue(new ArrayBuffer(0));
-
-    await processBinaryData(buf, noopGet, noopSet);
-
-    expect(binaryProtocol.decodeAgentActions).not.toHaveBeenCalled();
+    expect(graphDataManager.updateNodePositions).not.toHaveBeenCalled();
   });
 });

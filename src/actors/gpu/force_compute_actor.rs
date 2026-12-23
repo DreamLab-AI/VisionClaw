@@ -25,8 +25,8 @@ use visionclaw_domain::weighting::{
 use cudarc::driver::CudaDevice;
 
 use super::display_projection::{
-    display_mode, population_centroids, project_display, unproject_point, DisplayMode,
-    GraphPopulation, LayoutParams,
+    display_mode, population_centroids, project_display, project_display_about, unproject_point,
+    DisplayMode, GraphPopulation, LayoutParams,
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +58,17 @@ const MAX_KINETIC_ENERGY: f64 = 1.0e9;
 /// stepping. A handful of bad frames can be transient GPU glitches; sustained
 /// divergence means the layout has exploded and must be frozen.
 const MAX_CONSECUTIVE_BAD_FRAMES: u32 = 5;
+
+/// The one rule for "may a held node be moved by hand while physics is switched off?". Yes: the
+/// held node follows the hand and every other node keeps still (ADR-2169 item 12, accepted by the
+/// owner on 2026-12-23). Set it to `false` to make the freeze total.
+const HELD_NODES_MOVE_WHILE_FROZEN: bool = true;
+
+/// Steps a changed force keeps the stability gate open (`ForceComputeActor::wake`): about 10 s.
+const WAKE_STEPS: u32 = 600;
+/// The same for a changed parameter or weighting, which re-lays the whole graph: about 30 s. A
+/// dense graph does not finish within `WAKE_STEPS`.
+const PARAMETER_WAKE_STEPS: u32 = 1800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicsStats {
@@ -97,6 +108,8 @@ pub struct ForceComputeActor {
     skipped_frames: u32,
 
     reheat_factor: f32,
+    /// A reheat was asked for since the last step: the next one restarts the temperature anneal.
+    anneal_restart: bool,
 
     stability_iterations: u32,
 
@@ -209,6 +222,12 @@ pub struct ForceComputeActor {
     /// infinity. Stored as (node_id, position, velocity-zeroed-on-recovery).
     last_good_positions: Vec<(u32, Vec3, Vec3)>,
 
+    /// The population centres a frozen layout is displayed about, by `GraphPopulation::index`.
+    /// The display places every node relative to its population's median, so a median that
+    /// followed a held node would move the whole population. `None`: not frozen, or no node of
+    /// that population yet.
+    frozen_centroids: [Option<Vec3>; 3],
+
     /// Consecutive physics ticks whose mean per-node kinetic energy stayed below
     /// `SETTLE_KE_EPSILON`. Reset to 0 the instant KE rises above epsilon (e.g. a
     /// springK reheat). Settlement is declared when this reaches
@@ -260,6 +279,7 @@ impl ForceComputeActor {
             is_computing: false,
             skipped_frames: 0,
             reheat_factor: 0.0,
+            anneal_restart: false,
             stability_iterations: 0,
             // Start with warmup so the initial random layout converges while
             // broadcasting position updates.  Without this, the stability check
@@ -268,7 +288,7 @@ impl ForceComputeActor {
             // 600 frames (~10s at 60fps) — edge-sparse graphs (e.g. 0 edges)
             // reach equilibrium quickly on repulsion+gravity alone and need more
             // runway before the stability kernel is allowed to halt physics.
-            stability_warmup_remaining: 600,
+            stability_warmup_remaining: WAKE_STEPS,
             graph_service_addr: None,
             cached_constraint_buffer: Vec::new(),
             ontology_constraints: Vec::new(),
@@ -296,6 +316,7 @@ impl ForceComputeActor {
             consecutive_bad_frames: 0,
             simulation_halted: false,
             last_good_positions: Vec::new(),
+            frozen_centroids: [None; 3],
             settle_stable_frames: 0,
             last_mean_kinetic_energy: 0.0,
             settle_paused: false,
@@ -346,7 +367,7 @@ impl ForceComputeActor {
     }
 
     /// Fold one tick's mean per-node KE into the settlement tracker. Called from
-    /// the physics loop after `step_kinetic_energy` is computed. A real compute
+    /// the physics loop after the frame's mean energy is computed. A real compute
     /// tick means the loop is running, so it clears any stale pause latch.
     fn update_settlement(&mut self, mean_ke: f64) {
         self.last_mean_kinetic_energy = mean_ke;
@@ -364,6 +385,192 @@ impl ForceComputeActor {
         if !paused {
             self.settle_stable_frames = 0;
         }
+    }
+
+    /// Shake the layout with random velocities for the next steps and take the temperature back to
+    /// its full setting.
+    fn reheat(&mut self, factor: f32) {
+        self.reheat_factor = factor;
+        self.anneal_restart = true;
+    }
+
+    /// The forces on the graph changed, so the layout has somewhere to go. Keep the stability gate
+    /// from skipping the next `steps` steps, and resume the orchestrator if it auto-paused at
+    /// equilibrium. Every writer that changes a force calls this; without it a settled layout
+    /// ignores the change until something else disturbs it.
+    ///
+    /// Not for a write that changes no force (an identical save, a damping override), or a client
+    /// that saves on a timer would keep the engine awake for ever. While the layout is frozen the
+    /// orchestrator refuses the resume, and the steps are taken when it is switched on again.
+    /// Reheat is separate: it adds random velocity, which most changes do not need.
+    fn wake(&mut self, reason: &str, steps: u32) {
+        debug!("ForceComputeActor: waking the layout for {steps} steps ({reason})");
+        self.stability_warmup_remaining = self.stability_warmup_remaining.max(steps);
+        if let Some(ref orchestrator) = self.physics_orchestrator_addr {
+            orchestrator.do_send(crate::actors::messages::ForceResumePhysics {
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    /// The user's freeze switch (`physics.enabled`) is off: no step runs and no node moves,
+    /// except a held one (`HELD_NODES_MOVE_WHILE_FROZEN`).
+    fn is_frozen(&self) -> bool {
+        !self.simulation_params.enabled
+    }
+
+    /// Latch settlement and publish the frame the layout rests at. Called when the switch goes
+    /// off, and again by a step that was in flight at that moment, which would otherwise have
+    /// cleared the latch. With a step in flight this only latches: the step publishes.
+    fn freeze(&mut self) {
+        self.set_settlement_paused(true);
+        self.frozen_centroids = [None; 3];
+        self.publish_frozen_frame(false);
+    }
+
+    /// Publish one full snapshot of the frozen layout, with zero velocities. The only source of
+    /// position broadcasts while no step runs: it carries the final frame, a graph or position
+    /// upload (`from_device`: the resident positions replace the last step's), and each move of
+    /// a held node.
+    fn publish_frozen_frame(&mut self, from_device: bool) {
+        let Some(positions) = self.frozen_frame(from_device) else {
+            return;
+        };
+        if let Some(ref graph_addr) = self.graph_service_addr {
+            graph_addr.do_send(crate::actors::messages::UpdateNodePositions {
+                positions,
+                correlation_id: Some(crate::actors::messaging::MessageId::new()),
+            });
+        }
+    }
+
+    /// The display positions `publish_frozen_frame` sends, or `None` when there is nothing to show
+    /// or a step in flight will show it.
+    fn frozen_frame(
+        &mut self,
+        from_device: bool,
+    ) -> Option<Vec<(u32, crate::utils::socket_flow_messages::BinaryNodeData)>> {
+        if self.is_computing || !self.is_frozen() {
+            return None;
+        }
+        if from_device || self.last_good_positions.len() != self.gpu_index_to_node_id.len() {
+            self.last_good_positions = match self.read_resident_positions() {
+                Ok(positions) => positions,
+                Err(e) => {
+                    warn!("ForceComputeActor: frozen layout not published: {e}");
+                    return None;
+                }
+            };
+        }
+        if self.last_good_positions.is_empty() {
+            return None; // no graph yet: its upload publishes
+        }
+        self.node_id_buffer.clear();
+        self.position_velocity_buffer.clear();
+        for (id, pos, _) in &self.last_good_positions {
+            self.node_id_buffer.push(*id);
+            self.position_velocity_buffer.push((*pos, Vec3::ZERO));
+        }
+        // Fixed before the pins are applied, so that they cannot shift the centres.
+        let centroids = self.display_centroids();
+        for (i, kept) in self.frozen_centroids.iter_mut().enumerate() {
+            if kept.is_none() && self.node_population.iter().any(|p| p.index() == i) {
+                *kept = Some(centroids[i]);
+            }
+        }
+        if HELD_NODES_MOVE_WHILE_FROZEN {
+            self.sync_pinned_mask();
+            self.apply_node_pins();
+        }
+        for (kept, (pos, vel)) in self
+            .last_good_positions
+            .iter_mut()
+            .zip(&self.position_velocity_buffer)
+        {
+            (kept.1, kept.2) = (*pos, *vel);
+        }
+
+        let layout = LayoutParams::new(
+            self.simulation_params.axis_compression_z,
+            self.simulation_params.enable_dual_disc_layout,
+        );
+        project_display_about(
+            &mut self.position_velocity_buffer,
+            &self.node_population,
+            &layout,
+            &centroids,
+        );
+        if HELD_NODES_MOVE_WHILE_FROZEN {
+            self.show_pinned_at_pin();
+        }
+        let (positions, omitted) =
+            complete_snapshot(&self.node_id_buffer, &self.position_velocity_buffer);
+        if omitted > 0 {
+            error!("ForceComputeActor: {omitted} nodes of the frozen layout are not finite and were omitted");
+        }
+        // The buffer holds physics positions between frames; undo the display projection.
+        for (shown, (_, pos, vel)) in self
+            .position_velocity_buffer
+            .iter_mut()
+            .zip(&self.last_good_positions)
+        {
+            *shown = (*pos, *vel);
+        }
+        Some(positions)
+    }
+
+    /// The physics-space population centres the display is placed about: those of the working
+    /// buffer, or the fixed ones of a frozen layout.
+    fn display_centroids(&self) -> [Vec3; 3] {
+        let mut centroids =
+            population_centroids(&self.position_velocity_buffer, &self.node_population);
+        for (centroid, frozen) in centroids.iter_mut().zip(self.frozen_centroids) {
+            *centroid = frozen.unwrap_or(*centroid);
+        }
+        centroids
+    }
+
+    /// Where the nodes of a layout rest, by the identity that outlives a reload (`metadata_id`;
+    /// the numeric ids are renumbered). Nodes that share an identity are matched in graph order.
+    fn resting_by_identity<'g>(
+        graph: &'g visionclaw_domain::models::graph::GraphData,
+        resting: &[(u32, Vec3, Vec3)],
+    ) -> std::collections::HashMap<&'g str, std::collections::VecDeque<Vec3>> {
+        let mut by_identity: std::collections::HashMap<_, std::collections::VecDeque<Vec3>> =
+            std::collections::HashMap::new();
+        if graph.nodes.len() != resting.len() {
+            return by_identity;
+        }
+        for (node, (_, pos, _)) in graph.nodes.iter().zip(resting) {
+            if !node.metadata_id.is_empty() && pos.is_finite() {
+                by_identity
+                    .entry(node.metadata_id.as_str())
+                    .or_default()
+                    .push_back(*pos);
+            }
+        }
+        by_identity
+    }
+
+    /// The positions the engine holds, by node, at rest. Empty before a graph is uploaded.
+    fn read_resident_positions(&self) -> Result<Vec<(u32, Vec3, Vec3)>, String> {
+        if self.gpu_state.num_nodes == 0 {
+            return Ok(Vec::new());
+        }
+        let ctx = self.shared_context.as_ref().ok_or("no GPU context")?;
+        let mut compute = match ctx.unified_compute.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let (xs, ys, zs) = compute
+            .get_node_positions()
+            .map_err(|e| format!("position read-back failed: {e}"))?;
+        Ok(self
+            .gpu_index_to_node_id
+            .iter()
+            .zip(xs.iter().zip(&ys).zip(&zs))
+            .map(|(&id, ((&x, &y), &z))| (id, Vec3::new(x, y, z), Vec3::ZERO))
+            .collect())
     }
 
     /// Build the live settlement telemetry snapshot from tracked state.
@@ -403,8 +610,11 @@ impl ForceComputeActor {
     /// Book-keeping after one or more holds ended: refresh the GPU mask for the nodes that
     /// rejoined, give the neighbourhood a tiny one-shot kick, and open the settle window.
     fn after_release(&mut self, outcomes: &[Release]) {
-        if outcomes.contains(&Release::Rejoined) {
+        // A node that keeps its pin also changes value in the mask: held to pinned.
+        if outcomes.iter().any(|r| *r != Release::Ignored) {
             self.pinned_mask_dirty = true;
+        }
+        if outcomes.contains(&Release::Rejoined) {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
         if outcomes.iter().any(|r| *r != Release::Ignored) {
@@ -412,16 +622,18 @@ impl ForceComputeActor {
         }
     }
 
-    /// Build the per-node GPU pinned mask (0 = free, 1 = pinned) aligned to GPU
-    /// buffer indices. `node_ids[i]` is the graph node ID at GPU index `i`; the
-    /// mask bit is set when that ID is in the pinned set. Pure/actor-free for tests.
-    fn build_pinned_mask(
-        node_ids: &[u32],
-        pinned: &std::collections::HashMap<u32, Vec3>,
-    ) -> Vec<i32> {
+    /// Build the per-node GPU pinned mask aligned to GPU buffer indices: 0 = free, 1 = an
+    /// explicit pin, [`HOLD_MASK_HELD`] = somebody is holding it, whose neighbours follow.
+    /// `node_ids[i]` is the graph node ID at GPU index `i`. Pure/actor-free for tests.
+    ///
+    /// [`HOLD_MASK_HELD`]: crate::utils::unified_gpu_compute::HOLD_MASK_HELD
+    fn build_pinned_mask(node_ids: &[u32], holds: &HoldRegistry) -> Vec<i32> {
         node_ids
             .iter()
-            .map(|id| if pinned.contains_key(id) { 1 } else { 0 })
+            .map(|id| match holds.holder_of(*id) {
+                Some(_) => crate::utils::unified_gpu_compute::HOLD_MASK_HELD,
+                None => i32::from(holds.positions().contains_key(id)),
+            })
             .collect()
     }
 
@@ -560,7 +772,7 @@ impl ForceComputeActor {
         if self.node_id_buffer.is_empty() {
             return; // No graph uploaded yet; retry on a later step (stay dirty).
         }
-        let flags = Self::build_pinned_mask(&self.node_id_buffer, self.holds.positions());
+        let flags = Self::build_pinned_mask(&self.node_id_buffer, &self.holds);
         let mut unified = match shared_context.unified_compute.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -622,12 +834,7 @@ impl ForceComputeActor {
             };
         let mode = display_mode(&layout, populations.len());
         let centroids = if mode == DisplayMode::Triangle {
-            let physics: Vec<Vec3> = self
-                .position_velocity_buffer
-                .iter()
-                .map(|(p, _)| *p)
-                .collect();
-            population_centroids(&physics, populations)
+            self.display_centroids()
         } else {
             [Vec3::ZERO; 3]
         };
@@ -748,26 +955,15 @@ impl ForceComputeActor {
             }
         };
 
-        let apsp_ptx = match visionclaw_gpu::ptx_loader::load_ptx_module_sync(
-            visionclaw_gpu::ptx_loader::PTXModule::GpuLandmarkApsp,
-        ) {
-            Ok(c) => Some(c),
-            Err(e) => {
-                warn!("ForceComputeActor: APSP PTX not available: {}", e);
-                None
-            }
-        };
-
         // ADR-098 D3: the separate ontology_constraints.cu PTX is retired;
         // ontology constraints drive the generic live force_pass_kernel loop.
 
         let unified_compute =
-            match crate::utils::unified_gpu_compute::UnifiedGPUCompute::new_with_all_modules(
+            match crate::utils::unified_gpu_compute::UnifiedGPUCompute::new_with_modules(
                 1000,
                 1000,
                 &ptx_content,
                 clustering_ptx.as_deref(),
-                apsp_ptx.as_deref(),
             ) {
                 Ok(c) => {
                     info!("ForceComputeActor: UnifiedGPUCompute engine created successfully");
@@ -809,49 +1005,10 @@ impl ForceComputeActor {
         // 4. Build SharedGPUContext
         let safe_stream = super::cuda_stream_wrapper::SafeCudaStream::new(cuda_stream);
 
-        // Initialize GpuMemoryManager with 80% of reported GPU memory (or 6GB default)
-        let memory_limit = match cudarc::driver::result::mem_get_info() {
-            Ok((_free, total)) => {
-                let limit = (total as f64 * 0.8) as usize;
-                info!("ForceComputeActor: GPU total memory {} bytes, memory manager limit set to {} bytes (80%)", total, limit);
-                limit
-            }
-            Err(e) => {
-                warn!("ForceComputeActor: Could not query GPU memory info ({}), using 6GB default limit", e);
-                6 * 1024 * 1024 * 1024
-            }
-        };
-        let memory_manager =
-            match crate::gpu::memory_manager::GpuMemoryManager::with_limit(memory_limit) {
-                Ok(mgr) => {
-                    info!(
-                        "ForceComputeActor: GpuMemoryManager initialized with {} byte limit",
-                        memory_limit
-                    );
-                    Arc::new(std::sync::Mutex::new(mgr))
-                }
-                Err(e) => {
-                    warn!(
-                    "ForceComputeActor: GpuMemoryManager init failed ({}), creating with default",
-                    e
-                );
-                    match crate::gpu::memory_manager::GpuMemoryManager::new() {
-                        Ok(mgr) => Arc::new(std::sync::Mutex::new(mgr)),
-                        Err(e2) => {
-                            let reason = format!("GpuMemoryManager completely failed: {}", e2);
-                            error!("ForceComputeActor: {}", reason);
-                            self.notify_gpu_init_failed(reason);
-                            return;
-                        }
-                    }
-                }
-            };
-
         let shared_context = Arc::new(SharedGPUContext {
             device: device.clone(),
             stream: Arc::new(std::sync::Mutex::new(safe_stream)),
             unified_compute: Arc::new(std::sync::Mutex::new(unified_compute)),
-            memory_manager,
             gpu_access_lock: Arc::new(tokio::sync::RwLock::new(())),
             resource_metrics: Arc::new(std::sync::Mutex::new(
                 super::shared::GPUResourceMetrics::default(),
@@ -895,6 +1052,23 @@ impl ForceComputeActor {
     /// Upload pending graph data to the GPU compute engine.
     /// Called when both shared_context and pending_graph_data become available.
     fn try_upload_pending_graph_data(&mut self) {
+        let pending = self.pending_graph_data.is_some();
+        self.upload_pending_graph_data();
+        if pending && self.pending_graph_data.is_none() {
+            // Fresh graph data needs a full warmup window so the layout can converge before the
+            // stability gate may halt it. A graph with no edges has only repulsion and gravity
+            // and looks at rest very early: give it extra runway.
+            let edgeless = self.gpu_state.num_edges == 0;
+            self.wake(
+                "graph uploaded",
+                if edgeless { 2 * WAKE_STEPS } else { WAKE_STEPS },
+            );
+            // No step will publish the new graph while the layout is frozen.
+            self.publish_frozen_frame(true);
+        }
+    }
+
+    fn upload_pending_graph_data(&mut self) {
         let (Some(ref ctx), Some(ref graph_data)) =
             (&self.shared_context, &self.pending_graph_data)
         else {
@@ -956,6 +1130,35 @@ impl ForceComputeActor {
         let mut positions_y: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.y).collect();
         let mut positions_z: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.z).collect();
 
+        // The incoming positions are the stored ones, a start for a layout that will run. A frozen
+        // layout will not, so there every node that was already here stays where it rests and only
+        // the new ones take a start position.
+        let mut at_rest = vec![false; num_nodes];
+        if self.is_frozen() {
+            if let Some(resident) = self.semantic_graph.clone() {
+                let mut resting = Self::resting_by_identity(&resident, &self.last_good_positions);
+                for (i, node) in graph_data.nodes.iter().enumerate() {
+                    if let Some(p) = resting
+                        .get_mut(node.metadata_id.as_str())
+                        .and_then(|places| places.pop_front())
+                    {
+                        (positions_x[i], positions_y[i], positions_z[i]) = (p.x, p.y, p.z);
+                        at_rest[i] = true;
+                    }
+                }
+            }
+            // A population none of whose nodes stayed has no resting centre to keep.
+            for (p, kept) in self.frozen_centroids.iter_mut().enumerate() {
+                let stayed = at_rest
+                    .iter()
+                    .zip(&self.node_population)
+                    .any(|(&stays, pop)| stays && pop.index() == p);
+                if !stayed {
+                    *kept = None;
+                }
+            }
+        }
+
         // ADR-2204 D3: the per-edge weights come from the one pure weighting function under the
         // current profile (stored `hierarchyAffinity`, optional dev experiment); the CSR is built
         // from them by the same function a live re-weight uses, so the topology is identical.
@@ -1007,7 +1210,7 @@ impl ForceComputeActor {
 
             let mut isolated_count = 0usize;
             for (i, adj) in adjacency_lists.iter().enumerate() {
-                if adj.is_empty() {
+                if adj.is_empty() && !at_rest[i] {
                     // Fibonacci sphere distribution for even spacing
                     let golden_ratio = (1.0 + 5.0f32.sqrt()) / 2.0;
                     let theta = 2.0 * std::f32::consts::PI * (i as f32) / golden_ratio;
@@ -1316,8 +1519,7 @@ impl ForceComputeActor {
                 // pinned nodes against a zeroed mask (they would move one frame).
                 // On failure, fall back to the dirty-flag path.
                 if !self.holds.positions().is_empty() {
-                    let flags =
-                        Self::build_pinned_mask(&self.gpu_index_to_node_id, self.holds.positions());
+                    let flags = Self::build_pinned_mask(&self.gpu_index_to_node_id, &self.holds);
                     match compute.upload_pinned_mask(&flags) {
                         Ok(()) => {
                             self.pinned_mask_dirty = false;
@@ -1333,33 +1535,6 @@ impl ForceComputeActor {
                             );
                             self.pinned_mask_dirty = true;
                         }
-                    }
-                }
-
-                // Fresh graph data needs a full warmup window so the layout can
-                // converge before the GPU stability kernel is allowed to halt
-                // physics.  Edge-sparse graphs (0 edges → only repulsion + gravity)
-                // reach equilibrium extremely fast; give them extra runway.
-                let warmup = if edge_count == 0 { 1200 } else { 600 };
-                self.stability_warmup_remaining = warmup;
-                debug!("ForceComputeActor: Stability warmup reset to {} frames after graph upload ({} edges)",
-                      warmup, edge_count);
-
-                // ADR-031: Track GPU buffer allocations in GpuMemoryManager
-                // so it knows current memory usage. Positions+velocities use
-                // 12 f32 buffers (6 in, 6 out) of actual_nodes * 4 bytes each.
-                // CSR edges use (num_nodes+1 + num_edges) * 4 bytes for offsets
-                // + col_indices, plus num_edges * 4 for weights.
-                if let Some(ref gpu_ctx) = self.shared_context {
-                    if let Ok(mgr) = gpu_ctx.memory_manager.lock() {
-                        let pos_vel_bytes = num_nodes * std::mem::size_of::<f32>() * 12;
-                        let csr_bytes = ((num_nodes + 1) + edge_count as usize)
-                            * std::mem::size_of::<i32>()
-                            + edge_count as usize * std::mem::size_of::<f32>();
-                        mgr.track_external_allocation("positions", pos_vel_bytes);
-                        mgr.track_external_allocation("edges_csr", csr_bytes);
-                        debug!("ForceComputeActor: Tracked GPU allocations — positions: {} bytes, CSR: {} bytes",
-                              pos_vel_bytes, csr_bytes);
                     }
                 }
 
@@ -1767,13 +1942,18 @@ impl ForceComputeActor {
         source: ConstraintSource,
         set: Vec<crate::models::constraints::ConstraintData>,
     ) {
-        match source {
-            ConstraintSource::Ontology => self.ontology_constraints = set,
-            ConstraintSource::User => self.user_constraints = set,
-        }
+        let held = match source {
+            ConstraintSource::Ontology => &mut self.ontology_constraints,
+            ConstraintSource::User => &mut self.user_constraints,
+        };
+        let changed = *held != set;
+        *held = set;
         self.cached_constraint_buffer =
             constraint_union(&self.user_constraints, &self.ontology_constraints);
         self.constraints_dirty = true;
+        if changed {
+            self.wake("constraints", WAKE_STEPS);
+        }
     }
 
     /// How many constraints of each source the cache holds: (ontology, user).
@@ -1948,14 +2128,6 @@ impl Actor for ForceComputeActor {
     fn stopped(&mut self, _ctx: &mut Self::Context) {
         info!("[ForceComputeActor] Stopped — cleaning up CUDA stability buffers");
 
-        // ADR-031: Deallocate GPU memory tracked by the memory manager
-        if let Some(ref ctx) = self.shared_context {
-            if let Ok(mgr) = ctx.memory_manager.lock() {
-                mgr.track_external_deallocation("positions");
-                mgr.track_external_deallocation("edges_csr");
-            }
-        }
-
         // Drop the shared GPU context reference. When the last Arc<SharedGPUContext>
         // drops, the CudaDevice and all associated DeviceBuffers (positions,
         // velocities, forces, CSR edges, and the stability scratch buffers
@@ -1986,6 +2158,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
                     });
                 }
             };
+        }
+
+        // The freeze switch is off-limits to every caller, not only the orchestrator's scheduler.
+        if self.is_frozen() {
+            notify_skip!(self);
+            return Box::pin(futures::future::ready(Ok(())).into_actor(self));
         }
 
         // Circuit breaker: if the simulation has been halted due to sustained
@@ -2144,6 +2322,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         }
         let reheat_factor = overrides.reheat;
         let impulse = std::mem::take(&mut self.pending_impulse);
+        let anneal_restart = std::mem::take(&mut self.anneal_restart);
         let current_iteration = self.gpu_state.iteration_count;
 
         // Log GPU params on first iteration to verify non-zero values
@@ -2186,6 +2365,9 @@ impl Handler<ComputeForces> for ForceComputeActor {
                     }
                 };
 
+                if anneal_restart {
+                    unified_compute.restart_annealing();
+                }
                 if reheat_factor > 0.0 {
                     // Debug, not info: this runs once per step for minutes after a settings
                     // change, and at info it buried every other line of the log.
@@ -2193,13 +2375,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
                         "Reheating physics with factor {:.2} to break equilibrium after parameter change",
                         reheat_factor
                     );
-                    if let Err(e) = unified_compute.inject_velocity_perturbation(reheat_factor) {
-                        warn!("Failed to inject velocity perturbation: {}", e);
-                    }
                 }
-                if impulse > 0.0 {
-                    if let Err(e) = unified_compute.inject_velocity_perturbation(impulse) {
-                        warn!("Failed to inject velocity impulse: {}", e);
+                for factor in [reheat_factor, impulse] {
+                    if factor > 0.0 && velocity_carries_over(&sim_params, elastic_overlay) {
+                        if let Err(e) = unified_compute.inject_velocity_perturbation(factor) {
+                            warn!("Failed to inject velocity perturbation: {}", e);
+                        }
                     }
                 }
 
@@ -2240,7 +2421,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         };
 
         Box::pin(fut.into_actor(self).map(move |result, actor, _ctx| {
-            match result {
+            let outcome = match result {
                 Ok((gpu_result, execution_duration, positions_result, velocities_result, _correlation_id, _iteration, step_start)) => {
                     // Decay reheat factor gradually over ~30 steps so the layout has
                     // enough iterations to explore structure before settling. Multiply
@@ -2286,6 +2467,10 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     gpu_memory_mb
                                 );
                             }
+
+                            // Mean kinetic energy per node. A failed read-back leaves no new
+                            // figure, so the last one stands.
+                            let mut mean_energy = actor.last_mean_kinetic_energy;
 
                             // Process positions for broadcast
                             if let (Ok((pos_x, pos_y, pos_z)), Ok((vel_x, vel_y, vel_z))) =
@@ -2410,6 +2595,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                         .sum();
                                     total / actor.position_velocity_buffer.len() as f64
                                 };
+                                mean_energy = frame_ke;
                                 let ke_diverged = !frame_ke.is_finite() || frame_ke > MAX_KINETIC_ENERGY;
 
                                 let frame_is_bad = nan_count > 0 || oob_count > 0 || ke_diverged;
@@ -2574,25 +2760,10 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                       actor.iteration_count(), actor.gpu_state.gpu_failure_count, actor.skipped_frames, actor.last_step_duration_ms);
                             }
 
-                            // Compute kinetic energy from velocity buffer for convergence detection.
-                            // KE = 0.5 * sum(vx^2 + vy^2 + vz^2), averaged over node count.
-                            let step_kinetic_energy = if actor.position_velocity_buffer.is_empty() {
-                                0.0_f64
-                            } else {
-                                let total_ke: f64 = actor.position_velocity_buffer.iter()
-                                    .map(|(_pos, vel)| {
-                                        0.5 * (vel.x as f64 * vel.x as f64
-                                             + vel.y as f64 * vel.y as f64
-                                             + vel.z as f64 * vel.z as f64)
-                                    })
-                                    .sum();
-                                total_ke / actor.position_velocity_buffer.len() as f64
-                            };
-
                             // Fold this tick's mean KE into the honest settlement
                             // tracker (consecutive sub-epsilon frames). Surfaced by
                             // GetSettlementState / GetCurrentPositions.
-                            actor.update_settlement(step_kinetic_energy);
+                            actor.update_settlement(mean_energy);
 
                             // Sequential pipeline: notify orchestrator that this step is done
                             // so it can trigger broadcast and schedule the next step.
@@ -2601,7 +2772,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     step_duration_ms: actor.last_step_duration_ms,
                                     nodes_broadcast: actor.position_velocity_buffer.len() as u32,
                                     iteration: actor.gpu_state.iteration_count,
-                                    kinetic_energy: step_kinetic_energy,
+                                    kinetic_energy: mean_energy,
                                     skipped: false,
                                 });
                             }
@@ -2653,7 +2824,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
                     actor.gpu_state.complete_operation(&GPUOperation::ForceComputation);
                     Err(e)
                 }
+            };
+            if actor.is_frozen() {
+                // The switch went off while this step was in flight.
+                actor.freeze();
             }
+            outcome
         }))
     }
 }
@@ -2792,8 +2968,8 @@ impl Handler<SetRadialLayout> for ForceComputeActor {
         // equilibrium. Force a modest reheat + stability-bypass so the graph always
         // re-settles onto the new shells.
         if result.is_ok() {
-            self.reheat_factor = self.reheat_factor.max(1.5);
-            self.stability_warmup_remaining = self.stability_warmup_remaining.max(900);
+            self.reheat(self.reheat_factor.max(1.5));
+            self.wake("radial layout", 900);
         }
 
         result
@@ -2803,11 +2979,24 @@ impl Handler<SetRadialLayout> for ForceComputeActor {
 impl Handler<UpdateSimulationParams> for ForceComputeActor {
     type Result = Result<(), String>;
 
-    fn handle(
-        &mut self,
-        mut msg: UpdateSimulationParams,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
+    fn handle(&mut self, msg: UpdateSimulationParams, _ctx: &mut Self::Context) -> Self::Result {
+        let was_frozen = self.is_frozen();
+        let result = self.apply_simulation_params(msg);
+        match (was_frozen, self.is_frozen()) {
+            (false, true) => self.freeze(),
+            (true, false) => {
+                self.frozen_centroids = [None; 3];
+                self.set_settlement_paused(false);
+                self.wake("physics switched on", WAKE_STEPS);
+            }
+            _ => {}
+        }
+        result
+    }
+}
+
+impl ForceComputeActor {
+    fn apply_simulation_params(&mut self, mut msg: UpdateSimulationParams) -> Result<(), String> {
         // The layout mode is the stored `physics.layoutMode` (ADR-2140) and arrives with the
         // parameters, already resolved by `From<&PhysicsSettings>`; the actor neither
         // preserves nor fills it.
@@ -2834,6 +3023,10 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
             ));
         }
 
+        // The freeze switch is not a force input, so it is applied before the "unchanged" gate
+        // below, which does not look at it.
+        self.simulation_params.enabled = msg.params.enabled;
+
         // ADR-2204 D3/D5: the weighting profile (`hierarchyAffinity`, `weightingMode`,
         // `hubDamping`, `weightMin`, `weightMax`) is a weight input, not a kernel parameter, so
         // it is outside `same_gpu_inputs` and would be skipped as "unchanged" below. A change
@@ -2847,6 +3040,7 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
             self.simulation_params.hub_damping = msg.params.hub_damping;
             self.simulation_params.weight_min = msg.params.weight_min;
             self.simulation_params.weight_max = msg.params.weight_max;
+            self.wake("edge weighting", PARAMETER_WAKE_STEPS);
         }
 
         // ADR-2204 D4: `repulsionMode` is a weight input too. A switch re-uploads the one
@@ -2855,6 +3049,7 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
         if msg.params.repulsion_mode != self.simulation_params.repulsion_mode {
             self.apply_repulsion_mode(msg.params.repulsion_mode)?;
             self.simulation_params.repulsion_mode = msg.params.repulsion_mode;
+            self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
         }
 
         // Idempotency: skip reset if ALL GPU-relevant params haven't changed.
@@ -2983,12 +3178,7 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
         }
         self.clear_divergence_state();
 
-        // Bypass GPU stability-skip for 1800 frames (~30 seconds at 60fps).
-        // Previously 600 (~10s) — too short for dense graphs to fully re-layout under
-        // new force parameters before check_system_stability_kernel re-suppressed physics.
-        // 30s gives the system enough time to find the new equilibrium under large
-        // repulsion/spring changes (Slice A audit, 2026-05-26).
-        self.stability_warmup_remaining = 1800;
+        self.wake("simulation parameters", PARAMETER_WAKE_STEPS);
 
         // Scale reheat by the log-ratio of the LARGEST force-coefficient change in
         // either direction (repel_k or spring_k). A 10x bump produces reheat
@@ -3003,14 +3193,14 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
         } else {
             1.0
         };
-        self.reheat_factor = reheat;
+        self.reheat(reheat);
 
         // The new parameters take effect on the NEXT step (a snapshot taken now would just be
         // the pre-reheat layout); the stream then carries the morph to every client as the
         // positions move.
         info!(
-            "ForceComputeActor: Stability warmup=1800 (30s), reheat={:.2} (scaled by repel_k change); streaming full snapshots during settle",
-            reheat
+            "ForceComputeActor: Stability warmup={} steps, reheat={:.2} (scaled by repel_k change); streaming full snapshots during settle",
+            PARAMETER_WAKE_STEPS, reheat
         );
 
         debug!(
@@ -3035,6 +3225,7 @@ impl Handler<SetLayoutExperiment> for ForceComputeActor {
         let profile = self.simulation_params.weighting_profile(msg.experiment);
         self.reweight_edges(&profile)?;
         self.layout_experiment = msg.experiment;
+        self.wake("layout experiment", PARAMETER_WAKE_STEPS);
         Ok(())
     }
 }
@@ -3168,11 +3359,13 @@ impl Handler<RecalculateHierarchy> for ForceComputeActor {
             &graph,
             &self.simulation_params.semantic,
         );
-        if compute.semantic.is_some() {
-            Ok(())
-        } else {
-            Err("semantic metadata could not be uploaded (see the server log)".to_string())
+        let uploaded = compute.semantic.is_some();
+        drop(compute);
+        if !uploaded {
+            return Err("semantic metadata could not be uploaded (see the server log)".to_string());
         }
+        self.wake("hierarchy recalculated", WAKE_STEPS);
+        Ok(())
     }
 }
 
@@ -3194,7 +3387,10 @@ impl Handler<SetRelationshipTable> for ForceComputeActor {
             .as_mut()
             .ok_or_else(|| "semantic forces are not initialised for this graph".to_string())?;
         sem.set_relationships(&msg.configs, !msg.configs.is_empty(), msg.version)
-            .map_err(|e| format!("{e:#}"))
+            .map_err(|e| format!("{e:#}"))?;
+        drop(compute);
+        self.wake("relationship table", WAKE_STEPS);
+        Ok(())
     }
 }
 
@@ -3249,9 +3445,12 @@ impl Handler<UploadPositions> for ForceComputeActor {
             }
         };
 
-        Box::pin(fut.into_actor(self).map(|result, _actor, _ctx| {
+        Box::pin(fut.into_actor(self).map(|result, actor, _ctx| {
             if result.is_ok() {
                 info!("ForceComputeActor: Position upload completed successfully");
+                actor.wake("positions uploaded", WAKE_STEPS);
+                actor.frozen_centroids = [None; 3];
+                actor.publish_frozen_frame(true);
             }
             result
         }))
@@ -3280,12 +3479,16 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         }
         if changed || freed {
             self.pinned_mask_dirty = true;
+            self.wake("explicit pins", WAKE_STEPS);
         }
         if freed {
             self.begin_release_settle();
         }
         if msg.reheat {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
+        }
+        if changed {
+            self.publish_frozen_frame(false);
         }
         debug!(
             "ForceComputeActor: PinNodePositions — {} pinned total (this msg: +{} pins, -{} unpins, reheat={})",
@@ -3315,6 +3518,8 @@ impl Handler<HoldNodes> for ForceComputeActor {
         self.reheat_factor = 0.0;
         self.pending_impulse = 0.0;
         self.release_settle_until = None;
+        // No step will show the move while the layout is frozen.
+        self.publish_frozen_frame(false);
     }
 }
 
@@ -3990,10 +4195,12 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         drop(compute);
 
         // Trigger a full reheat so the simulation re-explores from the new positions
-        self.stability_warmup_remaining = 600;
-        self.reheat_factor = 1.0;
+        self.wake("positions reset", WAKE_STEPS);
+        self.reheat(1.0);
         self.stability_iterations = 0;
         self.gpu_state.iteration_count = 0;
+        self.frozen_centroids = [None; 3];
+        self.publish_frozen_frame(true);
 
         info!(
             "ForceComputeActor: Positions reset to uniform sphere (r={:.1}, {} nodes) — full reheat triggered",
@@ -4136,6 +4343,10 @@ impl Handler<RunAnomalyDetection> for ForceComputeActor {
 
                 match params.method {
                     AnomalyMethod::LocalOutlierFactor => {
+                        // An all-pairs step builds no grid, and LOF reads one.
+                        unified_compute
+                            .ensure_spatial_grid()
+                            .map_err(|e| format!("spatial grid for LOF: {e}"))?;
                         let lof_result = unified_compute
                             .run_lof_anomaly_detection(params.k_neighbors, params.threshold)
                             .map_err(|e| format!("GPU LOF detection failed: {}", e))?;
@@ -4867,6 +5078,14 @@ pub(crate) struct StepOverrides {
     pub hold_springs: bool,
 }
 
+/// Whether the next step reads the velocities it starts from. ForceAtlas2 adaptive speed sets each
+/// velocity from the force alone, so a perturbation written before such a step is discarded, and
+/// writing one costs a round trip of all three velocity arrays. The elastic overlay (a hold and its
+/// settle window) always integrates with Verlet, which accumulates velocity.
+fn velocity_carries_over(params: &SimulationParams, elastic_overlay: bool) -> bool {
+    elastic_overlay || !params.adaptive_speed
+}
+
 /// Decide the stability bypass, damping and reheat for one step.
 ///
 /// * While any node is held, by any client, the GPU steps every tick and the settings reheat is
@@ -5358,36 +5577,35 @@ mod pinning_tests {
     //! GPU mask construction (the pin set itself is `HoldRegistry`), tested without a live
     //! actor or GPU context (mirrors the settlement_tests precedent).
     use super::ForceComputeActor as FCA;
-    use glam::Vec3;
-    use std::collections::HashMap;
+    use super::HoldRegistry;
+    use crate::utils::unified_gpu_compute::HOLD_MASK_HELD;
+    use std::time::Instant;
 
     #[test]
-    fn mask_sets_bit_only_for_pinned_gpu_indices() {
-        // node_ids[i] is the graph node ID at GPU index i. The mask bit is set at
-        // the GPU index whose node ID is pinned — regardless of ID ordering.
-        let mut pinned: HashMap<u32, Vec3> = HashMap::new();
-        pinned.insert(20, Vec3::ZERO);
-        pinned.insert(40, Vec3::ZERO);
-        let node_ids = [10u32, 20, 30, 40, 50];
-        let mask = FCA::build_pinned_mask(&node_ids, &pinned);
-        assert_eq!(mask, vec![0, 1, 0, 1, 0]);
+    fn the_mask_tells_a_held_node_from_a_pinned_one_at_its_gpu_index() {
+        let mut holds = HoldRegistry::new();
+        holds.pin(20, [0.0; 3]);
+        holds.hold(7, 40, [0.0; 3], Instant::now());
+        let mask = FCA::build_pinned_mask(&[10, 20, 30, 40, 50], &holds);
+        assert_eq!(mask, vec![0, 1, 0, HOLD_MASK_HELD, 0]);
     }
 
     #[test]
-    fn empty_pin_set_yields_all_zero_mask() {
-        let pinned: HashMap<u32, Vec3> = HashMap::new();
-        let mask = FCA::build_pinned_mask(&[1, 2, 3], &pinned);
-        assert_eq!(mask, vec![0, 0, 0]);
+    fn a_pinned_node_reads_as_held_only_while_it_is_held() {
+        let mut holds = HoldRegistry::new();
+        holds.pin(20, [0.0; 3]);
+        holds.hold(7, 20, [1.0; 3], Instant::now());
+        assert_eq!(FCA::build_pinned_mask(&[20], &holds), vec![HOLD_MASK_HELD]);
+        holds.release(7, 20);
+        assert_eq!(FCA::build_pinned_mask(&[20], &holds), vec![1]);
     }
 
     #[test]
-    fn pinned_id_absent_from_gpu_map_sets_no_bit() {
-        // A stale pin for a node no longer in the graph must not set any bit and
-        // must not panic — the mask length always matches the GPU node count.
-        let mut pinned: HashMap<u32, Vec3> = HashMap::new();
-        pinned.insert(999, Vec3::ZERO);
-        let mask = FCA::build_pinned_mask(&[1, 2, 3], &pinned);
-        assert_eq!(mask, vec![0, 0, 0]);
+    fn a_stale_pin_or_an_empty_set_marks_nothing() {
+        let mut holds = HoldRegistry::new();
+        assert_eq!(FCA::build_pinned_mask(&[1, 2, 3], &holds), vec![0, 0, 0]);
+        holds.pin(999, [0.0; 3]);
+        assert_eq!(FCA::build_pinned_mask(&[1, 2, 3], &holds), vec![0, 0, 0]);
     }
 }
 
@@ -5931,6 +6149,108 @@ mod constraint_schedule_tests {
         [x[node], y[node], z[node]]
     }
 
+    /// The claim behind `velocity_carries_over`: a perturbation written before an adaptive step
+    /// changes nothing, and before a Verlet step (adaptive speed off, or a hold) it does.
+    #[test]
+    #[ignore = "needs a CUDA device; see tests/force_kernel_baseline/README.md"]
+    fn a_velocity_perturbation_matters_only_where_the_step_reads_velocity() {
+        for (adaptive_speed, overlay) in [(true, false), (true, true), (false, false)] {
+            let s = SimulationParams {
+                adaptive_speed,
+                spring_k: 5.0,
+                ..settings()
+            };
+            let run = |perturb: bool| -> Option<[f32; 3]> {
+                let (_ctx, mut g) = engine()?;
+                for _ in 0..3 {
+                    if perturb {
+                        g.inject_velocity_perturbation(1.0).expect("perturb");
+                    }
+                    g.set_hold_overlay(overlay);
+                    g.execute_physics_step_with_bypass(&s, true).expect("step");
+                }
+                Some(pos(&mut g, 9))
+            };
+            let (Some(calm), Some(shaken)) = (run(false), run(true)) else {
+                return;
+            };
+            assert_eq!(
+                calm != shaken,
+                velocity_carries_over(&s, overlay),
+                "adaptive {adaptive_speed}, overlay {overlay}"
+            );
+        }
+    }
+
+    /// A layout at rest is skipped by the stability gate, so a changed force does nothing until
+    /// the actor's wake opens the gate: changing only a constraint, or only the edge weighting,
+    /// moves the nodes within a few steps.
+    #[test]
+    #[ignore = "needs a CUDA device; see tests/force_kernel_baseline/README.md"]
+    fn a_constraint_or_weighting_change_alone_moves_a_settled_layout() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let s = SimulationParams {
+            spring_k: 5.0,
+            rest_length: 10.0,
+            ..settings()
+        };
+        let mut actor = ForceComputeActor::headless();
+        actor.simulation_params = s.clone();
+        actor.stability_warmup_remaining = 0;
+        fn live_steps(
+            actor: &mut ForceComputeActor,
+            g: &mut UnifiedGPUCompute,
+            s: &SimulationParams,
+        ) {
+            for _ in 0..5 {
+                let bypass = actor.stability_warmup_remaining > 0;
+                actor.stability_warmup_remaining =
+                    actor.stability_warmup_remaining.saturating_sub(1);
+                step(actor, g, s, bypass);
+            }
+        }
+        let rest = |g: &mut UnifiedGPUCompute| {
+            let zeros = vec![0f32; g.vel_in_x.len()];
+            g.vel_in_x.copy_from(&zeros).expect("vx");
+            g.vel_in_y.copy_from(&zeros).expect("vy");
+            g.vel_in_z.copy_from(&zeros).expect("vz");
+        };
+
+        rest(&mut g);
+        let home = pos(&mut g, 9);
+        live_steps(&mut actor, &mut g, &s);
+        assert_eq!(
+            pos(&mut g, 9),
+            home,
+            "control: the gate holds a layout at rest"
+        );
+
+        actor
+            .replace_constraint_source(ConstraintSource::User, vec![position(9, [0.0, 0.0, 90.0])]);
+        live_steps(&mut actor, &mut g, &s);
+        let pulled = pos(&mut g, 9);
+        assert_ne!(pulled, home, "a constraint alone must move it");
+
+        actor.replace_constraint_source(ConstraintSource::User, Vec::new());
+        actor.stability_warmup_remaining = 0;
+        rest(&mut g);
+        live_steps(&mut actor, &mut g, &s);
+        let home = pos(&mut g, 9);
+        let offsets: Vec<i32> = (0..=N as i32).collect();
+        let cols: Vec<i32> = (0..N as i32).map(|i| (i + 1) % N as i32).collect();
+        g.upload_edges_csr(&offsets, &cols, &[3.0; N])
+            .expect("re-weight");
+        let mut params = s.clone();
+        params.hierarchy_affinity += 0.5;
+        actor
+            .apply_simulation_params(UpdateSimulationParams { params })
+            .expect("weighting change");
+        live_steps(&mut actor, &mut g, &s);
+        assert_ne!(pos(&mut g, 9), home, "a re-weight alone must move it");
+    }
+
     /// ADR-2192, on a device: switching the ontology constraints off removes the ontology set
     /// from the engine and leaves the user set; switching back on restores the union; with no
     /// user set, off leaves the engine empty. Ignored by default so a run without a device
@@ -6145,5 +6465,364 @@ mod constraint_source_tests {
         a.replace_constraint_cache(Vec::new());
         assert_eq!(a.constraint_source_counts(), (1, 0));
         assert_eq!(a.cached_constraint_buffer.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod freeze_tests {
+    //! `physics.enabled = false` as the GPU actor sees it: no step runs, rest is latched, and only
+    //! a node a hand is holding moves.
+    use super::*;
+
+    /// A frozen-frame probe: the resting positions and whether the layout reports itself settled.
+    #[derive(actix::Message)]
+    #[rtype(result = "Result<(Vec<(u32, Vec3, Vec3)>, bool, u32), ()>")]
+    struct ProbeFrame;
+
+    impl Handler<ProbeFrame> for ForceComputeActor {
+        type Result = Result<(Vec<(u32, Vec3, Vec3)>, bool, u32), ()>;
+        fn handle(&mut self, _: ProbeFrame, _: &mut Self::Context) -> Self::Result {
+            Ok((
+                self.last_good_positions.clone(),
+                self.settlement_snapshot().is_settled,
+                self.gpu_state.iteration_count,
+            ))
+        }
+    }
+
+    const HOME: [Vec3; 3] = [
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(50.0, 0.0, 0.0),
+        Vec3::new(0.0, 50.0, 0.0),
+    ];
+
+    /// An actor whose last step left three moving nodes.
+    fn moving() -> ForceComputeActor {
+        let mut actor = ForceComputeActor::headless();
+        actor.gpu_index_to_node_id = vec![0, 1, 2];
+        actor.gpu_state.num_nodes = 3;
+        actor.last_good_positions = (0..3)
+            .map(|i| (i as u32, HOME[i], Vec3::new(1.0, 2.0, 3.0)))
+            .collect();
+        actor
+    }
+
+    fn params(enabled: bool) -> SimulationParams {
+        SimulationParams {
+            enabled,
+            ..Default::default()
+        }
+    }
+
+    async fn set(a: &Addr<ForceComputeActor>, params: SimulationParams) {
+        a.send(UpdateSimulationParams { params })
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[actix::test]
+    async fn switching_off_latches_rest_and_leaves_a_still_final_frame() {
+        let a = moving().start();
+        set(&a, params(false)).await;
+        let (frame, settled, _) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert!(settled, "a frozen layout reports itself settled");
+        for (i, (id, pos, vel)) in frame.iter().enumerate() {
+            assert_eq!((*id, *pos, *vel), (i as u32, HOME[i], Vec3::ZERO));
+        }
+
+        // Changing a force while frozen neither moves anything nor clears the latch.
+        let mut p = params(false);
+        p.repel_k += 100.0;
+        set(&a, p.clone()).await;
+        a.send(ComputeForces {
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let (after, settled, steps) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert_eq!((after, settled, steps), (frame, true, 0));
+
+        p.enabled = true;
+        set(&a, p).await;
+        assert!(
+            !a.send(ProbeFrame).await.unwrap().unwrap().1,
+            "running again"
+        );
+    }
+
+    #[actix::test]
+    async fn a_held_node_follows_the_hand_while_every_other_node_keeps_still() {
+        let a = moving().start();
+        set(&a, params(false)).await;
+        let target = Vec3::new(10.0, -20.0, 30.0);
+        a.send(HoldNodes {
+            holder: 1,
+            holds: vec![(1, target.to_array())],
+        })
+        .await
+        .unwrap();
+        a.send(ReleaseNodes {
+            holder: 1,
+            nodes: vec![1],
+        })
+        .await
+        .unwrap();
+        let (frame, settled, _) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert!(settled);
+        let moved = if HELD_NODES_MOVE_WHILE_FROZEN {
+            target
+        } else {
+            HOME[1]
+        };
+        assert!(frame[1].1.distance(moved) < 1e-3, "{:?}", frame[1]);
+        assert_eq!((frame[0].1, frame[2].1), (HOME[0], HOME[2]));
+    }
+
+    /// Moving the node that is its population's median must not move the population on screen.
+    #[test]
+    fn dragging_the_median_node_of_a_frozen_population_shifts_nobody_else() {
+        let mut actor = moving();
+        actor.node_population = vec![GraphPopulation::Ontology; 3];
+        actor.last_good_positions[0].1.x = -40.0; // x: -40, 0, 50, so node 2 is the median
+        actor.simulation_params.enabled = false;
+        actor.freeze();
+        let shown = |actor: &mut ForceComputeActor| -> Vec<Vec3> {
+            let frame = actor.frozen_frame(false).expect("a frozen frame");
+            frame
+                .iter()
+                .map(|(_, d)| Vec3::new(d.x, d.y, d.z))
+                .collect()
+        };
+        let before = shown(&mut actor);
+        let median = |a: &ForceComputeActor| {
+            population_centroids(&a.last_good_positions, &a.node_population)
+        };
+        let old_median = median(&actor);
+        // Two frames of one drag: the second starts from the median the first one left.
+        for reach in [400.0, 500.0] {
+            let hand = before[2] + Vec3::new(reach, 0.0, 0.0);
+            actor.holds.hold(1, 2, hand.to_array(), Instant::now());
+            let after = shown(&mut actor);
+            assert_ne!(median(&actor), old_median, "the drag did move the median");
+            assert_eq!((after[0], after[1]), (before[0], before[1]));
+            assert!(after[2].distance(hand) < 1e-2, "shown at the hand");
+        }
+    }
+
+    /// A sync while frozen: the ids are renumbered, one page is new and one is gone, and the
+    /// incoming positions are the stored ones. Every page that was there stays where it rests,
+    /// the isolated one included, on the device and on screen.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_graph_change_leaves_a_frozen_layout_in_place() {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let graph = |names: &[&str], links: &[(u32, u32)]| {
+            let mut g = GraphData::new();
+            for (i, name) in names.iter().enumerate() {
+                let mut node = Node::new_with_id((*name).to_string(), None);
+                node.id = i as u32; // compact, as the graph actor sends them
+                (node.data.x, node.data.y, node.data.z) = (900.0 + i as f32, 0.0, 0.0);
+                g.nodes.push(node);
+            }
+            g.edges = links.iter().map(|&(s, t)| Edge::new(s, t, 1.0)).collect();
+            Arc::new(g)
+        };
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut actor = ForceComputeActor::new();
+        actor.simulation_params.enabled = false;
+        // One pair per stored edge, whatever its type.
+        actor.simulation_params.weighting_mode =
+            visionclaw_domain::weighting::WeightingMode::Legacy;
+        actor.initialize_own_gpu_context();
+        assert!(actor.shared_context.is_some(), "needs a CUDA device");
+        actor.pending_graph_data = Some(graph(&["a", "b", "gone", "alone"], &[(0, 1), (1, 2)]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "first upload");
+
+        // The arrangement the user froze.
+        let rest = [
+            Vec3::new(10.0, 20.0, 30.0),
+            Vec3::new(-40.0, 5.0, 0.0),
+            Vec3::new(7.0, 7.0, 7.0),
+            Vec3::new(60.0, -60.0, 1.0),
+        ];
+        let axis = |f: fn(&Vec3) -> f32| rest.iter().map(f).collect::<Vec<_>>();
+        let ctx = actor.shared_context.clone().unwrap();
+        ctx.unified_compute
+            .lock()
+            .unwrap()
+            .update_positions_only(&axis(|p| p.x), &axis(|p| p.y), &axis(|p| p.z))
+            .unwrap();
+        actor.frozen_centroids = [None; 3];
+        actor.publish_frozen_frame(true);
+        let centres = actor.frozen_centroids;
+
+        actor.pending_graph_data = Some(graph(&["new", "alone", "b", "a"], &[(2, 3), (0, 3)]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "second upload");
+        let now = actor.read_resident_positions().unwrap();
+        assert_eq!(
+            [now[1].1, now[2].1, now[3].1],
+            [rest[3], rest[1], rest[0]],
+            "alone, b and a keep their places"
+        );
+        assert_eq!(
+            now[0].1,
+            Vec3::new(900.0, 0.0, 0.0),
+            "the new page is seeded"
+        );
+        assert_eq!(
+            actor.last_good_positions, now,
+            "and that is what is published"
+        );
+        assert_eq!(actor.frozen_centroids, centres, "about the same centres");
+
+        // Running again, an upload starts from the incoming positions as before.
+        actor.simulation_params.enabled = true;
+        actor.pending_graph_data = Some(graph(&["a", "b"], &[(0, 1)]));
+        actor.try_upload_pending_graph_data();
+        assert_eq!(
+            actor.read_resident_positions().unwrap()[0].1,
+            Vec3::new(900.0, 0.0, 0.0)
+        );
+    }
+
+    /// The step that was in flight when the switch went off finishes as a live step does, which
+    /// clears the latch; freezing again at its end restores it.
+    #[test]
+    fn a_step_in_flight_does_not_undo_the_freeze() {
+        let mut actor = moving();
+        actor.is_computing = true;
+        actor.simulation_params.enabled = false;
+        actor.freeze();
+        assert_ne!(
+            actor.last_good_positions[0].2,
+            Vec3::ZERO,
+            "left to the step"
+        );
+        actor.update_settlement(5.0);
+        actor.is_computing = false;
+        actor.freeze();
+        assert!(actor.settlement_snapshot().is_settled);
+        assert_eq!(actor.last_good_positions[0].2, Vec3::ZERO);
+    }
+}
+
+#[cfg(test)]
+mod wake_tests {
+    //! A settled layout answers every change to its forces, and ignores a write that changes none.
+    use super::*;
+    use crate::models::constraints::ConstraintData;
+    use visionclaw_domain::weighting::WeightingMode;
+
+    fn constraint(rest: f32) -> ConstraintData {
+        ConstraintData {
+            kind: 1,
+            count: 2,
+            node_idx: [0, 1, -1, -1],
+            params: [rest, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            weight: 1.0,
+            activation_frame: 0,
+        }
+    }
+
+    async fn settle(a: &Addr<ForceComputeActor>) {
+        a.send(ProbeDragState::ClearReheat).await.unwrap();
+    }
+
+    async fn warmup(a: &Addr<ForceComputeActor>) -> u32 {
+        a.send(ProbeDragState::Read).await.unwrap().warmup
+    }
+
+    async fn set_params(a: &Addr<ForceComputeActor>, params: SimulationParams) {
+        a.send(UpdateSimulationParams { params })
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    async fn set_ontology(a: &Addr<ForceComputeActor>, set: Vec<ConstraintData>) {
+        a.send(crate::actors::messages::UpdateOntologyConstraintBuffer {
+            constraint_buffer: set,
+        })
+        .await
+        .unwrap();
+    }
+
+    #[actix::test]
+    async fn a_weighting_or_repulsion_mode_change_alone_wakes_without_reheat() {
+        let a = ForceComputeActor::headless().start();
+        let mut p = SimulationParams::default();
+        set_params(&a, p.clone()).await;
+
+        settle(&a).await;
+        p.weighting_mode = match p.weighting_mode {
+            WeightingMode::Evidence => WeightingMode::Legacy,
+            _ => WeightingMode::Evidence,
+        };
+        set_params(&a, p.clone()).await;
+        let after = a.send(ProbeDragState::Read).await.unwrap();
+        assert!(after.warmup > 0, "the weighting change did not wake");
+        assert_eq!(after.reheat, 0.0, "a re-weight adds no random velocity");
+
+        settle(&a).await;
+        p.repulsion_mode = match p.repulsion_mode {
+            RepulsionMode::Strength => RepulsionMode::Uniform,
+            _ => RepulsionMode::Strength,
+        };
+        set_params(&a, p.clone()).await;
+        assert!(warmup(&a).await > 0, "the repulsion mode did not wake");
+
+        settle(&a).await;
+        set_params(&a, p).await;
+        assert_eq!(warmup(&a).await, 0, "an identical write must not wake");
+    }
+
+    #[actix::test]
+    async fn every_constraint_writer_wakes_on_a_different_set_only() {
+        let a = ForceComputeActor::headless().start();
+        settle(&a).await;
+        set_ontology(&a, vec![constraint(10.0)]).await;
+        assert!(warmup(&a).await > 0, "an ontology set did not wake");
+
+        settle(&a).await;
+        set_ontology(&a, vec![constraint(10.0)]).await;
+        assert_eq!(warmup(&a).await, 0, "a repeated set must not wake");
+
+        a.send(UploadConstraintsToGPU {
+            constraint_data: vec![constraint(20.0)],
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(warmup(&a).await > 0, "a user set did not wake");
+
+        settle(&a).await;
+        a.send(UpdateConstraints {
+            constraint_data: serde_json::json!([]),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(warmup(&a).await > 0, "clearing the user set did not wake");
+    }
+
+    #[actix::test]
+    async fn an_explicit_pin_and_unpin_wake() {
+        let a = ForceComputeActor::headless().start();
+        for (pins, unpin) in [(vec![(7, [1.0, 2.0, 3.0])], vec![]), (vec![], vec![7])] {
+            settle(&a).await;
+            a.send(PinNodePositions {
+                pins,
+                unpin,
+                reheat: false,
+            })
+            .await
+            .unwrap();
+            assert!(warmup(&a).await > 0);
+        }
     }
 }

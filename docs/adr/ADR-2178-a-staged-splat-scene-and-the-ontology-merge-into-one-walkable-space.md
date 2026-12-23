@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -126,3 +126,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/scripts/space_portals.gd`: `change_in_dark`, which reuses the existing dim and refuses while another transition runs.
+- `xr-client/scripts/graph_scene.gd`: presses, hover, labels and teleport; the two-hand gesture is refused in an entered or changing room, and the merged space is one.
+- `xr-client/scripts/hud.gd`: rail width, Key, Help and Pins text, and the case panel's growth. The Splat Scene group is unchanged.
+
+**The decision holds.** Placement, the guest volume and the viewer scale are unchanged, and scale still changes only through the HUD steps, now without a two-hand gesture that could override it.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`graph_scene.gd` changes in one comment only.
+
+**The decision holds.** Checked by reading the diff.

@@ -6,8 +6,10 @@
  * the slug-keyed `api/pages/<slug>.json`. Slugs are authored per page
  * (vc:slug in the corpus JSON-LD) and are NOT always derivable from the
  * label ("3D Asset" → "3-d-asset", "2D LiDAR" → "2-d-li-dar"), so prefer
- * the server-provided identifiers: a node's `metadataId` IS the slug, and
- * `page_iri`/`class_iri` (`urn:visionflow:page:<slug>`) end with it. The
+ * the server-provided identifiers: `metadata.slug` is the authored slug, and
+ * `page_iri`/`class_iri` (`urn:visionflow:page:<slug>`) end with one. A corpus
+ * node's `metadataId` is its vault path without `.md`, which matches the slug
+ * only for simply named pages, so it is used when no slug was sent. The
  * slugified label is a last-resort fallback that matches the pipeline's
  * slugify for simple titles. The legacy `#/page/<Title>` hash route
  * predates the path router and no longer resolves.
@@ -32,21 +34,17 @@ interface PageLinkSource {
 
 /**
  * Resolve a node to the bare narrativegoldmine page slug (the `api/pages/<slug>`
- * key), or null when nothing identifies the page. Shared by `nodePageUrl` (link
- * target) and the graph↔source panel (which fetches `api/pages/<slug>.json`).
- *
- * Returns null when an explicit absolute page URL is the only identifier, since
- * that is not slug-shaped — callers wanting a fetchable slug should treat null
- * as "no source card available".
+ * key), or null when nothing identifies the page. Only a user's click may send the
+ * result anywhere: it falls back to the node's label, which can be private.
  */
-export function nodePageSlug(node: PageLinkSource): string | null {
+function nodePageSlug(node: PageLinkSource): string | null {
   const meta = (node.metadata ?? {}) as Record<string, unknown>;
 
   const iri = (meta.page_iri ?? meta.class_iri) as string | undefined;
   const identifier =
+    (meta.slug as string | undefined) ??
     node.metadataId ??
     node.metadata_id ??
-    (meta.slug as string | undefined) ??
     (iri && iri.includes(':') ? iri.slice(iri.lastIndexOf(':') + 1) : undefined) ??
     node.label;
 

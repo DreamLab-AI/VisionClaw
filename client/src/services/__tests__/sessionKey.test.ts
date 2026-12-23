@@ -234,6 +234,17 @@ describe('bound session key (ADR-2205)', () => {
     expect(binds).toHaveLength(2);
   });
 
+  it('says a request may prompt only while the extension would have to sign it', async () => {
+    expect(nostrAuth.mayPromptToSign()).toBe(true);
+    await nostrAuth.login();
+    expect(nostrAuth.mayPromptToSign()).toBe(false);
+    (nostrAuth as any).sessionKey.expiresAt = Date.now();
+    expect(nostrAuth.mayPromptToSign()).toBe(true);
+    (nostrAuth as any).localPrivateKey = realSecret;
+    expect(nostrAuth.mayPromptToSign()).toBe(false);
+    (nostrAuth as any).localPrivateKey = null;
+  });
+
   it('logout clears the key, and the next sign-in binds a new one', async () => {
     await nostrAuth.login();
     const first = (nostrAuth as any).sessionKey.secret as Uint8Array;

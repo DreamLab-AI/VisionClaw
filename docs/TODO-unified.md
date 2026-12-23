@@ -219,7 +219,7 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCX-03 | codescape: identity check on the presence wire | xr-presence | visionclaw, codescape | untriaged | open | 2026-12-21 |
 | VCX-07 | The XR signer hand-serialises NIP-01/NIP-98 events and hand-rolls base64 | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCX-08 | The `(id*83)%360` community hue is inlined six times | none | visionclaw | untriaged | open | 2026-12-21 |
-| VCX-14 | The web client runs fetch-based `UnifiedApiClient`, axios with a global NIP-98 interceptor mutated at module load, and ad-hoc fetch | none | visionclaw | untriaged | open | 2026-12-21 |
+| VCX-14 | The web client runs fetch-based `UnifiedApiClient`, axios with a global NIP-98 interceptor mutated at module load, and ad-hoc fetch | none | visionclaw | untriaged | fixed on an unmerged branch: revamp/one-http-client | 2026-12-21 |
 | VCX-15 | The client pin sets (worker `pinnedNodeIds`, XR `_pinned`) have no writer | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCX-16 | XR `settings_sync.rs` ports the desktop `settingsUpdated` and `nodeFilter` rules with no shared fixture | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCX-02 | VisionClaw: the headset client's sign-in | none | visionclaw | untriaged | open | 2026-12-20 |
@@ -227,7 +227,7 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCX-06 | XR `ingest_frame` is a dead second ingest wrapper without the freshness gate or ack | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-09 | GDScript keeps hand copies of Rust constants (status, beam and role colours, query K) | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-10 | There are two pocket-tts clients, VisionClaw `SpeechService` and codescape `TtsClient` | xr-presence | visionclaw, codescape | untriaged | open | 2026-12-21 |
-| VCX-11 | Browser `LiveKitVoiceService` has no importer, and `livekit-client` is not a dependency | xr-presence | visionclaw | untriaged | open | 2026-12-21 |
+| VCX-11 | Browser `LiveKitVoiceService` has no importer, and `livekit-client` is not a dependency | xr-presence | visionclaw | untriaged | done | 2026-12-21 |
 | VCX-12 | `ApplicationModeProvider` is mounted with a resize listener and has zero consumers | none | visionclaw | untriaged | open | 2026-12-21 |
 | ONT-01 (also ABM-07, XR-02) | Two live compilers publish from one visionGraph corpus | ontology-pipeline | visionclaw, ontomark, visiongraph | untriaged | open | 2026-12-21 |
 | ONT-14 | `/api/ontology/*` serves Oxigraph, rebuilt in-process from graph nodes, while `/public/ontology/` serves a vault-built TTL | ontology-pipeline | visionclaw | untriaged | open | 2026-12-21 |

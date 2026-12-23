@@ -17,8 +17,8 @@
  * Sources are stored by node id, not by index, so a new graph load (a new index
  * map) recomposes the mask without the writers doing anything.
  *
- * Pure TS, no React: importable from a worker. The React hook lives in
- * `useHighlightMaskVersion.ts`.
+ * Pure TS, no React: importable from a worker. A component that must
+ * re-render on recomposition subscribes to `version`.
  */
 import { type NodeIndexResolver, sharedNodeIndexResolver, slotCountFor } from './nodeIndex';
 
@@ -30,15 +30,18 @@ export const HIGHLIGHT_SEARCH_HIT = 1 << 2;
 /** Greyed out: excluded by at least one active filter source. */
 export const HIGHLIGHT_FILTERED_OUT = 1 << 3;
 export const HIGHLIGHT_FOCUS_NEIGHBOUR = 1 << 4;
+/** On the path being shown: stands out as a selection does, with its name only. */
+export const HIGHLIGHT_PATH = 1 << 5;
 
 /** The flags an emphasis source may own. FILTERED_OUT is owned by filter sources only. */
 export type EmphasisFlag =
   | typeof HIGHLIGHT_SELECTED
   | typeof HIGHLIGHT_HOVERED
   | typeof HIGHLIGHT_SEARCH_HIT
-  | typeof HIGHLIGHT_FOCUS_NEIGHBOUR;
+  | typeof HIGHLIGHT_FOCUS_NEIGHBOUR
+  | typeof HIGHLIGHT_PATH;
 
-const EMPHASIS_MASK = HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED | HIGHLIGHT_SEARCH_HIT | HIGHLIGHT_FOCUS_NEIGHBOUR;
+const EMPHASIS_MASK = HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED | HIGHLIGHT_SEARCH_HIT | HIGHLIGHT_FOCUS_NEIGHBOUR | HIGHLIGHT_PATH;
 
 /** ADR-2183 D1's three display levels. */
 export const HIGHLIGHT_LEVEL_GREYED = 0;
@@ -47,12 +50,12 @@ export const HIGHLIGHT_LEVEL_EMPHASISED = 2;
 export type HighlightLevel = 0 | 1 | 2;
 
 /**
- * Collapse a node's bits to ADR-2183's 0 / 1 / 2. Selection and hover always
- * emphasise, even on a greyed node (the user pointed at it); otherwise a greyed
+ * Collapse a node's bits to ADR-2183's 0 / 1 / 2. Selection, hover and a shown
+ * path always emphasise, even on a greyed node (the user asked for it); otherwise a greyed
  * node stays greyed, and a search hit or focus neighbour emphasises.
  */
 export function highlightLevel(bits: number): HighlightLevel {
-  if (bits & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) return HIGHLIGHT_LEVEL_EMPHASISED;
+  if (bits & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED | HIGHLIGHT_PATH)) return HIGHLIGHT_LEVEL_EMPHASISED;
   if (bits & HIGHLIGHT_FILTERED_OUT) return HIGHLIGHT_LEVEL_GREYED;
   if (bits & EMPHASIS_MASK) return HIGHLIGHT_LEVEL_EMPHASISED;
   return HIGHLIGHT_LEVEL_NORMAL;

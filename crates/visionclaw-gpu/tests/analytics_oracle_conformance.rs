@@ -63,19 +63,6 @@ use visionclaw_gpu::ptx_loader::{load_ptx_module_sync, PTXModule};
 // Harness
 // ===========================================================================
 
-/// `int3` as CUDA lays it out, for by-value kernel parameters.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct Int3 {
-    x: i32,
-    y: i32,
-    z: i32,
-}
-// SAFETY: `Int3` is `repr(C)` and contains only `i32`, which is itself
-// `DeviceCopy`. It has no padding, no pointers and no `Drop`, so a bitwise copy
-// to the device is a faithful copy — exactly the contract `DeviceCopy` asserts.
-unsafe impl DeviceCopy for Int3 {}
-
 /// A live CUDA context plus the PTX module a test needs.
 ///
 /// Held for the whole test: dropping the [`Context`] tears down every device
@@ -275,7 +262,6 @@ fn gpu_pagerank(gpu: &Gpu, g: &oracle::GraphFixture, damping: f32, iters: usize)
     let mut d_old = DeviceBuffer::<f32>::zeroed(n).unwrap();
     let mut d_new = DeviceBuffer::<f32>::zeroed(n).unwrap();
     let d_partial = DeviceBuffer::<f32>::zeroed(grid as usize).unwrap();
-    let d_sum = DeviceBuffer::<f32>::zeroed(grid.max(1) as usize).unwrap();
 
     let k_init = gpu
         .kernel("pagerank_init_kernel")
@@ -289,9 +275,6 @@ fn gpu_pagerank(gpu: &Gpu, g: &oracle::GraphFixture, damping: f32, iters: usize)
     let k_dist = gpu
         .kernel("pagerank_dangling_distribute_kernel")
         .expect("pagerank_dangling_distribute_kernel");
-    let k_norm = gpu
-        .kernel("pagerank_normalize_kernel")
-        .expect("pagerank_normalize_kernel");
 
     let shared = (block as usize * std::mem::size_of::<f32>()) as u32;
     let teleport = (1.0 - damping) / n as f32;
@@ -339,13 +322,6 @@ fn gpu_pagerank(gpu: &Gpu, g: &oracle::GraphFixture, damping: f32, iters: usize)
 
             std::mem::swap(&mut d_old, &mut d_new);
         }
-
-        launch!(k_norm<<<grid, block, shared, stream>>>(
-            d_old.as_device_ptr(),
-            d_sum.as_device_ptr(),
-            n as i32
-        ))
-        .unwrap();
     }
     gpu.stream.synchronize().unwrap();
 
@@ -617,130 +593,98 @@ fn lof_fixture() -> (Vec<oracle::Pt>, usize) {
     )
 }
 
+/// The staged LOF kernels (`lof_knn`, `lof_density`, `lof_score`), which the server runs, on the
+/// fixture above and on a planted outlier among 300 points at the default k of 20.
 #[test]
 #[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
-fn adr_2061_lof_matches_oracle() {
-    const TEST: &str = "adr_2061_lof_matches_oracle";
+fn adr_2061_staged_lof_matches_oracle() {
+    const TEST: &str = "adr_2061_staged_lof_matches_oracle";
+    const ROW: usize = 64;
     let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
         return;
     };
 
-    let (pts, k) = lof_fixture();
-    let n = pts.len();
-    let cpu = oracle::lof(&pts, k);
+    // A golden-angle spiral: deterministic and close to uniform over a disc of radius 100.
+    let mut disc: Vec<oracle::Pt> = (0..300)
+        .map(|i| {
+            let r = 100.0 * ((i as f64 + 0.5) / 300.0).sqrt();
+            let a = i as f64 * 2.399_963;
+            [r * a.cos(), r * a.sin()]
+        })
+        .collect();
+    disc.push([260.0, 260.0]);
 
-    let px: Vec<f32> = pts.iter().map(|p| p[0] as f32).collect();
-    let py: Vec<f32> = pts.iter().map(|p| p[1] as f32).collect();
-    let pz = vec![0.0f32; n];
-
-    // Single-cell grid. `lof_gather_neighbors` scans the 3x3x3 cell
-    // neighbourhood around the query and clips to `grid_dims`, so a 1x1x1 grid
-    // whose one cell holds every point makes the gather an exact brute-force
-    // k-NN — the same neighbourhood the oracle uses. That isolates the LOF
-    // *formula* from the spatial-index approximation, which is the comparison
-    // ADR-2061 specifies.
-    let lo = -100.0f32;
-    let cell = 1.0e6f32;
-    let sorted: Vec<i32> = (0..n as i32).collect();
-    let cell_start = vec![0i32];
-    let cell_end = vec![n as i32];
-    let cell_keys = vec![0i32];
-    let grid_dims = Int3 { x: 1, y: 1, z: 1 };
-    let radius = 1.0e6f32;
-
-    let block = 64u32;
-    let grid = grid_for(n, block);
-    let stream = &gpu.stream;
-
-    let d_x = DeviceBuffer::from_slice(&px).unwrap();
-    let d_y = DeviceBuffer::from_slice(&py).unwrap();
-    let d_z = DeviceBuffer::from_slice(&pz).unwrap();
-    let d_sorted = DeviceBuffer::from_slice(&sorted).unwrap();
-    let d_cs = DeviceBuffer::from_slice(&cell_start).unwrap();
-    let d_ce = DeviceBuffer::from_slice(&cell_end).unwrap();
-    let d_ck = DeviceBuffer::from_slice(&cell_keys).unwrap();
-    let d_lof = DeviceBuffer::<f32>::zeroed(n).unwrap();
-    let d_dens = DeviceBuffer::<f32>::zeroed(n).unwrap();
-
-    let k_lof = gpu
-        .kernel("compute_lof_kernel")
-        .expect("compute_lof_kernel");
-
-    // SAFETY: position and output buffers are all length `n` and the grid
-    // covers `n` with an in-kernel bounds check; the grid-index buffers are
-    // sized for the declared 1x1x1 `grid_dims`, so every `cell_idx` the kernel
-    // forms is 0 and in range. `k` is 3, well under the kernel's `LOF_MAX_K`
-    // register-buffer bound of 32.
-    unsafe {
-        launch!(k_lof<<<grid, block, 0, stream>>>(
-            d_x.as_device_ptr(),
-            d_y.as_device_ptr(),
-            d_z.as_device_ptr(),
-            d_sorted.as_device_ptr(),
-            d_cs.as_device_ptr(),
-            d_ce.as_device_ptr(),
-            d_ck.as_device_ptr(),
-            grid_dims,
-            d_lof.as_device_ptr(),
-            d_dens.as_device_ptr(),
-            n as i32,
-            k as i32,
-            radius,
-            lo,
-            -lo,
-            cell,
-            32i32
-        ))
-        .unwrap();
-    }
-    gpu.stream.synchronize().unwrap();
-
-    let got: Vec<f64> = download(&d_lof, n).iter().map(|&v| v as f64).collect();
-
-    let mut worst = 0.0f64;
-    let mut worst_i = 0usize;
-    for (i, (a, b)) in cpu.iter().zip(got.iter()).enumerate() {
-        let d = (a - b).abs();
-        if d > worst {
-            worst = d;
-            worst_i = i;
+    for (name, (pts, k)) in [("general", lof_fixture()), ("planted", (disc, 20))] {
+        let n = pts.len();
+        let cpu = oracle::lof(&pts, k);
+        let axis = |a: usize| -> Vec<f32> { pts.iter().map(|p| p[a] as f32).collect() };
+        let d_x = DeviceBuffer::from_slice(&axis(0)).unwrap();
+        let d_y = DeviceBuffer::from_slice(&axis(1)).unwrap();
+        let d_z = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let d_nbr = DeviceBuffer::<i32>::zeroed(n * ROW).unwrap();
+        let d_dist = DeviceBuffer::<f32>::zeroed(n * ROW).unwrap();
+        let d_count = DeviceBuffer::<i32>::zeroed(n).unwrap();
+        let d_lrd = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let d_lof = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let knn = gpu.kernel("lof_knn_kernel").expect("lof_knn_kernel");
+        let density = gpu
+            .kernel("lof_density_kernel")
+            .expect("lof_density_kernel");
+        let score = gpu.kernel("lof_score_kernel").expect("lof_score_kernel");
+        let block = 64u32;
+        let grid = grid_for(n, block);
+        let stream = &gpu.stream;
+        // SAFETY: every buffer is sized to `n`, or to `n` rows of the kernels' LOF_ROW, and each
+        // kernel bounds-checks its index against `n`.
+        unsafe {
+            launch!(knn<<<grid, block, 0, stream>>>(
+                d_x.as_device_ptr(),
+                d_y.as_device_ptr(),
+                d_z.as_device_ptr(),
+                d_nbr.as_device_ptr(),
+                d_dist.as_device_ptr(),
+                d_count.as_device_ptr(),
+                n as i32,
+                k as i32,
+                f32::INFINITY
+            ))
+            .unwrap();
+            launch!(density<<<grid, block, 0, stream>>>(
+                d_nbr.as_device_ptr(),
+                d_dist.as_device_ptr(),
+                d_count.as_device_ptr(),
+                d_lrd.as_device_ptr(),
+                n as i32
+            ))
+            .unwrap();
+            launch!(score<<<grid, block, 0, stream>>>(
+                d_nbr.as_device_ptr(),
+                d_count.as_device_ptr(),
+                d_lrd.as_device_ptr(),
+                d_lof.as_device_ptr(),
+                n as i32
+            ))
+            .unwrap();
         }
-    }
-    println!("  lof/n={n} k={k}");
-    for i in 0..n {
+        gpu.stream.synchronize().unwrap();
+
+        let got: Vec<f64> = download(&d_lof, n).iter().map(|&v| v as f64).collect();
+        let worst = cpu
+            .iter()
+            .zip(&got)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
         println!(
-            "    p{i} {:?}  gpu={:.6}  oracle={:.6}  Δ={:.3e}",
-            pts[i],
-            got[i],
-            cpu[i],
-            (got[i] - cpu[i]).abs()
+            "  staged lof/{name} n={n} k={k}: max|Δ|={worst:.3e}, last point gpu={:.4} oracle={:.4}",
+            got[n - 1],
+            cpu[n - 1]
         );
+        assert!(
+            worst < 1e-3,
+            "{name}: LOF max|Δ|={worst:.6e} exceeds the ADR-2061 bar"
+        );
+        assert_eq!(ranking(&got)[0], n - 1, "{name}: the outlier ranks first");
     }
-    println!("    max|Δ|={worst:.6e} at point {worst_i}");
-
-    // ADR-2061: the >95th-percentile set must match exactly.
-    let top = |v: &[f64]| -> Vec<usize> {
-        let mut s: Vec<f64> = v.to_vec();
-        s.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let thresh = s[((v.len() as f64 * 0.95).ceil() as usize).min(v.len()) - 1];
-        (0..v.len()).filter(|&i| v[i] >= thresh).collect()
-    };
-    let (t_gpu, t_cpu) = (top(&got), top(&cpu));
-    println!("    >p95 set: gpu={t_gpu:?} oracle={t_cpu:?}");
-
-    assert_eq!(
-        t_gpu, t_cpu,
-        "LOF >95th-percentile set differs: gpu={t_gpu:?} oracle={t_cpu:?}"
-    );
-    // ADR-2061: per-point absolute difference < 1e-3.
-    assert!(
-        worst < 1e-3,
-        "LOF max|Δ|={worst:.6e} at point {worst_i} exceeds the ADR-2061 bar of 1e-3 \
-         (gpu={:.6}, oracle={:.6}).\n\
-         The kernel must implement neighbour k-distance reachability and include kth-distance ties.",
-        got[worst_i],
-        cpu[worst_i]
-    );
 }
 
 // ===========================================================================

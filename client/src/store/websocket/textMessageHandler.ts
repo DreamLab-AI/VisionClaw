@@ -17,6 +17,8 @@ import type { WebSocketErrorFrame, SettingsUpdatedMessage } from './types';
 import { emit, notifyMessageHandlers } from './connectionManager';
 import { handleErrorFrame } from './binaryProtocol';
 import { isFilterResponseExpected, clearFilterResponseExpectation } from './filterSync';
+import { offerSharedFilter } from './sharedFilterOffer';
+import { noteServerLoad, noteTopologyRevision } from './topologyRevision';
 import { useNodeFilterCountStore, parseFilterCounts } from '../../features/graph/explore/nodeFilterCountStore';
 
 const logger = createLogger('WebSocketStore');
@@ -110,10 +112,16 @@ export function handleTextMessage(
     emit('layoutWriteRefused', message.data);
   }
 
+  // Sent on connect when the server has no stored graph to push yet, or at all.
+  if (message.type === 'graph_loading' || message.type === 'graph_load_failed') {
+    graphDataManager.noteServerLoadState(message.type);
+  }
+
   if (message.type === 'filter_update_error') {
     // ADR-2192: the server could not read the graph for this client's recompute.
     const reason = typeof message.data?.error === 'string' ? message.data.error : 'unknown error';
     useNodeFilterCountStore.getState().setError(reason);
+    graphDataManager.noteServerLoadError(`The server could not read the graph: ${reason}`);
   }
 
   if (message.type === 'filter_update_success') {
@@ -123,6 +131,7 @@ export function handleTextMessage(
     // ADR-2192: the server sends the counts once it has recomputed this client's filter.
     const counts = parseFilterCounts(message.data);
     if (counts) useNodeFilterCountStore.getState().setCounts(counts.visible, counts.total);
+    noteTopologyRevision(message.data?.topologyRevision);
     emit('filterApplied', {
       visibleNodes: message.data?.visible_nodes,
       totalNodes: message.data?.total_nodes
@@ -149,7 +158,7 @@ export function handleTextMessage(
 
   // ADR-2047 (vc-core): live settings-change broadcast — the actual event
   // name the server emits is "settingsUpdated" (camelCase). The snake_case
-  // "settings_update" case in utils/validation.ts has no server sender; this
+  // "settings_update" spelling has no server sender; this
   // is the authoritative live path.
   if (message.type === 'settingsUpdated') {
     handleSettingsUpdated(message as unknown as SettingsUpdatedMessage);
@@ -195,8 +204,7 @@ function handleSettingsUpdated(message: SettingsUpdatedMessage) {
 
   if (category === 'nodeFilter') {
     if (message.settings && typeof message.settings === 'object') {
-      useSettingsStore.getState().set('nodeFilter', message.settings, true);
-      logger.info('[SettingsUpdated] Applied nodeFilter settings from peer update');
+      offerSharedFilter(message.settings as Record<string, unknown>);
     } else {
       logger.warn('[SettingsUpdated] nodeFilter settingsUpdated message missing settings payload; ignoring');
     }
@@ -276,6 +284,7 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
           `[WebSocket] Skipping initialGraphLoad setGraphData: REST already loaded ${existingNodeCount} nodes, ` +
           `WS only has ${nodes.length}. Positions will arrive via binary stream.`
         );
+        noteServerLoad(false);
         emit('graphDataUpdated', {
           nodeCount: existingNodeCount,
           edgeCount: 0,
@@ -331,10 +340,14 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
     };
   }).filter((edge: { source: string; target: string }) => edge.source !== 'undefined' && edge.target !== 'undefined');
 
-  graphDataManager.offerServerGraphLoad(
+  const offered = graphDataManager.offerServerGraphLoad(
     { nodes: transformedNodes, edges: transformedEdges },
     { isFilterResponse },
-  ).then(outcome => {
+  );
+  // The graph is replaced before the first await, so its version is already the new one. A load
+  // held for REST may yet be dropped, so it counts as left out.
+  noteServerLoad(!restInFlight);
+  offered.then(outcome => {
     if (outcome === 'deferred') return;
     logger.info(`[WebSocket] Graph updated with ${transformedNodes.length} nodes from server filter`);
     emit('graphDataUpdated', {

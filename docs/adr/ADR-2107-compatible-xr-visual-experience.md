@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5b27585e1e944f7992837b0f16b6fdc6c2d5f803
+verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -223,3 +223,15 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
 **The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/scenes/GraphScene.tscn`: the empty `OntologyMulti` node and two unused material references are gone.
+- `xr-client/scripts/hud.gd`: a wider rail with clipped labels, a Key row for community 0, corrected Help and Pins text, and a case panel that grows upwards so Approve and Deny stay on the HUD.
+- `xr-client/scripts/spatial_environment.gd`: the focus bracket takes its size from the scene.
+
+**The decision holds, with one detail changed.** The bracket's diameter used to follow the node-size preference alone. It now follows the node radius of the box it is in, which includes that preference, and never falls below 4.5 cm. It is still one depth-tested billboard at the node's own position. The palette, the opaque surfaces and the reduced-motion default are unchanged.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.

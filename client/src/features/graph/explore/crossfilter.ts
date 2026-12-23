@@ -120,6 +120,13 @@ export class Crossfilter {
     return n;
   }
 
+  /** Rows passing every clause except `exceptWidget`'s; every eligible row when there is no clause. */
+  rowsPassing(exceptWidget?: string): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < this.rowCount; i++) if (this.passes(i, exceptWidget)) out.push(i);
+    return out;
+  }
+
   /** Node ids passing ONE widget's clause (the widget's mask filter source); null without a clause. */
   idsPassingClause(widget: string): string[] | null {
     const f = this.fails.get(widget);

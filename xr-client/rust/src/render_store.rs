@@ -107,9 +107,9 @@ struct NodeMeta {
 /// Floats per node instance in the MultiMesh buffer (12 transform + 4 colour + 4 custom).
 pub const NODE_STRIDE: usize = 20;
 
-/// Alpha a node settles to while its proximity/grab label overlay is showing.
-/// The label sits co-located with the node, so the sphere must read as glass for
-/// the text inside it to be legible; 30 % keeps the node's colour and silhouette.
+/// Alpha a node settles to while its label shows within arm's length. The title
+/// stands clear of its own sphere, but a sphere that close can cover the labels
+/// behind it; 30 % keeps the node's colour and silhouette.
 pub const LABEL_FADE_ALPHA: f32 = 0.3;
 /// Per-build alpha step of the label fade. `build_node_buffer` runs at ~45 Hz on
 /// the desktop-Vive path, so 0.1/build is a ~0.15 s ramp each way — fast enough to
@@ -254,18 +254,22 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-/// Deterministic per-node colour — a direct port of `graph_scene.gd::_community_color`.
-/// Golden-ratio hue walk keyed by community (or node id when community is 0), warm
-/// red blend for anomalies. The hue product is done in f64 to match GDScript's
-/// double-precision `float` so colours are bit-for-bit consistent with the old path.
-pub fn community_color(community_id: u32, anomaly: f32, node_id: u32) -> [f32; 4] {
-    let key = if community_id != 0 {
-        community_id
+/// Community id 0: neutral grey, so a graph with none computed does not look like
+/// thousands of them. The server sends 0 for "none" and also for the first community a
+/// run finds, and nothing on the wire tells the two apart. The HUD's Key repeats the
+/// colour (`KEY_NO_COMMUNITY` in hud.gd).
+pub const NO_COMMUNITY_RGB: [f32; 3] = [0.55, 0.58, 0.62];
+
+/// Deterministic community colour: a golden-ratio hue walk keyed by community, grey for
+/// community 0 (see [`NO_COMMUNITY_RGB`]), warm red blend for anomalies. The hue product
+/// is done in f64 to match GDScript's double-precision `float` (`hud.gd::community_swatch`).
+pub fn community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
+    let rgb = if community_id == 0 {
+        NO_COMMUNITY_RGB
     } else {
-        node_id
+        let hue = ((community_id as f64) * 0.618_033_988_75).fract() as f32;
+        hsv_to_rgb(hue, 0.6, 0.95)
     };
-    let hue = ((key as f64) * 0.618_033_988_75).fract() as f32;
-    let rgb = hsv_to_rgb(hue, 0.6, 0.95);
     anomaly_blend([rgb[0], rgb[1], rgb[2], 1.0], anomaly)
 }
 
@@ -370,28 +374,6 @@ fn edge_transform12(a: [f32; 3], b: [f32; 3], radius: f32) -> Option<[f32; 12]> 
     Some([
         c0[0], c1[0], c2[0], o[0], c0[1], c1[1], c2[1], o[1], c0[2], c1[2], c2[2], o[2],
     ])
-}
-
-/// Linear-interpolated percentile of an unsorted slice (q in `[0,1]`); mirrors
-/// `graph_scene.gd::_percentile`. Copies before sorting.
-fn percentile(values: &[f32], q: f32) -> f32 {
-    let n = values.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n == 1 {
-        return values[0];
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let rank = q.clamp(0.0, 1.0) * (n as f32 - 1.0);
-    let lo = rank.floor() as usize;
-    let hi = rank.ceil() as usize;
-    if lo == hi {
-        return sorted[lo];
-    }
-    let frac = rank - lo as f32;
-    sorted[lo] + (sorted[hi] - sorted[lo]) * frac
 }
 
 /// Dense, compact-indexed node store. Ids are assigned a slot on first sight; all
@@ -893,6 +875,17 @@ impl RenderStore {
         let cap = scale_comp * size_hi * META_SIZE_CAP_FACTOR;
         let floor = scale_comp * size_lo * 0.5; // keep tiny nodes ray-pickable
         size.clamp(floor, cap)
+    }
+
+    /// A node's drawn size as a multiple of its volume's base radius: what the packer
+    /// multiplies by, so labels can clear the sphere the user sees.
+    pub fn drawn_scale_of(&self, id: u32, size_lo: f32, size_hi: f32) -> f32 {
+        let cen_norm = if self.centrality_max > 0.0 {
+            (self.centrality_of(id) / self.centrality_max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.node_size(id, cen_norm, 1.0, size_lo, size_hi)
     }
 
     /// Record a node's class code (0 knowledge / 1 ontology / 2 agent / 3 other)
@@ -1744,6 +1737,18 @@ impl RenderStore {
     /// Ids of nodes within `radius` (server space) of `center`, nearest first,
     /// capped at `max`. A plain O(N) scan — fine at 13k for a few-Hz query.
     pub fn nodes_near(&self, center: [f32; 3], radius: f32, max: usize) -> Vec<u32> {
+        self.nodes_near_where(center, radius, max, |_| true)
+    }
+
+    /// [`Self::nodes_near`] over the nodes `keep` accepts. The filter runs before the
+    /// cap, so a crowd of rejected nodes near `center` cannot starve the others.
+    pub fn nodes_near_where(
+        &self,
+        center: [f32; 3],
+        radius: f32,
+        max: usize,
+        keep: impl Fn(u32) -> bool,
+    ) -> Vec<u32> {
         let r2 = radius * radius;
         let mut hits: Vec<(f32, u32)> = Vec::new();
         for slot in 0..self.ids.len() {
@@ -1762,6 +1767,7 @@ impl RenderStore {
         // its representative once and the cap isn't spent on invisible members.
         let ranked: Vec<u32> = hits.into_iter().map(|(_, id)| id).collect();
         let mut vis = self.canonical_visible(ranked);
+        vis.retain(|&id| keep(id));
         vis.truncate(max);
         vis
     }
@@ -1795,7 +1801,7 @@ impl RenderStore {
                     || self.centrality[slot] != centrality
                 {
                     self.centrality[slot] = centrality;
-                    self.color[slot] = community_color(community_id, anomaly, node_id);
+                    self.color[slot] = community_color(community_id, anomaly);
                     self.anomaly[slot] = anomaly;
                     self.community[slot] = community_id;
                     self.touch();
@@ -1808,8 +1814,7 @@ impl RenderStore {
                 self.targets.push(position);
                 self.positions.push(position);
                 self.centrality.push(centrality);
-                self.color
-                    .push(community_color(community_id, anomaly, node_id));
+                self.color.push(community_color(community_id, anomaly));
                 self.anomaly.push(anomaly);
                 self.cluster.push(0);
                 self.community.push(community_id);
@@ -2380,40 +2385,6 @@ impl RenderStore {
             .map(|&s| self.positions[s])
             .unwrap_or([0.0, 0.0, 0.0])
     }
-
-    /// Per-axis `[lo,hi]` percentile AABB over render positions, excluding the
-    /// grabbed node so a dragged outlier can't inflate the adaptive fit. Returns
-    /// `[minx,miny,minz,maxx,maxy,maxz]`, or `None` when empty.
-    pub fn aabb_percentile(
-        &self,
-        lo_q: f32,
-        hi_q: f32,
-        exclude_id: Option<u32>,
-    ) -> Option<[f32; 6]> {
-        let mut xs = Vec::with_capacity(self.ids.len());
-        let mut ys = Vec::with_capacity(self.ids.len());
-        let mut zs = Vec::with_capacity(self.ids.len());
-        for slot in 0..self.ids.len() {
-            if Some(self.ids[slot]) == exclude_id {
-                continue;
-            }
-            let p = self.positions[slot];
-            xs.push(p[0]);
-            ys.push(p[1]);
-            zs.push(p[2]);
-        }
-        if xs.is_empty() {
-            return None;
-        }
-        Some([
-            percentile(&xs, lo_q),
-            percentile(&ys, lo_q),
-            percentile(&zs, lo_q),
-            percentile(&xs, hi_q),
-            percentile(&ys, hi_q),
-            percentile(&zs, hi_q),
-        ])
-    }
 }
 
 // --- Node-mesh LOD -----------------------------------------------------------
@@ -2499,6 +2470,12 @@ impl RenderStore {
         let hex = crate::domain_palette::domain_hex(Some(domain));
         self.domain_hex.insert(node_id, hex);
         self.domain_rgb_cache.remove(&node_id);
+    }
+
+    /// Whether any node carries a community id above 0. False before a run, and also
+    /// after a run that found one community, whose id is 0.
+    pub fn has_communities(&self) -> bool {
+        self.community.iter().any(|&c| c != 0)
     }
 
     /// Server cluster id (V3 record offset 36) for the hull grouping.
@@ -3454,17 +3431,15 @@ mod tests {
     }
 
     #[test]
-    fn aabb_excludes_grabbed_and_uses_percentiles() {
+    fn drawn_scale_matches_the_packed_instance() {
         let mut s = RenderStore::new();
-        for i in 0..100u32 {
-            s.upsert(i, [i as f32, 0.0, 0.0], 0, 0.0, 0.0);
+        s.upsert(1, [0.0; 3], 0, 0.0, 0.9);
+        s.upsert(2, [1.0, 0.0, 0.0], 0, 0.0, 0.2);
+        for id in [1u32, 2] {
+            let buf = s.build_node_buffer(&[id as i32], 2.0, 0.7, 1.9);
+            assert!((buf[0] - 2.0 * s.drawn_scale_of(id, 0.7, 1.9)).abs() < 1e-5);
         }
-        // An outlier that would blow the AABB if included.
-        s.upsert(999, [100000.0, 0.0, 0.0], 0, 0.0, 0.0);
-        let bb = s.aabb_percentile(0.05, 0.95, Some(999)).unwrap();
-        // 5th–95th percentile of 0..99 stays well within range; outlier excluded.
-        assert!(bb[3] < 100.0, "outlier excluded, x-max stays bounded");
-        assert!(bb[0] >= 0.0);
+        assert!(s.drawn_scale_of(1, 0.7, 1.9) > s.drawn_scale_of(2, 0.7, 1.9));
     }
 
     #[test]
@@ -3900,13 +3875,33 @@ mod tests {
     }
 
     #[test]
+    fn nodes_in_no_community_share_one_neutral_grey() {
+        let mut s = RenderStore::new();
+        s.set_color_mode(crate::domain_palette::ColorMode::Community);
+        s.upsert(1, [0.0; 3], 0, 0.0, 0.0);
+        s.upsert(2, [1.0, 0.0, 0.0], 0, 0.0, 0.0);
+        assert!(!s.has_communities());
+        let buf = s.build_node_buffer(&[1, 2], 1.0, 0.7, 1.9);
+        for at in [12, NODE_STRIDE + 12] {
+            for k in 0..3 {
+                assert!(
+                    approx(buf[at + k], NO_COMMUNITY_RGB[k]),
+                    "grey, whatever the id"
+                );
+            }
+        }
+        s.upsert(2, [1.0, 0.0, 0.0], 5, 0.0, 0.0);
+        assert!(s.has_communities());
+    }
+
+    #[test]
     fn community_color_is_deterministic_and_opaque() {
-        let a = community_color(5, 0.0, 1);
-        let b = community_color(5, 0.0, 1);
+        let a = community_color(5, 0.0);
+        let b = community_color(5, 0.0);
         assert_eq!(a, b);
         assert_eq!(a[3], 1.0);
         // Anomaly pushes toward warning red.
-        let warn = community_color(5, 1.0, 1);
+        let warn = community_color(5, 1.0);
         assert!(warn[0] > a[0], "anomalous node reddens");
     }
 
@@ -3963,7 +3958,7 @@ mod tests {
         // Switching back to the golden walk changes the swatch for the same node.
         s.set_color_mode(crate::domain_palette::ColorMode::Community);
         let golden = s.build_node_buffer(&[1], 1.0, 0.7, 1.9);
-        let g = community_color(44, 0.0, 1);
+        let g = community_color(44, 0.0);
         assert!(approx(golden[12], g[0]) && approx(golden[13], g[1]));
     }
 
@@ -3976,7 +3971,7 @@ mod tests {
         s.upsert(2, [1.0, 0.0, 0.0], 3, 0.0, 1.0);
         let base = s.build_node_buffer(&[1, 2], 1.0, 0.7, 1.9);
         // Unmarked: colour == community colour, query flag (custom.b, offset 18) == 0.
-        let community = community_color(3, 0.0, 1);
+        let community = community_color(3, 0.0);
         assert!(approx(base[12], community[0]) && approx(base[13], community[1]));
         assert!(approx(base[18], 0.0), "unmarked node has no query flag");
 
@@ -4149,7 +4144,7 @@ mod tests {
         // Origin y lifted by the offset (transform row1 col3 = index 7).
         assert!(approx(buf[3], 1.0) && approx(buf[7], 12.0) && approx(buf[11], 3.0));
         // Colour is the community colour, NOT the query palette; custom.b flag clear.
-        let community = community_color(4, 0.0, 1);
+        let community = community_color(4, 0.0);
         assert!(approx(buf[12], community[0]) && approx(buf[13], community[1]));
         assert!(approx(buf[18], 0.0), "plane copy carries no query flag");
         // Unknown ids are skipped, not faked.

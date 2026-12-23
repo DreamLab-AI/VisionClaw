@@ -13,7 +13,8 @@ import { KnowledgeRings } from './KnowledgeRings'
 import { ClusterHulls } from './ClusterHulls'
 import { useGraphEventHandlers } from '../hooks/useGraphEventHandlers'
 import { EdgeSettings } from '../../settings/config/settings'
-import { useAnalyticsStore, useCurrentSSSPResult } from '../../analytics/store/analyticsStore'
+import { pathNodeIds, usePathStore } from '../paths/pathStore'
+import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
 import { agentMarkers, agentMarkerPosition, liveMarkerDeps } from '../../bots/agentMarkerPass'
@@ -71,9 +72,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   }, [])
   const settings = settingsRef.current
 
-  const ssspResult = useCurrentSSSPResult()
-  const normalizeDistances = useAnalyticsStore(state => state.normalizeDistances)
-  const [normalizedSSSPResult, setNormalizedSSSPResult] = useState<any>(null)
+  const distances = usePathStore(s => s.distances)
   // One InstancedMesh per population (gem / orb / capsule). Separate refs so the
   // KnowledgeRings overlay can mirror the KNOWLEDGE mesh's colour buffer and the
   // pointer-handler guard can find any live mesh.
@@ -249,15 +248,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const controls = useThree(s => s.controls)
   const nodeSettings = knowledgeSettings?.nodes || settings?.visualisation?.nodes
 
-  useEffect(() => {
-    if (ssspResult) {
-      const normalized = normalizeDistances(ssspResult)
-      setNormalizedSSSPResult({ ...ssspResult, normalizedDistances: normalized })
-    } else {
-      setNormalizedSSSPResult(null)
-    }
-  }, [ssspResult, normalizeDistances])
-
   // ===  Layout mode transition helpers ===
   const startLayoutTransition = useCallback((targetPositions: LayoutPosition[], durationMs: number) => {
     // The raw shared buffer: the transition interpolates server positions, and the drawn array is
@@ -336,13 +326,15 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   })
 
   // === Selection state + camera fly-to + search events ===
-  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef } = useGraphSelection({
+  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef, path } = useGraphSelection({
     graphData,
     nodeIdToIndexMap,
     nodePositionsRef,
     connectionCountMap,
     camera,
   })
+
+  const pathIds = useMemo(() => (path && pathNodeIds(path)), [path])
 
   // ADR-2183 D2: useGraphSelection is the sole writer of the selection and
   // neighbour emphasis sources; GraphManager only owns hover.
@@ -515,7 +507,8 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     visibleNodeIds: renderedNodeIds,
     graphTypeVisuals,
     nodeSize: nodeSettings?.nodeSize ?? 0.5,
-    selectedNodeId,
+    // A path is drawn by PathLine; the end node's other links would only hide it.
+    selectedNodeId: pathIds ? null : selectedNodeId,
     edgeFlowRef,
     highlightEdgeFlowRef,
     highlightEdgePoints,
@@ -691,7 +684,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
             hierarchyMap={hierarchyMap}
             nodeIdToIndexMap={nodeIdToIndexMap}
             settings={settings}
-            ssspResult={normalizedSSSPResult}
+            distances={distances}
             onPointerDown={handlePointerDown}
             onPointerMove={handleNodePointerMove}
             onPointerOut={handleNodePointerOut}
@@ -730,6 +723,11 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         bloom
       />
 
+      {pathIds && (
+        <PathLine ids={pathIds} nodeIdToIndexMap={nodeIdToIndexMap} nodePositionsRef={nodePositionsRef}
+          color={settings?.visualisation?.interaction?.selectionHighlightColor || '#00FFFF'} />
+      )}
+
       {/* ADR-2181/2182 overview: screen-space edges + node sprites over one GPU
           node source. Inferred-graph edges (urn:ngm:graph:ontology:inferred) ride
           the same path, dashed amber, gated by the InferencePanel toggle. */}
@@ -747,10 +745,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodes={knowledgeNodes}
         perNodeVisualModeMap={perNodeVisualModeMap}
         nodePositionsRef={nodePositionsRef}
-        nodeIdToIndexMap={nodeIdToIndexMap}
-        connectionCountMap={connectionCountMap}
-        hierarchyMap={hierarchyMap}
-        settings={settings}
         nodeColorSourceRef={knowledgeGemRef}
       />
 
@@ -784,7 +778,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         connectionCountMap={connectionCountMap}
         hierarchyMap={hierarchyMap}
         graphTypeVisuals={graphTypeVisuals}
-        ssspResult={normalizedSSSPResult}
+        distances={distances}
       />
     </>
   )

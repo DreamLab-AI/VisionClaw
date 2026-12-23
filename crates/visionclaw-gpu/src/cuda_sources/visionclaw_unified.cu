@@ -163,6 +163,35 @@ __device__ ConstraintIndexView g_constraint_index = {nullptr, nullptr};
 // index, so `force_pass_kernel` keeps its 30 parameters.
 __device__ const float* g_edge_rest_snapshot = nullptr;
 
+// Optional inputs of both force kernels that are not among their frozen parameters, bound by the
+// host as one object (bind_force_extras). nullptr = the input is absent.
+struct ForceExtras {
+    // Class metadata for force_pass_with_stability_kernel, whose signature has no class
+    // parameters. force_pass_kernel takes the same buffers as parameters.
+    const int* class_id;
+    const float* class_charge;
+    // Each node's total repulsion, already summed by repulsion_all_pairs_kernel this step. When
+    // bound, both kernels add it instead of walking the grid, and read no grid buffer.
+    const float* repulsion_x;
+    const float* repulsion_y;
+    const float* repulsion_z;
+    // While the hold overlay's springs run: the pinned mask, in which HOLD_MASK_HELD marks a node
+    // somebody is holding, and the share of a neighbour's spring stiffness that follows the hand.
+    const int* hold_mask;
+    float hold_follow_share;
+};
+#define HOLD_MASK_HELD 2
+// Above this many links a neighbour's follow share fades as 1/links: one small node in the hand
+// must not tow a hub, and with it the whole graph.
+#define HOLD_FOLLOW_FULL_LINKS 64.0f
+__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.0f};
+
+// The iteration at which the current anneal began. Read only by the temperature decay in
+// integrate_pass_kernel: c_params.iteration counts every step since the engine started, so a
+// decay over it alone reached zero within minutes and the temperature setting then did nothing.
+// The host moves it when a temperature setting or the graph changes, or on a reheat.
+__device__ int g_anneal_start = 0;
+
 // Constraint kinds enum — LIVE-KERNEL numbering. The OWL→constraint mapper
 // (ADR-098 D1) emits these integers DIRECTLY; it does NOT route through the
 // divergent domain `ConstraintKind` enum (verified-topology break #3). The old
@@ -457,7 +486,126 @@ __device__ __forceinline__ float edge_spring_scale(
     return spring_force_mag / dist;
 }
 
-__global__ void force_pass_kernel(
+// One pair's repulsion, added to `total_force`: the short-range separation push, then the
+// ForceAtlas2 law (LinLog mode with node degrees) or the classic law with class modulation.
+// The caller has checked 1e-6 < dist_sq < cutoff^2. Every repulsion path uses this, so the law is
+// written once.
+__device__ __forceinline__ void add_pair_repulsion(
+    const float3 diff,          // my position - the other node's
+    const float dist_sq,
+    const int idx,
+    const int other,
+    const float* __restrict__ node_degrees,
+    const int* __restrict__ class_id,
+    const float* __restrict__ class_charge,
+    float3& total_force)
+{
+    const float dist = sqrtf(dist_sq);
+
+    // Short-range hard separation: when two nodes are
+    // closer than separation_radius, apply a strong
+    // linear push so they cannot overlap. The force
+    // scales with the penetration depth and is capped
+    // by max_force. This consumes c_params.separation_radius
+    // (previously uploaded but never read).
+    if (c_params.separation_radius > 0.0f && dist < c_params.separation_radius) {
+        const float penetration = (c_params.separation_radius - dist) / c_params.separation_radius;
+        float sep_force = c_params.max_force * penetration;
+        sep_force = fminf(sep_force, c_params.max_force);
+        const float sep_scale = sep_force / dist;
+        total_force.x = fmaf(diff.x, sep_scale, total_force.x);
+        total_force.y = fmaf(diff.y, sep_scale, total_force.y);
+        total_force.z = fmaf(diff.z, sep_scale, total_force.z);
+    }
+
+    float repulsion;
+
+    if (c_params.lin_log_mode && node_degrees != nullptr) {
+        // FA2 degree-scaled repulsion:
+        // repulsion = scaling_ratio * (deg_i + 1) * (deg_j + 1) / dist
+        const float deg_i = node_degrees[idx] + 1.0f;
+        const float deg_j = node_degrees[other] + 1.0f;
+        repulsion = c_params.scaling_ratio * deg_i * deg_j / (dist + c_params.repulsion_softening_epsilon);
+    } else {
+        // Classic repulsion with optional domain-aware and charge modulation
+        repulsion = c_params.repel_k / (dist_sq + c_params.repulsion_softening_epsilon);
+
+        // Domain-aware repulsion: same-domain nodes repel less,
+        // different-domain nodes repel more, creating natural clusters.
+        if (class_id != nullptr && class_id[idx] != 0 && class_id[other] != 0) {
+            if (class_id[idx] == class_id[other]) {
+                // Same domain: reduce repulsion by 90% → tight domain clusters
+                repulsion *= 0.1f;
+            } else {
+                // Different domain: increase repulsion by 200% → strong separation
+                repulsion *= 3.0f;
+            }
+        } else {
+            // Fallback to charge-based modulation for unclassified nodes
+            const float my_charge = (class_charge != nullptr) ? class_charge[idx] : 1.0f;
+            const float neighbor_charge = (class_charge != nullptr) ? class_charge[other] : 1.0f;
+            repulsion *= my_charge * neighbor_charge;
+        }
+    }
+
+    // Prevent repulsion force overflow when nodes are too close
+    repulsion = fminf(repulsion, c_params.max_force);
+
+    // Safety check for NaN/Inf - use FMA for force accumulation
+    if (isfinite(repulsion) && dist > 0.0f) {
+        const float force_scale = repulsion / dist;
+        total_force.x = fmaf(diff.x, force_scale, total_force.x);
+        total_force.y = fmaf(diff.y, force_scale, total_force.y);
+        total_force.z = fmaf(diff.z, force_scale, total_force.z);
+    }
+}
+
+// Repulsion alone, summed over every other node in index order. When the cutoff spans most of the
+// scene the 3x3x3 stencil visits most nodes anyway, each through the sorted-index indirection, and
+// this plain loop over contiguous arrays is several times faster. Same cutoff, floor and pair law
+// as the grid walk; only the order of summation differs. The host binds the output through
+// g_force_extras. `compute_mask` has the meaning it has on force_pass_kernel.
+__global__ void repulsion_all_pairs_kernel(
+    const float* __restrict__ pos_in_x,
+    const float* __restrict__ pos_in_y,
+    const float* __restrict__ pos_in_z,
+    float* __restrict__ repulsion_x,
+    float* __restrict__ repulsion_y,
+    float* __restrict__ repulsion_z,
+    const int num_nodes,
+    const int* __restrict__ class_id,
+    const float* __restrict__ class_charge,
+    const float* __restrict__ node_degrees,
+    const int* __restrict__ compute_mask,
+    const int mask_len)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (compute_mask != nullptr) {
+        if (idx >= mask_len) return;
+        idx = compute_mask[idx];
+    }
+    if (idx < 0 || idx >= num_nodes) return;
+
+    const float3 my_pos = make_vec3(pos_in_x[idx], pos_in_y[idx], pos_in_z[idx]);
+    const float cutoff_sq = c_params.repulsion_cutoff * c_params.repulsion_cutoff;
+    float3 total = make_vec3(0.0f, 0.0f, 0.0f);
+    for (int other = 0; other < num_nodes; ++other) {
+        const float3 diff = vec3_sub(my_pos, make_vec3(pos_in_x[other], pos_in_y[other], pos_in_z[other]));
+        const float dist_sq = vec3_length_sq(diff);
+        if (other != idx && dist_sq < cutoff_sq && dist_sq > 1e-6f) {
+            add_pair_repulsion(diff, dist_sq, idx, other, node_degrees, class_id, class_charge, total);
+        }
+    }
+    repulsion_x[idx] = total.x;
+    repulsion_y[idx] = total.y;
+    repulsion_z[idx] = total.z;
+}
+
+// The whole force on one node. Both force kernels are this function and nothing else, apart from
+// the stability kernel's global skip, so a layout cannot change its laws when the stability bypass
+// ends. The parameters are documented on force_pass_kernel.
+__device__ __forceinline__ void write_node_force(
+    const int idx,
     const float* __restrict__ pos_in_x,
     const float* __restrict__ pos_in_y,
     const float* __restrict__ pos_in_z,
@@ -475,47 +623,24 @@ __global__ void force_pass_kernel(
     const int num_nodes,
     const float* __restrict__ d_sssp_dist,
     const ConstraintData* __restrict__ constraints,
-    const int num_constraints,   // kept for the frozen 30-parameter ABI; the loop is bounded by g_constraint_index
-    // Constraint telemetry buffers (optional, can be nullptr)
-    float* __restrict__ constraint_violations,   // [num_constraints] violation magnitudes
-    float* __restrict__ constraint_energy,       // [num_constraints] energy values
-    float* __restrict__ node_constraint_force,   // [num_nodes] total constraint force per node
-    // Ontology class metadata for class-based physics
-    const int* __restrict__ class_id,            // [num_nodes] OWL class IDs
-    const float* __restrict__ class_charge,      // [num_nodes] class-specific charge modifiers
-    const float* __restrict__ class_mass,        // [num_nodes] class-specific mass modifiers
-    // FA2: node degree buffer for degree-scaled repulsion (nullptr = use classic repulsion)
-    const float* __restrict__ node_degrees,      // [num_nodes] sum of incident edge weights
-    // Per-population spring strength multiplier (nullptr = uniform 1.0). Lets the
-    // Knowledge/Ontology/Agent spring sliders act independently — applied to BOTH
-    // the LinLog and Hooke attraction paths so the slider is never inert.
-    const float* __restrict__ spring_scale,      // [num_nodes] per-node spring multiplier
-    // ADR-070 D3.1 (P2) sparse compute mask (Epic E.4 persona masking).
-    // When compute_mask != nullptr, thread t evaluates node compute_mask[t]
-    // instead of node t, so hidden nodes cost no force computation. The host
-    // builds the mask as visible-nodes ∪ their 1-hop neighbours, so the force
-    // field felt by visible nodes stays coherent (ADR-070 §Risks). nullptr /
-    // mask_len 0 = evaluate every node (identical to the pre-D3.1 behaviour).
-    const int* __restrict__ compute_mask,        // [mask_len] node indices to evaluate
-    const int mask_len,
-    // PHASE 2 DAG radial bias: per-node hierarchy rank (nullptr = no bias). Rank
-    // 0 = root, deeper = further out; < 0 = not in the hierarchy (no bias).
+    float* __restrict__ constraint_violations,
+    float* __restrict__ constraint_energy,
+    float* __restrict__ node_constraint_force,
+    const int* __restrict__ class_id,
+    const float* __restrict__ class_charge,
+    const float* __restrict__ node_degrees,
+    const float* __restrict__ spring_scale,
     const float* __restrict__ node_rank,
-    // ADR-141 P2 stratified planes: per-node centered plane offset (nullptr =
-    // no bias). NaN = node not assigned to any plane (no force).
     const float* __restrict__ node_plane)
 {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (compute_mask != nullptr) {
-        if (idx >= mask_len) return;
-        idx = compute_mask[idx];
-    }
-    if (idx < 0 || idx >= num_nodes) return;
-
     float3 my_pos = make_vec3(pos_in_x[idx], pos_in_y[idx], pos_in_z[idx]);
     float3 total_force = make_vec3(0.0f, 0.0f, 0.0f);
 
-    if (c_params.feature_flags & FeatureFlags::ENABLE_REPULSION) {
+    const ForceExtras repulsion = g_force_extras;
+    if (repulsion.repulsion_x != nullptr) {
+        total_force = make_vec3(repulsion.repulsion_x[idx], repulsion.repulsion_y[idx],
+                                repulsion.repulsion_z[idx]);
+    } else if (c_params.feature_flags & FeatureFlags::ENABLE_REPULSION) {
         int my_cell_key = cell_keys[idx];
         int grid_x = my_cell_key % grid_dims.x;
         int grid_y = (my_cell_key / grid_dims.x) % grid_dims.y;
@@ -549,64 +674,8 @@ __global__ void force_pass_kernel(
                             const float dist_sq = vec3_length_sq(diff);
 
                             if (dist_sq < c_params.repulsion_cutoff * c_params.repulsion_cutoff && dist_sq > 1e-6f) {
-                                const float dist = sqrtf(dist_sq);
-
-                                // Short-range hard separation: when two nodes are
-                                // closer than separation_radius, apply a strong
-                                // linear push so they cannot overlap. The force
-                                // scales with the penetration depth and is capped
-                                // by max_force. This consumes c_params.separation_radius
-                                // (previously uploaded but never read).
-                                if (c_params.separation_radius > 0.0f && dist < c_params.separation_radius) {
-                                    const float penetration = (c_params.separation_radius - dist) / c_params.separation_radius;
-                                    float sep_force = c_params.max_force * penetration;
-                                    sep_force = fminf(sep_force, c_params.max_force);
-                                    const float sep_scale = sep_force / dist;
-                                    total_force.x = fmaf(diff.x, sep_scale, total_force.x);
-                                    total_force.y = fmaf(diff.y, sep_scale, total_force.y);
-                                    total_force.z = fmaf(diff.z, sep_scale, total_force.z);
-                                }
-
-                                float repulsion;
-
-                                if (c_params.lin_log_mode && node_degrees != nullptr) {
-                                    // FA2 degree-scaled repulsion:
-                                    // repulsion = scaling_ratio * (deg_i + 1) * (deg_j + 1) / dist
-                                    const float deg_i = node_degrees[idx] + 1.0f;
-                                    const float deg_j = node_degrees[neighbor_idx] + 1.0f;
-                                    repulsion = c_params.scaling_ratio * deg_i * deg_j / (dist + c_params.repulsion_softening_epsilon);
-                                } else {
-                                    // Classic repulsion with optional domain-aware and charge modulation
-                                    repulsion = c_params.repel_k / (dist_sq + c_params.repulsion_softening_epsilon);
-
-                                    // Domain-aware repulsion: same-domain nodes repel less,
-                                    // different-domain nodes repel more, creating natural clusters.
-                                    if (class_id != nullptr && class_id[idx] != 0 && class_id[neighbor_idx] != 0) {
-                                        if (class_id[idx] == class_id[neighbor_idx]) {
-                                            // Same domain: reduce repulsion by 90% → tight domain clusters
-                                            repulsion *= 0.1f;
-                                        } else {
-                                            // Different domain: increase repulsion by 200% → strong separation
-                                            repulsion *= 3.0f;
-                                        }
-                                    } else {
-                                        // Fallback to charge-based modulation for unclassified nodes
-                                        const float my_charge = (class_charge != nullptr) ? class_charge[idx] : 1.0f;
-                                        const float neighbor_charge = (class_charge != nullptr) ? class_charge[neighbor_idx] : 1.0f;
-                                        repulsion *= my_charge * neighbor_charge;
-                                    }
-                                }
-
-                                // Prevent repulsion force overflow when nodes are too close
-                                repulsion = fminf(repulsion, c_params.max_force);
-
-                                // Safety check for NaN/Inf - use FMA for force accumulation
-                                if (isfinite(repulsion) && dist > 0.0f) {
-                                    const float force_scale = repulsion / dist;
-                                    total_force.x = fmaf(diff.x, force_scale, total_force.x);
-                                    total_force.y = fmaf(diff.y, force_scale, total_force.y);
-                                    total_force.z = fmaf(diff.z, force_scale, total_force.z);
-                                }
+                                add_pair_repulsion(diff, dist_sq, idx, neighbor_idx, node_degrees,
+                                                   class_id, class_charge, total_force);
                             }
                         }
                     }
@@ -628,6 +697,17 @@ __global__ void force_pass_kernel(
         
         const float* __restrict__ rest_snapshot = g_edge_rest_snapshot;
 
+        // The hand leads (ADR-2169 item 11). With every spring equal, a held node's neighbour is
+        // pulled by one spring and held back by all its others, so it follows by about one over
+        // its link count. Here that neighbour gives a fixed share of its total stiffness to the
+        // held link and scales the rest down to match: the follow no longer depends on how many
+        // links there are, and the stiffness the integrator sees is unchanged.
+        const int* __restrict__ hold_mask = (rest_snapshot != nullptr) ? repulsion.hold_mask : nullptr;
+        float3 overlay_sum = make_vec3(0.0f, 0.0f, 0.0f);   // sum of w * s * stretch * direction
+        float3 held_stretch = make_vec3(0.0f, 0.0f, 0.0f);  // the same without w * s, held links only
+        float stiffness = 0.0f;
+        int held_links = 0;
+
         // Unroll edge iteration for better instruction-level parallelism
         #pragma unroll 4
         for (int i = start_edge; i < end_edge; ++i) {
@@ -647,7 +727,26 @@ __global__ void force_pass_kernel(
                 total_force.x = fmaf(diff.x, force_scale, total_force.x);
                 total_force.y = fmaf(diff.y, force_scale, total_force.y);
                 total_force.z = fmaf(diff.z, force_scale, total_force.z);
+
+                if (hold_mask != nullptr) {
+                    const float ws = edge_weights[i] * s;
+                    const float3 stretch = vec3_scale(diff, (dist - rest_snapshot[i]) / dist);
+                    overlay_sum = vec3_add(overlay_sum, vec3_scale(stretch, ws));
+                    stiffness += ws;
+                    if (hold_mask[neighbor_idx] == HOLD_MASK_HELD) {
+                        held_stretch = vec3_add(held_stretch, stretch);
+                        ++held_links;
+                    }
+                }
             }
+        }
+
+        if (held_links > 0) {
+            const float3 lead = vec3_scale(held_stretch, stiffness / (float)held_links);
+            const float share = repulsion.hold_follow_share *
+                fminf(1.0f, HOLD_FOLLOW_FULL_LINKS / (float)(end_edge - start_edge));
+            total_force = vec3_add(total_force,
+                vec3_scale(vec3_sub(lead, overlay_sum), c_params.spring_k * share));
         }
     }
     
@@ -664,7 +763,7 @@ __global__ void force_pass_kernel(
 
     // Constraint force accumulation
     float total_constraint_force_magnitude = 0.0f;
-    if (c_params.feature_flags & FeatureFlags::ENABLE_CONSTRAINTS) {
+    if ((c_params.feature_flags & FeatureFlags::ENABLE_CONSTRAINTS) && constraints != nullptr) {
         const ConstraintIndexView cn = g_constraint_index;
         // Unbound (offsets == nullptr) = no constraints: zero iterations.
         const int cn_begin = (cn.offsets != nullptr) ? cn.offsets[idx] : 0;
@@ -864,6 +963,69 @@ __global__ void force_pass_kernel(
     if (node_constraint_force != nullptr) {
         node_constraint_force[idx] = total_constraint_force_magnitude;
     }
+}
+
+__global__ void force_pass_kernel(
+    const float* __restrict__ pos_in_x,
+    const float* __restrict__ pos_in_y,
+    const float* __restrict__ pos_in_z,
+    float* __restrict__ force_out_x,
+    float* __restrict__ force_out_y,
+    float* __restrict__ force_out_z,
+    const int* __restrict__ cell_start,
+    const int* __restrict__ cell_end,
+    const int* __restrict__ sorted_node_indices,
+    const int* __restrict__ cell_keys,
+    const int3 grid_dims,
+    const int* __restrict__ edge_row_offsets,
+    const int* __restrict__ edge_col_indices,
+    const float* __restrict__ edge_weights,
+    const int num_nodes,
+    const float* __restrict__ d_sssp_dist,
+    const ConstraintData* __restrict__ constraints,
+    const int num_constraints,   // kept for the frozen 30-parameter ABI; the loop is bounded by g_constraint_index
+    // Constraint telemetry buffers (optional, can be nullptr)
+    float* __restrict__ constraint_violations,   // [num_constraints] violation magnitudes
+    float* __restrict__ constraint_energy,       // [num_constraints] energy values
+    float* __restrict__ node_constraint_force,   // [num_nodes] total constraint force per node
+    // Ontology class metadata for class-based physics
+    const int* __restrict__ class_id,            // [num_nodes] OWL class IDs
+    const float* __restrict__ class_charge,      // [num_nodes] class-specific charge modifiers
+    const float* __restrict__ class_mass,        // [num_nodes] class-specific mass modifiers
+    // FA2: node degree buffer for degree-scaled repulsion (nullptr = use classic repulsion)
+    const float* __restrict__ node_degrees,      // [num_nodes] sum of incident edge weights
+    // Per-population spring strength multiplier (nullptr = uniform 1.0). Lets the
+    // Knowledge/Ontology/Agent spring sliders act independently — applied to BOTH
+    // the LinLog and Hooke attraction paths so the slider is never inert.
+    const float* __restrict__ spring_scale,      // [num_nodes] per-node spring multiplier
+    // ADR-070 D3.1 (P2) sparse compute mask (Epic E.4 persona masking).
+    // When compute_mask != nullptr, thread t evaluates node compute_mask[t]
+    // instead of node t, so hidden nodes cost no force computation. The host
+    // builds the mask as visible-nodes ∪ their 1-hop neighbours, so the force
+    // field felt by visible nodes stays coherent (ADR-070 §Risks). nullptr /
+    // mask_len 0 = evaluate every node (identical to the pre-D3.1 behaviour).
+    const int* __restrict__ compute_mask,        // [mask_len] node indices to evaluate
+    const int mask_len,
+    // PHASE 2 DAG radial bias: per-node hierarchy rank (nullptr = no bias). Rank
+    // 0 = root, deeper = further out; < 0 = not in the hierarchy (no bias).
+    const float* __restrict__ node_rank,
+    // ADR-141 P2 stratified planes: per-node centered plane offset (nullptr =
+    // no bias). NaN = node not assigned to any plane (no force).
+    const float* __restrict__ node_plane)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (compute_mask != nullptr) {
+        if (idx >= mask_len) return;
+        idx = compute_mask[idx];
+    }
+    if (idx < 0 || idx >= num_nodes) return;
+
+    write_node_force(
+        idx, pos_in_x, pos_in_y, pos_in_z, force_out_x, force_out_y, force_out_z, cell_start,
+        cell_end, sorted_node_indices, cell_keys, grid_dims, edge_row_offsets, edge_col_indices,
+        edge_weights, num_nodes, d_sssp_dist, constraints, constraint_violations,
+        constraint_energy, node_constraint_force, class_id, class_charge, node_degrees,
+        spring_scale, node_rank, node_plane);
 }
 
 // =============================================================================
@@ -1104,14 +1266,14 @@ __global__ void integrate_pass_kernel(
     }
 
     // Simulated-annealing jitter: per-node random velocity perturbation whose
-    // magnitude is proportional to temperature and decays with iteration via
-    // cooling_rate. Consumes c_params.temperature (previously uploaded but never
+    // magnitude is proportional to temperature and decays, via cooling_rate, with
+    // the steps taken since the anneal began (g_anneal_start). Consumes c_params.temperature (previously uploaded but never
     // read by the kernel). Uses the shared c_params.seed so runs are reproducible.
     if (c_params.temperature > 0.0f) {
-        // Exponential anneal: effective_temp = temperature * (1 - cooling_rate)^iteration.
+        // Exponential anneal: effective_temp = temperature * (1 - cooling_rate)^(steps since start).
         float decay = 1.0f - c_params.cooling_rate;
         decay = fmaxf(decay, 0.0f);
-        float effective_temp = c_params.temperature * powf(decay, (float)c_params.iteration);
+        float effective_temp = c_params.temperature * powf(decay, (float)(c_params.iteration - g_anneal_start));
         if (effective_temp > 1e-6f) {
             curandState rng;
             // Unique, reproducible per-node/per-iteration sequence.
@@ -1302,500 +1464,9 @@ void thrust_exclusive_scan(
 // K-means Clustering Kernels
 // =============================================================================
 
-/**
- * Initialize K-means centroids using K-means++ algorithm
- * Grid: (k, 1, 1), Block: (256, 1, 1) where k = num_clusters
- * Each block initializes one centroid
- */
-__global__ void init_centroids_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    float* __restrict__ centroids_x,
-    float* __restrict__ centroids_y,
-    float* __restrict__ centroids_z,
-    float* __restrict__ min_distances,
-    int* __restrict__ selected_nodes,
-    const int num_nodes,
-    const int num_clusters,
-    const int current_centroid,
-    const unsigned int seed)
-{
-    const int k = blockIdx.x; // Current centroid index
-    const int tid = threadIdx.x;
-    const int block_size = blockDim.x;
-    
-    // Shared memory for reduction operations
-    extern __shared__ float shared_data[];
-    float* shared_distances = shared_data;
-    
-    if (current_centroid == 0 && k == 0) {
-        // First centroid: select random node
-        if (tid == 0) {
-            curandState state;
-            curand_init(seed, 0, 0, &state);
-            int selected = curand(&state) % num_nodes;
-            selected_nodes[0] = selected;
-            centroids_x[0] = pos_x[selected];
-            centroids_y[0] = pos_y[selected];
-            centroids_z[0] = pos_z[selected];
-        }
-        return;
-    }
-    
-    if (k != current_centroid) return; // Only one block processes current centroid
-    
-    // Calculate distances to nearest existing centroid for all nodes
-    for (int node = tid; node < num_nodes; node += block_size) {
-        float min_dist = FLT_MAX;
-        
-        // Find distance to nearest existing centroid
-        for (int c = 0; c < current_centroid; c++) {
-            float dx = pos_x[node] - centroids_x[c];
-            float dy = pos_y[node] - centroids_y[c];
-            float dz = pos_z[node] - centroids_z[c];
-            float dist = dx * dx + dy * dy + dz * dz;
-            min_dist = fminf(min_dist, dist);
-        }
-        
-        min_distances[node] = min_dist;
-    }
-    
-    __syncthreads();
-    
-    // Sum all squared distances for probability normalization
-    float total_dist = 0.0f;
-    for (int node = tid; node < num_nodes; node += block_size) {
-        total_dist += min_distances[node];
-    }
-    
-    // Block-level reduction to sum distances
-    shared_distances[tid] = total_dist;
-    __syncthreads();
-    
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_distances[tid] += shared_distances[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    if (tid == 0) {
-        float total_sum = shared_distances[0];
-        
-        // Generate random threshold for selection
-        curandState state;
-        curand_init(seed + current_centroid, 0, 0, &state);
-        float threshold = curand_uniform(&state) * total_sum;
-        
-        // Select node based on probability proportional to squared distance
-        float cumulative = 0.0f;
-        int selected = 0;
-        for (int node = 0; node < num_nodes; node++) {
-            cumulative += min_distances[node];
-            if (cumulative >= threshold) {
-                selected = node;
-                break;
-            }
-        }
-        
-        selected_nodes[current_centroid] = selected;
-        centroids_x[current_centroid] = pos_x[selected];
-        centroids_y[current_centroid] = pos_y[selected];
-        centroids_z[current_centroid] = pos_z[selected];
-    }
-}
-
-/**
- * Assign nodes to nearest centroid cluster
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each thread processes one node
- */
-__global__ void assign_clusters_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const float* __restrict__ centroids_x,
-    const float* __restrict__ centroids_y,
-    const float* __restrict__ centroids_z,
-    int* __restrict__ cluster_assignments,
-    float* __restrict__ distances_to_centroid,
-    const int num_nodes,
-    const int num_clusters)
-{
-    const int node_idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (node_idx >= num_nodes) return;
-    
-    float node_x = pos_x[node_idx];
-    float node_y = pos_y[node_idx];
-    float node_z = pos_z[node_idx];
-    
-    float min_dist = FLT_MAX;
-    int best_cluster = 0;
-    
-    // Find nearest centroid
-    for (int k = 0; k < num_clusters; k++) {
-        float dx = node_x - centroids_x[k];
-        float dy = node_y - centroids_y[k];
-        float dz = node_z - centroids_z[k];
-        float dist = dx * dx + dy * dy + dz * dz;
-        
-        if (dist < min_dist) {
-            min_dist = dist;
-            best_cluster = k;
-        }
-    }
-    
-    cluster_assignments[node_idx] = best_cluster;
-    distances_to_centroid[node_idx] = sqrtf(min_dist);
-}
-
-/**
- * Update centroids based on cluster assignments
- * Grid: (num_clusters, 1, 1), Block: (256, 1, 1)
- * Each block processes one cluster centroid
- */
-__global__ void update_centroids_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const int* __restrict__ cluster_assignments,
-    float* __restrict__ centroids_x,
-    float* __restrict__ centroids_y,
-    float* __restrict__ centroids_z,
-    int* __restrict__ cluster_sizes,
-    const int num_nodes,
-    const int num_clusters)
-{
-    const int cluster_id = blockIdx.x;
-    const int tid = threadIdx.x;
-    const int block_size = blockDim.x;
-    
-    if (cluster_id >= num_clusters) return;
-    
-    // Shared memory for reduction
-    extern __shared__ float shared_mem[];
-    float* shared_x = shared_mem;
-    float* shared_y = shared_mem + block_size;
-    float* shared_z = shared_mem + 2 * block_size;
-    int* shared_count = (int*)(shared_mem + 3 * block_size);
-    
-    // Initialize shared memory
-    shared_x[tid] = 0.0f;
-    shared_y[tid] = 0.0f;
-    shared_z[tid] = 0.0f;
-    shared_count[tid] = 0;
-    
-    // Accumulate positions for nodes assigned to this cluster
-    for (int node = tid; node < num_nodes; node += block_size) {
-        if (cluster_assignments[node] == cluster_id) {
-            shared_x[tid] += pos_x[node];
-            shared_y[tid] += pos_y[node];
-            shared_z[tid] += pos_z[node];
-            shared_count[tid]++;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_x[tid] += shared_x[tid + s];
-            shared_y[tid] += shared_y[tid + s];
-            shared_z[tid] += shared_z[tid + s];
-            shared_count[tid] += shared_count[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Update centroid
-    if (tid == 0) {
-        int count = shared_count[0];
-        if (count > 0) {
-            centroids_x[cluster_id] = shared_x[0] / count;
-            centroids_y[cluster_id] = shared_y[0] / count;
-            centroids_z[cluster_id] = shared_z[0] / count;
-            cluster_sizes[cluster_id] = count;
-        } else {
-            // Keep previous centroid if no nodes assigned
-            cluster_sizes[cluster_id] = 0;
-        }
-    }
-}
-
-/**
- * Compute inertia (sum of squared distances to centroids)
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each block computes partial inertia, needs reduction afterward
- */
-__global__ void compute_inertia_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const float* __restrict__ centroids_x,
-    const float* __restrict__ centroids_y,
-    const float* __restrict__ centroids_z,
-    const int* __restrict__ cluster_assignments,
-    float* __restrict__ partial_inertia,
-    const int num_nodes)
-{
-    const int tid = threadIdx.x;
-    const int block_id = blockIdx.x;
-    const int block_size = blockDim.x;
-    const int start = block_id * block_size;
-    const int end = min(start + block_size, num_nodes);
-    
-    extern __shared__ float shared_inertia[];
-    shared_inertia[tid] = 0.0f;
-    
-    // Compute squared distances for nodes in this block
-    for (int node = start + tid; node < end; node += block_size) {
-        if (node < num_nodes) {
-            int cluster = cluster_assignments[node];
-            float dx = pos_x[node] - centroids_x[cluster];
-            float dy = pos_y[node] - centroids_y[cluster];
-            float dz = pos_z[node] - centroids_z[cluster];
-            shared_inertia[tid] += dx * dx + dy * dy + dz * dz;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s && tid + s < block_size) {
-            shared_inertia[tid] += shared_inertia[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Store partial result
-    if (tid == 0) {
-        partial_inertia[block_id] = shared_inertia[0];
-    }
-}
-
 // =============================================================================
 // Anomaly Detection Kernels
 // =============================================================================
-
-/**
- * Compute Local Outlier Factor (LOF) for anomaly detection
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each thread processes one node
- */
-__global__ void compute_lof_kernel(
-    const float* __restrict__ pos_x,
-    const float* __restrict__ pos_y,
-    const float* __restrict__ pos_z,
-    const int* __restrict__ sorted_node_indices,
-    const int* __restrict__ cell_start,
-    const int* __restrict__ cell_end,
-    const int* __restrict__ cell_keys,
-    const int3 grid_dims,
-    float* __restrict__ lof_scores,
-    float* __restrict__ local_densities,
-    const int num_nodes,
-    const int k_neighbors,
-    const float radius)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-    
-    float3 my_pos = make_vec3(pos_x[idx], pos_y[idx], pos_z[idx]);
-    
-    // Arrays for k-nearest neighbors (using fixed-size for GPU efficiency)
-    const int MAX_K = 32; // Compile-time constant
-    float neighbor_dists[MAX_K];
-    int neighbor_indices[MAX_K];
-    int actual_k = min(k_neighbors, MAX_K);
-    
-    // Initialize neighbor arrays
-    for (int i = 0; i < actual_k; i++) {
-        neighbor_dists[i] = FLT_MAX;
-        neighbor_indices[i] = -1;
-    }
-    
-    // Get my grid cell
-    int my_cell_key = cell_keys[idx];
-    int grid_x = my_cell_key % grid_dims.x;
-    int grid_y = (my_cell_key / grid_dims.x) % grid_dims.y;
-    int grid_z = my_cell_key / (grid_dims.x * grid_dims.y);
-    
-    // Search neighboring cells for k-nearest neighbors
-    for (int z = -1; z <= 1; ++z) {
-        for (int y = -1; y <= 1; ++y) {
-            for (int x = -1; x <= 1; ++x) {
-                int neighbor_grid_x = grid_x + x;
-                int neighbor_grid_y = grid_y + y;
-                int neighbor_grid_z = grid_z + z;
-                
-                if (neighbor_grid_x >= 0 && neighbor_grid_x < grid_dims.x &&
-                    neighbor_grid_y >= 0 && neighbor_grid_y < grid_dims.y &&
-                    neighbor_grid_z >= 0 && neighbor_grid_z < grid_dims.z) {
-                    
-                    int neighbor_cell_key = neighbor_grid_z * grid_dims.y * grid_dims.x + 
-                                          neighbor_grid_y * grid_dims.x + neighbor_grid_x;
-                    int start = cell_start[neighbor_cell_key];
-                    int end = cell_end[neighbor_cell_key];
-                    
-                    for (int j = start; j < end; ++j) {
-                        int neighbor_idx = sorted_node_indices[j];
-                        if (idx == neighbor_idx) continue;
-                        
-                        float3 neighbor_pos = make_vec3(pos_x[neighbor_idx], pos_y[neighbor_idx], pos_z[neighbor_idx]);
-                        float3 diff = vec3_sub(my_pos, neighbor_pos);
-                        float dist = vec3_length(diff);
-                        
-                        if (dist <= radius) {
-                            // Insert into k-nearest neighbors if closer than furthest current neighbor
-                            if (dist < neighbor_dists[actual_k - 1]) {
-                                neighbor_dists[actual_k - 1] = dist;
-                                neighbor_indices[actual_k - 1] = neighbor_idx;
-                                
-                                // Bubble sort to maintain order (small k makes this efficient)
-                                for (int i = actual_k - 1; i > 0 && neighbor_dists[i] < neighbor_dists[i-1]; i--) {
-                                    float temp_dist = neighbor_dists[i];
-                                    int temp_idx = neighbor_indices[i];
-                                    neighbor_dists[i] = neighbor_dists[i-1];
-                                    neighbor_indices[i] = neighbor_indices[i-1];
-                                    neighbor_dists[i-1] = temp_dist;
-                                    neighbor_indices[i-1] = temp_idx;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    // Compute k-distance (distance to k-th nearest neighbor)
-    float k_dist = 0.0f;
-    int valid_neighbors = 0;
-    for (int i = 0; i < actual_k && neighbor_indices[i] != -1; i++) {
-        k_dist = neighbor_dists[i]; // Last valid distance is k-distance
-        valid_neighbors++;
-    }
-    
-    if (valid_neighbors == 0) {
-        lof_scores[idx] = 1.0f; // Normal score for isolated nodes
-        local_densities[idx] = 0.0f;
-        return;
-    }
-    
-    // Compute local reachability density (LRD)
-    float sum_reach_dist = 0.0f;
-    for (int i = 0; i < valid_neighbors; i++) {
-        // Reachability distance = max(k-distance(neighbor), actual_distance)
-        // For simplicity, we approximate neighbor k-distances with current k_dist
-        float reach_dist = fmaxf(k_dist, neighbor_dists[i]);
-        sum_reach_dist += reach_dist;
-    }
-    
-    float lrd = valid_neighbors / (sum_reach_dist + 1e-6f); // Add epsilon for stability
-    local_densities[idx] = lrd;
-    
-    // Compute LOF by comparing with neighbors' LRDs
-    // For GPU efficiency, we approximate neighbors' LRDs
-    float lof = 1.0f; // Default normal score
-    if (lrd > 1e-6f) {
-        float neighbor_lrd_sum = 0.0f;
-        
-        // Estimate neighbors' LRDs (simplified for GPU performance)
-        for (int i = 0; i < valid_neighbors; i++) {
-            // Approximate neighbor LRD based on local density estimation
-            float approx_neighbor_lrd = valid_neighbors / (neighbor_dists[i] * actual_k + 1e-6f);
-            neighbor_lrd_sum += approx_neighbor_lrd;
-        }
-        
-        float avg_neighbor_lrd = neighbor_lrd_sum / valid_neighbors;
-        lof = avg_neighbor_lrd / lrd;
-    }
-    
-    // Clamp LOF score for numerical stability
-    lof_scores[idx] = fminf(fmaxf(lof, c_params.lof_score_min), c_params.lof_score_max);
-}
-
-/**
- * Compute Z-score based anomaly detection
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Requires pre-computed mean and standard deviation
- */
-__global__ void compute_zscore_kernel(
-    const float* __restrict__ feature_values,
-    float* __restrict__ zscore_values,
-    const float mean_value,
-    const float std_value,
-    const int num_nodes)
-{
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= num_nodes) return;
-    
-    float feature = feature_values[idx];
-    
-    // Compute Z-score with numerical stability
-    if (std_value > 1e-6f) {
-        float zscore = (feature - mean_value) / std_value;
-        // Clamp extreme values for stability
-        zscore_values[idx] = fminf(fmaxf(zscore, -10.0f), 10.0f);
-    } else {
-        // If no variance, all values are normal
-        zscore_values[idx] = 0.0f;
-    }
-}
-
-/**
- * Compute feature statistics (mean, variance) for Z-score calculation
- * Grid: (ceil(num_nodes/256), 1, 1), Block: (256, 1, 1)
- * Each block computes partial sums, needs reduction afterward
- */
-__global__ void compute_feature_stats_kernel(
-    const float* __restrict__ feature_values,
-    float* __restrict__ partial_sums,
-    float* __restrict__ partial_sq_sums,
-    const int num_nodes)
-{
-    const int tid = threadIdx.x;
-    const int block_id = blockIdx.x;
-    const int block_size = blockDim.x;
-    const int start = block_id * block_size;
-    
-    extern __shared__ float shared_stats[];
-    float* shared_sum = shared_stats;
-    float* shared_sq_sum = shared_stats + block_size;
-    
-    // Initialize shared memory
-    shared_sum[tid] = 0.0f;
-    shared_sq_sum[tid] = 0.0f;
-    
-    // Accumulate values for this block
-    for (int i = start + tid; i < num_nodes; i += blockDim.x * gridDim.x) {
-        if (i < num_nodes) {
-            float val = feature_values[i];
-            shared_sum[tid] += val;
-            shared_sq_sum[tid] += val * val;
-        }
-    }
-    
-    __syncthreads();
-    
-    // Block-level reduction
-    for (int s = block_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_sum[tid] += shared_sum[tid + s];
-            shared_sq_sum[tid] += shared_sq_sum[tid + s];
-        }
-        __syncthreads();
-    }
-    
-    // Store partial results
-    if (tid == 0) {
-        partial_sums[block_id] = shared_sum[0];
-        partial_sq_sums[block_id] = shared_sq_sum[0];
-    }
-}
 
 // =============================================================================
 // Community Detection Kernels (Label Propagation Algorithm)
@@ -2230,8 +1901,8 @@ extern "C" __global__ void build_compute_mask_kernel(
 }
 
 /**
- * Optimized force kernel with integrated stability checking
- * Adds early exit for stable nodes to reduce computation
+ * force_pass_kernel with a global early exit for a system the stability gate found at rest.
+ * This is the kernel of a normal step; force_pass_kernel runs during the stability bypass.
  */
 __global__ void force_pass_with_stability_kernel(
     const float* __restrict__ pos_in_x,
@@ -2290,276 +1961,16 @@ __global__ void force_pass_with_stability_kernel(
         return;
     }
 
-    // Per-node stability check
-    float vx = vel_in_x[idx];
-    float vy = vel_in_y[idx];
-    float vz = vel_in_z[idx];
-    float vel_sq = vx * vx + vy * vy + vz * vz;
-    float min_vel_sq = c_params.min_velocity_threshold * c_params.min_velocity_threshold;
-
-    // Skip force calculation for nearly stationary nodes
-    if (vel_sq < min_vel_sq) {
-        force_out_x[idx] = 0.0f;
-        force_out_y[idx] = 0.0f;
-        force_out_z[idx] = 0.0f;
-        if (node_constraint_force != nullptr) node_constraint_force[idx] = 0.0f;
-        return;
-    }
-    
-    // Continue with normal force calculation for moving nodes
-    float3 my_pos = make_vec3(pos_in_x[idx], pos_in_y[idx], pos_in_z[idx]);
-    float3 total_force = make_vec3(0.0f, 0.0f, 0.0f);
-    
-    // Repulsion forces (spatial grid)
-    if (c_params.feature_flags & FeatureFlags::ENABLE_REPULSION) {
-        int my_cell_key = cell_keys[idx];
-        int grid_x = my_cell_key % grid_dims.x;
-        int grid_y = (my_cell_key / grid_dims.x) % grid_dims.y;
-        int grid_z = my_cell_key / (grid_dims.x * grid_dims.y);
-
-        for (int z = -1; z <= 1; ++z) {
-            for (int y = -1; y <= 1; ++y) {
-                for (int x = -1; x <= 1; ++x) {
-                    int neighbor_grid_x = grid_x + x;
-                    int neighbor_grid_y = grid_y + y;
-                    int neighbor_grid_z = grid_z + z;
-
-                    if (neighbor_grid_x >= 0 && neighbor_grid_x < grid_dims.x &&
-                        neighbor_grid_y >= 0 && neighbor_grid_y < grid_dims.y &&
-                        neighbor_grid_z >= 0 && neighbor_grid_z < grid_dims.z) {
-                        
-                        int neighbor_cell_key = neighbor_grid_z * grid_dims.y * grid_dims.x + 
-                                              neighbor_grid_y * grid_dims.x + neighbor_grid_x;
-                        int start = cell_start[neighbor_cell_key];
-                        int end = cell_end[neighbor_cell_key];
-
-                        for (int j = start; j < end; ++j) {
-                            int neighbor_idx = sorted_node_indices[j];
-                            if (idx == neighbor_idx) continue;
-
-                            float3 neighbor_pos = make_vec3(pos_in_x[neighbor_idx], 
-                                                          pos_in_y[neighbor_idx], 
-                                                          pos_in_z[neighbor_idx]);
-                            float3 diff = vec3_sub(my_pos, neighbor_pos);
-                            float dist_sq = vec3_length_sq(diff);
-
-                            if (dist_sq < c_params.repulsion_cutoff * c_params.repulsion_cutoff &&
-                                dist_sq > 1e-6f) {
-                                float dist = sqrtf(dist_sq);
-
-                                // Short-range hard separation (mirrors force_pass_kernel):
-                                // strong linear push when nodes are closer than
-                                // separation_radius. Consumes c_params.separation_radius.
-                                if (c_params.separation_radius > 0.0f && dist < c_params.separation_radius) {
-                                    const float penetration = (c_params.separation_radius - dist) / c_params.separation_radius;
-                                    float sep_force = fminf(c_params.max_force * penetration, c_params.max_force);
-                                    total_force = vec3_add(total_force, vec3_scale(diff, sep_force / dist));
-                                }
-
-                                float repulsion;
-
-                                if (c_params.lin_log_mode && node_degrees != nullptr) {
-                                    // FA2 degree-scaled repulsion
-                                    const float deg_i = node_degrees[idx] + 1.0f;
-                                    const float deg_j = node_degrees[neighbor_idx] + 1.0f;
-                                    repulsion = c_params.scaling_ratio * deg_i * deg_j / (dist + c_params.repulsion_softening_epsilon);
-                                } else {
-                                    repulsion = c_params.repel_k /
-                                        (dist_sq + c_params.repulsion_softening_epsilon);
-                                }
-                                repulsion = fminf(repulsion, c_params.max_force);
-
-                                if (isfinite(repulsion) && isfinite(dist) && dist > 0.0f) {
-                                    total_force = vec3_add(total_force, vec3_scale(diff, repulsion / dist));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Spring forces
-    if (c_params.feature_flags & FeatureFlags::ENABLE_SPRINGS) {
-        int start_edge = edge_row_offsets[idx];
-        int end_edge = edge_row_offsets[idx + 1];
-        
-        float du = 0.0f;
-        bool use_sssp = (d_sssp_dist != nullptr) &&
-                       (c_params.feature_flags & FeatureFlags::ENABLE_SSSP_SPRING_ADJUST);
-        if (use_sssp) {
-            du = d_sssp_dist[idx];
-        }
-        
-        const float* __restrict__ rest_snapshot = g_edge_rest_snapshot;
-
-        for (int i = start_edge; i < end_edge; ++i) {
-            int neighbor_idx = edge_col_indices[i];
-            float3 neighbor_pos = make_vec3(pos_in_x[neighbor_idx],
-                                          pos_in_y[neighbor_idx],
-                                          pos_in_z[neighbor_idx]);
-
-            float3 diff = vec3_sub(neighbor_pos, my_pos);
-            float dist = vec3_length(diff);
-
-            if (dist > 1e-6f) {
-                const float s = (spring_scale != nullptr) ? spring_scale[idx] : 1.0f;
-                const float force_scale = edge_spring_scale(dist, edge_weights[i], s, use_sssp, du,
-                                                            d_sssp_dist, neighbor_idx, rest_snapshot, i);
-                total_force = vec3_add(total_force, vec3_scale(diff, force_scale));
-            }
-        }
-    }
-
-    // Centering force
-    if (c_params.feature_flags & FeatureFlags::ENABLE_CENTERING) {
-        total_force = vec3_sub(total_force, vec3_scale(my_pos, c_params.center_gravity_k));
-    }
-
-    // Constraints processing (if enabled)
-    // ADR-070 D2.2: accumulate the per-node constraint-force magnitude so the
-    // stability check can gate on it (the third criterion). Mirrors the
-    // main-pass `total_constraint_force_magnitude`.
-    float total_constraint_force_magnitude = 0.0f;
-    if ((c_params.feature_flags & FeatureFlags::ENABLE_CONSTRAINTS) && constraints != nullptr) {
-        const ConstraintIndexView cn = g_constraint_index;
-        // Unbound (offsets == nullptr) = no constraints: zero iterations.
-        const int cn_begin = (cn.offsets != nullptr) ? cn.offsets[idx] : 0;
-        const int cn_end = (cn.offsets != nullptr) ? cn.offsets[idx + 1] : 0;
-        for (int cn_k = cn_begin; cn_k < cn_end; cn_k++) {
-            const int c = cn.ids[cn_k];
-            const ConstraintData& constraint = constraints[c];
-
-            // Check if this node is involved
-            bool is_involved = false;
-            int node_role = -1;
-            for (int n = 0; n < constraint.count && n < 4; n++) {
-                if (constraint.node_idx[n] == idx) {
-                    is_involved = true;
-                    node_role = n;
-                    break;
-                }
-            }
-
-            if (!is_involved) continue;
-
-            float3 constraint_force = make_vec3(0.0f, 0.0f, 0.0f);
-            const float progressive_multiplier = constraint_ramp_multiplier(constraint);
-
-            // Mirror of the main-pass constraint kinds, each at its ramped weight.
-            if (constraint.kind == ConstraintKind::DISTANCE && constraint.count >= 2) {
-                int other_idx = (node_role == 0) ? constraint.node_idx[1] : constraint.node_idx[0];
-                if (other_idx >= 0 && other_idx < num_nodes) {
-                    float3 other_pos = make_vec3(pos_in_x[other_idx],
-                                                pos_in_y[other_idx],
-                                                pos_in_z[other_idx]);
-                    float3 diff = vec3_sub(my_pos, other_pos);
-                    float current_dist = vec3_length(diff);
-                    float target_dist = constraint.params[0];
-
-                    if (current_dist > 1e-6f && isfinite(current_dist) && target_dist > 0.0f) {
-                        float error = current_dist - target_dist;
-                        float force_magnitude = -constraint.weight * progressive_multiplier * error;
-                        force_magnitude = fmaxf(-c_params.constraint_max_force_per_node,
-                                              fminf(c_params.constraint_max_force_per_node, force_magnitude));
-
-                        constraint_force = vec3_scale(diff, force_magnitude / current_dist);
-                    }
-                }
-            }
-            else if (constraint.kind == ConstraintKind::POSITION && constraint.count >= 1) {
-                // Mirror of the main-pass position pull: attract the node to its target. This
-                // branch was missing here, so a POSITION constraint never acted on a stability-gated step.
-                float3 target_pos = make_vec3(constraint.params[0], constraint.params[1], constraint.params[2]);
-                float3 diff = vec3_sub(target_pos, my_pos);
-                float distance = vec3_length(diff);
-
-                if (distance > 1e-6f && isfinite(distance)) {
-                    float force_magnitude = constraint.weight * progressive_multiplier * distance *
-                                            c_params.position_constraint_attraction;
-                    force_magnitude = fminf(force_magnitude, c_params.constraint_max_force_per_node);
-
-                    constraint_force = vec3_scale(diff, force_magnitude / distance);
-                }
-            }
-            else if (constraint.kind == ConstraintKind::SEPARATION && constraint.count >= 2) {
-                // Mirror of the main-pass one-sided separation push (ADR-098 break #2)
-                // so disjointness still holds while the bad-frame fallback is active.
-                int other_idx = (node_role == 0) ? constraint.node_idx[1] : constraint.node_idx[0];
-                if (other_idx >= 0 && other_idx < num_nodes) {
-                    float3 other_pos = make_vec3(pos_in_x[other_idx],
-                                                pos_in_y[other_idx],
-                                                pos_in_z[other_idx]);
-                    float3 diff = vec3_sub(my_pos, other_pos);
-                    float current_dist = vec3_length(diff);
-                    float min_dist = constraint.params[0];
-
-                    if (current_dist > 1e-6f && isfinite(current_dist) && current_dist < min_dist) {
-                        float penetration = min_dist - current_dist;
-                        float force_magnitude = constraint.weight * progressive_multiplier * penetration;
-                        force_magnitude = fminf(force_magnitude, c_params.constraint_max_force_per_node);
-
-                        constraint_force = vec3_scale(diff, force_magnitude / current_dist);
-                    }
-                }
-            }
-            else if (constraint.kind == ConstraintKind::ALIGNMENT && constraint.count >= 2) {
-                // Mirror of the main-pass one-axis alignment pull (ADR-141 P4b) so
-                // sibling alignment still holds while the bad-frame fallback is active.
-                int other_idx = (node_role == 0) ? constraint.node_idx[1] : constraint.node_idx[0];
-                if (other_idx >= 0 && other_idx < num_nodes) {
-                    float3 other_pos = make_vec3(pos_in_x[other_idx],
-                                                pos_in_y[other_idx],
-                                                pos_in_z[other_idx]);
-                    int axis = (int)constraint.params[0];
-                    float my_a = (axis == 0) ? my_pos.x : (axis == 1) ? my_pos.y : my_pos.z;
-                    float other_a = (axis == 0) ? other_pos.x : (axis == 1) ? other_pos.y : other_pos.z;
-                    float err = (other_a - my_a) * 0.5f;
-                    float fmag = err * constraint.weight * progressive_multiplier * c_params.alignment_strength;
-                    fmag = fmaxf(-c_params.constraint_max_force_per_node,
-                                 fminf(c_params.constraint_max_force_per_node, fmag));
-
-                    if (isfinite(fmag)) {
-                        constraint_force = make_vec3((axis == 0) ? fmag : 0.0f,
-                                                     (axis == 1) ? fmag : 0.0f,
-                                                     (axis == 2) ? fmag : 0.0f);
-                    }
-                }
-            }
-
-            if (isfinite(constraint_force.x) && isfinite(constraint_force.y) &&
-                isfinite(constraint_force.z)) {
-                total_force = vec3_add(total_force, constraint_force);
-                total_constraint_force_magnitude += vec3_length(constraint_force);
-            }
-        }
-    }
-
-    // PHASE 2: DAG radial hierarchy bias (radialout). Mirrors force_pass_kernel
-    // so the bias applies identically on the stability-gated hot path. No-op when
-    // dag_bias_k <= 0 or the node is unranked.
-    total_force = vec3_add(total_force, dag_radial_bias(my_pos, node_rank, idx));
-
-    // ADR-141 P2: stratified planes by type. Mirrors force_pass_kernel so the
-    // bias applies identically on the stability-gated hot path. No-op when
-    // plane_bias_k <= 0 or the node is unassigned (NaN).
-    total_force = vec3_add(total_force, stratified_plane_bias(my_pos, node_plane, idx));
-
-    // ADR-141 P4: Sugiyama Y-by-rank layered spring. Mirrors force_pass_kernel so
-    // the bias applies identically on the stability-gated hot path. No-op when
-    // layer_bias_k <= 0 or the node is unranked (rank < 0).
-    total_force = vec3_add(total_force, sugiyama_layer_bias(my_pos, node_rank, idx));
-
-    force_out_x[idx] = total_force.x;
-    force_out_y[idx] = total_force.y;
-    force_out_z[idx] = total_force.z;
-
-    // ADR-070 D2.2: publish the per-node constraint-force magnitude for the
-    // stability third criterion.
-    if (node_constraint_force != nullptr) {
-        node_constraint_force[idx] = total_constraint_force_magnitude;
-    }
+    // A node slower than min_velocity_threshold is computed like any other. Its force used to be
+    // written as zero, but the cohesion, degree-weighted gravity and semantic passes still added
+    // their share, so it was pushed by a correction to a centring force it had never received.
+    const ForceExtras extras = g_force_extras;
+    write_node_force(
+        idx, pos_in_x, pos_in_y, pos_in_z, force_out_x, force_out_y, force_out_z, cell_start,
+        cell_end, sorted_node_indices, cell_keys, grid_dims, edge_row_offsets, edge_col_indices,
+        edge_weights, num_nodes, d_sssp_dist, constraints, nullptr, nullptr,
+        node_constraint_force, extras.class_id, extras.class_charge, node_degrees, spring_scale,
+        node_rank, node_plane);
 }
 
 // =============================================================================

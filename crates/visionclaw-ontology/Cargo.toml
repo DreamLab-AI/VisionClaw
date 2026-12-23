@@ -26,13 +26,10 @@ thiserror = "2.0"
 log = "0.4"
 
 # Async
-async-trait = "0.1"
 tokio = { version = "1", default-features = false, features = ["sync", "rt"] }
-futures = "0.3"
 
 # OWL / ontology libs
 horned-owl = { version = "1.2.0", features = ["remote"] }
-whelk = { git = "https://github.com/jjohare/whelk-rs", rev = "79a1ee21789add5a66faa0ec1a830c32dba9b539" }
 
 # Utilities
 regex = "1.11"
@@ -45,7 +42,6 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.0", features = ["v4", "serde"] }
 blake3 = "1.5"
 dashmap = "6.1"
-lru = "0.16.3"
 sha2 = "0.10"
 toml = "0.9"
 

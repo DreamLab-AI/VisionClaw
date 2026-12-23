@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fd7525907eb3f1eddc8db1d9e32b29a5c5021564
+verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -300,3 +300,41 @@ Governed-path change since `8f796ad86`: `docs/GPU-wire-abi.md` gains two preambl
 Re-stamped 2026-11-10 at `6b4caafdc`: the only change to the governed docs since the previous stamp is renumbering ADR-2190 to ADR-2191 (number collision with agentbox); checked with `git diff` of the governed paths, no content change, no test re-run.
 
 Re-stamped 2026-11-10 at `fd7525907`: `docs/GPU-wire-abi.md` 0.1.10 widens invariant 9 and adds the SSSP `delta` policy to the trust-table row (ADR-2191 review round 1). This record's claims are unaffected; checked by reading the diff, no test re-run for this stamp.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/GPU-wire-abi.md` no longer names embedded PTX copies, because there are none. The trust table and the conformance tests are unchanged. **The decision holds.** Checked by reading the change; the GPU tests were not run for this stamp.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The trust table is unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Amendment — 2026-12-23: the server's outlier analysis is a second, staged version with its own oracle test (re-verified at `79ce9dde5`)
+
+Governed changes since `f6ab36f32`:
+
+- `gpu_clustering_kernels.cu`: LOF now runs as `lof_knn_kernel`, `lof_density_kernel` and `lof_score_kernel`, over exact neighbours from every pair. `compute_lof_kernel`, which this record's LOF text describes, stays only for its conformance test; the server does not launch it.
+- `analytics_oracle_conformance.rs`: `adr_2061_staged_lof_matches_oracle` holds the staged kernels to the same CPU reference. Commit `21ee03815` reports agreement to 4e-7 on 601 points.
+- `docs/GPU-wire-abi.md` 0.1.12: the trust table has a row for each version.
+
+So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood) are those of the older kernel. The staged one takes `k` up to 32 and keeps 64 neighbours, ties included.
+
+**The decision holds:** the kernel the server runs has an oracle test. Checked by reading the diff; the GPU tests were not run for this stamp.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The single-pass LOF kernel is deleted; the staged LOF kernels the server runs keep their oracle test. K-means and PageRank sums gain barriers. No tolerance or fixture changes.
+
+**The decision holds.** The GPU crate's accuracy tests passed on an RTX A6000 with the change.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`docs/GPU-wire-abi.md` gains a paragraph on `ForceExtras`. The analytics kernels and the trust table are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**The decision holds.**

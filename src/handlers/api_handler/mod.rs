@@ -22,7 +22,6 @@ pub use graph::{
 
 pub use visualisation::get_visualisation_settings;
 
-use crate::handlers::utils::execute_in_thread;
 use crate::{error_json, ok_json};
 use actix_web::{web, HttpResponse, Responder};
 use log::{error, info};
@@ -38,17 +37,12 @@ async fn health_check() -> Result<HttpResponse, actix_web::Error> {
 }
 
 async fn get_app_config(state: web::Data<crate::AppState>) -> impl Responder {
-    info!("App config requested via CQRS");
+    info!("App config requested");
 
-    use crate::application::settings::{LoadAllSettings, LoadAllSettingsHandler};
-    use hexser::QueryHandler;
-
-    let handler = LoadAllSettingsHandler::new(state.settings_repository.clone());
-
-    let result = execute_in_thread(move || handler.handle(LoadAllSettings).map_err(Box::new)).await;
+    let result = state.settings_repository.load_all_settings().await;
 
     match result {
-        Ok(Ok(Some(settings))) => ok_json!(json!({
+        Ok(Some(settings)) => ok_json!(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "features": {
                 "ragflow": settings.ragflow.is_some(),
@@ -68,7 +62,7 @@ async fn get_app_config(state: web::Data<crate::AppState>) -> impl Responder {
                 "spaceType": settings.xr.space_type,
             }
         })),
-        Ok(Ok(None)) => {
+        Ok(None) => {
             log::warn!("No settings found, using defaults");
             use crate::config::AppFullSettings;
             use crate::ok_json;
@@ -95,13 +89,9 @@ async fn get_app_config(state: web::Data<crate::AppState>) -> impl Responder {
                 }
             }))
         }
-        Ok(Err(e)) => {
-            error!("Failed to load settings via CQRS: {}", e);
-            error_json!("Failed to retrieve configuration")
-        }
         Err(e) => {
-            error!("Thread execution error: {}", e);
-            error_json!("Internal server error")
+            error!("Failed to load settings: {}", e);
+            error_json!("Failed to retrieve configuration")
         }
     }
 }

@@ -97,13 +97,13 @@ const UNSIGNED_WRITE_AUDIT_DDL: &str = r#"CREATE TABLE IF NOT EXISTS unsigned_wr
 );"#;
 
 /// One successful write to a shared fact made with no signed decision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UnsignedWrite {
     /// Pubkey of the authenticated caller, or `unauthenticated` when no
     /// identity reached the request (never the case on these surfaces today).
     pub actor: String,
     /// Which write surface: `ingest-writeback`, `decisions-record`,
-    /// `ontology` or `ontology-derived`.
+    /// `ontology`, `ontology-derived` or `corpus-reload`.
     pub surface: String,
     /// HTTP method.
     pub method: String,
@@ -121,11 +121,12 @@ pub struct UnsignedWrite {
 }
 
 /// A stored [`UnsignedWrite`] with its id and time.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UnsignedWriteRecord {
     /// Monotonic record id.
     pub id: i64,
-    /// The write.
+    /// The write; its fields sit beside `id` and `at` on the wire.
+    #[serde(flatten)]
     pub write: UnsignedWrite,
     /// Unix seconds.
     pub at: i64,
@@ -815,18 +816,26 @@ impl RoleStore {
         Ok(())
     }
 
-    /// Every recorded [`UnsignedWrite`], oldest first.
-    pub async fn unsigned_writes(&self) -> Result<Vec<UnsignedWriteRecord>, RoleStoreError> {
+    /// One page of recorded [`UnsignedWrite`]s, newest first: at most `limit`,
+    /// only those older than record `before` when given. The records that
+    /// follow are those before the last one returned.
+    pub async fn unsigned_writes(
+        &self,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<UnsignedWriteRecord>, RoleStoreError> {
         let rows = self
             .conn
-            .call(|c| -> rusqlite::Result<_> {
-                let mut stmt = c.prepare(
+            .call(move |c| -> rusqlite::Result<_> {
+                let mut stmt = c.prepare_cached(
                     "SELECT id, actor, surface, method, path, status, body_sha256, body_bytes,
                             signed_decision, at
-                     FROM unsigned_write_audit ORDER BY id",
+                     FROM unsigned_write_audit
+                     WHERE ?1 IS NULL OR id < ?1
+                     ORDER BY id DESC LIMIT ?2",
                 )?;
                 let rows = stmt
-                    .query_map([], |r| {
+                    .query_map(rusqlite::params![before, limit], |r| {
                         Ok(UnsignedWriteRecord {
                             id: r.get(0)?,
                             write: UnsignedWrite {

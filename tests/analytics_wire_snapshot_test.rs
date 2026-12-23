@@ -189,24 +189,21 @@ fn round_trip_multi_node_stride() {
 fn production_encoder_matches_golden() {
     use std::collections::HashMap;
     use visionclaw_server::utils::binary_protocol::{
-        encode_node_data_with_live_analytics, NodeAnalytics,
+        encode_position_frame, NodeAnalytics, NodeClassFlags,
     };
     use visionclaw_server::utils::socket_flow_messages::BinaryNodeData;
 
     let (pos, an) = golden_node();
 
-    let nodes: Vec<(u32, BinaryNodeData)> = vec![(
-        pos.id,
-        BinaryNodeData {
-            node_id: pos.id,
-            x: pos.pos[0],
-            y: pos.pos[1],
-            z: pos.pos[2],
-            vx: pos.vel[0],
-            vy: pos.vel[1],
-            vz: pos.vel[2],
-        },
-    )];
+    let nodes = [BinaryNodeData {
+        node_id: pos.id,
+        x: pos.pos[0],
+        y: pos.pos[1],
+        z: pos.pos[2],
+        vx: pos.vel[0],
+        vy: pos.vel[1],
+        vz: pos.vel[2],
+    }];
 
     let mut analytics: HashMap<u32, NodeAnalytics> = HashMap::new();
     analytics.insert(
@@ -222,15 +219,21 @@ fn production_encoder_matches_golden() {
     let mut sssp: HashMap<u32, (f32, i32)> = HashMap::new();
     sssp.insert(pos.id, (pos.sssp_distance, pos.sssp_parent));
 
-    let out = encode_node_data_with_live_analytics(&nodes, Some(&analytics), Some(&sssp));
+    let out = encode_position_frame(
+        1,
+        &nodes,
+        &NodeClassFlags::default(),
+        Some(&sssp),
+        Some(&analytics),
+    );
 
-    // Frame = 1-byte protocol-version header + one 52 B record.
-    assert_eq!(out.len(), 1 + 52, "header byte + single 52 B record");
+    // Frame = version byte + 8-byte sequence + one 52 B record.
+    assert_eq!(out.len(), 9 + 52, "header + single 52 B record");
 
     // Must be byte-identical to the host fixture encoder for the same node.
     let fixture = encode_record_52(&pos, &an);
     assert_eq!(
-        &out[1..],
+        &out[9..],
         fixture.as_slice(),
         "production encoder must match the golden fixture record (centrality@48 included)"
     );

@@ -20,6 +20,7 @@
  *   aEdge   vec2  (srcIndex, tgtIndex) render indices
  *   aColor  vec3  linear RGB (edge-type colour)
  *   aWidth  float width in CSS px (edgeWidthPx of the weight)
+ *   aDimmed float 1 = relation type dimmed in the legend: held at the grey-out opacity
  * Quad vertex `position`: x = side (−1 | +1), y = endpoint (0 = src, 1 = tgt).
  */
 import * as THREE from 'three';
@@ -106,6 +107,7 @@ export function createOverviewEdgeGeometry(capacity: number): THREE.InstancedBuf
   geo.setAttribute('aEdge', new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2));
   geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3));
   geo.setAttribute('aWidth', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
+  geo.setAttribute('aDimmed', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
   geo.instanceCount = 0;
   return geo;
 }
@@ -153,6 +155,7 @@ export async function createTslOverviewEdgeMaterial(
   const aEdge = instancedBufferAttribute(geometry.getAttribute('aEdge'));
   const aColor = instancedBufferAttribute(geometry.getAttribute('aColor'));
   const aWidth = instancedBufferAttribute(geometry.getAttribute('aWidth'));
+  const aDimmed = instancedBufferAttribute(geometry.getAttribute('aDimmed'));
 
   const fetchNode = (idx: unknown) => {
     const i = int(float(idx).add(0.5));
@@ -204,6 +207,8 @@ export async function createTslOverviewEdgeMaterial(
       alpha.assign(alpha.mul(float(1).sub(clamp(u.breatheDepth, 0, 1).mul(swell))));
       If(greyed, () => { alpha.assign(min(alpha, u.grey)); });
       If(emph, () => { alpha.assign(1); });
+      // Last: the user switched this relation off, so a hovered end does not bring it back.
+      If(aDimmed.greaterThan(0.5), () => { alpha.assign(min(alpha, u.grey)); });
       vAlpha.assign(alpha);
       vHalf.assign(halfW);
       vAlong.assign(positionGeometry.y.mul(lenPx));

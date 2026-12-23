@@ -24,6 +24,7 @@ import {
   type EmphasisFlag,
   type FilterMode,
   HIGHLIGHT_HOVERED,
+  HIGHLIGHT_PATH,
 } from '../state/highlightMask';
 
 export const FILTER_PREFIX = 'filter:';
@@ -41,7 +42,11 @@ export const SOURCE = Object.freeze({
   NEIGHBOURS: 'emph:neighbours',
   HOVER: 'emph:hover',
   SEARCH: 'emph:search',
+  /** The nodes on the path being shown (paths/). */
+  PATH: 'emph:path',
 });
+
+const PATH_GREY = 'emph:path:grey';
 
 interface FilterEntry { mode: FilterMode; ids: Set<string> }
 
@@ -166,6 +171,19 @@ export function filterEntries(mask: HighlightMask = sharedMask): [string, { mode
 /** Active filter sources on the mask (emphasis excluded). */
 export function activeFilterSources(mask: HighlightMask = sharedMask): string[] {
   return mask.activeSources().filter((s) => s.startsWith(FILTER_PREFIX));
+}
+
+/**
+ * Show a path: its nodes stand out as a selection does, even where a filter greys them,
+ * and everything else is greyed (`null` clears). The grey is not a filter source, so
+ * "hide filtered" removes nothing and no filter count changes.
+ */
+export function showPathNodes(ids: readonly string[] | null, mask: HighlightMask = sharedMask): void {
+  if (ids === null && !liveOnMask(mask, SOURCE.PATH)) return;
+  mask.batch(() => {
+    mask.setEmphasis(SOURCE.PATH, HIGHLIGHT_PATH, ids);
+    mask.setFilter(PATH_GREY, ids);
+  });
 }
 
 /**

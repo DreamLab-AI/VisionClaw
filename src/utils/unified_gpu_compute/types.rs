@@ -222,3 +222,88 @@ pub type GpuKMeansMetricsOutput = (Vec<i32>, Vec<(f32, f32, f32)>, f32, u32, boo
 /// modularity, iterations performed, compact community sizes and whether it
 /// converged.
 pub type GpuCommunityOutput = (Vec<i32>, usize, f32, u32, Vec<i32>, bool);
+
+/// Device addresses of the optional force inputs the frozen kernel signatures have no parameter
+/// for: the kernels' `ForceExtras`, bound as one object through `g_force_extras`. 0 = absent.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct ForceExtras {
+    /// Per-node class ids and charges, read by `force_pass_with_stability_kernel`.
+    pub class_id: u64,
+    pub class_charge: u64,
+    /// Per-node repulsion already summed by `repulsion_all_pairs_kernel`; 0 = walk the grid.
+    pub repulsion_x: u64,
+    pub repulsion_y: u64,
+    pub repulsion_z: u64,
+    /// The pinned mask while the hold springs run, else 0. See [`super::HOLD_MASK_HELD`].
+    pub hold_mask: u64,
+    /// Share of a neighbour's spring stiffness given to its link with a held node.
+    pub hold_follow_share: f32,
+}
+// SAFETY: `repr(C)`, `u64` device addresses then one `f32`; the device struct has the same layout.
+unsafe impl cust::memory::DeviceCopy for ForceExtras {}
+
+/// The uniform grid of one step: the padded box, cells per axis, cell edge and cell count.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GridPlan {
+    pub aabb: Aabb,
+    pub dims: int3,
+    pub cell_size: f32,
+    pub cells: usize,
+}
+
+impl GridPlan {
+    /// Cells per axis for a scene of `extent` at a finite, positive `cell` size, and their
+    /// product. A non-finite extent counts as 0, and an absurd one saturates instead of
+    /// overflowing.
+    pub fn dims_for(aabb: &Aabb, cell: f32) -> (int3, usize) {
+        let dim = |axis: usize| -> i32 {
+            let extent = (aabb.max[axis] - aabb.min[axis]).max(0.0);
+            let extent = if extent.is_finite() { extent } else { 0.0 };
+            let d = (extent / cell).ceil();
+            if d.is_finite() {
+                d.clamp(1.0, i32::MAX as f32) as i32
+            } else {
+                i32::MAX
+            }
+        };
+        let dims = int3 {
+            x: dim(0),
+            y: dim(1),
+            z: dim(2),
+        };
+        let cells = (dims.x as i64)
+            .saturating_mul(dims.y as i64)
+            .saturating_mul(dims.z as i64)
+            .max(1) as usize;
+        (dims, cells)
+    }
+}
+
+/// How one step sums the repulsion: through the grid stencil, or over every pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RepulsionPath {
+    Grid,
+    AllPairs,
+}
+
+impl RepulsionPath {
+    /// Up to this many cells on every axis (one on each side is padding) the stencil visits most
+    /// of the scene and all pairs win. Measured with `repulsion_path_crossover` on an RTX A6000,
+    /// whole step, grid against all pairs: 9.2 / 2.6 ms at 4 cells and 9,688 nodes, 68 / 15 ms at
+    /// 4 cells and 50,000, about even at 6 cells; at 8 cells the grid wins (1.0 / 1.8 ms).
+    const FEW_CELLS_PER_AXIS: i32 = 6;
+    /// Below this many nodes all pairs win, or lose by under 0.1 ms, at any density.
+    const FEW_NODES: usize = 2_000;
+
+    pub fn choose(num_nodes: usize, cells_per_axis: [i32; 3]) -> Self {
+        let few_cells = cells_per_axis
+            .iter()
+            .all(|&c| c <= Self::FEW_CELLS_PER_AXIS);
+        if few_cells || num_nodes < Self::FEW_NODES {
+            Self::AllPairs
+        } else {
+            Self::Grid
+        }
+    }
+}

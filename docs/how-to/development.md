@@ -667,7 +667,7 @@ graph LR
         Unit["Unit Tests\ncargo test --lib\nsrc/**/#[cfg(test)]"]
         Int["Integration Tests\ncargo test --test '*'\ntests/*.rs"]
         GPU["GPU Tests\ncargo test --features gpu"]
-        Bench["Benchmarks\ncargo test --release\ntests/performance/"]
+        Bench["Benchmarks\ncargo bench -p visionclaw-xr-presence"]
     end
 
     subgraph "Frontend Tests"
@@ -686,16 +686,13 @@ cargo test
 cargo test -- --nocapture
 
 # Specific test file
-cargo test --test ontology_smoke_test
+cargo test --test ontology_agent_integration_test
 
 # Pattern matching
 cargo test settings_validation
 
 # With features
 cargo test --features ontology,gpu
-
-# Release mode (for benchmarks)
-cargo test --features ontology --release --test reasoning-benchmark -- --nocapture
 
 # Inside Docker container
 docker exec -it visionclaw_container bash
@@ -706,12 +703,9 @@ cargo test -- --nocapture
 
 | File | Coverage |
 |------|---------|
-| `tests/ontology_smoke_test.rs` | Ontology loading and OWL parsing |
 | `tests/ontology_agent_integration_test.rs` | Ontology actor lifecycle |
 | `tests/ontology_reasoning_integration_test.rs` | Whelk reasoning engine |
 | `tests/settings_repository_integration_tests.rs` | Settings persistence to SQLite (ADR-2004) |
-| `tests/settings_validation_tests.rs` | Settings schema validation |
-| `tests/voice_agent_integration_test.rs` | Voice pipeline integration |
 | `tests/gpu_safety_tests.rs` | GPU memory management and fallback |
 | `tests/mcp_parsing_tests.rs` | MCP message parsing |
 
@@ -770,11 +764,10 @@ GPU tests are feature-gated and require NVIDIA hardware:
 
 ```bash
 cargo test --features gpu -- gpu
-cargo test --test gpu_memory_manager_test
 cargo test --test gpu_safety_tests
 ```
 
-See `tests/README_GPU_TESTS.md` for hardware requirements and skip conditions.
+`scripts/gpu-physics-gate.sh` runs the whole GPU gate; its header lists the hardware settings.
 
 ### WebSocket Testing
 
@@ -784,8 +777,8 @@ npx wscat -c ws://localhost:3001/wss
 > {"type":"subscribe","channel":"graph"}
 
 # Automated WebSocket tests
-cargo test --test test_websocket_rate_limit
-cargo test --test test_wire_format
+cargo test --test ws_stalled_client_test
+cargo test --lib test_wire_format_size
 ```
 
 ### Full Pre-Commit Test Suite

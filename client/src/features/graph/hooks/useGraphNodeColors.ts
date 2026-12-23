@@ -6,7 +6,6 @@
  */
 import * as THREE from 'three'
 import type { Node as GraphNode } from '../managers/graphDataManager'
-import type { GraphVisualMode } from './useGraphVisualState'
 import relationsProjection from '../relations.generated.json'
 
 export { DOMAIN_COLORS, DEFAULT_DOMAIN_COLOR, getDomainColor } from '../utils/domainColors'
@@ -79,70 +78,6 @@ export const TYPE_THREE_COLORS: Record<string, THREE.Color> = {
 export function getTypeColor(nodeType?: string): THREE.Color {
   if (!nodeType) return TYPE_THREE_COLORS['default']
   return TYPE_THREE_COLORS[nodeType.toLowerCase()] ?? TYPE_THREE_COLORS['default']
-}
-
-// Reusable singleton — callers must not hold a reference across calls.
-const _nodeColor = new THREE.Color()
-
-/**
- * Mode-aware node colour resolver.
- * Returns the shared `_nodeColor` instance — consume values before the next call.
- */
-export function getNodeColor(
-  node: GraphNode,
-  ssspResult?: any,
-  graphMode: GraphVisualMode = 'knowledge_graph',
-  hierarchyMap?: Map<string, any>,
-  connectionCountMap?: Map<string, number>,
-): THREE.Color {
-
-  // SSSP overrides all modes
-  if (ssspResult) {
-    const distance = ssspResult.distances[node.id]
-    if (node.id === ssspResult.sourceNodeId) return _nodeColor.set('#00FFFF')
-    if (!isFinite(distance)) return _nodeColor.set('#666666')
-    const normalizedDistances = ssspResult.normalizedDistances || {}
-    const nd = normalizedDistances[node.id] || 0
-    return _nodeColor.setRGB(Math.min(1, nd * 1.2), Math.min(1, (1 - nd) * 1.2), 0.1)
-  }
-
-  // Ontology mode: cosmic hierarchy spectrum
-  if (graphMode === 'ontology') {
-    const nodeType = node.metadata?.type?.toLowerCase() || ''
-    if (nodeType === 'property' || nodeType === 'datatype_property' || nodeType === 'object_property')
-      return _nodeColor.copy(ONTOLOGY_PROPERTY_COLOR)
-    if (nodeType === 'instance' || nodeType === 'individual')
-      return _nodeColor.copy(ONTOLOGY_INSTANCE_COLOR)
-    const hierarchyNode = hierarchyMap?.get(node.id)
-    const depth = hierarchyNode?.depth ?? (node.metadata?.depth ?? 0)
-    _nodeColor.copy(ONTOLOGY_DEPTH_COLORS[Math.min(depth, ONTOLOGY_DEPTH_COLORS.length - 1)])
-    const instanceCount = parseInt(node.metadata?.instanceCount || '0', 10)
-    if (instanceCount > 0) {
-      const g = Math.min(instanceCount / 50, 0.4)
-      _nodeColor.offsetHSL(0, g * 0.2, g * 0.15)
-    }
-    return _nodeColor
-  }
-
-  // Agent mode: status-based bioluminescence
-  if (graphMode === 'agent') {
-    const agentType = node.metadata?.agentType?.toLowerCase() || ''
-    if (AGENT_TYPE_COLORS[agentType]) return _nodeColor.copy(AGENT_TYPE_COLORS[agentType])
-    const statusColor = AGENT_STATUS_COLORS[node.metadata?.status?.toLowerCase() || 'active'] || AGENT_STATUS_COLORS['default']
-    return _nodeColor.copy(statusColor)
-  }
-
-  // Knowledge graph mode (default): authority brightness + metallic tint
-  const nodeType = node.metadata?.type || 'default'
-  _nodeColor.copy(TYPE_THREE_COLORS[nodeType] ?? TYPE_THREE_COLORS['default'])
-  const authority = node.metadata?.authority ?? node.metadata?.authorityScore ?? 0
-  if (authority > 0) _nodeColor.offsetHSL(0, authority * 0.06, authority * 0.3)
-  const connections = connectionCountMap?.get(node.id) || 0
-  if (connections > 5) {
-    const ms = Math.min(connections / 30, 0.15)
-    _nodeColor.offsetHSL(-0.02 * ms, 0.1 * ms, 0.05 * ms)
-  }
-  return _nodeColor
 }
 
 // === Initial position generation (Fibonacci sphere) ===

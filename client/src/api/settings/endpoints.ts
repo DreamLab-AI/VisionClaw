@@ -1,9 +1,8 @@
 // api/settings/endpoints.ts
 // Fetch / PUT wrappers for all settings API endpoints
 
-import axios, { AxiosResponse } from 'axios';
+import { unifiedApiClient, type ApiResponse } from '../../services/api/UnifiedApiClient';
 import { nostrAuth } from '../../services/nostrAuthService';
-import { computeAuthHeaders } from '../../services/api/authInterceptor';
 import { physicsPatchEntry } from './physicsPatch';
 import { createLogger } from '../../utils/loggerConfig';
 import type {
@@ -32,29 +31,9 @@ import {
 
 const logger = createLogger('settingsApi');
 
-// Always use relative paths; Vite proxies /api in dev, nginx in prod.
-const API_BASE = '';
-
-// ============================================================================
-// Global NIP-98 auth interceptor
-// ============================================================================
-
-axios.interceptors.request.use(async (config) => {
-  if (!nostrAuth.isAuthenticated()) return config;
-  if (!config.headers) return config;
-
-  try {
-    const fullUrl = new URL(config.url || '', config.baseURL || window.location.origin).href;
-    const method = (config.method || 'GET').toUpperCase();
-    const body = config.data
-      ? (typeof config.data === 'string' ? config.data : JSON.stringify(config.data))
-      : undefined;
-    Object.assign(config.headers, await computeAuthHeaders(fullUrl, method, body));
-  } catch (e) {
-    logger.warn('[settingsApi] NIP-98 signing failed:', e);
-  }
-  return config;
-});
+// One attempt per read: the callers that retry (autoSaveManager, the retry manager) do it
+// themselves, and a setting changed meanwhile must not wait behind a backoff.
+const ONCE = { retries: 0 };
 
 // ============================================================================
 // Simple in-memory cache for getAll()
@@ -85,21 +64,21 @@ export const getStoredServerPaths = (): Set<string> => _storedServerPaths;
 // Physics
 // ============================================================================
 
-export const getPhysics = (): Promise<AxiosResponse<PhysicsSettings>> =>
-  axios.get(`${API_BASE}/api/settings/physics`);
+export const getPhysics = (): Promise<ApiResponse<PhysicsSettings>> =>
+  unifiedApiClient.get('/settings/physics', ONCE);
 
 export const updatePhysics = async (
   settings: Partial<PhysicsSettings>
-): Promise<AxiosResponse<void>> => {
+): Promise<ApiResponse<void>> => {
   logger.debug('[SETTINGS-DIAG] updatePhysics called with:', settings);
   logger.debug('[SETTINGS-DIAG] auth: authenticated=', nostrAuth.isAuthenticated());
   try {
-    const current = await axios.get(`${API_BASE}/api/settings/physics`);
+    const current = await unifiedApiClient.get('/settings/physics', ONCE);
     logger.debug('[SETTINGS-DIAG] updatePhysics GET current:', current.status, current.data);
     const currentData = current.data?.data ?? current.data ?? {};
     const merged = { ...currentData, ...settings };
     logger.debug('[SETTINGS-DIAG] updatePhysics PUT merged:', merged);
-    const result = await axios.put(`${API_BASE}/api/settings/physics`, merged);
+    const result = await unifiedApiClient.put('/settings/physics', merged);
     logger.debug('[SETTINGS-DIAG] updatePhysics PUT response:', result.status, result.data);
     return result;
   } catch (err) {
@@ -112,88 +91,88 @@ export const updatePhysics = async (
 // Constraints
 // ============================================================================
 
-export const getConstraints = (): Promise<AxiosResponse<ConstraintSettings>> =>
-  axios.get(`${API_BASE}/api/settings/constraints`);
+export const getConstraints = (): Promise<ApiResponse<ConstraintSettings>> =>
+  unifiedApiClient.get('/settings/constraints', ONCE);
 
 export const updateConstraints = async (
   settings: Partial<ConstraintSettings>
-): Promise<AxiosResponse<void>> => {
-  const current = await axios.get(`${API_BASE}/api/settings/constraints`);
+): Promise<ApiResponse<void>> => {
+  const current = await unifiedApiClient.get('/settings/constraints', ONCE);
   const currentData = current.data?.data ?? current.data ?? {};
   const merged = { ...currentData, ...settings };
-  return axios.put(`${API_BASE}/api/settings/constraints`, merged);
+  return unifiedApiClient.put('/settings/constraints', merged);
 };
 
 // ============================================================================
 // Rendering
 // ============================================================================
 
-export const getRendering = (): Promise<AxiosResponse<RenderingSettings>> =>
-  axios.get(`${API_BASE}/api/settings/rendering`);
+export const getRendering = (): Promise<ApiResponse<RenderingSettings>> =>
+  unifiedApiClient.get('/settings/rendering', ONCE);
 
 export const updateRendering = async (
   settings: Partial<RenderingSettings>
-): Promise<AxiosResponse<void>> => {
-  const current = await axios.get(`${API_BASE}/api/settings/rendering`);
+): Promise<ApiResponse<void>> => {
+  const current = await unifiedApiClient.get('/settings/rendering', ONCE);
   const currentData = current.data?.data ?? current.data ?? {};
   const merged = { ...currentData, ...settings };
-  return axios.put(`${API_BASE}/api/settings/rendering`, merged);
+  return unifiedApiClient.put('/settings/rendering', merged);
 };
 
 // ============================================================================
 // Node filter
 // ============================================================================
 
-export const getNodeFilter = (): Promise<AxiosResponse<NodeFilterSettings>> =>
-  axios.get(`${API_BASE}/api/settings/node-filter`);
+export const getNodeFilter = (): Promise<ApiResponse<NodeFilterSettings>> =>
+  unifiedApiClient.get('/settings/node-filter', ONCE);
 
 export const updateNodeFilter = async (
   settings: Partial<NodeFilterSettings>
-): Promise<AxiosResponse<void>> => {
-  const current = await axios.get(`${API_BASE}/api/settings/node-filter`);
+): Promise<ApiResponse<void>> => {
+  const current = await unifiedApiClient.get('/settings/node-filter', ONCE);
   const currentData = current.data?.data ?? current.data ?? {};
   const merged = { ...currentData, ...settings };
-  return axios.put(`${API_BASE}/api/settings/node-filter`, merged);
+  return unifiedApiClient.put('/settings/node-filter', merged);
 };
 
 // ============================================================================
 // Quality gates
 // ============================================================================
 
-export const getQualityGates = (): Promise<AxiosResponse<QualityGateSettings>> =>
-  axios.get(`${API_BASE}/api/settings/quality-gates`);
+export const getQualityGates = (): Promise<ApiResponse<QualityGateSettings>> =>
+  unifiedApiClient.get('/settings/quality-gates', ONCE);
 
 export const updateQualityGates = async (
   settings: Partial<QualityGateSettings>
-): Promise<AxiosResponse<void>> => {
-  const current = await axios.get(`${API_BASE}/api/settings/quality-gates`);
+): Promise<ApiResponse<void>> => {
+  const current = await unifiedApiClient.get('/settings/quality-gates', ONCE);
   const currentData = current.data?.data ?? current.data ?? {};
   // `layoutMode` is a deprecated read-only echo of `physics.layoutMode` (ADR-2140): sending it
   // back would name a mode this call never meant to change. A caller that really wants a mode
   // passes it in `settings`, and that value is kept.
   const { layoutMode: _echo, ...currentGates } = currentData;
   const merged = { ...currentGates, ...settings };
-  return axios.put(`${API_BASE}/api/settings/quality-gates`, merged);
+  return unifiedApiClient.put('/settings/quality-gates', merged);
 };
 
 // ============================================================================
 // Visual settings
 // ============================================================================
 
-export const getVisualSettings = (): Promise<AxiosResponse<Record<string, unknown>>> =>
-  axios.get(`${API_BASE}/api/settings/visual`);
+export const getVisualSettings = (): Promise<ApiResponse<Record<string, unknown>>> =>
+  unifiedApiClient.get('/settings/visual', ONCE);
 
 export const updateVisualSettings = async (
   patch: Record<string, unknown>
-): Promise<AxiosResponse<Record<string, unknown>>> =>
-  axios.put(`${API_BASE}/api/settings/visual`, patch);
+): Promise<ApiResponse<Record<string, unknown>>> =>
+  unifiedApiClient.put('/settings/visual', patch);
 
 // ============================================================================
 // All settings (composite)
 // ============================================================================
 
-export const getAll = (): Promise<AxiosResponse<AllSettings>> =>
-  axios.get(`${API_BASE}/api/settings/all`);
+export const getAll = (): Promise<ApiResponse<AllSettings>> =>
+  unifiedApiClient.get('/settings/all', ONCE);
 
 export const getSettingsByPaths = async (
   paths: string[]
@@ -208,7 +187,7 @@ export const getSettingsByPaths = async (
       if (!_inFlightAll) {
         const generation = _allGeneration
         const request: Promise<Record<string, unknown>> = (async () => {
-          const response = await axios.get(`${API_BASE}/api/settings/all`);
+          const response = await unifiedApiClient.get('/settings/all', ONCE);
           // ADR-2189: the server document may still carry settings the menus no longer
           // have (e.g. visionclaw.nodes.opacity on the shared GraphSettings struct). Drop
           // them at the boundary so they never re-enter the store or localStorage.
@@ -260,17 +239,17 @@ export const getSettingByPath = async <T>(path: string): Promise<T> => {
 
 export const saveProfile = (
   request: SaveProfileRequest
-): Promise<AxiosResponse<ProfileIdResponse>> =>
-  axios.post(`${API_BASE}/api/settings/profiles`, request);
+): Promise<ApiResponse<ProfileIdResponse>> =>
+  unifiedApiClient.post('/settings/profiles', request);
 
-export const listProfiles = (): Promise<AxiosResponse<SettingsProfile[]>> =>
-  axios.get(`${API_BASE}/api/settings/profiles`);
+export const listProfiles = (): Promise<ApiResponse<SettingsProfile[]>> =>
+  unifiedApiClient.get('/settings/profiles', ONCE);
 
-export const loadProfile = (id: number): Promise<AxiosResponse<AllSettings>> =>
-  axios.get(`${API_BASE}/api/settings/profiles/${id}`);
+export const loadProfile = (id: number): Promise<ApiResponse<AllSettings>> =>
+  unifiedApiClient.get(`/settings/profiles/${id}`, ONCE);
 
-export const deleteProfile = (id: number): Promise<AxiosResponse<void>> =>
-  axios.delete(`${API_BASE}/api/settings/profiles/${id}`);
+export const deleteProfile = (id: number): Promise<ApiResponse<void>> =>
+  unifiedApiClient.delete(`/settings/profiles/${id}`);
 
 // ============================================================================
 // Composite path-based update (batches by endpoint)
@@ -297,7 +276,7 @@ export const updateSettingByPath = async <T>(path: string, value: T): Promise<vo
       logger.debug(`[settingsApi] Path "${path}" persisted to localStorage only (no server endpoint)`);
     }
   } catch (error: unknown) {
-    const status = (error as { response?: { status?: number } } | undefined)?.response?.status;
+    const status = (error as { status?: number } | undefined)?.status;
     if (status === 401) {
       window.dispatchEvent(new CustomEvent('settings-auth-failed', { detail: { path } }));
       logger.error(`Auth required for "${path}" — settings PUT returned 401`, error);

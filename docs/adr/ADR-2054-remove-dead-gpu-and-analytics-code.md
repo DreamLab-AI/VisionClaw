@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -240,3 +240,17 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/handlers/socket_flow_handler/types.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `src/handlers/socket_flow_handler/actor_messages.rs`: `SendToClientBinary` drops an empty frame, which the coordinator uses to see whether a session's mailbox drains. Nothing this record deleted has come back.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+More dead GPU code goes the same way: `src/gpu/mod.rs` drops `memory_manager` and `conversion_utils`. The `ComputeAPSP` handler still refuses under NFR-7. The breadcrumb for new deletions is ADR-2238, with the commit to mine, instead of a `REMOVED` comment at each site.
+
+**The decision holds**, with ADR-2238 as the place to look. Checked by reading the diff.

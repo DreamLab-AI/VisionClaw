@@ -73,7 +73,8 @@ impl NodeFilter {
     /// The filter the headset's quality toggle applies locally (audit A4): the same
     /// predicate its `filter_update` asks the server for
     /// (`backend_connection.gd::send_filter_update`): quality at or above
-    /// `quality_threshold`, authority not checked, AND mode, linked pages excluded.
+    /// `quality_threshold`, authority not checked, AND mode. Linked pages are greyed
+    /// here only: the frame leaves their scope to the server's stored setting.
     pub fn headset_quality(quality_threshold: f32) -> Self {
         Self {
             enabled: true,

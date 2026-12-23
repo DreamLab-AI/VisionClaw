@@ -5,7 +5,8 @@
  * shared render index, so the three population meshes never zero each other's
  * slots. It re-encodes only when an input changes: the node list, the index
  * map, the connection counts, the colour scheme / base colour / anomaly
- * overlay / node size / per-type visuals, the analytics buffer, or an explicit
+ * overlay / node size / per-type visuals, the analytics buffer, a group's colour
+ * (state/groupColours.ts, whose member counts this hook feeds), or an explicit
  * encoder change (`nodeEncoding.setEncoder` bumps `encoderVersion` and
  * notifies), or an explicit `requestNodeReencode()` for a change the encoder
  * object does not show (e.g. a column's data changed under the same encoder).
@@ -20,7 +21,10 @@ import type { GraphTypeVisualsSettings, QualityGatesSettings } from '../../setti
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
 import { sharedNodeIndexResolver } from '../state/nodeIndex';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
-import { ANALYTICS_STRIDE, ANALYTICS_CENTRALITY_OFFSET } from '../../analytics/analyticsLayout';
+import {
+  ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET,
+} from '../../analytics/analyticsLayout';
+import { clusterColours, communityColours, countGroups } from '../state/groupColours';
 
 let reencodeEpoch = 0;
 
@@ -42,7 +46,7 @@ export interface NodeEncodingSyncInputs {
 /** Comparable snapshot of every encodeAll input. */
 interface Key {
   nodes: unknown; map: unknown; cc: unknown; hier: unknown; gtv: unknown; analytics: unknown;
-  scheme: unknown; base: unknown; anomalies: unknown; nodeSize: unknown; epoch: number; encoder: number;
+  scheme: unknown; base: unknown; anomalies: unknown; nodeSize: unknown; epoch: number; encoder: number; groups: number;
 }
 
 export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap }: NodeEncodingSyncInputs): void {
@@ -53,7 +57,6 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
   const graphTypeVisuals = useSettingsStore((s) => s.get<GraphTypeVisualsSettings>('visualisation.graphTypeVisuals'));
 
   const analyticsRef = useRef<Float32Array | null>(null);
-  const maxCentralityRef = useRef(0);
   const frameRef = useRef(0);
   const lastRef = useRef<Key | null>(null);
   const ctxRef = useRef<EncodingContext>({ connectionCountMap });
@@ -63,35 +66,37 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
     // once GraphManager has published this map, so slots match nodeIdToIndexMap.
     if (sharedNodeIndexResolver() !== nodeIdToIndexMap) return;
 
-    if (frameRef.current++ % ANALYTICS_EVERY === 0) {
+    // The first buffer is taken on the frame it exists, so a slow machine does not
+    // show an uncoloured graph for 30 frames; after that, every ANALYTICS_EVERY.
+    if (frameRef.current++ % ANALYTICS_EVERY === 0 || !analyticsRef.current) {
       const buf = nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap as Map<string, number>);
       if (buf !== analyticsRef.current) {
         analyticsRef.current = buf;
-        let maxC = 0;
-        if (buf) for (let b = ANALYTICS_CENTRALITY_OFFSET; b < buf.length; b += ANALYTICS_STRIDE) if (buf[b] > maxC) maxC = buf[b];
-        maxCentralityRef.current = maxC;
+        communityColours.setCounts(countGroups(buf, ANALYTICS_STRIDE, ANALYTICS_COMMUNITY_OFFSET));
+        clusterColours.setCounts(countGroups(buf, ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET));
       }
     }
 
     const showAnomalies = qualityGates?.showAnomalies === true;
+    const groups = communityColours.version + clusterColours.version; // both only rise
     const prev = lastRef.current;
     if (
       prev && prev.nodes === nodes && prev.map === nodeIdToIndexMap && prev.cc === connectionCountMap &&
       prev.hier === hierarchyMap && prev.gtv === graphTypeVisuals && prev.analytics === analyticsRef.current &&
       prev.scheme === colorScheme && prev.base === baseNodeColor && prev.anomalies === showAnomalies &&
-      prev.nodeSize === nodeSize && prev.epoch === reencodeEpoch && prev.encoder === nodeEncoding.encoderVersion
+      prev.nodeSize === nodeSize && prev.epoch === reencodeEpoch && prev.encoder === nodeEncoding.encoderVersion &&
+      prev.groups === groups
     ) return;
     lastRef.current = {
       nodes, map: nodeIdToIndexMap, cc: connectionCountMap, hier: hierarchyMap, gtv: graphTypeVisuals,
       analytics: analyticsRef.current, scheme: colorScheme, base: baseNodeColor, anomalies: showAnomalies,
-      nodeSize, epoch: reencodeEpoch, encoder: nodeEncoding.encoderVersion,
+      nodeSize, epoch: reencodeEpoch, encoder: nodeEncoding.encoderVersion, groups,
     };
     const ctx = ctxRef.current;
     ctx.connectionCountMap = connectionCountMap;
     ctx.colorScheme = colorScheme;
     ctx.baseNodeColor = baseNodeColor ?? null;
     ctx.analytics = analyticsRef.current;
-    ctx.maxCentrality = maxCentralityRef.current;
     ctx.showAnomalies = showAnomalies;
     ctx.nodeSize = nodeSize;
     ctx.graphMode = 'knowledge_graph';

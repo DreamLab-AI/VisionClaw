@@ -5,7 +5,6 @@ import { throttle } from 'lodash';
 import { graphDataManager, type GraphData, type Node } from '../managers/graphDataManager';
 // ADR-03 D7: graphWorkerProxy pin/unpin/position calls are server-authoritative now.
 // import { graphWorkerProxy } from '../managers/graphWorkerProxy';
-import { createBinaryNodeData, BinaryNodeData } from '../../../types/binaryProtocol';
 import { createLogger } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
 import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteraction';
@@ -43,11 +42,8 @@ export const useGraphEventHandlers = (
   const {
     startInteraction,
     endInteraction,
-    updateNodePosition,
-    shouldSendPositionUpdates,
-    flushPositionUpdates
+    shouldSendPositionUpdates
   } = useGraphInteraction({
-    positionUpdateThrottleMs: POSITION_UPDATE_THROTTLE_MS,
     onInteractionStateChange: onDragStateChange
   });
 
@@ -58,10 +54,7 @@ export const useGraphEventHandlers = (
       if (shouldSendPositionUpdates()) {
         const numericId = graphDataManager.nodeIdMap.get(nodeId);
         if (numericId !== undefined && graphDataManager.webSocketService?.isReady()) {
-          // Canonical drag frame: server-side drag update (JSON) for
-          // pin-at-position + fast-settle. The legacy binary position frame
-          // (sendNodePositionUpdates) was removed 2026-06-03 — it sent a
-          // redundant SECOND frame per drag move, duplicating this update.
+          // The one drag frame: a JSON update for pin-at-position + fast-settle.
           graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
             nodeId: numericId,
             position,
@@ -227,13 +220,6 @@ export const useGraphEventHandlers = (
         // dragDataRef.current.currentNodePos3D, so we do NOT need to call setGraphData or setMatrixAt here.
         // This avoids expensive React re-renders during drag (was ~16ms/frame).
 
-        updateNodePosition(drag.nodeId!, {
-          x: drag.currentNodePos3D.x,
-          y: drag.currentNodePos3D.y,
-          z: drag.currentNodePos3D.z
-        });
-
-        
         throttledWebSocketUpdate(drag.nodeId!, {
           x: drag.currentNodePos3D.x,
           y: drag.currentNodePos3D.y,
@@ -241,7 +227,7 @@ export const useGraphEventHandlers = (
         });
       }
     }
-  }, [camera, settings?.visualisation?.nodes?.nodeSize, meshRef, dragDataRef, setDragState, setGraphData, updateNodePosition, throttledWebSocketUpdate]);
+  }, [camera, settings?.visualisation?.nodes?.nodeSize, meshRef, dragDataRef, setDragState, setGraphData, throttledWebSocketUpdate]);
 
   const handlePointerUp = useCallback((event?: ThreeEvent<PointerEvent>) => {
     const drag = dragDataRef.current;
@@ -271,8 +257,6 @@ export const useGraphEventHandlers = (
         // try/catch: a failure here must never skip the state reset below —
         // an exception used to leave OrbitControls disabled and the drag stuck.
         try {
-          flushPositionUpdates();
-
           // Notify server of drag end so it can unpin the node and run final settle
           if (graphDataManager.webSocketService?.isReady()) {
             graphDataManager.webSocketService.sendMessage('nodeDragEnd', {
@@ -311,7 +295,7 @@ export const useGraphEventHandlers = (
     if (debugState.isEnabled()) {
       logger.debug(`Ended interaction tracking for node ${drag.nodeId}`);
     }
-  }, [displayNodes, dragDataRef, setDragState, endInteraction, flushPositionUpdates, onDragStateChange, onNodeSelect]);
+  }, [displayNodes, dragDataRef, setDragState, endInteraction, onDragStateChange, onNodeSelect]);
 
   // Global pointer up listener as safety net
   // Ensures drag ends even if pointer is released outside the canvas

@@ -1,10 +1,7 @@
 //! ADR-031 D7 — SSSP integration tests, extended with VALUE assertions.
 //!
-//! Previously CPU-only and entirely commented out. Rewritten to:
-//!   - Keep the CPU-reference known-answer assertions (Dijkstra oracle).
-//!   - Add GPU value assertions that bind to the intended SSSP GPU path and
-//!     assert the returned distances equal the CPU oracle (D7 obligation:
-//!     "tests/sssp_integration_test.rs (CPU-only) -> add GPU value assertions").
+//! Known answers from a CPU Dijkstra. The GPU path is checked against its own reference in
+//! `lifecycle_gpu_tests::f1_sssp_matches_dijkstra`.
 //!
 //! Per ADR-031 D2/D-SSSP: SSSP needs NO wire-layout change — the slots
 //! sssp_distance@28 / sssp_parent@32 already exist; the fix is wiring the
@@ -110,35 +107,10 @@ fn sssp_unreachable_encodes_as_infinity_minus_one() {
     assert_eq!(parent[4], -1, "unreachable parent -> -1 on wire");
 }
 
-// ---------------------------------------------------------------------------
-// GPU value assertions — bind to the intended GPU SSSP path; the returned
-// distances/parents must equal the CPU oracle. GATED on a CUDA device.
-// ---------------------------------------------------------------------------
-
-#[test]
-#[ignore = "needs GPU: unified_gpu_compute SSSP kernel value round-trip"]
-fn gpu_sssp_matches_cpu_oracle() {
-    let g = SsspGraph::simple();
-    let (cpu_dist, cpu_parent) = dijkstra(&g, 0);
-    // Intended binding once a synchronous GPU SSSP entry point exists:
-    //   let (gpu_dist, gpu_parent) = run_sssp_blocking(&graph, source=0);
-    //   for i in 0..g.n {
-    //       match cpu_dist[i] {
-    //           Some(d) => assert!((gpu_dist[i] - d).abs() < 1e-4),
-    //           None    => assert!(gpu_dist[i].is_infinite()),
-    //       }
-    //       assert_eq!(gpu_parent[i], cpu_parent[i]);
-    //   }
-    let _ = (cpu_dist, cpu_parent);
-    // GAP (see report): no host-callable synchronous SSSP entry point that
-    // returns (distances, parents) for a given source is exposed for tests.
-    panic!("bind to GPU SSSP test hook once exposed");
-}
-
 /// ADR-031 D2b: the broadcast encoder must feed `sssp_data` into wire slot 28
-/// (previously hardcoded `None` -> +inf at every site). This binds the canonical
-/// production encoder (`encode_node_data_with_live_analytics`, the same fn the
-/// broadcast path uses) and asserts the decoded record carries the real
+/// (previously hardcoded `None` -> +inf at every site). This binds the
+/// production encoder (`encode_position_frame`, the one the live stream uses)
+/// and asserts the decoded record carries the real
 /// distance@28 / parent@32 — not the default. The live stream passes no SSSP map
 /// today (the shared `node_sssp` map was removed 2026-11-06); the encoder keeps
 /// the slot so the frozen wire can carry it.
@@ -146,27 +118,22 @@ fn gpu_sssp_matches_cpu_oracle() {
 /// by `gpu_sssp_matches_cpu_oracle`; this CPU test covers the encoder feed.
 #[test]
 fn sssp_encoder_feed_reaches_wire_slot_28() {
-    use visionclaw_server::utils::binary_protocol::encode_node_data_with_live_analytics;
+    use visionclaw_server::utils::binary_protocol::{encode_position_frame, NodeClassFlags};
     use visionclaw_server::utils::socket_flow_messages::BinaryNodeData;
 
     let g = SsspGraph::simple();
     let (dist, parent) = dijkstra(&g, 0);
 
     // One wire node per graph vertex (positions arbitrary).
-    let nodes: Vec<(u32, BinaryNodeData)> = (0..g.n as u32)
-        .map(|id| {
-            (
-                id,
-                BinaryNodeData {
-                    node_id: id,
-                    x: id as f32,
-                    y: 0.0,
-                    z: 0.0,
-                    vx: 0.0,
-                    vy: 0.0,
-                    vz: 0.0,
-                },
-            )
+    let nodes: Vec<BinaryNodeData> = (0..g.n as u32)
+        .map(|id| BinaryNodeData {
+            node_id: id,
+            x: id as f32,
+            y: 0.0,
+            z: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            vz: 0.0,
         })
         .collect();
 
@@ -179,15 +146,16 @@ fn sssp_encoder_feed_reaches_wire_slot_28() {
         }
     }
 
-    let frame = encode_node_data_with_live_analytics(&nodes, None, Some(&sssp));
+    let frame = encode_position_frame(1, &nodes, &NodeClassFlags::default(), Some(&sssp), None);
 
-    // Frame = 1-byte protocol-version header + N * 52 B records.
+    // Frame = version byte + 8-byte sequence + N * 52 B records.
+    const HEADER: usize = 1 + 8;
     assert_eq!(
-        (frame.len() - 1) % fx::WIRE_V3_ITEM_SIZE_52,
-        0,
-        "frame must be version byte + N*52 B records"
+        frame.len(),
+        HEADER + g.n * fx::WIRE_V3_ITEM_SIZE_52,
+        "frame must be the header + N*52 B records"
     );
-    let body = &frame[1..];
+    let body = &frame[HEADER..];
 
     for i in 0..g.n {
         let rec = &body[i * fx::WIRE_V3_ITEM_SIZE_52..(i + 1) * fx::WIRE_V3_ITEM_SIZE_52];

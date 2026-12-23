@@ -209,10 +209,6 @@ fn cuda_version_to_max_isa(cuda_major: u32, cuda_minor: u32) -> (u32, u32) {
 pub enum PTXModule {
     VisionflowUnified,
     GpuClusteringKernels,
-    DynamicGrid,
-    GpuAabbReduction,
-    GpuLandmarkApsp,
-    SsspCompact,
     // ADR-098 D3: OntologyConstraints PTX retired — OWL axioms now drive the
     // generic live force_pass_kernel constraint loop, not a separate kernel.
     Pagerank,
@@ -226,10 +222,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => "visionclaw_unified.cu",
             PTXModule::GpuClusteringKernels => "gpu_clustering_kernels.cu",
-            PTXModule::DynamicGrid => "dynamic_grid.cu",
-            PTXModule::GpuAabbReduction => "gpu_aabb_reduction.cu",
-            PTXModule::GpuLandmarkApsp => "gpu_landmark_apsp.cu",
-            PTXModule::SsspCompact => "sssp_compact.cu",
             PTXModule::Pagerank => "pagerank.cu",
             PTXModule::GpuConnectedComponents => "gpu_connected_components.cu",
             PTXModule::SemanticForces => "semantic_forces.cu",
@@ -240,10 +232,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => "VISIONCLAW_UNIFIED_PTX_PATH",
             PTXModule::GpuClusteringKernels => "GPU_CLUSTERING_KERNELS_PTX_PATH",
-            PTXModule::DynamicGrid => "DYNAMIC_GRID_PTX_PATH",
-            PTXModule::GpuAabbReduction => "GPU_AABB_REDUCTION_PTX_PATH",
-            PTXModule::GpuLandmarkApsp => "GPU_LANDMARK_APSP_PTX_PATH",
-            PTXModule::SsspCompact => "SSSP_COMPACT_PTX_PATH",
             PTXModule::Pagerank => "PAGERANK_PTX_PATH",
             PTXModule::GpuConnectedComponents => "GPU_CONNECTED_COMPONENTS_PTX_PATH",
             PTXModule::SemanticForces => "SEMANTIC_FORCES_PTX_PATH",
@@ -261,10 +249,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_PATH"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_PATH"),
-            PTXModule::DynamicGrid => option_env!("DYNAMIC_GRID_PTX_PATH"),
-            PTXModule::GpuAabbReduction => option_env!("GPU_AABB_REDUCTION_PTX_PATH"),
-            PTXModule::GpuLandmarkApsp => option_env!("GPU_LANDMARK_APSP_PTX_PATH"),
-            PTXModule::SsspCompact => option_env!("SSSP_COMPACT_PTX_PATH"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_PATH"),
             PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_PATH"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_PATH"),
@@ -278,10 +262,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_TAG"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_TAG"),
-            PTXModule::DynamicGrid => option_env!("DYNAMIC_GRID_PTX_TAG"),
-            PTXModule::GpuAabbReduction => option_env!("GPU_AABB_REDUCTION_PTX_TAG"),
-            PTXModule::GpuLandmarkApsp => option_env!("GPU_LANDMARK_APSP_PTX_TAG"),
-            PTXModule::SsspCompact => option_env!("SSSP_COMPACT_PTX_TAG"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_TAG"),
             PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_TAG"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_TAG"),
@@ -292,10 +272,6 @@ impl PTXModule {
         vec![
             PTXModule::VisionflowUnified,
             PTXModule::GpuClusteringKernels,
-            PTXModule::DynamicGrid,
-            PTXModule::GpuAabbReduction,
-            PTXModule::GpuLandmarkApsp,
-            PTXModule::SsspCompact,
             PTXModule::Pagerank,
             PTXModule::GpuConnectedComponents,
             PTXModule::SemanticForces,
@@ -386,6 +362,37 @@ pub fn validate_ptx(ptx: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Bytes of `SimParams`, the settings block the server writes into the force kernels' `c_params`
+/// on every step (ADR-2028). The server asserts at compile time that its struct has this size.
+pub const SIM_PARAMS_BYTES: usize = 212;
+
+/// [`validate_ptx`], plus the check that the force kernels take this server's settings block.
+///
+/// An old image layer can carry a well-formed PTX built for a smaller `SimParams`. The device then
+/// refuses every settings upload, or reads the wrong fields, while the server still looks healthy.
+/// The content tag cannot decide this: the production image compiles its PTX in a separate stage
+/// with other flags, so there the tag differs although the kernels are right (ADR-2030).
+pub fn validate_module_ptx(module: PTXModule, ptx: &str) -> Result<(), String> {
+    validate_ptx(ptx)?;
+    if module != PTXModule::VisionflowUnified {
+        return Ok(());
+    }
+    match declared_bytes(ptx, "c_params") {
+        Some(SIM_PARAMS_BYTES) => Ok(()),
+        Some(other) => Err(format!(
+            "it was built for a {other}-byte SimParams and this server sends {SIM_PARAMS_BYTES}"
+        )),
+        None => Err("it declares no c_params, the simulation settings block".into()),
+    }
+}
+
+/// The length `N` of the byte array a PTX module declares as `name[N]`.
+fn declared_bytes(ptx: &str, name: &str) -> Option<usize> {
+    let open = format!(" {name}[");
+    let rest = &ptx[ptx.find(&open)? + open.len()..];
+    rest[..rest.find(']')?].parse().ok()
+}
+
 /// Why a baked build artefact failed the runtime identity check (ADR-2030).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PtxIdentityMismatch {
@@ -474,18 +481,13 @@ fn load_ptx_module_sync_raw(module: PTXModule) -> Result<String, String> {
     if std::env::var(DOCKER_ENV_VAR).is_ok() {
         info!("Docker environment detected, checking for pre-compiled PTX first");
 
-        if let Ok(content) = load_precompiled_ptx(module) {
-            return Ok(content);
-        }
-
-        info!("Pre-compiled PTX not found, using runtime compilation");
-        return compile_ptx_fallback_sync_module(module);
+        return load_precompiled_ptx(module).or_else(|why| compile_instead(module, &why));
     }
 
     if let Some(path) = get_compiled_ptx_path(module) {
         match fs::read_to_string(&path) {
             Ok(content) => {
-                if let Err(e) = validate_ptx(&content) {
+                if let Err(e) = validate_module_ptx(module, &content) {
                     warn!(
                         "Build-time PTX at {} failed validation: {}. Trying alternatives.",
                         path.display(),
@@ -506,15 +508,13 @@ fn load_ptx_module_sync_raw(module: PTXModule) -> Result<String, String> {
         }
     }
 
-    if let Ok(content) = load_precompiled_ptx(module) {
-        return Ok(content);
-    }
+    load_precompiled_ptx(module).or_else(|why| compile_instead(module, &why))
+}
 
-    warn!(
-        "No pre-compiled PTX found for {:?}. Falling back to runtime compile.",
-        module
-    );
-    compile_ptx_fallback_sync_module(module)
+/// Compiles the module from source, keeping `why` in the error if that fails too.
+fn compile_instead(module: PTXModule, why: &str) -> Result<String, String> {
+    warn!("{why}. Falling back to runtime compile.");
+    compile_ptx_fallback_sync_module(module).map_err(|e| format!("{why}; runtime compile: {e}"))
 }
 
 fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
@@ -583,16 +583,36 @@ fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
         PathBuf::from("./src/utils/ptx").join(&ptx_file),
     ]);
 
-    for path in ptx_paths {
-        if let Ok(content) = fs::read_to_string(&path) {
-            if validate_ptx(&content).is_ok() {
+    first_usable_ptx(module, &ptx_paths)
+}
+
+/// The first candidate this server can run. A file that exists but cannot be used is named in the
+/// log and in the error, so a stale copy is never the silent reason for a missing kernel.
+fn first_usable_ptx(module: PTXModule, candidates: &[PathBuf]) -> Result<String, String> {
+    let mut refused = Vec::new();
+    for path in candidates {
+        let Ok(content) = fs::read_to_string(path) else {
+            continue;
+        };
+        match validate_module_ptx(module, &content) {
+            Ok(()) => {
                 info!("Loaded pre-compiled PTX from {}", path.display());
                 return Ok(content);
             }
+            Err(why) => {
+                warn!("Refusing PTX {}: {why}", path.display());
+                refused.push(format!("{} ({why})", path.display()));
+            }
         }
     }
-
-    Err(format!("Pre-compiled PTX not found for {:?}", module))
+    if refused.is_empty() {
+        Err(format!("Pre-compiled PTX not found for {module:?}"))
+    } else {
+        Err(format!(
+            "No usable PTX for {module:?}; refused {}",
+            refused.join(", ")
+        ))
+    }
 }
 
 pub fn load_ptx_sync() -> Result<String, String> {
@@ -744,10 +764,8 @@ mod tests {
     // ── PTXModule enum ──────────────────────────────────────────────────────
 
     #[test]
-    fn all_modules_returns_eight_variants() {
-        // ADR-098 D3 retired the OntologyConstraints kernel; OWL axioms now feed
-        // the generic live force_pass_kernel constraint loop.
-        assert_eq!(PTXModule::all_modules().len(), 9);
+    fn all_modules_lists_every_variant() {
+        assert_eq!(PTXModule::all_modules().len(), 5);
     }
 
     #[test]
@@ -958,7 +976,7 @@ mod tests {
         // Contract: prefer the compile-time baked path; otherwise fall back to
         // the runtime env override. With the env unset, the result equals the
         // baked path (when this build baked one) or None (when it did not).
-        let m = PTXModule::DynamicGrid;
+        let m = PTXModule::GpuConnectedComponents;
         std::env::remove_var(m.env_var());
         match m.compiled_ptx_path() {
             Some(baked) => {
@@ -1028,7 +1046,7 @@ mod tests {
         let built = ".version 9.0\n.target sm_75\n.entry k()\n";
         let edited = built.replace("9.0", "8.0");
         assert!(verify_build_identity(
-            PTXModule::SsspCompact,
+            PTXModule::Pagerank,
             Path::new("p"),
             &edited,
             Some(&tag_of(built))
@@ -1038,7 +1056,13 @@ mod tests {
 
     #[test]
     fn identity_is_not_checked_without_a_recorded_tag() {
-        assert!(verify_build_identity(PTXModule::DynamicGrid, Path::new("p"), "x", None).is_ok());
+        assert!(verify_build_identity(
+            PTXModule::GpuConnectedComponents,
+            Path::new("p"),
+            "x",
+            None
+        )
+        .is_ok());
     }
 
     #[test]
@@ -1057,5 +1081,41 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0, "build baked no PTX tags");
+    }
+
+    // ── Force kernels must take this server's settings block ────────────────
+
+    fn unified(bytes: usize, marker: &str) -> String {
+        format!(
+            ".version 9.0\n.target sm_89\n// {marker}\n.const .align 4 .b8 c_params[{bytes}];\n.entry f()\n"
+        )
+    }
+
+    #[test]
+    fn a_stale_copy_is_passed_over_for_one_that_fits_this_server() {
+        let dir = std::env::temp_dir().join(format!("ptx-usable-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (stale, good) = (dir.join("stale.ptx"), dir.join("good.ptx"));
+        fs::write(&stale, unified(172, "old image layer")).unwrap();
+        fs::write(&good, unified(SIM_PARAMS_BYTES, "good")).unwrap();
+        let m = PTXModule::VisionflowUnified;
+
+        let loaded = first_usable_ptx(m, &[stale.clone(), good]).unwrap();
+        assert!(loaded.contains("// good"));
+
+        let error = first_usable_ptx(m, std::slice::from_ref(&stale)).unwrap_err();
+        for part in ["stale.ptx", "172", "212"] {
+            assert!(error.contains(part), "{part} not in: {error}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn this_builds_force_kernels_take_the_settings_block() {
+        let path = PTXModule::VisionflowUnified
+            .compiled_ptx_path()
+            .expect("baked PTX");
+        let ptx = fs::read_to_string(path).unwrap();
+        validate_module_ptx(PTXModule::VisionflowUnified, &ptx).unwrap();
     }
 }
