@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -274,3 +274,9 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 Compose's default role is Viewer and the request extractor derives the pin right from the role (ADR-2245). The bypass itself is untouched.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The LAN and local bypass and its rules are untouched.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -542,3 +542,9 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 Only comments, a profile description and tests changed. No server behaviour changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). No profile and no profile flag changes.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

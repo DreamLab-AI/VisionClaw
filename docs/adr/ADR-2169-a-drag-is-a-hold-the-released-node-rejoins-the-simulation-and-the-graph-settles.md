@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -231,3 +231,9 @@ The held-node change and the kernel clean-up from main now stand beside the init
 `position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who may hold a node changes with it; what a hold does, and the initial layout (ADR-2241), do not.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
