@@ -14,6 +14,9 @@ interface AgentActivityState {
   /** `sourceAgentId` is the flagged wire id; `ts` is when the action arrived here. */
   entries: AgentActionFeedEntry[];
   push: (events: AgentActionEvent[], now?: number) => void;
+  /** Wire id → the last name the agent was listed under, so its lines keep it after it leaves. */
+  names: ReadonlyMap<number, string>;
+  remember: (agents: ReadonlyArray<{ wireId?: number; name: string }>) => void;
   clear: () => void;
 }
 
@@ -29,5 +32,11 @@ export const useAgentActivityStore = create<AgentActivityState>((set) => ({
       .reverse();
     set(({ entries }) => ({ entries: incoming.concat(entries).slice(0, AGENT_ACTIVITY_LIMIT) }));
   },
+  names: new Map(),
+  remember: (agents) => set((state) => {
+    const fresh = agents.filter(a => a.wireId !== undefined && state.names.get(a.wireId) !== a.name);
+    if (fresh.length === 0) return state;
+    return { names: new Map([...state.names, ...fresh.map(a => [a.wireId!, a.name] as const)]) };
+  }),
   clear: () => set({ entries: [] }),
 }));

@@ -15,6 +15,7 @@ import { Bot } from 'lucide-react';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { AgentDetailPanel } from '../../bots/components/AgentDetailPanel';
 import { SwarmObservabilityPanel } from '../../bots/components/SwarmObservabilityPanel';
+import { ActivityLogPanel } from '../../bots/components/ActivityLogPanel';
 import { ChainPaymentsPanel } from '../../bots/chain/ChainPaymentsPanel';
 import { isAgentNodeDetail, resolveSelectedAgentId, type NodeSelectedDetail } from '../../bots/agentSelection';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
@@ -113,6 +114,13 @@ export const AgentOpsSurface: React.FC = () => {
           )}
 
           <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow} />
+
+          {/* What agents did, to which node, narrowed to the selected agent. */}
+          <ActivityLogPanel
+            className="mb-3 pt-2 border-t border-white/10"
+            filter={selected?.wireId !== undefined ? { wireId: selected.wireId, name: selected.name } : undefined}
+            onShowAll={() => setSelectedKey(undefined)}
+          />
 
           {/* S5: sidechain payments between agents, with mirror links. */}
           <ChainPaymentsPanel className="mb-3 pt-2 border-t border-white/10" />

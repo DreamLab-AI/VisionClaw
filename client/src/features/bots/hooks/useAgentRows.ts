@@ -21,9 +21,13 @@ export function useAgentRows(): AgentRow[] {
     return () => window.clearInterval(id);
   }, []);
 
-  return useMemo(
+  const rows = useMemo(
     () => buildAgentRows(roster ?? [], { targets, seenAt, agents }, activity, Date.now()),
     // `tick` only forces the expiry to be re-read.
     [roster, targets, seenAt, agents, activity, tick],
   );
+
+  const remember = useAgentActivityStore(s => s.remember);
+  useEffect(() => remember(rows), [rows, remember]);
+  return rows;
 }
