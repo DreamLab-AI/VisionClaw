@@ -967,6 +967,10 @@ var _grab_eval_ids: PackedInt32Array = PackedInt32Array()
 var _grab_eval_vols: Array[StringName] = []
 var _grab_eval_ends: PackedInt32Array = PackedInt32Array()
 var _grab_eval_radii: PackedFloat32Array = PackedFloat32Array()   # each run's grab tube, metres
+var _targeted_now: bool = false   # a ray found a node this frame
+var _hovering: bool = false       # the running evaluation is an idle hover
+const HOVER_EVERY: int = 4
+var _hover_tick: int = 0
 
 # --- Proximity node-label overlay -------------------------------------------
 # A small pool of world-space Label3D anchors shown only for the nodes closest to
@@ -1156,8 +1160,6 @@ var _radial_ax_was_down: bool = false       # A/X edge-detect (open/close toggle
 var _radial_pointer_controller: XRController3D = null  # controller aiming at the menu
 var _radial_trigger_was_down: bool = false  # menu-click edge-detect for a clean release
 var _radial_last_px: Vector2 = Vector2.ZERO
-var _radial_pick_capture: int = -1          # node id captured during an on-demand hover pick
-var _radial_picking: bool = false           # gate so _on_node_targeted routes to the pick
 
 # Live count preview (Phase C). A debounced countOnly POST to
 # /api/graph/query/pattern on every pattern change; mirrors the fold work's
@@ -1244,6 +1246,7 @@ const EXPAND_LIMIT: int = 25
 var _relations_http: HTTPRequest = null
 var _expand_http: HTTPRequest = null
 var _radial_node_id: int = -1              # node the radial is currently open on
+var _radial_vol: StringName = OVERLAY_VOLUME  # and the volume that node was picked in
 var _radial_world_pos: Vector3 = Vector3.ZERO
 var _relations_cache: Dictionary = {}      # node_id -> Array[extra_item dict]
 
@@ -3838,6 +3841,7 @@ func _update_interaction() -> void:
 		else:
 			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z, held_ctrl.global_transform.basis)
 
+	_targeted_now = false
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller == null or not controller.get_is_active():
 			continue
@@ -3869,24 +3873,55 @@ func _update_interaction() -> void:
 		var merged: Array = _merge_grab_candidates(cand_vols, _grab_id[0], _grab_id[1])
 		var ids: PackedInt32Array = merged[0]
 		var world_positions: PackedVector3Array = merged[1]
-		_grab_eval_hand = hand
-		_grab_eval_vol = cand_vols[0]
-		_interaction.evaluate_ray_sized(
-			controller.global_position,
-			-controller.global_transform.basis.z,
-			# A grab starts only on the press's rising edge; the rest of a held press
-			# just hovers, so sweeping it over nodes catches none.
-			pinch if _press[hand].edge else 0.0,
-			ids,
-			world_positions,
-			_grab_eval_ends,
-			_grab_eval_radii
-		)
-		_grab_eval_hand = -1
-		_grab_eval_vol = &""
-		_grab_eval_ids = PackedInt32Array()
-		_grab_eval_vols = []
-		_grab_eval_ends = PackedInt32Array()
+		# A grab starts only on the press's rising edge; the rest of a held press
+		# just hovers, so sweeping it over nodes catches none.
+		_evaluate_ray(controller, pinch if _press[hand].edge else 0.0, cand_vols[0], ids, world_positions)
+	_update_hover()
+	_grab_eval_ids = PackedInt32Array()
+	_grab_eval_vols = []
+	_grab_eval_ends = PackedInt32Array()
+
+
+# One Rust tube test for `controller` over merged candidates. Its signals fire inside the
+# call and name no hand, so the hand and its first volume are recorded around it.
+func _evaluate_ray(controller: XRController3D, pinch: float, vid: StringName, ids: PackedInt32Array, world: PackedVector3Array) -> void:
+	_grab_eval_hand = _hand_of(controller)
+	_grab_eval_vol = vid
+	_interaction.evaluate_ray_sized(controller.global_position, -controller.global_transform.basis.z,
+		pinch, ids, world, _grab_eval_ends, _grab_eval_radii)
+	_grab_eval_hand = -1
+	_grab_eval_vol = &""
+
+
+# Shows what a wand points at before any trigger is pulled. One node is hovered at a
+# time: a hand that is squeezing, or holding a node, has it; else the right hand, then
+# the left. Any drawn volume counts, draggable or not. The candidates are merged once.
+# At 13,000 nodes this takes about 1.5 ms, so it runs on one frame in HOVER_EVERY; the
+# hover highlight outlives the gap (HighlightWriter.HOVER_HOLD_MS).
+func _update_hover() -> void:
+	_hover_tick = (_hover_tick + 1) % HOVER_EVERY
+	if _hover_tick != 0 or _targeted_now or _any_grab_id() != -1 or _grab_locked():
+		return
+	var merged: Array = []
+	for controller: XRController3D in [right_controller, left_controller]:
+		if not _hand_tracked(controller) or _controller_trigger(controller) >= 0.05:
+			continue
+		if _trigger_claim[_hand_of(controller)] != "" or _ray_on_panel(controller):
+			continue
+		if merged.is_empty():
+			var vols: Array[StringName] = []
+			var entered: StringName = _entered_volume()
+			for vid: StringName in VOLUME_ORDER:
+				if grab_volume_allowed(vid, entered, _merged_guest()):
+					vols.append(vid)
+			if vols.is_empty():
+				return
+			merged = _merge_grab_candidates(vols, -1, -1)
+		_hovering = true
+		_evaluate_ray(controller, 0.0, &"", merged[0], merged[1])
+		_hovering = false
+		if _targeted_now:
+			return
 
 
 # The entered volume's id, or &"" in ring view.
@@ -5002,19 +5037,16 @@ func _on_voice_activity(avatar_id: String, active: bool) -> void:
 
 
 func _on_node_targeted(node_id: int, _distance: float) -> void:
-	# During an on-demand radial pick (A/X pressed), route the hit to the capture
-	# and skip the normal target side effects (haptic/print) — this is a query, not
-	# a hover.
-	if _radial_picking:
-		_radial_pick_capture = node_id
-		return
+	_targeted_now = true
 	_last_targeted_vol = _grab_volume_of(node_id)
 	_last_targeted_ms = Time.get_ticks_msec()
 	emit_signal("node_targeted_in_scene", node_id)
 	if node_id != _last_targeted_id:
-		print("GraphScene DEBUG: node_targeted id=%d dist=%.2f" % [node_id, _distance])
 		_last_targeted_id = node_id
-		_pulse(_ctrl_at(_grab_eval_hand) if _grab_eval_hand in [0, 1] else null, 0.15, 0.02)
+		# A tick only under a squeezed trigger: an idle ray crossing a dense graph would
+		# otherwise buzz without pause.
+		if not _hovering:
+			_pulse(_ctrl_at(_grab_eval_hand) if _grab_eval_hand in [0, 1] else null, 0.15, 0.02)
 
 
 func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
@@ -5166,20 +5198,27 @@ func _update_radial_menu() -> void:
 # Open the radial on the node the given controller's ray is aimed at. No-op when
 # the ray isn't on a node.
 func _open_radial_on_target(controller: XRController3D) -> void:
-	if controller == null or _binary_client == null or graph_root == null:
+	if controller == null or _binary_client == null:
 		return
-	var node_id := _pick_node_under_ray(controller)
-	if node_id < 0:
+	var hit: Dictionary = _pick_volume_node(controller.global_position, -controller.global_transform.basis.z)
+	if hit.is_empty():
 		# Empty space: open the search-and-teleport "top labels" radial instead
 		# (Feature 2 — the wand-friendly, keyboardless search path).
 		_open_top_labels_radial(controller)
 		return
+	var vid: StringName = hit["volume"]
+	# The menu's actions are VisionClaw queries on a wire id, and another server's ids
+	# name other nodes there.
+	if not _gate_for_volume(vid, BackendCaps.PATTERN_QUERY, "the node menu"):
+		return
+	var node_id: int = int(hit["node_id"])
 	_radial_node_id = node_id
+	_radial_vol = vid
 	# Include any cached predicate-expansion items via the query builder's
 	# extra_items seam; a fresh relations fetch (below) repopulates when it lands.
 	var extra: Array = _relations_cache.get(node_id, [])
 	var items: Array = _query.build_node_menu_items(node_id, extra)
-	var world_pos: Vector3 = graph_root.global_transform * _binary_client.node_position(node_id)
+	var world_pos: Vector3 = hit["world_pos"]
 	var cam: XRCamera3D = _find_xr_camera()
 	if cam != null:
 		# Float the panel slightly toward the user so it isn't buried in the node.
@@ -5231,7 +5270,7 @@ func _open_top_labels_radial(controller: XRController3D) -> void:
 func _request_node_relations(node_id: int) -> void:
 	if _relations_http == null:
 		return
-	if not _gate_for_volume(_focused_volume, BackendCaps.NODE_RELATIONS, "node relations", true):
+	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node relations", true):
 		return
 	var url := "%s/api/graph/node/%d/relations" % [_http_base(), node_id]
 	var headers := _auth_headers(url, "GET")
@@ -5297,7 +5336,7 @@ func _build_expansion_items(data: Dictionary) -> Array:
 func _expand_node(node_id: int, direction: String, edge_type: String) -> void:
 	if _expand_http == null or node_id < 0:
 		return
-	if not _gate_for_volume(_focused_volume, BackendCaps.NODE_RELATIONS, "node expansion"):
+	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node expansion"):
 		return
 	var url := "%s/api/graph/node/%d/expand" % [_http_base(), node_id]
 	var headers := _auth_headers(url, "POST")
@@ -5355,14 +5394,14 @@ func _refresh_topology_additive() -> void:
 # then pulse-highlight it. Reuses the locomotion frame (origin translation only; no
 # rotation) so it composes with the existing manual transform.
 func _teleport_to_node(node_id: int) -> void:
-	if _binary_client == null or graph_root == null:
+	if _binary_client == null:
 		return
 	var cam: XRCamera3D = _find_xr_camera()
 	var origin: XROrigin3D = _find_xr_origin()
 	if cam == null or origin == null:
 		return
-	# World position of the target node under the current fit transform.
-	var target_world: Vector3 = graph_root.global_transform * _binary_client.node_position(node_id)
+	# Where the node is drawn: in its own volume's box, not always the knowledge one.
+	var target_world: Vector3 = _content_xf(_volume_of_node(node_id)) * _binary_client.node_position(node_id)
 	# Desired camera position: TELEPORT_FRONT_M back along the camera's forward from
 	# the node, keeping the camera height. Forward is -Z of the camera basis.
 	var fwd: Vector3 = -cam.global_transform.basis.z
@@ -5422,32 +5461,6 @@ func _find_xr_origin() -> XROrigin3D:
 			return n as XROrigin3D
 		n = n.get_parent()
 	return null
-
-
-# Ray-pick the node under a controller without engaging a grab: evaluate the
-# interaction ray at zero pinch (emits node_targeted on a hit, never node_grabbed)
-# and capture the hit via _on_node_targeted. Returns the node id or -1 on a miss.
-func _pick_node_under_ray(controller: XRController3D) -> int:
-	if _interaction == null or _binary_client == null or graph_root == null:
-		return -1
-	var render_ids: PackedInt32Array = _binary_client.get_render_ids()
-	var render_positions: PackedVector3Array = _binary_client.get_render_positions()
-	var gxf: Transform3D = graph_root.global_transform
-	var world_positions := PackedVector3Array()
-	world_positions.resize(render_positions.size())
-	for i: int in range(render_positions.size()):
-		world_positions[i] = gxf * render_positions[i]
-	_radial_pick_capture = -1
-	_radial_picking = true
-	_interaction.evaluate_ray(
-		controller.global_position,
-		-controller.global_transform.basis.z,
-		0.0,
-		render_ids,
-		world_positions
-	)
-	_radial_picking = false
-	return _radial_pick_capture
 
 
 # Intersect a controller aim ray with the radial MenuPanel quad; returns viewport

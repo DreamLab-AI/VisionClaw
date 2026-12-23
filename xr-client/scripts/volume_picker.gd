@@ -5,9 +5,7 @@ extends RefCounted
 
 ## Node picking across every spatial volume (spatial-volume UX, feature 2).
 ##
-## The single-graph pick (`graph_scene._pick_node_under_ray`) reads the
-## connection client's last pack and maps it through `graph_root`. With volumes,
-## one client packs once per volume into that volume's own render-store slot
+## One client packs once per volume into that volume's own render-store slot
 ## (ADR-2159 D4), so the client's "last pack" is whichever volume packed last.
 ## This picker reads each volume's own slot with
 ## `get_render_ids_for_slot(source.slot)` / `get_render_positions_for_slot`,

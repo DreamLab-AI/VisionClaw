@@ -891,7 +891,9 @@ new MultiMesh was added and the draw-call count is unchanged.
     writes the other bits from the scene, deduplicated:
     - selection and its direct neighbours (≤ 64, found in one Rust pass,
       `neighbours_of`) on select and clear (`graph_scene.gd:2009`);
-    - hover, held 250 ms after the ray leaves (`graph_scene.gd:1985`);
+    - hover, held 250 ms after the ray leaves. It needs no trigger: a free hand's ray is
+      tested every fourth frame (`GraphScene._update_hover`, about 1.5 ms at 13,000 nodes),
+      in any drawn volume, silently;
     - query variables as search hits at the label cadence (`graph_scene.gd:1973`).
   - **Greyed nodes** get no label (`rank_label_candidates`, `render_store.rs:1549`)
     and no hull (`render_store.rs:2631`), and are not search hits.
@@ -1221,6 +1223,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 
   | Input | Target | Effect | Code |
   |---|---|---|---|
+  | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
   | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
   | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:350` `apply_trigger` |
