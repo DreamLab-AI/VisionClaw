@@ -4,6 +4,7 @@
 //! `AuthenticatedUser` extractor, which read the `POWER_USER_PUBKEYS` list. So
 //! an Admin made in the control centre passed the gate and was then refused by
 //! the handler, and a listed key demoted to Editor kept its handler rights.
+//! Pinning is the exception: it still goes by the list, as it does on the socket.
 //!
 //! Each way the extractor learns who is calling is tried: the identity the
 //! gate left on the request, a NIP-98 signature, and a session token. It has
@@ -122,17 +123,24 @@ async fn the_stored_role_decides_who_is_a_power_user() {
     )
     .await;
 
-    for (who, keys, power) in [
-        ("an Admin in the store, not on the list", &store_admin, true),
-        ("a listed key demoted to Editor", &demoted, false),
-        ("a listed key with no stored role", &listed, true),
-        ("an Editor", &editor, false),
+    // (who, key, power user by role, on the list)
+    for (who, keys, power, on_list) in [
+        (
+            "an Admin in the store, not on the list",
+            &store_admin,
+            true,
+            false,
+        ),
+        ("a listed key demoted to Editor", &demoted, false, true),
+        ("a listed key with no stored role", &listed, true, true),
+        ("an Editor", &editor, false, false),
     ] {
         for (how, path) in [
             ("behind the gate", "/api/probe"),
             ("by signature", "/probe"),
             ("by session", "/probe"),
-            ("on a physics route", "/api/physics/nodes/unpin"),
+            ("on a physics route", "/api/physics/reset"),
+            ("undoing a pin", "/api/physics/nodes/unpin"),
         ] {
             let uri = fresh(path);
             let auth = if how == "by session" {
@@ -149,7 +157,12 @@ async fn the_stored_role_decides_who_is_a_power_user() {
                 Ok(reply) => reply.status(),
                 Err(e) => e.as_response_error().status_code(),
             };
-            if !power {
+            let allowed = if path.ends_with("unpin") {
+                on_list
+            } else {
+                power
+            };
+            if !allowed {
                 assert_eq!(status, StatusCode::FORBIDDEN, "{who} {how}");
             } else if path.ends_with("/probe") {
                 assert_eq!(status, StatusCode::OK, "{who} {how}");

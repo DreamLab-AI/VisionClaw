@@ -296,7 +296,7 @@ pub async fn pin_nodes(
     physics_service: web::Data<Arc<PhysicsService>>,
     req: web::Json<PinNodesRequest>,
 ) -> ActixResult<HttpResponse> {
-    user.require_power_user()?;
+    user.require_may_pin()?;
     let nodes: Vec<_> = req
         .nodes
         .iter()
@@ -316,8 +316,8 @@ pub async fn unpin_nodes(
     physics_service: web::Data<Arc<PhysicsService>>,
     req: web::Json<Vec<u32>>,
 ) -> ActixResult<HttpResponse> {
-    // pin_nodes needs a power user; so does undoing it.
-    user.require_power_user()?;
+    // The rule for pinning holds for undoing it.
+    user.require_may_pin()?;
     match physics_service.unpin_nodes(req.into_inner()).await {
         Ok(_) => ok_json!(serde_json::json!({
             "status": "unpinned"
