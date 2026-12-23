@@ -295,7 +295,7 @@ describe('fitPose', () => {
   });
 });
 
-// ── the body that holds the graph (ADR-2240) ──
+// ── the body that holds the graph (ADR-2241) ──
 describe('the focus body is the one that holds the graph', () => {
   const f = separatedFrame();
   const local = robustBounds(blob.flat(), blob.length)!;

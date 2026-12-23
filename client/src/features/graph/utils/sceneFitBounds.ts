@@ -101,7 +101,7 @@ function focusBody(positions: ArrayLike<number>, count: number): { vertex: Verte
 }
 
 /**
- * Robust bounds of the focus body (ADR-2180: the knowledge body; ADR-2240: the
+ * Robust bounds of the focus body (ADR-2180: the knowledge body; ADR-2241: the
  * ontology body when the knowledge one is all but empty), in scene space: its
  * rows folded into the body frame, trimmed to their 5th–95th percentile box,
  * and placed back at its vertex. When the layout is merged every row counts.

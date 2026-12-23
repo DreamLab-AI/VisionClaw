@@ -1,5 +1,5 @@
 /**
- * Density-aware overview edge alpha (ADR-2240).
+ * Density-aware overview edge alpha (ADR-2241).
  *
  * One fixed alpha cannot serve both a hundred edges and twenty thousand: on the
  * live graph the shipped 0.6 covered about nine pixels in ten and hid the

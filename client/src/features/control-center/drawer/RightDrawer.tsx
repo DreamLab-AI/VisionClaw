@@ -6,7 +6,7 @@
  *  - Memory (Memory explorer): available while the embedding cloud is on, and
  *    shown when the cloud is switched on and the drawer is closed. A visitor who
  *    may not use it (signed out, or refused by the server) gets Explore instead
- *    (ADR-2240).
+ *    (ADR-2241).
  *  - Node (NodeDetailPanel): shown when a node is selected; closing it
  *    deselects the node and returns to the tab shown before it. New data for the
  *    selected node (`node-updated`) refreshes the label and never changes tab.
