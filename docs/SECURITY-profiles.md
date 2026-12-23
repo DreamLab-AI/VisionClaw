@@ -71,7 +71,7 @@ optionality are governed structurally, not by these named vars (see divergences)
   (2026-12-20; it was `Editor` for pre-RBAC compatibility until then). Under
   `viewer`, an *unassigned but authenticated* pubkey reads only until an Admin
   grants a role; `editor` is an explicit opt-in that the demo-open and
-  single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
+  single-tenant profiles allow. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
   (`src/services/role_store.rs:523-526`).

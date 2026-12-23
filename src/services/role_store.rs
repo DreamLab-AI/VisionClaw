@@ -35,7 +35,7 @@ pub const RBAC_ALLOW_OWNERLESS_ENV: &str = "RBAC_ALLOW_OWNERLESS";
 /// Role granted to an authenticated pubkey with no explicit assignment.
 /// Accepted values: `viewer` (the default when unset or empty: unknown signers
 /// read only until an Admin grants a role) and `editor` (an explicit opt-in
-/// that lets every signer write the graph, declared by the demo-open and
+/// that lets every signer write the graph, allowed by the demo-open and
 /// single-tenant profiles). Any other value fails closed to `viewer` with an error
 /// log — a typo must never widen access.
 pub const RBAC_DEFAULT_ROLE_ENV: &str = "RBAC_DEFAULT_ROLE";
