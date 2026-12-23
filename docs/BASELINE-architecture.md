@@ -54,7 +54,7 @@ shared agentbox proxy (`agentbox:8094`, the selected backend; amended 2026-10-30
 local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
-authenticated edge suggestions without reviving the unused enrichment writer.
+authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.
 Automatic outcome thresholds remain unset pending calibration. Activation is
 live since the 2026-10-30 host recreate (ADR-2148 close-out; dev profile). Since the
 2026-11-16 owner ruling (ADR-2148 amendment, `9450923f9`) the cloud path is off by

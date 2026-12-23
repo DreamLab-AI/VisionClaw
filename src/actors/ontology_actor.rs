@@ -6,7 +6,7 @@
 //! - Report caching with TTL and eviction policies
 //! - Integration with PhysicsOrchestratorActor for constraint propagation
 //!
-//! Note: CustomReasoner inference is handled by ReasoningActor, not this actor.
+//! Note: inference is the Whelk engine's work (`visionclaw-adapters`), not this actor's.
 //! This actor focuses on validation and coordination.
 
 use actix::prelude::*;
@@ -111,7 +111,7 @@ pub struct ActorStatistics {
 /// - Health monitoring and stuck job detection
 /// - Integration with the physics actors
 ///
-/// For CustomReasoner inference, use ReasoningActor instead.
+/// Inference is the Whelk engine's work, not this actor's.
 pub struct OntologyActor {
     /// OWL validator service for ontology validation
     validator_service: Arc<OwlValidatorService>,
