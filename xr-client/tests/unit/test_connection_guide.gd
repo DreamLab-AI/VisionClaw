@@ -38,6 +38,8 @@ func after_each() -> void:
 	for name: String in _env:
 		if _env[name] != "":
 			OS.set_environment(name, _env[name])
+		else:
+			OS.unset_environment(name)
 
 
 func _wipe() -> void:
