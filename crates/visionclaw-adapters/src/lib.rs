@@ -13,9 +13,7 @@
 //! ## What stayed in webxr (blocked on actor extraction — ADR-090 Realisation)
 //! - `actor_graph_repository` — depends on `crate::actors::graph_state_actor`
 //! - `actix_physics_adapter` — depends on `crate::actors::physics_orchestrator_actor`
-//! - `actix_semantic_adapter` — depends on `crate::actors::semantic_processor_actor`
 //! - `oxigraph_graph_repository` — depends on `crate::actors::graph_actor` + socket_flow_messages
-//! - `physics_orchestrator_adapter` — depends on `crate::actors::*` + `crate::utils::socket_flow_messages`
 //!
 //! `gpu_semantic_analyzer` and `sqlite_settings_repository` were unblocked by Phase 1b
 //! and moved to `visionclaw-domain` (port trait) and `visionclaw-gpu` / `visionclaw-adapters`
