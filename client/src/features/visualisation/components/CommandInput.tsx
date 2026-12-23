@@ -516,7 +516,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
       localAction: async () => {
         const solidPod = (await import('../../../services/SolidPodService')).default;
         const view = await solidPod.loadGraphView(viewName);
-        if (!view) throw new Error(`no saved view called "${viewName}" was found in your Pod`);
+        if (!view) throw new Error(`"${viewName}" could not be loaded: there is no such view, or your Pod could not be read`);
         const writes: SettingWrite[] = [];
         if (view.physics) {
           // Keep only the stored values: a saved view may carry unset (undefined) keys.
@@ -540,6 +540,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
       localAction: async () => {
         const solidPod = (await import('../../../services/SolidPodService')).default;
         const views = await solidPod.listGraphViews();
+        if (!views) throw new Error('your Pod could not be read, so its saved views are unknown. Is it connected?');
         return views.length > 0
           ? `Saved views: ${views.join(', ')}`
           : 'No saved views were found in your Pod.';

@@ -74,10 +74,17 @@ describe('CommandInput outcomes', () => {
     expect(applied()).toBeNull();
   });
 
-  it('saved views: lists them, and reports a save or load that failed', async () => {
+  it('saved views: lists them', async () => {
     pod.listGraphViews.mockResolvedValue(['alpha', 'beta']);
     await run('list views');
     expect(screen.getByText('Saved views: alpha, beta')).toBeInTheDocument();
+  });
+
+  it('a Pod that could not be read is not reported as having no views', async () => {
+    pod.listGraphViews.mockResolvedValue(null);
+    await run('list views');
+    expect(screen.getByText(/your Pod could not be read/)).toBeInTheDocument();
+    expect(screen.queryByText(/No saved views were found/)).toBeNull();
   });
 
   it('a save the Pod refused is an error', async () => {
@@ -90,7 +97,7 @@ describe('CommandInput outcomes', () => {
   it('loading a view that does not exist is an error and writes nothing', async () => {
     pod.loadGraphView.mockResolvedValue(null);
     await run('load view alpha');
-    expect(screen.getByText(/no saved view called "alpha"/)).toBeInTheDocument();
+    expect(screen.getByText(/"alpha" could not be loaded: there is no such view, or your Pod could not be read/)).toBeInTheDocument();
     expect(applyWrites).not.toHaveBeenCalled();
   });
 });
