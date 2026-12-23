@@ -104,7 +104,8 @@ describe('from the results to a node and back', () => {
     const row = active()!.textContent;
     fireEvent.keyDown(grid(), { key: 'Enter' });
     expect(useControlCenterUI.getState().drawerTab).toBe('node');
-    grid().scrollTop = 0; // what a browser may do to a hidden element
+    grid().scrollTop = 0; // Chromium does this to a hidden element, and reports it
+    fireEvent.scroll(grid());
     fireEvent.click(screen.getByRole('button', { name: 'Back to results' }));
     expect(useControlCenterUI.getState().drawerTab).toBe('explore');
     expect(grid().scrollTop).toBe(top);

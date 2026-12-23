@@ -169,7 +169,9 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({ store, table, gridRe
         // Rows are not focusable, so arriving by Tab needs a row to act on. The first one
         // in view: a click focuses the grid too, and scrolling then would move its target.
         onFocus={(e) => { if (e.target === e.currentTarget && active < 0) highlight(firstInView); }}
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        // Hiding the tab zeroes the offset, and Chromium reports that as a scroll. The
+        // drawer puts the offset back, so the window must not follow it to the top.
+        onScroll={(e) => { if (!e.currentTarget.closest('[hidden]')) setScrollTop(e.currentTarget.scrollTop); }}
         style={{ ...css.scroller, maxHeight: VIEW_HEIGHT + HEAD_HEIGHT }}
       >
         <div role="row" aria-rowindex={1}
