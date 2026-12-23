@@ -4,7 +4,7 @@
 **Status**: Proposed
 **Bounded Context**: Ontology Reasoning & Integrity — deciding, for one corpus generation, what is *entailed*, what is *contradicted* and what is merely *not asserted*, and refusing proposals that make the corpus unsatisfiable
 **Placement**: `docs/archive/ddd/` is the frozen pre-consolidation corpus and is not authority; the DDD series continues here beside its PRD (agentbox precedent: `agentbox/docs/proposals/sovereign-system-one-domain.md`). The compliance surface is [`docs/VAULT-corpus-format.md`](../VAULT-corpus-format.md); the decisions are ADR-2124–ADR-2128 and agentbox ADR-2129.
-**Cross-references**: [PRD-029](./visiongraph-executable-reasoning.md) (the product case), [DDD-020](../../agentbox/docs/archive/ddd/DDD-020-semantic-integrity-provenance-domain.md) (agentbox archive; rationale, not authority) (integrity and provenance; its I07 "consistency ≠ integrity" is consumed here, not redefined), [`ddd-semantic-pipeline.md`](../explanation/ddd-semantic-pipeline.md) (ingest → parse → reason → store; this context refines its *reason* stage), ADR-2116 (proposals are forum ActionRequests), ADR-2113 (one corpus parser and build).
+**Cross-references**: [PRD-029](./visiongraph-executable-reasoning.md) (the product case), DDD-020 (Agentbox, private: `docs/archive/ddd/DDD-020-semantic-integrity-provenance-domain.md`) (agentbox archive; rationale, not authority) (integrity and provenance; its I07 "consistency ≠ integrity" is consumed here, not redefined), [`ddd-semantic-pipeline.md`](../explanation/ddd-semantic-pipeline.md) (ingest → parse → reason → store; this context refines its *reason* stage), ADR-2116 (proposals are forum ActionRequests), ADR-2113 (one corpus parser and build).
 
 ---
 

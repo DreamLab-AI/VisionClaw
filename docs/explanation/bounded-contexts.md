@@ -127,7 +127,7 @@ above is enforced by the crate graph, not merely documented.
 3. Follow a context's deep-dive link (table above) for domain events, the
    ubiquitous-language glossary of that context, and its anti-corruption layers.
 4. For the cross-subsystem boundary into agentbox, see
-   [../../agentbox/docs/developer/architecture.md](../../agentbox/docs/developer/architecture.md)
+   ../../agentbox/docs/developer/architecture.md (Agentbox, private: `docs/developer/architecture.md`)
    — VisionClaw links into the agentbox subsystem through Agent Orchestration; it
    never duplicates it.
 
