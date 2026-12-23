@@ -70,9 +70,9 @@ fn weighted_pick(weights: &[f32], draw: f64) -> usize {
 }
 
 impl UnifiedGPUCompute {
-    /// The module every analytics kernel is launched from. The unified module carries older
-    /// copies of some of them, so falling back to it would change answers silently.
-    fn analytics_module(&self) -> Result<&cust::module::Module> {
+    /// The module every analytics kernel is launched from. Community cohesion
+    /// takes its centroids from here too, so there is one copy of each kernel.
+    pub(super) fn analytics_module(&self) -> Result<&cust::module::Module> {
         self.clustering_module
             .as_ref()
             .ok_or_else(|| anyhow!("Clustering PTX module not loaded; analytics cannot run"))
@@ -470,7 +470,6 @@ mod gpu_tests {
             n,
             &unified,
             with_clustering.then_some(clustering.as_str()),
-            None,
         )
         .expect("engine");
         let axis = |a: usize| -> Vec<f32> { points.iter().map(|p| p[a]).collect() };
@@ -585,6 +584,55 @@ mod gpu_tests {
         assert_eq!(short.2, inertia);
     }
 
+    /// Centroids, sizes and inertia against the same sums done here in f64. The kernels add up
+    /// each block's threads pairwise, so a missing barrier shows as a wrong sum.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn kmeans_sums_match_the_host() {
+        let mut seed = 23u64;
+        for n in [40usize, 300, 5_000] {
+            let points: Vec<[f32; 3]> = (0..n)
+                .map(|_| [0.0; 3].map(|c: f32| c + 100.0 + lcg(&mut seed) * 300.0))
+                .collect();
+            let mut gpu = engine(&points, true);
+            for run in 0..20 {
+                let (labels, centroids, inertia, _, _) = gpu
+                    .run_kmeans_clustering_with_metrics(5, 3, 0.0, 100 + run)
+                    .expect("k-means");
+                let mut sum = [[0f64; 3]; 5];
+                let mut size = [0f64; 5];
+                for (p, &l) in points.iter().zip(&labels) {
+                    size[l as usize] += 1.0;
+                    for a in 0..3 {
+                        sum[l as usize][a] += f64::from(p[a]);
+                    }
+                }
+                let mut want_inertia = 0f64;
+                for (p, &l) in points.iter().zip(&labels) {
+                    let c = centroids[l as usize];
+                    for (a, c) in [c.0, c.1, c.2].into_iter().enumerate() {
+                        want_inertia += (f64::from(p[a]) - f64::from(c)).powi(2);
+                    }
+                }
+                for c in (0..5).filter(|&c| size[c] > 0.0) {
+                    let got = [centroids[c].0, centroids[c].1, centroids[c].2];
+                    for a in 0..3 {
+                        let want = sum[c][a] / size[c];
+                        assert!(
+                            (f64::from(got[a]) - want).abs() < 0.01,
+                            "n {n} run {run} cluster {c} axis {a}: {} vs {want}",
+                            got[a]
+                        );
+                    }
+                }
+                assert!(
+                    (f64::from(inertia) / want_inertia - 1.0).abs() < 1e-4,
+                    "n {n} run {run}: inertia {inertia} vs {want_inertia}"
+                );
+            }
+        }
+    }
+
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn zscores_match_the_host_formula() {
@@ -681,14 +729,9 @@ mod resolution_gpu_tests {
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
-        let mut gpu = UnifiedGPUCompute::new_with_modules(
-            n,
-            indices.len(),
-            &unified,
-            Some(&clustering),
-            None,
-        )
-        .expect("engine");
+        let mut gpu =
+            UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
+                .expect("engine");
         gpu.upload_edges_csr(&offsets, &indices, &weights)
             .expect("edges");
 

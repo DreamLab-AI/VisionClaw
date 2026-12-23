@@ -209,10 +209,6 @@ fn cuda_version_to_max_isa(cuda_major: u32, cuda_minor: u32) -> (u32, u32) {
 pub enum PTXModule {
     VisionflowUnified,
     GpuClusteringKernels,
-    DynamicGrid,
-    GpuAabbReduction,
-    GpuLandmarkApsp,
-    SsspCompact,
     // ADR-098 D3: OntologyConstraints PTX retired — OWL axioms now drive the
     // generic live force_pass_kernel constraint loop, not a separate kernel.
     Pagerank,
@@ -226,10 +222,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => "visionclaw_unified.cu",
             PTXModule::GpuClusteringKernels => "gpu_clustering_kernels.cu",
-            PTXModule::DynamicGrid => "dynamic_grid.cu",
-            PTXModule::GpuAabbReduction => "gpu_aabb_reduction.cu",
-            PTXModule::GpuLandmarkApsp => "gpu_landmark_apsp.cu",
-            PTXModule::SsspCompact => "sssp_compact.cu",
             PTXModule::Pagerank => "pagerank.cu",
             PTXModule::GpuConnectedComponents => "gpu_connected_components.cu",
             PTXModule::SemanticForces => "semantic_forces.cu",
@@ -240,10 +232,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => "VISIONCLAW_UNIFIED_PTX_PATH",
             PTXModule::GpuClusteringKernels => "GPU_CLUSTERING_KERNELS_PTX_PATH",
-            PTXModule::DynamicGrid => "DYNAMIC_GRID_PTX_PATH",
-            PTXModule::GpuAabbReduction => "GPU_AABB_REDUCTION_PTX_PATH",
-            PTXModule::GpuLandmarkApsp => "GPU_LANDMARK_APSP_PTX_PATH",
-            PTXModule::SsspCompact => "SSSP_COMPACT_PTX_PATH",
             PTXModule::Pagerank => "PAGERANK_PTX_PATH",
             PTXModule::GpuConnectedComponents => "GPU_CONNECTED_COMPONENTS_PTX_PATH",
             PTXModule::SemanticForces => "SEMANTIC_FORCES_PTX_PATH",
@@ -261,10 +249,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_PATH"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_PATH"),
-            PTXModule::DynamicGrid => option_env!("DYNAMIC_GRID_PTX_PATH"),
-            PTXModule::GpuAabbReduction => option_env!("GPU_AABB_REDUCTION_PTX_PATH"),
-            PTXModule::GpuLandmarkApsp => option_env!("GPU_LANDMARK_APSP_PTX_PATH"),
-            PTXModule::SsspCompact => option_env!("SSSP_COMPACT_PTX_PATH"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_PATH"),
             PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_PATH"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_PATH"),
@@ -278,10 +262,6 @@ impl PTXModule {
         match self {
             PTXModule::VisionflowUnified => option_env!("VISIONCLAW_UNIFIED_PTX_TAG"),
             PTXModule::GpuClusteringKernels => option_env!("GPU_CLUSTERING_KERNELS_PTX_TAG"),
-            PTXModule::DynamicGrid => option_env!("DYNAMIC_GRID_PTX_TAG"),
-            PTXModule::GpuAabbReduction => option_env!("GPU_AABB_REDUCTION_PTX_TAG"),
-            PTXModule::GpuLandmarkApsp => option_env!("GPU_LANDMARK_APSP_PTX_TAG"),
-            PTXModule::SsspCompact => option_env!("SSSP_COMPACT_PTX_TAG"),
             PTXModule::Pagerank => option_env!("PAGERANK_PTX_TAG"),
             PTXModule::GpuConnectedComponents => option_env!("GPU_CONNECTED_COMPONENTS_PTX_TAG"),
             PTXModule::SemanticForces => option_env!("SEMANTIC_FORCES_PTX_TAG"),
@@ -292,10 +272,6 @@ impl PTXModule {
         vec![
             PTXModule::VisionflowUnified,
             PTXModule::GpuClusteringKernels,
-            PTXModule::DynamicGrid,
-            PTXModule::GpuAabbReduction,
-            PTXModule::GpuLandmarkApsp,
-            PTXModule::SsspCompact,
             PTXModule::Pagerank,
             PTXModule::GpuConnectedComponents,
             PTXModule::SemanticForces,
@@ -788,10 +764,8 @@ mod tests {
     // ── PTXModule enum ──────────────────────────────────────────────────────
 
     #[test]
-    fn all_modules_returns_eight_variants() {
-        // ADR-098 D3 retired the OntologyConstraints kernel; OWL axioms now feed
-        // the generic live force_pass_kernel constraint loop.
-        assert_eq!(PTXModule::all_modules().len(), 9);
+    fn all_modules_lists_every_variant() {
+        assert_eq!(PTXModule::all_modules().len(), 5);
     }
 
     #[test]
@@ -1002,7 +976,7 @@ mod tests {
         // Contract: prefer the compile-time baked path; otherwise fall back to
         // the runtime env override. With the env unset, the result equals the
         // baked path (when this build baked one) or None (when it did not).
-        let m = PTXModule::DynamicGrid;
+        let m = PTXModule::GpuConnectedComponents;
         std::env::remove_var(m.env_var());
         match m.compiled_ptx_path() {
             Some(baked) => {
@@ -1072,7 +1046,7 @@ mod tests {
         let built = ".version 9.0\n.target sm_75\n.entry k()\n";
         let edited = built.replace("9.0", "8.0");
         assert!(verify_build_identity(
-            PTXModule::SsspCompact,
+            PTXModule::Pagerank,
             Path::new("p"),
             &edited,
             Some(&tag_of(built))
@@ -1082,7 +1056,13 @@ mod tests {
 
     #[test]
     fn identity_is_not_checked_without_a_recorded_tag() {
-        assert!(verify_build_identity(PTXModule::DynamicGrid, Path::new("p"), "x", None).is_ok());
+        assert!(verify_build_identity(
+            PTXModule::GpuConnectedComponents,
+            Path::new("p"),
+            "x",
+            None
+        )
+        .is_ok());
     }
 
     #[test]

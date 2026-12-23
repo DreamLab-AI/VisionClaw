@@ -49,16 +49,12 @@ ontology-aware semantic forces, and the GPU-resident analytics suite.
 
 | File | Kernels | LOC | Role | Owning actor(s) |
 |------|--------:|----:|------|-----------------|
-| `visionclaw_unified.cu` | 27 | 2,300 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
-| `gpu_clustering_kernels.cu` | 24 | 1,231 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly, stress majorization, SSSP edge relax | `ClusteringActor`, `AnomalyDetectionActor`, `StressMajorizationActor`, `ShortestPathActor` |
-| `semantic_forces.cu` | 15 | 911 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
-| `pagerank.cu` | 7 | 515 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
+| `visionclaw_unified.cu` | 23 | 2,131 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
+| `gpu_clustering_kernels.cu` | 18 | 887 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly, stress majorization | `ClusteringActor`, `AnomalyDetectionActor`, `StressMajorizationActor`, `ShortestPathActor` |
+| `semantic_forces.cu` | 15 | 886 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
+| `pagerank.cu` | 6 | 433 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
 | `gpu_connected_components.cu` | 3 | 184 | Label-propagation connected components | `ConnectedComponentsActor` |
-| `gpu_landmark_apsp.cu` | 3 | 170 | Landmark APSP, Barnes-Hut stress majorization | `ShortestPathActor`, `StressMajorizationActor` |
-| `sssp_compact.cu` | 2 | 107 | SSSP frontier compaction (atomic + scan) | `ShortestPathActor` |
-| `gpu_aabb_reduction.cu` | 1 | 110 | AABB reduction for spatial-grid auto-sizing | `ForceComputeActor` |
-| `dynamic_grid.cu` | 0 | 326 | `__device__` grid helpers (no launchable kernels) | shared |
-| **Total** | **82** | **5,854** | | |
+| **Total** | **65** | **4,521** | | |
 
 All kernels share a single `UnifiedGPUCompute` context behind an
 `Arc<Mutex<…>>`. Physics and analytics actors lock the *same* mutex, which is why
@@ -312,7 +308,7 @@ binary protocol then ships to clients alongside positions:
 | Louvain community detection | `ClusteringActor` | `community_id` | `gpu_clustering_kernels.cu` |
 | PageRank centrality | `PageRankActor` | `centrality` | `pagerank.cu` |
 | LOF / z-score anomaly | `AnomalyDetectionActor` | `anomaly_score` | `gpu_clustering_kernels.cu` |
-| SSSP shortest paths | `ShortestPathActor` | `sssp_distance`, `sssp_parent` | `sssp_compact.cu`, `gpu_clustering_kernels.cu`, `gpu_landmark_apsp.cu` |
+| SSSP shortest paths | `ShortestPathActor` | `sssp_distance`, `sssp_parent` | `visionclaw_unified.cu` |
 | Connected components | `ConnectedComponentsActor` | (server-side) | `gpu_connected_components.cu` |
 
 SSSP distances feed back into the layout: when the SSSP spring-adjust flag is

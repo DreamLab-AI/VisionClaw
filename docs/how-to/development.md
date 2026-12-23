@@ -764,7 +764,6 @@ GPU tests are feature-gated and require NVIDIA hardware:
 
 ```bash
 cargo test --features gpu -- gpu
-cargo test --test gpu_memory_manager_test
 cargo test --test gpu_safety_tests
 ```
 

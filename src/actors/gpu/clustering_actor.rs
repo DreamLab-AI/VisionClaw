@@ -1555,7 +1555,6 @@ mod precondition_tests {
 pub(super) mod gpu_fixture {
     use super::super::cuda_stream_wrapper::SafeCudaStream;
     use super::super::shared::{GPUResourceMetrics, SharedGPUContext, UnifiedGPUCompute};
-    use crate::gpu::memory_manager::GpuMemoryManager;
     use crate::utils::ptx::{load_ptx_module_sync, PTXModule};
     use cust::memory::CopyDestination;
     use std::sync::{Arc, Mutex};
@@ -1583,14 +1582,9 @@ pub(super) mod gpu_fixture {
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
-        let mut uc = UnifiedGPUCompute::new_with_modules(
-            n,
-            indices.len(),
-            &unified,
-            Some(&clustering),
-            None,
-        )
-        .expect("engine");
+        let mut uc =
+            UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
+                .expect("engine");
         let axis = |a: usize| -> Vec<f32> { points.iter().map(|p| p[a]).collect() };
         uc.upload_positions(&axis(0), &axis(1), &axis(2))
             .expect("positions");
@@ -1603,9 +1597,6 @@ pub(super) mod gpu_fixture {
             device,
             stream: Arc::new(Mutex::new(SafeCudaStream::new(stream))),
             unified_compute: Arc::new(Mutex::new(uc)),
-            memory_manager: Arc::new(Mutex::new(
-                GpuMemoryManager::with_limit(1 << 30).expect("memory manager"),
-            )),
             gpu_access_lock: Arc::new(tokio::sync::RwLock::new(())),
             resource_metrics: Arc::new(Mutex::new(GPUResourceMetrics::default())),
             operation_batch: Arc::new(Mutex::new(Vec::new())),

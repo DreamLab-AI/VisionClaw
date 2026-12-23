@@ -81,19 +81,14 @@ mod louvain {
             }
         };
 
-        let mut gpu = match UnifiedGPUCompute::new_with_modules(
-            n,
-            num_edges,
-            &unified,
-            Some(&clustering),
-            None,
-        ) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("SKIP gpu_louvain_clears_gate_on_canonical: no CUDA device: {e}");
-                return;
-            }
-        };
+        let mut gpu =
+            match UnifiedGPUCompute::new_with_modules(n, num_edges, &unified, Some(&clustering)) {
+                Ok(g) => g,
+                Err(e) => {
+                    eprintln!("SKIP gpu_louvain_clears_gate_on_canonical: no CUDA device: {e}");
+                    return;
+                }
+            };
 
         gpu.upload_edges_csr(&offsets, &indices, &weights)
             .expect("upload_edges_csr");
@@ -127,24 +122,6 @@ mod louvain {
     }
 }
 
-mod pagerank_tests {
-    #[test]
-    #[ignore = "needs GPU: correct global-dangling pagerank.cu kernel via FFI (D8)"]
-    fn gpu_pagerank_matches_cpu_reference() {
-        // Intended: switch FFI to pagerank.cu:186-261, read centrality back,
-        // assert within tolerance of pagerank(&g, 0.85, 100) and sums to 1.0.
-        panic!("bind to corrected PageRank FFI once the per-block kernel is removed");
-    }
-}
-
-mod dbscan_tests {
-    #[test]
-    #[ignore = "needs GPU: gpu_clustering_kernels DBSCAN border-assignment fix"]
-    fn gpu_dbscan_matches_cpu_reference() {
-        panic!("bind to GPU DBSCAN once border-assignment lands");
-    }
-}
-
 mod lof_tests {
     use visionclaw_analytics_oracle::lof;
     use visionclaw_server::utils::ptx::{load_ptx_module_sync, PTXModule};
@@ -171,8 +148,8 @@ mod lof_tests {
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
-        let mut gpu = UnifiedGPUCompute::new_with_modules(n, n, &unified, Some(&clustering), None)
-            .expect("engine");
+        let mut gpu =
+            UnifiedGPUCompute::new_with_modules(n, n, &unified, Some(&clustering)).expect("engine");
         let axis = |a: usize| -> Vec<f32> { points.iter().map(|p| p[a] as f32).collect() };
         gpu.upload_positions(&axis(0), &axis(1), &vec![0.0; n])
             .expect("positions");
@@ -185,17 +162,5 @@ mod lof_tests {
             );
         }
         assert_eq!(run.outliers, vec![n - 1]);
-    }
-}
-
-mod oracle {
-    #[test]
-    #[ignore = "needs GPU: cross-check every kernel against its CPU twin"]
-    fn gpu_cpu_oracle_full_matrix() {
-        // Intended harness once GPU hooks exist:
-        //   for g in [triangle(), star(6), linear_chain(10), two_clique()] {
-        //       assert_vec_close(&pagerank(&g,0.85,100), &gpu_pagerank(&g), 1e-3, g.name);
-        //   }
-        panic!("bind GPU kernels to oracle harness once test hooks are exposed");
     }
 }

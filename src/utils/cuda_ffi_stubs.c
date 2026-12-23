@@ -29,13 +29,8 @@ void apply_dynamic_relationship_force(const int *src, const int *tgt, const int 
 void apply_physicality_cluster_force(const int *phys, const Float3 *centroids, Float3 *pos, Float3 *forces, int n) {}
 void apply_role_cluster_force(const int *role, const Float3 *centroids, Float3 *pos, Float3 *forces, int n) {}
 void apply_maturity_layout_force(const int *mat, Float3 *pos, Float3 *forces, int n) {}
-void calculate_physicality_centroids(const int *phys, const Float3 *pos, Float3 *centroids, int *counts, int n) {}
-void finalize_physicality_centroids(Float3 *centroids, const int *counts) {}
-void calculate_role_centroids(const int *role, const Float3 *pos, Float3 *centroids, int *counts, int n) {}
-void finalize_role_centroids(Float3 *centroids, const int *counts) {}
 void calculate_type_centroids(const int *types, const Float3 *pos, Float3 *centroids, int *counts, int n, int nt) {}
 void finalize_type_centroids(Float3 *centroids, const int *counts, int nt) {}
-void calculate_hierarchy_levels(const int *src, const int *tgt, const int *et, int *levels, bool *changed, int ne, int nn) {}
 
 // --- pagerank.cu ---
 void pagerank_init(float *pr, int n, void *stream) {}

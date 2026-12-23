@@ -950,26 +950,15 @@ impl ForceComputeActor {
             }
         };
 
-        let apsp_ptx = match visionclaw_gpu::ptx_loader::load_ptx_module_sync(
-            visionclaw_gpu::ptx_loader::PTXModule::GpuLandmarkApsp,
-        ) {
-            Ok(c) => Some(c),
-            Err(e) => {
-                warn!("ForceComputeActor: APSP PTX not available: {}", e);
-                None
-            }
-        };
-
         // ADR-098 D3: the separate ontology_constraints.cu PTX is retired;
         // ontology constraints drive the generic live force_pass_kernel loop.
 
         let unified_compute =
-            match crate::utils::unified_gpu_compute::UnifiedGPUCompute::new_with_all_modules(
+            match crate::utils::unified_gpu_compute::UnifiedGPUCompute::new_with_modules(
                 1000,
                 1000,
                 &ptx_content,
                 clustering_ptx.as_deref(),
-                apsp_ptx.as_deref(),
             ) {
                 Ok(c) => {
                     info!("ForceComputeActor: UnifiedGPUCompute engine created successfully");
@@ -1011,49 +1000,10 @@ impl ForceComputeActor {
         // 4. Build SharedGPUContext
         let safe_stream = super::cuda_stream_wrapper::SafeCudaStream::new(cuda_stream);
 
-        // Initialize GpuMemoryManager with 80% of reported GPU memory (or 6GB default)
-        let memory_limit = match cudarc::driver::result::mem_get_info() {
-            Ok((_free, total)) => {
-                let limit = (total as f64 * 0.8) as usize;
-                info!("ForceComputeActor: GPU total memory {} bytes, memory manager limit set to {} bytes (80%)", total, limit);
-                limit
-            }
-            Err(e) => {
-                warn!("ForceComputeActor: Could not query GPU memory info ({}), using 6GB default limit", e);
-                6 * 1024 * 1024 * 1024
-            }
-        };
-        let memory_manager =
-            match crate::gpu::memory_manager::GpuMemoryManager::with_limit(memory_limit) {
-                Ok(mgr) => {
-                    info!(
-                        "ForceComputeActor: GpuMemoryManager initialized with {} byte limit",
-                        memory_limit
-                    );
-                    Arc::new(std::sync::Mutex::new(mgr))
-                }
-                Err(e) => {
-                    warn!(
-                    "ForceComputeActor: GpuMemoryManager init failed ({}), creating with default",
-                    e
-                );
-                    match crate::gpu::memory_manager::GpuMemoryManager::new() {
-                        Ok(mgr) => Arc::new(std::sync::Mutex::new(mgr)),
-                        Err(e2) => {
-                            let reason = format!("GpuMemoryManager completely failed: {}", e2);
-                            error!("ForceComputeActor: {}", reason);
-                            self.notify_gpu_init_failed(reason);
-                            return;
-                        }
-                    }
-                }
-            };
-
         let shared_context = Arc::new(SharedGPUContext {
             device: device.clone(),
             stream: Arc::new(std::sync::Mutex::new(safe_stream)),
             unified_compute: Arc::new(std::sync::Mutex::new(unified_compute)),
-            memory_manager,
             gpu_access_lock: Arc::new(tokio::sync::RwLock::new(())),
             resource_metrics: Arc::new(std::sync::Mutex::new(
                 super::shared::GPUResourceMetrics::default(),
@@ -1581,24 +1531,6 @@ impl ForceComputeActor {
                             );
                             self.pinned_mask_dirty = true;
                         }
-                    }
-                }
-
-                // ADR-031: Track GPU buffer allocations in GpuMemoryManager
-                // so it knows current memory usage. Positions+velocities use
-                // 12 f32 buffers (6 in, 6 out) of actual_nodes * 4 bytes each.
-                // CSR edges use (num_nodes+1 + num_edges) * 4 bytes for offsets
-                // + col_indices, plus num_edges * 4 for weights.
-                if let Some(ref gpu_ctx) = self.shared_context {
-                    if let Ok(mgr) = gpu_ctx.memory_manager.lock() {
-                        let pos_vel_bytes = num_nodes * std::mem::size_of::<f32>() * 12;
-                        let csr_bytes = ((num_nodes + 1) + edge_count as usize)
-                            * std::mem::size_of::<i32>()
-                            + edge_count as usize * std::mem::size_of::<f32>();
-                        mgr.track_external_allocation("positions", pos_vel_bytes);
-                        mgr.track_external_allocation("edges_csr", csr_bytes);
-                        debug!("ForceComputeActor: Tracked GPU allocations — positions: {} bytes, CSR: {} bytes",
-                              pos_vel_bytes, csr_bytes);
                     }
                 }
 
@@ -2191,14 +2123,6 @@ impl Actor for ForceComputeActor {
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
         info!("[ForceComputeActor] Stopped — cleaning up CUDA stability buffers");
-
-        // ADR-031: Deallocate GPU memory tracked by the memory manager
-        if let Some(ref ctx) = self.shared_context {
-            if let Ok(mgr) = ctx.memory_manager.lock() {
-                mgr.track_external_deallocation("positions");
-                mgr.track_external_deallocation("edges_csr");
-            }
-        }
 
         // Drop the shared GPU context reference. When the last Arc<SharedGPUContext>
         // drops, the CudaDevice and all associated DeviceBuffers (positions,

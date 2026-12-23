@@ -106,13 +106,8 @@ fn safe_copy_from_device<T: cust::memory::DeviceCopy>(
 }
 
 impl UnifiedGPUCompute {
-    /// Default block size for kernel launches.  Ideally this would be queried
-    /// from `dynamic_grid.cu::calculate_optimal_block_size()` at init time, but
-    /// there is no Rust FFI wrapper for that function yet.  This constant can be
-    /// overridden via the `VISIONCLAW_BLOCK_SIZE` environment variable for
-    /// tuning without recompilation.
-    // TODO: Wire to dynamic_grid.cu::calculate_optimal_block_size() via FFI
-    //       and cache the result in UnifiedGPUCompute at construction time.
+    /// Default block size for kernel launches. The `VISIONCLAW_BLOCK_SIZE` environment
+    /// variable overrides it.
     const DEFAULT_BLOCK_SIZE: u32 = 256;
 
     fn kernel_block_size() -> u32 {
@@ -943,25 +938,25 @@ impl UnifiedGPUCompute {
                     // (a) per-community centroids from live positions. Reuses the
                     // K-means update_centroids_kernel: one block per community,
                     // shared-mem reduction writes mean position + count.
-                    if let Ok(update_kernel) = self._module.get_function("update_centroids_kernel")
-                    {
-                        let centroid_shared_memory = block_size * (3 * 4 + 4);
-                        let stream = &self.stream;
-                        unsafe {
-                            launch!(
-                                update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
-                                self.pos_in_x.as_device_ptr(),
-                                self.pos_in_y.as_device_ptr(),
-                                self.pos_in_z.as_device_ptr(),
-                                self.cluster_assignments.as_device_ptr(),
-                                self.community_centroids_x.as_device_ptr(),
-                                self.community_centroids_y.as_device_ptr(),
-                                self.community_centroids_z.as_device_ptr(),
-                                self.community_sizes.as_device_ptr(),
-                                self.num_nodes as i32,
-                                ncomm as i32
-                            ))?;
-                        }
+                    let update_kernel = self
+                        .analytics_module()?
+                        .get_function("update_centroids_kernel")?;
+                    let centroid_shared_memory = block_size * (3 * 4 + 4);
+                    let stream = &self.stream;
+                    unsafe {
+                        launch!(
+                            update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
+                            self.pos_in_x.as_device_ptr(),
+                            self.pos_in_y.as_device_ptr(),
+                            self.pos_in_z.as_device_ptr(),
+                            self.cluster_assignments.as_device_ptr(),
+                            self.community_centroids_x.as_device_ptr(),
+                            self.community_centroids_y.as_device_ptr(),
+                            self.community_centroids_z.as_device_ptr(),
+                            self.community_sizes.as_device_ptr(),
+                            self.num_nodes as i32,
+                            ncomm as i32
+                        ))?;
                     }
 
                     // (b) pull each node toward its community centroid. Same kernel
@@ -4820,7 +4815,7 @@ mod adr_2204_repulsion_gpu_tests {
         )
         .ok()?;
         let mut g =
-            UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering), None).ok()?;
+            UnifiedGPUCompute::new_with_modules(N, ci.len(), ptx, Some(&clustering)).ok()?;
         // The golden below is the grid path's summation order.
         g.repulsion_path_override = Some(RepulsionPath::Grid);
         g.upload_edges_csr(&ro, &ci, &w).expect("csr");
@@ -4895,6 +4890,42 @@ mod adr_2204_repulsion_gpu_tests {
             };
             (ctx, ptx)
         }};
+    }
+
+    /// Community cohesion pulls towards the mean position of each community, at the positions
+    /// the step started from.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn cohesion_centres_are_the_community_means() {
+        let (_ctx, ptx) = gpu_or_skip!();
+        let Some(mut g) = live_engine(&ptx) else {
+            panic!("engine");
+        };
+        let (x, y, z) = g.get_node_positions().expect("positions");
+        let mut p = params();
+        p.cluster_strength = 0.02;
+        g.execute_physics_step_with_bypass(&p, true).expect("step");
+
+        let k = g.community_count_active;
+        assert!(k > 1, "{k} communities");
+        let mut labels = vec![0i32; g.cluster_assignments.len()];
+        g.cluster_assignments.copy_to(&mut labels).expect("labels");
+        for (axis, buffer) in [
+            (&x, &g.community_centroids_x),
+            (&y, &g.community_centroids_y),
+            (&z, &g.community_centroids_z),
+        ] {
+            let mut got = vec![0f32; buffer.len()];
+            buffer.copy_to(&mut got).expect("centres");
+            for c in 0..k {
+                let members: Vec<f32> = (0..N)
+                    .filter(|&i| labels[i] == c as i32)
+                    .map(|i| axis[i])
+                    .collect();
+                let mean = members.iter().sum::<f32>() / members.len() as f32;
+                assert!((got[c] - mean).abs() < 1e-2, "{c}: {} vs {mean}", got[c]);
+            }
+        }
     }
 
     /// Fingerprint of 40 steps on this graph before S4a, with community detection never run

@@ -288,8 +288,7 @@ impl UnifiedGPUCompute {
     //
     // `run_apsp_gpu` removed (ADR-031 D8 / NFR-7, superseded by ADR-2054): the
     // dense [n][n] approximate APSP matrix is O(n^2) memory and is forbidden
-    // on the analytics path. The backing `approximate_apsp_kernel` has been
-    // deleted from gpu_landmark_apsp.cu entirely (it was already `#if 0`'d
-    // out of compilation); the caller (ShortestPathActor::handle<ComputeAPSP>)
+    // on the analytics path. The backing `approximate_apsp_kernel` is
+    // deleted with its file (ADR-2238); the caller (ShortestPathActor::handle<ComputeAPSP>)
     // fails closed rather than materialising the matrix on CPU.
 }
