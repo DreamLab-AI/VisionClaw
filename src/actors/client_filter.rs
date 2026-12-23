@@ -105,7 +105,10 @@ pub fn apply_filter_update(
     filter.filter_by_quality = msg.filter_by_quality;
     filter.filter_by_authority = msg.filter_by_authority;
     filter.filter_mode = filter_mode;
-    filter.include_linked_pages = msg.include_linked_pages;
+    if let Some(include) = msg.include_linked_pages {
+        filter.include_linked_pages = include;
+        filter.states_linked_pages = true;
+    }
     filter.server_remove = msg.server_remove;
     filter.max_nodes = msg
         .max_nodes

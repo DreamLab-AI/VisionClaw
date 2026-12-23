@@ -125,14 +125,24 @@ pub struct UpdateClientFilter {
     pub filter_by_authority: bool,
     pub filter_mode: String,
     pub max_nodes: Option<i32>,
-    #[serde(default = "default_include_linked_pages")]
-    pub include_linked_pages: bool,
+    /// `None` (the frame does not say) leaves the session's scope as it is: the stored
+    /// `nodeFilter` setting until the client states its own.
+    #[serde(default)]
+    pub include_linked_pages: Option<bool>,
     /// Opt-in server-side removal (absent = false: grey-out only, ADR-2183 D2).
     #[serde(default)]
     pub server_remove: bool,
     /// The graph the client says it already holds. Absent, the reply carries the graph.
     #[serde(default)]
     pub held_topology: Option<HeldTopology>,
+}
+
+/// The linked-page scope of the stored `nodeFilter` setting changed. It applies to every session
+/// that has not stated its own in a `filter_update`: a headset never has to.
+#[derive(Message, Debug, Clone, Copy)]
+#[rtype(result = "()")]
+pub struct StoredLinkedPageScope {
+    pub include_linked_pages: bool,
 }
 
 /// What a `filter_update` says about the graph its client already holds.
@@ -162,8 +172,4 @@ pub struct ClientBroadcastAck {
     pub timestamp: u64,
     /// Client ID that sent this ACK (set by handler)
     pub client_id: Option<usize>,
-}
-
-fn default_include_linked_pages() -> bool {
-    false
 }

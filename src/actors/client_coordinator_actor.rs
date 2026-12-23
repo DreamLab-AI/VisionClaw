@@ -312,6 +312,9 @@ pub struct ClientFilter {
     /// always applies). `None` means not computed yet: nothing is streamed until it is.
     pub filtered_node_ids: Option<HashSet<u32>>,
     pub include_linked_pages: bool,
+    /// The client said itself whether it wants linked pages, so the stored setting no longer
+    /// decides.
+    pub states_linked_pages: bool,
     /// Opt-in: remove nodes that fail the quality / authority predicates from
     /// this client's stream. Off, the predicates only grey on the client
     /// (ADR-2183 D2) and the server applies the population scope alone.
@@ -356,6 +359,7 @@ impl Default for ClientFilter {
             max_nodes: None,
             filtered_node_ids: None,
             include_linked_pages: false,
+            states_linked_pages: false,
             server_remove: false,
             considered_nodes: 0,
         }
@@ -831,6 +835,30 @@ impl Default for ClientManager {
     }
 }
 
+/// `includeLinkedPages` of the stored `nodeFilter` setting, or its shipped default.
+async fn stored_linked_page_scope(repo: &crate::adapters::SqliteSettingsRepository) -> bool {
+    use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+    use crate::settings::models::NodeFilterSettings;
+    let stored = match repo.get_setting("node_filter").await {
+        Ok(Some(SettingValue::Json(json))) => serde_json::from_value(json)
+            .map_err(|e| {
+                warn!(
+                    "Stored node filter not understood, using the default: {}",
+                    e
+                )
+            })
+            .ok(),
+        Ok(_) => None,
+        Err(e) => {
+            warn!("Stored node filter not read, using the default: {}", e);
+            None
+        }
+    };
+    stored
+        .unwrap_or_else(NodeFilterSettings::default)
+        .include_linked_pages
+}
+
 /// How long after a failed graph read the clients still without a node set are tried again.
 const SCOPE_RETRY: Duration = Duration::from_secs(1);
 
@@ -859,6 +887,10 @@ pub struct ClientCoordinatorActor {
 
     // Settings repository for loading/saving user filters (Oxigraph migration: ADR-11)
     settings_repository: Option<Arc<crate::adapters::SqliteSettingsRepository>>,
+
+    /// `includeLinkedPages` of the stored `nodeFilter` setting: the scope of a session that has not
+    /// stated its own. A headset only sends a filter when its quality toggle is used.
+    stored_linked_pages: bool,
 
     /// The latest display position of every node in the graph.
     position_cache: HashMap<u32, BinaryNodeDataClient>,
@@ -938,6 +970,7 @@ impl ClientCoordinatorActor {
                 ack_timeout: Duration::from_millis(u64::from(DEFAULT_STREAM_ACK_TIMEOUT_MS)),
             },
             settings_repository: None,
+            stored_linked_pages: false,
             position_cache: HashMap::new(),
             node_classes: NodeClassFlags::default(),
             broadcast_count: 0,
@@ -1325,6 +1358,13 @@ impl Actor for ClientCoordinatorActor {
         // The stored stream settings (the saved physics row) apply from the first client on; the
         // physics PUT keeps them current afterwards.
         if let Some(repo) = self.settings_repository.clone() {
+            // `wait`: no session registers before the stored scope is known.
+            let stored = repo.clone();
+            ctx.wait(
+                async move { stored_linked_page_scope(stored.as_ref()).await }
+                    .into_actor(self)
+                    .map(|include, act, _| act.stored_linked_pages = include),
+            );
             let me = ctx.address();
             actix::spawn(async move {
                 if let Some(p) =
@@ -1413,7 +1453,11 @@ impl Handler<RegisterClient> for ClientCoordinatorActor {
                     return Err(format!("Failed to acquire client manager lock: {}", e));
                 }
             };
-            manager.register_client(msg.recipients)
+            let client_id = manager.register_client(msg.recipients);
+            if let Some(client) = manager.get_client_mut(client_id) {
+                client.filter.include_linked_pages = self.stored_linked_pages;
+            }
+            client_id
         };
 
         self.connection_stats.total_registrations += 1;
@@ -1625,6 +1669,29 @@ impl Handler<SetGraphServiceAddress> for ClientCoordinatorActor {
         self.set_graph_source(msg.addr.recipient());
         // Clients that registered before this have no node set yet.
         self.refresh_scopes(ctx);
+    }
+}
+
+impl Handler<StoredLinkedPageScope> for ClientCoordinatorActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: StoredLinkedPageScope, ctx: &mut Self::Context) -> Self::Result {
+        self.stored_linked_pages = msg.include_linked_pages;
+        let mut rescoped = Vec::new();
+        if let Ok(mut manager) = self.client_manager.write() {
+            for (&id, client) in &mut manager.clients {
+                let filter = &mut client.filter;
+                if !filter.states_linked_pages
+                    && filter.include_linked_pages != msg.include_linked_pages
+                {
+                    filter.include_linked_pages = msg.include_linked_pages;
+                    rescoped.push(id);
+                }
+            }
+        }
+        for id in rescoped {
+            self.refresh_client_scope(id, ctx);
+        }
     }
 }
 
@@ -2299,7 +2366,7 @@ mod tests {
     fn filter_update(client_id: usize) -> UpdateClientFilter {
         crate::handlers::socket_flow_handler::filter_auth::filter_update_from_wire(
             client_id,
-            &serde_json::json!({}),
+            &serde_json::json!({ "include_linked_pages": false }),
         )
     }
 
@@ -3002,13 +3069,98 @@ mod tests {
         assert_eq!(all_ids(&frames), [0, 1, 2, 4].into());
 
         let update = UpdateClientFilter {
-            include_linked_pages: true,
+            include_linked_pages: Some(true),
             ..filter_update(id)
         };
         assert!(!update.enabled, "the filter itself stays off");
         coordinator.send(update).await.unwrap().unwrap();
         actix::clock::sleep(Duration::from_millis(400)).await;
         assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+    }
+
+    /// A headset states no scope of its own, so the stored setting decides: at registration, and
+    /// when it is changed. Its quality toggle, which leaves the scope out, does not change that; a
+    /// client that did state one keeps it.
+    #[actix::test]
+    async fn the_stored_setting_scopes_a_session_that_states_none() {
+        use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+        use crate::settings::models::NodeFilterSettings;
+        let repo =
+            crate::adapters::SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+                .await
+                .unwrap();
+        let stored = NodeFilterSettings {
+            include_linked_pages: true,
+            ..Default::default()
+        };
+        repo.set_setting(
+            "node_filter",
+            SettingValue::Json(serde_json::to_value(&stored).unwrap()),
+            None,
+        )
+        .await
+        .unwrap();
+        let stub = GraphStub {
+            graph: Arc::new(std::sync::Mutex::new(Ok(pages(0..=4, &[3])))),
+            delay: Duration::ZERO,
+        }
+        .start();
+        let mut actor = ClientCoordinatorActor::new();
+        actor.set_graph_source(stub.recipient());
+        actor.set_settings_repository(Arc::new(repo));
+        let coordinator = actor.start();
+        // Registered at once: the stored scope must already apply.
+        let (headset, headset_frames) = register(&coordinator).await;
+        let (desktop, desktop_frames) = register(&coordinator).await;
+        coordinator
+            .send(filter_update(desktop)) // states "no linked pages"
+            .await
+            .unwrap()
+            .unwrap();
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.0,
+            ack_timeout_ms: 20,
+        });
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=4, &[]),
+        });
+        let mut step = 0.0;
+        let mut streamed = async |expected_headset: &[u32], what: &str| {
+            actix::clock::sleep(Duration::from_millis(400)).await;
+            headset_frames.lock().unwrap().clear();
+            desktop_frames.lock().unwrap().clear();
+            step += 10.0;
+            coordinator.do_send(PublishPositions {
+                positions: (0..=4)
+                    .map(|id| BinaryNodeDataClient {
+                        y: step,
+                        ..node(id)
+                    })
+                    .collect(),
+            });
+            actix::clock::sleep(Duration::from_millis(400)).await;
+            let expected = expected_headset.iter().copied().collect();
+            assert_eq!(all_ids(&headset_frames), expected, "{what}");
+            assert_eq!(all_ids(&desktop_frames), [0, 1, 2, 4].into(), "{what}");
+        };
+        streamed(&[0, 1, 2, 3, 4], "stored: linked pages on").await;
+        for enabled in [true, false] {
+            let toggle = crate::handlers::socket_flow_handler::filter_auth::filter_update_from_wire(
+                headset,
+                &serde_json::json!({ "enabled": enabled, "filter_by_quality": enabled }),
+            );
+            coordinator.send(toggle).await.unwrap().unwrap();
+            streamed(&[0, 1, 2, 3, 4], "quality toggled").await;
+        }
+        coordinator.do_send(StoredLinkedPageScope {
+            include_linked_pages: false,
+        });
+        streamed(&[0, 1, 2, 4], "switched off").await;
+        coordinator.do_send(StoredLinkedPageScope {
+            include_linked_pages: true,
+        });
+        streamed(&[0, 1, 2, 3, 4], "and on again").await;
     }
 
     /// Nothing is streamed before the client's node set is computed, and the stream starts as soon
@@ -3260,7 +3412,7 @@ mod tests {
         // Wider scope: another graph.
         let third = FilterSession::connect(&coordinator).await;
         let (sent, wide) = third
-            .update(Some(&r1), |u| u.include_linked_pages = true)
+            .update(Some(&r1), |u| u.include_linked_pages = Some(true))
             .await;
         assert!(sent);
         assert_ne!(wide, r1);

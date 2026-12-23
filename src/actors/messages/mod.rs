@@ -151,7 +151,7 @@ pub use client_messages::{
     ClientBroadcastAck, ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount,
     HeldTopology, PublishPositions, RegisterClient, RelayToUserSessions, SendInitialGraphLoad,
     SendToClientBinary, SendToClientText, SessionReadAccess, SetGraphServiceAddress,
-    TransportCloser, UnregisterClient, UpdateClientFilter,
+    StoredLinkedPageScope, TransportCloser, UnregisterClient, UpdateClientFilter,
 };
 
 // --- analytics_messages ---

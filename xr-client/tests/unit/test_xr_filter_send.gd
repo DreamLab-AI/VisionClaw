@@ -40,7 +40,7 @@ func test_send_filter_update_emits_the_desktop_shaped_frame() -> void:
 	assert_eq(str(frame.get("filter_mode")), "and")
 	# The headset only ever greys; it never asks the server to remove nodes.
 	assert_false(bool(frame.get("server_remove")))
-	assert_false(bool(frame.get("include_linked_pages")))
+	assert_false(frame.has("include_linked_pages"), "the server's stored setting decides")
 
 
 func test_disabling_sends_enabled_false_and_quality_off() -> void:

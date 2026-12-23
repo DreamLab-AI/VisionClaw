@@ -8,7 +8,7 @@ use crate::settings::api::settings_routes::UserFilter;
 
 /// The `filter_update` frame's filter as the coordinator message. The frame's keys are snake
 /// case (`includeLinkedPages`/`serverRemove` are also read in camel case); a key the frame
-/// omits takes its shipped default.
+/// omits takes its shipped default, except the linked-page scope, which then stays as it is.
 pub(crate) fn filter_update_from_wire(
     client_id: usize,
     filter_data: &serde_json::Value,
@@ -42,10 +42,10 @@ pub(crate) fn filter_update_from_wire(
             .get("max_nodes")
             .and_then(|v| v.as_i64())
             .map(|n| n as i32),
-        include_linked_pages: flag(
-            &["includeLinkedPages", "include_linked_pages"],
-            d.include_linked_pages,
-        ),
+        include_linked_pages: ["includeLinkedPages", "include_linked_pages"]
+            .iter()
+            .find_map(|k| filter_data.get(*k))
+            .and_then(|v| v.as_bool()),
         server_remove: flag(&["server_remove", "serverRemove"], d.server_remove),
         held_topology: None,
     }
@@ -618,8 +618,12 @@ mod filter_update_wire_tests {
             d["filterByAuthority"]
         );
         assert_eq!(serde_json::json!(u.filter_mode), d["filterMode"]);
+        // Not stated, so the session keeps its scope; a fresh filter's is the shipped default.
+        assert_eq!(u.include_linked_pages, None);
+        let mut filter = crate::actors::client_coordinator_actor::ClientFilter::default();
+        crate::actors::client_filter::apply_filter_update(&mut filter, &u).unwrap();
         assert_eq!(
-            serde_json::json!(u.include_linked_pages),
+            serde_json::json!(filter.include_linked_pages),
             d["includeLinkedPages"]
         );
         assert_eq!(serde_json::json!(u.server_remove), d["serverRemove"]);
@@ -653,7 +657,8 @@ mod filter_update_wire_tests {
                 "server_remove": true, "filter_mode": "and", "max_nodes": 50
             }),
         );
-        assert!(u.enabled && u.include_linked_pages && u.server_remove);
+        assert!(u.enabled && u.server_remove);
+        assert_eq!(u.include_linked_pages, Some(true));
         assert_eq!(u.quality_threshold, 0.9);
         assert_eq!(u.filter_mode, "and");
         assert_eq!(u.max_nodes, Some(50));
