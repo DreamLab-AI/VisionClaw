@@ -40,9 +40,12 @@ const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
 /// After how many looks in a row at a list that cannot be read a member is put
 /// out: a file being replaced is unreadable for less.
 const UNKNOWN_LOOKS: u32 = 5;
+/// How long one look may take. A source that does not answer is one that cannot be read.
+const ADMISSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
-/// The room is private and this key is not on its list, or the list could not be read.
+/// This key is not on the private room's list or has no role on this server, or that could not
+/// be read.
 const CLOSE_CODE_NOT_ADMITTED: u16 = 4403;
 /// The room holds as many members as it may.
 const CLOSE_CODE_ROOM_FULL: u16 = 4409;
@@ -165,6 +168,23 @@ pub struct PresenceSession {
     handshake_started_at: Instant,
     /// How many looks in a row could not tell whether the member is admitted.
     unknown_looks: u32,
+    /// A look at whether the member is still admitted is under way.
+    looking: bool,
+}
+
+/// Ask whether `did` may be in `room`, giving up after [`ADMISSION_TIMEOUT`].
+async fn admitted(
+    admission: Arc<dyn RoomAdmission>,
+    room: RoomId,
+    did: Did,
+) -> Result<(), RoomError> {
+    tokio::time::timeout(ADMISSION_TIMEOUT, admission.admit(&room, &did))
+        .await
+        .unwrap_or_else(|_| {
+            Err(RoomError::AdmissionUnknown {
+                room: room.to_string(),
+            })
+        })
 }
 
 impl PresenceSession {
@@ -185,6 +205,7 @@ impl PresenceSession {
             last_heartbeat: Instant::now(),
             handshake_started_at: Instant::now(),
             unknown_looks: 0,
+            looking: false,
         }
     }
 
@@ -307,12 +328,26 @@ impl PresenceSession {
         };
 
         // Before the room exists: a refused key must not be able to create one. The client learns
-        // only that it was refused; the reason is in the log.
-        if self.state.admission.admit(&room, &verified).is_err() {
-            close_with(ctx, CLOSE_CODE_NOT_ADMITTED, "not admitted to this room");
-            return;
-        }
+        // only that it was refused; the reason is in the log. The session waits for the answer,
+        // so nothing else the client sends is looked at before it.
+        let admission = admitted(self.state.admission.clone(), room.clone(), verified.clone());
+        ctx.wait(admission.into_actor(self).map(move |verdict, act, ctx| {
+            if verdict.is_err() {
+                close_with(ctx, CLOSE_CODE_NOT_ADMITTED, "not admitted to this room");
+                return;
+            }
+            act.enter_room(room, verified, metadata, ctx);
+        }));
+    }
 
+    /// Put an admitted key into its room and answer `joined`.
+    fn enter_room(
+        &mut self,
+        room: RoomId,
+        verified: Did,
+        metadata: ClientMetadata,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
         let registry = self.state.registry.clone();
         let room_addr = {
             let mut entry = registry
@@ -345,7 +380,9 @@ impl PresenceSession {
         });
         let room_for_join = room.clone();
         let room_addr_for_state = room_addr.clone();
-        ctx.spawn(
+        // Wait, not spawn: what the room sends its new member must follow `joined`, which is the
+        // first thing the client expects.
+        ctx.wait(
             join.into_actor(self)
                 .map(move |res, act, inner_ctx| match res {
                     Ok(Ok(ack)) => {
@@ -441,13 +478,30 @@ impl PresenceSession {
         }
     }
 
-    /// End the session of a member the room no longer admits: at once if it says
-    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
+    /// Look at whether the member may still be here, and end the session if not.
     fn check_membership(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
         let SessionPhase::Joined { room, member, .. } = &self.phase else {
             return;
         };
-        match self.state.admission.admit(room, member) {
+        if self.looking {
+            return;
+        }
+        self.looking = true;
+        let look = admitted(self.state.admission.clone(), room.clone(), member.clone());
+        ctx.spawn(look.into_actor(self).map(|verdict, act, ctx| {
+            act.looking = false;
+            act.apply_membership(verdict, ctx);
+        }));
+    }
+
+    /// End the session of a member the room no longer admits: at once if it says
+    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
+    fn apply_membership(
+        &mut self,
+        verdict: Result<(), RoomError>,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        match verdict {
             Ok(()) => {
                 self.unknown_looks = 0;
                 return;
@@ -460,7 +514,9 @@ impl PresenceSession {
             }
             Err(_) => {}
         }
-        info!(%room, %member, "no longer admitted; closing");
+        if let SessionPhase::Joined { room, member, .. } = &self.phase {
+            info!(%room, %member, "no longer admitted; closing");
+        }
         close_with(
             ctx,
             CLOSE_CODE_NOT_ADMITTED,

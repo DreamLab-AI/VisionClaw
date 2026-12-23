@@ -1,5 +1,5 @@
 //! Who may enter an XR presence room, over the real `/ws/presence` handshake (ADR-2157
-//! decisions 8 and 9, first step).
+//! decisions 8 and 9, first step; ADR-2236).
 //!
 //! A real actix server, a real WebSocket client and real BIP-340 signatures: the server decides
 //! from the key that signed its challenge, never from a field the client sends.
@@ -15,7 +15,9 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, ws_presence, PresenceHandlerState,
 };
+use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 
 /// The room the headset opens when `XR_ROOM_URN` is unset (`graph_scene.gd`).
@@ -50,15 +52,27 @@ fn pubkey(key: &Keypair) -> String {
     key.x_only_public_key().0.to_string()
 }
 
-/// Start a server with these three settings and return its presence URL.
+/// Start a server whose rooms are open to any key, as for a demonstration, with these three
+/// settings, and return its presence URL.
 async fn serve(max_members: Option<&str>, private: Option<&str>, members: Option<&str>) -> String {
-    let settings = PresenceRoomSettings::from_values(max_members, private, members);
+    let settings = PresenceRoomSettings::from_values(max_members, private, members)
+        .admitting_any_key(Some("1"));
+    serve_with(settings, None).await
+}
+
+/// An empty role store.
+async fn role_store() -> Arc<RoleStore> {
+    let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+    Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap())
+}
+
+async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>>) -> String {
     let state = web::Data::new(PresenceHandlerState {
         registry: new_room_registry(),
         identity_verifier: Arc::new(NostrIdentityVerifier::new()),
         seen_nonces: new_seen_nonce_cache(),
         max_members_per_room: settings.max_members_per_room,
-        admission: Arc::new(ConfiguredRoomAdmission::new(settings)),
+        admission: Arc::new(ConfiguredRoomAdmission::new(settings, roles)),
     });
     let server = HttpServer::new(move || {
         App::new()
@@ -124,8 +138,84 @@ fn members_file(dir: &tempfile::TempDir, text: &str) -> String {
     path.to_str().unwrap().to_owned()
 }
 
+/// With nothing configured, the headset's default room is for people this server knows.
 #[actix_web::test]
-async fn the_demo_room_needs_no_configuration() {
+async fn the_default_room_admits_only_keys_with_a_role() {
+    let roles = role_store().await;
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, Some(roles.clone())).await;
+    let (known, stranger) = (key(), key());
+    roles
+        .set(&pubkey(&known), UserRole::Viewer, None)
+        .await
+        .unwrap();
+
+    let refused = enter(&url, DEMO_ROOM, &stranger).await;
+    assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+    // Naming someone who has a role, without their key, fails the handshake itself.
+    let claimed = format!("did:nostr:{}", pubkey(&known));
+    let impostor = enter_as(&url, DEMO_ROOM, &stranger, &claimed).await;
+    assert_eq!(impostor.close_code(), Some(4401), "{impostor:?}");
+    // Nor is there another room to slip into.
+    let elsewhere = enter(
+        &url,
+        "urn:visionclaw:room:sha256-12-aaaaaaaaaaaa",
+        &stranger,
+    )
+    .await;
+    assert_eq!(elsewhere.close_code(), Some(4403), "{elsewhere:?}");
+
+    let admitted = enter(&url, DEMO_ROOM, &known).await;
+    let Entry::Joined(_, frame) = &admitted else {
+        panic!("a key with a role may enter: {admitted:?}")
+    };
+    assert_eq!(frame["members"].as_array().unwrap().len(), 1);
+
+    // A role given later opens the door without a restart.
+    roles
+        .set(&pubkey(&stranger), UserRole::Editor, None)
+        .await
+        .unwrap();
+    let now = enter(&url, DEMO_ROOM, &stranger).await;
+    assert_eq!(now.close_code(), None, "{now:?}");
+}
+
+/// Taking a role away puts its holder out of the room, though they say nothing.
+#[actix_web::test]
+async fn a_member_who_loses_their_role_is_put_out_of_the_default_room() {
+    let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+    let conn = Arc::new(conn);
+    let roles = Arc::new(RoleStore::new(conn.clone()).await.unwrap());
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, Some(roles.clone())).await;
+    let mut inside = Vec::new();
+    let (stays, goes) = (key(), key());
+    for k in [&stays, &goes] {
+        roles.set(&pubkey(k), UserRole::Editor, None).await.unwrap();
+        let Entry::Joined(socket, _) = enter(&url, DEMO_ROOM, k).await else {
+            panic!("a key with a role may enter")
+        };
+        inside.push(socket);
+    }
+    let gone = pubkey(&goes);
+    conn.call(move |c| c.execute("DELETE FROM user_roles WHERE pubkey = ?1", [gone]))
+        .await
+        .unwrap();
+    let endings = futures::future::join_all(inside.iter_mut().map(|s| ending(s, 3))).await;
+    assert_eq!(endings, [None, Some(4403)]);
+}
+
+/// Nobody can be told apart without roles, so nobody enters.
+#[actix_web::test]
+async fn without_a_role_store_the_default_room_is_shut() {
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let url = serve_with(settings, None).await;
+    let refused = enter(&url, DEMO_ROOM, &key()).await;
+    assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+}
+
+#[actix_web::test]
+async fn a_demonstration_can_open_the_rooms_to_any_key() {
     let url = serve(None, None, None).await;
     let mut inside = Vec::new();
     for _ in 0..3 {
