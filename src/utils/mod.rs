@@ -31,6 +31,11 @@ pub mod network;
 // alias is preserved so existing `crate::utils::ptx::*` paths in tests
 // and downstream crates continue to resolve.
 pub use visionclaw_gpu::ptx_loader as ptx;
+// The loader refuses force kernels whose `c_params` is not this size, so it must be the size of the
+// settings block the server really sends (ADR-2028).
+const _: () = assert!(
+    std::mem::size_of::<crate::models::simulation_params::SimParams>() == ptx::SIM_PARAMS_BYTES
+);
 pub mod nip98; // NIP-98 HTTP authentication for Solid Server integration
 pub mod public_origin;
 pub mod result_helpers;
