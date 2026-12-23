@@ -123,17 +123,12 @@ async fn the_stored_role_decides_who_is_a_power_user() {
     )
     .await;
 
-    // (who, key, power user by role, on the list)
-    for (who, keys, power, on_list) in [
-        (
-            "an Admin in the store, not on the list",
-            &store_admin,
-            true,
-            false,
-        ),
-        ("a listed key demoted to Editor", &demoted, false, true),
-        ("a listed key with no stored role", &listed, true, true),
-        ("an Editor", &editor, false, false),
+    // (who, key, power user by role)
+    for (who, keys, power) in [
+        ("an Admin in the store, not on the list", &store_admin, true),
+        ("a listed key demoted to Editor", &demoted, false),
+        ("a listed key with no stored role", &listed, true),
+        ("an Editor", &editor, false),
     ] {
         for (how, path) in [
             ("behind the gate", "/api/probe"),
@@ -157,11 +152,8 @@ async fn the_stored_role_decides_who_is_a_power_user() {
                 Ok(reply) => reply.status(),
                 Err(e) => e.as_response_error().status_code(),
             };
-            let allowed = if path.ends_with("unpin") {
-                on_list
-            } else {
-                power
-            };
+            // Pinning needs only the Editor role, which everyone here has (ADR-2245).
+            let allowed = power || path.ends_with("unpin");
             if !allowed {
                 assert_eq!(status, StatusCode::FORBIDDEN, "{who} {how}");
             } else if path.ends_with("/probe") {

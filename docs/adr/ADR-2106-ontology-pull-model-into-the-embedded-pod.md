@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -338,3 +338,9 @@ One governed file changed, `src/services/ontology_generation.rs`: the store now 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. `spawn_boot_pull` still starts once the pod state is ready. **The decision holds.**
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
+
+**The decision holds.**

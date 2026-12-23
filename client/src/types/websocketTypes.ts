@@ -432,7 +432,7 @@ export interface LayoutWriteRefusedMessage extends BaseWebSocketMessage {
     action: 'nodeDragStart' | 'nodeDragUpdate' | 'nodeDragEnd' | 'nodePin' | 'nodeUnpin';
     nodeId: number | null;
     role: 'none' | 'viewer' | 'editor' | 'admin';
-    requires: 'editor' | 'power_user';
+    requires: 'editor' | 'writable_server';
     /** The reason, written for the user. */
     message: string;
   };

@@ -23,12 +23,15 @@ use std::future::{ready, Ready};
 
 const PUBLIC_DEMO_ENV: &str = "PUBLIC_DEMO";
 
+/// The values that turn the guard on, in any letter case.
+pub(crate) const READ_ONLY_VALUES: [&str; 5] = ["read-only", "readonly", "1", "true", "on"];
+
 /// True when the deployment is in public read-only demo mode.
 pub(crate) fn public_demo_read_only() -> bool {
     std::env::var(PUBLIC_DEMO_ENV)
         .map(|v| {
             let v = v.trim().to_ascii_lowercase();
-            v == "read-only" || v == "readonly" || v == "1" || v == "true" || v == "on"
+            READ_ONLY_VALUES.contains(&v.as_str())
         })
         .unwrap_or(false)
 }

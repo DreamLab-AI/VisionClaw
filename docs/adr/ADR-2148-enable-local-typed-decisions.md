@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94038d579587e097cd38490d79fd4fbfde86a7ef
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [docker-compose.unified.yml, crates/visionclaw-jev/src/edge.rs, src/handlers/jev_handler.rs, crates/visionclaw-jev/src/wire.rs]
 owner: operator
 review_trigger: "labelled confidence calibration setting the automatic thresholds (VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE); the System One route moving off the shared agentbox proxy; any graph write or proposal approval driven by /api/jev/edge"
@@ -125,3 +125,9 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 ## Re-verification — 2026-12-20 (`94038d579`)
 
 **Re-verified 2026-12-20 at `94038d579`.** `git diff c143ef890..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose changes are the removal of the dev service's `agentbox/schema` bind mount, the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` estate-scene repoint from `agentbox` to `stratum-extensions`; the System One and JEV settings are untouched. Anchors at `a33927b16`: the shared `x-system-one-environment` block (`AGENTBOX_SYSTEM_ONE_PROXY:-1`, endpoint `http://agentbox:8094/v1/systemone`, model `jev-latest`, `BACKEND_LOCAL:-0`) `docker-compose.unified.yml:7-11`, merged into the common block (`:14`), `loom` (`:400`) and `codescape` (`:488`); `VISIONCLAW_JEV:-1` `:24`, `VISIONCLAW_JEV_ALLOW_CLOUD:-0` `:25`, `VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE` empty `:31`; `LOOM_JEV_ALLOW_CLOUD:-0` `:408`, `CODESCAPE_JEV:-1` `:517`, `CODESCAPE_JEV_ALLOW_CLOUD:-0` `:518`; the common block is applied to both application services (`:93`, `:279`). `crates/visionclaw-jev/src/edge.rs`, `wire.rs` and `src/handlers/jev_handler.rs` are unchanged in the range (`Fallback::LowConfidence` returns at `edge.rs:219`, `:222`). The decision (flags on, advisory `authority: none` edge route, automatic thresholds unset) holds. One related change sits outside the governed diff and is recorded because of the `review_trigger` "System One route moving off the shared agentbox proxy": `scripts/launch.sh` now lets `STRATUM_DECISIONS=local|openjev` overlay `stratum/providers/system-one/consumers.yaml` (`docker_compose`, `:412-430`) and checks the private decision network first (`check_decision_route`, `:826-855`); the default is `external`, so the compose route above is still the default and the trigger is not met. That overlay file is not tracked at `a33927b16` (no `stratum/` directory in `git ls-tree`), so the opt-in route cannot start from a clean checkout. Read from the diff and source only; no test or runtime check. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
+
+**The decision holds.**
