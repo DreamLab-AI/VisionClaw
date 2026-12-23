@@ -179,6 +179,23 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
     });
   });
 
+  it('restores dimmed relations when the legend is switched off or goes away', () => {
+    relationVisibility.publish([{ type: 'hierarchical', count: 1200 }]);
+    const { rerender, unmount } = render(<GraphLegend />);
+    const dim = () => fireEvent.click(screen.getByRole('button', { name: /Hierarchical/ }));
+    dim();
+    expect(relationVisibility.isDimmed('hierarchical')).toBe(true);
+    explore = { ...explore, showLegend: false };
+    rerender(<GraphLegend />);
+    expect(relationVisibility.isDimmed('hierarchical')).toBe(false);
+    explore = { ...explore, showLegend: true };
+    rerender(<GraphLegend />);
+    dim();
+    unmount();
+    expect(relationVisibility.isDimmed('hierarchical')).toBe(false);
+    relationVisibility.publish([]);
+  });
+
   it('lists relations with colour and count; a click dims the type and leaves node filters alone', () => {
     relationVisibility.publish([{ type: 'hierarchical', count: 1200 }, { type: 'domain_member', count: 3 }]);
     const { unmount } = render(<GraphLegend />);

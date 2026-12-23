@@ -206,6 +206,11 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
   const actions = useLegendActions(legend, showLegend);
   const relations = useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.present);
   useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.version);
+  // A dimmed relation is brought back by its row, so without rows none stays dimmed.
+  useEffect(() => {
+    if (!showLegend) return;
+    return () => { relationVisibility.restoreAll(); };
+  }, [showLegend]);
   if (!showLegend) return null;
   return <LegendView legend={named} actions={actions} relations={relations} {...props} />;
 };

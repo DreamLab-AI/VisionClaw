@@ -36,6 +36,13 @@ class RelationVisibility {
     this.notify();
   }
 
+  restoreAll(): void {
+    if (this.dimmed.size === 0) return;
+    this.dimmed.clear();
+    this._version++;
+    this.notify();
+  }
+
   /** Per entry of `types`: 1 = dimmed. */
   mask(types: readonly string[]): Uint8Array {
     return Uint8Array.from(types, (t) => (this.dimmed.has(t) ? 1 : 0));
