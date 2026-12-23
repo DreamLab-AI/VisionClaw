@@ -1009,8 +1009,7 @@ fn an_engine_that_holds_the_last_context_reference_drops_cleanly() {
         cust::init(cust::CudaFlags::empty()).expect("cuInit");
         let module = visionclaw_gpu::ptx_loader::PTXModule::VisionflowUnified;
         let ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(module).expect("PTX");
-        let engine =
-            UnifiedGPUCompute::new_with_modules(1000, 1000, &ptx, None).expect("engine");
+        let engine = UnifiedGPUCompute::new_with_modules(1000, 1000, &ptx, None).expect("engine");
         drop(engine);
         return;
     }

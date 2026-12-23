@@ -57,7 +57,7 @@ xr-client/
 ├── permissions-required.md             Android permission justification
 ├── scenes/
 │   ├── XRBoot.tscn                     Boot: OpenXR init + capability probe
-│   ├── GraphScene.tscn                 Graph rendering + AvatarSpawner
+│   ├── GraphScene.tscn                 Graph rendering + PeersRoot (other people, in the room frame)
 │   ├── HUD.tscn                        Settings / room controls / debug
 │   └── Avatar.tscn                     Per-remote-presence template
 ├── scripts/                            GDScript wiring (no business logic)

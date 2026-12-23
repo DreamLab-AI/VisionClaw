@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.13
+version: 0.1.14
 status: draft-for-ratification
 changelog:
+  - "0.1.14 (2026-12-23): `PRESENCE_ADMIT_ANY_KEY` added to the flag matrix (ADR-2236)."
   - "0.1.13 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.12 (2026-12-23): The boot-time profile assertion (ADR-2038) is described as built throughout; decision traces and KPI lineage need a power user under public reads."
   - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
@@ -45,6 +46,7 @@ shipped posture — that gap is called out in Known divergences.
 | `RBAC_PUBLIC_READS` | Allow anonymous safe-method (`GET`/`HEAD`/`OPTIONS`) reads across `/api` | **OFF** (fail-closed: absence requires auth) | `src/middleware/rbac_gate.rs:135-141` |
 | `RBAC_ALLOW_OWNERLESS` | Permit boot with no Owner assigned in the role store | **OFF** (fail-closed: refuses to start, exit on no Owner) | `src/main.rs:746-768`, `src/services/role_store.rs:33` |
 | `PUBKEY_VISIBILITY_FILTER` | ADR-060 drop-set: strip private nodes not owned by the session pubkey from the wire frame | **ON** (secure-by-default; only explicit `0`/`false`/`off`/`no` disables) | `crates/visionclaw-domain/src/utils/visibility_filter.rs:31-55` (env constant `:31`, `parse_visibility_flag` `:34`, memoised `filter_enabled` `:46`; moved out of `position_updates.rs` by the visibility-filter extraction) |
+| `PRESENCE_ADMIT_ANY_KEY` | ADR-2236: opens the presence rooms that are not private to any key, for a demonstration | **OFF** (fail-closed: only `1` or `true` opens; a room admits keys with a role) | `src/services/room_admission.rs` |
 | `RBAC_GATE_MODE` | `report` downgrades `/api` denials to logs instead of 401/403 | **enforce** (`report` refuses to activate in release without dated `RBAC_REPORT_MODE_ACK`) | `src/middleware/rbac_gate.rs:83-125` |
 | `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:105-150` |
 | `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`, ADR-2039 as accepted on 2026-11-16); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:105-150` |

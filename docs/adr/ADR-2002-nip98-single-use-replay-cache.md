@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: d40cb1afe2cffd3fa51fda47f311776225f0dbc0
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -352,3 +352,9 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line citations into `src/` point at the current lines. The replay rules are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.

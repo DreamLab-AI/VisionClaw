@@ -135,7 +135,9 @@ multimesh = SubResource("MultiMesh_beams")
 material_override = ExtResource("7_edge")
 multimesh = SubResource("MultiMesh_edges")
 
-[node name="AvatarSpawner" type="Node3D" parent="GraphRoot"]
+[node name="PeersRoot" type="Node3D" parent="."]
+
+[node name="AvatarSpawner" type="Node3D" parent="PeersRoot"]
 metadata/avatar_template = ExtResource("2_avatar")
 
 [node name="AgentsRoot" type="Node3D" parent="."]

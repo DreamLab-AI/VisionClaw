@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -304,3 +304,9 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The `dev-auth` feature and the hygiene stub are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The `dev-auth` feature and the hygiene stub are untouched.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

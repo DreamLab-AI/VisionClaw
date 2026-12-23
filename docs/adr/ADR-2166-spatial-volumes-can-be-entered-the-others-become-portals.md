@@ -220,3 +220,9 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `graph_scene.gd` changes in one comment only.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Entering a volume and the portals are untouched. They move the volumes and not the person's origin, so entering does not move anyone in the shared room.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

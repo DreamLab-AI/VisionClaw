@@ -327,3 +327,9 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone. Agent state still arrives through `apply_agent_state_frame`, as this record describes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). `GraphScene.tscn` gains `PeersRoot`. Decision 1 now holds for people as well as agents: neither is under `GraphRoot`. `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is no demo branch.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

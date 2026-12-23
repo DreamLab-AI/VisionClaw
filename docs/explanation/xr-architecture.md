@@ -381,11 +381,24 @@ boot: the user enters a single-user session and a yellow indicator appears in th
 HUD. The handshake has a 10 s deadline and a 15 s ping heartbeat; a failed or
 replayed signature closes the socket with code **4401**.
 
-### 5.1 Pose ingest and broadcast
+A proved key is not yet an invitation: a room admits only keys with a role on this server
+([ADR-2236](../adr/ADR-2236-presence-rooms-admit-only-keys-with-a-role.md)). Everyone else is closed
+with **4403**, and the headset says so. A key that joins again takes the place of its older session,
+which is closed with **4410**.
 
-Once joined, the client sends binary **`0x43` avatar pose frames** and the server
-fans out coalesced **sibling frames** at a fixed 90 Hz room tick. The client→server
-frame, encoded by `crates/visionclaw-xr-presence/src/wire.rs`, is variable-length
+### 8.1 The room frame
+
+Everyone in a room shares one frame: metres, Godot axes (x right, y up, -z forward), the floor at
+y = 0, and the origin where a headset starts, before its wearer has moved about with the sticks or a
+teleport. A headset sends its head and hands in it and draws the others in it, at life size, whatever
+each has done with their own graph volumes. The rules are in
+[`XR-client.md`](../XR-client.md#people-in-the-same-room-adr-2237).
+
+### 8.2 Pose ingest and fan-out
+
+Once joined, the client sends binary **`0x43` avatar pose frames**, about 18 a second
+(`xr-client/rust/src/pose_pacer.rs`), and the server fans out coalesced **sibling
+frames** on a 30 Hz room timer. The client→server frame, encoded by `crates/visionclaw-xr-presence/src/wire.rs`, is variable-length
 and little-endian:
 
 ```text
@@ -400,13 +413,18 @@ and little-endian:
 
 Hands are optional via the mask, so a head-only frame is far smaller than a full
 head+hands frame. The server→client sibling frame prepends a
-`[u64 broadcast_seq][u32 room_id][u16 user_count]` header and contains every
-current member's latest pose, attributed by an opaque per-session `local_id` that
-each `avatar_joined` event maps to a named DID.
+`[u64 broadcast_seq][u32 room_id][u16 user_count]` header and contains the latest pose
+of each *other* member who has moved since the last frame that receiver was sent, attributed
+by an opaque per-session `local_id` that `joined` and each `avatar_joined` event map to a
+named DID. A new member's first frame therefore holds everyone who has sent a pose.
+
+After each such frame the server sends a WebSocket ping that names it, and the pong tells it how far
+the client has got. A client with six frames unanswered is sent no more until it catches up; then it
+gets the newest poses, and those in between are never sent. Joins and leaves are always sent.
 
 `presence_handler.rs` rate-limits inbound frames to **120 per second** (sliding
 window; code **4429** on breach). `PresenceActor` then runs the shared validators
-before re-broadcasting to every peer **except the sender**:
+before keeping the pose for the next fan-out:
 
 | Check | Bound | On failure |
 |---|---|---|
@@ -414,12 +432,11 @@ before re-broadcasting to every peer **except the sender**:
 | World bounds (AABB) | default ±50 m symmetric | drop frame |
 | Quaternion magnitude | within [0.99, 1.01] | drop frame |
 | Timestamp monotonicity | strictly increasing, ≥ 8 ms apart | drop frame |
-| Hand-to-head reach | ≤ 1.2 m anatomical | drop frame |
+| Hand-to-head reach | ≤ 1.5 m (`PRESENCE_HAND_REACH_M`) | drop frame |
 
-A session accumulating **10 violations in a 1 s window** is kicked. Re-broadcast
-respects the sovereign visibility-transition rules
-([ADR-051](../archive/adr/ADR-051-visibility-transitions.md)) — invisible avatars are
-dropped from each receiver's frame. A
+A session accumulating **10 violations in a 1 s window** is kicked, so the headset holds back a
+pose that would fail: it is silent during a teleport glide and sends where the glide ended.
+There is no way yet to be in a room unseen: every member's pose goes to every other. A
 `PresenceActor` self-stops when its room empties; the handler replaces any
 disconnected actor address before the next joiner reuses the room, so a rejoin
 never lands on a dead mailbox.

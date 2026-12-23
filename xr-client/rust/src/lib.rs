@@ -50,6 +50,7 @@ pub mod memory_query;
 pub mod memory_route;
 pub mod perf_fixture;
 pub mod ports;
+pub mod pose_pacer;
 pub mod presence;
 pub mod proxemics;
 #[cfg(not(test))]

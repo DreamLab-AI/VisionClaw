@@ -144,3 +144,9 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `graph_scene.gd` changes in one comment only.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Placement, the guest volume and the viewer scale are untouched. The scale is not shared: people in the room see each other at life size whatever scale each has chosen.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

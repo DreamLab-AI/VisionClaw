@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.39
+version: 0.1.40
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
   - "0.1.39 (2026-12-23): line citations refreshed on the merged tree; no rule changed. Only the citations by symbol name were rechecked; other line numbers here may be older."
   - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for community id 0 (none, or the first one found). Headless GUT and software-GL evidence only, no headset."
   - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
@@ -367,6 +368,27 @@ Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 (`hud.gd:1176-1188`). A legacy dev bearer is the fallback
 only when no real secret is present; `_nostr_secret_present` gates this and the
 dev bearer 401s in release builds (`graph_scene.gd:85-90`).
+
+### People in the same room (ADR-2237)
+- **The room frame.** Metres, Godot axes (x right, y up, -z forward), floor at y = 0. It is the frame of
+  the scene's `PeersRoot`, which stays at the scene root's origin and is never moved, turned or scaled.
+  The origin is where a headset's tracking origin starts; sticks and teleports move the `XROrigin3D`
+  through the frame, and so move the person for everyone else too. How each person has arranged their own
+  volumes is not shared: a volume moved by one stays where it was for the others.
+- **Sending.** `_send_own_pose` offers head and controllers on every physics tick.
+  `rust/src/pose_pacer.rs` sends at most one pose in 50 ms (about 18 a second at 90 Hz, under the 20 that
+  Codescape relays), and only what the server's validators accept, with a margin: within 49.5 m, slower than
+  18 m/s, hands within 1.4 m of the head. A hand that fails is left out. During a glide faster than that
+  nothing is sent until the distance is one a person could have covered.
+- **Seeing.** `joined` lists who is there; `roster_reset` clears whoever was shown before. A lost connection
+  and a change of room clear them too. Nobody is drawn before their first pose. Level of detail measures
+  the head. A head nearer than 0.9 m fades and is gone at 0.5 m, with a ring on the floor in its place.
+- **Who it is.** The name is the person's own choice; with none set, the last four characters of their
+  key are added to it. The badge shows the end of the key and who checked it: "key checked by server" for every
+  peer. The tick is for a check this headset makes itself, and nothing does so yet.
+- **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
+  the user once. After 4410 the headset does not go back in by itself, because its other session would then be
+  put out; every other loss is retried.
 
 ### Rendering offload and edge stride (INVARIANT 16)
 Rust `RenderStore` packs the whole instance buffer; GDScript does a single buffer
@@ -1296,7 +1318,8 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
    `EDGE_STRIDE_TYPED`); never divide packed buffers by 12.
 4. Every ray-driven button (HUD and radial menu) uses `ACTION_MODE_BUTTON_PRESS`.
 5. Layout-tab page content must fit the 532px host (overflow guard is the tripwire).
-6. `XR_NOSTR_SECRET` required for drag/pin/presence; NIP-98 header URL must be the
+6. `XR_NOSTR_SECRET` required for drag/pin/presence, and its key needs a role on the
+   server to enter a room (ADR-2236); NIP-98 header URL must be the
    exact request URL incl. query.
 7. DAG-rank detection ranks class subsumption only, decided by `owl_property_iri`
    provenance (`Edge::asserts_subsumption`), never by the `hierarchical` force label.
@@ -1310,6 +1333,9 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
     shows the `● MIC` header badge while active, and its audio is only analysed
     in memory: never recorded, stored or transmitted (ADR-2134,
     `permissions-required.md`).
+11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
+    A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
+    role or by list, unless its operator has opened it (ADR-2236, ADR-2237).
 
 ## Change process
 Edit the affected `.gd`/`.rs` file, run `cargo test -p visionclaw-xr-gdext`

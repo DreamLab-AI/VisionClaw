@@ -647,6 +647,12 @@ No crate, workspace member or dependency between crates moved.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/actors/presence_actor.rs`: a newer session of a key replaces the older, and poses go out on the room's timer (ADR-2237). It stays in the root crate and still uses the validators and the codec of `visionclaw-xr-presence`; that crate's admission port now answers through a boxed future from `std`, with no new dependency. No crate, workspace member or dependency between crates moved.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.

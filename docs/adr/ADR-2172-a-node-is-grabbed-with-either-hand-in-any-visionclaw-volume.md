@@ -213,3 +213,9 @@ The merged tree of the revamp branches. `xr-client/scripts/backend_connection.gd
 Grabbing, holding and releasing are untouched. The changes are removed getters, the unused percentile box and comments.
 
 **The decision holds.** Checked by reading the diff; the full `xr-gate.sh` passed with the change.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Grabbing, holding and releasing a node are untouched.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

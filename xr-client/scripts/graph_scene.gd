@@ -1,4 +1,5 @@
 extends Node3D
+const AvatarScript := preload("res://scripts/avatar.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 # XR phase 1 (ADR-2158/2159): one connection per content source, three volumes.
 const BackendConnection := preload("res://scripts/backend_connection.gd")
@@ -41,6 +42,12 @@ const MUTUAL_GAZE_DOT: float = 0.9
 # build ships) must rejoin when it wakes, however long that takes.
 const RECONNECT_BASE_DELAY_SEC: float = 2.0
 const RECONNECT_MAX_DELAY_SEC: float = 60.0
+
+# Presence close codes the user is told about (docs/reference/websocket-protocol.md).
+const PRESENCE_NOT_ADMITTED: int = 4403
+const PRESENCE_ROOM_FULL: int = 4409
+const PRESENCE_REPLACED: int = 4410
+const PRESENCE_NOTICE_SEC: float = 12.0
 
 # Render budgets, sized for the lowest-spec headset we intend to support
 # (Quest 3 standalone, a planned target) and therefore comfortably safe on the
@@ -897,7 +904,7 @@ var _link_layer: Node3D = null
 var _link_join_accum: float = 0.0
 var _link_sig: Array = []
 const DEFAULT_ROOM_URN := "urn:visionclaw:room:sha256-12-deadbeefcafe"
-const DEFAULT_DISPLAY_NAME := "XR User"
+const DEFAULT_DISPLAY_NAME := AvatarScript.DEFAULT_DISPLAY_NAME
 
 # RES-a / ADR-130 D3 liveness canary the on-device selection loop fires once,
 # the first time the selection arbiter resolves a non-origin agent-node
@@ -997,6 +1004,10 @@ var _presence_ws_url: String = ""
 var _room_urn: String = ""
 var _display_name: String = ""
 var _nostr_secret_hex: String = ""
+# This key's place in the room was taken by a newer session: do not go back in unasked.
+var _presence_replaced: bool = false
+# The last refusal the user was told of, so that each retry does not repeat it.
+var _presence_refusal: int = 0
 # Presence (/ws/presence) reconnect state. Each graph connection owns its own
 # backoff inside BackendConnection, so no socket's retry can disturb another's.
 var _presence_reconnect_attempts: int = 0
@@ -1286,10 +1297,12 @@ var _teleport_pulse_applied: bool = false
 # Work-beam layer (ADR-140, Pillar 2 / P3): the reserved AgentMulti MultiMesh, now
 # carrying one cylinder per active agent→target-node beam (agent_beam material).
 @onready var agent_multi: MultiMeshInstance3D = $GraphRoot/AgentMulti
-@onready var avatar_spawner: Node3D = $GraphRoot/AvatarSpawner
 # Embodiments live under unit-scale roots, never under GraphRoot: an avatar must
 # keep its physical size while the graph is fitted/zoomed (the old GraphRoot
-# parenting shrank the 0.15 m orb to ~5 mm).
+# parenting shrank the 0.15 m orb to ~5 mm). PeersRoot is the room frame that people in
+# the same room share (docs/XR-client.md), so it is never moved, turned or scaled.
+@onready var peers_root: Node3D = $PeersRoot
+@onready var avatar_spawner: Node3D = $PeersRoot/AvatarSpawner
 @onready var agents_root: Node3D = $AgentsRoot
 @onready var agent_spawner: Node3D = $AgentsRoot/AgentSpawner
 @onready var agent_effects_root: Node3D = $AgentEffectsRoot
@@ -1356,6 +1369,7 @@ func _ready() -> void:
 	if _presence_client != null:
 		_presence_client.connect("avatar_joined", Callable(self, "_on_avatar_joined"))
 		_presence_client.connect("avatar_left", Callable(self, "_on_avatar_left"))
+		_presence_client.connect("roster_reset", Callable(self, "_clear_avatars"))
 		_presence_client.connect("avatar_pose_updated", Callable(self, "_on_avatar_pose_updated"))
 		if _presence_client.has_signal("connection_changed"):
 			_presence_client.connect("connection_changed", Callable(self, "_on_presence_connection_changed"))
@@ -3180,6 +3194,8 @@ func connect_to_server(
 
 
 func _reset_reconnect_state() -> void:
+	_presence_replaced = false
+	_presence_refusal = 0
 	_presence_reconnect_attempts = 0
 	_presence_reconnect_timer = -1.0
 
@@ -3226,6 +3242,8 @@ func _clear_graph_mirror() -> void:
 func _connect_presence() -> void:
 	if _presence_client == null:
 		return
+	# Another session, perhaps of another room: nobody from the last one is known to be here.
+	_clear_avatars()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
 	if _presence_client.has_method("join"):
@@ -3244,6 +3262,7 @@ func _physics_process(delta: float) -> void:
 		conn.poll(delta)
 	if _presence_client != null and _presence_client.has_method("poll"):
 		_presence_client.poll()
+	_send_own_pose()
 	_update_lod()
 	_update_presses()
 	_update_locomotion(delta)
@@ -3607,10 +3626,13 @@ func _update_lod() -> void:
 	var cam_pos: Vector3 = camera.global_position
 	for avatar_id: String in _avatars:
 		var av: Node3D = _avatars[avatar_id]
-		var dist: float = cam_pos.distance_to(av.global_position)
-		var level: int = _lod_policy.classify_distance(dist)
-		if av.has_method("set_lod_level"):
-			av.set_lod_level(level)
+		# Nobody is drawn before they have said where they are.
+		if not av.is_placed():
+			av.visible = false
+			continue
+		var dist: float = cam_pos.distance_to(av.head_position())
+		av.set_lod_level(_lod_policy.classify_distance(dist))
+		av.set_viewer_distance(dist)
 
 
 # World metres per graph unit in GraphRoot (the overlay volume's Content scale);
@@ -5010,8 +5032,12 @@ func _on_presence_connection_changed(connected: bool) -> void:
 	if connected:
 		_presence_reconnect_attempts = 0
 		_presence_reconnect_timer = -1.0
+		_presence_refusal = 0
 	else:
-		_schedule_presence_reconnect()
+		# Who is in the room is not known while it cannot be heard.
+		_clear_avatars()
+		if not _presence_replaced:
+			_schedule_presence_reconnect()
 
 
 func _on_topology_updated(_edge_count: int) -> void:
@@ -5046,6 +5072,8 @@ func _recompute_instance_budgets() -> void:
 
 
 func _on_avatar_joined(did: String, display_name: String, avatar_id: String) -> void:
+	# The same person again, on a new session: one body, not two.
+	_on_avatar_left(avatar_id)
 	var template: PackedScene = load(AVATAR_TEMPLATE_PATH)
 	if template == null:
 		push_warning("Avatar template missing")
@@ -5054,14 +5082,9 @@ func _on_avatar_joined(did: String, display_name: String, avatar_id: String) -> 
 	avatar_spawner.add_child(avatar)
 	avatar.set_meta("avatar_id", avatar_id)
 	avatar.set_meta("did", did)
-	# M1 (PRD-023 WP-9): render the did:nostr the presence join carried. The
-	# badge reads unverified until the client runs the Schnorr-challenge check
-	# (ADR-130 Decision 6) — the server-vouched roster DID is not client-trusted
-	# on presentation (invariant 2).
-	if avatar.has_method("set_avatar_identity"):
-		avatar.set_avatar_identity(display_name, did, false)
-	elif avatar.has_method("set_display_name"):
-		avatar.set_display_name(display_name)
+	# The server lets nobody in who has not signed its challenge, so it has checked the key.
+	# This headset has not, and the badge says which (ADR-130 Decision 6).
+	avatar.set_avatar_identity(display_name, did, AvatarScript.Proof.SERVER)
 	_avatars[avatar_id] = avatar
 
 	if _voice_router != null and _voice_router.has_method("attach_track"):
@@ -5080,6 +5103,28 @@ func _on_avatar_left(avatar_id: String) -> void:
 	_avatars.erase(avatar_id)
 	av.queue_free()
 	emit_signal("avatar_count_changed", _avatars.size())
+
+
+# Where this person's head and hands are, in the room frame that PeersRoot stands for
+# (docs/XR-client.md). The client sends at a fixed rate and only while in a room.
+func _send_own_pose() -> void:
+	var cam: Node3D = _find_xr_camera()
+	if _presence_client == null or cam == null or not _presence_client.has_method("send_pose"):
+		return
+	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
+	var head: Transform3D = to_room * cam.global_transform
+	var left: Transform3D = to_room * left_controller.global_transform
+	var right: Transform3D = to_room * right_controller.global_transform
+	_presence_client.send_pose(
+			head.origin, head.basis.get_rotation_quaternion(),
+			left.origin, left.basis.get_rotation_quaternion(),
+			right.origin, right.basis.get_rotation_quaternion(),
+			left_controller.get_is_active(), right_controller.get_is_active())
+
+
+func _clear_avatars() -> void:
+	for avatar_id: String in _avatars.keys():
+		_on_avatar_left(avatar_id)
 
 
 func _on_avatar_pose_updated(
@@ -5206,9 +5251,30 @@ func _slugify(s: String) -> String:
 	return out
 
 
-func _on_presence_kicked(reason: String) -> void:
-	push_warning("GraphScene: kicked from presence -- %s" % reason)
-	_schedule_presence_reconnect()
+# The server ended the presence session, or refused it (close codes in
+# docs/reference/websocket-protocol.md). The lost connection is reported next and schedules
+# the next try; here the user is told what trying again cannot mend, once.
+func _on_presence_kicked(code: int, reason: String) -> void:
+	push_warning("GraphScene: presence ended by the server -- %d %s" % [code, reason])
+	if code == PRESENCE_REPLACED:
+		# This key has joined from elsewhere. Going back in would put that session out, which
+		# would come back in turn; so stay out until the user joins again.
+		_presence_replaced = true
+	if code == _presence_refusal:
+		return
+	_presence_refusal = code
+	var text: String = ""
+	match code:
+		PRESENCE_REPLACED:
+			text = "You joined this room from another device. Join again to be seen from here."
+		PRESENCE_NOT_ADMITTED:
+			text = "You cannot see others here: this room admits only people with a role on the server."
+			if _nostr_secret_hex.strip_edges().is_empty():
+				text = "You cannot see others here: this headset has no key of its own (XR_NOSTR_SECRET)."
+		PRESENCE_ROOM_FULL:
+			text = "You cannot see others here: the room is full."
+	if text != "" and hud != null and hud.has_method("flash_notice"):
+		hud.flash_notice(text, PRESENCE_NOTICE_SEC)
 
 
 # --- Radial node context menu (visual query builder, flagship) --------------

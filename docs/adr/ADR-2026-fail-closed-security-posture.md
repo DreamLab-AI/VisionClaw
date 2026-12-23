@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -337,3 +337,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. Role lookup still answers Viewer on an error.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

@@ -255,6 +255,8 @@ events (join/leave).
 |----------|-------|---------|
 | `HANDSHAKE_TIMEOUT` | 10 s | close if `auth` not received in time |
 | `HEARTBEAT_INTERVAL` | 15 s | server `Ping` cadence |
+| `FAN_OUT_HZ` | 30 | how often a room sends out poses |
+| `MAX_UNANSWERED_POSE_FRAMES` | 6 | pose frames sent to a client and not yet answered, after which it is sent no more until it answers |
 | heartbeat deadline | 2× interval (30 s) | close if no client liveness |
 | `RATE_LIMIT_FRAMES_PER_SEC` | 120 | per-session pose-frame ceiling |
 
@@ -262,8 +264,9 @@ events (join/leave).
 |------------|--------|-------|
 | 4400 | `CLOSE_CODE_VALIDATION` | malformed/out-of-phase frame, bad `room_id`, binary before auth |
 | 4401 | `CLOSE_CODE_AUTH_FAIL` | signature verification failed, did mismatch, handshake timeout |
-| 4403 | `CLOSE_CODE_NOT_ADMITTED` | the room is private and this key is not on its list, or the list could not be read (the server log says which) |
+| 4403 | `CLOSE_CODE_NOT_ADMITTED` | this key has no role on the server, or the room is private and the key is not on its list, or the roles or the list could not be read (the server log says which) |
 | 4409 | `CLOSE_CODE_ROOM_FULL` | the room already holds its maximum number of members |
+| 4410 | `CLOSE_CODE_REPLACED` | the same key has joined again from another connection. Do not reconnect without asking the user, or the two will put each other out in turn |
 | 4429 | `CLOSE_CODE_RATE_LIMIT` | pose frame rate exceeded |
 
 ```mermaid
@@ -272,19 +275,39 @@ stateDiagram-v2
     Challenged --> Joined: "valid signed auth"
     Challenged --> Closed: "timeout 4401 / bad sig 4401 / not admitted 4403 / full 4409"
     Joined --> Joined: "binary pose frame (rate-limited 120/s)"
-    Joined --> Closed: "rate limit 4429 / validation 4400 / disconnect"
+    Joined --> Closed: "rate limit 4429 / validation 4400 / not admitted 4403 / replaced 4410 / disconnect"
     Closed --> [*]
 ```
 
 ---
 
+### What a member is sent
+
+`joined` lists everyone in the room, the new member included, each with the `local_id` their poses carry.
+`avatar_joined` and `avatar_left` follow as people come and go, and are never dropped. Poses go out 30 times a
+second in one `0x43` frame that holds the newest pose of each *other* member who has moved since the last
+frame this client was sent, and nothing if none has. The first frame holds everyone's.
+
+Each pose frame is followed by a `Ping` that carries its `broadcast_seq` as eight little-endian bytes.
+Answer pings as the WebSocket standard says, and nothing more is needed; every library does. A client that has
+fallen behind is passed over until it answers, and then gets the newest poses, not the ones it missed.
+
+Positions are metres in the room frame described in
+[`XR-client.md`](../XR-client.md#people-in-the-same-room-adr-2237).
+
 ### Who may enter a room
 
 A room holds at most `PRESENCE_MAX_MEMBERS_PER_ROOM` members (default 32; a value that is not a
-positive number means the default). A key already in the room is refused as a duplicate, however
-its DID is capitalised.
+positive number means the default). A key has one place, however its DID is capitalised: joining again
+takes it over from the older session, which is closed with 4410, also when the room is full.
 
-Rooms are public: any key that completes the handshake may enter, up to the cap. A room named in
+A room admits a key that has a role on this server (`user_roles` in the role store; any role, Viewer
+included), and refuses every other with 4403, whatever `RBAC_DEFAULT_ROLE` says. To let someone in, give them a
+role; to put them out, remove it. The change needs no restart and reaches a member inside within about a second.
+Without a role store nobody enters. For a demonstration, `PRESENCE_ADMIT_ANY_KEY=1` (or `true`; any other value
+leaves the rooms shut) admits any key that completes the handshake (ADR-2236).
+
+That setting does not open a private room. A room named in
 `PRESENCE_PRIVATE_ROOMS` (comma-separated room URNs) admits only the keys listed for it in the JSON
 file `PRESENCE_ROOM_MEMBERS_FILE` names:
 
@@ -297,13 +320,13 @@ change needs no restart, and whoever is taken off the list is put out within abo
 code 4403). If it is unset, unreadable or malformed, private rooms refuse every new entry at once,
 and those inside are put out if five looks in a row, a second apart, all fail; one look that succeeds
 starts the count again. A key taken off the list at the same moment therefore stays up to about five
-seconds longer. Public rooms are unaffected. Replace the file in one step (write a new one beside it
+seconds longer. Other rooms are unaffected. Replace the file in one step (write a new one beside it
 and rename it). If
 `PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
 corrected, because the server cannot tell which room was meant.
 
-One limit: the cap counts keys, which cost nothing to make, so it bounds load on a public room but
-does not stop one person filling it.
+One limit: with `PRESENCE_ADMIT_ANY_KEY` on, the cap bounds load but does not stop one person filling a
+room, because keys cost nothing to make.
 
 ---
 
