@@ -2,17 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { createLogger } from '../utils/loggerConfig';
 import { webSocketService } from '../store/websocketStore';
 import { useSettingsStore } from '../store/settingsStore';
-import { AlertCircle, WifiOff, RefreshCw } from 'lucide-react';
+import { WifiOff, RefreshCw } from 'lucide-react';
 
 const logger = createLogger('ConnectionWarning');
 
 
 export const ConnectionWarning: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
-  const [settingsSource, setSettingsSource] = useState<'server' | 'local'>('server');
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isDismissed, setIsDismissed] = useState(false);
-  const { settings } = useSettingsStore();
+  const debugEnabled = useSettingsStore((state) => state.settings?.system?.debug?.enabled === true);
 
   useEffect(() => {
 
@@ -28,17 +27,6 @@ export const ConnectionWarning: React.FC = () => {
 
 
     setIsConnected(webSocketService.isReady());
-
-    
-    const checkSettingsSource = () => {
-      const localStorageSettings = localStorage.getItem('settings');
-      if (localStorageSettings && !isConnected) {
-        setSettingsSource('local');
-        logger.warn('Using cached settings from local storage - server settings unavailable');
-      }
-    };
-
-    checkSettingsSource();
 
     // Auto-dismiss after 8 seconds so the banner doesn't permanently block the UI
     const autoDismissTimer = setTimeout(() => {
@@ -72,7 +60,7 @@ export const ConnectionWarning: React.FC = () => {
   };
 
 
-  if (isConnected && settingsSource === 'server') {
+  if (isConnected) {
     return null;
   }
 
@@ -94,22 +82,14 @@ export const ConnectionWarning: React.FC = () => {
     <div className="fixed top-0 left-0 right-0 z-40 bg-gradient-to-r from-orange-600/95 to-red-600/95 text-white px-4 py-2 shadow-lg backdrop-blur-sm pointer-events-auto">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
         <div className="flex items-center space-x-3">
-          {!isConnected ? (
-            <WifiOff className="h-4 w-4 animate-pulse" />
-          ) : (
-            <AlertCircle className="h-4 w-4" />
-          )}
+          <WifiOff className="h-4 w-4 animate-pulse" />
 
           <div className="flex flex-col">
             <div className="font-semibold text-xs">
-              {!isConnected
-                ? 'Connection to Backend Failed'
-                : 'Using Cached Settings'}
+              Connection to Backend Failed
             </div>
             <div className="text-[10px] opacity-90">
-              {!isConnected
-                ? 'Running in offline mode. Real-time features disabled.'
-                : 'Using local storage fallback.'}
+              Running in offline mode. Real-time features disabled.
             </div>
           </div>
         </div>
@@ -137,10 +117,9 @@ export const ConnectionWarning: React.FC = () => {
         </div>
       </div>
 
-      {}
-      {settings?.system?.debug?.enabled && (
+      {debugEnabled && (
         <div className="max-w-7xl mx-auto mt-1 text-[10px] opacity-75 font-mono">
-          <div>Settings Source: {settingsSource === 'local' ? 'localStorage' : 'server'} | WebSocket: {isConnected ? 'connected' : 'disconnected'}</div>
+          <div>WebSocket: disconnected</div>
         </div>
       )}
     </div>
