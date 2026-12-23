@@ -353,6 +353,14 @@ The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line ci
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 `docs/SECURITY-profiles.md`: the profile table and the read-only demo's sockets are described (ADR-2245). Replay protection is untouched.
@@ -376,3 +384,9 @@ Only comments, a profile description and tests changed. No server behaviour chan
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`docs/SECURITY-profiles.md` gains the row for `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). The replay cache is untouched.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

@@ -305,6 +305,14 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The `dev-auth` feature and the hygiene stub are untouched. **The decision holds.**
 
+
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The `dev-auth` feature and the hygiene stub are untouched.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 `security_profile.rs` gains one flag and a list of accepted values (ADR-2245). The release build check is untouched.
@@ -322,3 +330,9 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The start-up refusal of development sign-in is untouched.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
