@@ -8,6 +8,7 @@ import { commandRegistry } from '../../command-palette/CommandRegistry';
 import { planJevCommand, type JevReview } from '../../../services/jev/commandFlow';
 import { applySettingWrites, physicsWrites, type SettingWrite } from '../../control-center/state/settingWrites';
 import { planInsightIntent } from './insightIntents';
+import { runGrouping } from '../../control-center/hooks/useGroupingRun';
 import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
@@ -57,7 +58,9 @@ interface SettingsAction {
    * exactly as if the user had moved the control in the settings panel.
    */
   writes?: SettingWrite[];
-  /** Non-setting server actions only (e.g. running a clustering job). */
+  /** A grouping run, followed to its outcome; a failed run fails the command. */
+  grouping?: { method: string; params: Record<string, number> };
+  /** Non-setting server actions only (e.g. an analytics request). */
   endpoint?: string;
   method?: string;
   body?: Record<string, unknown>;
@@ -368,35 +371,34 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     });
   }
 
-  // Grouping — spatial K-means vs topological communities (unified run endpoint)
-  if (lower.includes('kmeans') || lower.includes('louvain') || lower.includes('spectral')) {
+  // Grouping. The run comes first and is awaited: colouring by a grouping that did
+  // not happen would show nothing, so a failed run stops the steps after it.
+  const namesMethod = lower.includes('kmeans') || lower.includes('louvain') || lower.includes('spectral');
+  const groupsBy = (lower.includes('semantic') && lower.includes('cluster')) || lower.includes('group by');
+  if (namesMethod || groupsBy) {
     const isKmeans = lower.includes('kmeans');
     actions.push({
       description: isKmeans ? 'Running K-means grouping' : 'Running community grouping',
-      endpoint: '/api/analytics/clustering/run',
-      method: 'POST',
-      body: isKmeans
+      grouping: isKmeans
         ? { method: 'kmeans', params: { numClusters: 6 } }
         : { method: 'communities', params: { resolution: 1.0 } },
     });
-  }
-
-  // Semantic clusters — "create semantic clusters", "group by topic", "cluster"
-  if ((lower.includes('semantic') && lower.includes('cluster')) || lower.includes('group by')) {
-    actions.push({
-      description: 'Enabling community cohesion + Leiden detection',
-      writes: physicsWrites({ clusterStrength: 0.005, clusteringAlgorithm: 'leiden', clusteringResolution: 1.0, clusteringIterations: 50 }),
-    });
-    actions.push({
-      description: 'Enabling cluster visualization',
-      // (The retired qualityGates.semanticForces write is gone: ADR-2140 moved it into physics.semantic.)
-      writes: [
-        // ADR-2189: "show clusters" is Explore › Colour by = Cluster (the old toggle
-        // coloured nothing; the colour scheme's cluster branch skips knowledge nodes).
-        { path: 'visualisation.graphView.explore.colorBy', value: 'cluster' },
-        { path: 'visualisation.clusterHulls.enabled', value: true },
-      ],
-    });
+    if (groupsBy) {
+      actions.push({
+        description: 'Pulling each group together',
+        writes: physicsWrites({ clusterStrength: 0.005, clusteringAlgorithm: 'leiden', clusteringResolution: 1.0, clusteringIterations: 50 }),
+      });
+      actions.push({
+        description: 'Colouring by group, with hulls',
+        writes: [
+          // K-means fills cluster_id and community detection fills community_id, so the
+          // colour and the hulls must read the one this run wrote.
+          { path: 'visualisation.graphView.explore.colorBy', value: isKmeans ? 'cluster' : 'community' },
+          { path: 'visualisation.clusterHulls.enabled', value: true },
+          ...(isKmeans ? [] : [{ path: 'visualisation.clusterHulls.communityFallback', value: true }]),
+        ],
+      });
+    }
   }
 
   // "less overwhelming labels", "fewer labels", "reduce label clutter"
@@ -580,6 +582,11 @@ async function executeAction(action: SettingsAction): Promise<string | undefined
     applySettingWrites(action.writes);
   }
   let answer: string | undefined;
+  if (action.grouping) {
+    const outcome = await runGrouping(action.grouping.method, action.grouping.params);
+    if (!outcome.ok) throw new Error(outcome.message);
+    answer = outcome.message;
+  }
   if (action.localAction) {
     const out = await action.localAction();
     if (typeof out === 'string') answer = out;
