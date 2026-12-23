@@ -124,8 +124,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
     return (
       <Card className={className}>
         <div className="p-4">
-          <h3 className="text-lg font-semibold mb-3">Agent Details</h3>
-          <p className="text-sm text-gray-500">No agents available</p>
+          <h3 className="text-sm font-semibold mb-1">Agent Details</h3>
+          <p className="text-xs text-muted-foreground">No roster agents to steer.</p>
         </div>
       </Card>
     );
@@ -133,15 +133,15 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
-      active: 'bg-green-500',
+      active: 'bg-emerald-500/100',
       busy: 'bg-yellow-500',
-      idle: 'bg-gray-500',
-      error: 'bg-red-500',
-      initializing: 'bg-blue-500',
+      idle: 'bg-muted0',
+      error: 'bg-red-500/100',
+      initializing: 'bg-sky-500/100',
       terminating: 'bg-purple-500',
       offline: 'bg-gray-800'
     };
-    return colors[status] || 'bg-gray-500';
+    return colors[status] || 'bg-muted0';
   };
 
   const formatDuration = (ms: number) => {
@@ -157,8 +157,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   return (
     <Card className={className}>
       <div className="p-4">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold">Agent Details</h3>
+        <div className="flex flex-col gap-2 mb-3">
+          <h3 className="text-sm font-semibold">Agent Details</h3>
           <div className="w-48">
           <Select
             value={selectedAgent?.id || ''}
@@ -185,7 +185,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
               <div className={`w-3 h-3 rounded-full ${getStatusColor(selectedAgent.status)}`} />
               <div>
                 <h4 className="font-semibold">{selectedAgent.name || selectedAgent.id}</h4>
-                <p className="text-sm text-gray-600">
+                <p className="text-sm text-muted-foreground">
                   {selectedAgent.type} • {selectedAgent.status}
                 </p>
               </div>
@@ -230,14 +230,14 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                     past activity. Rendered only when the producer declared an
                     intent; absent otherwise (never fabricated). */}
                 {selectedAgent.declaredIntent && (
-                  <div className="mt-2 p-2 bg-amber-50 rounded border border-amber-200">
-                    <div className="text-xs text-amber-700 font-semibold">Declared Intent</div>
+                  <div className="mt-2 p-2 bg-amber-500/10 rounded border border-amber-500/40">
+                    <div className="text-xs text-amber-300 font-semibold">Declared Intent</div>
                     <div className="text-sm mt-1">About to: {selectedAgent.declaredIntent}</div>
                   </div>
                 )}
                 {selectedAgent.currentTask && (
-                  <div className="mt-2 p-2 bg-blue-50 rounded">
-                    <div className="text-xs text-blue-600 font-semibold">Current Task</div>
+                  <div className="mt-2 p-2 bg-sky-500/10 rounded">
+                    <div className="text-xs text-sky-300 font-semibold">Current Task</div>
                     <div className="text-sm mt-1">{selectedAgent.currentTask}</div>
                   </div>
                 )}
@@ -253,7 +253,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                   {selectedAgent.capabilities.map((cap, index) => (
                     <span
                       key={index}
-                      className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded"
+                      className="text-xs px-2 py-1 bg-sky-500/15 text-sky-300 rounded"
                     >
                       {cap}
                     </span>
@@ -268,7 +268,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 <h5 className="font-semibold text-sm mb-2">Token Usage</h5>
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Total Tokens:</span>
+                    <span className="text-muted-foreground">Total Tokens:</span>
                     <span className="font-medium">{selectedAgent.tokens.toLocaleString()}</span>
                   </div>
                   {selectedAgent.tokenRate !== undefined && (
@@ -287,16 +287,16 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 <h5 className="font-semibold text-sm mb-2">Multi-Agent Information</h5>
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Multi-Agent ID:</span>
+                    <span className="text-muted-foreground">Multi-Agent ID:</span>
                     <span className="font-mono text-xs">{String((selectedAgent as unknown as Record<string, unknown>).multiAgentId)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-600">Mode:</span>
+                    <span className="text-muted-foreground">Mode:</span>
                     <span className="font-medium">{selectedAgent.agentMode || 'unknown'}</span>
                   </div>
                   {selectedAgent.parentQueenId && (
                     <div className="flex justify-between">
-                      <span className="text-gray-600">Parent:</span>
+                      <span className="text-muted-foreground">Parent:</span>
                       <span className="font-mono text-xs">{selectedAgent.parentQueenId}</span>
                     </div>
                   )}
@@ -305,13 +305,13 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             )}
 
             {}
-            <div className="pt-3 border-t border-gray-200">
+            <div className="pt-3 border-t border-border">
               <h5 className="font-semibold text-sm mb-2">Submit Task to Swarm</h5>
               <div className="space-y-2">
                 <div>
-                  <label className="text-xs text-gray-600">Task Description</label>
+                  <label className="text-xs text-muted-foreground">Task Description</label>
                   <textarea
-                    className="w-full mt-1 p-2 text-sm border rounded resize-none"
+                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded resize-none"
                     rows={3}
                     placeholder="Enter task description..."
                     value={taskDescription}
@@ -320,9 +320,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-600">Priority</label>
+                  <label className="text-xs text-muted-foreground">Priority</label>
                   <select
-                    className="w-full mt-1 p-2 text-sm border rounded"
+                    className="w-full mt-1 p-2 text-sm border border-input bg-background rounded"
                     value={taskPriority}
                     onChange={(e) => setTaskPriority(e.target.value as 'low' | 'medium' | 'high' | 'critical')}
                     disabled={taskStatus.status === 'submitting' || taskStatus.status === 'running'}
@@ -439,10 +439,10 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
                 {interruptStatus.message && (
                   <div className={`p-2 rounded text-xs ${
-                    interruptStatus.status === 'error' ? 'bg-red-50 text-red-600' :
-                    interruptStatus.status === 'not-interruptible' ? 'bg-amber-50 text-amber-700' :
-                    interruptStatus.status === 'done' ? 'bg-green-50 text-green-600' :
-                    'bg-blue-50 text-blue-600'
+                    interruptStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
+                    interruptStatus.status === 'not-interruptible' ? 'bg-amber-500/10 text-amber-300' :
+                    interruptStatus.status === 'done' ? 'bg-emerald-500/10 text-emerald-300' :
+                    'bg-sky-500/10 text-sky-300'
                   }`}>
                     {interruptStatus.message}
                   </div>
@@ -451,10 +451,10 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 {}
                 {taskStatus.message && (
                   <div className={`p-2 rounded text-xs ${
-                    taskStatus.status === 'error' ? 'bg-red-50 text-red-600' :
-                    taskStatus.status === 'completed' ? 'bg-green-50 text-green-600' :
-                    taskStatus.status === 'running' || taskStatus.status === 'submitting' ? 'bg-blue-50 text-blue-600' :
-                    'bg-gray-50 text-gray-600'
+                    taskStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
+                    taskStatus.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
+                    taskStatus.status === 'running' || taskStatus.status === 'submitting' ? 'bg-sky-500/10 text-sky-300' :
+                    'bg-muted text-muted-foreground'
                   }`}>
                     {taskStatus.message}
                     {taskStatus.id && (
@@ -464,9 +464,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                     )}
                     {taskStatus.status === 'running' && taskStatus.progress !== undefined && (
                       <div className="mt-2">
-                        <div className="w-full bg-gray-200 rounded-full h-1.5">
+                        <div className="w-full bg-muted rounded-full h-1.5">
                           <div
-                            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300"
+                            className="bg-sky-500/100 h-1.5 rounded-full transition-all duration-300"
                             style={{ width: `${taskStatus.progress}%` }}
                           />
                         </div>
@@ -485,7 +485,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             )}
           </div>
         ) : (
-          <p className="text-sm text-gray-500">Select an agent to view details</p>
+          <p className="text-sm text-muted-foreground">Select an agent to view details</p>
         )}
       </div>
     </Card>
