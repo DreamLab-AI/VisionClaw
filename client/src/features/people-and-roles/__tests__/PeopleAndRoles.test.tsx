@@ -655,7 +655,7 @@ describe('changing and removing', () => {
     api.delete.mockResolvedValue({ data: { reverted_to: 'admin', had_explicit_role: true } });
     fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('still treated as Admin'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now treats them as Admin'));
   });
 
   it('shows the server refusal to remove the last owner', async () => {

@@ -8,7 +8,6 @@ import { getPublicKey } from 'nostr-tools/pure';
 import { hexToBytes } from 'nostr-tools/utils';
 import {
   ROLES,
-  ROLE_SUMMARY,
   assignableRoles,
   canManageRoles,
   canModify,
@@ -112,10 +111,6 @@ describe('who may change whom (mirrors UserRole::can_assign)', () => {
     expect(canModify('admin', 'owner')).toBe(false);
     expect(canModify('admin', 'admin')).toBe(false);
     expect(canModify('admin', 'editor')).toBe(true);
-  });
-
-  it('describes every role', () => {
-    for (const role of ROLES) expect(ROLE_SUMMARY[role].length).toBeGreaterThan(10);
   });
 });
 

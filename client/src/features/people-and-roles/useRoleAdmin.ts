@@ -4,6 +4,7 @@
  * holding, so on opening again the screen must still say so and must not send a second.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { outcomeOf } from './roleWording';
 import { canManageRoles, ROLE_NAME, shortNpub, type Role } from './roleModel';
 import {
   assignRole,
@@ -64,17 +65,6 @@ export interface RoleAdmin {
 
 /** The right to read the list is gone, so nothing already read may stay on the screen. */
 const barred = (failure: Failure) => failure.kind === 'signed-out' || failure.kind === 'no-right';
-
-function done(change: Change, removal: Removal | null): string {
-  const who = shortNpub(change.pubkey);
-  if (change.next) return `${who} now has the ${ROLE_NAME[change.next]} role.`;
-  if (removal && !removal.hadRole) return `${who} already had no role.`;
-  const removed = `Removed the role of ${who}. They can no longer enter shared headset rooms that ask for one.`;
-  const now = removal?.revertedTo;
-  return now && now !== 'viewer'
-    ? `${removed} A server setting means they are still treated as ${ROLE_NAME[now]}: give them Viewer to limit them to reading.`
-    : removed;
-}
 
 export function useRoleAdmin(me: Me | null, onOwnRole: (role: Role | null) => void): RoleAdmin {
   const [state, setState] = useState<State>(EMPTY);
@@ -198,7 +188,7 @@ export function useRoleAdmin(me: Me | null, onOwnRole: (role: Role | null) => vo
       return false;
     }
 
-    let notice = done(change, removal);
+    let notice = outcomeOf(change, removal);
     if (lost) notice += ' The answer was lost, but the list has been read again and shows it.';
     else if (!after && list.outOfDate) notice += ' The list below may be out of date.';
     settle({ ...list, notice });

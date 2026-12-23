@@ -18,13 +18,6 @@ export const ROLE_NAME: Record<Role, string> = {
   viewer: 'Viewer',
 };
 
-export const ROLE_SUMMARY: Record<Role, string> = {
-  owner: 'Everything, including who is an owner or an admin.',
-  admin: 'Changes settings, and manages editors and viewers.',
-  editor: 'Reads and changes the graph.',
-  viewer: 'Reads only.',
-};
-
 export function isRole(value: unknown): value is Role {
   return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
 }

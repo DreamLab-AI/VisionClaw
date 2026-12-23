@@ -5,7 +5,8 @@
  */
 import { unifiedApiClient, type ApiError } from '../../services/api/UnifiedApiClient';
 import { parseHeadsetPairings } from '../control-center/governance/headsetSigner';
-import { isRole, ROLE_NAME, type Role } from './roleModel';
+import { isRole, type Role } from './roleModel';
+import { LAST_OWNER, OWNER_ONLY_REFUSED } from './roleWording';
 
 export interface Assignment {
   pubkey: string;
@@ -131,12 +132,12 @@ export function describeFailure(error: unknown): Failure {
   if (status === 403) {
     if (!reason) return NO_RIGHT;
     const hint = /may not/.test(reason)
-      ? ` Only an owner can give, change or remove the ${ROLE_NAME.owner} and ${ROLE_NAME.admin} roles.`
+      ? ` ${OWNER_ONLY_REFUSED}`
       : '';
     return { kind: 'refused', message: `The server refused: ${reason}.${hint}` };
   }
   if (status === 409) {
-    const hint = reason && /last Owner/i.test(reason) ? ' Make somebody else an owner first.' : '';
+    const hint = reason && /last Owner/i.test(reason) ? ` ${LAST_OWNER}` : '';
     const lead = reason?.startsWith('refused') ? 'The server' : 'The server refused:';
     return { kind: 'refused', message: `${lead} ${reason ?? 'the change'}.${hint}` };
   }

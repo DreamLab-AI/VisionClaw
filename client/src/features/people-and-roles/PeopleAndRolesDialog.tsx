@@ -12,11 +12,11 @@ import {
   npubOf,
   parsePublicKey,
   ROLE_NAME,
-  ROLE_SUMMARY,
   ROLES,
   shortNpub,
   type Role,
 } from './roleModel';
+import { confirmation, OWNER_ONLY, ROLE_SUMMARY, ROOMS, WITHOUT_A_ROLE } from './roleWording';
 import { fetchPairedHeadsets, type Assignment, type Me } from './rolesApi';
 import type { Change, RoleAdmin } from './useRoleAdmin';
 
@@ -143,7 +143,7 @@ const RoleRow: React.FC<{
             </button>
           </div>
         ) : (
-          <span className="text-xs text-muted-foreground">Only an owner can change this</span>
+          <span className="text-xs text-muted-foreground">{OWNER_ONLY}</span>
         )}
       </td>
     </tr>
@@ -158,20 +158,8 @@ const Confirm: React.FC<{
 }> = ({ change, me, onAnswer, onClosed }) => {
   const cancel = useRef<HTMLButtonElement>(null);
   if (!change) return null;
-  const short = shortNpub(change.pubkey);
-  const who = change.pubkey === me.pubkey ? `your own account (${short})` : short;
   const removing = change.next === null;
-  const title = removing
-    ? 'Remove this role?'
-    : change.next === 'owner'
-      ? 'Make this person an owner?'
-      : change.current === 'owner'
-        ? 'Change an owner?'
-        : 'Is this their public key?';
-  const what = removing
-    ? `Remove the ${ROLE_NAME[change.current!]} role from ${who}. Without a role they cannot enter shared headset rooms that ask for one.`
-    : `Make ${who} ${ROLE_NAME[change.next!]}${change.current ? ` instead of ${ROLE_NAME[change.current]}` : ''}.`;
-  const own = change.pubkey === me.pubkey ? ' This is your own role: you may lose access to this screen.' : '';
+  const { title, text } = confirmation(change, change.pubkey === me.pubkey);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onAnswer(false)}>
@@ -188,7 +176,7 @@ const Confirm: React.FC<{
         }}
       >
         <DialogTitle className="text-base">{title}</DialogTitle>
-        <DialogDescription>{what + own}</DialogDescription>
+        <DialogDescription>{text}</DialogDescription>
         {change.unproven && (
           <p className="text-sm text-amber-400">
             You gave the key as plain hexadecimal. A private key and an event id look just the same, and the key is
@@ -293,10 +281,8 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
             <dd className="text-muted-foreground">{ROLE_SUMMARY[role]}</dd>
           </div>
         ))}
-        <p className="text-muted-foreground sm:col-span-2">
-          Any role lets a person into shared headset rooms. A private room keeps its own list.
-        </p>
       </dl>
+      <p className="text-xs text-muted-foreground">{ROOMS} {WITHOUT_A_ROLE}</p>
 
       {/* Stays in view: the row that was acted on may be far down a scrolling list. */}
       <div ref={messages} tabIndex={-1} className={failure || notice || busy ? 'sticky top-0 z-10 rounded-md bg-background' : 'sr-only'}>
@@ -389,7 +375,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
           </form>
 
           {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nobody has a role yet.</p>
+            <p className="text-sm text-muted-foreground">Nobody has been given a role yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -461,7 +447,7 @@ export const PeopleAndRolesDialog: React.FC<PeopleAndRolesDialogProps> = ({
     >
       <DialogTitle>People and roles</DialogTitle>
       <DialogDescription>
-        Who may use this server. The server checks every change; you may be asked to sign it.
+        Who has been given a role on this server. The server checks every change; you may be asked to sign it.
       </DialogDescription>
       <Body me={me} admin={admin} />
     </DialogContent>
