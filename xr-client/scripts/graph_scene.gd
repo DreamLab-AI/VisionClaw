@@ -23,6 +23,10 @@ const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
 # Radius the selection arbiter uses for an agent core (mesh radius + a small
 # acquisition margin). The Rust dwell resolver applies its own target-size floor.
 const AGENT_SELECT_RADIUS: float = 0.2
+# How close to an agent's centre a ray must pass for the agent to win a press over the
+# node behind it. The wider select radius applies only where no node or link is hit, so
+# an agent working at a node does not make its neighbours unpickable.
+const AGENT_CORE_RADIUS: float = 0.05
 
 # The dot(camera_forward, dir_to_agent) above which the user is deemed to be
 # gazing at an agent — a ~25° head-gaze cone (cos 25° ≈ 0.906), feeding the
@@ -209,10 +213,13 @@ func focus_frame_for(node_id: int) -> Transform3D:
 
 # --- Spatial-volume UX (UX contract features 1-5) ------------------------------
 #
-# Trigger, resolved once per press at TRIGGER_PICK (the Rust policy's own grab
-# threshold) and held as that hand's claim until the trigger falls below
-# GRAB_RELEASE: HUD/menu > link (when nearer than the node) > node > frame >
-# nothing. A node selects and focuses its box; a link follows to its far end
+# Trigger: one press per pull (`_press`), on at TRIGGER_PICK (the Rust policy's own
+# grab threshold) and off below GRAB_RELEASE, tracked whether or not the ray is on a
+# panel. The press is resolved once, on its rising edge, and belongs to that claim
+# until release: radial menu / HUD > link (when nearer than the node) > node > frame >
+# nothing. Everything else that reads the trigger (panel clicks, node grabs, the agent
+# arbiter) acts on the same edge, so a held trigger swept over a button, a node or an
+# agent does nothing. A node selects and focuses its box; a link follows to its far end
 # (focus, select, bring to front); a frame focuses its box. While a hand's claim
 # is a link, or a frame or node outside the overlay volume, the Rust node drag
 # does not run for that hand, so a press never both selects one thing and drags
@@ -236,11 +243,41 @@ const HIGHLIGHT_RADIUS_M: float = 0.022
 const HIGHLIGHT_COLOUR := Color(1.0, 0.85, 0.35)
 const SELECTION_LABEL_LIFT_M: float = 0.06
 
-# Per hand (0 left, 1 right): the press's claim kind ("" = no press held) and,
-# for a node claim, its volume.
+## One squeeze of a trigger or grip, with hysteresis. `edge` is true only on the frame
+## it begins. A squeeze held through a tracking dropout ends, and does not begin again
+## until the control has been seen let go.
+class HoldState:
+	extends RefCounted
+	var down: bool = false
+	var edge: bool = false
+	var ready: bool = false
+
+	func step(value: float, tracked: bool, on_at: float, off_below: float) -> void:
+		edge = false
+		if not tracked:
+			down = false
+			ready = false
+		elif value < off_below:
+			down = false
+			ready = true
+		elif ready and value >= on_at:
+			down = true
+			ready = false
+			edge = true
+
+	## Held, but not by a press this state counts (it outlived a dropout).
+	func stale(value: float, off_below: float) -> bool:
+		return not down and not ready and value >= off_below
+
+
+# Per hand (0 left, 1 right): the trigger and grip squeezes, stepped once per frame.
+var _press: Array[HoldState] = [HoldState.new(), HoldState.new()]
+var _grip: Array[HoldState] = [HoldState.new(), HoldState.new()]
+# Per hand: the press's owner ("" = unowned or no press held) and, for a node or frame
+# claim, its volume. Kinds: "hud", "radial", "link", "node", "frame", "agent", "none",
+# and "used" (a double-click that opened a document).
 var _trigger_claim: Array[String] = ["", ""]
 var _trigger_claim_vol: Array[StringName] = [&"", &""]
-var _grip_down: Array[bool] = [false, false]
 var _box_grab_ctrl: Node3D = null
 var _box_grab_vid: StringName = &""
 var _box_grab_resize: bool = false
@@ -302,12 +339,13 @@ static func volume_serves_drag(volume_id: StringName) -> bool:
 
 
 ## True when a hand's trigger claim keeps the Rust node drag off that hand: a
-## link, or a node or frame in a volume whose connection does not serve DRAG
+## link, a panel, an agent or a spent double-click, or a node or frame in a volume
+## whose connection does not serve DRAG
 ## (codescape). A node or frame claim in a VisionClaw volume leaves the drag
 ## alone: the Rust policy's 5 cm tube may catch a node the picker's cone missed.
 ## (`_overlay` is kept for the old call shape; every VisionClaw volume drags.)
 static func claim_blocks_drag(kind: String, volume_id: StringName, _overlay: StringName = &"") -> bool:
-	if kind == "link":
+	if kind in ["link", "hud", "radial", "agent", "used"]:
 		return true
 	if kind == "node" or kind == "frame":
 		return not volume_serves_drag(volume_id)
@@ -364,21 +402,75 @@ func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 	return LinkPicker.pick(origin, dir, _link_layer)
 
 
+# Whether `controller` is tracking (split out so tests can script it).
+func _hand_tracked(controller: XRController3D) -> bool:
+	return controller != null and controller.get_is_active()
+
+
+# Steps both hands' trigger and grip squeezes. First in the frame, so every reader
+# below sees the same edge. A press that ends gives up its claim.
+func _update_presses() -> void:
+	for hand: int in 2:
+		var controller: XRController3D = _ctrl_at(hand)
+		var tracked: bool = _hand_tracked(controller)
+		_press[hand].step(_controller_trigger(controller), tracked, TRIGGER_PICK, GRAB_RELEASE)
+		_grip[hand].step(_ctrl_float(controller, &"grip"), tracked, GRIP_BOX_ENGAGE, GRIP_BOX_RELEASE)
+		if not _press[hand].down:
+			_set_claim(hand, "")
+
+
+func _set_claim(hand: int, kind: String, vid: StringName = &"") -> void:
+	_trigger_claim[hand] = kind
+	_trigger_claim_vol[hand] = vid
+
+
+# Controllers in the order a panel should consider them: the hand whose press the panel
+# owns, then a hand pressing this frame, then the right, then the left. A press thus
+# always reaches the panel it was aimed at, whichever hand hovers there too.
+func _pointer_order(owner_kind: String) -> Array[XRController3D]:
+	var out: Array[XRController3D] = []
+	for pass_no: int in 3:
+		for hand: int in [1, 0]:
+			var c: XRController3D = _ctrl_at(hand)
+			if c == null or out.has(c):
+				continue
+			if pass_no == 2 or (pass_no == 0 and owner_kind != "" and _trigger_claim[hand] == owner_kind) \
+					or (pass_no == 1 and _press[hand].edge):
+				out.append(c)
+	return out
+
+
 func _update_volume_trigger() -> void:
 	for hand: int in 2:
 		var controller: XRController3D = _ctrl_at(hand)
-		if controller == null:
+		if controller == null or not _press[hand].edge or _trigger_claim[hand] != "":
 			continue
-		var trig: float = _controller_trigger(controller)
-		if _trigger_claim[hand] != "":
-			if trig < GRAB_RELEASE:
-				_trigger_claim[hand] = ""
-				_trigger_claim_vol[hand] = &""
+		if _two_hand_active or _grab_id[hand] != -1:
 			continue
-		if trig < TRIGGER_PICK or _two_hand_active or _grab_id[hand] != -1:
-			continue
-		var hud_hit: bool = controller == _hud_pointer_controller or controller == _radial_pointer_controller
-		trigger_pick(controller.global_position, -controller.global_transform.basis.z, hud_hit, hand)
+		trigger_pick(controller.global_position, -controller.global_transform.basis.z, _ray_on_panel(controller), hand)
+
+
+# True when the wand's ray is on the HUD or the open radial menu, even if the other hand
+# is the one driving it.
+func _ray_on_panel(controller: XRController3D) -> bool:
+	if controller == _hud_pointer_controller or controller == _radial_pointer_controller:
+		return true
+	if hud != null and _panel_ray_distance(controller, hud.get_node_or_null("HudPanel") as Node3D, HUD_QUAD_W, HUD_QUAD_H) != INF:
+		return true
+	return _radial != null and _radial.visible \
+			and _panel_ray_distance(controller, _radial.get_node_or_null("MenuPanel") as Node3D, RADIAL_QUAD, RADIAL_QUAD) != INF
+
+
+# Metres along the ray to the nearest agent body it passes through, or INF.
+func _agent_distance(origin: Vector3, dir: Vector3) -> float:
+	var d: Vector3 = dir.normalized()
+	var best: float = INF
+	for agent_id: String in _agents:
+		var to: Vector3 = (_agents[agent_id] as Node3D).global_position - origin
+		var along: float = to.dot(d)
+		if along > 0.0 and along < best and (to - d * along).length() <= AGENT_CORE_RADIUS:
+			best = along
+	return best
 
 
 ## Resolves and applies one trigger press along a world ray (UX features 1-3),
@@ -393,13 +485,19 @@ func trigger_pick(origin: Vector3, dir: Vector3, hud_hit: bool, hand: int) -> St
 		if node.is_empty():
 			frame = _pick_frame(origin, dir)
 	var kind: String = resolve_trigger(hud_hit, link, node, frame)
-	_trigger_claim[hand] = kind
-	if kind == "node":
-		_trigger_claim_vol[hand] = node.get("volume", &"")
-	elif kind == "frame":
-		_trigger_claim_vol[hand] = frame.get("volume", &"")
-	else:
-		_trigger_claim_vol[hand] = &""
+	# One press, one selection: an agent body nearer than the node or link takes the
+	# press (the arbiter resolves it); otherwise the node or link does.
+	if kind == "node" or kind == "link":
+		var hit_d: float = float((node if kind == "node" else link).get("distance", INF))
+		if _agent_distance(origin, dir) < hit_d:
+			kind = "agent"
+	match kind:
+		"node":
+			_set_claim(hand, kind, node.get("volume", &""))
+		"frame":
+			_set_claim(hand, kind, frame.get("volume", &""))
+		_:
+			_set_claim(hand, kind)
 	apply_trigger(kind, node, link, frame)
 	return kind
 
@@ -582,13 +680,6 @@ func _clear_selection_for_conn(conn_id: StringName) -> void:
 # --- box grip: move and resize (feature 4) --------------------------------------
 
 func _update_box_grip(delta: float) -> void:
-	# Grip edges for both hands, every frame, so an early return never misses one.
-	var rise_mask: int = 0
-	for hand: int in 2:
-		var down: bool = _ctrl_float(_ctrl_at(hand), &"grip") >= GRIP_BOX_ENGAGE
-		if down and not _grip_down[hand]:
-			rise_mask |= 1 << hand
-		_grip_down[hand] = down
 	if _box_grab_ctrl != null:
 		if _ctrl_float(_box_grab_ctrl, &"grip") < GRIP_BOX_RELEASE:
 			_end_box_grip()
@@ -613,7 +704,7 @@ func _update_box_grip(delta: float) -> void:
 		return
 	for hand: int in 2:
 		var controller: XRController3D = _ctrl_at(hand)
-		if controller == null or not (rise_mask & (1 << hand)):
+		if controller == null or not _grip[hand].edge:
 			continue
 		var hit: Dictionary = _pick_frame(controller.global_position, -controller.global_transform.basis.z)
 		var kind: String = resolve_grip(false, hit, false)
@@ -995,8 +1086,8 @@ var _build_stamp_line: String = ""
 # still by their true centrality, and non-topo nodes only take leftover slots.
 const TOPO_SELECT_BIAS: float = 1.0e6
 
-# HUD pointer (controller-ray → SubViewport) state. Edge-detect the trigger so one
-# pull = one click; track the last hovered controller for haptic feedback.
+# HUD pointer (controller-ray → SubViewport) state: whether the SubViewport holds a
+# mouse button we pressed, so it is released exactly once.
 var _hud_trigger_was_down: bool = false
 # Last valid viewport pixel the pointer sat at, so a click held while the ray
 # leaves the panel (or the HUD is grabbed) can be released at the right spot
@@ -1067,10 +1158,6 @@ var _query_sent_revision: int = -1
 # pull can therefore never drive both overlapping panels.
 var _hud_owner: XRController3D = null
 var _radial_owner: XRController3D = null
-# The hand whose trigger pull went to the radial menu, until it lets go. A press
-# fires and closes the menu at once (ADR-2033), so without this the same pull
-# would go on to press the HUD, or grab a node, behind the menu.
-var _radial_click_ctrl: XRController3D = null
 
 # Semantic planes (Phase D). Execute POSTs the full pattern; each binding spawns a
 # result subgraph on a +Y-stacked plane via PlaneManager. Separate HTTPRequest so a
@@ -3072,6 +3159,7 @@ func _physics_process(delta: float) -> void:
 	if _presence_client != null and _presence_client.has_method("poll"):
 		_presence_client.poll()
 	_update_lod()
+	_update_presses()
 	_update_locomotion(delta)
 	_update_hud_grab()
 	# A one-hand grip on a box frame moves it, on a corner handle resizes it;
@@ -3195,7 +3283,7 @@ func _reparent_hud_to_world() -> void:
 	hud.visible = true
 
 
-# Grab the HUD with a wand: hold the grip button while the wand is near the panel
+# Grab the HUD with a wand: squeeze the grip button while the wand is near the panel
 # to pick it up; it then rides the controller until grip releases.
 func _update_hud_grab() -> void:
 	if hud == null:
@@ -3209,7 +3297,8 @@ func _update_hud_grab() -> void:
 		return
 	# While a two-hand graph gesture owns both grips, don't let a hand that drifts
 	# near the panel start a HUD grab (which would abort the gesture next frame).
-	if _two_hand_active:
+	# A box grip, pending or held, owns its hand and moves the box, not the panel.
+	if _two_hand_active or _box_grab_ctrl != null or _box_pending_ctrl != null:
 		return
 	# Measure to the VISIBLE panel, not the HUD root: HudPanel sits ~0.7 m out on
 	# the root's local -Z, so a wand touching the panel is well beyond 0.4 m from
@@ -3220,7 +3309,8 @@ func _update_hud_grab() -> void:
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller == null or not controller.get_is_active():
 			continue
-		if controller.get_float("grip") < 0.7:
+		# Only a squeeze that begins at the panel picks it up; a closed hand passing by does not.
+		if not _grip[_hand_of(controller)].edge:
 			continue
 		if controller.global_position.distance_to(panel_pos) < 0.4:
 			_hud_grab_controller = controller
@@ -3232,8 +3322,8 @@ func _update_hud_grab() -> void:
 # Wand-ray → HUD SubViewport input forwarding. The HUD is a SubViewport rendered
 # onto a quad (HudPanel), so Godot's GUI (Buttons/LineEdit) never sees VR input by
 # itself. Each frame we intersect the active controller's aim ray with the panel
-# quad, convert the hit to viewport pixels, and push a mouse-motion event; the
-# trigger is edge-detected into a single left click. This is THE activation path
+# quad, convert the hit to viewport pixels, and push a mouse-motion event; a press
+# whose rising edge is on the panel becomes a single left click. This is THE activation path
 # for every HUD button — Approve/Deny and the new control grid alike.
 func _update_hud_pointer() -> void:
 	# Cleared each frame; set below only if a ray is actually on the panel, so
@@ -3253,13 +3343,12 @@ func _update_hud_pointer() -> void:
 			_push_hud_mouse(vp, _hud_last_px, false)
 			_hud_trigger_was_down = false
 		return
-	# Prefer the right controller; fall back to the left. First one whose ray hits
-	# the panel wins. Skip the hand that is mid node-drag — its trigger is held for
-	# the drag, so crossing the panel must not fire button clicks.
+	# First hand in _pointer_order whose ray hits the panel wins. Skip the hand that
+	# is mid node-drag: it is busy, and its crossing must not hover the buttons.
 	var hit_uv := Vector2(-1.0, -1.0)
 	var hit_ctrl: XRController3D = null
-	for controller: XRController3D in [right_controller, left_controller]:
-		if controller == null or not controller.get_is_active():
+	for controller: XRController3D in _pointer_order("hud"):
+		if not _hand_tracked(controller):
 			continue
 		if _grab_id[_hand_of(controller)] != -1:
 			continue
@@ -3287,13 +3376,16 @@ func _update_hud_pointer() -> void:
 	motion.position = px
 	motion.global_position = px
 	vp.push_input(motion)
-	var down: bool = _controller_trigger(hit_ctrl) > 0.6
-	if down and not _hud_trigger_was_down:
-		_push_hud_mouse(vp, px, true)
-	elif not down and _hud_trigger_was_down:
+	var hand: int = _hand_of(hit_ctrl)
+	if _hud_trigger_was_down and _trigger_claim[hand] != "hud":
+		# The press ended, or the other hand now drives the panel.
 		_push_hud_mouse(vp, px, false)
 		_pulse(hit_ctrl, 0.3, 0.03)
-	_hud_trigger_was_down = down
+		_hud_trigger_was_down = false
+	if _press[hand].edge and _trigger_claim[hand] == "":
+		_set_claim(hand, "hud")
+		_hud_trigger_was_down = true
+		_push_hud_mouse(vp, px, true)
 
 
 func _push_hud_mouse(vp: SubViewport, px: Vector2, pressed: bool) -> void:
@@ -3691,8 +3783,8 @@ func _update_interaction() -> void:
 		var pinch: float = _controller_trigger(controller)
 		if pinch < 0.05:
 			continue
-		# The volumes this press may grab in: none when it picked a link, a frame
-		# or a node in a volume without DRAG, or pointed into a portal.
+		# The volumes this press may grab in: none when it belongs to a panel, a link,
+		# an agent or a volume without DRAG, or pointed into a portal.
 		var cand_vols: Array[StringName] = _grab_candidate_volumes(hand)
 		if cand_vols.is_empty():
 			continue
@@ -3708,7 +3800,9 @@ func _update_interaction() -> void:
 		_interaction.evaluate_ray(
 			controller.global_position,
 			-controller.global_transform.basis.z,
-			pinch,
+			# A grab starts only on the press's rising edge; the rest of a held press
+			# just hovers, so sweeping it over nodes catches none.
+			pinch if _press[hand].edge else 0.0,
 			ids,
 			world_positions
 		)
@@ -4474,15 +4568,19 @@ func _update_selection(delta: float) -> void:
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller != null and controller.get_is_active():
 			any_controller = true
-			var trig: float = controller.get_float("trigger")
+			var trig: float = _controller_trigger(controller)
 			_selection.push_controller(
 				hand,
 				controller.global_position,
 				-controller.global_transform.basis.z,
 				trig,
 				true,
-				trig > 0.7
+				_press[hand].down
 			)
+			# Keep pushing the hand so the arbiter's edges advance, but a press that
+			# something else owns never selects an agent, even after the ray moves on.
+			if _press_is_spent(hand, trig) and _selection.has_method("consume_press"):
+				_selection.consume_press(hand)
 		hand += 1
 
 	# Smoothed head-gaze ray (eye-gaze only if the probe found hardware support).
@@ -4509,6 +4607,12 @@ func _update_selection(delta: float) -> void:
 
 	if hud != null and hud.has_method("set_dwell_charge") and _selection.has_method("charge_ratio"):
 		hud.set_dwell_charge(_selection.charge_ratio())
+
+
+# True when `hand`'s press is no agent selection: it belongs to a panel, a link or a node.
+func _press_is_spent(hand: int, trig: float) -> bool:
+	return _trigger_claim[hand] in ["hud", "radial", "link", "node", "used"] \
+			or _press[hand].stale(trig, GRAB_RELEASE)
 
 
 func _on_selection_made(handle: int, did_nostr: String, _resolver: int) -> void:
@@ -4841,12 +4945,16 @@ func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
 	var hand: int = _grab_eval_hand
 	if hand < 0 or hand > 1 or _grab_id[hand] == node_id or _is_held(node_id):
 		return
+	if _trigger_claim[hand] == "used":
+		return
 	# Double-click = two grabs of the SAME node within the window → open the node's
 	# linked page in the HUD instead of grabbing. The grab this second press would
-	# start is suppressed cleanly (we return before the grab begins).
+	# start is suppressed cleanly (we return before the grab begins), and the press is
+	# used up, so nothing else reads it either.
 	var now: float = float(Time.get_ticks_msec()) / 1000.0
 	if node_id == _dc_last_id[hand] and (now - _dc_last_time[hand]) <= DOUBLE_CLICK_SEC:
 		_dc_last_id[hand] = -1
+		_set_claim(hand, "used")
 		_open_node_document(node_id)
 		return
 	_dc_last_id[hand] = node_id
@@ -4854,7 +4962,10 @@ func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
 	var vid: StringName = _grab_volume_of(node_id)
 	var ctrl: XRController3D = _ctrl_at(hand)
 	var ctrl_basis: Variant = ctrl.global_transform.basis if ctrl != null else null
-	_begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis)
+	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis):
+		# The Rust tube may catch a node on a press the cone gave to a frame or nothing.
+		if _press[hand].down:
+			_set_claim(hand, "node", vid)
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document
@@ -4928,7 +5039,10 @@ func _update_radial_menu() -> void:
 	_radial_ax_was_down = ax_down
 
 	# Drive the menu with the wand ray while it is open.
-	_radial_pointer_controller = _radial_click_ctrl
+	_radial_pointer_controller = null
+	for hand: int in 2:
+		if _trigger_claim[hand] == "radial":
+			_radial_pointer_controller = _ctrl_at(hand)
 	if not _radial.visible:
 		_radial_trigger_was_down = false
 		return
@@ -4937,8 +5051,8 @@ func _update_radial_menu() -> void:
 		return
 	var hit_uv := Vector2(-1.0, -1.0)
 	var hit_ctrl: XRController3D = null
-	for controller: XRController3D in [right_controller, left_controller]:
-		if controller == null or not controller.get_is_active():
+	for controller: XRController3D in _pointer_order("radial"):
+		if not _hand_tracked(controller):
 			continue
 		# Arbitration: this controller's ray is nearer the HUD — it owns the HUD, so
 		# the radial yields it this frame.
@@ -4958,11 +5072,15 @@ func _update_radial_menu() -> void:
 		return
 	_radial_pointer_controller = hit_ctrl
 	_radial_last_px = hit_uv
-	var click := _controller_trigger(hit_ctrl) >= 0.6
+	# A click is a press that began on the menu and has stayed on it since. One that
+	# left and came back with the trigger held is spent.
+	var hit_hand: int = _hand_of(hit_ctrl)
+	var began: bool = _press[hit_hand].edge and _trigger_claim[hit_hand] == ""
+	var click: bool = began or (_radial_trigger_was_down and _trigger_claim[hit_hand] == "radial")
 	if QB_DEBUG and click != _radial_trigger_was_down:
 		print("[QB] radial pointer %s at uv=(%.2f,%.2f)" % ["PRESS" if click else "RELEASE", hit_uv.x, hit_uv.y])
-	if click:
-		_radial_click_ctrl = hit_ctrl
+	if began:
+		_set_claim(hit_hand, "radial")
 	_radial_trigger_was_down = click
 	_radial.pointer_input(hit_uv, click)
 
@@ -5358,9 +5476,13 @@ func _clear_query() -> void:
 # unassigned. Right controller is considered first for a stable tie.
 func _arbitrate_pointers() -> void:
 	_hud_owner = null
-	if _radial_click_ctrl != null and _controller_trigger(_radial_click_ctrl) < GRAB_RELEASE:
-		_radial_click_ctrl = null
-	_radial_owner = _radial_click_ctrl
+	# A press that clicked the menu stays the menu's until release. It fires and closes
+	# the menu at once (ADR-2033), so without this the same pull would go on to press
+	# the HUD, or grab a node, behind it.
+	_radial_owner = null
+	for hand: int in 2:
+		if _trigger_claim[hand] == "radial":
+			_radial_owner = _ctrl_at(hand)
 	var hud_panel: Node3D = null
 	if hud != null:
 		hud_panel = hud.get_node_or_null("HudPanel") as Node3D
@@ -5369,10 +5491,8 @@ func _arbitrate_pointers() -> void:
 		radial_panel = _radial.get_node_or_null("MenuPanel") as Node3D
 	if hud_panel == null and radial_panel == null:
 		return
-	for controller: XRController3D in [right_controller, left_controller]:
-		if controller == null or not controller.get_is_active():
-			continue
-		if controller == _radial_click_ctrl:
+	for controller: XRController3D in _pointer_order(""):
+		if not _hand_tracked(controller) or controller == _radial_owner:
 			continue
 		var hud_d := _panel_ray_distance(controller, hud_panel, HUD_QUAD_W, HUD_QUAD_H)
 		var rad_d := _panel_ray_distance(controller, radial_panel, RADIAL_QUAD, RADIAL_QUAD)

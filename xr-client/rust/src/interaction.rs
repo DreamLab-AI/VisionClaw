@@ -17,6 +17,9 @@ pub const MAX_RAY_DISTANCE_M: f32 = 30.0;
 // Best-aligned candidate within this wins (see find_target).
 pub const TARGET_RADIUS_M: f32 = 0.05;
 pub const ACTIVATION_THRESHOLD: f32 = 0.7;
+/// A press or pinch ends below this (graph_scene.gd `GRAB_RELEASE`), so a value
+/// wavering around the activation threshold stays one press.
+pub const RELEASE_THRESHOLD: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandSide {
@@ -45,12 +48,21 @@ pub struct RaycastHit {
 }
 
 pub fn find_target(ray: &HandRay, candidates: &[TargetCandidate]) -> Option<RaycastHit> {
+    find_target_with(ray, candidates, |_| TARGET_RADIUS_M)
+}
+
+/// [`find_target`] with an acquisition radius (metres) per candidate, by index.
+pub fn find_target_with(
+    ray: &HandRay,
+    candidates: &[TargetCandidate],
+    radius_of: impl Fn(usize) -> f32,
+) -> Option<RaycastHit> {
     if !ray.is_tracking {
         return None;
     }
     let dir = normalise(ray.direction);
     let mut best: Option<(RaycastHit, f32)> = None;
-    for c in candidates {
+    for (i, c) in candidates.iter().enumerate() {
         let to = [
             c.position[0] - ray.origin[0],
             c.position[1] - ray.origin[1],
@@ -68,7 +80,8 @@ pub fn find_target(ray: &HandRay, candidates: &[TargetCandidate]) -> Option<Rayc
             to[2] - along * dir[2],
         ];
         let perp_sq = sq_len(&perp);
-        let r_sq = TARGET_RADIUS_M * TARGET_RADIUS_M;
+        let r = radius_of(i);
+        let r_sq = r * r;
         if perp_sq > r_sq {
             continue;
         }

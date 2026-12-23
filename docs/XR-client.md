@@ -298,9 +298,17 @@ Two overflow lessons are baked in as INVARIANTS:
   pulling the Vive trigger jolts the ray 20–30px, so a release-mode button often
   sees the release land outside itself and silently cancels the click (observed
   live 2026-08-31, commit ae9c6ac60). A radial-menu press closes the menu with the
-  trigger still down, so `graph_scene.gd` keeps that hand (`_radial_click_ctrl`)
-  away from the HUD and the nodes until the trigger falls below `GRAB_RELEASE`, and
+  trigger still down, so the press stays the menu's until release, and
   a trigger already held when the menu opens selects nothing.
+- **One press per action.** `graph_scene.gd` steps one squeeze state per hand
+  (`HoldState`, `_update_presses`) first in the frame, on at 0.7 and off below 0.4,
+  whether or not the ray is on a panel. The press belongs to whatever its rising edge
+  landed on (`_trigger_claim`: HUD, menu, link, node, frame, agent) until release. A
+  panel clicks, a node is grabbed and an agent is selected only on that edge, so a held
+  trigger swept over any of them does nothing. A press the panel, a link or a node owns
+  is also marked consumed in the agent arbiter (`consume_press`, `selection.rs`). A
+  trigger still held after a tracking dropout is not a new press. Headless GUT with
+  scripted trackers (`tests/unit/test_press_ownership.gd`); no headset run.
 The HUD owns no decision logic — it emits `control_pressed(action)` intents and
 GraphScene owns every effect (`hud.gd:76-88`). Overlay panels (intervention,
 document card) raise an overlay shield that hides the tab root so a stray ray
@@ -1199,12 +1207,13 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 
   | Input | Target | Effect | Code |
   |---|---|---|---|
-  | Trigger (≥ 0.7, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd:230` `resolve_trigger` |
+  | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
+  | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
   | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:350` `apply_trigger` |
   | Trigger | node in any visible, online box | select it (in the knowledge box the node the Rust drag holds is the selection), focus its box, highlight it, its links and their counterparts; label from that box's own connection on the HUD status line and above the node | `graph_scene.gd:370` `select_volume_node` |
   | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and the node drag also runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
   | Trigger | box frame, no node under the ray | focus the box (same as HUD `volume_focus:<id>`); in a VisionClaw box the Rust drag may still catch a node within its 5 cm tube | `graph_scene.gd` `trigger_pick` |
-  | Grip, near the HUD panel | HUD | carry the HUD (unchanged, wins first) | `_update_hud_grab` |
+  | Grip squeezed near the HUD panel | HUD | carry the HUD (wins first). A hand already closed when it arrives does not, nor does any hand while a box grip is pending or held | `_update_hud_grab` |
   | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:566` `begin_box_grip` |
   | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:604` `drive_box_grip` |
   | Both grips | anywhere | move, turn and scale the whole arrangement (unchanged); a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
@@ -1215,7 +1224,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**
   - **Same nodes.** Knowledge and ontology are two filtered views of one `visionclaw` connection and one render store: a node has one wire id, sits in exactly one volume (class mask `0b0001` or `0b0010`), and is simulated once by the server. A drag therefore maps to the server exactly as before: `nodeDragStart/Update/End` for that id, on the volume's own connection. The server's drag handler takes only the id and a position, with no volume or class parameter.
   - **Per hand.** Each hand holds at most one node (`_grab_id`, `_grab_vol`, `_grab_dist`, `_grab_target`, index 0 left and 1 right); releasing one leaves the other held. One node cannot be held by both hands. The Rust `hunt_grabs` pins every held node to its hand each frame (optimistic echo); the single-node `hunt` is a wrapper over it.
-  - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press lets the Rust tube catch a node in any draggable volume of the ring (or only the entered volume inside a room). Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.
+  - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press lets the Rust tube catch a node in any draggable volume of the ring (or only the entered volume inside a room). Either way the catch happens on the press's first frame or not at all. Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.
   - **Refusals.** A link or HUD press, Codescape (no `DRAG`, E9) and a portal never grab (`grab_volume_allowed`: the entered volume, or any volume when none is entered). No grab starts during a room transition, and entering, swapping or leaving a space releases every held node (the Content transform snaps).
   - **Unchanged.** Double-click opens the node's document, the HUD and radial pointers do not grab, haptics are as before, and the two-hand graph gesture (both grips) still engages only on its own binding and never while a node is held, so two trigger grabs never start it.
   - **Overlays.** The proximity labels are placed through GraphRoot (the knowledge frame), so only nodes held in the knowledge volume join the label pool. The focus and hover marker is placed through `focus_frame_for`: the Content transform of the volume holding the node, or the one the ray last targeted it in.

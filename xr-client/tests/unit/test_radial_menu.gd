@@ -17,6 +17,9 @@ class ScriptedTriggerScene:
 	func _controller_trigger(controller: XRController3D) -> float:
 		return float(triggers.get(controller, 0.0))
 
+	func _hand_tracked(controller: XRController3D) -> bool:
+		return controller != null
+
 
 func _open_menu() -> Node3D:
 	_fired.clear()
@@ -97,14 +100,18 @@ func test_a_menu_click_keeps_the_hand_until_the_trigger_is_released() -> void:
 	var hand := XRController3D.new()
 	autofree(hand)
 	scene.right_controller = hand
+	scene._update_presses()  # the trigger is seen up first
 	scene.triggers[hand] = 0.9
-	scene._radial_click_ctrl = hand
+	scene._update_presses()
+	scene._set_claim(1, "radial")
 	scene._arbitrate_pointers()
 	assert_eq(scene._radial_owner, hand, "the HUD yields the hand that clicked the menu")
 	scene.triggers[hand] = 0.5
+	scene._update_presses()
 	scene._arbitrate_pointers()
 	assert_eq(scene._radial_owner, hand, "a slack trigger is still held")
 	scene.triggers[hand] = 0.1
+	scene._update_presses()
 	scene._arbitrate_pointers()
 	assert_null(scene._radial_owner, "letting go returns the hand")
-	assert_null(scene._radial_click_ctrl, "and ends the claim")
+	assert_eq(scene._trigger_claim[1], "", "and ends the claim")

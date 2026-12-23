@@ -27,7 +27,9 @@
 use std::collections::HashMap;
 
 use crate::gaze::GazeRay;
-use crate::interaction::{find_target, is_grab_active, HandRay, TargetCandidate};
+use crate::interaction::{
+    find_target_with, is_grab_active, HandRay, TargetCandidate, RELEASE_THRESHOLD, TARGET_RADIUS_M,
+};
 
 #[cfg(not(test))]
 use godot::prelude::*;
@@ -243,6 +245,9 @@ pub struct SelectionArbiter {
     identities: HashMap<u32, String>,
     prev_trigger: [bool; 2],
     prev_pinch: [bool; 2],
+    /// The hand's current press belongs to something else (HUD, menu, link, node):
+    /// neither its trigger nor its pinch edge selects until it is let go.
+    consumed: [bool; 2],
 }
 
 impl SelectionArbiter {
@@ -257,7 +262,15 @@ impl SelectionArbiter {
             identities: HashMap::new(),
             prev_trigger: [false; 2],
             prev_pinch: [false; 2],
+            consumed: [false; 2],
         }
+    }
+
+    /// Mark `hand`'s current press as used elsewhere. It selects nothing, wherever
+    /// the ray goes, until the trigger is up and the pinch is below
+    /// [`RELEASE_THRESHOLD`]. A tracking dropout does not end it.
+    pub fn consume_press(&mut self, hand: usize) {
+        self.consumed[hand.min(1)] = true;
     }
 
     /// Set the gaze-dwell time (ADR-2189 audit finding 13: the headset's dwell
@@ -320,11 +333,19 @@ impl SelectionArbiter {
             let h = (p.hand as usize).min(1);
             present[h] = true;
             let trigger_edge = p.trigger_down && !self.prev_trigger[h];
-            let pinch_now = is_grab_active(&p.ray);
+            let pinch_now = is_grab_active(&p.ray)
+                || (self.prev_pinch[h]
+                    && p.ray.is_tracking
+                    && p.ray.pinch_strength >= RELEASE_THRESHOLD);
             let pinch_edge = pinch_now && !self.prev_pinch[h];
 
-            if explicit.is_none() && (trigger_edge || pinch_edge) {
-                if let Some(hit) = find_target(&p.ray, &ic) {
+            if !p.trigger_down && p.ray.pinch_strength < RELEASE_THRESHOLD {
+                self.consumed[h] = false;
+            }
+
+            if explicit.is_none() && !self.consumed[h] && (trigger_edge || pinch_edge) {
+                let radius = |i: usize| candidates[i].radius.max(TARGET_RADIUS_M);
+                if let Some(hit) = find_target_with(&p.ray, &ic, radius) {
                     let resolver = if trigger_edge {
                         Resolver::ControllerRay
                     } else {
@@ -498,6 +519,13 @@ impl SelectionArbiterNode {
         });
     }
 
+    /// `hand`'s current press was used by the HUD, a menu, a link or a node: it
+    /// selects nothing until it is let go. Call before [`Self::tick`].
+    #[func]
+    fn consume_press(&mut self, hand: i32) {
+        self.arbiter.consume_press(hand.clamp(0, 1) as usize);
+    }
+
     #[func]
     fn set_candidates(
         &mut self,
@@ -627,6 +655,68 @@ mod tests {
         assert_eq!(ev.target_entity, 7);
         assert_eq!(ev.resolver, Resolver::ControllerRay);
         assert_eq!(ev.did_nostr, Some(format!("did:nostr:{}", "a".repeat(64))));
+    }
+
+    fn tick_once(
+        arb: &mut SelectionArbiter,
+        p: PointerInput,
+        cands: &[SelectionCandidate],
+    ) -> Option<u32> {
+        arb.tick(&[p], &gaze_forward(), cands, false, 1_000, 16_000)
+            .map(|e| e.target_entity)
+    }
+
+    #[test]
+    fn a_consumed_press_never_selects_until_it_is_let_go() {
+        let mut arb = SelectionArbiter::new();
+        let cands = [candidate(1, [0.0, 0.0, -5.0])];
+        // The press starts on the HUD: neither its trigger nor its pinch edge selects.
+        arb.consume_press(0);
+        assert_eq!(tick_once(&mut arb, tracked_ray(true, 0.9), &cands), None);
+        // The ray leaves the panel with the trigger held; the hand drops out and returns.
+        assert_eq!(tick_once(&mut arb, tracked_ray(true, 0.9), &cands), None);
+        arb.tick(&[], &gaze_forward(), &[], false, 1_000, 16_000);
+        assert_eq!(tick_once(&mut arb, tracked_ray(true, 0.9), &cands), None);
+        // Slack but not let go: still the same press.
+        assert_eq!(tick_once(&mut arb, tracked_ray(false, 0.5), &cands), None);
+        assert_eq!(tick_once(&mut arb, tracked_ray(true, 0.9), &cands), None);
+        // Let go: the next press is a fresh one.
+        assert_eq!(tick_once(&mut arb, tracked_ray(false, 0.1), &cands), None);
+        assert_eq!(tick_once(&mut arb, tracked_ray(true, 0.9), &cands), Some(1));
+    }
+
+    #[test]
+    fn a_pinch_wavering_at_the_threshold_selects_once() {
+        let mut arb = SelectionArbiter::new();
+        let cands = [candidate(1, [0.0, 0.0, -5.0])];
+        let picks = [0.71, 0.69, 0.71, 0.69, 0.71]
+            .iter()
+            .filter(|&&v| tick_once(&mut arb, tracked_ray(false, v), &cands).is_some())
+            .count();
+        assert_eq!(picks, 1);
+    }
+
+    #[test]
+    fn an_explicit_pick_reaches_the_candidate_radius() {
+        // 15 cm off the ray: outside the 5 cm node tube, inside an agent's 20 cm.
+        let agent = |radius| SelectionCandidate {
+            node_id: 9,
+            position: [0.15, 0.0, -2.0],
+            radius,
+        };
+        let press = tracked_ray(true, 0.0);
+        let mut arb = SelectionArbiter::new();
+        assert_eq!(tick_once(&mut arb, press, &[agent(0.2)]), Some(9));
+        let mut arb = SelectionArbiter::new();
+        assert_eq!(tick_once(&mut arb, press, &[agent(0.1)]), None);
+        // A radius below the tube never makes the pick harder than it was.
+        let near = SelectionCandidate {
+            node_id: 3,
+            position: [0.04, 0.0, -2.0],
+            radius: 0.0,
+        };
+        let mut arb = SelectionArbiter::new();
+        assert_eq!(tick_once(&mut arb, press, &[near]), Some(3));
     }
 
     #[test]
