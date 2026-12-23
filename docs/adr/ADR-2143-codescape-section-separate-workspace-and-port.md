@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: d40cb1afe2cffd3fa51fda47f311776225f0dbc0
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -467,3 +467,9 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line citations only, on top of 0.1.29 noted above. The Codescape rows are unchanged. The kernel arities it depends on are too (30 and 29).
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who may enter a presence room, close code 4410 and how the `0x43` fan-out is timed (ADR-2236, ADR-2237). The frame layouts, the frozen position wire and everything said of Codescape are unchanged. Codescape is not touched.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
