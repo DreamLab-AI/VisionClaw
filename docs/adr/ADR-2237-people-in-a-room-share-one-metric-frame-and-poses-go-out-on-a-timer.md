@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
+verified_commit: 631985936fab7dd43e4e3e7a5afa71f7ba22a533
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
