@@ -468,6 +468,8 @@ The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client line citation moved by one line (the acknowledgement send). The Codescape rows and the frozen wire are unchanged. **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
 ## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
 
 Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who may enter a presence room, close code 4410 and how the `0x43` fan-out is timed (ADR-2236, ADR-2237). The frame layouts, the frozen position wire and everything said of Codescape are unchanged. Codescape is not touched.

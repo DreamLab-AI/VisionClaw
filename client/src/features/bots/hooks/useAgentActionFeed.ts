@@ -1,45 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWebSocketStore } from '@/store/websocketStore';
-import {
-  AgentActionType,
-  type AgentActionEvent,
-} from '@/services/BinaryWebSocketProtocol';
-import { parseActionPayload, isAgentStateFrame } from '@/services/binaryProtocol/agentActionPayload';
+import type { AgentActionEvent } from '@/services/BinaryWebSocketProtocol';
+import { isAgentStateFrame } from '@/services/binaryProtocol/agentActionPayload';
+import { toFeedEntry, type AgentActionFeedEntry } from '../agentFeedEntry';
+
+export { AGENT_ACTION_VERBS, agentActionVerb, type AgentActionFeedEntry } from '../agentFeedEntry';
 
 const DEFAULT_LIMIT = 200;
-
-// Human verb per action type. Exported so every panel rendering the feed reads
-// the same wording from one place.
-export const AGENT_ACTION_VERBS: Record<AgentActionType, string> = {
-  [AgentActionType.Query]: 'queried',
-  [AgentActionType.Update]: 'updated',
-  [AgentActionType.Create]: 'created',
-  [AgentActionType.Delete]: 'deleted',
-  [AgentActionType.Link]: 'linked',
-  [AgentActionType.Transform]: 'transformed',
-};
-
-export function agentActionVerb(actionType: AgentActionType): string {
-  return AGENT_ACTION_VERBS[actionType] ?? AgentActionType[actionType]?.toLowerCase() ?? `action#${actionType}`;
-}
-
-export interface AgentActionFeedEntry {
-  /** Stable React key / dedupe id. */
-  id: string;
-  /** Event timestamp in ms; falls back to receive time when the wire value is 0. */
-  ts: number;
-  sourceAgentId: number;
-  actionType: AgentActionType;
-  /** Enum name, e.g. 'Query'. */
-  actionTypeName: string;
-  targetNodeId: number;
-  /** Animation duration hint; omitted when the producer sends 0. */
-  durationMs?: number;
-  /** Declared intent text, when the optional payload carries it. */
-  intent?: string;
-  /** Post-action verification note, when the optional payload carries it. */
-  verification?: string;
-}
 
 export interface UseAgentActionFeedOptions {
   /** Ring-buffer cap; oldest entries are dropped past this (default 200). */
@@ -52,21 +19,6 @@ export interface UseAgentActionFeedReturn {
   /** Newest first. */
   entries: AgentActionFeedEntry[];
   clear: () => void;
-}
-
-function toFeedEntry(event: AgentActionEvent, seq: number): AgentActionFeedEntry {
-  const { intent, verification } = parseActionPayload(event.payload);
-  return {
-    id: `${event.sourceAgentId}-${event.timestamp}-${seq}`,
-    ts: event.timestamp > 0 ? event.timestamp : Date.now(),
-    sourceAgentId: event.sourceAgentId,
-    actionType: event.actionType,
-    actionTypeName: AgentActionType[event.actionType] ?? `Action#${event.actionType}`,
-    targetNodeId: event.targetNodeId,
-    durationMs: event.durationMs > 0 ? event.durationMs : undefined,
-    intent,
-    verification,
-  };
 }
 
 /**

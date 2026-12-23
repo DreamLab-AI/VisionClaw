@@ -101,3 +101,13 @@ describe('StatusSurface', () => {
     expect(screen.queryByLabelText('SpacePilot connected')).not.toBeInTheDocument();
   });
 });
+
+describe('StatusSurface agent count (agents-4)', () => {
+  it('includes agents heard from on the stream but absent from the roster', async () => {
+    const { useAgentTargetStore } = await import('../../../../store/agentTargetStore');
+    useAgentTargetStore.getState().pushActions([{ sourceAgentId: 0x8000d001, targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]);
+    render(<StatusSurface />);
+    expect(screen.getByTestId('status-surface')).toHaveTextContent('1');
+    useAgentTargetStore.getState().clear();
+  });
+});
