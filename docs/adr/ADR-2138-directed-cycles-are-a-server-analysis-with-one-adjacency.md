@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
+verified_commit: 19e1004940e07cb0b6551089a4fc50d67369fbdb
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -223,3 +223,9 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 `render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The one-client change (`9b98f7f38`) and the accessibility work met here. The merged client type-checks, builds and passes its 2,373 tests.
+
+**The decision holds.**

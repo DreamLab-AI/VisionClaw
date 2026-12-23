@@ -90,7 +90,7 @@ and must be re-run at the landing commit.
 - Dead-contract check: `grep -rn "settings_update\b" src/` → Rust identifiers only, no wire sender.
   `grep -rn '"settingsUpdated"' src/` → `src/settings/api/settings_routes.rs:445,982`.
 
-## Amendment, proposed 2026-12-23, awaiting the owner — a colleague's filter is offered, not applied
+## Amendment (owner-accepted 2026-12-23) — a colleague's filter is offered, not applied
 
 `nodeFilter` no longer replaces the filter in use on the desktop when somebody else saves one. One person moving a threshold made nodes vanish from another person's view with no explanation. The other person now sees "A colleague changed the shared filter", with **Apply**; closing the notice or letting it go (30 seconds) keeps their view.
 
