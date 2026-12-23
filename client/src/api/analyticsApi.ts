@@ -18,7 +18,6 @@ export interface VisualAnalyticsParams {
   edge_bundling: boolean;
   bundling_strength: number;
   layout_algorithm: string;
-  stress_majorization_enabled: boolean;
   community_detection_enabled: boolean;
   anomaly_detection_enabled: boolean;
   real_time_updates: boolean;
@@ -98,15 +97,6 @@ export interface GPUPerformanceStats {
   total_forces: number;
   num_constraints: number;
   gpu_failure_count: number;
-  stress_majorization_stats: {
-    total_runs: number;
-    successful_runs: number;
-    failed_runs: number;
-    success_rate: number;
-    average_computation_time_ms: number;
-    is_emergency_stopped: boolean;
-    emergency_stop_reason: string;
-  };
 }
 
 export interface ClusteringRequest {

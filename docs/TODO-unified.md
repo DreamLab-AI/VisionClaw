@@ -209,7 +209,6 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCS-04 | `MultiMcpVisualizationActor`, 922 lines, is exported but never started. | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCG-08 | When the GPU manager is missing or returns an error, the live clustering route silently serves CPU spectral, k-means or Louvain results | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-01 | Two REST routes compute SSSP | none | visionclaw | untriaged | open | 2026-12-21 |
-| VCG-04 | Five actors handle `TriggerStressMajorization` | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-10 | `build.rs` and `ptx_loader.rs` keep drifted PTX search lists, and both call the real production directory "legacy" | none | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-09 | The opcode 0x43 broadcast envelope is hand-coded in `presence_actor` and mirrored by hand in xr-client, outside the presence crate, with no shared codec or fixture | xr-presence | visionclaw | untriaged | open | 2026-12-21 |
 | VCG-05 | Two DAG depth computations with opposite parent direction and different depth rules feed two DAG force terms in one step | none | visionclaw | untriaged | open | 2026-12-21 |

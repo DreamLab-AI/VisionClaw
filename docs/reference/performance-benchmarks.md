@@ -87,7 +87,6 @@ Asymptotic cost of the graph algorithms in `src/`. These follow from the algorit
 | Semantic SSSP | CPU Rust | O((V+E) log V · embed) | CPU |
 | Pairwise similarity | CPU + LSH | O(n) amortised | CPU |
 | Force computation | CPU SIMD | O(V log V) | CPU AVX2 |
-| Stress majorization | GPU CUDA | O(V·E) sparse | GPU |
 | PageRank | GPU CUDA | O(V+E) per iteration | GPU |
 
 V = vertices, E = edges, D = maximum delta bucket, L = maximum path length, k = landmark count, embed = embedding cost per node.

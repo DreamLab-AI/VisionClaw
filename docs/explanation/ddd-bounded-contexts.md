@@ -105,11 +105,9 @@ graph LR
 **Aggregate Root**: `PhysicsSimulation`
 **Entities**: `SimulationParams`, `ForceConfig`, `ConstraintData`
 **Services**: `PhysicsOrchestratorActor`, `ForceComputeActor`
-**Key Files**: `physics_orchestrator_actor.rs`, `force_compute_actor.rs`,
-`stress_majorization.rs`, `simd_forces.rs`
+**Key Files**: `physics_orchestrator_actor.rs`, `force_compute_actor.rs`
 **Invariants**:
 - Step completion tracked by state machine with IDs
-- Mass values always > epsilon before SIMD division
 - Sparse representation for large graph distances
 
 ## BC4: WebSocket Communication

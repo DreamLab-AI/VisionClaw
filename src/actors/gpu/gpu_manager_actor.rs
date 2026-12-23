@@ -6,7 +6,7 @@
 //! coordinator that delegates to specialized subsystem supervisors:
 //!
 //! - **ResourceSupervisor**: GPU initialization with timeout handling
-//! - **PhysicsSupervisor**: Force computation, stress majorization, constraints
+//! - **PhysicsSupervisor**: Force computation, constraints
 //! - **AnalyticsSupervisor**: Clustering, anomaly detection, PageRank
 //! - **GraphAnalyticsSupervisor**: Shortest path, connected components
 //!
@@ -468,20 +468,6 @@ impl Handler<PerformGPUClustering> for GPUManagerActor {
             }
             .into_actor(self),
         )
-    }
-}
-
-/// Stress majorization - routes to PhysicsSupervisor
-impl Handler<TriggerStressMajorization> for GPUManagerActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: TriggerStressMajorization, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = self.get_supervisors(ctx)?;
-
-        match supervisors.physics.try_send(msg) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(format!("Failed to delegate stress majorization: {}", e)),
-        }
     }
 }
 

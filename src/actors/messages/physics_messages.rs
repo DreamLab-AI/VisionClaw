@@ -1,5 +1,5 @@
 //! Physics-domain messages: simulation lifecycle, GPU initialization, force computation,
-//! position synchronization, stress majorization, semantic forces, broadcast optimization,
+//! position synchronization, semantic forces, broadcast optimization,
 //! backpressure, visual analytics, and constraint GPU upload.
 
 use actix::prelude::*;
@@ -326,58 +326,6 @@ pub struct RemoveConstraints {
 #[derive(Message)]
 #[rtype(result = "Result<Vec<serde_json::Value>, String>")]
 pub struct GetActiveConstraints;
-
-// ---------------------------------------------------------------------------
-// Stress majorization
-// ---------------------------------------------------------------------------
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct TriggerStressMajorization;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct ResetStressMajorizationSafety;
-
-#[derive(Message)]
-#[rtype(
-    result = "Result<crate::actors::gpu::stress_majorization_actor::StressMajorizationStats, String>"
-)]
-pub struct GetStressMajorizationStats;
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UpdateStressMajorizationParams {
-    pub params: AdvancedParams,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct RegenerateSemanticConstraints;
-
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<(), String>")]
-pub struct ConfigureStressMajorization {
-    pub learning_rate: Option<f32>,
-    pub momentum: Option<f32>,
-    pub max_iterations: Option<usize>,
-    pub auto_run_interval: Option<usize>,
-}
-
-#[derive(Message, Debug, Clone, Serialize, Deserialize)]
-#[rtype(result = "Result<StressMajorizationConfig, String>")]
-pub struct GetStressMajorizationConfig;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StressMajorizationConfig {
-    pub learning_rate: f32,
-    pub momentum: f32,
-    pub max_iterations: usize,
-    pub auto_run_interval: usize,
-    pub current_stress: f32,
-    pub converged: bool,
-    pub iterations_completed: usize,
-}
 
 // ---------------------------------------------------------------------------
 // Visual analytics

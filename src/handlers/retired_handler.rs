@@ -13,6 +13,15 @@ const WORKSPACES: &str = "Saved workspaces were withdrawn: no screen ever opened
 const PHYSICS: &str = "These addresses drove a stand-in engine, never the layout on screen, and were \
      withdrawn. Layout settings are at /api/settings/physics; nodes are moved and pinned over /wss.";
 
+const STRESS: &str =
+    "Stress layout was withdrawn: it was never wired to the layout on screen. Choose a \
+     layout mode instead, under /api/layout.";
+
+/// The answer under `/api/analytics/stress-majorization`, which the analytics scope mounts.
+pub async fn stress_layout(req: HttpRequest) -> HttpResponse {
+    gone(&req, STRESS)
+}
+
 /// Mount the withdrawn addresses under the caller's `/api` scope.
 pub fn config(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -44,8 +53,14 @@ mod tests {
 
     #[actix_web::test]
     async fn every_withdrawn_address_says_it_is_gone() {
-        let app =
-            test::init_service(App::new().service(web::scope("/api").configure(config))).await;
+        let app = test::init_service(
+            App::new().service(
+                web::scope("/api")
+                    .configure(config)
+                    .configure(crate::handlers::api_handler::analytics::config),
+            ),
+        )
+        .await;
         for (method, path) in [
             (Method::GET, "/api/workspace/list"),
             (Method::POST, "/api/workspace/create"),
@@ -58,6 +73,7 @@ mod tests {
             (Method::POST, "/api/physics/start"),
             (Method::POST, "/api/physics/nodes/pin"),
             (Method::GET, "/api/physics/settle-mode"),
+            (Method::GET, "/api/analytics/stress-majorization/stats"),
         ] {
             let req = test::TestRequest::default()
                 .method(method.clone())

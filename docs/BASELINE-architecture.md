@@ -210,7 +210,7 @@ Refactored from a "God Actor" into a coordinator that spawns four subsystem
 supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
 
 - `ResourceSupervisor` → `GPUResourceActor` (GPU init, timeouts).
-- `PhysicsSupervisor` → `ForceComputeActor`, `StressMajorizationActor`,
+- `PhysicsSupervisor` → `ForceComputeActor`,
   `ConstraintActor` / `OntologyConstraintActor`. (`SemanticForcesActor` was removed under
   ADR-2140: the semantic forces are the `physics.semantic` settings group, applied by
   `ForceComputeActor`.)

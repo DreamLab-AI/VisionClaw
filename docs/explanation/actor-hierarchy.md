@@ -60,10 +60,8 @@ graph TD
     ResourceSup --> GPUResource["GPUResourceActor"]
 
     PhysicsSup --> ForceCompute["ForceComputeActor"]
-    PhysicsSup --> StressMaj["StressMajorizationActor"]
     PhysicsSup --> ConstraintA["ConstraintActor"]
     PhysicsSup --> OntConst["OntologyConstraintActor"]
-    PhysicsSup --> SemForces["SemanticForcesActor"]
 
     AnalyticsSup --> Clustering["ClusteringActor"]
     AnalyticsSup --> AnomalyDet["AnomalyDetectionActor"]
@@ -75,7 +73,7 @@ graph TD
     ClientCoord --> WSSessions["WebSocketSession × N<br/>(one per client)"]
 ```
 
-The 23 named actors (excluding the ephemeral `WebSocketSession × N` instances):
+The 20 named actors (excluding the ephemeral `WebSocketSession × N` instances):
 
 1. `GraphStateActor`
 2. `GraphUpdateActor`
@@ -83,22 +81,20 @@ The 23 named actors (excluding the ephemeral `WebSocketSession × N` instances):
 4. `GPUManagerActor`
 5. `GPUResourceActor`
 6. `ForceComputeActor`
-7. `StressMajorizationActor`
-8. `ConstraintActor`
-9. `OntologyConstraintActor`
-10. `SemanticForcesActor`
-11. `ClusteringActor`
-12. `AnomalyDetectionActor`
-13. `PageRankActor`
-14. `ShortestPathActor`
-15. `ConnectedComponentsActor`
-16. `ClientCoordinatorActor`
-17. `SemanticProcessorActor`
-18. `OptimizedSettingsActor`
-19. `OntologyActor`
-20. `GitHubSyncActor`
-21. `AgentMonitorActor`
-22. `TaskOrchestratorActor`
+7. `ConstraintActor`
+8. `OntologyConstraintActor`
+9. `ClusteringActor`
+10. `AnomalyDetectionActor`
+11. `PageRankActor`
+12. `ShortestPathActor`
+13. `ConnectedComponentsActor`
+14. `ClientCoordinatorActor`
+15. `SemanticProcessorActor`
+16. `OptimizedSettingsActor`
+17. `OntologyActor`
+18. `GitHubSyncActor`
+19. `AgentMonitorActor`
+20. `TaskOrchestratorActor`
 
 ---
 
@@ -206,18 +202,6 @@ Barnes-Hut O(n log n) force calculation with Verlet integration. Owns the primar
 Key messages: `ComputeForces`, `UpdateNodePositions`, `UpdateSimulationParams { params: SimulationParams }`, `ForceFullBroadcast`, `ResetPositions`.
 
 On CUDA OOM: calls `ctx.stop()` to trigger `PhysicsSupervisor` AllForOne restart.
-
----
-
-### StressMajorizationActor
-
-| Property | Value |
-|---|---|
-| Supervisor | `PhysicsSupervisor` (AllForOne) |
-| CUDA kernels | 4 |
-| Typical latency | 8ms/step |
-
-Global layout optimisation via energy minimisation. Invoked optionally by `PhysicsOrchestratorActor` when layout quality metric drops below threshold.
 
 ---
 
@@ -588,15 +572,11 @@ graph TB
     subgraph "Zone 2 — Physics (AllForOne)"
         PS["PhysicsSupervisor"]
         FCA["ForceComputeActor<br/>CUDA kernel dispatch"]
-        SMA["StressMajorizationActor<br/>4 kernels, 8ms/step"]
         CA["ConstraintActor<br/>5 kernels, 1ms/step"]
         OCA["OntologyConstraintActor<br/>5 kernels, 2.3ms/step"]
-        SFA["SemanticForcesActor<br/>15 kernels, 3ms/step"]
         PS --> FCA
-        PS --> SMA
         PS --> CA
         PS --> OCA
-        PS --> SFA
     end
 
     subgraph "Zone 3 — Analytics (OneForOne)"

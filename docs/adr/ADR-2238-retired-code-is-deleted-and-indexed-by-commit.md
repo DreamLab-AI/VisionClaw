@@ -116,7 +116,7 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 `crates/visionclaw-gpu/tests/kernel_inventory.rs` fails when a kernel has two definitions or no
 caller.
 
-### Withdrawn by the owner on 2026-12-23 (ADR-2247), all at `64dee47ed`
+### Withdrawn by the owner on 2026-12-23 (ADR-2247), at `64dee47ed` unless a row says otherwise
 
 These worked, or partly worked, and were withdrawn by choice. Paths are from the repository root. Three files
 changed slightly afterwards (role checks and log privacy), so take the newer text from `3ffdfe35c`:
@@ -130,6 +130,8 @@ and the older voice guide `docs/how-to/integration/voice-integration.md`, are at
 | Tagged voice commands | `src/services/voice_tag_manager.rs`, `src/services/speech_voice_integration.rs`, `src/tests/voice_tag_integration_test.rs` | the supervisor that acted on them had gone, so each reply was a notice | a typed command that names no agent is refused |
 | Saved workspaces, server side | `src/handlers/workspace_handler.rs`, `src/actors/workspace_actor.rs`, `crates/visionclaw-domain/src/models/workspace.rs`, `src/models/workspace.rs`, the messages in `crates/visionclaw-actors/src/messages/graph_messages.rs` | no screen; any Editor could change anyone's | `/api/workspace` answers 410; `data/workspaces.json` is left alone |
 | Physics control addresses and their stand-in engine | `src/handlers/physics_handler.rs`, `src/application/physics_service.rs`, `src/adapters/actix_physics_adapter.rs`, `crates/visionclaw-adapters/src/messages.rs`, `crates/visionclaw-domain/src/ports/gpu_physics_adapter.rs`, `gpu_semantic_analyzer.rs` (same folder) | they ran a private engine with no GPU and reported success | `/api/physics` answers 410; `/api/settings/physics` and `/wss` do the work |
+| Stress layout, solver and GPU steps | `src/actors/gpu/stress_majorization_actor.rs`, `src/physics/stress_majorization.rs`, `src/handlers/api_handler/analytics/stress_handlers.rs`, `run_stress_majorization` in `src/utils/unified_gpu_compute/metrics.rs`, two kernels in `gpu_clustering_kernels.cu`, `docs/how-to/features/stress-majorization-guide.md` (at `e0eaf0e35`) | the request went to the wrong actor, which always refused it | `/api/analytics/stress-majorization` answers 410; the layout modes under `/api/layout` |
+| Constraints guessed from topics and similarity | `src/physics/semantic_constraints.rs`, `lsh.rs`, `simd_forces.rs`, `integration_tests.rs` (same folder, at `e0eaf0e35`) | only its own tests called it | the `physics.semantic` settings and the ontology's constraints |
 | Head-tracked parallax (webcam) | `client/src/hooks/useHeadTracking.ts`, `client/src/features/visualisation/components/HeadTrackedParallaxController.tsx`, `client/public/models/face_landmarker.task`, package `@mediapipe/tasks-vision` 0.10.21 | the page's own security policy blocked its runtime; no switch | the headset |
 
 ### Large files taken out of the tree, all at `64dee47ed`

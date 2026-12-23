@@ -10,7 +10,6 @@
 //!       │
 //!       ├──► PhysicsSubsystem (Subscriber)
 //!       │       ├── ForceComputeActor
-//!       │       ├── StressMajorizationActor
 //!       │       └── ConstraintActor
 //!       │
 //!       ├──► AnalyticsSubsystem (Subscriber)

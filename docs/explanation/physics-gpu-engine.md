@@ -43,18 +43,18 @@ threshold, so a stable graph costs almost nothing to maintain.
 ## CUDA kernel inventory
 
 The GPU code lives in `crates/visionclaw-gpu/src/cuda_sources/` and is the
-canonical, exhaustive inventory: **82 `__global__` kernels across 9 `.cu` files,
-5,854 lines of CUDA**. The kernels split into the core physics path, the
+canonical, exhaustive inventory: **60 `__global__` kernels across 5 `.cu` files,
+4,409 lines of CUDA**. The kernels split into the core physics path, the
 ontology-aware semantic forces, and the GPU-resident analytics suite.
 
 | File | Kernels | LOC | Role | Owning actor(s) |
 |------|--------:|----:|------|-----------------|
-| `visionclaw_unified.cu` | 23 | 2,131 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
-| `gpu_clustering_kernels.cu` | 18 | 887 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly, stress majorization | `ClusteringActor`, `AnomalyDetectionActor`, `StressMajorizationActor`, `ShortestPathActor` |
+| `visionclaw_unified.cu` | 20 | 2,169 | Grid build, force pass (classic + stability variant), Verlet integration, kinetic-energy + stability checks, degree-weighted gravity, semantic blend | `ForceComputeActor` |
+| `gpu_clustering_kernels.cu` | 16 | 737 | K-Means, Louvain community detection, DBSCAN, LOF / z-score anomaly | `ClusteringActor`, `AnomalyDetectionActor` |
 | `semantic_forces.cu` | 15 | 886 | DAG layering, type / role / physicality / maturity clustering, attribute springs, collision | `SemanticForcesActor`, `OntologyConstraintActor` |
 | `pagerank.cu` | 6 | 433 | PageRank with dangling-mass handling and convergence check | `PageRankActor` |
 | `gpu_connected_components.cu` | 3 | 184 | Label-propagation connected components | `ConnectedComponentsActor` |
-| **Total** | **65** | **4,521** | | |
+| **Total** | **60** | **4,409** | | |
 
 All kernels share a single `UnifiedGPUCompute` context behind an
 `Arc<Mutex<…>>`. Physics and analytics actors lock the *same* mutex, which is why
@@ -91,16 +91,12 @@ flowchart TB
 
     subgraph PHYS["Physics subsystem"]
         FCA["ForceComputeActor"]
-        SMA["StressMajorizationActor"]
         CA["ConstraintActor"]
         OCA["OntologyConstraintActor"]
-        SFA["SemanticForcesActor"]
     end
     PS --> FCA
-    PS --> SMA
     PS --> CA
     PS --> OCA
-    PS --> SFA
 
     subgraph ANA["Analytics subsystem"]
         CLA["ClusteringActor"]

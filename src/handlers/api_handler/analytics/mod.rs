@@ -30,7 +30,6 @@ mod params_handlers;
 mod performance_handlers;
 mod sssp_handlers;
 pub mod state;
-mod stress_handlers;
 pub mod types;
 pub(crate) mod visible_analytics;
 mod visible_results;
@@ -62,11 +61,6 @@ pub use performance_handlers::{
     get_gpu_features, get_gpu_metrics, get_gpu_status, get_performance_stats,
 };
 pub use sssp_handlers::{compute_sssp, get_sssp_status, toggle_sssp};
-pub use stress_handlers::{
-    configure_stress_majorization, get_stress_majorization_config, get_stress_majorization_stats,
-    reset_stress_majorization_safety, trigger_stress_majorization,
-    update_stress_majorization_params,
-};
 
 pub async fn run_community_detection(
     auth: crate::settings::auth_extractor::AuthenticatedUser,
@@ -215,22 +209,6 @@ pub fn config(cfg: &mut web::ServiceConfig) {
                     .wrap(RateLimit::per_minute(60))
                     .route(web::post().to(toggle_sssp)),
             )
-            .route(
-                "/stress-majorization/trigger",
-                web::post().to(trigger_stress_majorization),
-            )
-            .route(
-                "/stress-majorization/reset-safety",
-                web::post().to(reset_stress_majorization_safety),
-            )
-            .route(
-                "/stress-majorization/params",
-                web::post().to(update_stress_majorization_params),
-            )
-            .route(
-                "/stress-majorization/configure",
-                web::post().to(configure_stress_majorization),
-            )
             .route("/feature-flags", web::post().to(update_feature_flags))
             .route(
                 "/pagerank/compute",
@@ -255,6 +233,10 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .route(
                 "/pathfinding/connected-components",
                 web::post().to(pathfinding::compute_connected_components),
+            )
+            .service(
+                web::scope("/stress-majorization")
+                    .default_service(web::to(crate::handlers::retired_handler::stress_layout)),
             )
             // --- Public read-only metrics (GET, harmless operational telemetry) ---
             .route(
@@ -285,14 +267,6 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .route(
                 "/communities/labels",
                 web::get().to(community_labels_handlers::get_community_labels),
-            )
-            .route(
-                "/stress-majorization/stats",
-                web::get().to(get_stress_majorization_stats),
-            )
-            .route(
-                "/stress-majorization/config",
-                web::get().to(get_stress_majorization_config),
             )
             .route("/dashboard-status", web::get().to(get_dashboard_status))
             .route("/health-check", web::get().to(get_health_check))

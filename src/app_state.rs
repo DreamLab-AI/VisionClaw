@@ -220,7 +220,6 @@ pub struct GraphQueryHandlers {
 #[derive(Clone, Default)]
 pub struct PhysicsSubsystem {
     pub force_compute: Option<Addr<gpu::ForceComputeActor>>,
-    pub stress_major: Option<Addr<gpu::StressMajorizationActor>>,
     pub constraint: Option<Addr<gpu::ConstraintActor>>,
 }
 
@@ -234,19 +233,15 @@ pub struct GraphSubsystem {
 impl PhysicsSubsystem {
     /// Check if any physics actors are initialized
     pub fn is_initialized(&self) -> bool {
-        self.force_compute.is_some() || self.stress_major.is_some() || self.constraint.is_some()
+        self.force_compute.is_some() || self.constraint.is_some()
     }
 
     /// Get count of active actors
     pub fn active_count(&self) -> usize {
-        [
-            self.force_compute.is_some(),
-            self.stress_major.is_some(),
-            self.constraint.is_some(),
-        ]
-        .iter()
-        .filter(|&&x| x)
-        .count()
+        [self.force_compute.is_some(), self.constraint.is_some()]
+            .iter()
+            .filter(|&&x| x)
+            .count()
     }
 }
 
@@ -272,7 +267,6 @@ pub struct AppState {
     /// ForceComputeActor address - populated asynchronously after GPU initialization
     /// Use `get_gpu_compute_addr().await` to access this safely
     pub gpu_compute_addr: Arc<RwLock<Option<Addr<gpu::ForceComputeActor>>>>,
-    pub stress_majorization_addr: Option<Addr<gpu::StressMajorizationActor>>,
 
     // Phase 7: Decomposed GPU subsystems (direct access, bypassing GPUManagerActor)
     pub physics: PhysicsSubsystem,
@@ -1322,7 +1316,6 @@ impl AppState {
         // These will receive GPU context via the event bus when GPUManagerActor initializes
         let physics = PhysicsSubsystem {
             force_compute: None,
-            stress_major: None,
             constraint: None,
         };
 
@@ -1378,14 +1371,6 @@ impl AppState {
             graph_service_addr,
             gpu_manager_addr,
             gpu_compute_addr, // Now Arc<RwLock<Option<...>>>, populated asynchronously
-            // ADR-2053: always None. This was the second slot of the tuple removed
-            // above and was already a literal `None` before that change — a comment
-            // there claimed the actor "will be available after GPU initialization",
-            // which never happened because nothing ever assigned it. It is kept as a
-            // field only because the readiness inventory below reports on it; the
-            // real StressMajorizationActor is a PhysicsSupervisor child.
-            stress_majorization_addr: None,
-
             // Phase 7: Decomposed subsystems
             physics,
             graph_ops,
@@ -1487,14 +1472,6 @@ impl AppState {
                 present: gpu_compute_present,
                 severity: Severity::Info,
                 reason: "Initialized asynchronously after GPU manager starts".to_string(),
-            });
-
-            report.add(ValidationItem {
-                name: "stress_majorization_addr".to_string(),
-                expected: false,
-                present: self.stress_majorization_addr.is_some(),
-                severity: Severity::Info,
-                reason: "Initialized after GPU manager starts".to_string(),
             });
         }
 

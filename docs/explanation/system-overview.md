@@ -96,7 +96,7 @@ about 178K lines — built on Actix. Two mechanisms carry the work.
 **Actors (35).** Long-lived, stateful, message-driven units: 19 service actors
 (graph state, settings, metadata, GitHub sync, ontology, semantic processing,
 client coordination, workspace, presence, and supervisors) plus 16 GPU actors
-(force compute, clustering, PageRank, shortest-path, stress majorisation,
+(force compute, clustering, PageRank, shortest-path,
 constraint and ontology-constraint actors under their supervisors). A further
 10 short-lived WebSocket session actors spin up per connection — 45 actor types
 in total, but 35 form the persistent service spine. Actors own all mutable
