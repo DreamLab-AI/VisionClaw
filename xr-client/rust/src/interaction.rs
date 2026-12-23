@@ -179,6 +179,7 @@ impl XrInteraction {
     /// grab (`node_grabbed`). Candidates may come in runs, one per volume: run `k` ends
     /// before `run_ends[k]` and is caught within `run_radii[k]` metres of the ray. With
     /// no runs every candidate uses [`TARGET_RADIUS_M`].
+    #[allow(clippy::too_many_arguments)] // a flat signature is what GDScript can call
     #[func]
     fn evaluate_ray_sized(
         &mut self,
