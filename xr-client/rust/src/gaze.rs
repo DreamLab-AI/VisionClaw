@@ -214,9 +214,6 @@ fn normalise(v: [f32; 3]) -> [f32; 3] {
 #[class(no_init, base = RefCounted)]
 pub struct GazeTracker {
     resolver: GazeResolver,
-    last_origin: [f32; 3],
-    last_dir: [f32; 3],
-    last_source_eye: bool,
     base: Base<RefCounted>,
 }
 
@@ -227,9 +224,6 @@ impl GazeTracker {
     fn create() -> Gd<Self> {
         Gd::from_init_fn(|base| Self {
             resolver: GazeResolver::new(),
-            last_origin: [0.0, 0.0, 0.0],
-            last_dir: [0.0, 0.0, -1.0],
-            last_source_eye: false,
             base,
         })
     }
@@ -256,25 +250,7 @@ impl GazeTracker {
             [forward.x, forward.y, forward.z],
             dt,
         );
-        self.last_origin = ray.origin;
-        self.last_dir = ray.dir;
-        self.last_source_eye = ray.source == GazeSource::Eye;
         Vector3::new(ray.dir[0], ray.dir[1], ray.dir[2])
-    }
-
-    #[func]
-    fn last_origin(&self) -> Vector3 {
-        Vector3::new(
-            self.last_origin[0],
-            self.last_origin[1],
-            self.last_origin[2],
-        )
-    }
-
-    /// True when the last resolved ray actually used the eye-gaze pose.
-    #[func]
-    fn last_source_is_eye(&self) -> bool {
-        self.last_source_eye
     }
 
     #[func]

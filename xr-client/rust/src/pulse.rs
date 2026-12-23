@@ -105,11 +105,6 @@ impl BeatPulse {
         }
     }
 
-    #[func]
-    fn mic_enabled(&self) -> bool {
-        self.mic.enabled()
-    }
-
     /// Feed stereo frames from `AudioEffectCapture.get_buffer`, mixed to mono.
     #[func]
     fn push_mic_frames(&mut self, frames: PackedVector2Array, mix_rate: f32) {
