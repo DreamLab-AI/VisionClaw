@@ -24,7 +24,7 @@ use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::kpi_compute::{KpiComputeService, KPI_AUGMENTATION_RATIO};
 use visionclaw_server::services::liveness_harness::LivenessHarness;
 use visionclaw_server::services::nostr_service::NostrService;
-use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
+use visionclaw_server::services::role_store::{set_global_role_store, RoleStore, UnsignedWrite};
 use visionclaw_server::utils::auth::nip98_request_url;
 use visionclaw_server::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
 
@@ -105,7 +105,8 @@ async fn governance_history_needs_a_power_user_even_with_public_reads() {
                     .configure(handlers::configure_decision_routes)
                     .configure(handlers::configure_kpi_routes)
                     .configure(handlers::configure_insight_loop_routes)
-                    .configure(handlers::configure_trace_routes),
+                    .configure(handlers::configure_trace_routes)
+                    .configure(handlers::configure_broker_inbox_routes),
             ),
     )
     .await;
@@ -116,6 +117,7 @@ async fn governance_history_needs_a_power_user_even_with_public_reads() {
         "/api/insight-loop/trace/case-1",
         "/api/kpi/lineage/1",
         "/api/decisions/urn%3Ax/trace",
+        "/api/broker/decisions/unsigned-writes",
     ] {
         for (who, keys, want) in [("anonymous", None, 401), ("an Editor", Some(&editor), 403)] {
             let status = test::call_service(&app, get(path, keys).to_request())
@@ -146,4 +148,44 @@ async fn governance_history_needs_a_power_user_even_with_public_reads() {
             .unwrap(),
         1
     );
+
+    // The record of unsigned writes: newest first, one page at a time.
+    for path in [
+        "/api/ontology/classes",
+        "/api/ontology/axioms",
+        "/api/admin/sync",
+    ] {
+        let write = UnsignedWrite {
+            actor: owner.public_key().to_hex(),
+            surface: "ontology".into(),
+            method: "POST".into(),
+            path: path.into(),
+            status: 200,
+            body_sha256: "ab".repeat(32),
+            body_bytes: 3,
+            signed_decision: None,
+        };
+        roles.record_unsigned_write(write).await.unwrap();
+    }
+    let page = |query: &str| {
+        let path = format!("/api/broker/decisions/unsigned-writes?{query}");
+        test::call_service(&app, get(&path, Some(&owner)).to_request())
+    };
+    let first: serde_json::Value = test::read_body_json(page("limit=2").await).await;
+    let paths = |page: &serde_json::Value| -> Vec<String> {
+        let records = page["records"].as_array().unwrap().iter();
+        records
+            .map(|r| r["path"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(paths(&first), ["/api/admin/sync", "/api/ontology/axioms"]);
+    let record = &first["records"][0];
+    assert_eq!(record["actor"], owner.public_key().to_hex());
+    assert_eq!(record["body_sha256"], "ab".repeat(32));
+    assert!(record["at"].as_i64().unwrap() > 0);
+    let before = first["next_before"].as_i64().unwrap();
+    let last = page(&format!("limit=2&before={before}")).await;
+    let last: serde_json::Value = test::read_body_json(last).await;
+    assert_eq!(paths(&last), ["/api/ontology/classes"]);
+    assert!(last["next_before"].is_null());
 }

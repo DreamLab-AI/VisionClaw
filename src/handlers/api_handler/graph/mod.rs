@@ -1651,6 +1651,7 @@ pub async fn query_pattern(
 // Configure routes using snake_case
 /// SECURITY: Graph mutation operations require authentication
 pub fn config(cfg: &mut web::ServiceConfig) {
+    use crate::middleware::unsigned_write_audit::{Surface, UnsignedWriteAudit};
     use crate::middleware::{RateLimit, RequireAuth};
 
     // actix-web claims a route prefix for the FIRST registered `web::scope("/graph")`
@@ -1704,6 +1705,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             // longer trigger a global rebuild.
             .service(
                 web::resource("/update")
+                    .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
                     .wrap(RequireAuth::power_user()) // Bulk reload requires power-user
                     .route(web::post().to(update_graph)),
             )

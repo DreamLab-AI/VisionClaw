@@ -1,15 +1,20 @@
 //! Record every successful write to a shared fact made with no signed decision.
 //!
 //! The estate's rule is that a shared fact changes only when an applied change
-//! cites a human-signed decision bound to an agent-signed proposal. Three write
+//! cites a human-signed decision bound to an agent-signed proposal. These
 //! surfaces in VisionClaw change shared facts without one:
 //!
 //! | Surface | Routes | Authorisation today |
 //! |---|---|---|
 //! | [`Surface::IngestWriteback`] | `POST /api/ingest/writeback` | Admin or Owner (checked in the handler) |
 //! | [`Surface::DecisionsRecord`] | `POST /api/decisions/record` | Editor or above (the `/api` gate's mutation level) |
-//! | [`Surface::Ontology`] | every mutating `/api/ontology/*` route except the read-only `POST /query` and `POST /sparql` | power user (Admin or Owner) |
+//! | [`Surface::Ontology`] | the `/api/ontology/*` routes that change stored facts: every mutating one except those in [`NOT_FACTS`] | power user (Admin or Owner) |
 //! | [`Surface::OntologyDerived`] | `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | power user (Admin or Owner) |
+//! | [`Surface::CorpusReload`] | `POST /api/admin/sync`, `/api/files/process`, `/api/files/update_graph`, `/api/graph/update` | Admin; power user for the last three |
+//!
+//! A corpus reload is recorded under its own label because it is not itself an
+//! unsigned change: it stores what the corpus says, which `vault apply` may
+//! have written from a signed decision. The record says who asked and when.
 //!
 //! The first two are off unless the operator enables them
 //! ([`unsigned_write_switch`](super::unsigned_write_switch)).
@@ -20,7 +25,8 @@
 //! [`UnsignedWrite`] (who, which surface, method and path, the SHA-256 and size
 //! of the body the handler read, and no signed decision) to the role store's
 //! `unsigned_write_audit` table, the same store and scheme as the role-change
-//! audit. The record is written before the response is returned.
+//! audit. Power users read it at `GET /api/broker/decisions/unsigned-writes`.
+//! The record is written before the response is returned.
 //!
 //! Wrap it *inside* the authentication layer, so the caller's identity
 //! ([`AuthenticatedUser`]) is in the request extensions when it records. The
@@ -56,11 +62,28 @@ pub enum Surface {
     IngestWriteback,
     /// `POST /api/decisions/record`.
     DecisionsRecord,
-    /// The mutating `/api/ontology/*` routes.
+    /// The `/api/ontology/*` routes that change stored facts.
     Ontology,
     /// `/api/ontology/derived` and `/api/ontology/derived/regenerate`.
     OntologyDerived,
+    /// The routes that sync the corpus into the store and reload the graph.
+    CorpusReload,
 }
+
+/// The mutating `/api/ontology/<name>` routes that change no stored fact:
+/// queries carried in a body, and operations on the validator's own cache,
+/// configuration and reports. A new mutating route is recorded unless it is
+/// added here.
+pub const NOT_FACTS: [&str; 8] = [
+    "query",
+    "sparql",
+    "load",
+    "load-axioms",
+    "validate",
+    "mapping",
+    "apply",
+    "cache",
+];
 
 impl Surface {
     /// The label stored in the `surface` column.
@@ -70,22 +93,25 @@ impl Surface {
             Surface::DecisionsRecord => "decisions-record",
             Surface::Ontology => "ontology",
             Surface::OntologyDerived => "ontology-derived",
+            Surface::CorpusReload => "corpus-reload",
         }
     }
 
     /// Whether a request with this method to this routed path is a write on
-    /// this surface. Safe methods never are. On the ontology surface `POST
-    /// /query` and `POST /sparql` are reads carried in a body, so they are not
-    /// recorded.
+    /// this surface. Safe methods never are, nor are the [`NOT_FACTS`] routes
+    /// of the ontology surface.
     pub fn is_write(self, method: &actix_web::http::Method, path: &str) -> bool {
         if method.is_safe() {
             return false;
         }
         match self {
-            Surface::Ontology => {
-                let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-                !matches!(last, "query" | "sparql")
-            }
+            // The segment after `ontology` names the route. The last one may be
+            // a class IRI, which could be any word.
+            Surface::Ontology => !path
+                .split('/')
+                .skip_while(|s| *s != "ontology")
+                .nth(1)
+                .is_some_and(|route| NOT_FACTS.contains(&route)),
             _ => true,
         }
     }
@@ -319,9 +345,10 @@ mod tests {
             test::call_service(&app, req.to_request()).await;
         }
 
-        let records = store.unsigned_writes().await.expect("read audit");
+        let records = store.unsigned_writes(None, 10).await.expect("read audit");
         assert_eq!(records.len(), 2, "{records:#?}");
-        let first = &records[0].write;
+        // Newest first.
+        let first = &records[1].write;
         assert_eq!(
             first,
             &UnsignedWrite {
@@ -335,11 +362,11 @@ mod tests {
                 signed_decision: None,
             }
         );
-        assert_eq!(records[1].write.method, "DELETE");
-        assert_eq!(records[1].write.path, "/api/ontology/axioms/42");
-        assert_eq!(records[1].write.body_bytes, 0);
+        assert_eq!(records[0].write.method, "DELETE");
+        assert_eq!(records[0].write.path, "/api/ontology/axioms/42");
+        assert_eq!(records[0].write.body_bytes, 0);
         assert_eq!(
-            records[1].write.body_sha256,
+            records[0].write.body_sha256,
             hex::encode(Sha256::digest(b"")),
             "an empty body is the SHA-256 of nothing"
         );
@@ -364,7 +391,7 @@ mod tests {
             .set_payload("{}")
             .to_request();
         assert_eq!(test::call_service(&app, req).await.status(), StatusCode::OK);
-        let records = store.unsigned_writes().await.unwrap();
+        let records = store.unsigned_writes(None, 10).await.unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].write.actor, UNAUTHENTICATED_ACTOR);
         assert_eq!(records[0].write.surface, "ingest-writeback");
@@ -375,7 +402,21 @@ mod tests {
         let post = Method::POST;
         assert!(Surface::Ontology.is_write(&post, "/api/ontology/classes"));
         assert!(Surface::Ontology.is_write(&Method::PUT, "/api/ontology/classes/x"));
-        assert!(Surface::Ontology.is_write(&Method::DELETE, "/api/ontology/cache"));
+        for route in NOT_FACTS {
+            let path = format!("/api/ontology/{route}");
+            assert!(!Surface::Ontology.is_write(&post, &path), "{route}");
+            // A class whose id is one of those words is still a class.
+            let path = format!("/api/ontology/classes/{route}");
+            assert!(
+                Surface::Ontology.is_write(&Method::DELETE, &path),
+                "{route}"
+            );
+        }
+        for route in ["graph", "properties", "axioms", "inference", "new-route"] {
+            let path = format!("/api/ontology/{route}");
+            assert!(Surface::Ontology.is_write(&post, &path), "{route}");
+        }
+        assert!(Surface::CorpusReload.is_write(&post, "/api/admin/sync"));
         assert!(!Surface::Ontology.is_write(&post, "/api/ontology/query"));
         assert!(!Surface::Ontology.is_write(&post, "/api/ontology/sparql/"));
         assert!(!Surface::Ontology.is_write(&Method::GET, "/api/ontology/classes"));

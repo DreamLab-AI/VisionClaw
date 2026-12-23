@@ -225,14 +225,17 @@ pub async fn update_graph(
 
 // Configure routes using snake_case
 pub fn config(cfg: &mut web::ServiceConfig) {
+    use crate::middleware::unsigned_write_audit::{Surface, UnsignedWriteAudit};
     use crate::middleware::RequireAuth;
 
     // `/process` and `/update_graph` reload the stored graph for everyone, so
-    // they need a power user, like `/graph/update`.
+    // they need a power user, like `/graph/update`,
+    // and each reload is recorded.
     cfg.service(
         web::scope("/files")
             .service(
                 web::resource("/process")
+                    .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
                     .wrap(RequireAuth::power_user())
                     .route(web::post().to(fetch_and_process_files)),
             )
@@ -240,6 +243,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .route("/refresh_graph", web::post().to(refresh_graph))
             .service(
                 web::resource("/update_graph")
+                    .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
                     .wrap(RequireAuth::power_user())
                     .route(web::post().to(update_graph)),
             ),

@@ -35,13 +35,14 @@
 //! are non-mutating, so the whole scope is gated (not `mutations_only`).
 
 use actix_web::{web, HttpResponse};
-use log::debug;
-use serde::Serialize;
+use log::{debug, warn};
+use serde::{Deserialize, Serialize};
 
 use crate::handlers::enrichment_proposals_handler::store::{
     self, EnrichmentProposal, ProposalStatus,
 };
 use crate::middleware::RequireAuth;
+use crate::services::role_store::{global_role_store, UnsignedWriteRecord};
 use std::sync::OnceLock;
 use visionclaw_jev::proposal_triage::{self, ProposalFacts, Triage, TriageCache};
 use visionclaw_jev::{Item as JevItem, Jev};
@@ -257,6 +258,61 @@ pub async fn case_by_id(path: web::Path<String>) -> HttpResponse {
     }
 }
 
+/// Records per page of [`unsigned_writes`] when the caller names no limit, and
+/// at most.
+const UNSIGNED_WRITES_DEFAULT: u32 = 100;
+const UNSIGNED_WRITES_MAX: u32 = 500;
+
+/// Query of `GET /api/broker/decisions/unsigned-writes`.
+#[derive(Debug, Deserialize)]
+pub struct UnsignedWritesQuery {
+    /// Records per page, 1 to 500 (default 100).
+    limit: Option<u32>,
+    /// Only records older than this id: the previous page's `next_before`.
+    before: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+struct UnsignedWritesPage {
+    records: Vec<UnsignedWriteRecord>,
+    /// The `before` that reads the next page; `null` on the last one.
+    next_before: Option<i64>,
+}
+
+/// `GET /api/broker/decisions/unsigned-writes`: the successful changes to
+/// shared facts that cited no signed decision, newest first, with who made each
+/// and the SHA-256 of what was sent (never the body). Corpus reloads carry the
+/// surface `corpus-reload`. Written by [`crate::middleware::unsigned_write_audit`].
+pub async fn unsigned_writes(query: web::Query<UnsignedWritesQuery>) -> HttpResponse {
+    let limit = query
+        .limit
+        .unwrap_or(UNSIGNED_WRITES_DEFAULT)
+        .clamp(1, UNSIGNED_WRITES_MAX);
+    let Some(store) = global_role_store() else {
+        return HttpResponse::ServiceUnavailable().json(serde_json::json!({
+            "error": "the role store, which keeps this record, is not available",
+        }));
+    };
+    // One record more than the page says whether another page follows.
+    match store.unsigned_writes(query.before, limit + 1).await {
+        Ok(mut records) => {
+            let more = records.len() > limit as usize;
+            records.truncate(limit as usize);
+            let next_before = records.last().filter(|_| more).map(|r| r.id);
+            HttpResponse::Ok().json(UnsignedWritesPage {
+                records,
+                next_before,
+            })
+        }
+        Err(e) => {
+            warn!("[broker-inbox] unsigned-write list read failed: {e}");
+            HttpResponse::InternalServerError().json(serde_json::json!({
+                "error": "failed to read the unsigned-write record",
+            }))
+        }
+    }
+}
+
 /// Register the broker read surface under `/api`.
 ///
 /// Mounted as a dedicated `web::scope("/broker")` so the privileged
@@ -299,6 +355,8 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
                 "/decisions/agent-only",
                 web::get().to(crate::handlers::enrichment_proposals_handler::agent_only_signoffs),
             )
+            // Changes to shared facts that cited no decision at all.
+            .route("/decisions/unsigned-writes", web::get().to(unsigned_writes))
             // Finding 3: decisions the
             // forum superseded after VisionClaw decided them.
             .route(

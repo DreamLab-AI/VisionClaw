@@ -130,7 +130,15 @@ pub async fn trigger_sync(
 /// SECURITY: Admin sync endpoints require power user authentication
 /// Auth is enforced by the AuthenticatedUser extractor + require_power_user() in the handler.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/admin").route("/sync", web::post().to(trigger_sync)));
+    use crate::middleware::unsigned_write_audit::{Surface, UnsignedWriteAudit};
+
+    cfg.service(
+        web::scope("/admin").service(
+            web::resource("/sync")
+                .wrap(UnsignedWriteAudit::new(Surface::CorpusReload))
+                .route(web::post().to(trigger_sync)),
+        ),
+    );
 }
 
 #[cfg(test)]

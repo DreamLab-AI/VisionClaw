@@ -1750,8 +1750,8 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 
     cfg.service(
         web::scope("/ontology")
-            // Records every successful write (none cites a signed decision;
-            // the owner's decision is pending). Inside the auth layer below, so
+            // Records every successful change to stored facts (none cites a
+            // signed decision; the owner's decision is pending). Inside the auth layer below, so
             // the caller's identity is known when it records.
             .wrap(
                 crate::middleware::unsigned_write_audit::UnsignedWriteAudit::new(
