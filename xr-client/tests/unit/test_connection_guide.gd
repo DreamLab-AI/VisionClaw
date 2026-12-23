@@ -510,6 +510,8 @@ func test_no_request_of_the_scene_follows_a_redirect() -> void:
 	for r: Node in _scene.find_children("*", "HTTPRequest", true, false):
 		if r.name != &"DocHttp":
 			assert_eq((r as HTTPRequest).max_redirects, 0, str(r.name))
+		else:
+			assert_gt((r as HTTPRequest).max_redirects, 0, "documents are on a public site, which may move them")
 
 
 func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
@@ -622,6 +624,9 @@ func test_every_certificate_question_waits_for_the_wearer() -> void:
 		assert_true(NetTrust.asks_wearer({"kind": kind}), kind)
 	for kind: String in ["self_signed", "expired", "unreachable"]:
 		assert_false(NetTrust.asks_wearer({"kind": kind}), kind)
+	for status: int in [401, 403]:
+		assert_true(NetTrust.is_refusal({"status": status}), str(status))
+	assert_false(NetTrust.is_refusal({"status": 502}))
 
 
 # No request may be made that verifies less than the engine's default does.
@@ -630,3 +635,58 @@ func test_no_script_asks_for_an_unverified_connection() -> void:
 	for file: String in dir.get_files():
 		if file.ends_with(".gd"):
 			assert_false(FileAccess.get_file_as_string("res://scripts/" + file).contains("client_unsafe"), file)
+
+
+func test_the_recent_list_is_short_without_repeats_or_nonsense() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("recent", "list", [{"ws": "not an address"}, {"ws": "wss://a:1"}])
+	cfg.save(HeadsetConfig.TEST_PATH)
+	assert_eq(NetTrust.recent().map(func(e: Dictionary) -> String: return e["ws"]), ["wss://a:1"])
+	for n: int in [2, 3, 1, 4, 5]:
+		NetTrust.add_recent({"ws": "wss://a:%d" % n})
+	assert_eq(NetTrust.recent().map(func(e: Dictionary) -> String: return e["ws"]),
+			["wss://a:5", "wss://a:4", "wss://a:1", "wss://a:3"])
+	NetTrust.save_server({"ws": "wss://a:1", "http": "https://b:2", "codescape": ""})
+	NetTrust.save_server({"ws": "wss://a:3", "http": "", "codescape": ""})
+	assert_false(_saved().has_section_key("headset", "backend_http"), "the last server's is not left behind")
+
+
+func test_a_half_made_confirmation_runs_out() -> void:
+	await _start("ws://127.0.0.1:9")
+	_panel().show_first_use(_question())
+	await _settle(0.9)
+	_press("Trust this server")
+	assert_between(_panel()._timer.time_left, 1.0, 10.0)
+	_panel()._timer.timeout.emit()
+	_press("Trust this server")
+	assert_not_null(_button("Press again to trust it"), "which was a first press again")
+	_panel().show_address("", [] as Array[String])
+	_panel()._set_typed("http://192.0.2.7")
+	_press("Connect")
+	_panel()._set_typed("http://192.0.2.8")
+	assert_not_null(_button("Connect"), "another address is asked about afresh")
+
+
+func test_a_failure_seen_before_is_still_told_to_somebody_who_asks_again() -> void:
+	await _start("ws://127.0.0.1:9")
+	var why := {"kind": "unreachable", "authority": "127.0.0.1:9"}
+	for i: int in 2:
+		_scene._guide.retry()
+		_scene._guide._on_failed(&"visionclaw", why)
+		assert_eq(_panel().screen, "problem")
+
+
+func test_codescapes_requests_are_held_to_codescapes_certificate() -> void:
+	var code: RefCounted = _server()
+	OS.set_environment("XR_CODESCAPE_WS", "wss://127.0.0.1:%d" % code.port())
+	await _start("ws://127.0.0.1:9")
+	var conn: Node = _scene._conns[&"codescape"]
+	var http: HTTPRequest = conn.make_http("Probe", 8.0)
+	var pem: String = code.certificate.save_to_string()
+	assert_true(NetTrust.pin("127.0.0.1:%d" % code.port(), {"fingerprint": _fingerprint(pem), "pem": pem}))
+	_scene._guide.trust_requests()
+	var got: Array = []
+	http.request_completed.connect(func(r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray) -> void: got.append(r))
+	assert_eq(http.request(conn.http_base() + "/x"), OK)
+	await _until(func() -> bool: return not got.is_empty())
+	assert_eq(got, [HTTPRequest.RESULT_SUCCESS])

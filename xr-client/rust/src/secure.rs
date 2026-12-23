@@ -1062,6 +1062,34 @@ mod tests {
     }
 
     #[test]
+    fn a_certificate_that_names_nobody_is_not_offered() {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::default();
+        params.distinguished_name = rcgen::DistinguishedName::new();
+        let cert = params.self_signed(&key).unwrap();
+        let public = WebPkiServerVerifier::builder_with_provider(
+            Arc::new(RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            }),
+            Arc::new(provider()),
+        )
+        .build()
+        .unwrap();
+        let judge = Judge {
+            public,
+            authority: "server.local:443".to_owned(),
+            known: None,
+            local: true,
+            verdict: Arc::default(),
+        };
+        let name = ServerName::try_from("server.local").unwrap();
+        let problem = judge
+            .judge(cert.der(), &[], &name, &[], UnixTime::now())
+            .unwrap_err();
+        assert_eq!(problem.kind, ProblemKind::BadCertificate);
+    }
+
+    #[test]
     fn a_local_name_answered_from_outside_is_not_asked_about() {
         assert_eq!(judged_as(false, |_| None), ProblemKind::SelfSigned);
     }
