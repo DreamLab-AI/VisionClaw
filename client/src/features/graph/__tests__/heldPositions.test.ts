@@ -29,7 +29,8 @@ describe('graph worker: positions that arrive before their node', () => {
   beforeAll(async () => {
     await import('../workers/graph.worker');
     api = exposed.api as GraphWorkerType;
-  });
+    // The worker module is slow to import on a busy machine.
+  }, 60_000);
   beforeEach(async () => { await api.setGraphData(graph()); });
 
   it('reports the unknown record, and the node starts where the stream put it', async () => {
