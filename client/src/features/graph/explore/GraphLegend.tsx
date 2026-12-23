@@ -87,7 +87,7 @@ const Row: React.FC<{
       <span style={css.count}>{nf.format(count)}</span>
     </>
   );
-  const title = detail ? `${label}: ${detail}` : undefined;
+  const title = detail ? `${label}:${detail.startsWith('\n') ? '' : ' '}${detail}` : undefined;
   if (!actions || !values?.length) return <li style={css.row} title={title}>{body}</li>;
   const picked = new Set(actions.picked(column));
   const pressed = values.every((v) => picked.has(v));
@@ -118,7 +118,7 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
               column={entry.column} values={[s.value]} actions={rowActions} />
           ))}
           {entry.other > 0 && (
-            <Row color={entry.otherColor ?? OTHER_COLOR} label="Other" count={entry.other}
+            <Row color={entry.otherColor ?? OTHER_COLOR} label="Other" detail={entry.otherDetail} count={entry.other}
               column={entry.column} values={entry.otherValues} actions={rowActions} />
           )}
           {entry.nulls > 0 && (
@@ -250,6 +250,12 @@ export function withCommunityNames(legend: LegendModel, labels: CommunityLabelsR
       return {
         ...e,
         note: provenanceLine(run) ?? e.note,
+        // these communities have a name in the scene but no row of their own
+        otherDetail: (e.otherValues ?? []).flatMap((v) => {
+          const c = byId.get(v);
+          const mix = c && domainMixLine(c);
+          return c ? [`\n${c.label}${mix ? `: ${mix}` : ''}`] : [];
+        }).join('') || undefined,
         swatches: e.swatches.map((s) => {
           const c = byId.get(s.value);
           if (!c) return { ...s, label: `Community ${s.value}` };

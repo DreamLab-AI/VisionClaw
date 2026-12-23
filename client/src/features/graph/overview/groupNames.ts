@@ -6,6 +6,8 @@
 export interface GroupName {
   id: number;
   text: string;
+  /** A smaller second line: what the community is about, while the legend is not saying it. */
+  detail?: string;
   /** CSS colour, from state/groupColours.ts (`nameCss`). */
   color: string;
   /** World anchor: the core's centre. */

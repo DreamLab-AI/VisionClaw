@@ -5,7 +5,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 
 import {
   fetchCommunityLabels, acceptLabels, planCommunityLayers, centroidOf, domainMixLine, localCommunityCounts,
-  partitionSignature, stableIdsOf, provenanceLine, type CommunityLabelEntry, type CommunityLabelsResponse,
+  partitionSignature, stableIdsOf, provenanceLine, legendShowsCommunities, type CommunityLabelEntry, type CommunityLabelsResponse,
 } from '../communityLabels';
 
 const entry = (over: Partial<CommunityLabelEntry>): CommunityLabelEntry => ({
@@ -124,5 +124,18 @@ describe('centroid, counts, colour, mix line', () => {
     const e = entry({ domainMix: [{ domain: 'spatial-computing', share: 0.4 }, { domain: 'ai', share: 0.3 }], crossDomain: true });
     expect(domainMixLine(e)).toBe('spatial computing 40% · ai 30% · cross-domain');
     expect(domainMixLine(entry({}))).toBe('ai 75%');
+  });
+});
+
+describe('legendShowsCommunities', () => {
+  const vis = (colorScheme: string, explore: Record<string, unknown> = {}) =>
+    ({ graphs: { knowledge: { nodes: { colorScheme } } }, graphView: { explore } });
+  it('is true only while the legend is on and has community rows', () => {
+    expect(legendShowsCommunities(vis('community'))).toBe(true);
+    expect(legendShowsCommunities(vis('domain', { colorBy: 'community' }))).toBe(true);
+    expect(legendShowsCommunities(vis('community', { colorBy: 'scheme', showLegend: false }))).toBe(false);
+    expect(legendShowsCommunities(vis('community', { colorBy: 'quality_score' }))).toBe(false);
+    expect(legendShowsCommunities(vis('domain'))).toBe(false);
+    expect(legendShowsCommunities(undefined)).toBe(false);
   });
 });

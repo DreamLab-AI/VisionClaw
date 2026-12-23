@@ -204,6 +204,22 @@ export function provenanceLine(run: CommunityRun | null | undefined, now: number
   return run.accepted === false ? `Last run rejected: ${line}` : line;
 }
 
+interface LegendSettings {
+  graphs?: { knowledge?: { nodes?: { colorScheme?: string } } };
+  graphView?: { explore?: { colorBy?: string; showLegend?: boolean } };
+}
+
+/**
+ * True while the legend lists communities, whose rows then carry the domain mix.
+ * Otherwise the scene says it, under the community's name.
+ */
+export function legendShowsCommunities(visualisation: LegendSettings | undefined): boolean {
+  const { colorBy, showLegend } = visualisation?.graphView?.explore ?? {};
+  if (showLegend === false) return false;
+  const shown = !colorBy || colorBy === 'scheme' ? visualisation?.graphs?.knowledge?.nodes?.colorScheme : colorBy;
+  return shown === 'community';
+}
+
 /** "AI 62% · Graphics 21%", with a cross-domain marker. */
 export function domainMixLine(e: Pick<CommunityLabelEntry, 'domainMix' | 'crossDomain'>): string {
   const parts = e.domainMix.map((d) => `${d.domain.replace(/-/g, ' ')} ${Math.round(d.share * 100)}%`);

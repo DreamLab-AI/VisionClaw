@@ -52,7 +52,8 @@ export interface LabelBudgets {
 
 /** Glyph capacity for a budget: every label at its longest (title + metadata lines), and the community names. */
 export const GLYPHS_PER_LABEL = 160;
-const GLYPHS_PER_NAME = 48;
+/** The name and the line under it. */
+const GLYPHS_PER_NAME = 112;
 export function glyphCapacityFor(b: LabelBudgets): number {
   const labels = Math.max(0, b.budget) + Math.max(0, b.dynamicBudget) + Math.max(0, b.selectedBudget) + 2;
   return labels * GLYPHS_PER_LABEL + GROUP_NAME_MAX * GLYPHS_PER_NAME;

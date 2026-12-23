@@ -162,6 +162,14 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
       expect(screen.queryByText(/Leiden/)).toBeNull();
     });
 
+    it('the Other row says which communities it holds and what they are about', async () => {
+      // twelve larger groups elsewhere take the whole palette
+      communityColours.setCounts(new Map(Array.from({ length: 12 }, (_, i): [number, number] => [100 + i, 50])));
+      await show();
+      const row = screen.getByRole('button', { name: /Other/ });
+      expect(row.closest('li')).toHaveAttribute('title', 'Other:\nRobot arms: robotics 100%');
+    });
+
     it('lets go of the pick when the legend goes away', async () => {
       const { unmount } = await show();
       fireEvent.click(screen.getByRole('button', { name: /Robot arms/ }));

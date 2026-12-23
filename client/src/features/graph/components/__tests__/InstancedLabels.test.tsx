@@ -123,6 +123,12 @@ describe('InstancedLabels', () => {
     expect(drawn()).toContain('Title1');
   });
 
+  it('draws the line under a community name when it has one', async () => {
+    groupNames.set([{ id: 7, text: 'Robotics', detail: 'AI 60%', color: '#ff0000', x: 0, y: 40, z: 0 }]);
+    await mount(false);
+    expect(drawn()).toBe('RoboticsAI 60%');
+  });
+
   it('titles are near-white unless the user picked a colour', () => {
     expect(titleColor(undefined)).toBe('#F2F5F8');
     expect(titleColor('#676565')).toBe('#F2F5F8');

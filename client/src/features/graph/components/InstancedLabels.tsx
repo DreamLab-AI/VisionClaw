@@ -608,6 +608,10 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       name: (j, out) => {
         out.widthEm = measureEm(names[j].text, atlas) * NAME_FONT_SCALE;
         out.upEm = atlas.lineHeight * NAME_FONT_SCALE;
+        const { detail } = names[j];
+        if (!detail) return;
+        out.widthEm = Math.max(out.widthEm, measureEm(detail, atlas));
+        out.downEm += atlas.lineHeight * LINE_SPACING;
       },
     };
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
@@ -671,7 +675,10 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       const em = budgets.fontPx * worldPerPx(camera, _tempVec3.set(n.x, n.y, n.z).distanceTo(camera.position), size.height);
       const glyphStart = glyphIdx;
       const glyphCount = layoutTextInline(
-        [{ text: n.text, color: n.color, fontSize: em * NAME_FONT_SCALE }], atlas, Infinity,
+        [
+          { text: n.text, color: n.color, fontSize: em * NAME_FONT_SCALE },
+          ...(n.detail ? [{ text: n.detail, color: textColor, fontSize: em }] : []),
+        ], atlas, Infinity,
         localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
         n.x, n.y, n.z, 1, glyphIdx, glyphCap,
         _tempColor as unknown as { r: number; g: number; b: number; set(c: string): void },

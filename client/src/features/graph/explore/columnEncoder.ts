@@ -77,6 +77,7 @@ interface LegendCommon {
 export type LegendEntry =
   | (LegendCommon & { channel: 'color'; kind: 'categorical'; column: string; swatches: LegendSwatch[]; other: number; nulls: number;
       /** Values under "other", when the row can stand for them. */ otherValues?: string[];
+      /** Tooltip of the "other" row. */ otherDetail?: string;
       /** False when the rows count nodes the column itself does not hold. */ selectable?: boolean;
       /** Colours of the "other" and no-value rows (default OTHER_COLOR, NULL_COLOR). */ otherColor?: string; nullColor?: string;
       /** Label of the no-value row (default "No value"). */ nullLabel?: string })
