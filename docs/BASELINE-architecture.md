@@ -203,7 +203,7 @@ it checks that each child's address is still connected. A child that has stopped
 added to `AppState::degraded_reason`, so `/readyz` answers 503 until the server is restarted.
 
 **GPU tree** — root `GPUManagerActor` (`src/actors/gpu/gpu_manager_actor.rs:57`,
-`impl Actor` at `:146`), started at `src/app_state.rs:943` when GPU is enabled.
+`impl Actor` at `:146`), started at `src/app_state.rs:988` when GPU is enabled.
 Refactored from a "God Actor" into a coordinator that spawns four subsystem
 supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
 

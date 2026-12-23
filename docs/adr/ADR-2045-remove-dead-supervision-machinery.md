@@ -7,8 +7,8 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
-verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, crates/visionclaw-actors/src/supervisor.rs, tests/orchestration_improvements_test.rs]
+verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
 repo: visionclaw
@@ -276,3 +276,7 @@ Automatic restart, if wanted, needs a design that republishes addresses, as `Phy
 
 The last copy of the generic `SupervisorActor`, in `crates/visionclaw-actors/src/supervisor.rs`, is deleted too. Only its
 own tests and one drain test in `tests/orchestration_improvements_test.rs` used it.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth` are those of the amendment above. `crates/visionclaw-actors/src/supervisor.rs` is deleted, so it leaves `verified_paths`. **The decision holds:** `GraphServiceSupervisor` is the only supervisor outside the GPU tree.
