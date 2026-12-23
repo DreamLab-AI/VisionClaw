@@ -324,6 +324,6 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
-The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone; the action count named in this record stays.
+The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone. Agent state still arrives through `apply_agent_state_frame`, as this record describes.
 
 **The decision holds.** Checked by reading the diff.
