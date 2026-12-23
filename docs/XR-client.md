@@ -902,6 +902,13 @@ new MultiMesh was added and the draw-call count is unchanged.
     §5 keeps as removal.
   - **Cross-volume links** follow the edge drawn test, so a link to a greyed end is
     drawn.
+- **Node size per volume.** The base radius is 13 % of the mean node spacing in the
+  box, `0.13 × shortest side × n^(-1/3)`, between 4 mm and the former fixed 3 cm
+  (`ConnectionVolumeSource.radius_for`), times the HUD Node ± factor: 84 nodes in a 1 m
+  box keep about 3 cm, 9,604 get 6 mm. It moves only when the target is more than 10 %
+  away, so the pack plan holds. The pick test, the grab tube (radius + 2 cm), the focus
+  ring, the selection marks and the labels read the same value. Links end at node
+  centres and use no radius.
 - **Label budget (D5).** Labels are chosen by priority, not proximity
   (`GraphScene._update_proximity_labels`, `scripts/graph_scene.gd:1868`;
   `scripts/label_budget.gd`).

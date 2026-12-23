@@ -23,7 +23,7 @@ func test_gem_tier_is_the_nearest_cap_within_the_radius() -> void:
 
 
 func test_impostor_matches_the_gem_at_the_tier_boundary() -> void:
-	# A 6 cm node (NODE_WORLD_RADIUS 0.03) at the 1 m boundary: metric, no pop.
+	# A 6 cm node (base radius 0.03) at the 1 m boundary: metric, no pop.
 	var s := 0.06
 	assert_almost_eq(OverviewLod.impostor_world_size(s, NodeLod.NEAR_RADIUS_M), s, 1e-6)
 	assert_gt(OverviewLod.projected_px(s, 1.0), OverviewLod.NODE_MIN_PX, "well above the floor at 1 m")

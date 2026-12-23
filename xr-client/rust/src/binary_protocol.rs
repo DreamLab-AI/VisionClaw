@@ -2367,6 +2367,12 @@ impl BinaryProtocolClient {
         Vector3::new(p[0], p[1], p[2])
     }
 
+    /// The node's drawn radius over its volume's base radius, for the packer's size range.
+    #[func]
+    fn drawn_scale_of(&self, node_id: u32, size_lo: f32, size_hi: f32) -> f32 {
+        self.store.drawn_scale_of(node_id, size_lo, size_hi)
+    }
+
     /// The graph's robust bounds `[cx, cy, cz, radius]` in server (GraphRoot)
     /// space over every node position — the desktop's `graphBoundsFor` of the
     /// live position buffer, used to frame the memory cloud. The separated

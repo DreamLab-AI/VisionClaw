@@ -895,6 +895,17 @@ impl RenderStore {
         size.clamp(floor, cap)
     }
 
+    /// A node's drawn size as a multiple of its volume's base radius: what the packer
+    /// multiplies by, so labels can clear the sphere the user sees.
+    pub fn drawn_scale_of(&self, id: u32, size_lo: f32, size_hi: f32) -> f32 {
+        let cen_norm = if self.centrality_max > 0.0 {
+            (self.centrality_of(id) / self.centrality_max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.node_size(id, cen_norm, 1.0, size_lo, size_hi)
+    }
+
     /// Record a node's class code (0 knowledge / 1 ontology / 2 agent / 3 other)
     /// for the type show/hide filter. Set once from the decoded frame's node kind.
     pub fn set_node_kind(&mut self, node_id: u32, class_code: u8) {
@@ -3465,6 +3476,18 @@ mod tests {
         // 5th–95th percentile of 0..99 stays well within range; outlier excluded.
         assert!(bb[3] < 100.0, "outlier excluded, x-max stays bounded");
         assert!(bb[0] >= 0.0);
+    }
+
+    #[test]
+    fn drawn_scale_matches_the_packed_instance() {
+        let mut s = RenderStore::new();
+        s.upsert(1, [0.0; 3], 0, 0.0, 0.9);
+        s.upsert(2, [1.0, 0.0, 0.0], 0, 0.0, 0.2);
+        for id in [1u32, 2] {
+            let buf = s.build_node_buffer(&[id as i32], 2.0, 0.7, 1.9);
+            assert!((buf[0] - 2.0 * s.drawn_scale_of(id, 0.7, 1.9)).abs() < 1e-5);
+        }
+        assert!(s.drawn_scale_of(1, 0.7, 1.9) > s.drawn_scale_of(2, 0.7, 1.9));
     }
 
     #[test]

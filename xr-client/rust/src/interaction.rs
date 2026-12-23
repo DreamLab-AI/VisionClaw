@@ -57,16 +57,42 @@ pub fn find_target_with(
     candidates: &[TargetCandidate],
     radius_of: impl Fn(usize) -> f32,
 ) -> Option<RaycastHit> {
+    find_target_index(ray, candidates.len(), |i| candidates[i].position, radius_of).map(
+        |(i, distance)| RaycastHit {
+            node_id: candidates[i].node_id,
+            distance,
+        },
+    )
+}
+
+/// Acquisition radius of candidate `i` when candidates come in runs (one per volume,
+/// run `k` ending before `ends[k]`), each with its own radius.
+pub fn run_radius(i: usize, ends: &[i32], radii: &[f32]) -> f32 {
+    ends.iter()
+        .position(|&e| (i as i64) < i64::from(e))
+        .and_then(|k| radii.get(k).copied())
+        .unwrap_or(TARGET_RADIUS_M)
+}
+
+/// The scan behind [`find_target`]: best-aligned candidate index and its distance.
+/// Reads positions in place, because it runs every frame for each hovering hand.
+fn find_target_index(
+    ray: &HandRay,
+    count: usize,
+    position_of: impl Fn(usize) -> [f32; 3],
+    radius_of: impl Fn(usize) -> f32,
+) -> Option<(usize, f32)> {
     if !ray.is_tracking {
         return None;
     }
     let dir = normalise(ray.direction);
-    let mut best: Option<(RaycastHit, f32)> = None;
-    for (i, c) in candidates.iter().enumerate() {
+    let mut best: Option<((usize, f32), f32)> = None;
+    for i in 0..count {
+        let p = position_of(i);
         let to = [
-            c.position[0] - ray.origin[0],
-            c.position[1] - ray.origin[1],
-            c.position[2] - ray.origin[2],
+            p[0] - ray.origin[0],
+            p[1] - ray.origin[1],
+            p[2] - ray.origin[2],
         ];
         let along = dot(&to, &dir);
         if along <= 0.0 || along > MAX_RAY_DISTANCE_M {
@@ -85,10 +111,7 @@ pub fn find_target_with(
         if perp_sq > r_sq {
             continue;
         }
-        let candidate_hit = RaycastHit {
-            node_id: c.node_id,
-            distance: along,
-        };
+        let candidate_hit = (i, along);
         // Select the node best aligned with the ray (smallest perpendicular
         // offset = what the user is actually pointing at), tie-breaking by the
         // nearer node. Nearest-along alone grabs a near-camera node inside the
@@ -97,8 +120,7 @@ pub fn find_target_with(
             None => best = Some((candidate_hit, perp_sq)),
             Some((prev_hit, prev_perp)) => {
                 let better_aligned = perp_sq < prev_perp - 1e-6;
-                let tied_but_nearer =
-                    (perp_sq - prev_perp).abs() <= 1e-6 && along < prev_hit.distance;
+                let tied_but_nearer = (perp_sq - prev_perp).abs() <= 1e-6 && along < prev_hit.1;
                 if better_aligned || tied_but_nearer {
                     best = Some((candidate_hit, perp_sq));
                 }
@@ -153,6 +175,52 @@ impl XrInteraction {
         Gd::from_init_fn(|base| Self { base })
     }
 
+    /// Reports the node under the ray (`node_targeted`) and, at a grabbing pinch, the
+    /// grab (`node_grabbed`). Candidates may come in runs, one per volume: run `k` ends
+    /// before `run_ends[k]` and is caught within `run_radii[k]` metres of the ray. With
+    /// no runs every candidate uses [`TARGET_RADIUS_M`].
+    #[func]
+    fn evaluate_ray_sized(
+        &mut self,
+        origin: Vector3,
+        direction: Vector3,
+        pinch_strength: f32,
+        candidate_ids: PackedInt32Array,
+        candidate_positions: PackedVector3Array,
+        run_ends: PackedInt32Array,
+        run_radii: PackedFloat32Array,
+    ) {
+        let ray = HandRay {
+            origin: [origin.x, origin.y, origin.z],
+            direction: [direction.x, direction.y, direction.z],
+            pinch_strength,
+            is_tracking: true,
+        };
+        let ids = candidate_ids.as_slice();
+        let positions = candidate_positions.as_slice();
+        let hit = find_target_index(
+            &ray,
+            ids.len().min(positions.len()),
+            |i| [positions[i].x, positions[i].y, positions[i].z],
+            |i| run_radius(i, run_ends.as_slice(), run_radii.as_slice()),
+        );
+        let Some((i, distance)) = hit else {
+            return;
+        };
+        let (node_id, position) = (ids[i] as u32, positions[i]);
+        self.base_mut().emit_signal(
+            "node_targeted",
+            &[Variant::from(node_id), Variant::from(distance)],
+        );
+        if is_grab_active(&ray) {
+            self.base_mut().emit_signal(
+                "node_grabbed",
+                &[Variant::from(node_id), Variant::from(position)],
+            );
+        }
+    }
+
+    /// [`Self::evaluate_ray_sized`] with one radius for every candidate.
     #[func]
     fn evaluate_ray(
         &mut self,
@@ -162,40 +230,15 @@ impl XrInteraction {
         candidate_ids: PackedInt32Array,
         candidate_positions: PackedVector3Array,
     ) {
-        let ray = HandRay {
-            origin: [origin.x, origin.y, origin.z],
-            direction: [direction.x, direction.y, direction.z],
+        self.evaluate_ray_sized(
+            origin,
+            direction,
             pinch_strength,
-            is_tracking: true,
-        };
-        let candidates: Vec<TargetCandidate> = candidate_ids
-            .as_slice()
-            .iter()
-            .zip(candidate_positions.as_slice().iter())
-            .map(|(id, p)| TargetCandidate {
-                node_id: (*id) as u32,
-                position: [p.x, p.y, p.z],
-            })
-            .collect();
-        if let Some(hit) = find_target(&ray, &candidates) {
-            self.base_mut().emit_signal(
-                "node_targeted",
-                &[Variant::from(hit.node_id), Variant::from(hit.distance)],
-            );
-            if is_grab_active(&ray) {
-                let pos = candidate_positions
-                    .as_slice()
-                    .iter()
-                    .zip(candidate_ids.as_slice().iter())
-                    .find(|(_, id)| (**id) as u32 == hit.node_id)
-                    .map(|(p, _)| *p)
-                    .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
-                self.base_mut().emit_signal(
-                    "node_grabbed",
-                    &[Variant::from(hit.node_id), Variant::from(pos)],
-                );
-            }
-        }
+            candidate_ids,
+            candidate_positions,
+            PackedInt32Array::new(),
+            PackedFloat32Array::new(),
+        );
     }
 }
 
@@ -364,5 +407,37 @@ mod tests {
             "diagonal ray should hit target along its direction"
         );
         assert_eq!(hit.unwrap().node_id, 42);
+    }
+
+    #[test]
+    fn each_run_is_caught_within_its_own_radius() {
+        // Two volumes: large nodes (5 cm tube) then small ones (2 cm tube), both 3 cm off.
+        let at = [[0.03, 0.0, -2.0], [0.03, 0.0, -1.0]];
+        let pick = |radii: [f32; 2]| {
+            find_target_index(
+                &ray_forward(),
+                2,
+                |i| at[i],
+                |i| run_radius(i, &[1, 2], &radii),
+            )
+            .map(|(i, _)| i)
+        };
+        assert_eq!(
+            pick([0.05, 0.02]),
+            Some(0),
+            "the small node is out of its tube"
+        );
+        assert_eq!(
+            pick([0.05, 0.05]),
+            Some(1),
+            "equally aligned: the nearer one"
+        );
+        assert_eq!(pick([0.02, 0.02]), None);
+        assert_eq!(
+            run_radius(5, &[1, 2], &[0.1, 0.1]),
+            TARGET_RADIUS_M,
+            "past the runs"
+        );
+        assert_eq!(run_radius(0, &[], &[]), TARGET_RADIUS_M, "no runs");
     }
 }

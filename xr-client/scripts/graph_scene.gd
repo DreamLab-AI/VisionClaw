@@ -66,7 +66,6 @@ const GRAPH_ANCHOR := Vector3(0.0, 1.3, -1.6) # in front of XROrigin, ~chest hei
 # inverse of the fit scale to hold a fixed apparent world size. Mesh radii come
 # from GraphScene.tscn (SphereMesh r=0.5, CylinderMesh r=0.03).
 const NODE_MESH_RADIUS: float = 0.5
-const NODE_WORLD_RADIUS: float = 0.03         # ~3 cm node in the room
 const EDGE_MESH_RADIUS: float = 0.03
 const EDGE_WORLD_RADIUS: float = 0.0015       # ~1.5 mm edge tube
 const BEAM_MESH_RADIUS: float = 0.02          # agent_beam CylinderMesh authoring radius
@@ -204,12 +203,21 @@ func _sync_grab_exclusion(vid: StringName) -> void:
 ## such as the focus marker: the Content transform of the volume holding it, or
 ## of the volume the ray last targeted it in, else GraphRoot's (knowledge).
 func focus_frame_for(node_id: int) -> Transform3D:
+	var vid: StringName = _focus_volume_of(node_id)
+	if vid != &"":
+		return _content_xf(vid)
+	return graph_root.global_transform if graph_root != null else Transform3D.IDENTITY
+
+
+# The volume holding `node_id`, or the one the ray last targeted it in; &"" if neither.
+func _focus_volume_of(node_id: int) -> StringName:
 	for hand: int in 2:
 		if node_id >= 0 and _grab_id[hand] == node_id:
-			return _content_xf(_grab_vol[hand])
-	if node_id >= 0 and node_id == _last_targeted_id and _last_targeted_vol != &"":
-		return _content_xf(_last_targeted_vol)
-	return graph_root.global_transform if graph_root != null else Transform3D.IDENTITY
+			return _grab_vol[hand]
+	if node_id >= 0 and node_id == _last_targeted_id:
+		return _last_targeted_vol
+	return &""
+
 
 # --- Spatial-volume UX (UX contract features 1-5) ------------------------------
 #
@@ -461,6 +469,29 @@ func _ray_on_panel(controller: XRController3D) -> bool:
 			and _panel_ray_distance(controller, _radial.get_node_or_null("MenuPanel") as Node3D, RADIAL_QUAD, RADIAL_QUAD) != INF
 
 
+# Spare reach of the grab tube beyond a node's radius: at the largest radius (3 cm) the
+# tube is the Rust policy's own 5 cm.
+const GRAB_TUBE_MARGIN_M: float = 0.02
+# Smallest focus ring (4.5 cm across): a ring drawn tight on a 5 mm node is lost.
+const FOCUS_RING_MIN_SCALE: float = 0.25
+
+
+# The world radius (metres) of a node of drawn scale 1 in volume `vid`.
+func _node_radius(vid: StringName) -> float:
+	var src = _sources.get(vid, null)
+	return float(src.node_radius) if src != null and "node_radius" in src else ConnectionVolumeSource.NODE_RADIUS_MAX_M
+
+
+# Scale of marks authored for the largest radius when drawn in volume `vid`.
+func _mark_scale(vid: StringName) -> float:
+	return _node_radius(vid) / ConnectionVolumeSource.NODE_RADIUS_MAX_M
+
+
+## Scale of the focus ring around `node_id`, in the volume focus_frame_for places it in.
+func focus_ring_scale(node_id: int) -> float:
+	return maxf(_mark_scale(_focus_volume_of(node_id)), FOCUS_RING_MIN_SCALE)
+
+
 # Metres along the ray to the nearest agent body it passes through, or INF.
 func _agent_distance(origin: Vector3, dir: Vector3) -> float:
 	var d: Vector3 = dir.normalized()
@@ -659,9 +690,9 @@ func _update_highlight_marks() -> void:
 				_selection_label.visible = false
 			continue
 		var p: Vector3 = v.world_from_content(conn.node_position(_hl_node[i]))
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _mark_scale(_hl_vol[i])), p))
 		if i == 0:
-			_selection_label.position = p + Vector3.UP * SELECTION_LABEL_LIFT_M
+			_selection_label.position = p + Vector3.UP * (_node_radius(_hl_vol[i]) + SELECTION_LABEL_LIFT_M * 0.5)
 			_selection_label.visible = true
 
 
@@ -943,6 +974,7 @@ var _grab_eval_vol: StringName = &""
 var _grab_eval_ids: PackedInt32Array = PackedInt32Array()
 var _grab_eval_vols: Array[StringName] = []
 var _grab_eval_ends: PackedInt32Array = PackedInt32Array()
+var _grab_eval_radii: PackedFloat32Array = PackedFloat32Array()   # each run's grab tube, metres
 
 # --- Proximity node-label overlay -------------------------------------------
 # A small pool of world-space Label3D anchors shown only for the nodes closest to
@@ -1852,7 +1884,6 @@ func _pack_volumes() -> void:
 	if cam == null:
 		return
 	var cam_world: Vector3 = cam.global_position
-	var node_ratio: float = NODE_WORLD_RADIUS * _node_size_factor / NODE_MESH_RADIUS
 	var edge_ratio: float = EDGE_WORLD_RADIUS / EDGE_MESH_RADIUS
 	var order: Array[StringName] = []
 	for vid: StringName in VOLUME_ORDER:
@@ -1873,7 +1904,8 @@ func _pack_volumes() -> void:
 		var share: Dictionary = _budget.volume_caps.get(vid, {})
 		var gem_cap: int = int(share.get("gem_nodes", _budget.caps["gem_nodes"]))
 		var cyl_cap: int = int(share.get("cylinder_edges", _budget.caps["cylinder_edges"]))
-		src.pack(cam_world, node_ratio, edge_ratio, gem_cap, cyl_cap, NodeLod.NEAR_RADIUS_M, NodeLod.NEAR_EDGE_RADIUS_M)
+		src.update_node_radius(v.bounds * _uniform_scale(v.global_transform), _node_size_factor)
+		src.pack(cam_world, float(src.node_radius) / NODE_MESH_RADIUS, edge_ratio, gem_cap, cyl_cap, NodeLod.NEAR_RADIUS_M, NodeLod.NEAR_EDGE_RADIUS_M)
 	_update_edge_readout()
 
 
@@ -3797,14 +3829,16 @@ func _update_interaction() -> void:
 		var world_positions: PackedVector3Array = merged[1]
 		_grab_eval_hand = hand
 		_grab_eval_vol = cand_vols[0]
-		_interaction.evaluate_ray(
+		_interaction.evaluate_ray_sized(
 			controller.global_position,
 			-controller.global_transform.basis.z,
 			# A grab starts only on the press's rising edge; the rest of a held press
 			# just hovers, so sweeping it over nodes catches none.
 			pinch if _press[hand].edge else 0.0,
 			ids,
-			world_positions
+			world_positions,
+			_grab_eval_ends,
+			_grab_eval_radii
 		)
 		_grab_eval_hand = -1
 		_grab_eval_vol = &""
@@ -3867,6 +3901,7 @@ func _merge_grab_candidates(vols: Array[StringName], held_a: int, held_b: int) -
 	var world := PackedVector3Array()
 	_grab_eval_vols = []
 	_grab_eval_ends = PackedInt32Array()
+	_grab_eval_radii = PackedFloat32Array()
 	for vid: StringName in vols:
 		var v: Node3D = _volumes.get(vid, null)
 		var src = _sources.get(vid, null)
@@ -3892,6 +3927,7 @@ func _merge_grab_candidates(vols: Array[StringName], held_a: int, held_b: int) -
 		world.append_array(rpos)
 		_grab_eval_vols.append(vid)
 		_grab_eval_ends.append(ids.size())
+		_grab_eval_radii.append(_node_radius(vid) + GRAB_TUBE_MARGIN_M)
 	_grab_eval_ids = ids
 	return [ids, world]
 
@@ -5669,7 +5705,7 @@ func _on_execute_completed(result: int, response_code: int, _headers: PackedStri
 		return
 	# Server-space gap so layers land ~PLANE_GAP_M apart after the fit scale.
 	var gap_server: float = PLANE_GAP_M / maxf(_graph_scale, 0.0001)
-	var node_comp: float = NODE_WORLD_RADIUS * _node_size_factor / (NODE_MESH_RADIUS * maxf(_graph_scale, 0.0001))
+	var node_comp: float = _node_radius(OVERLAY_VOLUME) / (NODE_MESH_RADIUS * maxf(_graph_scale, 0.0001))
 	var edge_comp: float = EDGE_WORLD_RADIUS / (EDGE_MESH_RADIUS * maxf(_graph_scale, 0.0001))
 	# size_lo/size_hi match the main node buffer build (graph_scene.gd:_update_multimesh).
 	var spawned: int = _planes.build(
