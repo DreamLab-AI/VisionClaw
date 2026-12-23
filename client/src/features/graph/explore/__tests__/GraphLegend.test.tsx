@@ -212,4 +212,46 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
     unmount();
     relationVisibility.publish([]);
   });
+
+  describe('long lists fold (ADR-2243)', () => {
+    const swatches = (n: number) => Array.from({ length: n }, (_, i) => ({ value: `v${i}`, color: '#abcdef', count: 100 - i }));
+    const view = (n: number, picked: string[] = []) => (
+      <LegendView legend={{ entries: [{ channel: 'color', kind: 'categorical', column: 'domain', other: 5, nulls: 0, swatches: swatches(n) }] }}
+        actions={{ picked: () => picked, pick: () => {}, preview: () => {} }} />
+    );
+
+    it('shows the largest rows and Other; the button names the rest, shows their colours and unfolds them', () => {
+      render(view(19));
+      expect(screen.queryByText('v6')).toBeInTheDocument();
+      expect(screen.queryByText('v7')).toBeNull();
+      expect(screen.getByText('Other')).toBeInTheDocument();
+      const more = screen.getByRole('button', { name: '12 more' });
+      expect(more.title.split('\n')).toHaveLength(12);
+      expect(more.querySelectorAll('[aria-hidden] > span')).toHaveLength(12);
+      fireEvent.click(more);
+      expect(screen.getByText('v18')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+      expect(screen.queryByText('v18')).toBeNull();
+    });
+
+    it('never folds a row that is in use, nor a list one row too long', () => {
+      const { unmount } = render(view(19, ['v15']));
+      expect(screen.getByRole('button', { name: /v15/ })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: '11 more' })).toBeInTheDocument();
+      unmount();
+      render(view(8));
+      expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+    });
+
+    it('a dimmed relation stays in view so it can be brought back', () => {
+      relationVisibility.publish(Array.from({ length: 11 }, (_, i) => ({ type: `rel${i}`, count: 50 - i })));
+      relationVisibility.toggle('rel9');
+      const { unmount } = render(<GraphLegend />);
+      expect(screen.getByRole('button', { name: /Rel9/ })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: '7 more' })).toBeInTheDocument();
+      unmount();
+      relationVisibility.restoreAll();
+      relationVisibility.publish([]);
+    });
+  });
 });
