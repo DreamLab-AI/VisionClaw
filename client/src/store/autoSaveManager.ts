@@ -160,9 +160,9 @@ export class AutoSaveManager {
   }
 }
 
-/** The HTTP status of an axios-style error, if it has one. */
+/** The HTTP status an API error carries, if it has one. */
 export function httpStatus(error: unknown): number | undefined {
-  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  const status = (error as { status?: unknown } | null | undefined)?.status;
   return typeof status === 'number' ? status : undefined;
 }
 

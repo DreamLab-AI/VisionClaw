@@ -17,6 +17,7 @@ import { useAgentDemo } from '../../bots/agentDemo';
 import { agentOffsetsEnabled, setAgentOffsetsEnabled, subscribeAgentOffsets } from '../../../store/agentOffsetPrefs';
 import { createLogger } from '../../../utils/loggerConfig';
 import { cn } from '../../../utils/classNameUtils';
+import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
 const logger = createLogger('SettingAction');
 
@@ -73,12 +74,10 @@ export const SettingAction: React.FC<SettingActionProps> = ({
 
     if (field.action === 'reset_layout') {
       try {
-        const { default: axios } = await import('axios');
-        await axios.post('/api/settings/physics/reset-layout');
+        await unifiedApiClient.post('/settings/physics/reset-layout');
         onSuccess('Layout reset — positions re-randomized with safe physics defaults');
       } catch (err) {
-        const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-        onError(message || 'Failed to reset layout');
+        onError(serverReason(err) || 'Failed to reset layout');
       }
       return;
     }

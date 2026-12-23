@@ -9,8 +9,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  */
 
 const post = vi.fn();
-vi.mock('axios', () => ({
-  default: { post: (...a: unknown[]) => post(...a), get: vi.fn() },
+vi.mock('../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: { post: (...a: unknown[]) => post(...a), get: vi.fn() },
 }));
 
 import { layoutApi, LAYOUT_MODES } from '../layoutApi';
@@ -26,7 +27,7 @@ describe('layoutApi.setMode', () => {
 
   it('posts the stored name verbatim', async () => {
     await layoutApi.setMode('forceDirected', 800);
-    expect(post).toHaveBeenCalledWith('/api/layout/mode', { mode: 'forceDirected', transitionMs: 800 });
+    expect(post).toHaveBeenCalledWith('/layout/mode', { mode: 'forceDirected', transitionMs: 800 });
   });
 
   it('offers only modes the engine deserialises, each as itself', () => {
@@ -38,8 +39,8 @@ describe('layoutApi.setMode', () => {
 
   it('does not remap the two modes that used to be folded into others', async () => {
     await layoutApi.setMode('dagLeftRight', 500);
-    expect(post).toHaveBeenLastCalledWith('/api/layout/mode', { mode: 'dagLeftRight', transitionMs: 500 });
+    expect(post).toHaveBeenLastCalledWith('/layout/mode', { mode: 'dagLeftRight', transitionMs: 500 });
     await layoutApi.setMode('typeClustering', 500);
-    expect(post).toHaveBeenLastCalledWith('/api/layout/mode', { mode: 'typeClustering', transitionMs: 500 });
+    expect(post).toHaveBeenLastCalledWith('/layout/mode', { mode: 'typeClustering', transitionMs: 500 });
   });
 });

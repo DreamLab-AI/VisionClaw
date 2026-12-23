@@ -5,15 +5,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const put = vi.fn();
 const get = vi.fn();
-vi.mock('axios', () => {
-  const ax = {
+vi.mock('../../../services/api/UnifiedApiClient', async (original) => ({
+  ...(await original<typeof import('../../../services/api/UnifiedApiClient')>()),
+  unifiedApiClient: {
     get: (...a: unknown[]) => get(...a),
     put: (...a: unknown[]) => put(...a),
-    post: vi.fn().mockResolvedValue({ data: {} }),
-    interceptors: { request: { use: vi.fn() } },
-  };
-  return { default: ax, ...ax };
-});
+    post: vi.fn(),
+  },
+}));
 vi.mock('../../../services/nostrAuthService', () => ({
   nostrAuth: { isAuthenticated: () => false, getCurrentUser: () => null },
 }));
@@ -54,13 +53,13 @@ describe('rendering paths the server RenderingSettings struct does not have', ()
       { path: 'visualisation.rendering.labelLayoutEvery', value: 4 },
       { path: 'visualisation.rendering.ambientLightIntensity', value: 0.7 },
     ]);
-    const rendering = putBody('/api/settings/rendering');
+    const rendering = putBody('/settings/rendering');
     expect(rendering).toMatchObject({ ambientLightIntensity: 0.7 });
     expect(rendering).not.toHaveProperty('coder');
     expect(rendering).not.toHaveProperty('labelLayoutEvery');
     // agent colours are shared; the label-layout cadence is a per-device budget and stays in
     // this browser (one weak laptop must not change it for every viewer)
-    expect(putBody('/api/settings/visual')).toEqual({ rendering: { agentColors: { coder: '#13579b' } } });
+    expect(putBody('/settings/visual')).toEqual({ rendering: { agentColors: { coder: '#13579b' } } });
   });
 
   it('the per-device performance budgets have no server bucket', () => {
@@ -72,8 +71,8 @@ describe('rendering paths the server RenderingSettings struct does not have', ()
 
   it('the single-path writer routes the same way', async () => {
     await updateSettingByPath('visualisation.rendering.agentColors.queen', '#2468ac');
-    expect(putBody('/api/settings/visual')).toEqual({ rendering: { agentColors: { queen: '#2468ac' } } });
-    expect(putBody('/api/settings/rendering')).toBeUndefined();
+    expect(putBody('/settings/visual')).toEqual({ rendering: { agentColors: { queen: '#2468ac' } } });
+    expect(putBody('/settings/rendering')).toBeUndefined();
   });
 
   it('they are read back from the visual bucket on load, under the server rendering document', () => {
@@ -108,7 +107,7 @@ describe('visual-bucket paths outside the categories the loader reads', () => {
 
 describe('a failed single-path write is reported, not swallowed', () => {
   it('rejects so the caller (retry manager, setByPath) can record the loss', async () => {
-    put.mockRejectedValueOnce(Object.assign(new Error('boom'), { response: { status: 500 } }));
+    put.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
     await expect(updateSettingByPath('visualisation.glow.intensity', 0.5)).rejects.toThrow('boom');
   });
 });

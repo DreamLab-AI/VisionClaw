@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 9b98f7f389826bb1c70b0f6c13d1b92c7fcf5dc7
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -409,3 +409,9 @@ Re-verified 2026-11-20 at b188b0397: `git diff 7a6adcc83..b188b0397 -- client/sr
 The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from search results has a "Back to results" button that restores the scroll position, and its label follows an edit to the node. The seven sections, their order and the two-level rule are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
+
+`MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.
+
+**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
