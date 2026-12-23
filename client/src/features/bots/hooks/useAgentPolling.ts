@@ -216,11 +216,14 @@ export function useAgentPolling(options: UseAgentPollingOptions = {}) {
   }, []);
 
   
+  // Compared by value: `configure` restarts the loop, which polls at once, so a caller passing a new but
+  // equal object on every render would defeat both the interval and the backoff.
+  const configKey = config ? JSON.stringify(config) : '';
   useEffect(() => {
-    if (config) {
-      agentPollingService.configure(config);
+    if (configKey) {
+      agentPollingService.configure(JSON.parse(configKey) as Partial<PollingConfig>);
     }
-  }, [config]);
+  }, [configKey]);
 
   
   useEffect(() => {
