@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
+use crate::actors::gpu::analytics_telemetry::{record_execution, AnalyticsKernel, ExecutionPath};
 use crate::actors::messages::{
     CommunityDetectionAlgorithm, CommunityDetectionParams, RunCommunityDetection,
 };
@@ -47,7 +48,7 @@ pub struct CommunityDetectionResponse {
     pub error: Option<String>,
     /// Set when the answer did not come from the GPU kernel (the gated CPU path).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub execution_path: Option<crate::actors::gpu::analytics_telemetry::ExecutionPath>,
+    pub execution_path: Option<ExecutionPath>,
 }
 
 #[cfg(feature = "gpu")]
@@ -171,9 +172,10 @@ pub(crate) fn visible_community_response(
         algorithm: "louvain_local_moving".to_string(),
         processing_time_ms: start.elapsed().as_millis() as u64,
         error: None,
-        execution_path: Some(
-            crate::actors::gpu::analytics_telemetry::ExecutionPath::CpuVisibleSubgraph,
-        ),
+        execution_path: Some(record_execution(
+            AnalyticsKernel::Louvain,
+            ExecutionPath::CpuVisibleSubgraph,
+        )),
     }
 }
 

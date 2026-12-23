@@ -366,6 +366,7 @@ impl ClusteringActor {
         // cluster_id is a distinct field (invariant I-6) owned by K-means/DBSCAN; an
         // accepted community run clears it, because the client colours by cluster_id where
         // it is set and would keep showing the older grouping.
+        let mut accepted = false;
         let mut published_run: Option<Vec<(u32, u32)>> = None;
         if let Some(ref analytics_map) = self.node_analytics {
             let node_ids: Vec<u32> = slot_ids
@@ -373,7 +374,7 @@ impl ClusteringActor {
                 .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
                 .collect();
             if let Ok(mut map) = analytics_map.write() {
-                let accepted = apply_modularity_gate(&mut map, &node_ids, &ranks, modularity);
+                accepted = apply_modularity_gate(&mut map, &node_ids, &ranks, modularity);
                 // ADR-2206: record the run as the wire now carries it (post-gate ids), so
                 // communities keep a stable identity and clients can tell runs apart.
                 let published: Vec<(u32, u32)> = node_ids
@@ -398,10 +399,17 @@ impl ClusteringActor {
 
         // Observe after the analytics write guard is released: the registry is not
         // taken while the position broadcast's reader is blocked.
-        if let Some(published) = published_run {
-            if let Ok(mut reg) = crate::services::community_labels::registry().lock() {
+        if let Ok(mut reg) = crate::services::community_labels::registry().lock() {
+            if let Some(published) = published_run {
                 reg.observe(&published);
             }
+            reg.record_run(community_run(
+                &params.algorithm,
+                resolution,
+                modularity,
+                accepted,
+                &ranks,
+            ));
         }
 
         let stats = CommunityDetectionStats {
@@ -865,6 +873,31 @@ fn cluster_id_pairs(node_ids: &[u32], ranks: &[i32]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The record of a finished GPU community run, for `lastRun` on the labels endpoint.
+fn community_run(
+    algorithm: &CommunityDetectionAlgorithm,
+    resolution: f32,
+    modularity: f32,
+    accepted: bool,
+    ranks: &[i32],
+) -> crate::services::community_labels::CommunityRun {
+    let (algorithm, resolution) = match algorithm {
+        CommunityDetectionAlgorithm::Leiden => ("leiden", Some(resolution)),
+        CommunityDetectionAlgorithm::Louvain => ("louvain", Some(resolution)),
+        CommunityDetectionAlgorithm::LabelPropagation => ("label_propagation", None),
+    };
+    crate::services::community_labels::CommunityRun {
+        algorithm,
+        resolution,
+        modularity: Some(modularity),
+        accepted,
+        community_count: Some(ranks.iter().max().map_or(0, |&top| (top + 1) as usize)),
+        unassigned_count: Some(ranks.iter().filter(|&&rank| rank < 0).count()),
+        computed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        execution_path: ExecutionPath::Gpu,
+    }
+}
+
 /// Position-based clusters from one rank per slot (`< 0` = none). Linear in the node count.
 ///
 /// Coherence is `1 / (1 + mean distance to the centroid)` in [0.1, 1]: near 1 for a tight
@@ -1248,6 +1281,34 @@ mod numbering_tests {
         assert_eq!(communities[0].id, "1");
         assert_eq!(communities[0].nodes, vec![20, 21, 30]);
         assert_eq!(communities[1].id, "2");
+    }
+
+    #[test]
+    fn a_run_record_names_what_ran_and_counts_what_it_found() {
+        let run = community_run(
+            &CommunityDetectionAlgorithm::Leiden,
+            2.5,
+            0.41,
+            true,
+            &[0, 0, 1, -1],
+        );
+        assert_eq!(
+            (run.algorithm, run.resolution, run.modularity),
+            ("leiden", Some(2.5), Some(0.41))
+        );
+        assert_eq!(
+            (run.community_count, run.unassigned_count),
+            (Some(2), Some(1))
+        );
+        let lpa = community_run(
+            &CommunityDetectionAlgorithm::LabelPropagation,
+            1.0,
+            0.1,
+            false,
+            &[],
+        );
+        assert_eq!((lpa.algorithm, lpa.resolution), ("label_propagation", None));
+        assert_eq!((lpa.accepted, lpa.community_count), (false, Some(0)));
     }
 
     #[test]
