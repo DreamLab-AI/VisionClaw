@@ -4,3 +4,6 @@
 # GUT is vendored (pinned upstream tag, see README.md); other addons are installed, not committed.
 !gut/
 !gut/**
+# Ours: the Quest manifest entries (ADR-2242).
+!visionclaw_quest/
+!visionclaw_quest/**

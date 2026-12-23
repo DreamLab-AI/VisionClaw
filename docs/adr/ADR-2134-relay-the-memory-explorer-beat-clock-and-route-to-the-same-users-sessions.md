@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -198,3 +198,9 @@ The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`
 `pulse.rs` loses the unused `mic_enabled` getter. The beat clock and the route relay are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/rust/src/pulse.rs`: `77358b7fc` removes functions and signals that nothing called, here `mic_enabled`. The beat clock, the microphone gate and the relay are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -366,3 +366,9 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 `cloud_frame.rs` and `memory_route.rs` each lose one unused getter. The triangle layout and the cloud frame are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

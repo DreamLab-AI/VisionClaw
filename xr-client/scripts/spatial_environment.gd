@@ -75,13 +75,14 @@ func _ready() -> void:
     _eye_candy.setup(_scene)
     # An explicit environment value wins (a launch configuration); otherwise the
     # operator's stored HUD choice (xr_prefs.cfg, ADR-2189 audit finding 13); else
-    # the comfort defaults (reduced motion on, full visuals).
+    # the comfort defaults (reduced motion on, full visuals; low-cost visuals on Android).
     var motion_value := OS.get_environment("XR_REDUCED_MOTION").to_lower().strip_edges()
     var reduced: bool = XrPrefs.get_flag(XrPrefs.KEY_REDUCED_MOTION, true)
     if not motion_value.is_empty():
         reduced = motion_value not in ["0", "false", "off"]
     var quality_value := OS.get_environment("XR_VISUAL_QUALITY").to_lower().strip_edges()
-    var low_cost: bool = XrPrefs.get_flag(XrPrefs.KEY_LOW_COST, false)
+    # Off on a desktop; on where the headset does its own drawing, until measured there.
+    var low_cost: bool = XrPrefs.get_flag(XrPrefs.KEY_LOW_COST, OS.has_feature("android"))
     if not quality_value.is_empty():
         low_cost = quality_value == "low"
     set_visual_comfort(reduced, low_cost)

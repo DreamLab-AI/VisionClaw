@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 22ae8dbfa712c1a99a805bedf0529d6ee6f2bbd7
+verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -241,3 +241,15 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`: `AvatarSpawner` moves from `GraphRoot` to a new `PeersRoot` (ADR-2237). No material, light, palette, size or render setting in the scene changed. A person nearer than 0.9 m is drawn with a transparent material while they fade; the graph's own surfaces stay opaque.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`hud.gd`: the Help page and its hints follow what is in use, controllers or bare hands (ADR-2242); no control was added. The headless page-fit tests pass; they do not check the hand help, and its fit was checked by eye in software-GL captures only. `spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are now on **on Android only**; a desktop still starts with full visuals. No shader, shadow or screen effect was added.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`hud.gd`: wording of the bare-hand Help rows only. No control, material or effect changed.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

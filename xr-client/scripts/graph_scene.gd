@@ -18,6 +18,8 @@ const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
 const LinkPicker := preload("res://scripts/link_picker.gd")
+const HandInput := preload("res://scripts/hand_input.gd")
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
 
 const AVATAR_TEMPLATE_PATH := "res://scenes/Avatar.tscn"
 const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
@@ -88,6 +90,8 @@ const GRAB_RELEASE: float = 0.4
 # volume in the head-facing horizontal plane.
 const LOCOMOTION_SPEED: float = 1.5   # metres/second at full deflection
 const LOCOMOTION_DEADZONE: float = 0.15
+# One turn of a bare hand's sideways pull (== hand_gesture.rs TURN_DEG).
+const HAND_TURN_DEG: float = 30.0
 
 # Backend endpoint resolution (env-overridable). The Rust hot-path crate owns the
 # wire; GDScript only supplies URLs/credentials and pumps the inbox each frame.
@@ -492,14 +496,14 @@ func focus_ring_scale(node_id: int) -> float:
 	return maxf(_mark_scale(_focus_volume_of(node_id)), FOCUS_RING_MIN_SCALE)
 
 
-# Metres along the ray to the nearest agent body it passes through, or INF.
-func _agent_distance(origin: Vector3, dir: Vector3) -> float:
+# Metres along the ray to the nearest agent it passes within `radius` of, or INF.
+func _agent_distance(origin: Vector3, dir: Vector3, radius: float = AGENT_CORE_RADIUS) -> float:
 	var d: Vector3 = dir.normalized()
 	var best: float = INF
 	for agent_id: String in _agents:
 		var to: Vector3 = (_agents[agent_id] as Node3D).global_position - origin
 		var along: float = to.dot(d)
-		if along > 0.0 and along < best and (to - d * along).length() <= AGENT_CORE_RADIUS:
+		if along > 0.0 and along < best and (to - d * along).length() <= radius:
 			best = along
 	return best
 
@@ -1041,9 +1045,15 @@ var _hud_grab_controller: XRController3D = null
 var _hud_grab_offset: Transform3D = Transform3D.IDENTITY
 var _hud_cue: Label3D = null       # "look at the panel" line, fixed to the view
 var _hud_cue_left: float = 0.0     # seconds it still shows
+var _hud_cue_until_seen: bool = true  # goes as soon as the panel is in view
 # A Menu press this long summons the HUD.
 const MENU_HOLD_SEC: float = 0.6
 var _menu_held: float = 0.0
+# Bare hands (ADR-2242). While they are in use the controller nodes listen to them.
+var _hands: HandInput = null
+var _travel_marker: MeshInstance3D = null
+var _xr_focused: bool = true
+var _app_paused: bool = false
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
@@ -1355,7 +1365,7 @@ func _ready() -> void:
 	# NostrAuth.create always returns a signer (ephemeral if the secret is empty),
 	# so track whether a REAL secret was supplied: only then can NIP-98 authenticate
 	# as a power user; otherwise we fall back to the dev bearer (dev flow).
-	var _nostr_secret := OS.get_environment("XR_NOSTR_SECRET").strip_edges()
+	var _nostr_secret := HeadsetConfig.nostr_secret()
 	_nostr_secret_present = not _nostr_secret.is_empty()
 	_nostr_auth = NostrAuth.create(_nostr_secret)
 
@@ -1513,6 +1523,8 @@ func _ready() -> void:
 	_build_link_layer()
 	_start_native_shim()
 	_ensure_beat()
+	_build_hands()
+	_tune_standalone()
 	_connect_from_env()
 
 
@@ -1520,7 +1532,7 @@ func _ready() -> void:
 # caps, reconnect backoff, pins and generation. `_binary_client` is the
 # VisionClaw connection's client for the VisionClaw-only features.
 func _build_connections() -> void:
-	var secret: String = OS.get_environment("XR_NOSTR_SECRET")
+	var secret: String = HeadsetConfig.nostr_secret()
 	_vc_conn = BackendConnection.make(&"visionclaw", "visionclaw", _vc_base(), secret)
 	_cs_conn = BackendConnection.make(&"codescape", "codescape", _cs_base(), "")
 	for conn: Node in [_vc_conn, _cs_conn]:
@@ -1847,7 +1859,12 @@ func _on_xr_session_stopping() -> void:
 # App resumed or refocused (Android pause/resume, desktop focus): same as the XR
 # session coming back.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_RESUMED:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_app_paused = true
+		_apply_hands_focus()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_app_paused = false
+		_apply_hands_focus()
 		_resume_connections("app_resumed")
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_resume_connections("app_focus_in")
@@ -3141,8 +3158,8 @@ func _on_hud_join_requested(room_urn: String) -> void:
 	_attempt_connect()
 
 
-# Resolve graph/presence endpoints and credentials from the environment and open
-# both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
+# Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
+# headset's own settings) and open both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
 # paths are appended. Empty secret => anonymous graph stream / ephemeral Nostr
 # identity.
 func _connect_from_env() -> void:
@@ -3152,13 +3169,12 @@ func _connect_from_env() -> void:
 		base + PRESENCE_PATH,
 		_env_or("XR_ROOM_URN", DEFAULT_ROOM_URN),
 		_env_or("XR_DISPLAY_NAME", DEFAULT_DISPLAY_NAME),
-		OS.get_environment("XR_NOSTR_SECRET")
+		HeadsetConfig.nostr_secret()
 	)
 
 
 func _env_or(name: String, fallback: String) -> String:
-	var value: String = OS.get_environment(name)
-	return value if value != "" else fallback
+	return HeadsetConfig.value(name, fallback)
 
 
 # VisionClaw ws base: XR_BACKEND_WS (scheme+host+port).
@@ -3168,7 +3184,7 @@ func _vc_base() -> String:
 
 # Codescape ws base: XR_CODESCAPE_WS, else XR_BACKEND_WS + CODESCAPE_PATH (once).
 func _cs_base() -> String:
-	var explicit: String = OS.get_environment("XR_CODESCAPE_WS")
+	var explicit: String = HeadsetConfig.value("XR_CODESCAPE_WS")
 	if explicit != "":
 		return BackendConnection.with_backend_prefix(explicit, "codescape")
 	return BackendConnection.with_backend_prefix(_env_or("XR_BACKEND_WS", DEFAULT_BACKEND_WS), "codescape")
@@ -3270,6 +3286,7 @@ func _physics_process(delta: float) -> void:
 		conn.poll(delta)
 	if _presence_client != null and _presence_client.has_method("poll"):
 		_presence_client.poll()
+	_update_hands(delta)
 	_update_start(delta)
 	_send_own_pose()
 	_update_lod()
@@ -3331,6 +3348,7 @@ func _physics_process(delta: float) -> void:
 	# Rust node drag looks at it.
 	_update_volume_trigger()
 	_update_interaction()
+	_update_hand_travel(delta)
 	_update_hover_highlight()
 	_update_px_per_rad(delta)
 	if _hl_count > 0:
@@ -3349,6 +3367,177 @@ func _physics_process(delta: float) -> void:
 		_update_proximity_labels()
 		_reconcile_embodiment()
 		_update_swarm_roster()
+
+
+# --- bare hands (ADR-2242; hand_input.gd) ---------------------------------------
+
+func _build_hands() -> void:
+	var origin: Node3D = get_node_or_null("XROrigin3D")
+	if origin == null or left_controller == null or right_controller == null:
+		return
+	_hands = HandInput.new()
+	_hands.name = "Hands"
+	origin.add_child(_hands)
+	_hands.setup([left_controller, right_controller] as Array[XRController3D])
+	_hands.source_changed.connect(_on_input_source_changed)
+	var xr: XRInterface = XRServer.find_interface("OpenXR")
+	if xr != null and xr.has_signal("session_focussed"):
+		xr.connect("session_focussed", _set_hands_focus.bind(true))
+		for lost: String in ["session_visible", "session_stopping"]:
+			xr.connect(lost, _set_hands_focus.bind(false))
+
+
+func _set_hands_focus(on: bool) -> void:
+	_xr_focused = on
+	_apply_hands_focus()
+
+
+func _apply_hands_focus() -> void:
+	if _hands != null:
+		_hands.set_focused(_xr_focused and not _app_paused)
+
+
+func _update_hands(delta: float) -> void:
+	var cam: XRCamera3D = _find_xr_camera()
+	if _hands == null or cam == null:
+		return
+	# What a finger may press. The open menu is modal, as it is for a ray.
+	var panels: Array[Dictionary] = []
+	if not _hands.any_hand():
+		pass
+	elif _radial != null and _radial.visible:
+		panels.append({"node": _radial.get_node("MenuPanel"), "size": Vector2.ONE * RADIAL_QUAD})
+	elif hud != null and hud.is_visible_in_tree():
+		panels.append({"node": hud.get_node("HudPanel"), "size": Vector2(HUD_QUAD_W, HUD_QUAD_H)})
+	_hands.step(delta, cam.transform, panels)
+	if _hands.summons() and _hud_grab_controller == null:  # not out of the hand carrying it
+		if _radial != null and _radial.visible:
+			_radial.close()
+		summon_hud()
+
+
+func _on_input_source_changed(bare_hands: bool) -> void:
+	if hud != null and hud.has_method("set_bare_hands"):
+		hud.set_bare_hands(bare_hands)
+	if bare_hands:
+		_say_in_view("Point and pinch to select\nHold an open palm to your face for the panel")
+	elif _hud_cue != null:
+		_hud_cue.visible = false
+
+
+# A bare hand's pinch at nothing moves the user: at the floor it teleports on release,
+# elsewhere a sideways pull turns. Controllers keep their sticks.
+func _update_hand_travel(delta: float) -> void:
+	if _hands == null:
+		return
+	var at := Vector3.INF
+	for hand: int in 2:
+		var controller: XRController3D = _ctrl_at(hand)
+		var free: bool = _any_grab_id() == -1 and not _two_hand_active and _box_grab_ctrl == null \
+				and _hud_grab_controller == null
+		if not _hands.travelling(hand):
+			if free and _hands.is_hand(hand) and _press[hand].edge and _trigger_claim[hand] == "none" \
+					and not _hands.travelling(1 - hand) and not _agent_in_ray(controller) \
+					and not _meant_for_a_panel(controller):
+				_hands.travel_begin(hand)
+			continue
+		if not free or not _press[hand].down or _trigger_claim[hand] != "none":
+			var to: Vector3 = _hands.travel_end(hand, free and not _press[hand].down and _hand_tracked(controller))
+			if to.is_finite():
+				_travel_to(to)
+			continue
+		var turns: int = _hands.travel_hold(hand, _find_xr_camera().transform, delta)
+		if turns != 0:
+			_snap_turn(turns)
+		var target: Vector3 = _hands.travel_target(hand)
+		if target.is_finite():
+			at = target
+	_show_travel_marker(at)
+
+
+# A pinch near a panel was meant for it: none moves the user while the menu is open (it is
+# modal), nor when the ray passes just off the panel's edge.
+func _meant_for_a_panel(controller: XRController3D) -> bool:
+	if _radial != null and _radial.visible:
+		return true
+	if hud == null or not hud.is_visible_in_tree():
+		return false
+	return _panel_ray_distance(controller, hud.get_node_or_null("HudPanel") as Node3D,
+			HUD_QUAD_W * HUD_MISS_MARGIN, HUD_QUAD_H * HUD_MISS_MARGIN) != INF
+
+
+# Whether a press along this ray could select an agent (the arbiter's wider reach).
+func _agent_in_ray(controller: XRController3D) -> bool:
+	return _agent_distance(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS) != INF
+
+
+# Puts the user's feet at a floor point, in the dark. Refused during a room transition.
+func _travel_to(floor_point: Vector3) -> void:
+	var move := func() -> void:
+		var origin: Node3D = $XROrigin3D
+		var step: Vector3 = floor_point - _find_xr_camera().global_position
+		_teleport_active = false  # a glide under way would put the rig back
+		origin.global_position += Vector3(step.x, 0.0, step.z)
+	if _portals == null:
+		move.call()
+	else:
+		_portals.change_in_dark(move)
+
+
+# Turns the user about their own head, `turns` steps to the right.
+func _snap_turn(turns: int) -> void:
+	_teleport_active = false  # a glide under way would undo the turn
+	var origin: Node3D = $XROrigin3D
+	var head: Vector3 = _find_xr_camera().global_position
+	var about := Transform3D(Basis(Vector3.UP, deg_to_rad(-HAND_TURN_DEG * turns)), Vector3.ZERO)
+	origin.global_transform = Transform3D(Basis.IDENTITY, head) * about * Transform3D(Basis.IDENTITY, -head) \
+			* origin.global_transform
+
+
+func _show_travel_marker(at: Vector3) -> void:
+	if not at.is_finite():
+		if _travel_marker != null:
+			_travel_marker.visible = false
+		return
+	if _travel_marker == null:
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.20
+		ring.outer_radius = 0.24
+		ring.rings = 24
+		ring.ring_segments = 4
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = RAY_ACTIVE_COLOR
+		ring.material = mat
+		_travel_marker = MeshInstance3D.new()
+		_travel_marker.name = "TravelMarker"
+		_travel_marker.mesh = ring
+		_travel_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_travel_marker)
+	_travel_marker.global_position = at + Vector3.UP * 0.01
+	_travel_marker.visible = true
+
+
+# A headset running on its own (Quest) offers several display rates and starts at a low one.
+# The scene steps in the physics frame, so that follows the display. A tethered headset is
+# left to its runtime.
+func _tune_standalone() -> void:
+	if not OS.has_feature("android"):
+		return
+	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+	if xr == null:
+		return
+	xr.session_begun.connect(_apply_refresh_rate)
+	xr.refresh_rate_changed.connect(func(hz: float) -> void: Engine.physics_ticks_per_second = roundi(hz))
+	_apply_refresh_rate()
+
+
+func _apply_refresh_rate() -> void:
+	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+	var hz: float = HeadsetConfig.pick_refresh_rate(xr.get_available_display_refresh_rates())
+	if hz > 0.0:
+		xr.display_refresh_rate = hz
+		Engine.physics_ticks_per_second = roundi(hz)
 
 
 # Trackpad/stick locomotion: slide the XR rig through the graph. Either wand's
@@ -3400,13 +3589,20 @@ func _reparent_hud_to_world() -> void:
 # How far in front of the eyes a summoned panel stands, and how far below them.
 const HUD_SUMMON_M: float = 1.0
 const HUD_SUMMON_DROP_M: float = 0.1
+# Size and distance of a panel summoned by a bare hand: 0.55 m away, where a finger reaches it.
+const HUD_TOUCH_SCALE: float = 0.55
+# How near the panel's face a bare fist must close to pick it up.
+const HUD_HAND_GRAB_M: float = 0.1
+# How much wider and taller than itself the panel is to a pinch that would move the user.
+const HUD_MISS_MARGIN: float = 1.4
 # A panel centre within this angle of the view direction counts as seen.
 const HUD_SEEN_DEG: float = 35.0
 const HUD_CUE_SEC: float = 8.0
 
 
 ## Brings the HUD panel in front of the user, upright and facing them. Only ever on
-## request (a long press on Menu): the panel never moves by itself.
+## request (a long press on Menu, or an open palm held up): the panel never moves by itself.
+## For bare hands it comes within a finger's reach, scaled down to look the same size.
 func summon_hud() -> void:
 	var cam: XRCamera3D = _find_xr_camera()
 	var panel: Node3D = hud.get_node_or_null("HudPanel") as Node3D if hud != null else null
@@ -3418,9 +3614,10 @@ func summon_hud() -> void:
 		fwd = cam.global_transform.basis.y * Vector3(1.0, 0.0, 1.0)  # looking straight down or up
 	fwd = fwd.normalized()
 	_hud_grab_controller = null
-	var at: Vector3 = cam.global_position + fwd * HUD_SUMMON_M + Vector3.DOWN * HUD_SUMMON_DROP_M
+	var size: float = HUD_TOUCH_SCALE if _hands != null and _hands.any_hand() else 1.0
+	var at: Vector3 = cam.global_position + (fwd * HUD_SUMMON_M + Vector3.DOWN * HUD_SUMMON_DROP_M) * size
 	# The quad faces its +Z, so -Z points away from the user.
-	var want := Transform3D(Basis.looking_at(fwd, Vector3.UP), at)
+	var want := Transform3D(Basis.looking_at(fwd, Vector3.UP).scaled(Vector3.ONE * size), at)
 	var panel_in_hud: Transform3D = hud.global_transform.affine_inverse() * panel.global_transform
 	hud.global_transform = want * panel_in_hud.orthonormalized().affine_inverse()
 	hud.visible = true
@@ -3442,8 +3639,17 @@ func _hud_in_view() -> bool:
 func _cue_hud(text: String) -> void:
 	_pulse(left_controller, 0.4, 0.08)
 	_pulse(right_controller, 0.4, 0.08)
+	if _hud_in_view():
+		return
+	var how: String = "Hold an open palm to your face" if _hands != null and _hands.any_hand() else "Hold Menu"
+	_say_in_view("%s\n%s to bring the panel here" % [text, how], true)
+
+
+# A line in the view until it ages out: low down, going once the panel is seen, or, for one
+# that must be read with the panel open, clear above where a summoned panel sits.
+func _say_in_view(text: String, until_seen: bool = false) -> void:
 	var cam: XRCamera3D = _find_xr_camera()
-	if cam == null or _hud_in_view():
+	if cam == null:
 		return
 	if _hud_cue == null:
 		_hud_cue = Label3D.new()
@@ -3454,18 +3660,19 @@ func _cue_hud(text: String) -> void:
 		_hud_cue.no_depth_test = true
 		_hud_cue.render_priority = 21
 		_hud_cue.outline_render_priority = 20
-		_hud_cue.position = Vector3(0.0, -0.3, -1.2)
 		cam.add_child(_hud_cue)
-	_hud_cue.text = "%s\nHold Menu to bring the panel here" % text
+	_hud_cue.text = text
+	_hud_cue.position = Vector3(0.0, -0.3 if until_seen else 0.5, -1.2)
 	_hud_cue.visible = true
 	_hud_cue_left = HUD_CUE_SEC
+	_hud_cue_until_seen = until_seen
 
 
 func _update_hud_cue(delta: float) -> void:
 	if _hud_cue == null or not _hud_cue.visible:
 		return
 	_hud_cue_left -= delta
-	if _hud_cue_left <= 0.0 or _hud_in_view():
+	if _hud_cue_left <= 0.0 or (_hud_cue_until_seen and _hud_in_view()):
 		_hud_cue.visible = false
 
 
@@ -3505,11 +3712,22 @@ func _update_hud_grab() -> void:
 		# Only a squeeze that begins at the panel picks it up; a closed hand passing by does not.
 		if not _grip[_hand_of(controller)].edge:
 			continue
-		if controller.global_position.distance_to(panel_pos) < 0.4:
+		if _near_panel_to_grab(controller, panel, panel_pos):
 			_hud_grab_controller = controller
 			_hud_grab_offset = controller.global_transform.affine_inverse() * hud.global_transform
 			_pulse(controller, 0.4, 0.05)
 			break
+
+
+# Whether a squeeze here picks the panel up: within 40 cm of its centre for a controller. A
+# panel summoned to a bare hand hangs where both hands work, so a hand must be at its face.
+func _near_panel_to_grab(controller: XRController3D, panel: Node3D, panel_pos: Vector3) -> bool:
+	if panel == null or _hands == null or not _hands.is_hand(_hand_of(controller)):
+		return controller.global_position.distance_to(panel_pos) < 0.4
+	var local: Vector3 = panel.global_transform.affine_inverse() * controller.global_position
+	var half := Vector3(HUD_QUAD_W, HUD_QUAD_H, 0.0) * 0.5
+	var nearest: Vector3 = panel.global_transform * local.clamp(-half, half)
+	return controller.global_position.distance_to(nearest) < HUD_HAND_GRAB_M
 
 
 # Wand-ray → HUD SubViewport input forwarding. The HUD is a SubViewport rendered
@@ -3906,6 +4124,8 @@ func _tick_frame_budget(delta: float) -> void:
 		calls += int(_link_layer.draw_calls())
 	if int(layers["hulls"]) > 0:
 		calls += 1
+	if _hands != null:
+		calls += _hands.draw_calls()
 	layers["draw_calls"] = calls
 	var measured: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	var bursts_on: bool = _beat != null and bool(_beat.get("bursts_enabled"))
@@ -4295,7 +4515,7 @@ func _ensure_controller_rays() -> void:
 			ray = make_aim_ray(RAY_LENGTH)
 			controller.add_child(ray)
 		var active: bool = controller.get_is_active()
-		ray.visible = active
+		ray.visible = active and (_hands == null or _hands.shows_ray(_hand_of(controller)))
 		if active:
 			var cur_mat := ray.material_override as StandardMaterial3D
 			if cur_mat != null:
@@ -4305,7 +4525,7 @@ func _ensure_controller_rays() -> void:
 
 
 func _pulse(controller: XRController3D, amplitude: float, duration_sec: float) -> void:
-	if not _haptics_on:
+	if not _haptics_on or (_hands != null and controller != null and _hands.is_hand(_hand_of(controller))):
 		return
 	if controller != null and controller.get_is_active():
 		controller.trigger_haptic_pulse("haptic", 0.0, amplitude, duration_sec, 0.0)
@@ -4840,7 +5060,9 @@ func _update_selection(delta: float) -> void:
 		radii.append(AGENT_SELECT_RADIUS)
 	_selection.set_candidates(ids, positions, radii)
 
-	_selection.tick(not any_controller, Time.get_ticks_usec(), int(delta * 1_000_000.0))
+	# Bare hands out of the cameras' sight are still in use: a stare then selects nothing.
+	var hands_free: bool = not any_controller and not (_hands != null and _hands.any_hand())
+	_selection.tick(hands_free, Time.get_ticks_usec(), int(delta * 1_000_000.0))
 
 	if hud != null and hud.has_method("set_dwell_charge") and _selection.has_method("charge_ratio"):
 		hud.set_dwell_charge(_selection.charge_ratio())
@@ -5127,13 +5349,17 @@ func _send_own_pose() -> void:
 		return
 	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
 	var head: Transform3D = to_room * cam.global_transform
-	var left: Transform3D = to_room * left_controller.global_transform
-	var right: Transform3D = to_room * right_controller.global_transform
+	var left: Transform3D = to_room * _presence_pose(0)
+	var right: Transform3D = to_room * _presence_pose(1)
 	_presence_client.send_pose(
 			head.origin, head.basis.get_rotation_quaternion(),
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
 			left_controller.get_is_active(), right_controller.get_is_active())
+
+
+func _presence_pose(hand: int) -> Transform3D:
+	return _ctrl_at(hand).global_transform if _hands == null else _hands.presence_pose(hand)
 
 
 func _clear_avatars() -> void:
