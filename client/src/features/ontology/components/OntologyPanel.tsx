@@ -1,114 +1,79 @@
-import React from 'react';
-import { Card } from '../../design-system/components/Card';
+import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '../../design-system/components/Card';
 import { Button } from '../../design-system/components/Button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../design-system/components/Tabs';
+import { Input } from '../../design-system/components/Input';
+import { Label } from '../../design-system/components/Label';
+import { useSettingsStore } from '../../../store/settingsStore';
 import { ValidationStatus } from './ValidationStatus';
-import { ConstraintGroupControl } from './ConstraintGroupControl';
 import { OntologyMetrics } from './OntologyMetrics';
 import { useOntologyStore } from '../store/useOntologyStore';
 import { useOntologyWebSocket } from '../hooks/useOntologyWebSocket';
-import { Upload, RefreshCw } from 'lucide-react';
-import { createLogger } from '../../../utils/loggerConfig';
+import { fetchLoadedOntologies } from '../services/validationService';
 
-const logger = createLogger('OntologyPanel');
+/**
+ * Validate, for users who may. The server validates only an ontology that was loaded
+ * through its API, and has no route that lists their ids, so the id is typed.
+ */
+function ValidateControl() {
+  const { phase, requestedId: lastId, validate } = useOntologyStore();
+  const [typed, setTyped] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<number | null | undefined>(undefined);
+  const id = (typed ?? lastId ?? '').trim();
 
-export function OntologyPanel() {
-  const { loaded, validating, constraintGroups, loadOntology, validateOntology } = useOntologyStore();
-  const [selectedFile, setSelectedFile] = React.useState<string>('');
-  const [loading, setLoading] = React.useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchLoadedOntologies().catch(() => null).then((n) => { if (!cancelled) setLoaded(n); });
+    return () => { cancelled = true; };
+  }, []);
 
-  useOntologyWebSocket();
-
-  const handleLoadOntology = async () => {
-    if (!selectedFile) return;
-
-    setLoading(true);
-    try {
-      await loadOntology(selectedFile);
-    } catch (error) {
-      logger.error('Failed to load ontology:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleValidate = async () => {
-    try {
-      await validateOntology();
-    } catch (error) {
-      logger.error('Failed to validate:', error);
-    }
-  };
+  const reason =
+    loaded === undefined ? 'Checking which ontologies the server has loaded…'
+    : loaded === 0 ? 'The server has no ontology loaded for validation. Load one through its API first.'
+    : loaded === null ? 'The server did not say how many ontologies are loaded.'
+    : `The server has ${loaded} ${loaded === 1 ? 'ontology' : 'ontologies'} loaded for validation. Enter the id it returned on load.`;
 
   return (
-    <Card className="w-full max-w-4xl p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">Ontology Management</h2>
-        <ValidationStatus />
+    <form
+      className="space-y-2"
+      onSubmit={(e) => { e.preventDefault(); if (id) void validate(id); }}
+    >
+      <Label htmlFor="validate-ontology-id">Ontology id</Label>
+      <div className="space-y-2">
+        <Input
+          id="validate-ontology-id"
+          value={typed ?? lastId ?? ''}
+          onChange={(e) => setTyped(e.target.value)}
+          disabled={loaded === 0}
+          aria-describedby="validate-reason"
+        />
+        <Button type="submit" variant="outline" disabled={!id || !loaded || phase === 'running'}>
+          <RefreshCw className={`w-4 h-4 mr-2 ${phase === 'running' ? 'animate-spin' : ''}`} aria-hidden="true" />
+          Validate
+        </Button>
       </div>
+      <p id="validate-reason" className="text-xs text-muted-foreground">{reason}</p>
+    </form>
+  );
+}
 
-      <Tabs defaultValue="overview" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="constraints">Constraints</TabsTrigger>
-          <TabsTrigger value="metrics">Metrics</TabsTrigger>
-        </TabsList>
+export function OntologyPanel() {
+  const canValidate = useSettingsStore((s) => s.isPowerUser);
+  useOntologyWebSocket();
 
-        <TabsContent value="overview" className="space-y-4">
-          <div className="space-y-4">
-            <div className="flex gap-4">
-              <input
-                type="text"
-                placeholder="Ontology file URL or path"
-                value={selectedFile}
-                onChange={(e) => setSelectedFile(e.target.value)}
-                className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <Button
-                onClick={handleLoadOntology}
-                disabled={!selectedFile || loading || validating}
-              >
-                <Upload className="w-4 h-4 mr-2" />
-                Load Ontology
-              </Button>
-            </div>
-
-            {loaded && (
-              <div className="flex gap-4">
-                <Button
-                  onClick={handleValidate}
-                  disabled={validating}
-                  variant="outline"
-                >
-                  <RefreshCw className={`w-4 h-4 mr-2 ${validating ? 'animate-spin' : ''}`} />
-                  Validate
-                </Button>
-              </div>
-            )}
-
-            <OntologyMetrics />
-          </div>
-        </TabsContent>
-
-        <TabsContent value="constraints" className="space-y-4">
-          <div className="space-y-2">
-            <h3 className="text-lg font-semibold">Constraint Groups</h3>
-            <p className="text-sm text-gray-600">
-              Enable or disable constraint groups and adjust their strength
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            {constraintGroups.map((group) => (
-              <ConstraintGroupControl key={group.id} group={group} />
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="metrics" className="space-y-4">
-          <OntologyMetrics detailed />
-        </TabsContent>
-      </Tabs>
-    </Card>
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader><CardTitle>Ontology counts</CardTitle></CardHeader>
+        <CardContent><OntologyMetrics /></CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle>Validation</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {canValidate && <ValidateControl />}
+          <ValidationStatus />
+        </CardContent>
+      </Card>
+    </div>
   );
 }

@@ -34,7 +34,7 @@ export async function loadGraphView(
   return solidPodService.loadGraphView(name);
 }
 
-export async function listGraphViews(): Promise<string[]> {
+export async function listGraphViews(): Promise<string[] | null> {
   return solidPodService.listGraphViews();
 }
 

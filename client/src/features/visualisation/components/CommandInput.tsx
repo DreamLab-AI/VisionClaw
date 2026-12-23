@@ -8,7 +8,12 @@ import { commandRegistry } from '../../command-palette/CommandRegistry';
 import { planJevCommand, type JevReview } from '../../../services/jev/commandFlow';
 import { applySettingWrites, physicsWrites, type SettingWrite } from '../../control-center/state/settingWrites';
 import { planInsightIntent } from './insightIntents';
+import { runGrouping } from '../../control-center/hooks/useGroupingRun';
+import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
+import type { InsightAnswer } from './insightAnalysis';
+import { AnswerNodes } from './AnswerNodes';
+import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
 
@@ -23,6 +28,8 @@ interface StatusLine {
   /** An answer to the user's question: stays readable until the next command.
    *  Progress lines ("Processing…", "Configuration applied") fade out. */
   isAnswer?: boolean;
+  /** Concepts the answer names, drawn as links and offered as a filter. */
+  about?: InsightAnswer;
 }
 
 // ---------------------------------------------------------------------------
@@ -48,6 +55,8 @@ function validateCommand(cmd: string): { valid: boolean; message: string } {
   return { valid: true, message: '' };
 }
 
+type ActionAnswer = string | InsightAnswer;
+
 interface SettingsAction {
   description: string;
   /**
@@ -56,13 +65,15 @@ interface SettingsAction {
    * exactly as if the user had moved the control in the settings panel.
    */
   writes?: SettingWrite[];
-  /** Non-setting server actions only (e.g. running a clustering job). */
+  /** A grouping run, followed to its outcome; a failed run fails the command. */
+  grouping?: { method: string; params: Record<string, number> };
+  /** Non-setting server actions only (e.g. an analytics request). */
   endpoint?: string;
   method?: string;
   body?: Record<string, unknown>;
-  localAction?: () => void | string | undefined | Promise<void | string | undefined>;
-  /** Runs with the endpoint's response body; a returned string becomes a status line. */
-  afterRequest?: (response: unknown) => Promise<string | undefined>;
+  localAction?: () => void | ActionAnswer | undefined | Promise<void | ActionAnswer | undefined>;
+  /** Runs with the endpoint's response body; what it returns becomes a status line. */
+  afterRequest?: (response: unknown) => Promise<ActionAnswer | undefined>;
   /** The description is an answer to the user's question, not a progress line. */
   isAnswer?: boolean;
   /** A failure is reported as a status line and the remaining actions still run.
@@ -131,8 +142,8 @@ function buildSettingsContext(): string {
 // through the existing /api/settings/* REST API.
 async function dispatchToSettingsLLM(
   command: string,
-  addStatus: (text: string) => void,
-): Promise<void> {
+  addStatus: (text: string, isAnswer?: boolean) => void,
+): Promise<boolean> {
   addStatus('Asking the settings assistant to interpret your request...');
   try {
     const res = await unifiedApiClient.post<{
@@ -143,10 +154,14 @@ async function dispatchToSettingsLLM(
     const envelope = res.data ?? {};
     const payload = envelope.data ?? envelope;
     if (payload.taskId) {
-      addStatus(`Settings assistant working (task ${String(payload.taskId).slice(0, 8)})...`);
-    } else if (payload.message) {
-      addStatus(payload.message);
+      // The assistant works on its own and does not report back here.
+      addStatus(
+        `Sent to the settings assistant (task ${String(payload.taskId).slice(0, 8)}). Any change it makes will appear in the view.`,
+        true,
+      );
+      return true;
     }
+    addStatus(payload.message ?? 'The settings assistant did not take the request');
   } catch (e) {
     const status = (e as { status?: number } | null)?.status;
     addStatus(
@@ -155,7 +170,15 @@ async function dispatchToSettingsLLM(
         : `Settings assistant error: ${e instanceof Error ? e.message : 'unknown'}`,
     );
   }
+  addStatus(NOTHING_CHANGED, true);
+  return false;
 }
+
+/** Shown when a command was not carried out: what the box can do without the assistant. */
+const NOTHING_CHANGED =
+  'Nothing was changed. This box understands: spread out, tight, damp; show or hide labels, hulls, '
+  + 'orphans, knowledge or ontology; edge opacity 40%; group by topic; find a concept; what are the '
+  + 'main themes; which concepts are outliers; show agents.';
 
 /** Edge Opacity slider range (registry look.ts `edgeOpacity`): 0 to 0.3. */
 const EDGE_OPACITY_MAX = 0.3;
@@ -232,18 +255,9 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     }
   }
 
-  // Physics: repulsion. "separate"/"split" are NOT routed here — those move the
-  // two graphs apart via the dual-graph disc projection below, not the repulsion
-  // force constant.
-  if (lower.includes('repul') || lower.includes('spread')) {
-    const increase = lower.includes('increase') || lower.includes('more') || lower.includes('spread');
-    // The Spread dial owns these numbers: the same transfer function the dock uses.
-    const t = increase ? 0.9 : 0.15;
-    actions.push({
-      description: `Setting Spread to ${Math.round(t * 100)}%`,
-      writes: MACROS_BY_ID.density.apply(t),
-    });
-  }
+  // Spread, tight and damp: written to the values that act in the current mode.
+  const readSetting = (path: string) => useSettingsStore.getState().get(path as never) as unknown;
+  actions.push(...planLayoutCommands(lower, readSetting));
 
   // Disc shape (ADR-2135). The knowledge graph, the ontology and the memory cloud are
   // always apart at a fixed separation (not a setting); axisCompressionZ (1.0 = fully
@@ -272,25 +286,6 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
         writes: physicsWrites(discBody),
       });
     }
-  }
-
-  // Physics: spring / attract / tight / compact
-  if (lower.includes('spring') || lower.includes('attract') || lower.includes('tight') || lower.includes('compact')) {
-    const increase = lower.includes('increase') || lower.includes('more') || lower.includes('tight') || lower.includes('compact');
-    const value = increase ? 5.0 : 1.0;
-    actions.push({
-      description: `Setting spring strength to ${value}`,
-      writes: physicsWrites({ springK: value }),
-    });
-  }
-
-  // Physics: damping
-  if (lower.includes('damp')) {
-    const value = lower.includes('increase') || lower.includes('more') ? 0.8 : 0.3;
-    actions.push({
-      description: `Setting damping to ${value}`,
-      writes: physicsWrites({ damping: value }),
-    });
   }
 
   // Visibility: knowledge
@@ -351,6 +346,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
       description:
         'Node opacity is not a setting: nodes are drawn opaque. Edge Opacity (Look › Edges) and '
         + 'Gem Transmission (Look › Close-up nodes) are the nearest controls.',
+      isAnswer: true,
     });
   }
 
@@ -376,6 +372,10 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
         springK: DEFAULT_PHYSICS_SETTINGS.springK,
         damping: DEFAULT_PHYSICS_SETTINGS.damping,
         restLength: DEFAULT_PHYSICS_SETTINGS.restLength,
+        // What Spread, tight and damp write while LinLog Mode and Adaptive Speed are on.
+        scalingRatio: DEFAULT_PHYSICS_SETTINGS.scalingRatio,
+        centerGravityK: DEFAULT_PHYSICS_SETTINGS.centerGravityK,
+        globalSpeed: DEFAULT_PHYSICS_SETTINGS.globalSpeed,
         maxVelocity: DEFAULT_PHYSICS_SETTINGS.maxVelocity,
       }),
     });
@@ -391,35 +391,34 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     });
   }
 
-  // Grouping — spatial K-means vs topological communities (unified run endpoint)
-  if (lower.includes('kmeans') || lower.includes('louvain') || lower.includes('spectral')) {
+  // Grouping. The run comes first and is awaited: colouring by a grouping that did
+  // not happen would show nothing, so a failed run stops the steps after it.
+  const namesMethod = lower.includes('kmeans') || lower.includes('louvain') || lower.includes('spectral');
+  const groupsBy = (lower.includes('semantic') && lower.includes('cluster')) || lower.includes('group by');
+  if (namesMethod || groupsBy) {
     const isKmeans = lower.includes('kmeans');
     actions.push({
       description: isKmeans ? 'Running K-means grouping' : 'Running community grouping',
-      endpoint: '/api/analytics/clustering/run',
-      method: 'POST',
-      body: isKmeans
+      grouping: isKmeans
         ? { method: 'kmeans', params: { numClusters: 6 } }
         : { method: 'communities', params: { resolution: 1.0 } },
     });
-  }
-
-  // Semantic clusters — "create semantic clusters", "group by topic", "cluster"
-  if ((lower.includes('semantic') && lower.includes('cluster')) || lower.includes('group by')) {
-    actions.push({
-      description: 'Enabling community cohesion + Leiden detection',
-      writes: physicsWrites({ clusterStrength: 0.005, clusteringAlgorithm: 'leiden', clusteringResolution: 1.0, clusteringIterations: 50 }),
-    });
-    actions.push({
-      description: 'Enabling cluster visualization',
-      // (The retired qualityGates.semanticForces write is gone: ADR-2140 moved it into physics.semantic.)
-      writes: [
-        // ADR-2189: "show clusters" is Explore › Colour by = Cluster (the old toggle
-        // coloured nothing; the colour scheme's cluster branch skips knowledge nodes).
-        { path: 'visualisation.graphView.explore.colorBy', value: 'cluster' },
-        { path: 'visualisation.clusterHulls.enabled', value: true },
-      ],
-    });
+    if (groupsBy) {
+      actions.push({
+        description: 'Pulling each group together',
+        writes: physicsWrites({ clusterStrength: 0.005, clusteringAlgorithm: 'leiden', clusteringResolution: 1.0, clusteringIterations: 50 }),
+      });
+      actions.push({
+        description: 'Colouring by group, with hulls',
+        writes: [
+          // K-means fills cluster_id and community detection fills community_id, so the
+          // colour and the hulls must read the one this run wrote.
+          { path: 'visualisation.graphView.explore.colorBy', value: isKmeans ? 'cluster' : 'community' },
+          { path: 'visualisation.clusterHulls.enabled', value: true },
+          ...(isKmeans ? [] : [{ path: 'visualisation.clusterHulls.communityFallback', value: true }]),
+        ],
+      });
+    }
   }
 
   // "less overwhelming labels", "fewer labels", "reduce label clutter"
@@ -427,7 +426,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: 'Fewer labels: lowering the overview label budget',
       // The Labels dial owns the number (ADR-2186 budget).
-      writes: [...MACROS_BY_ID.focus.apply(0.15), { path: 'visualisation.graphs.knowledge.labels.showMetadata', value: false }],
+      writes: [...MACROS_BY_ID.focus.apply(0.15, readSetting), { path: 'visualisation.graphs.knowledge.labels.showMetadata', value: false }],
     });
   }
 
@@ -435,7 +434,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
   if ((lower.includes('more') || lower.includes('bigger') || lower.includes('read')) && lower.includes('label')) {
     actions.push({
       description: 'More labels: raising the overview label budget',
-      writes: [...MACROS_BY_ID.focus.apply(0.8), { path: 'visualisation.graphs.knowledge.labels.enableLabels', value: true }],
+      writes: [...MACROS_BY_ID.focus.apply(0.8, readSetting), { path: 'visualisation.graphs.knowledge.labels.enableLabels', value: true }],
     });
   }
 
@@ -470,7 +469,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     const searchTerm = cmd.replace(/^(focus|find|search)\s*(on|for)?\s*/i, '').trim();
     if (searchTerm.length > 1) {
       actions.push({
-        description: `Searching for "${searchTerm}" — use the graph to navigate`,
+        description: `Searching for "${searchTerm}"`,
         localAction: () => {
           // Dispatch a custom event that the graph can listen for
           window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { query: searchTerm } }));
@@ -485,26 +484,27 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: `Saving graph view "${viewName}" to your Pod`,
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const ss = useSettingsStore.getState();
-          const settings = ss?.settings;
-          const viewData = {
-            filters: settings?.nodeFilter,
-            physics: {
-              repelK: settings?.visualisation?.graphs?.knowledge?.physics?.repelK,
-              springK: settings?.visualisation?.graphs?.knowledge?.physics?.springK,
-              restLength: settings?.visualisation?.graphs?.knowledge?.physics?.restLength,
-              centerGravityK: settings?.visualisation?.graphs?.knowledge?.physics?.centerGravityK,
-              damping: settings?.visualisation?.graphs?.knowledge?.physics?.damping,
-            },
-            clusters: settings?.qualityGates,
-            nodeTypeVisibility: settings?.visualisation?.graphs?.knowledge?.nodes?.nodeTypeVisibility,
-          };
-          await solidPod.saveGraphView(viewName, viewData);
-        } catch (e) {
-          console.error('Failed to save view:', e);
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const ss = useSettingsStore.getState();
+        const settings = ss?.settings;
+        const viewData = {
+          filters: settings?.nodeFilter,
+          physics: {
+            repelK: settings?.visualisation?.graphs?.knowledge?.physics?.repelK,
+            springK: settings?.visualisation?.graphs?.knowledge?.physics?.springK,
+            restLength: settings?.visualisation?.graphs?.knowledge?.physics?.restLength,
+            centerGravityK: settings?.visualisation?.graphs?.knowledge?.physics?.centerGravityK,
+            scalingRatio: settings?.visualisation?.graphs?.knowledge?.physics?.scalingRatio,
+            globalSpeed: settings?.visualisation?.graphs?.knowledge?.physics?.globalSpeed,
+            damping: settings?.visualisation?.graphs?.knowledge?.physics?.damping,
+          },
+          clusters: settings?.qualityGates,
+          nodeTypeVisibility: settings?.visualisation?.graphs?.knowledge?.nodes?.nodeTypeVisibility,
+        };
+        if (!(await solidPod.saveGraphView(viewName, viewData))) {
+          throw new Error(`view "${viewName}" was not saved. Is your Pod connected?`);
         }
+        return `View "${viewName}" saved to your Pod.`;
       },
     });
   }
@@ -514,26 +514,22 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: `Loading graph view "${viewName}" from your Pod`,
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const view = await solidPod.loadGraphView(viewName);
-          if (view) {
-            const writes: SettingWrite[] = [];
-            if (view.physics) {
-              // Keep only the stored values: a saved view may carry unset (undefined) keys.
-              const physics = Object.fromEntries(
-                Object.entries(view.physics as Record<string, unknown>).filter(([, v]) => v !== undefined),
-              );
-              writes.push(...physicsWrites(physics));
-            }
-            if (view.nodeTypeVisibility) {
-              writes.push({ path: 'visualisation.graphs.knowledge.nodes.nodeTypeVisibility', value: view.nodeTypeVisibility });
-            }
-            applySettingWrites(writes);
-          }
-        } catch (e) {
-          console.error('Failed to load view:', e);
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const view = await solidPod.loadGraphView(viewName);
+        if (!view) throw new Error(`"${viewName}" could not be loaded: there is no such view, or your Pod could not be read`);
+        const writes: SettingWrite[] = [];
+        if (view.physics) {
+          // Keep only the stored values: a saved view may carry unset (undefined) keys.
+          const physics = Object.fromEntries(
+            Object.entries(view.physics as Record<string, unknown>).filter(([, v]) => v !== undefined),
+          );
+          writes.push(...physicsWrites(physics));
         }
+        if (view.nodeTypeVisibility) {
+          writes.push({ path: 'visualisation.graphs.knowledge.nodes.nodeTypeVisibility', value: view.nodeTypeVisibility });
+        }
+        applySettingWrites(writes);
+        return `View "${viewName}" loaded.`;
       },
     });
   }
@@ -542,47 +538,23 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: 'Listing saved graph views from your Pod',
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const views = await solidPod.listGraphViews();
-          if (views.length > 0) {
-            window.dispatchEvent(new CustomEvent('visionclaw:status', {
-              detail: { message: `Saved views: ${views.join(', ')}` }
-            }));
-          }
-        } catch (e) {
-          console.error('Failed to list views:', e);
-        }
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const views = await solidPod.listGraphViews();
+        if (!views) throw new Error('your Pod could not be read, so its saved views are unknown. Is it connected?');
+        return views.length > 0
+          ? `Saved views: ${views.join(', ')}`
+          : 'No saved views were found in your Pod.';
       },
     });
   }
 
-  // "show agents" / "inject agents" / "show swarm" — inject mock claude-flow agents
-  if ((lower.includes('inject') || lower.includes('show')) && (lower.includes('agent') || lower.includes('swarm'))) {
-    // Don't conflict with visibility-only commands like "show agent nodes"
-    if (!lower.includes('node') && !lower.includes('only')) {
-      actions.push({
-        description: 'Injecting mock claude-flow swarm agents into graph',
-        localAction: async () => {
-          try {
-            const res = await unifiedApiClient.post<{ injected?: number }>('/bots/mock-agents', {
-              agents: [
-                { id: 'claude-opus', label: 'Claude Opus 4.6', type: 'coordinator', status: 'active' },
-                { id: 'coder-1', label: 'Coder Agent', type: 'coder', status: 'active' },
-                { id: 'reviewer-1', label: 'QE Reviewer', type: 'reviewer', status: 'thinking' },
-                { id: 'researcher-1', label: 'Research Agent', type: 'researcher', status: 'active' },
-                { id: 'memory-1', label: 'RuVector Memory', type: 'memory', status: 'idle' },
-              ],
-            });
-            window.dispatchEvent(new CustomEvent('visionclaw:status', {
-              detail: { message: `Injected ${res.data?.injected ?? 0} agents into graph` },
-            }));
-          } catch (e) {
-            console.error('Failed to inject mock agents:', e);
-          }
-        },
-      });
-    }
+  // "show agents" / "show swarm": open Agent Ops, which lists the agents the server
+  // reports. "show agent nodes" and "only agents" are visibility commands instead.
+  if (lower.includes('show') && /\b(?:agents?|swarm)\b/.test(lower) && !lower.includes('node') && !lower.includes('only')) {
+    actions.push({
+      description: 'Opening Agent Ops, which lists the running agents',
+      localAction: () => { window.dispatchEvent(new CustomEvent(OPEN_AGENT_OPS_EVENT)); },
+    });
   }
 
   // No deterministic match — hand the raw command to the settings-aware LLM.
@@ -596,14 +568,19 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
   return actions;
 }
 
-async function executeAction(action: SettingsAction): Promise<string | undefined> {
+async function executeAction(action: SettingsAction): Promise<ActionAnswer | undefined> {
   if (action.writes?.length) {
     applySettingWrites(action.writes);
   }
-  let answer: string | undefined;
+  let answer: ActionAnswer | undefined;
+  if (action.grouping) {
+    const outcome = await runGrouping(action.grouping.method, action.grouping.params);
+    if (!outcome.ok) throw new Error(outcome.message);
+    answer = outcome.message;
+  }
   if (action.localAction) {
     const out = await action.localAction();
-    if (typeof out === 'string') answer = out;
+    if (out) answer = out;
   }
   if (action.endpoint) {
     // Route through unifiedApiClient so the auth interceptor injects credentials
@@ -697,14 +674,16 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
     void useSettingsStore.getState().ensureLoaded(ALL_PATHS);
   }, []);
 
-  const addStatus = useCallback((text: string, isAnswer = false) => {
+  const addStatus = useCallback((line: ActionAnswer, isAnswer = false) => {
+    const text = typeof line === 'string' ? line : line.text;
+    const about = typeof line !== 'string' && line.ids.length > 0 ? line : undefined;
     const id = ++statusIdRef.current;
     setStatusLines(prev => {
       // Keep every answer of the current command; cap only the progress lines.
       const answers = prev.filter(l => l.isAnswer);
       const progress = prev.filter(l => !l.isAnswer).slice(-4);
       const kept = prev.filter(l => answers.includes(l) || progress.includes(l));
-      return [...kept, { id, text, timestamp: Date.now(), isAnswer }];
+      return [...kept, { id, text, timestamp: Date.now(), isAnswer, about }];
     });
   }, []);
 
@@ -723,7 +702,10 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
 
       const actions = parseCommandToActions(cmd);
 
+      // The closing line may only claim what happened: settings written, or steps skipped.
       let heldForReview = false;
+      let wroteSettings = false;
+      let skipped = false;
       for (const action of actions) {
         addStatus(action.description, !!action.isAnswer);
         if (action.isLlmFallback) {
@@ -742,18 +724,22 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
             const answer = await executeAction(action);
             if (answer) addStatus(answer, true);
           } catch (error) {
+            skipped = true;
             addStatus(`Skipped: ${error instanceof Error ? error.message : 'request failed'}`);
           }
         } else {
           const answer = await executeAction(action);
           if (answer) addStatus(answer, true);
+          if (action.writes?.length) wroteSettings = true;
         }
         await new Promise(r => setTimeout(r, 300));
       }
 
-      addStatus(heldForReview ? 'Review the suggestion below' : 'Configuration applied');
+      if (heldForReview) addStatus('Review the suggestion below');
+      else if (skipped) addStatus('Finished, but the step marked Skipped did not run');
+      else if (wroteSettings) addStatus('Configuration applied');
     } catch (error) {
-      addStatus(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      addStatus(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`, true);
     }
 
     setIsProcessing(false);
@@ -876,7 +862,10 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
       {statusLines.length > 0 && (
         <div className="mt-2 min-h-[20px] space-y-0.5">
           {statusLines.map(line => (
-            <StatusText key={line.id} text={line.text} timestamp={line.timestamp} isAnswer={line.isAnswer} />
+            <React.Fragment key={line.id}>
+              <StatusText text={line.text} timestamp={line.timestamp} isAnswer={line.isAnswer} />
+              {line.about && <AnswerNodes answer={line.about} />}
+            </React.Fragment>
           ))}
         </div>
       )}

@@ -93,11 +93,29 @@ describe('hierarchyNeighbourhood', () => {
 
 describe('anomalyAnswer', () => {
   it('says so truthfully when nothing is flagged', () => {
-    expect(anomalyAnswer({ anomalies: [], total: 0 }, nodes)).toMatch(/no outliers at the current threshold/i);
+    expect(anomalyAnswer({ anomalies: [], total: 0 }, nodes)).toEqual({ text: expect.stringMatching(/no outliers/i), nodes: [], ids: [] });
   });
   it('names flagged concepts', () => {
     const a = anomalyAnswer({ anomalies: [{ nodeId: '20', score: 0.9 }], total: 1 }, nodes);
-    expect(a).toMatch(/1 concept flagged/i);
-    expect(a).toContain('Swarm Robotics');
+    // The detector scores layout positions, so the answer must not claim odd links.
+    expect(a.text).toMatch(/1 concept is isolated in the current layout/i);
+    expect(a.text).not.toMatch(/links/i);
+    expect(a.nodes).toEqual([{ id: '20', label: 'Swarm Robotics' }]);
+  });
+  it('reads string and numeric ids, strongest first', () => {
+    const a = anomalyAnswer({ anomalies: [{ node_id: 11, score: 0.2 }, { nodeId: '20', score: 0.9 }], total: 2 }, nodes);
+    expect(a.ids).toEqual(['20', '11']);
+  });
+  it('never names a concept from "node_20", which is a GPU buffer slot and not graph id 20', () => {
+    const a = anomalyAnswer({ anomalies: [{ nodeId: 'node_20', score: 0.9 }], total: 1 }, nodes);
+    expect(a.nodes).toEqual([]);
+    expect(a.ids).toEqual([]);
+    expect(a.text).toMatch(/1 concept is isolated.*did not say which concepts/);
+  });
+  it('says when no flagged concept is on screen, rather than naming a raw id', () => {
+    const a = anomalyAnswer({ anomalies: [{ nodeId: '9999', score: 0.9 }], total: 1 }, nodes);
+    expect(a.ids).toEqual([]);
+    expect(a.text).toMatch(/None of them is in the graph on screen/);
+    expect(a.text).not.toContain('9999');
   });
 });

@@ -6,17 +6,21 @@
  */
 import type { GroupData, RegistryField } from '../types';
 import { semanticFields } from './semanticForces';
+import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH } from '../layoutModes';
 
 const P = 'visualisation.graphs.knowledge.physics.';
 
+const HOOKE_ONLY = { path: LIN_LOG_PATH, equals: false };
+const LIN_LOG_ONLY = { path: LIN_LOG_PATH, equals: true };
+
 const fields: RegistryField[] = [
   // Core Forces
-  { key: 'springK', subgroup: 'Core Forces', label: 'Spring Strength', type: 'slider', min: 0, max: 100, step: 0.5, path: `${P}springK`, description: 'Edge spring constant for Hooke mode (default 12). In the default LinLog mode the per-population multipliers below govern spring strength.' },
+  { key: 'springK', subgroup: 'Core Forces', label: 'Spring Strength', type: 'slider', min: 0, max: 100, step: 0.5, path: `${P}springK`, description: 'Edge spring constant (default 12). With LinLog Mode off it holds the whole layout together. With LinLog Mode on it sets how firmly neighbours follow a node you drag, and the per-population multipliers below govern the rest.', actsWhen: { ...HOOKE_ONLY, otherwise: 'LinLog Mode is on: used while dragging a node' } },
   { key: 'springKKnowledge', subgroup: 'Core Forces', label: 'Spring: Knowledge', type: 'slider', min: 0, max: 10, step: 0.1, path: `${P}springKKnowledge`, description: 'Spring strength multiplier for knowledge-graph nodes — live in both LinLog and Hooke modes (default 1.0 = baseline).' },
   { key: 'springKOntology', subgroup: 'Core Forces', label: 'Spring: Ontology', type: 'slider', min: 0, max: 10, step: 0.1, path: `${P}springKOntology`, description: 'Spring strength multiplier for ontology (OWL) nodes (default 1.0 = baseline).' },
   { key: 'springKAgent', subgroup: 'Core Forces', label: 'Spring: Agent', type: 'slider', min: 0, max: 10, step: 0.1, path: `${P}springKAgent`, description: 'Spring strength multiplier for agent nodes (default 1.0 = baseline).' },
-  { key: 'repelK', subgroup: 'Core Forces', label: 'Repulsion', type: 'slider', min: 0, max: 500, step: 10, path: `${P}repelK`, description: 'Node repulsion constant (default 120, backend caps at 500)', macro: 'density' },
-  { key: 'restLength', subgroup: 'Core Forces', label: 'Node Spacing', type: 'slider', min: 1, max: 200, step: 1, path: `${P}restLength`, description: 'Spring rest length — small = dense, large = spread (default 50)', macro: 'density' },
+  { key: 'repelK', subgroup: 'Core Forces', label: 'Repulsion', type: 'slider', min: 0, max: 500, step: 10, path: `${P}repelK`, description: 'Node repulsion with LinLog Mode off (default 120, backend caps at 500)', macro: 'density', actsWhen: { ...HOOKE_ONLY, otherwise: 'No effect while LinLog Mode is on: use FA2 Scaling Ratio' } },
+  { key: 'restLength', subgroup: 'Core Forces', label: 'Node Spacing', type: 'slider', min: 1, max: 200, step: 1, path: `${P}restLength`, description: 'Spring rest length with LinLog Mode off. Small = dense, large = spread (default 50)', macro: 'density', actsWhen: { ...HOOKE_ONLY, otherwise: 'No effect while LinLog Mode is on: use FA2 Scaling Ratio' } },
   { key: 'centerGravityK', subgroup: 'Core Forces', label: 'Center Gravity', type: 'slider', min: 0, max: 1.0, step: 0.01, path: `${P}centerGravityK`, description: 'Uniform pull of every node toward the world origin — higher values pack the whole graph tighter around the centre (default 0.2). Distinct from Community Cohesion (Constraints), which pulls toward per-community centroids.', macro: 'density' },
   { key: 'gravity', subgroup: 'Core Forces', label: 'Gravity', type: 'slider', min: 0, max: 0.01, step: 0.0001, path: `${P}gravity`, description: 'Center-pull force — affects how loosely-connected nodes drift (default 0.002)' },
   { key: 'maxForce', subgroup: 'Core Forces', label: 'Max Force', type: 'slider', min: 1, max: 2000, step: 5, path: `${P}maxForce`, description: 'Maximum force per node (default 150)' },
@@ -29,8 +33,8 @@ const fields: RegistryField[] = [
   { key: 'iterations', subgroup: 'Simulation', label: 'Iterations', type: 'slider', min: 0, max: 2000, step: 10, path: `${P}iterations`, description: 'Solver iterations per frame — more = finer resolution (default 50)' },
   { key: 'warmupIterations', subgroup: 'Simulation', label: 'Warmup Iterations', type: 'slider', min: 0, max: 500, step: 10, path: `${P}warmupIterations`, description: 'Initial stabilization iterations (default 100)' },
   { key: 'coolingRate', subgroup: 'Simulation', label: 'Cooling Rate', type: 'slider', min: 0, max: 0.01, step: 0.0005, path: `${P}coolingRate`, description: 'Simulated annealing rate (default 0.001)' },
-  { key: 'globalSpeed', subgroup: 'Simulation', label: 'Global Speed', type: 'slider', min: 0, max: 5, step: 0.01, path: `${P}globalSpeed`, description: 'FA2 base integration speed (default 0.4)', macro: 'motion' },
-  { key: 'damping', subgroup: 'Simulation', label: 'Damping', type: 'slider', min: 0.01, max: 1.0, step: 0.01, path: `${P}damping`, description: 'Velocity damping — lower = more energy, higher = faster settle (default 0.9)', macro: 'motion' },
+  { key: 'globalSpeed', subgroup: 'Simulation', label: 'Global Speed', type: 'slider', min: 0, max: 5, step: 0.01, path: `${P}globalSpeed`, description: 'FA2 base integration speed (default 0.4)', macro: 'motion', actsWhen: { path: ADAPTIVE_SPEED_PATH, equals: true, otherwise: 'No effect while Adaptive Speed is off: use Damping' } },
+  { key: 'damping', subgroup: 'Simulation', label: 'Damping', type: 'slider', min: 0.01, max: 1.0, step: 0.01, path: `${P}damping`, description: 'Velocity damping — lower = more energy, higher = faster settle (default 0.9)', macro: 'motion', actsWhen: { path: ADAPTIVE_SPEED_PATH, equals: false, otherwise: 'Adaptive Speed is on: used only while a node is held. Use Global Speed' } },
   // Repulsion & Spacing
   { key: 'maxRepulsionDist', subgroup: 'Repulsion & Spacing', label: 'Max Repulsion Dist', type: 'slider', min: 10, max: 800, step: 10, path: `${P}maxRepulsionDist`, description: 'Maximum repulsion range — larger affects more distant nodes (default 400, sized to the ~400-unit graph envelope)' },
   { key: 'separationRadius', subgroup: 'Repulsion & Spacing', label: 'Separation Radius', type: 'slider', min: 0, max: 50, step: 0.1, path: `${P}separationRadius`, description: 'Minimum node separation — tiny for dense, large for spacing (default ~2.12)' },
@@ -43,9 +47,9 @@ const fields: RegistryField[] = [
   { key: 'boundaryDamping', subgroup: 'Bounds', label: 'Boundary Damping', type: 'slider', min: 0, max: 1.0, step: 0.01, path: `${P}boundaryDamping`, description: 'Velocity damping when nodes approach boundary (default 0.95)' },
   // Layout Forces
   { key: 'linLogMode', subgroup: 'Layout Forces', label: 'LinLog Mode', type: 'toggle', path: `${P}linLogMode`, description: 'Logarithmic attraction (modularity-preserving) vs linear Hooke springs' },
-  { key: 'scalingRatio', subgroup: 'Layout Forces', label: 'FA2 Scaling Ratio', type: 'slider', min: 0.01, max: 100, step: 0.01, path: `${P}scalingRatio`, description: 'ForceAtlas2 repulsion scaling — lower pulls linked nodes into tighter communities, higher spreads degree-heavy nodes apart (default 0.1; 10 scatters the layout)' },
+  { key: 'scalingRatio', subgroup: 'Layout Forces', label: 'FA2 Scaling Ratio', type: 'slider', min: 0.01, max: 100, step: 0.01, path: `${P}scalingRatio`, description: 'ForceAtlas2 repulsion scaling — lower pulls linked nodes into tighter communities, higher spreads degree-heavy nodes apart (default 0.1; 10 scatters the layout)', macro: 'density', actsWhen: { ...LIN_LOG_ONLY, otherwise: 'No effect while LinLog Mode is off: use Repulsion' } },
   { key: 'adaptiveSpeed', subgroup: 'Layout Forces', label: 'Adaptive Speed', type: 'toggle', path: `${P}adaptiveSpeed`, description: 'Per-node adaptive convergence speed (reduces oscillation)' },
-  { key: 'ssspAlpha', subgroup: 'Layout Forces', label: 'SSSP Alpha', type: 'slider', min: 0, max: 5, step: 0.1, path: `${P}ssspAlpha`, description: 'Single-source shortest-path force weighting (default 1.5)' },
+  { key: 'ssspAlpha', subgroup: 'Layout Forces', label: 'SSSP Alpha', type: 'slider', min: 0, max: 5, step: 0.1, path: `${P}ssspAlpha`, description: 'Single-source shortest-path force weighting (default 1.5)', actsWhen: { ...HOOKE_ONLY, otherwise: 'No effect while LinLog Mode is on' } },
   { key: 'axisCompressionZ', subgroup: 'Layout Forces', label: 'Z axis compression (1 = fully 3D)', type: 'slider', min: 0.05, max: 1.0, step: 0.05, path: `${P}axisCompressionZ`, description: 'Continuous Z-axis scale (default 1.0 = fully 3D). Lower values compress the graph toward the z=0 plane for disc-style layouts; 0.05 is nearly flat. Agents stay 3D as bridges.' },
   { key: 'enableDualDiscLayout', subgroup: 'Layout Forces', label: 'Dual-disc layout', type: 'toggle', path: `${P}enableDualDiscLayout`, description: 'Shape each graph as a disc whose face points at the centre of the triangle the knowledge graph, ontology and memory cloud always sit on, rim-clamped around its own median (default off). Combine with Z axis compression for thin discs.' },
   { key: 'dagBiasK', subgroup: 'Layout Forces', label: 'Hierarchy shell force', type: 'slider', min: 0, max: 2, step: 0.05, path: `${P}dagBiasK`, description: 'Strength of the DAG radial rank-bias force that arranges hierarchy levels into concentric shells (default 0 = off).' },

@@ -69,9 +69,7 @@ Browser (React + Three.js)
     │   ├── /solid/{pod}/agents/{id}/memory/     │
     │   └── /solid/.notifications (WebSocket)    │
     │                                            │
-    └── JssOntologyService.ts                    │
-        ├── SPARQL PATCH mutations ──────────────┘
-        └── N3 Patch with solid:where
+    └── (ontology reads: services/jss) ──────────┘
 ```
 
 ### Docker Sidecar
@@ -142,27 +140,7 @@ solidPodService.subscribeToGraphViewChanges((viewName) => {
 
 ### 2. SPARQL PATCH for Ontology Mutations (ADR-028)
 
-Surgical RDF edits instead of full-document replacement:
-
-```typescript
-import { jssOntologyService } from '@/features/ontology/services/JssOntologyService';
-
-// Add a triple
-await jssOntologyService.addOntologyTriple(
-  { type: 'iri', value: 'http://example.org/Person' },
-  { type: 'iri', value: 'http://www.w3.org/2000/01/rdf-schema#label' },
-  { type: 'literal', value: 'Person' }
-);
-
-// Update with conflict detection (N3 Patch)
-await jssOntologyService.patchOntologyN3(`
-  @prefix solid: <http://www.w3.org/ns/solid/terms#>.
-  _:patch a solid:InsertDeletePatch;
-    solid:where { <#Person> rdfs:label "Old Name" . } ;
-    solid:deletes { <#Person> rdfs:label "Old Name" . } ;
-    solid:inserts { <#Person> rdfs:label "New Name" . } .
-`);
-```
+The client no longer ships a patch helper: `JssOntologyService` was never called and was removed.
 
 ### 3. Type Index Discovery (ADR-029)
 

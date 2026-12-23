@@ -137,24 +137,55 @@ export function hierarchyNeighbourhood(
   };
 }
 
-const list = (xs: readonly string[]) => xs.join(', ');
+/** An answer that names concepts: the box draws each as a link to its node. */
+export interface InsightAnswer {
+  text: string;
+  /** The strongest few, for the links. */
+  nodes: Array<{ id: string; label: string }>;
+  /** Every concept the answer is about, for the Explore filter. */
+  ids: string[];
+}
 
-/** Truthful answer to an anomaly-detection response (`anomalies`, `total`). */
+const anomalyNodeId = (a: { nodeId?: string | number; node_id?: string | number }): string =>
+  String(a.nodeId ?? a.node_id ?? '');
+
+/**
+ * `node_12` is a position in the server's GPU buffer, not graph id 12. Reading it
+ * as an id would name, and filter to, the wrong concept.
+ */
+const isBufferSlot = (id: string) => /^node_\d+$/.test(id);
+
+/**
+ * Truthful answer to an anomaly-detection response (`anomalies`, `total`). The
+ * detector compares positions in the layout, not links, so the words say so.
+ */
 export function anomalyAnswer(
-  res: { anomalies?: Array<{ nodeId?: string; node_id?: string; score?: number }>; total?: number } | undefined,
+  res: {
+    anomalies?: Array<{ nodeId?: string | number; node_id?: string | number; score?: number }>;
+    total?: number;
+  } | undefined,
   nodes: readonly AnalysisNode[],
-): string {
+): InsightAnswer {
   const found = res?.anomalies ?? [];
   const total = res?.total ?? found.length;
-  if (total === 0) return 'No outliers at the current threshold: every concept\'s links look like its neighbours\'.';
+  if (total === 0) {
+    return { text: 'No outliers: no concept is isolated in the current layout.', nodes: [], ids: [] };
+  }
   const byId = new Map(nodes.map((n) => [String(n.id), n]));
-  const names = [...found]
+  const known = [...found]
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .slice(0, 5)
-    .map((a) => {
-      const id = String(a.nodeId ?? a.node_id);
-      const n = byId.get(id);
-      return n ? labelOf(n) : id;
-    });
-  return `${total} ${total === 1 ? 'concept' : 'concepts'} flagged, drawn in red${names.length ? `: ${list(names)}` : ''}.`;
+    .map((a) => byId.get(anomalyNodeId(a)))
+    .filter((n): n is AnalysisNode => n !== undefined)
+    .map((n) => ({ id: String(n.id), label: labelOf(n) }));
+  let missing = '';
+  if (found.some((a) => isBufferSlot(anomalyNodeId(a)))) {
+    missing = ' The server did not say which concepts they are, so they cannot be named or filtered here.';
+  } else if (found.length > 0 && known.length === 0) {
+    missing = ' None of them is in the graph on screen.';
+  }
+  return {
+    text: `${total} ${total === 1 ? 'concept is' : 'concepts are'} isolated in the current layout, drawn in red.${missing}`,
+    nodes: known.slice(0, 5),
+    ids: known.map((n) => n.id),
+  };
 }

@@ -11,7 +11,6 @@ import { registerSettingsCommands } from '../features/control-center/registry/pa
 import { HelpProvider } from '../features/help/components/HelpProvider';
 import { registerSettingsHelp } from '../features/help/settingsHelp';
 import { OnboardingProvider } from '../features/onboarding/components/OnboardingProvider';
-import { registerOnboardingCommands } from '../features/onboarding/flows/defaultFlows';
 import { Toaster } from '../features/design-system/components/Toast';
 import { TooltipProvider } from '../features/design-system/components/Tooltip';
 import { useBotsWebSocketIntegration } from '../features/bots/hooks/useBotsWebSocketIntegration';
@@ -90,7 +89,6 @@ function App() {
       initializeCommandPalette();
       registerSettingsCommands();
       registerSettingsHelp();
-      registerOnboardingCommands();
 
       const hasVisited = localStorage.getItem('hasVisited');
       if (!hasVisited) {
