@@ -461,6 +461,19 @@ func test_a_pinch_that_just_misses_a_panel_or_menu_moves_nobody() -> void:
 	await _free(scene)
 
 
+func test_moving_by_hand_ends_a_glide_that_would_overwrite_it() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._teleport_active = true
+	scene._snap_turn(1)
+	assert_false(scene._teleport_active, "turn")
+	scene._teleport_active = true
+	scene._travel_to(Vector3(0.5, 0.0, 0.5))
+	for i: int in 120:
+		scene._tick_portals(DT)
+	assert_false(scene._teleport_active, "teleport")
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:

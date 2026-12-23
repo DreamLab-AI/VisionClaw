@@ -3454,6 +3454,7 @@ func _travel_to(floor_point: Vector3) -> void:
 	var move := func() -> void:
 		var origin: Node3D = $XROrigin3D
 		var step: Vector3 = floor_point - _find_xr_camera().global_position
+		_teleport_active = false  # a glide under way would put the rig back
 		origin.global_position += Vector3(step.x, 0.0, step.z)
 	if _portals == null:
 		move.call()
@@ -3463,6 +3464,7 @@ func _travel_to(floor_point: Vector3) -> void:
 
 # Turns the user about their own head, `turns` steps to the right.
 func _snap_turn(turns: int) -> void:
+	_teleport_active = false  # a glide under way would undo the turn
 	var origin: Node3D = $XROrigin3D
 	var head: Vector3 = _find_xr_camera().global_position
 	var about := Transform3D(Basis(Vector3.UP, deg_to_rad(-HAND_TURN_DEG * turns)), Vector3.ZERO)
