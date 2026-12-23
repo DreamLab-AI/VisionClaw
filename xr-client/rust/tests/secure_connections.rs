@@ -303,8 +303,15 @@ fn a_changed_certificate_says_whether_it_may_replace_the_pin() {
     assert!(matches!(trust.get(&at), Some(Known::Pinned { .. })));
 }
 
+/// TLS 1.2 and 1.3 prove possession of the key in different messages, checked separately.
 #[test]
 fn a_copied_certificate_without_its_key_is_refused() {
+    for version in [&rustls::version::TLS13, &rustls::version::TLS12] {
+        copied_certificate_is_refused(version);
+    }
+}
+
+fn copied_certificate_is_refused(version: &'static rustls::SupportedProtocolVersion) {
     let (d, trust) = dialler(&authority());
     let id = self_signed(params(&["localhost"]));
     let mut thief = self_signed(params(&["localhost"]));
@@ -326,7 +333,7 @@ fn a_copied_certificate_without_its_key_is_refused() {
         }
     }
     let config = ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(&[version])
         .unwrap()
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(Shows(Arc::new(rustls::sign::CertifiedKey::new(

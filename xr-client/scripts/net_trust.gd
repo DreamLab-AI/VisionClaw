@@ -70,20 +70,17 @@ static func pin(authority: String, certificate: Dictionary) -> bool:
 	return ok
 
 
-static func forget(authority: String) -> void:
-	ServerTrust.forget(authority)
-	store(authority)
-
-
 ## Writes what the native side knows of `authority`, if that is news.
 static func store(authority: String) -> void:
 	var known: Dictionary = ServerTrust.known(authority)
+	if known.is_empty():
+		return
 	known.erase("name")
 	var cfg := _load()
 	var before: Variant = cfg.get_value(SERVERS, authority, {})
 	if before is Dictionary and (before as Dictionary).recursive_equal(known, 2):
 		return
-	cfg.set_value(SERVERS, authority, known if not known.is_empty() else null)
+	cfg.set_value(SERVERS, authority, known)
 	_save(cfg)
 
 

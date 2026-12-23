@@ -598,3 +598,35 @@ func test_the_end_of_a_long_address_stays_in_sight() -> void:
 	var width: float = entry.get_theme_font("font").get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			entry.get_theme_font_size("font_size")).x
 	assert_lte(width, entry.size.x)
+
+
+func test_what_is_stored_of_a_server_comes_back_and_is_no_more_than_needed() -> void:
+	ServerTrust.mark_public("public.local:1")
+	NetTrust.store("public.local:1")
+	ServerTrust.forget("public.local:1")
+	var crypto := Crypto.new()
+	var pem: String = crypto.generate_self_signed_certificate(crypto.generate_rsa(2048)).save_to_string()
+	assert_true(NetTrust.pin("pinned.local:1", {"fingerprint": _fingerprint(pem), "pem": pem}))
+	ServerTrust.forget("pinned.local:1")
+	assert_eq(_saved().get_value("servers", "pinned.local:1").keys().size(), 2, "the certificate and its fingerprint")
+	NetTrust.restore()
+	assert_eq(ServerTrust.known("public.local:1"), {"public": true})
+	assert_eq(ServerTrust.known("pinned.local:1")["fingerprint"], _fingerprint(pem))
+	assert_false(NetTrust.damaged)
+	ServerTrust.forget("public.local:1")
+	ServerTrust.forget("pinned.local:1")
+
+
+func test_every_certificate_question_waits_for_the_wearer() -> void:
+	for kind: String in ["first_use", "changed", "public_lost"]:
+		assert_true(NetTrust.asks_wearer({"kind": kind}), kind)
+	for kind: String in ["self_signed", "expired", "unreachable"]:
+		assert_false(NetTrust.asks_wearer({"kind": kind}), kind)
+
+
+# No request may be made that verifies less than the engine's default does.
+func test_no_script_asks_for_an_unverified_connection() -> void:
+	var dir := DirAccess.open("res://scripts")
+	for file: String in dir.get_files():
+		if file.ends_with(".gd"):
+			assert_false(FileAccess.get_file_as_string("res://scripts/" + file).contains("client_unsafe"), file)

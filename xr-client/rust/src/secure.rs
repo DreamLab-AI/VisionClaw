@@ -1033,6 +1033,54 @@ mod tests {
         );
     }
 
+    /// A self-signed certificate judged directly, for what a server on this machine cannot
+    /// show: an address that is not local, and a pin that is nearly the certificate's.
+    fn judged_as(local: bool, pin: impl FnOnce(&[u8]) -> Option<Known>) -> ProblemKind {
+        let cert = rcgen::generate_simple_self_signed(["server.local".to_owned()])
+            .unwrap()
+            .cert;
+        let public = WebPkiServerVerifier::builder_with_provider(
+            Arc::new(RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            }),
+            Arc::new(provider()),
+        )
+        .build()
+        .unwrap();
+        let judge = Judge {
+            public,
+            authority: "server.local:443".to_owned(),
+            known: pin(cert.der()),
+            local,
+            verdict: Arc::default(),
+        };
+        let name = ServerName::try_from("server.local").unwrap();
+        judge
+            .judge(cert.der(), &[], &name, &[], UnixTime::now())
+            .unwrap_err()
+            .kind
+    }
+
+    #[test]
+    fn a_local_name_answered_from_outside_is_not_asked_about() {
+        assert_eq!(judged_as(false, |_| None), ProblemKind::SelfSigned);
+    }
+
+    #[test]
+    fn the_whole_fingerprint_is_compared() {
+        for at in [0, 15, 31] {
+            let kind = judged_as(true, |der| {
+                let mut fingerprint = fingerprint_of(der);
+                fingerprint[at] ^= 1;
+                Some(Known::Pinned {
+                    fingerprint,
+                    pem: pem_of(der),
+                })
+            });
+            assert_eq!(kind, ProblemKind::Changed, "byte {at}");
+        }
+    }
+
     #[test]
     fn a_pin_must_match_its_certificate() {
         let cert = rcgen::generate_simple_self_signed(["a.local".to_owned()])
