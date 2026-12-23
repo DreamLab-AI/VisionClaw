@@ -57,6 +57,6 @@ The review of this record's first implementation: decisions 2 and 3 above now st
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
-`headset_config.gd`: what the wearer chooses on the connection panel comes first until the app closes, and a test run has its own file. The old keys are read as before. ADR-2246 (proposed) adds TLS, the address panel and passthrough, which this record left open.
+`headset_config.gd`: what the wearer chooses on the connection panel comes first until the app closes, and a test run has its own file. The old keys are read as before. ADR-2246 (proposed) adds TLS, the address panel and passthrough, which this record left open, and gives thumbstick controllers the turn and teleport.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

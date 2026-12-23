@@ -5,7 +5,7 @@ version: 0.1.43
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.43 (2026-12-23): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
+  - "0.1.43 (2026-12-23, amended after review): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
@@ -338,13 +338,15 @@ scheme (`_http_base`, `graph_scene.gd:1141-1152`) or `XR_BACKEND_HTTP`.
 **Encryption (ADR-2246, proposed; no headset evidence).** `secure.rs` opens every
 socket (graph, position stream, presence, Codescape). `wss://` accepts a certificate
 from a public authority, or the self-signed one whose SHA-256 fingerprint the wearer
-confirmed for that `host:port`; anything else is refused with its reason, in the
+confirmed for that `host:port` (asked only for a local name on a local address); anything
+else is refused with its reason, in the
 `connection_failed` signal. `net_trust.gd` keeps the pins in `user://headset.cfg` and
-gives the same certificate to Godot's HTTP requests. `ws://` to the same device is as
+gives the same certificate to Godot's HTTP requests, which follow no redirect. `ws://` to the same device is as
 before; to another host it works and is marked "not encrypted". There is no way to skip
 the check. `connection_guide.gd` runs the panel (System › Connection › Server…), and
 a dial waits for the wearer instead of retrying when their answer is needed. A refusal
 (401, 403, room close code 4403) is retried once a minute. Voice opens no connection yet.
+The presence challenge does not name the server, so it can be relayed (ADR-2246).
 
 ### Deploy ceremony (desktop OpenXR)
 The verified way onto a headset today is not the APK — it is the Compatibility
