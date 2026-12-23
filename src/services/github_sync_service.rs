@@ -82,6 +82,9 @@ const PUBLICATION_RULE: &str = "2026-12-21";
 pub struct SyncStatistics {
     pub total_files: usize,
     pub kg_files_processed: usize,
+    /// File name of each page read and stored by this sync, in the order they
+    /// were processed; as many as `kg_files_processed`.
+    pub processed_pages: Vec<String>,
     pub ontology_files_processed: usize,
     pub skipped_files: usize,
     pub errors: Vec<String>,
@@ -330,6 +333,7 @@ impl GitHubSyncService {
         let mut stats = SyncStatistics {
             total_files: 0,
             kg_files_processed: 0,
+            processed_pages: Vec::new(),
             ontology_files_processed: 0,
             skipped_files: 0,
             errors: Vec::new(),
@@ -1934,6 +1938,7 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
+                            stats.processed_pages.push(file.name.clone());
                             verdicts.insert(
                                 file.path.clone(),
                                 page_is_admitted(&content, &file, scope),

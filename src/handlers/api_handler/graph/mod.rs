@@ -1,4 +1,5 @@
-use crate::services::file_service::FileService;
+use crate::handlers::admin_sync_handler::sync_and_reload;
+use crate::services::github_sync_service::GitHubSyncService;
 use crate::settings::OptionalAuth;
 use crate::types::vec3::Vec3Data;
 use crate::AppState;
@@ -12,9 +13,7 @@ use visionclaw_domain::models::metadata::Metadata;
 use visionclaw_domain::models::node::Node;
 // GraphService direct import is no longer needed as we use actors
 // use crate::services::graph_service::GraphService;
-use crate::actors::messages::{
-    AddNodesFromMetadata, GetSettings, GetSettlementState, SettlementSnapshot,
-};
+use crate::actors::messages::{GetSettlementState, SettlementSnapshot};
 use crate::application::graph::queries::{
     GetAutoBalanceNotifications, GetGraphData, GetNodeMap, GetPhysicsState,
 };
@@ -612,90 +611,28 @@ pub async fn refresh_graph(state: web::Data<AppState>, caller: OptionalAuth) -> 
     }
 }
 
-pub async fn update_graph(state: web::Data<AppState>) -> impl Responder {
+/// `POST /api/graph/update`: sync the configured corpus and reload the graph.
+pub async fn update_graph(
+    state: web::Data<AppState>,
+    sync_service: web::Data<Arc<GitHubSyncService>>,
+) -> impl Responder {
     info!("Received request to update graph");
 
-    let mut metadata = match FileService::load_or_create_metadata() {
-        Ok(m) => m,
-        Err(e) => {
-            error!("Failed to load metadata: {}", e);
-            return Ok(HttpResponse::InternalServerError().json(serde_json::json!({
-                "success": false,
-                "error": format!("Failed to load metadata: {}", e)
-            })));
-        }
-    };
-
-    let settings_result = state.settings_addr.send(GetSettings).await;
-    let settings = match settings_result {
-        Ok(Ok(s)) => Arc::new(tokio::sync::RwLock::new(s)),
-        _ => {
-            error!("Failed to retrieve settings for FileService in update_graph");
-            return error_json!("Failed to retrieve application settings");
-        }
-    };
-
-    let file_service = FileService::new(settings.clone());
-    match file_service
-        .fetch_and_process_files(state.content_api.clone(), settings.clone(), &mut metadata)
-        .await
+    match sync_and_reload(
+        &sync_service,
+        state.graph_service_addr.clone().recipient(),
+        false,
+    )
+    .await
     {
-        Ok(processed_files) => {
-            if processed_files.is_empty() {
-                debug!("No new files to process");
-                return ok_json!(serde_json::json!({
-                    "success": true,
-                    "message": "No updates needed"
-                }));
-            }
-
-            debug!("Processing {} new files", processed_files.len());
-
-            {
-                if let Err(e) = state
-                    .metadata_addr
-                    .send(crate::actors::messages::UpdateMetadata {
-                        metadata: metadata.clone(),
-                    })
-                    .await
-                {
-                    error!("Failed to send UpdateMetadata to MetadataActor: {}", e);
-                }
-            }
-
-            match state
-                .graph_service_addr
-                .send(AddNodesFromMetadata { metadata })
-                .await
-            {
-                Ok(Ok(())) => {
-                    debug!(
-                        "Graph updated successfully via GraphServiceActor after file processing"
-                    );
-                    ok_json!(serde_json::json!({
-                        "success": true,
-                        "message": format!("Graph updated with {} new files", processed_files.len())
-                    }))
-                }
-                Ok(Err(e)) => {
-                    error!(
-                        "GraphServiceActor failed to build graph from metadata: {}",
-                        e
-                    );
-                    Ok(HttpResponse::InternalServerError().json(serde_json::json!({
-                        "success": false,
-                        "error": format!("Failed to build graph: {}", e)
-                    })))
-                }
-                Err(e) => {
-                    error!("Failed to build new graph: {}", e);
-                    Ok(HttpResponse::InternalServerError().json(serde_json::json!({
-                        "success": false,
-                        "error": format!("Failed to build new graph: {}", e)
-                    })))
-                }
-            }
-        }
+        Ok(stats) if stats.processed_pages.is_empty() => ok_json!(serde_json::json!({
+            "success": true,
+            "message": "No updates needed"
+        })),
+        Ok(stats) => ok_json!(serde_json::json!({
+            "success": true,
+            "message": format!("Graph updated with {} new files", stats.processed_pages.len())
+        })),
         Err(e) => {
             error!("Failed to fetch and process files: {}", e);
             Ok(HttpResponse::InternalServerError().json(serde_json::json!({
@@ -1760,9 +1697,8 @@ pub fn config(cfg: &mut web::ServiceConfig) {
                     .wrap(RateLimit::per_minute(120))
                     .route(web::post().to(query_pattern)),
             )
-            // S2: `/update` triggers a full bulk reload — it re-fetches and
-            // re-processes the entire upstream content source and rebuilds the graph
-            // from metadata (AddNodesFromMetadata). That is a destructive/expensive
+            // S2: `/update` syncs the configured corpus into the store and reloads
+            // the graph for everyone. That is an expensive
             // privileged operation, not a routine per-node edit, so it is escalated
             // to power_user (Admin). A regular NIP-98 user (Authenticated) can no
             // longer trigger a global rebuild.
