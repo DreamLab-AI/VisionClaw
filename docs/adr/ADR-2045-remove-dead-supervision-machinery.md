@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 579dacf5ed456a670eadffd888861a915ac3dd08
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -297,3 +297,9 @@ Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
 The merged tree of the revamp branches. `src/actors/graph_service_supervisor.rs`: it announces a graph change after the graph is replaced. `tests/orchestration_improvements_test.rs`: the field noted above. The supervisor still restarts nothing, and the removed machinery has not returned.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`579dacf5e`, a loaded graph is grouped once)
+
+`graph_service_supervisor.rs` gains one scheduled community run per graph load, with at most five tries. No restart, backoff or supervision machinery returns.
+
+**The decision holds.** Checked by reading the diff.
