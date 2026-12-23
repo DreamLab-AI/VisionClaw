@@ -22,12 +22,12 @@ import { clearAllFilters } from '../../../graph/explore/exploreStore';
 import { setSharedNodeIdToIndexMap } from '../../../graph/contexts/NodePositionContext';
 import { ROW_HEIGHT } from '../../../graph/explore/ResultsTable';
 
-/** 200 robots, each linked to the hub (id 0); robot 7 carries a description. */
-function graph(description: string): GraphData {
+/** 200 robots, each linked to the hub (id 0); robot 7 carries a definition. */
+function graph(definition: string): GraphData {
   const nodes = [node(0, 'Hub', { type: 'page', domain: 'ai' })];
   const edges = [];
   for (let i = 1; i <= 200; i++) {
-    nodes.push(node(i, `Robot ${i}`, { type: 'page', domain: 'robotics', ...(i === 7 ? { description } : {}) }));
+    nodes.push(node(i, `Robot ${i}`, { type: 'page', domain: 'robotics', ...(i === 7 ? { definition } : {}) }));
     edges.push({ id: `e${i}`, source: String(i), target: '0', edgeType: 'relatedTo' });
   }
   return { nodes, edges } as unknown as GraphData;
@@ -57,7 +57,7 @@ async function show(data: GraphData) {
 
 const grid = () => screen.getByRole('grid', { hidden: true });
 const active = () => within(grid()).getAllByRole('row', { hidden: true }).find((r) => r.getAttribute('aria-selected') === 'true');
-const fetchSpy = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
+const fetchSpy = vi.fn();
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy);
@@ -89,6 +89,7 @@ describe('from the results to a node and back', () => {
     expect(opened).toEqual([{ nodeId: '71' }]);
     expect(useControlCenterUI.getState().drawerTab).toBe('node');
     expect(screen.getByRole('heading', { name: 'Robot 71' })).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled(); // choosing a node tells no other site its name
     // the selection is Robot 71 and the hub, yet the list is still the query's
     expect(grid()).toHaveAttribute('aria-rowcount', '12');
   });
@@ -112,14 +113,14 @@ describe('from the results to a node and back', () => {
   });
 
   it('keeps Explore open when the graph is replaced, and updates the node detail', async () => {
-    const replace = await show(graph('Old description.'));
+    const replace = await show(graph('Old definition.'));
     act(() => { window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { nodeId: '7' } })); });
     expect(useControlCenterUI.getState().drawerTab).toBe('node');
     act(() => useControlCenterUI.getState().openDrawer('explore'));
-    await replace(graph('New description.'));
+    await replace(graph('New definition.'));
     expect(useControlCenterUI.getState().drawerTab).toBe('explore');
-    expect(screen.getByTestId('node-detail-panel')).toHaveTextContent('New description.');
-    expect(screen.getByTestId('node-detail-panel')).not.toHaveTextContent('Old description.');
+    expect(screen.getByTestId('node-detail-panel')).toHaveTextContent('New definition.');
+    expect(screen.getByTestId('node-detail-panel')).not.toHaveTextContent('Old definition.');
   });
 
   it('lists every node with no filter, but puts only the rows in view in the page', async () => {

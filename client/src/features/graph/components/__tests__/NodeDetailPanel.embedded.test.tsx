@@ -5,18 +5,12 @@
  * that took the dock down with it.
  */
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, act, cleanup } from '@testing-library/react';
 import { NodeDetailPanel } from '../NodeDetailPanel';
 import { agentMarkerSelection } from '../../../bots/agentSelection';
 
-beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })));
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(() => cleanup());
 
 describe('NodeDetailPanel', () => {
   it('renders an agent-marker selection that has no connections', () => {

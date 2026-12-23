@@ -32,14 +32,10 @@ interface PageLinkSource {
 
 /**
  * Resolve a node to the bare narrativegoldmine page slug (the `api/pages/<slug>`
- * key), or null when nothing identifies the page. Shared by `nodePageUrl` (link
- * target) and the graph↔source panel (which fetches `api/pages/<slug>.json`).
- *
- * Returns null when an explicit absolute page URL is the only identifier, since
- * that is not slug-shaped — callers wanting a fetchable slug should treat null
- * as "no source card available".
+ * key), or null when nothing identifies the page. Only a user's click may send the
+ * result anywhere: it falls back to the node's label, which can be private.
  */
-export function nodePageSlug(node: PageLinkSource): string | null {
+function nodePageSlug(node: PageLinkSource): string | null {
   const meta = (node.metadata ?? {}) as Record<string, unknown>;
 
   const iri = (meta.page_iri ?? meta.class_iri) as string | undefined;
