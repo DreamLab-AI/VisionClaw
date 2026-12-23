@@ -24,6 +24,7 @@ use crate::actors::messages::*;
 use crate::actors::position_stream::{AnalyticsKey, ClientStream, StreamSettings};
 use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId, Position3D};
 use crate::utils::socket_flow_messages::BinaryNodeDataClient;
+use visionclaw_domain::models::graph::GraphData;
 
 #[derive(Debug, Clone)]
 pub struct ClientState {
@@ -54,13 +55,30 @@ pub struct ClientState {
     pub stream: ClientStream,
 }
 
-/// The graph a `filter_update` reply carries for one client: the visibility gate for that
-/// client's identity first (the same `visible_subgraph` the `/wss` initial load and the REST
-/// graph reads use, so private nodes not owned by the caller, their edges and their names in
-/// visible metadata never leave), then the client's own node filter over that view.
+/// Recompute the set of nodes one client is streamed: the visibility gate for that client's
+/// identity first (the same `visible_subgraph` the `/wss` initial load and the REST graph reads
+/// use), then the client's own node filter over that view. Returns the view.
+pub(crate) fn recompute_scope(
+    filter: &mut ClientFilter,
+    graph_data: &Arc<GraphData>,
+    caller_pubkey: Option<&str>,
+    visibility_filter_on: bool,
+) -> Arc<GraphData> {
+    let view = visionclaw_domain::utils::visibility_filter::visible_subgraph(
+        graph_data,
+        caller_pubkey,
+        visibility_filter_on,
+    );
+    crate::actors::client_filter::recompute_filtered_nodes(filter, &view);
+    view
+}
+
+/// The graph a `filter_update` reply carries for one client: its scope ([`recompute_scope`]), so
+/// private nodes not owned by the caller, their edges and their names in visible metadata never
+/// leave.
 pub(crate) fn filter_update_reply(
     filter: &mut ClientFilter,
-    graph_data: &std::sync::Arc<visionclaw_domain::models::graph::GraphData>,
+    graph_data: &Arc<GraphData>,
     caller_pubkey: Option<&str>,
     visibility_filter_on: bool,
 ) -> (
@@ -68,17 +86,11 @@ pub(crate) fn filter_update_reply(
     Vec<crate::utils::socket_flow_messages::InitialEdgeData>,
 ) {
     use crate::utils::socket_flow_messages::{InitialEdgeData, InitialNodeData};
-    let view = visionclaw_domain::utils::visibility_filter::visible_subgraph(
-        graph_data,
-        caller_pubkey,
-        visibility_filter_on,
-    );
-    crate::actors::client_filter::recompute_filtered_nodes(filter, &view);
-    let allowed = &filter.filtered_node_ids;
+    let view = recompute_scope(filter, graph_data, caller_pubkey, visibility_filter_on);
     let nodes = view
         .nodes
         .iter()
-        .filter(|n| allowed.contains(&n.id))
+        .filter(|n| filter.admits(n.id))
         .map(|node| InitialNodeData {
             id: node.id,
             metadata_id: node.metadata_id.clone(),
@@ -98,7 +110,7 @@ pub(crate) fn filter_update_reply(
     let edges = view
         .edges
         .iter()
-        .filter(|e| allowed.contains(&e.source) && allowed.contains(&e.target))
+        .filter(|e| filter.admits(e.source) && filter.admits(e.target))
         .map(|edge| InitialEdgeData {
             id: edge.id.clone(),
             source_id: edge.source,
@@ -134,14 +146,11 @@ pub(crate) fn filter_counts_error_message(reason: &str) -> String {
 /// Recompute every client's filter against `graph` and send each its counts: run when the
 /// graph changes (a sync), so the stream's node set and "Showing N of M" follow the new graph
 /// (ADR-2192). Clients refetch the graph themselves on the `graphUpdated` frame.
-pub(crate) fn refresh_all_filters(
-    manager: &mut ClientManager,
-    graph: &std::sync::Arc<visionclaw_domain::models::graph::GraphData>,
-) -> usize {
+pub(crate) fn refresh_all_filters(manager: &mut ClientManager, graph: &Arc<GraphData>) -> usize {
     let visibility = visionclaw_domain::utils::visibility_filter::filter_enabled();
     let mut n = 0;
     for client in manager.clients.values_mut() {
-        let _ = filter_update_reply(
+        recompute_scope(
             &mut client.filter,
             graph,
             client.pubkey.as_deref(),
@@ -151,7 +160,7 @@ pub(crate) fn refresh_all_filters(
             .addr
             .text
             .do_send(SendToClientText(filter_counts_message(
-                client.filter.filtered_node_ids.len(),
+                client.filter.visible_nodes(),
                 client.filter.considered_nodes,
             )));
         n += 1;
@@ -169,7 +178,9 @@ pub struct ClientFilter {
     pub filter_by_authority: bool,
     pub filter_mode: FilterMode,
     pub max_nodes: Option<usize>,
-    pub filtered_node_ids: std::collections::HashSet<u32>,
+    /// The nodes this client is streamed, whether or not `enabled` is set (the population scope
+    /// always applies). `None` means not computed yet: nothing is streamed until it is.
+    pub filtered_node_ids: Option<HashSet<u32>>,
     pub include_linked_pages: bool,
     /// Opt-in: remove nodes that fail the quality / authority predicates from
     /// this client's stream. Off, the predicates only grey on the client
@@ -179,6 +190,20 @@ pub struct ClientFilter {
     /// the population scope, before predicate removal and the cap): what this
     /// client receives with no removal, the "of M" in "showing N of M" (ADR-2192).
     pub considered_nodes: usize,
+}
+
+impl ClientFilter {
+    /// Whether the client may be sent this node. False for every node until the set is computed.
+    pub fn admits(&self, id: u32) -> bool {
+        self.filtered_node_ids
+            .as_ref()
+            .is_some_and(|ids| ids.contains(&id))
+    }
+
+    /// How many nodes the client is streamed.
+    pub fn visible_nodes(&self) -> usize {
+        self.filtered_node_ids.as_ref().map_or(0, HashSet::len)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,7 +224,7 @@ impl Default for ClientFilter {
             filter_by_authority: false,
             filter_mode: FilterMode::Or,
             max_nodes: None,
-            filtered_node_ids: std::collections::HashSet::new(),
+            filtered_node_ids: None,
             include_linked_pages: false,
             server_remove: false,
             considered_nodes: 0,
@@ -614,6 +639,10 @@ impl ClientManager {
         let Some(client) = self.clients.get_mut(&client_id) else {
             return;
         };
+        // Nothing is sent, and nothing the client holds is forgotten, until its set is computed.
+        let Some(allowed) = client.filter.filtered_node_ids.as_ref() else {
+            return;
+        };
         if client.stream.is_waiting(cx.now, cx.settings.ack_timeout) {
             return;
         }
@@ -632,11 +661,7 @@ impl ClientManager {
         } else {
             None
         };
-        let filter_on = client.filter.enabled;
-        let allowed = &client.filter.filtered_node_ids;
-        let visible = |id: u32| {
-            (!filter_on || allowed.contains(&id)) && hidden.is_none_or(|h| !h.contains(&id))
-        };
+        let visible = |id: u32| allowed.contains(&id) && hidden.is_none_or(|h| !h.contains(&id));
 
         // The analytics a record carries are part of what a client holds: a re-clustered node is
         // news even if it did not move.
@@ -781,10 +806,20 @@ impl Default for ClientManager {
     }
 }
 
+/// How long after a failed graph read the clients still without a node set are tried again.
+const SCOPE_RETRY: Duration = Duration::from_secs(1);
+
 pub struct ClientCoordinatorActor {
     client_manager: Arc<RwLock<ClientManager>>,
 
-    graph_service_addr: Option<Addr<crate::actors::GraphServiceSupervisor>>,
+    /// Where the current graph is read from (the graph supervisor).
+    graph_source: Option<Recipient<GetGraphData>>,
+
+    /// Counts graph changes. A graph read that spans one is stale and is repeated.
+    graph_generation: u64,
+
+    /// A refresh of every client's node set is on its way.
+    refresh_pending: bool,
 
     /// Chunk sequence counter: each chunk sent to any client takes the next number, so a client
     /// sees strictly increasing sequences and echoes the one it received in its acknowledgement.
@@ -869,7 +904,9 @@ impl ClientCoordinatorActor {
         };
         Self {
             client_manager: Arc::new(RwLock::new(ClientManager::new())),
-            graph_service_addr: None,
+            graph_source: None,
+            graph_generation: 0,
+            refresh_pending: false,
             broadcast_sequence: 0,
             stream_settings: StreamSettings {
                 chunk_nodes: DEFAULT_STREAM_CHUNK_NODES as usize,
@@ -987,9 +1024,171 @@ impl ClientCoordinatorActor {
         Ok(total_sent)
     }
 
-    pub fn set_graph_service_addr(&mut self, addr: Addr<crate::actors::GraphServiceSupervisor>) {
-        self.graph_service_addr = Some(addr);
-        debug!("Graph service address set in client coordinator");
+    /// Set where the current graph is read from.
+    pub fn set_graph_source(&mut self, source: Recipient<GetGraphData>) {
+        self.graph_source = Some(source);
+        debug!("Graph source set in client coordinator");
+    }
+
+    /// Read the current graph and hand it, or why it could not be read, to `then`. A read that
+    /// spans a graph change is repeated, so `then` never sees a graph older than the last change.
+    fn with_graph<F>(&mut self, ctx: &mut Context<Self>, then: F)
+    where
+        F: FnOnce(&mut Self, Result<Arc<GraphData>, String>, &mut Context<Self>) + 'static,
+    {
+        let Some(source) = self.graph_source.clone() else {
+            then(self, Err("graph service not available".to_string()), ctx);
+            return;
+        };
+        let generation = self.graph_generation;
+        ctx.spawn(
+            async move {
+                match source.send(GetGraphData).await {
+                    Ok(Ok(graph)) => Ok(graph),
+                    Ok(Err(e)) => Err(format!("graph could not be read: {}", e)),
+                    Err(e) => Err(format!("graph service did not answer: {}", e)),
+                }
+            }
+            .into_actor(self)
+            .map(move |graph, act, ctx| {
+                if act.graph_generation == generation {
+                    then(act, graph, ctx);
+                } else {
+                    act.with_graph(ctx, then);
+                }
+            }),
+        );
+    }
+
+    /// Compute one client's node set and start its stream.
+    fn refresh_client_scope(&mut self, client_id: usize, ctx: &mut Context<Self>) {
+        self.with_graph(ctx, move |act, graph, ctx| match graph {
+            Ok(graph) => {
+                if let Ok(mut manager) = act.client_manager.write() {
+                    if let Some(client) = manager.get_client_mut(client_id) {
+                        recompute_scope(
+                            &mut client.filter,
+                            &graph,
+                            client.pubkey.as_deref(),
+                            visionclaw_domain::utils::visibility_filter::filter_enabled(),
+                        );
+                        info!(
+                            "Node set for client {}: {} nodes (include_linked_pages={})",
+                            client_id,
+                            client.filter.visible_nodes(),
+                            client.filter.include_linked_pages
+                        );
+                    }
+                }
+                act.pump(Some(client_id));
+            }
+            Err(e) => {
+                warn!("Node set for client {} not computed: {}", client_id, e);
+                act.retry_refresh_later(ctx);
+            }
+        });
+    }
+
+    /// Recompute one client's node set after its filter changed and answer it with the counts and
+    /// the graph.
+    fn answer_filter_update(&mut self, client_id: usize, ctx: &mut Context<Self>) {
+        self.with_graph(ctx, move |act, graph, ctx| {
+            let failed = graph.is_err();
+            if let Ok(mut manager) = act.client_manager.write() {
+                let Some(client) = manager.get_client_mut(client_id) else {
+                    return;
+                };
+                match graph {
+                    Ok(graph) => {
+                        let (nodes, edges) = filter_update_reply(
+                            &mut client.filter,
+                            &graph,
+                            client.pubkey.as_deref(),
+                            visionclaw_domain::utils::visibility_filter::filter_enabled(),
+                        );
+                        info!(
+                            "Sending filtered graph to client {}: {} nodes, {} edges",
+                            client_id,
+                            nodes.len(),
+                            edges.len()
+                        );
+                        // "Showing N of M" (ADR-2192): the counts the client's node-filter panel
+                        // shows, sent once the recompute is done.
+                        client
+                            .addr
+                            .text
+                            .do_send(SendToClientText(filter_counts_message(
+                                client.filter.visible_nodes(),
+                                client.filter.considered_nodes,
+                            )));
+                        client
+                            .addr
+                            .initial_load
+                            .do_send(SendInitialGraphLoad { nodes, edges });
+                    }
+                    // Always answer (ADR-2192): the panel shows why, not a stale count.
+                    Err(reason) => {
+                        warn!(
+                            "Filter recompute for client {} failed: {}",
+                            client_id, reason
+                        );
+                        // The set belongs to the previous filter.
+                        client.filter.filtered_node_ids = None;
+                        client
+                            .addr
+                            .text
+                            .do_send(SendToClientText(filter_counts_error_message(&reason)));
+                    }
+                }
+            }
+            if failed {
+                act.retry_refresh_later(ctx);
+            } else {
+                act.pump(Some(client_id));
+            }
+        });
+    }
+
+    /// Compute every client's node set, send each its counts and resume the streams.
+    fn refresh_scopes(&mut self, ctx: &mut Context<Self>) {
+        if self.refresh_pending {
+            return; // the read under way will see this change too (`with_graph`)
+        }
+        self.refresh_pending = true;
+        self.with_graph(ctx, |act, graph, ctx| {
+            act.refresh_pending = false;
+            match graph {
+                Ok(graph) => {
+                    if let Ok(mut manager) = act.client_manager.write() {
+                        let n = refresh_all_filters(&mut manager, &graph);
+                        debug!("Graph changed: refreshed {} client filters", n);
+                    }
+                    act.pump(None);
+                }
+                Err(e) => {
+                    warn!("Graph changed but not read for filters: {}", e);
+                    act.retry_refresh_later(ctx);
+                }
+            }
+        });
+    }
+
+    /// A client without a node set receives nothing, so a failed read is tried again. With no
+    /// graph source there is nothing to retry: `SetGraphServiceAddress` starts the refresh.
+    fn retry_refresh_later(&mut self, ctx: &mut Context<Self>) {
+        if self.graph_source.is_none() {
+            return;
+        }
+        ctx.run_later(SCOPE_RETRY, |act, ctx| {
+            let waiting = act.client_manager.read().is_ok_and(|m| {
+                m.clients
+                    .values()
+                    .any(|c| c.filter.filtered_node_ids.is_none())
+            });
+            if waiting {
+                act.refresh_scopes(ctx);
+            }
+        });
     }
 
     pub fn update_node_type_arrays(&mut self, arrays: crate::actors::messages::NodeTypeArrays) {
@@ -1266,7 +1465,7 @@ impl Actor for ClientCoordinatorActor {
 impl Handler<RegisterClient> for ClientCoordinatorActor {
     type Result = Result<usize, String>;
 
-    fn handle(&mut self, msg: RegisterClient, _ctx: &mut Self::Context) -> Self::Result {
+    fn handle(&mut self, msg: RegisterClient, ctx: &mut Self::Context) -> Self::Result {
         let client_id = {
             let mut manager = match handle_rwlock_error(self.client_manager.write()) {
                 Ok(manager) => manager,
@@ -1303,9 +1502,10 @@ impl Handler<RegisterClient> for ClientCoordinatorActor {
             );
         }
 
-        // A new client has acknowledged nothing, so every node it may see is a candidate: the
-        // stream delivers its initial sync, in chunks, through the same path as everything else.
-        self.pump(Some(client_id));
+        // A new client has acknowledged nothing, so every node it may see is a candidate: once its
+        // node set is computed the stream delivers its initial sync, in chunks, through the same
+        // path as everything else.
+        self.refresh_client_scope(client_id, ctx);
 
         // ADR-031 gap 3b: Replay buffered messages to reconnected client.
         // If this client_id was previously tracked in the disconnected queue
@@ -1327,26 +1527,6 @@ impl Handler<RegisterClient> for ClientCoordinatorActor {
             if let Some(addr) = reconnected_addr {
                 self.replay_buffered_messages(client_id, &addr);
             }
-        }
-
-        // Recompute filter immediately so binary broadcasts respect include_linked_pages
-        if let Some(graph_addr) = self.graph_service_addr.clone() {
-            let manager_arc = self.client_manager.clone();
-            actix::spawn(async move {
-                use crate::actors::messages::GetGraphData;
-                if let Ok(Ok(graph_data)) = graph_addr.send(GetGraphData).await {
-                    if let Ok(mut manager) = manager_arc.write() {
-                        if let Some(client) = manager.get_client_mut(client_id) {
-                            crate::actors::client_filter::recompute_filtered_nodes(
-                                &mut client.filter,
-                                &graph_data,
-                            );
-                            info!("Initial filter for client {}: {} nodes visible (include_linked_pages={})",
-                                  client_id, client.filter.filtered_node_ids.len(), client.filter.include_linked_pages);
-                        }
-                    }
-                }
-            });
         }
 
         info!(
@@ -1542,9 +1722,10 @@ impl Handler<ConfigureStream> for ClientCoordinatorActor {
 impl Handler<SetGraphServiceAddress> for ClientCoordinatorActor {
     type Result = ();
 
-    fn handle(&mut self, msg: SetGraphServiceAddress, _ctx: &mut Self::Context) -> Self::Result {
-        debug!("Setting graph service address in client coordinator");
-        self.set_graph_service_addr(msg.addr);
+    fn handle(&mut self, msg: SetGraphServiceAddress, ctx: &mut Self::Context) -> Self::Result {
+        self.set_graph_source(msg.addr.recipient());
+        // Clients that registered before this have no node set yet.
+        self.refresh_scopes(ctx);
     }
 }
 
@@ -1554,24 +1735,15 @@ impl Handler<UpdateNodeTypeArrays> for ClientCoordinatorActor {
 
     fn handle(&mut self, msg: UpdateNodeTypeArrays, ctx: &mut Self::Context) -> Self::Result {
         self.update_node_type_arrays(msg.arrays);
-        // Sent on every graph change (load, sync): refresh each client's filter and counts.
-        let Some(graph_addr) = self.graph_service_addr.clone() else {
-            return;
-        };
-        let manager_arc = self.client_manager.clone();
-        ctx.spawn(actix::fut::wrap_future::<_, Self>(async move {
-            use crate::actors::messages::GetGraphData;
-            match graph_addr.send(GetGraphData).await {
-                Ok(Ok(graph)) => {
-                    if let Ok(mut manager) = manager_arc.write() {
-                        let n = refresh_all_filters(&mut manager, &graph);
-                        debug!("Graph changed: refreshed {} client filters", n);
-                    }
-                }
-                Ok(Err(e)) => warn!("Graph changed but could not be read for filters: {}", e),
-                Err(e) => warn!("Graph changed but the graph service did not answer: {}", e),
+        // Sent on every graph change (load, sync). Ids are renumbered by a reload, so each
+        // client's set is void until it is recomputed from the new graph.
+        self.graph_generation += 1;
+        if let Ok(mut manager) = self.client_manager.write() {
+            for client in manager.clients.values_mut() {
+                client.filter.filtered_node_ids = None;
             }
-        }));
+        }
+        self.refresh_scopes(ctx);
     }
 }
 
@@ -1718,33 +1890,10 @@ impl Handler<AuthenticateClient> for ClientCoordinatorActor {
                 );
             }
 
-            // Recompute if filter is enabled (applies regardless of repository availability)
-            if client.filter.enabled && self.settings_repository.is_none() {
-                if let Some(graph_addr) = self.graph_service_addr.clone() {
-                    let client_id = msg.client_id;
-                    let manager_arc = self.client_manager.clone();
-
-                    ctx.spawn(actix::fut::wrap_future::<_, Self>(async move {
-                        use crate::actors::messages::GetGraphData;
-                        match graph_addr.send(GetGraphData).await {
-                            Ok(Ok(graph_data)) => {
-                                if let Ok(mut manager) = manager_arc.write() {
-                                    if let Some(client) = manager.get_client_mut(client_id) {
-                                        crate::actors::client_filter::recompute_filtered_nodes(
-                                            &mut client.filter,
-                                            &graph_data
-                                        );
-                                        info!("Recomputed filter for authenticated client {}: {} nodes visible",
-                                              client_id, client.filter.filtered_node_ids.len());
-                                    }
-                                }
-                            }
-                            Err(e) => warn!("Failed to fetch graph data for filter recomputation: {}", e),
-                            Ok(Err(e)) => warn!("Graph data fetch error: {}", e),
-                        }
-                    }).map(|_, _, _| ()));
-                }
-            }
+            // The set was computed for the previous identity: without this an owner's own private
+            // nodes would never be streamed to them.
+            drop(manager);
+            self.refresh_client_scope(msg.client_id, ctx);
 
             Ok(())
         } else {
@@ -1774,75 +1923,8 @@ impl Handler<UpdateClientFilter> for ClientCoordinatorActor {
                 msg.client_id, msg.enabled, msg.quality_threshold
             );
 
-            // Recompute filtered nodes with updated criteria and send filtered graph to client
-            if let Some(graph_addr) = self.graph_service_addr.clone() {
-                let client_id = msg.client_id;
-                let manager_arc = self.client_manager.clone();
-
-                ctx.spawn(actix::fut::wrap_future::<_, Self>(async move {
-                    use crate::actors::messages::GetGraphData;
-                    match graph_addr.send(GetGraphData).await {
-                        Ok(Ok(graph_data)) => {
-                            if let Ok(mut manager) = manager_arc.write() {
-                                if let Some(client) = manager.get_client_mut(client_id) {
-                                    let (filtered_nodes, filtered_edges) = filter_update_reply(
-                                        &mut client.filter,
-                                        &graph_data,
-                                        client.pubkey.as_deref(),
-                                        visionclaw_domain::utils::visibility_filter::filter_enabled(),
-                                    );
-                                    info!("Recomputed filter for client {}: {} nodes visible",
-                                          client_id, client.filter.filtered_node_ids.len());
-
-                                    info!("Sending filtered graph to client {}: {} nodes, {} edges",
-                                          client_id, filtered_nodes.len(), filtered_edges.len());
-
-                                    // "Showing N of M" (ADR-2192): the counts the client's
-                                    // node-filter panel shows, sent once the recompute is done.
-                                    client.addr.text.do_send(SendToClientText(
-                                        filter_counts_message(
-                                            client.filter.filtered_node_ids.len(),
-                                            client.filter.considered_nodes,
-                                        ),
-                                    ));
-
-                                    // Send filtered graph data to this specific client
-                                    client.addr.initial_load.do_send(SendInitialGraphLoad {
-                                        nodes: filtered_nodes,
-                                        edges: filtered_edges,
-                                    });
-                                }
-                            }
-                        }
-                        // Always answer (ADR-2192): the panel shows why, not a stale count.
-                        failure => {
-                            let reason = match failure {
-                                Err(e) => format!("graph service did not answer: {}", e),
-                                Ok(Err(e)) => format!("graph could not be read: {}", e),
-                                Ok(Ok(_)) => unreachable!("handled above"),
-                            };
-                            warn!("Filter recompute for client {} failed: {}", client_id, reason);
-                            if let Ok(manager) = manager_arc.read() {
-                                if let Some(client) = manager.clients.get(&client_id) {
-                                    client.addr.text.do_send(SendToClientText(
-                                        filter_counts_error_message(&reason),
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                }).map(|_, _, _| ()));
-            } else {
-                // Clear filtered_node_ids if we can't fetch graph data
-                client.filter.filtered_node_ids.clear();
-                client
-                    .addr
-                    .text
-                    .do_send(SendToClientText(filter_counts_error_message(
-                        "graph service not available",
-                    )));
-            }
-
+            drop(manager);
+            self.answer_filter_update(msg.client_id, ctx);
             Ok(())
         } else {
             Err(format!("Client {} not found", msg.client_id))
@@ -2250,6 +2332,94 @@ mod tests {
         }
     }
 
+    /// Give a client a computed node set holding every node these tests use.
+    fn admit(m: &mut ClientManager, id: usize) {
+        let filter = &mut m.get_client_mut(id).unwrap().filter;
+        filter.filtered_node_ids = Some((0..=100).collect());
+    }
+
+    /// Stands in for the graph supervisor: answers with the current graph after `delay`.
+    struct GraphStub {
+        graph: Arc<std::sync::Mutex<Result<Arc<GraphData>, String>>>,
+        delay: Duration,
+    }
+    impl Actor for GraphStub {
+        type Context = Context<Self>;
+    }
+    impl Handler<GetGraphData> for GraphStub {
+        type Result = ResponseFuture<Result<Arc<GraphData>, String>>;
+        fn handle(&mut self, _: GetGraphData, _: &mut Self::Context) -> Self::Result {
+            let (graph, delay) = (self.graph.clone(), self.delay);
+            Box::pin(async move {
+                actix::clock::sleep(delay).await;
+                let graph = graph.lock().unwrap();
+                graph.clone()
+            })
+        }
+    }
+
+    type SharedGraph = Arc<std::sync::Mutex<Result<Arc<GraphData>, String>>>;
+
+    /// A graph of public pages; `linked` ones are linked-page stubs.
+    fn pages(ids: impl IntoIterator<Item = u32>, linked: &[u32]) -> Arc<GraphData> {
+        use visionclaw_domain::models::node::Node;
+        let mut graph = GraphData::new();
+        for id in ids {
+            let mut n = Node::new_with_id(format!("n{id}.md"), Some(id));
+            n.id = id; // `new_with_id` takes 0 to mean "assign one"
+            n.metadata.insert("public".into(), "true".into());
+            let kind = if linked.contains(&id) {
+                "linked_page"
+            } else {
+                "page"
+            };
+            n.metadata.insert("type".into(), kind.into());
+            graph.nodes.push(n);
+        }
+        Arc::new(graph)
+    }
+
+    /// A coordinator that reads its graph from a [`GraphStub`].
+    fn coordinator_over(
+        graph: Arc<GraphData>,
+        delay: Duration,
+    ) -> (Addr<ClientCoordinatorActor>, SharedGraph) {
+        let shared = Arc::new(std::sync::Mutex::new(Ok(graph)));
+        let stub = GraphStub {
+            graph: shared.clone(),
+            delay,
+        }
+        .start();
+        let mut actor = ClientCoordinatorActor::new();
+        actor.set_graph_source(stub.recipient());
+        (actor.start(), shared)
+    }
+
+    async fn register(
+        coordinator: &Addr<ClientCoordinatorActor>,
+    ) -> (usize, Arc<std::sync::Mutex<Vec<Vec<u8>>>>) {
+        let (recipients, frames) = capture_client();
+        let id = coordinator
+            .send(RegisterClient { recipients })
+            .await
+            .unwrap()
+            .unwrap();
+        (id, frames)
+    }
+
+    /// Every id in every frame a session was sent.
+    fn all_ids(frames: &Arc<std::sync::Mutex<Vec<Vec<u8>>>>) -> std::collections::BTreeSet<u32> {
+        let frames = frames.lock().unwrap();
+        frames.iter().flat_map(|f| frame_ids(f)).collect()
+    }
+
+    fn filter_update(client_id: usize) -> UpdateClientFilter {
+        crate::handlers::socket_flow_handler::filter_auth::filter_update_from_wire(
+            client_id,
+            &serde_json::json!({}),
+        )
+    }
+
     /// A cache of `n` nodes (ids 1..=n) and a pump context over it.
     fn cache_of(n: u32) -> HashMap<u32, BinaryNodeDataClient> {
         (1..=n).map(|i| (i, node(i))).collect()
@@ -2374,7 +2544,7 @@ mod tests {
             m.register_client(other_r),
         );
         for id in [anon, owner, other] {
-            m.get_client_mut(id).unwrap().filter.enabled = false;
+            admit(&mut m, id);
         }
         m.get_client_mut(owner).unwrap().pubkey = Some("owner-key".into());
         m.get_client_mut(other).unwrap().pubkey = Some("someone-else".into());
@@ -2421,7 +2591,7 @@ mod tests {
         let mut m = ClientManager::new();
         let (r, frames) = capture_client();
         let id = m.register_client(r);
-        m.get_client_mut(id).unwrap().filter.enabled = false;
+        admit(&mut m, id);
         let cache = cache_of(4);
         let set = stream(100, 0.25, 500);
         let mut seq = 0;
@@ -2457,7 +2627,7 @@ mod tests {
         let (r2, f2) = capture_client();
         let (a, b) = (m.register_client(r1), m.register_client(r2));
         for id in [a, b] {
-            m.get_client_mut(id).unwrap().filter.enabled = false;
+            admit(&mut m, id);
         }
         let cache = cache_of(5);
         let mut seq = 0;
@@ -2525,7 +2695,7 @@ mod tests {
         let mut m = ClientManager::new();
         let (r, _addr, frames) = counter();
         let id = m.register_client(r);
-        m.get_client_mut(id).unwrap().filter.enabled = false;
+        admit(&mut m, id);
         let cache = cache_of(1);
         let nta = loaded();
         let set = stream(100, 0.25, 500);
@@ -2772,8 +2942,9 @@ mod tests {
     #[actix::test]
     async fn a_new_client_is_not_sent_nodes_that_have_left_the_graph() {
         for private in [&[][..], &[9][..]] {
-            let coordinator = ClientCoordinatorActor::new().start();
+            let (coordinator, graph) = coordinator_over(pages(0..=9, &[]), Duration::ZERO);
             for (ids, private) in [(0..=9, private), (0..=4, &[][..])] {
+                *graph.lock().unwrap() = Ok(pages(ids.clone(), &[]));
                 coordinator.do_send(UpdateNodeTypeArrays {
                     arrays: graph_of(ids.clone(), private),
                 });
@@ -2781,12 +2952,9 @@ mod tests {
                     positions: ids.map(node).collect(),
                 });
             }
-            let (recipients, frames) = capture_client();
-            coordinator
-                .send(RegisterClient { recipients })
-                .await
-                .unwrap()
-                .unwrap();
+            // Admit the old ids too: the cache itself must have dropped them.
+            *graph.lock().unwrap() = Ok(pages(0..=9, &[]));
+            let (_, frames) = register(&coordinator).await;
             actix::clock::sleep(Duration::from_millis(50)).await;
             assert_eq!(
                 ids_of(&frames, 0),
@@ -2814,6 +2982,168 @@ mod tests {
         assert_eq!(cached_ids(&actor), vec![0, 1, 2, 3]);
     }
 
+    /// Linked-page stubs are outside the default scope, and the filter being off (the shipped
+    /// default) does not widen it: they used to be streamed to clients that throw them away.
+    #[actix::test]
+    async fn a_linked_page_is_streamed_only_once_linked_pages_are_included() {
+        let (coordinator, _) = coordinator_over(pages(0..=4, &[3]), Duration::ZERO);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=4, &[]),
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=4).map(node).collect(),
+        });
+        let (id, frames) = register(&coordinator).await;
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        actix::clock::sleep(Duration::from_millis(150)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 4].into());
+
+        let update = UpdateClientFilter {
+            include_linked_pages: true,
+            ..filter_update(id)
+        };
+        assert!(!update.enabled, "the filter itself stays off");
+        coordinator.send(update).await.unwrap().unwrap();
+        actix::clock::sleep(Duration::from_millis(400)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+    }
+
+    /// Nothing is streamed before the client's node set is computed, and the stream starts as soon
+    /// as it is (not at a later tick or publish).
+    #[actix::test]
+    async fn the_stream_waits_for_the_node_set_and_starts_when_it_is_computed() {
+        let delay = Duration::from_millis(200);
+        let (coordinator, _) = coordinator_over(pages(0..=4, &[]), delay);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=4, &[]),
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=4).map(node).collect(),
+        });
+        let (_, frames) = register(&coordinator).await;
+        let registered = Instant::now();
+        actix::clock::sleep(delay / 2).await;
+        assert!(frames.lock().unwrap().is_empty(), "no set yet: nothing");
+        while frames.lock().unwrap().is_empty() {
+            assert!(registered.elapsed() < delay * 4, "the stream never started");
+            actix::clock::sleep(Duration::from_millis(2)).await;
+        }
+        eprintln!(
+            "first chunk {:?} after registration, graph read takes {delay:?}",
+            registered.elapsed()
+        );
+        assert_eq!(ids_of(&frames, 0), vec![0, 1, 2, 3, 4]);
+    }
+
+    /// A failed graph read does not leave a client without positions for good.
+    #[actix::test]
+    async fn a_client_whose_node_set_could_not_be_computed_is_tried_again() {
+        let (coordinator, graph) = coordinator_over(pages(0..=4, &[]), Duration::ZERO);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(0..=4, &[]),
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=4).map(node).collect(),
+        });
+        actix::clock::sleep(Duration::from_millis(20)).await;
+        *graph.lock().unwrap() = Err("store busy".into());
+        let (_, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(100)).await;
+        assert!(frames.lock().unwrap().is_empty());
+        *graph.lock().unwrap() = Ok(pages(0..=4, &[]));
+        actix::clock::sleep(SCOPE_RETRY + Duration::from_millis(100)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+    }
+
+    /// The set follows the identity: an owner who signs in on an open socket is streamed their own
+    /// private node, which the anonymous set left out.
+    #[actix::test]
+    async fn signing_in_adds_the_owners_private_node_to_the_stream() {
+        use visionclaw_domain::utils::visibility_filter::NodeVisibility;
+        let mut graph = (*pages(0..=4, &[])).clone();
+        graph.nodes[2].metadata.remove("public");
+        graph.nodes[2]
+            .metadata
+            .insert("owner_pubkey".into(), "owner-key".into());
+        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: crate::actors::messages::NodeTypeArrays {
+                private_nodes: vec![NodeVisibility::private_owned_by(2, "owner-key")],
+                ..graph_of(0..=4, &[])
+            },
+        });
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 100,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (0..=4).map(node).collect(),
+        });
+        let (client_id, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(100)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 3, 4].into());
+        coordinator
+            .send(AuthenticateClient {
+                client_id,
+                pubkey: "owner-key".into(),
+                is_power_user: false,
+                read_access: SessionReadAccess::General,
+                ephemeral: false,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        actix::clock::sleep(Duration::from_millis(400)).await;
+        assert_eq!(all_ids(&frames), [0, 1, 2, 3, 4].into());
+    }
+
+    /// Through the real supervisor: when it replaces the graph, the classification and the node
+    /// sets are read from the new graph. It used to notify before forwarding the change.
+    #[actix::test]
+    async fn a_replaced_graph_is_the_one_the_coordinator_is_told_about() {
+        use crate::actors::graph_service_supervisor::{
+            GraphServiceSupervisor, SetClientCoordinatorAddr,
+        };
+        use crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository;
+        let store = Arc::new(oxigraph::store::Store::new().unwrap());
+        let supervisor =
+            GraphServiceSupervisor::new(Arc::new(OxigraphGraphRepository::from_store(store)))
+                .start();
+        let coordinator = ClientCoordinatorActor::new().start();
+        supervisor.do_send(SetClientCoordinatorAddr {
+            addr: coordinator.clone(),
+        });
+        coordinator.do_send(SetGraphServiceAddress {
+            addr: supervisor.clone(),
+        });
+        let (_, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(100)).await;
+        supervisor
+            .send(UpdateGraphData {
+                graph_data: pages(1..=3, &[]),
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        actix::clock::sleep(Duration::from_millis(100)).await;
+        coordinator.do_send(PublishPositions {
+            positions: (1..=3).map(node).collect(),
+        });
+        actix::clock::sleep(Duration::from_millis(100)).await;
+        assert_eq!(all_ids(&frames), [1, 2, 3].into());
+        let first = frames.lock().unwrap()[0].clone();
+        let id = u32::from_le_bytes(first[9..13].try_into().unwrap());
+        assert!(
+            crate::utils::binary_protocol::is_knowledge_node(id),
+            "classified from the new graph"
+        );
+    }
+
     /// Revocation: a node that turns private stops being sent to a session that may not see it AND
     /// is forgotten, so the server no longer believes that session holds it; if it later becomes
     /// public again it is delivered afresh.
@@ -2824,7 +3154,7 @@ mod tests {
         let mut m = ClientManager::new();
         let (r, frames) = capture_client();
         let id = m.register_client(r);
-        m.get_client_mut(id).unwrap().filter.enabled = false;
+        admit(&mut m, id);
         let cache = cache_of(6);
         let (set, mut seq) = (stream(100, 0.25, 5000), 0u64);
 
@@ -2867,7 +3197,7 @@ mod tests {
         let mut m = ClientManager::new();
         let (r, frames) = capture_client();
         let id = m.register_client(r);
-        m.get_client_mut(id).unwrap().filter.enabled = false;
+        admit(&mut m, id);
         let mut cache = cache_of(8);
         let (nta, set, mut seq) = (loaded(), stream(3, 0.25, 5000), 0u64);
 
@@ -2920,7 +3250,7 @@ mod tests {
         let mut m = ClientManager::new();
         let (r, frames) = capture_client();
         let id = m.register_client(r);
-        m.get_client_mut(id).unwrap().filter.enabled = false;
+        admit(&mut m, id);
         let cache = cache_of(4);
         let (nta, set, mut seq) = (loaded(), stream(100, 0.25, 500), 0u64);
         let t0 = Instant::now();
@@ -2973,7 +3303,7 @@ mod tests {
         let ((r1, f1), (r2, f2)) = (capture_client(), capture_client());
         let (a, b) = (m.register_client(r1), m.register_client(r2));
         for id in [a, b] {
-            m.get_client_mut(id).unwrap().filter.enabled = false;
+            admit(&mut m, id);
         }
         let cache = cache_of(3);
         let (nta, set, mut seq) = (loaded(), stream(100, 0.25, 5000), 0u64);

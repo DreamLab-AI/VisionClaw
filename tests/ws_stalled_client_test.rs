@@ -17,11 +17,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use visionclaw_domain::models::{graph::GraphData, node::Node};
 use visionclaw_server::actors::client_coordinator_actor::ClientCoordinatorActor;
 use visionclaw_server::actors::messages::{
-    ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount, NodeTypeArrays,
-    PublishPositions, RegisterClient, SendInitialGraphLoad, SendToClientBinary, SendToClientText,
-    UpdateClientFilter, UpdateNodeTypeArrays,
+    ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount, GetGraphData,
+    NodeTypeArrays, PublishPositions, RegisterClient, SendInitialGraphLoad, SendToClientBinary,
+    SendToClientText, UpdateNodeTypeArrays,
 };
 use visionclaw_server::handlers::socket_flow_handler::transport::{
     capture_transport, ConnTransport,
@@ -86,13 +87,39 @@ impl Handler<CloseClientSession> for Session {
     }
 }
 
+/// Stands in for the graph supervisor. A session is streamed only the nodes of the graph.
+struct Graph(Arc<GraphData>);
+impl Actor for Graph {
+    type Context = Context<Self>;
+}
+impl Handler<GetGraphData> for Graph {
+    type Result = Result<Arc<GraphData>, String>;
+    fn handle(&mut self, _: GetGraphData, _: &mut Self::Context) -> Self::Result {
+        Ok(self.0.clone())
+    }
+}
+
+const NODES: u32 = 9478;
+
+fn public_graph() -> Arc<GraphData> {
+    let mut graph = GraphData::new();
+    for id in 1..=NODES {
+        let mut node = Node::new_with_id(format!("n{id}"), Some(id));
+        node.metadata.insert("public".into(), "true".into());
+        graph.nodes.push(node);
+    }
+    Arc::new(graph)
+}
+
 async fn client_count(c: &Addr<ClientCoordinatorActor>) -> usize {
     c.send(GetClientCount).await.unwrap().unwrap()
 }
 
 #[actix_rt::test]
 async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
-    let coordinator = ClientCoordinatorActor::new().start();
+    let mut actor = ClientCoordinatorActor::new();
+    actor.set_graph_source(Graph(public_graph()).start().recipient());
+    let coordinator = actor.start();
     let stopped = Arc::new(AtomicBool::new(false));
 
     let (coord, stop_flag) = (coordinator.clone(), stopped.clone());
@@ -147,25 +174,6 @@ async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
         actix_rt::time::sleep(Duration::from_millis(20)).await;
     }
 
-    // A fresh session starts with the quality filter on and nothing yet selected (its node set is
-    // computed from the graph, which this test does not have): turn it off so the session is
-    // entitled to every node and there is something to stream. (The first session is id 1.)
-    coordinator
-        .send(UpdateClientFilter {
-            client_id: 1,
-            enabled: false,
-            quality_threshold: 0.0,
-            authority_threshold: 0.0,
-            filter_by_quality: false,
-            filter_by_authority: false,
-            filter_mode: "or".to_string(),
-            max_nodes: None,
-            include_linked_pages: false,
-            server_remove: false,
-        })
-        .await
-        .unwrap()
-        .unwrap();
     // The classification (visibility policy) must have arrived before anything is streamed.
     coordinator.do_send(UpdateNodeTypeArrays {
         arrays: NodeTypeArrays {
@@ -193,7 +201,7 @@ async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
         );
         tick += 1.0;
         coordinator.do_send(PublishPositions {
-            positions: (1..=9478u32)
+            positions: (1..=NODES)
                 .map(|id| BinaryNodeDataClient {
                     node_id: id,
                     x: id as f32 + tick,

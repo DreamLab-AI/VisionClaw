@@ -37,7 +37,7 @@ pub fn recompute_filtered_nodes_admitting(
     graph_data: &GraphData,
     admit: &dyn Fn(&visionclaw_domain::models::node::Node) -> bool,
 ) {
-    filter.filtered_node_ids.clear();
+    let mut kept = std::collections::HashSet::with_capacity(graph_data.nodes.len());
     filter.considered_nodes = 0;
     let remove_by_predicate = filter.enabled && filter.server_remove;
 
@@ -65,21 +65,20 @@ pub fn recompute_filtered_nodes_admitting(
                 continue;
             }
         }
-        filter.filtered_node_ids.insert(node.id);
+        kept.insert(node.id);
     }
 
     if remove_by_predicate {
         if let Some(cap) = filter.max_nodes.filter(|&c| c > 0) {
-            if filter.filtered_node_ids.len() > cap {
-                let keep = top_nodes(&filter.filtered_node_ids, graph_data, cap);
-                filter.filtered_node_ids = keep;
+            if kept.len() > cap {
+                kept = top_nodes(&kept, graph_data, cap);
             }
         }
     }
 
     debug!(
         "Recomputed filtered nodes: {} of {} visible (enabled={}, server_remove={}, quality_threshold={}, mode={:?}, max_nodes={:?})",
-        filter.filtered_node_ids.len(),
+        kept.len(),
         graph_data.nodes.len(),
         filter.enabled,
         filter.server_remove,
@@ -87,6 +86,7 @@ pub fn recompute_filtered_nodes_admitting(
         filter.filter_mode,
         filter.max_nodes
     );
+    filter.filtered_node_ids = Some(kept);
 }
 
 /// Apply a `filter_update` to a client's filter: the one mapping from the wire message,
@@ -265,13 +265,13 @@ mod tests {
         };
         recompute_filtered_nodes(&mut filter, &graph);
         assert_eq!(filter.considered_nodes, 4);
-        let mut kept: Vec<u32> = filter.filtered_node_ids.iter().copied().collect();
+        let mut kept: Vec<u32> = filter.filtered_node_ids.iter().flatten().copied().collect();
         kept.sort_unstable();
         assert_eq!(kept, vec![1, 3], "the two highest quality scores");
 
         filter.max_nodes = Some(3);
         recompute_filtered_nodes(&mut filter, &graph);
-        let mut kept: Vec<u32> = filter.filtered_node_ids.iter().copied().collect();
+        let mut kept: Vec<u32> = filter.filtered_node_ids.iter().flatten().copied().collect();
         kept.sort_unstable();
         assert_eq!(
             kept,
@@ -283,11 +283,11 @@ mod tests {
         filter.server_remove = false;
         filter.max_nodes = Some(1);
         recompute_filtered_nodes(&mut filter, &graph);
-        assert_eq!(filter.filtered_node_ids.len(), 4);
+        assert_eq!(filter.visible_nodes(), 4);
         filter.server_remove = true;
         filter.enabled = false;
         recompute_filtered_nodes(&mut filter, &graph);
-        assert_eq!(filter.filtered_node_ids.len(), 4);
+        assert_eq!(filter.visible_nodes(), 4);
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
 
         recompute_filtered_nodes(&mut filter, &graph);
 
-        assert_eq!(filter.filtered_node_ids.len(), 4);
+        assert_eq!(filter.visible_nodes(), 4);
     }
 
     #[test]
@@ -336,9 +336,9 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         // Should include nodes 1 and 3 (high quality >= 0.7)
-        assert!(filter.filtered_node_ids.contains(&1));
-        assert!(!filter.filtered_node_ids.contains(&2));
-        assert!(filter.filtered_node_ids.contains(&3));
+        assert!(filter.admits(1));
+        assert!(!filter.admits(2));
+        assert!(filter.admits(3));
     }
 
     #[test]
@@ -357,9 +357,9 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         // Should include nodes 1 and 2 (high authority >= 0.7)
-        assert!(filter.filtered_node_ids.contains(&1));
-        assert!(filter.filtered_node_ids.contains(&2));
-        assert!(!filter.filtered_node_ids.contains(&3));
+        assert!(filter.admits(1));
+        assert!(filter.admits(2));
+        assert!(!filter.admits(3));
     }
 
     #[test]
@@ -379,9 +379,9 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         // Only node 1 passes both thresholds
-        assert!(filter.filtered_node_ids.contains(&1));
-        assert!(!filter.filtered_node_ids.contains(&2));
-        assert!(!filter.filtered_node_ids.contains(&3));
+        assert!(filter.admits(1));
+        assert!(!filter.admits(2));
+        assert!(!filter.admits(3));
     }
 
     #[test]
@@ -401,9 +401,9 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         // Nodes 1, 2, and 3 pass at least one threshold
-        assert!(filter.filtered_node_ids.contains(&1));
-        assert!(filter.filtered_node_ids.contains(&2));
-        assert!(filter.filtered_node_ids.contains(&3));
+        assert!(filter.admits(1));
+        assert!(filter.admits(2));
+        assert!(filter.admits(3));
     }
 
     #[test]
@@ -422,8 +422,8 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         // Node 4 has no quality score: neutral, so it is kept (was 0.5 → removed).
-        assert!(filter.filtered_node_ids.contains(&4));
-        assert!(!filter.filtered_node_ids.contains(&2));
+        assert!(filter.admits(4));
+        assert!(!filter.admits(2));
     }
 
     fn create_test_graph_with_linked_pages() -> GraphData {
@@ -447,7 +447,7 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         assert!(
-            filter.filtered_node_ids.contains(&10),
+            filter.admits(10),
             "stub should be included when include_linked_pages=true"
         );
     }
@@ -464,12 +464,12 @@ mod tests {
         recompute_filtered_nodes(&mut filter, &graph);
 
         assert!(
-            !filter.filtered_node_ids.contains(&10),
+            !filter.admits(10),
             "stub should be excluded when include_linked_pages=false"
         );
         // Regular page nodes still pass
-        assert!(filter.filtered_node_ids.contains(&1));
-        assert!(filter.filtered_node_ids.contains(&2));
+        assert!(filter.admits(1));
+        assert!(filter.admits(2));
     }
 
     // ---- Shared parity fixture (tests/node-filter-parity.json) ----
@@ -513,7 +513,7 @@ mod tests {
             .nodes
             .iter()
             .map(|n| n.id)
-            .filter(|id| !filter.filtered_node_ids.contains(id))
+            .filter(|id| !filter.admits(*id))
             .collect();
         out.sort_unstable();
         out
@@ -562,12 +562,12 @@ mod tests {
         let graph = create_test_graph_with_linked_pages();
         recompute_filtered_nodes(&mut filter, &graph);
         for id in [1, 2, 3, 4] {
-            assert!(filter.filtered_node_ids.contains(&id));
+            assert!(filter.admits(id));
         }
         // The linked_page population scope (ADR-2183 D4) still removes.
-        assert!(!filter.filtered_node_ids.contains(&10));
+        assert!(!filter.admits(10));
         // ADR-2192: "of M" counts what is in scope, so with nothing removed N == M ("all").
-        assert_eq!(filter.considered_nodes, filter.filtered_node_ids.len());
+        assert_eq!(filter.considered_nodes, filter.visible_nodes());
     }
 
     #[test]
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(serde_json::json!(c.server_remove), f["serverRemove"]);
         assert_eq!(c.max_nodes, None);
         assert_eq!(s.max_nodes, 0, "no cap by default (ADR-2192)");
-        assert!(c.filtered_node_ids.is_empty());
+        assert!(c.filtered_node_ids.is_none(), "not computed yet");
     }
 
     #[test]
