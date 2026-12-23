@@ -104,3 +104,13 @@ describe('one length fade for the CPU and the shader (VC-31 parallel fade)', () 
     }
   });
 });
+
+describe('selected-node link tubes', () => {
+  it('are lifted to a readable opacity and keep a higher stored one', async () => {
+    const { selectedTubeSettings, SELECTED_TUBE_MIN_OPACITY } = await import('../edgeStyle');
+    expect(selectedTubeSettings({ opacity: 0.15, baseWidth: 0.1 })).toEqual({ opacity: SELECTED_TUBE_MIN_OPACITY, baseWidth: 0.1 });
+    expect(selectedTubeSettings({ opacity: 0.9 }).opacity).toBe(0.9);
+    expect(selectedTubeSettings({} as { opacity?: number }).opacity).toBe(SELECTED_TUBE_MIN_OPACITY);
+  });
+});
+

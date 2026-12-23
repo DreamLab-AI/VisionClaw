@@ -185,3 +185,11 @@ export function edgeOverdrawCoverage(s: EdgeOverdrawScene & { alpha: number }): 
   const exposure = (s.edgeCount * s.meanLengthPx * s.widthPx * s.alpha) / s.areaPx;
   return exposure > 0 ? 1 - Math.exp(-exposure) : 0;
 }
+
+/** Least opacity of the selected node's link tubes: they must read over every other link. */
+export const SELECTED_TUBE_MIN_OPACITY = 0.6;
+
+/** Edge settings for the selected node's tubes: the stored ones, never fainter than the floor. */
+export function selectedTubeSettings<T extends { opacity?: number }>(edges: T): T {
+  return { ...edges, opacity: Math.max(SELECTED_TUBE_MIN_OPACITY, edges.opacity ?? 0) };
+}

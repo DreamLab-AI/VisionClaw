@@ -40,6 +40,7 @@ import { OverviewLayer, resolveGraphView } from '../overview/OverviewLayer'
 import { useNodeEncodingSync } from '../overview/useNodeEncodingSync'
 import { useOverviewLive } from '../overview/overviewLive'
 import { resolveTubeLod, type GlassTubeLod } from '../overview/tubeSelect'
+import { selectedTubeSettings } from '../overview/edgeStyle'
 import { spritePopulation, type OverviewPopulationMode } from '../overview/gemLod'
 import { setHoveredNodeEmphasis } from '../explore/filterRegistry'
 import type { GraphViewSettings } from '../../settings/config/settings'
@@ -725,7 +726,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         ref={highlightEdgeFlowRef}
         pointsRef={highlightPointsRef}
         pointsVersion={highlightPointsVersion}
-        settings={settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings}
+        settings={selectedTubeSettings(settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || defaultEdgeSettings)}
         colorOverride={settings?.visualisation?.interaction?.selectionHighlightColor || '#00FFFF'}
         bloom
       />
