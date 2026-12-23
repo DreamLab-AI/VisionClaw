@@ -257,3 +257,9 @@ match passes; altered bytes fail naming both tags; a post-build ISA edit fails; 
 
 **Status stays `partial`.** Still outstanding from the acceptance condition: exercising representative kernels
 on the intended (older-ISA) driver with rollback, and the loader's modification-time scan for non-baked paths.
+
+## Note — 2026-12-23 (one embedded copy removed)
+
+The close-out above lists `gpu_semantic_analyzer.rs` as a load that bypasses the identity check, because it
+`include_str!`d git-ignored files from `src/utils/ptx/`. That also stopped a clean clone compiling. It now loads
+through `ptx_loader`, so no PTX is embedded in the binary. The other bypasses are unchanged.

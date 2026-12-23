@@ -190,8 +190,8 @@ fallback to pre-compiled PTX bundled in the crate / `/app` image
 `ptx_loader::load_ptx_module_sync` reads the build-baked artefact (when the file exists) and
 compares its tag (`verify_build_identity`); a mismatch returns an `Err` naming module, path
 and both tags instead of falling through to another source. The tag detects staleness or
-alteration, not forgery, and does not cover source-tree or runtime-nvcc PTX or the
-`include_str!` copies in `gpu_semantic_analyzer.rs`. Neither runtime image ships the build
+alteration, not forgery, and does not cover source-tree or runtime-nvcc PTX. No PTX is
+embedded in the binary: every caller loads through `ptx_loader`. Neither runtime image ships the build
 tree (`Dockerfile.production:230-232`, `Dockerfile.unified:406`), so there the baked file is
 absent and the check is skipped: the PTX loaded in production (`/app/src/utils/ptx`, from the
 `cuda-ptx` stage) is unverified. The check is effective only beside its own `target/`.
