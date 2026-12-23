@@ -69,8 +69,8 @@ export interface PollingConfig {
   activePollingInterval: number; 
   idlePollingInterval: number;   
   enableSmartPolling: boolean;   
-  maxRetries: number;
   retryDelay: number;
+  maxRetryDelay: number;
 }
 
 type PollingCallback = (data: AgentSwarmData) => void;
@@ -97,8 +97,8 @@ export class AgentPollingService {
       activePollingInterval: 2000,  
       idlePollingInterval: 10000,   
       enableSmartPolling: true,
-      maxRetries: 3,
-      retryDelay: 2000
+      retryDelay: 2000,
+      maxRetryDelay: 60000
     };
     this.currentInterval = this.config.idlePollingInterval;
     this.performanceMonitor = new PollingPerformanceMonitor();
@@ -211,6 +211,7 @@ export class AgentPollingService {
   private async poll(): Promise<void> {
     if (!this.isPolling) return;
 
+    let delay: number;
     try {
       const startTime = Date.now();
 
@@ -267,14 +268,18 @@ export class AgentPollingService {
         }
       });
 
+      delay = this.currentInterval;
     } catch (error) {
-      this.handlePollingError(error as Error);
+      delay = this.handlePollingError(error as Error);
     }
 
-    
-    if (this.isPolling) {
-      this.pollingTimer = setTimeout(() => this.poll(), this.currentInterval);
-    }
+    this.schedule(delay);
+  }
+
+  /** The only place a poll is scheduled: there is never more than one pending timer. */
+  private schedule(delay: number): void {
+    if (this.pollingTimer) clearTimeout(this.pollingTimer);
+    this.pollingTimer = this.isPolling ? setTimeout(() => this.poll(), delay) : null;
   }
 
   
@@ -305,13 +310,12 @@ export class AgentPollingService {
   }
 
   
-  private handlePollingError(error: Error): void {
+  /** Report the failure and say how long to wait. Polling never gives up: a restarted server comes back. */
+  private handlePollingError(error: Error): number {
     this.retryCount++;
     logger.error('Polling error:', error, { retryCount: this.retryCount });
     
-    
     this.performanceMonitor.recordError();
-
     
     this.errorCallbacks.forEach(callback => {
       try {
@@ -321,19 +325,7 @@ export class AgentPollingService {
       }
     });
 
-    if (this.retryCount >= this.config.maxRetries) {
-      logger.error('Max retries reached, stopping polling');
-      this.stop();
-      return;
-    }
-
-    
-    const retryDelay = this.config.retryDelay * Math.pow(2, this.retryCount - 1);
-    logger.info(`Retrying poll in ${retryDelay}ms`);
-    
-    if (this.isPolling) {
-      this.pollingTimer = setTimeout(() => this.poll(), retryDelay);
-    }
+    return Math.min(this.config.retryDelay * Math.pow(2, this.retryCount - 1), this.config.maxRetryDelay);
   }
 
   

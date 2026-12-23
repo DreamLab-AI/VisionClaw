@@ -43,7 +43,9 @@ const statusDot: Record<string, string> = {
 };
 
 export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ className }) => {
-  const botsData = useBotsDataOptional()?.botsData ?? null;
+  const context = useBotsDataOptional();
+  const botsData = context?.botsData ?? null;
+  const rosterDown = !!context?.pollingStatus?.error;
   const summary = useMemo(() => computeSwarmSummary(botsData ?? undefined), [botsData]);
   const mastTags = useMemo(() => extractMastFailureTags(botsData ?? undefined), [botsData]);
 
@@ -98,6 +100,12 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
           KG {kgUp === true ? 'up' : kgUp === false ? 'down' : '—'}
         </span>
       </div>
+
+      {rosterDown && (
+        <p role="status" data-testid="roster-unavailable" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
+          Agent roster unavailable: the server is not answering. Roster records shown are the last received. Retrying.
+        </p>
+      )}
 
       {/* Aggregate tiles */}
       <div className="grid grid-cols-2 gap-2 mb-3">

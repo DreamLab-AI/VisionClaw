@@ -120,12 +120,12 @@ The bots overlay keeps no position of its own. `AgentNameplate`, `AgentTrail`, `
    - Increases frequency during active tasks
 
 2. **Change Detection**
-   - Hash-based comparison to detect actual data changes
+   - Every successful poll is delivered; a hash of the roster only sets the polling interval
    - Prevents unnecessary state updates and re-renders
 
 3. **Error Handling**
    - Exponential backoff for failed requests
-   - Automatic retry with configurable limits
+   - Never gives up: capped at one minute, reset on the first success; the panel says when the roster is unavailable
    - Graceful degradation
 
 4. **Memory Management**
