@@ -103,6 +103,26 @@ func test_an_idle_wand_hovers_a_node_without_grabbing_or_selecting() -> void:
 	await _free(scene)
 
 
+func test_hover_on_codescape_is_not_credited_to_a_visionclaw_node_with_the_same_id() -> void:
+	var scene: Node3D = await _make_scene()
+	# Ids are per connection: 1 and 2 are knowledge nodes on VisionClaw too.
+	_seed(scene._cs_conn.client, [[1, 0, Vector3(-1, -1, 0)], [2, 0, Vector3(1, 1, 0)]])
+	for i: int in 40:
+		scene._cs_conn._open = false
+		scene._cs_conn._connected = true
+		_step(scene)
+	for t: Array in [[&"codescape", scene._cs_conn], [&"knowledge", scene._vc_conn]]:
+		_aim_at(scene, scene._content_xf(t[0]) * t[1].client.node_position(1))
+		for i: int in scene.HOVER_EVERY + 1:
+			scene._cs_conn._open = false
+			scene._cs_conn._connected = true
+			_step(scene)
+		assert_eq(scene._last_targeted_id, 1)
+		assert_eq(scene._last_targeted_vol, t[0], "the box the wand points into")
+		assert_eq(scene._hover_hl_conn, t[1].conn_id, "and the highlight is on its connection")
+	await _free(scene)
+
+
 func test_a_hand_that_owns_something_does_not_hover() -> void:
 	var scene: Node3D = await _make_scene()
 	_aim_at(scene, _world(scene, &"ontology", ONT))

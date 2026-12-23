@@ -4101,8 +4101,12 @@ func _merge_grab_candidates(vols: Array[StringName], held_a: int, held_b: int) -
 
 # The volume the merged candidate `node_id` was drawn in, or the evaluating volume
 # when it is not in the merged array (a direct call, or an id the tube caught alone).
+# Inside an interaction signal the hit's own index decides: two connections may use the
+# same id for different nodes, so the first match by id can be in the wrong box.
 func _grab_volume_of(node_id: int) -> StringName:
-	var idx: int = _grab_eval_ids.find(node_id)
+	var idx: int = _interaction.hit_index() if _interaction != null and _interaction.has_method("hit_index") else -1
+	if idx < 0 or idx >= _grab_eval_ids.size() or _grab_eval_ids[idx] != node_id:
+		idx = _grab_eval_ids.find(node_id)
 	if idx >= 0:
 		for k: int in _grab_eval_ends.size():
 			if idx < _grab_eval_ends[k]:

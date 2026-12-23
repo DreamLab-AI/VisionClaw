@@ -156,6 +156,8 @@ fn normalise(v: [f32; 3]) -> [f32; 3] {
 #[class(no_init, base = RefCounted)]
 pub struct XrInteraction {
     base: Base<RefCounted>,
+    /// Candidate index of the hit being signalled, -1 outside a signal.
+    hit_index: i32,
 }
 
 #[cfg(not(test))]
@@ -172,7 +174,18 @@ impl XrInteraction {
 
     #[func]
     fn create() -> Gd<Self> {
-        Gd::from_init_fn(|base| Self { base })
+        Gd::from_init_fn(|base| Self {
+            base,
+            hit_index: -1,
+        })
+    }
+
+    /// Index into the candidate arrays of the node being signalled, for use inside a
+    /// `node_targeted` or `node_grabbed` handler; -1 at any other time. Ids are unique
+    /// only within one connection, so an id alone does not say which run was hit.
+    #[func]
+    fn hit_index(&self) -> i32 {
+        self.hit_index
     }
 
     /// Reports the node under the ray (`node_targeted`) and, at a grabbing pinch, the
@@ -209,6 +222,7 @@ impl XrInteraction {
             return;
         };
         let (node_id, position) = (ids[i] as u32, positions[i]);
+        self.hit_index = i as i32;
         self.base_mut().emit_signal(
             "node_targeted",
             &[Variant::from(node_id), Variant::from(distance)],
@@ -219,6 +233,7 @@ impl XrInteraction {
                 &[Variant::from(node_id), Variant::from(position)],
             );
         }
+        self.hit_index = -1;
     }
 
     /// [`Self::evaluate_ray_sized`] with one radius for every candidate.
