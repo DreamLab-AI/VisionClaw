@@ -41,6 +41,7 @@ export function confirmation(change: Change, own: boolean): { title: string; tex
   let title = 'Is this their public key?';
   if (change.next === 'owner') title = 'Make this person an owner?';
   else if (change.current === 'owner') title = 'Change an owner?';
+  else if (change.next === 'admin') title = 'Make this person an admin?';
   const instead = change.current ? ` instead of ${ROLE_NAME[change.current]}` : '';
   return { title, text: `Make ${who} ${ROLE_NAME[change.next]}${instead}.${warning}` };
 }

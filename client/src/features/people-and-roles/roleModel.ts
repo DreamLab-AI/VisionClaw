@@ -34,9 +34,9 @@ export function assignableRoles(caller: Role): Role[] {
   return ROLES.filter((role) => canModify(caller, role));
 }
 
-/** Removals, and anything that makes or unmakes an owner, are confirmed first. `next` null means removal. */
+/** Removals, making an admin, and anything that makes or unmakes an owner are confirmed first. `next` null means removal. */
 export function changeNeedsConfirm(current: Role | undefined, next: Role | null): boolean {
-  return next === null || next === 'owner' || current === 'owner';
+  return next === null || next === 'owner' || next === 'admin' || current === 'owner';
 }
 
 export type ParsedKey =

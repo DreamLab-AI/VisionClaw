@@ -50,6 +50,8 @@ describe('what is said about having no role', () => {
 describe('the question before a change', () => {
   it('names what is about to happen', () => {
     expect(confirmation({ pubkey: KEY, current: undefined, next: 'owner' }, false).title).toBe('Make this person an owner?');
+    expect(confirmation({ pubkey: KEY, current: 'editor', next: 'admin' }, false).title).toBe('Make this person an admin?');
+    expect(confirmation({ pubkey: KEY, current: 'owner', next: 'admin' }, false).title).toBe('Change an owner?');
     expect(confirmation({ pubkey: KEY, current: 'owner', next: 'editor' }, false).title).toBe('Change an owner?');
     expect(confirmation({ pubkey: KEY, current: 'editor', next: null }, false).title).toBe('Remove this role?');
   });

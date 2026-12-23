@@ -122,7 +122,13 @@ describe('changeNeedsConfirm', () => {
     expect(changeNeedsConfirm(undefined, 'owner')).toBe(true);
   });
 
+  it('asks before making an admin', () => {
+    expect(changeNeedsConfirm(undefined, 'admin')).toBe(true);
+    expect(changeNeedsConfirm('editor', 'admin')).toBe(true);
+  });
+
   it('does not ask for an ordinary grant', () => {
+    expect(changeNeedsConfirm('admin', 'editor')).toBe(false);
     expect(changeNeedsConfirm(undefined, 'viewer')).toBe(false);
     expect(changeNeedsConfirm('viewer', 'editor')).toBe(false);
   });
