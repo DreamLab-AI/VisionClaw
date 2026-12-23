@@ -28,7 +28,7 @@ with controllers.
 | `WAKE_LOCK` | The running OpenXR session keeps the headset awake |
 | `VIBRATE` | It is for a phone's motor. Controller haptics go through OpenXR |
 
-Not asked for either: camera (the app offers no passthrough), location, storage.
+Not asked for either: camera (passthrough, ADR-2246, is drawn by the system and gives the app no picture), location, storage.
 
 ## Microphone for beat sync (ADR-2134)
 
