@@ -1052,6 +1052,8 @@ var _menu_held: float = 0.0
 # Bare hands (ADR-2242). While they are in use the controller nodes listen to them.
 var _hands: HandInput = null
 var _travel_marker: MeshInstance3D = null
+var _xr_focused: bool = true
+var _app_paused: bool = false
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
@@ -1857,7 +1859,12 @@ func _on_xr_session_stopping() -> void:
 # App resumed or refocused (Android pause/resume, desktop focus): same as the XR
 # session coming back.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_RESUMED:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_app_paused = true
+		_apply_hands_focus()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_app_paused = false
+		_apply_hands_focus()
 		_resume_connections("app_resumed")
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_resume_connections("app_focus_in")
@@ -3373,6 +3380,21 @@ func _build_hands() -> void:
 	origin.add_child(_hands)
 	_hands.setup([left_controller, right_controller] as Array[XRController3D])
 	_hands.source_changed.connect(_on_input_source_changed)
+	var xr: XRInterface = XRServer.find_interface("OpenXR")
+	if xr != null and xr.has_signal("session_focussed"):
+		xr.connect("session_focussed", _set_hands_focus.bind(true))
+		for lost: String in ["session_visible", "session_stopping"]:
+			xr.connect(lost, _set_hands_focus.bind(false))
+
+
+func _set_hands_focus(on: bool) -> void:
+	_xr_focused = on
+	_apply_hands_focus()
+
+
+func _apply_hands_focus() -> void:
+	if _hands != null:
+		_hands.set_focused(_xr_focused and not _app_paused)
 
 
 func _update_hands(delta: float) -> void:

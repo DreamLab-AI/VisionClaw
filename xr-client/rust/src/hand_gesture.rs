@@ -839,6 +839,15 @@ impl HandGestures {
         changed
     }
 
+    /// Drops the hand's holds and travel at once (the headset took the focus).
+    #[func]
+    fn release(&mut self, hand: i32) {
+        let h = slot(hand);
+        self.hands[h].reset();
+        self.travel[h] = Travel::Idle;
+        self.out[h] = HandOut::gone();
+    }
+
     #[func]
     fn is_hand(&self, hand: i32) -> bool {
         self.switches[slot(hand)].source() == Source::Hand

@@ -528,6 +528,34 @@ func test_a_palm_does_not_pull_the_panel_out_of_the_hand_carrying_it() -> void:
 	await _free(scene)
 
 
+func test_the_headset_menu_takes_the_hands_away_until_focus_returns() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	for how: String in ["focus", "pause"]:
+		_point(scene, RIGHT, "open", at)
+		_point(scene, RIGHT, "pinch", at)
+		assert_eq(scene._grab_id[RIGHT], 5, "precondition")
+		if how == "focus":
+			scene._set_hands_focus(false)
+		else:
+			scene._notification(MainLoop.NOTIFICATION_APPLICATION_PAUSED)
+		_step(scene, 2)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: nothing stays held" % how)
+		assert_false(scene._hands.get_node("RightHand").visible, "%s: nothing is drawn" % how)
+		_point(scene, RIGHT, "open", at)
+		_point(scene, RIGHT, "pinch", at, 30)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: pinches meant for the system menu" % how)
+		if how == "focus":
+			scene._set_hands_focus(true)
+		else:
+			scene._notification(MainLoop.NOTIFICATION_APPLICATION_RESUMED)
+		_step(scene, 30)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: still pinched on return is not a press" % how)
+		_hands[RIGHT].lose()
+		_step(scene, 60)
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:
