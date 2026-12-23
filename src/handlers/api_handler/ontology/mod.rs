@@ -184,6 +184,7 @@ pub struct ApplyInferencesRequest {
 
     pub max_depth: Option<usize>,
 
+    /// Accepted and ignored: this route never changes the graph.
     pub update_graph: Option<bool>,
 }
 
@@ -233,7 +234,19 @@ pub struct InferenceResult {
 
     pub processing_time_ms: u64,
 
+    /// Always `false`: the triples are computed and returned, not stored.
     pub graph_updated: bool,
+}
+
+impl InferenceResult {
+    fn computed(input_count: usize, inferred: Vec<RdfTriple>, processing_time_ms: u64) -> Self {
+        Self {
+            input_count,
+            inferred_triples: inferred.into_iter().map(RdfTripleDto::from).collect(),
+            processing_time_ms,
+            graph_updated: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -713,15 +726,11 @@ pub async fn apply_inferences(
         Ok(Ok(inferred_triples)) => {
             let processing_time_ms = start_time.elapsed().as_millis() as u64;
 
-            let response = InferenceResult {
-                input_count: req.rdf_triples.len(),
-                inferred_triples: inferred_triples
-                    .into_iter()
-                    .map(RdfTripleDto::from)
-                    .collect(),
+            let response = InferenceResult::computed(
+                req.rdf_triples.len(),
+                inferred_triples,
                 processing_time_ms,
-                graph_updated: req.update_graph.unwrap_or(false),
-            };
+            );
 
             info!(
                 "Generated {} inferred triples",
@@ -1846,6 +1855,17 @@ mod tests {
         assert!(json.get("status").is_some());
         assert!(json.get("health").is_some());
         assert!(json.get("ontologyValidationEnabled").is_some());
+    }
+
+    /// The reply used to repeat the caller's own `updateGraph` as if it had
+    /// been acted on.
+    #[test]
+    fn applying_inferences_never_claims_the_graph_was_updated() {
+        let request: ApplyInferencesRequest =
+            serde_json::from_str(r#"{"rdfTriples":[],"updateGraph":true}"#).unwrap();
+        let reply = InferenceResult::computed(request.rdf_triples.len(), vec![], 1);
+        let reply = serde_json::to_value(&reply).unwrap();
+        assert_eq!(reply["graphUpdated"], false);
     }
 
     #[tokio::test]

@@ -20,7 +20,10 @@ use actix_web::{web, HttpResponse};
 use log::warn;
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::HashSet;
 
+use crate::adapters::oxigraph_ontology_repository::DerivedQuad as SummaryQuad;
+use crate::adapters::OxigraphOntologyRepository;
 use crate::middleware::RequireAuth;
 use crate::settings::auth_extractor::AuthenticatedUser;
 use crate::AppState;
@@ -196,39 +199,53 @@ pub(crate) struct RegenerateReport {
     /// regenerate keeps them; they never claim a signer, and are counted apart
     /// from `replayed`.
     pub replayed_administrative: usize,
+    /// `:summary` triples removed that no stored decision accounts for: those
+    /// `POST /ontology/derived` wrote. Nothing can bring them back.
+    pub dropped_without_decision: usize,
 }
 
-/// Clear `:summary` and `:observed`, replay every committed approved write-back
-/// that cites a verified signed decision, then write the regeneration marker.
+/// Subject of the regeneration marker.
+const MARKER_SUBJECT: &str = "urn:ngm:derived:regeneration";
+
+/// The `:summary` quads the decide path wrote for `d`, rebuilt from exactly the
+/// columns it used.
+fn writeback_quads(
+    d: &crate::adapters::sqlite_enrichment_repository::StoredDecision,
+) -> Result<Vec<SummaryQuad>, String> {
+    OxigraphOntologyRepository::derived_summary_quads(
+        d.owner_did.as_deref(),
+        &d.activity_urn,
+        crate::handlers::enrichment_proposals_handler::summary_triples(
+            d.proposal_urn.as_deref(),
+            &d.case_id,
+            &d.outcome,
+            d.approver_label.as_deref(),
+            d.no_human_signer,
+        ),
+    )
+    .map_err(|e| format!("write-back for case {} cannot be replayed: {e}", d.case_id))
+}
+
+/// Rebuild `:summary` as every committed approved write-back that cites a
+/// verified signed decision, plus the regeneration marker.
+///
+/// All the quads are built first and then replace the graph in one update, so a
+/// write-back that cannot be replayed, or a restart, leaves it as it was.
+/// `:observed` is not touched: it is written only by `POST /ontology/derived`
+/// and nothing stored could rebuild it.
 ///
 /// Since 2026-12-20 only decisions carrying a `decision_event_id` (a verified,
 /// bound kind-31403) are replayed. Older approvals were attributed from a
 /// request body or session and cannot be re-verified; replaying them would
 /// re-assert facts nobody signed, so they are left out and counted.
-///
-/// The decide path writes `:summary` directly, so clearing the graph without a
-/// replay silently deleted every approved decision's write-back. The replay
-/// rebuilds each write from exactly the columns the decide path used
-/// (`owner_did`, `activity_urn`, `proposal_urn`/`case_id`, `outcome`), so the
-/// result is the regenerated summary plus every approved write-back.
 pub(crate) async fn regenerate_derived(
-    ontology: &crate::adapters::OxigraphOntologyRepository,
+    ontology: &OxigraphOntologyRepository,
     enrichment: &crate::adapters::sqlite_enrichment_repository::SqliteEnrichmentRepository,
 ) -> Result<RegenerateReport, String> {
-    // Read the decisions BEFORE clearing: if the read fails nothing is lost.
     let writebacks = enrichment
         .committed_writebacks()
         .await
         .map_err(|e| format!("could not read persisted write-backs: {e}"))?;
-
-    ontology
-        .clear_derived_graph("summary")
-        .await
-        .map_err(|e| format!("clear summary failed: {e}"))?;
-    ontology
-        .clear_derived_graph("observed")
-        .await
-        .map_err(|e| format!("clear observed failed: {e}"))?;
 
     let (administrative, writebacks): (Vec<_>, Vec<_>) = writebacks.into_iter().partition(|d| {
         !d.attributed
@@ -240,61 +257,45 @@ pub(crate) async fn regenerate_derived(
             .as_deref()
             .is_some_and(|id| !id.is_empty())
     });
+
+    let mut quads = Vec::new();
+    // Administrative write-backs are replayed exactly as they were written,
+    // with their `unsigned-administrative` label, and counted apart.
+    for d in verified.iter().chain(&administrative) {
+        quads.extend(writeback_quads(d)?);
+    }
+    let signer_classes = verified.iter().map(|d| {
+        crate::services::kpi_compute::SignerClass::of(
+            None,
+            d.approver_label.as_deref(),
+            d.no_human_signer,
+        )
+    });
+
+    // What the graph holds now that no stored decision accounts for. The older
+    // approvals are reported on their own, and so are not counted here; one too
+    // malformed to rebuild was never written.
+    let mut accounted: HashSet<(String, String, String)> =
+        quads.iter().map(|(_, s, p, o)| triple(s, p, o)).collect();
     for d in &unverified {
         warn!(
             "[ontology-derived] regenerate: not replaying case {} (activity {}): no signed decision",
             d.case_id, d.activity_urn
         );
+        let old = writeback_quads(d).unwrap_or_default();
+        accounted.extend(old.iter().map(|(_, s, p, o)| triple(s, p, o)));
     }
-
-    let mut replayed = 0usize;
-    let mut signer_classes = Vec::with_capacity(verified.len());
-    for d in &verified {
-        ontology
-            .append_derived_summary(
-                d.owner_did.as_deref(),
-                &d.activity_urn,
-                crate::handlers::enrichment_proposals_handler::summary_triples(
-                    d.proposal_urn.as_deref(),
-                    &d.case_id,
-                    &d.outcome,
-                    d.approver_label.as_deref(),
-                    d.no_human_signer,
-                ),
-            )
-            .await
-            .map_err(|e| format!("replay of write-back for case {} failed: {e}", d.case_id))?;
-        replayed += 1;
-        signer_classes.push(crate::services::kpi_compute::SignerClass::of(
-            None,
-            d.approver_label.as_deref(),
-            d.no_human_signer,
-        ));
-    }
-
-    // Administrative write-backs are replayed exactly as they were written,
-    // with their `unsigned-administrative` label, and counted apart.
-    for d in &administrative {
-        ontology
-            .append_derived_summary(
-                d.owner_did.as_deref(),
-                &d.activity_urn,
-                crate::handlers::enrichment_proposals_handler::summary_triples(
-                    d.proposal_urn.as_deref(),
-                    &d.case_id,
-                    &d.outcome,
-                    d.approver_label.as_deref(),
-                    d.no_human_signer,
-                ),
-            )
-            .await
-            .map_err(|e| {
-                format!(
-                    "replay of administrative write-back for case {} failed: {e}",
-                    d.case_id
-                )
-            })?;
-    }
+    let current = ontology
+        .read_derived_graph("summary")
+        .await
+        .map_err(|e| format!("could not read the current summary: {e}"))?;
+    let dropped_without_decision = current["triples"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| Some(triple(t["s"].as_str()?, t["p"].as_str()?, t["o"].as_str()?)))
+        .filter(|t| t.0 != MARKER_SUBJECT && !accounted.contains(t))
+        .count();
 
     // Provenance marker so the regeneration is observable + idempotent.
     let activity = format!(
@@ -305,30 +306,46 @@ pub(crate) async fn regenerate_derived(
             .unwrap_or(0)
     );
     let marker = vec![(
-        "urn:ngm:derived:regeneration".to_string(),
+        MARKER_SUBJECT.to_string(),
         "https://narrativegoldmine.com/ns/v1#regeneratedAt".to_string(),
         chrono::Utc::now().to_rfc3339(),
     )];
+    quads.extend(
+        OxigraphOntologyRepository::derived_summary_quads(None, &activity, marker)
+            .map_err(|e| format!("regenerate marker failed: {e}"))?,
+    );
+
     ontology
-        .append_derived_summary(None, &activity, marker)
+        .replace_derived_summary(quads)
         .await
-        .map_err(|e| format!("regenerate marker failed: {e}"))?;
+        .map_err(|e| format!("the summary was left unchanged: {e}"))?;
+    if dropped_without_decision > 0 {
+        warn!(
+            "[ontology-derived] regenerate removed {dropped_without_decision} :summary triple(s) \
+             that no stored decision accounts for"
+        );
+    }
 
     Ok(RegenerateReport {
         activity_urn: activity,
-        replayed,
+        replayed: verified.len(),
         replayed_by_signer: crate::services::kpi_compute::SignerCounts::tally(signer_classes),
         unverified_not_replayed: unverified.len(),
         replayed_administrative: administrative.len(),
+        dropped_without_decision,
     })
 }
 
-/// `POST /api/ontology/derived/regenerate` — clear `:summary`/`:observed`,
-/// replay approved write-backs that cite a verified signed decision and the
-/// unsigned administrative write-backs (counted apart in
-/// `replayed_administrative`), then re-mark. The response's
-/// `unverified_not_replayed` counts older approvals that were cleared and not
-/// replayed. A
+fn triple(s: &str, p: &str, o: &str) -> (String, String, String) {
+    (s.to_string(), p.to_string(), o.to_string())
+}
+
+/// `POST /api/ontology/derived/regenerate` — rebuild `:summary` from the
+/// approved write-backs that cite a verified signed decision and the unsigned
+/// administrative write-backs (counted apart in `replayed_administrative`),
+/// then re-mark. `:observed` is kept. The response's `unverified_not_replayed`
+/// counts older approvals that were left out, and `dropped_without_decision`
+/// the triples removed for good because no stored decision accounts for them. A
 /// full re-derivation from a SELECT over `:assert`/`:inferred` is the WS-0
 /// LIMIT-clamp follow-on; it is deliberately NOT run unbounded here.
 async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
@@ -340,11 +357,12 @@ async fn regenerate(_auth: AuthenticatedUser, state: web::Data<AppState>) -> Htt
     {
         Ok(report) => HttpResponse::Ok().json(json!({
             "success": true,
-            "cleared": ["summary", "observed"],
+            "cleared": ["summary"],
             "replayed_writebacks": report.replayed,
             "replayed_by_signer": report.replayed_by_signer,
             "unverified_not_replayed": report.unverified_not_replayed,
             "replayed_administrative": report.replayed_administrative,
+            "dropped_without_decision": report.dropped_without_decision,
             "activity_urn": report.activity_urn,
         })),
         Err(e) => {
@@ -394,7 +412,6 @@ mod tests {
     use crate::adapters::sqlite_enrichment_repository::{
         SqliteEnrichmentRepository, StoredDecision,
     };
-    use crate::adapters::OxigraphOntologyRepository;
 
     const PK: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const P_DECISION: &str = "https://narrativegoldmine.com/ns/v1#enrichmentDecision";
@@ -830,5 +847,79 @@ mod tests {
             .count();
         assert_eq!(once, twice);
         assert!(once > 0);
+    }
+
+    /// One write-back that cannot be replayed must not cost the others: before,
+    /// both graphs were cleared first and the replay then stopped at the bad
+    /// one.
+    #[tokio::test]
+    async fn a_bad_writeback_leaves_both_derived_graphs_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        decide_and_write_back(&onto, &enrich, decision("case-a", true, false, 10)).await;
+        onto.append_derived_quads(vec![(
+            "urn:ngm:graph:ontology:observed".into(),
+            "urn:ngm:concept:x".into(),
+            P_DECISION.into(),
+            "seen".into(),
+        )])
+        .await
+        .unwrap();
+        // Recorded as written back, but its activity is no longer a safe IRI.
+        let bad = StoredDecision {
+            activity_urn: "urn:x> <urn:evil".into(),
+            ..decision("case-bad", true, false, 20)
+        };
+        enrich
+            .create_or_update(&proposal("case-bad"))
+            .await
+            .unwrap();
+        enrich.record_decision(&bad).await.unwrap();
+        enrich
+            .mark_writeback_committed("case-bad", &bad.activity_urn, 1)
+            .await
+            .unwrap();
+        let observed = onto.read_derived_graph("observed").await.unwrap();
+        let summary = onto.read_derived_graph("summary").await.unwrap();
+
+        let error = regenerate_derived(&onto, &enrich).await.unwrap_err();
+        assert!(error.contains("case-bad"), "{error}");
+        assert_eq!(onto.read_derived_graph("summary").await.unwrap(), summary);
+        assert_eq!(onto.read_derived_graph("observed").await.unwrap(), observed);
+    }
+
+    /// `:observed` has no stored source, so regenerate keeps it; what it does
+    /// remove for good from `:summary` is counted.
+    #[tokio::test]
+    async fn regenerate_keeps_observed_and_counts_what_no_decision_accounts_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        decide_and_write_back(&onto, &enrich, decision("case-a", true, false, 10)).await;
+        decide_and_write_back(&onto, &enrich, legacy_decision("case-old", 5)).await;
+        let note = |graph: &str, o: &str| {
+            (
+                format!("urn:ngm:graph:ontology:{graph}"),
+                "urn:ngm:concept:x".to_string(),
+                "http://www.w3.org/2000/01/rdf-schema#comment".to_string(),
+                o.to_string(),
+            )
+        };
+        onto.append_derived_quads(vec![
+            note("summary", "one"),
+            note("summary", "two"),
+            note("observed", "seen"),
+        ])
+        .await
+        .unwrap();
+        let observed = onto.read_derived_graph("observed").await.unwrap();
+
+        let report = regenerate_derived(&onto, &enrich).await.unwrap();
+        assert_eq!(report.dropped_without_decision, 2);
+        assert_eq!(report.unverified_not_replayed, 1);
+        assert_eq!(onto.read_derived_graph("observed").await.unwrap(), observed);
+
+        // The marker of the last run is not a loss.
+        let again = regenerate_derived(&onto, &enrich).await.unwrap();
+        assert_eq!(again.dropped_without_decision, 0);
     }
 }
