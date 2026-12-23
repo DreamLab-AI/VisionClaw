@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/features/design-system/components/Card';
 import { Button } from '@/features/design-system/components/Button';
 import { Badge } from '@/features/design-system/components/Badge';
 import { GitMerge, RefreshCw } from 'lucide-react';
+import { useClassLabel } from '../hooks/useClassLabel';
 import type { ReasoningReport } from '../services/inferredAxiomsService';
 
 interface InferencePanelProps {
@@ -21,6 +22,7 @@ interface InferencePanelProps {
 }
 
 export function InferencePanel({ report, reportLoading = false, onRefreshReport }: InferencePanelProps) {
+  const classLabel = useClassLabel();
   return (
     <Card>
       <CardContent className="pt-4">
@@ -65,9 +67,9 @@ export function InferencePanel({ report, reportLoading = false, onRefreshReport 
                   key={`${t.subject}-${t.predicate}-${t.object}-${i}`}
                   className="rounded border bg-muted/30 px-2 py-1.5 text-xs flex flex-wrap items-center gap-1"
                 >
-                  <code className="break-all">{t.subject}</code>
+                  <span className="break-words" title={t.subject}>{classLabel(t.subject)}</span>
                   <span className="text-amber-500 font-medium">{t.predicate}</span>
-                  <code className="break-all">{t.object}</code>
+                  <span className="break-words" title={t.object}>{classLabel(t.object)}</span>
                   {t.justification && (
                     <Badge variant="secondary" className="ml-auto text-[10px]">
                       {t.justification}

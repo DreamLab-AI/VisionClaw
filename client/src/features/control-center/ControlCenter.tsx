@@ -21,6 +21,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { SpaceDriver } from '../../services/SpaceDriverService';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { ControlPanelProps } from '../visualisation/components/ControlPanel/types';
+import { PopulationChip } from '../ontology/components/PopulationChip';
 import { CommandInput } from '../visualisation/components/CommandInput';
 import { GlassDock } from './primitives/GlassDock';
 import { MacroBar } from './macros/MacroBar';
@@ -129,6 +130,14 @@ export const ControlCenter: React.FC<ControlPanelProps> = ({
           </button>
           <MoreMenu />
         </GlassDock>
+      </div>
+
+      {/* Top centre: the one edge no panel, drawer or corner chip uses. */}
+      <div
+        className="fixed left-1/2 -translate-x-1/2"
+        style={{ top: 'var(--cc-edge, 1rem)', zIndex: 'var(--cc-z-chrome, 40)' as unknown as number, pointerEvents: 'auto' }}
+      >
+        <PopulationChip />
       </div>
 
       <RightDrawer />

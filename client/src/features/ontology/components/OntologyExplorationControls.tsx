@@ -1,90 +1,50 @@
 /**
- * OntologyExplorationControls — TBox/ABox scope toggle, per-class focus/isolate,
- * server-side graph_type population filter, and the inferred-edge toggle.
- *
- * Kept as a small sibling of OntologyBrowser (which is already >500 lines and
- * must not grow). It drives the shared ontology contribution store and emits
- * the established `visionclaw:search` event to focus/isolate a class subtree in
- * the 3D graph. The graph_type filter calls graphDataManager.setGraphTypeFilter
- * then re-fetches — the filtering happens SERVER-SIDE (PRD-018 WS-4); no
- * client-side layout solving is performed here.
+ * Explore controls for the Ontology tab: show or hide the class tree, focus the
+ * selected class in the graph, choose which population the server sends, and show
+ * inferred edges.
  */
 
 import React, { useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/features/design-system/components/Card';
 import { Button } from '@/features/design-system/components/Button';
-import { Badge } from '@/features/design-system/components/Badge';
 import { Switch } from '@/features/design-system/components/Switch';
 import { Label } from '@/features/design-system/components/Label';
-import { Layers, Boxes, Crosshair, Filter, GitBranch } from 'lucide-react';
+import { Crosshair, Filter, GitBranch } from 'lucide-react';
 import { useOntologyContributionStore } from '../hooks/useOntologyStore';
+import { useClassLabel } from '../hooks/useClassLabel';
 import { useInferredEdgesStore } from '../store/useInferredEdgesStore';
-import { graphDataManager } from '../../graph/managers/graphDataManager';
-import type { GraphTypeFilter } from '../../graph/managers/dataManager/restClient';
-import { createLogger } from '../../../utils/loggerConfig';
-
-const logger = createLogger('OntologyExplorationControls');
-
-/** TBox = schema (classes/properties); ABox = instance data. */
-export type OntologyScope = 'tbox' | 'abox' | 'both';
+import { usePopulationStore, POPULATION_LABELS, type Population } from '../store/usePopulationStore';
 
 interface OntologyExplorationControlsProps {
-  scope: OntologyScope;
-  onScopeChange: (scope: OntologyScope) => void;
+  showClassTree: boolean;
+  onShowClassTreeChange: (show: boolean) => void;
   className?: string;
 }
 
-const POPULATIONS: Array<{ id: GraphTypeFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'knowledge', label: 'Knowledge' },
-  { id: 'ontology', label: 'Ontology' },
-  { id: 'agent', label: 'Agent' },
-];
+const POPULATIONS = Object.keys(POPULATION_LABELS) as Population[];
 
 export function OntologyExplorationControls({
-  scope,
-  onScopeChange,
+  showClassTree,
+  onShowClassTreeChange,
   className,
 }: OntologyExplorationControlsProps) {
   const selectedNode = useOntologyContributionStore((s) => s.selectedNode);
-  const getClassByIri = useOntologyContributionStore((s) => s.getClassByIri);
+  const classLabel = useClassLabel();
+  const selectedLabel = selectedNode ? classLabel(selectedNode) : null;
 
   const showInferred = useInferredEdgesStore((s) => s.showInferred);
   const setShowInferred = useInferredEdgesStore((s) => s.setShowInferred);
+  const { population, loading, error, setPopulation } = usePopulationStore();
 
-  // Focus: highlight the selected class in the 3D graph via the established
-  // search-driven selection path (no client-side solving — just selection).
+  // Select the class in the 3D graph through the established search event.
   const handleFocus = useCallback(() => {
-    if (!selectedNode) return;
-    const cls = getClassByIri(selectedNode);
-    const term = cls?.label || selectedNode;
-    window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { query: term } }));
-    logger.info(`Focus class: ${term}`);
-  }, [selectedNode, getClassByIri]);
+    if (!selectedLabel) return;
+    window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { query: selectedLabel } }));
+  }, [selectedLabel]);
 
-  // Isolate: request the ontology population server-side, then focus the class.
-  const handleIsolate = useCallback(async () => {
-    if (!selectedNode) return;
-    graphDataManager.setGraphTypeFilter('ontology');
-    try {
-      await graphDataManager.fetchInitialData();
-    } catch (err) {
-      logger.warn('Isolate re-fetch failed:', err);
-    }
-    handleFocus();
-  }, [selectedNode, handleFocus]);
-
-  const handlePopulation = useCallback(async (filter: GraphTypeFilter) => {
-    graphDataManager.setGraphTypeFilter(filter);
-    try {
-      await graphDataManager.fetchInitialData();
-      logger.info(`Population filter applied server-side: ${filter ?? 'all'}`);
-    } catch (err) {
-      logger.warn('Population filter re-fetch failed:', err);
-    }
-  }, []);
-
-  const activeFilter = graphDataManager.getGraphTypeFilter() ?? 'all';
+  const handleOntologyOnly = useCallback(async () => {
+    if (await setPopulation('ontology')) handleFocus();
+  }, [setPopulation, handleFocus]);
 
   return (
     <Card className={className} role="region" aria-label="Ontology exploration controls">
@@ -95,71 +55,50 @@ export function OntologyExplorationControls({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* TBox / ABox scope */}
-        <div className="space-y-2">
-          <Label>Scope</Label>
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="TBox ABox scope">
-            <Button
-              variant={scope === 'tbox' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => onScopeChange('tbox')}
-              aria-pressed={scope === 'tbox'}
-            >
-              <Layers className="mr-1 h-4 w-4" /> TBox
-            </Button>
-            <Button
-              variant={scope === 'abox' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => onScopeChange('abox')}
-              aria-pressed={scope === 'abox'}
-            >
-              <Boxes className="mr-1 h-4 w-4" /> ABox
-            </Button>
-            <Button
-              variant={scope === 'both' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => onScopeChange('both')}
-              aria-pressed={scope === 'both'}
-            >
-              Both
-            </Button>
-          </div>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="show-class-tree">Show class tree</Label>
+          <Switch id="show-class-tree" checked={showClassTree} onCheckedChange={onShowClassTreeChange} />
         </div>
 
-        {/* Per-class focus / isolate */}
         <div className="space-y-2">
-          <Label>Selected class</Label>
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="truncate max-w-[180px]">
-              {selectedNode || 'none'}
-            </Badge>
-          </div>
+          <p className="text-sm">
+            <span className="text-muted-foreground">Selected class: </span>
+            <span className="break-words" title={selectedNode ?? undefined}>{selectedLabel ?? 'none'}</span>
+          </p>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="sm" onClick={handleFocus} disabled={!selectedNode}>
               <Crosshair className="mr-1 h-4 w-4" /> Focus
             </Button>
-            <Button variant="outline" size="sm" onClick={handleIsolate} disabled={!selectedNode}>
-              <Filter className="mr-1 h-4 w-4" /> Isolate
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleOntologyOnly}
+              disabled={!selectedNode || loading}
+              title="Load only the ontology nodes, then focus the selected class"
+            >
+              <Filter className="mr-1 h-4 w-4" /> Ontology only
             </Button>
           </div>
         </div>
 
-        {/* Server-side population filter (PRD-018 WS-4) */}
+        {/* The server filters, so nodes outside the population are not loaded at all. */}
         <div className="space-y-2">
-          <Label>Population (server-side filter)</Label>
-          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Graph population filter">
+          <Label>Load nodes from</Label>
+          <div className="grid grid-cols-2 gap-1" role="group" aria-label="Graph population">
             {POPULATIONS.map((p) => (
               <Button
-                key={String(p.id)}
-                variant={activeFilter === p.id ? 'default' : 'outline'}
+                key={p}
+                variant={population === p ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => handlePopulation(p.id)}
-                aria-pressed={activeFilter === p.id}
+                onClick={() => void setPopulation(p)}
+                disabled={loading}
+                aria-pressed={population === p}
               >
-                {p.label}
+                {POPULATION_LABELS[p]}
               </Button>
             ))}
           </div>
+          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
         </div>
 
         {/* Inferred-edge differentiation toggle (ADR-099 D4) */}
