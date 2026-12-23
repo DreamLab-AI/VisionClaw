@@ -1348,9 +1348,8 @@ func _ready() -> void:
 		_selection.connect("selection_made", Callable(self, "_on_selection_made"))
 
 	if _binary_client != null:
-		# position_updated and node_visuals_updated are intentionally NOT connected:
-		# positions, colours and centrality live in the Rust render store (no
-		# per-node signal storm, no GDScript mirror).
+		# Positions, colours and centrality live in the Rust render store: no signal
+		# per node, and no copy in GDScript.
 		_binary_client.connect("topology_updated", Callable(self, "_on_topology_updated"))
 		if _binary_client.has_signal("text_message"):
 			_binary_client.connect("text_message", Callable(self, "_on_graph_text"))

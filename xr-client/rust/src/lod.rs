@@ -145,28 +145,6 @@ impl Default for LodPolicyState {
     }
 }
 
-/// Pick the indices of the `cap` most important nodes by centrality. Used to
-/// bound the Quest MultiMesh instance count on large graphs: when the node
-/// count exceeds the cap, only the structurally significant nodes render.
-/// Returns ALL indices (identity order) when `count <= cap`. Selection is
-/// O(n log n); ties keep the lower index for determinism.
-pub fn select_top_by_centrality(centrality: &[f32], cap: usize) -> Vec<u32> {
-    if centrality.len() <= cap {
-        return (0..centrality.len() as u32).collect();
-    }
-    let mut idx: Vec<u32> = (0..centrality.len() as u32).collect();
-    idx.sort_by(|&a, &b| {
-        let ca = centrality[a as usize];
-        let cb = centrality[b as usize];
-        cb.partial_cmp(&ca)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(&b))
-    });
-    idx.truncate(cap);
-    idx.sort_unstable(); // restore stable scene order for the renderer
-    idx
-}
-
 // --- Node-mesh LOD (PRD-008 §6: ≤ 100k triangles, ≤ 50 draw calls) ---------
 //
 // The full gem node was a 16×8 sphere drawn twice (the halo `next_pass`): 576
@@ -410,21 +388,6 @@ impl LodPolicy {
     fn agent_feature_mask(&self, level: i32) -> i32 {
         agent_feature_mask(LodLevel::from_i32(level))
     }
-
-    /// Indices of the `cap` highest-centrality nodes (all indices when the
-    /// node count is within the cap). Drives the Quest node-instance budget.
-    #[func]
-    fn visible_subset(&self, centrality: PackedFloat32Array, cap: i64) -> PackedInt32Array {
-        let cap = cap.max(0) as usize;
-        let picked = select_top_by_centrality(centrality.as_slice(), cap);
-        PackedInt32Array::from(
-            picked
-                .into_iter()
-                .map(|i| i as i32)
-                .collect::<Vec<i32>>()
-                .as_slice(),
-        )
-    }
 }
 
 #[cfg(test)]
@@ -534,36 +497,6 @@ mod tests {
         let mut s = LodPolicyState::new();
         let levels = s.classify_avatars([0.0, 0.0, 0.0], &[]).to_vec();
         assert!(levels.is_empty());
-    }
-
-    #[test]
-    fn top_by_centrality_identity_when_under_cap() {
-        assert_eq!(select_top_by_centrality(&[0.1, 0.9, 0.5], 3), vec![0, 1, 2]);
-        assert_eq!(select_top_by_centrality(&[], 10), Vec::<u32>::new());
-    }
-
-    #[test]
-    fn top_by_centrality_picks_most_important() {
-        // cap 2 of 4: highest are index 1 (0.9) and 3 (0.7); output in index order.
-        assert_eq!(
-            select_top_by_centrality(&[0.1, 0.9, 0.3, 0.7], 2),
-            vec![1, 3]
-        );
-    }
-
-    #[test]
-    fn top_by_centrality_ties_keep_lower_index() {
-        assert_eq!(
-            select_top_by_centrality(&[0.5, 0.5, 0.5, 0.5], 2),
-            vec![0, 1]
-        );
-    }
-
-    #[test]
-    fn top_by_centrality_handles_nan_without_panic() {
-        let picked = select_top_by_centrality(&[f32::NAN, 0.9, 0.1], 2);
-        assert_eq!(picked.len(), 2);
-        assert!(picked.contains(&1), "real maximum must always survive NaNs");
     }
 
     #[test]

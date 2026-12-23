@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9b98f7f389826bb1c70b0f6c13d1b92c7fcf5dc7
+verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -217,3 +217,9 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 `layoutApi.ts` sends its calls through `UnifiedApiClient` instead of `axios`. The endpoints, the request bodies and what the callers receive are the same, and the cycle analysis stays on the server.
 
 **The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
+
+**The decision holds.** Checked by reading the diff.

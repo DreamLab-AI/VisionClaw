@@ -376,28 +376,6 @@ fn edge_transform12(a: [f32; 3], b: [f32; 3], radius: f32) -> Option<[f32; 12]> 
     ])
 }
 
-/// Linear-interpolated percentile of an unsorted slice (q in `[0,1]`); mirrors
-/// `graph_scene.gd::_percentile`. Copies before sorting.
-fn percentile(values: &[f32], q: f32) -> f32 {
-    let n = values.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n == 1 {
-        return values[0];
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let rank = q.clamp(0.0, 1.0) * (n as f32 - 1.0);
-    let lo = rank.floor() as usize;
-    let hi = rank.ceil() as usize;
-    if lo == hi {
-        return sorted[lo];
-    }
-    let frac = rank - lo as f32;
-    sorted[lo] + (sorted[hi] - sorted[lo]) * frac
-}
-
 /// Dense, compact-indexed node store. Ids are assigned a slot on first sight; all
 /// per-node arrays are parallel-indexed by slot for cache-friendly frame loops.
 /// Derived agent status channel (Pillar 3). The wire has no `blocked`/`done`,
@@ -2407,40 +2385,6 @@ impl RenderStore {
             .map(|&s| self.positions[s])
             .unwrap_or([0.0, 0.0, 0.0])
     }
-
-    /// Per-axis `[lo,hi]` percentile AABB over render positions, excluding the
-    /// grabbed node so a dragged outlier can't inflate the adaptive fit. Returns
-    /// `[minx,miny,minz,maxx,maxy,maxz]`, or `None` when empty.
-    pub fn aabb_percentile(
-        &self,
-        lo_q: f32,
-        hi_q: f32,
-        exclude_id: Option<u32>,
-    ) -> Option<[f32; 6]> {
-        let mut xs = Vec::with_capacity(self.ids.len());
-        let mut ys = Vec::with_capacity(self.ids.len());
-        let mut zs = Vec::with_capacity(self.ids.len());
-        for slot in 0..self.ids.len() {
-            if Some(self.ids[slot]) == exclude_id {
-                continue;
-            }
-            let p = self.positions[slot];
-            xs.push(p[0]);
-            ys.push(p[1]);
-            zs.push(p[2]);
-        }
-        if xs.is_empty() {
-            return None;
-        }
-        Some([
-            percentile(&xs, lo_q),
-            percentile(&ys, lo_q),
-            percentile(&zs, lo_q),
-            percentile(&xs, hi_q),
-            percentile(&ys, hi_q),
-            percentile(&zs, hi_q),
-        ])
-    }
 }
 
 // --- Node-mesh LOD -----------------------------------------------------------
@@ -3484,20 +3428,6 @@ mod tests {
             EDGE_STRIDE_TYPED,
             "only the fully-drawn edge is emitted"
         );
-    }
-
-    #[test]
-    fn aabb_excludes_grabbed_and_uses_percentiles() {
-        let mut s = RenderStore::new();
-        for i in 0..100u32 {
-            s.upsert(i, [i as f32, 0.0, 0.0], 0, 0.0, 0.0);
-        }
-        // An outlier that would blow the AABB if included.
-        s.upsert(999, [100000.0, 0.0, 0.0], 0, 0.0, 0.0);
-        let bb = s.aabb_percentile(0.05, 0.95, Some(999)).unwrap();
-        // 5th–95th percentile of 0..99 stays well within range; outlier excluded.
-        assert!(bb[3] < 100.0, "outlier excluded, x-max stays bounded");
-        assert!(bb[0] >= 0.0);
     }
 
     #[test]
