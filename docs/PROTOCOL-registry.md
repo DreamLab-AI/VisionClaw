@@ -146,7 +146,7 @@ path is `openPositionFrame` (`client/src/types/binaryProtocol.ts:220-240`) — i
 rejects a frame shorter than 9 bytes (the client-side equivalent of the server's
 `payload.len() < WIRE_V5_SEQ_SIZE` reject in `decode_node_data`), decodes the body from
 offset 9, and surfaces the sequence as the broadcast-ack sequence at
-`client/src/store/websocket/binaryProtocol.ts:231`. The web decoder now also **declines** V2 and
+`client/src/store/websocket/binaryProtocol.ts:232`. The web decoder now also **declines** V2 and
 any unrecognised version instead of decoding them: it previously parsed 36-byte V2 records and,
 in its `default` arm, re-read an unknown frame from offset 0 as 36-byte records whenever the
 length divided by 36 — **fabricating nodes at arbitrary positions from arbitrary payloads. That
