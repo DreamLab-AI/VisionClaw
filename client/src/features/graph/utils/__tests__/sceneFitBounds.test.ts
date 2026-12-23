@@ -10,6 +10,8 @@ import {
   knowledgeBodyBounds,
   normaliseFitTarget,
   fitIncludesCloud,
+  focusBodyPoints,
+  fitPosePoints,
   DEFAULT_FIT_TARGET,
   type CloudFitInput,
   type Rect,
@@ -290,5 +292,80 @@ describe('fitPose', () => {
     const d: Vec3 = [pose.position[0] - pose.target[0], pose.position[1] - pose.target[1], pose.position[2] - pose.target[2]];
     expect(d[1] / d[2]).toBeCloseTo(0.3, 5);
     expect(d[2]).toBeGreaterThan(fit.radius);
+  });
+});
+
+// ── the body that holds the graph (ADR-2240) ──
+describe('the focus body is the one that holds the graph', () => {
+  const f = separatedFrame();
+  const local = robustBounds(blob.flat(), blob.length)!;
+  const rows = (v: 0 | 1, pts: Vec3[]) => pts.flatMap((p) => place(f, v, p));
+  const centreNear = (c: Vec3, at: Vec3) => Math.hypot(c[0] - at[0], c[1] - at[1], c[2] - at[2]);
+
+  it('all nodes in the ontology body: frames it where it is, not the empty knowledge vertex', () => {
+    const pos = new Float32Array(rows(Vertex.Ontology, blob));
+    const fit = knowledgeBodyBounds(pos, blob.length)!;
+    expect(centreNear(fit.centre, place(f, Vertex.Ontology, local.centre))).toBeLessThan(1e-3);
+    expect(fit.radius).toBeCloseTo(local.radius, 3);
+  });
+
+  it('a handful of knowledge rows does not win over thousands of ontology rows', () => {
+    const pos = new Float32Array([...rows(Vertex.Knowledge, blob.slice(0, 3)), ...rows(Vertex.Ontology, blob)]);
+    const fit = knowledgeBodyBounds(pos, pos.length / 3)!;
+    expect(centreNear(fit.centre, place(f, Vertex.Ontology, local.centre))).toBeLessThan(1e-3);
+    expect(focusBodyPoints(pos, pos.length / 3)!.length).toBeLessThanOrEqual(blob.length * 3);
+  });
+
+  it('points exclude non-finite rows and the far tail', () => {
+    const pos = new Float32Array([...rows(Vertex.Knowledge, blob), NaN, 0, 0, ...place(f, Vertex.Knowledge, [0, 5000, 0])]);
+    const pts = focusBodyPoints(pos, pos.length / 3)!;
+    expect(Math.max(...pts)).toBeLessThan(1000);
+    expect([...pts].every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('fitPosePoints', () => {
+  const view = { width: 1600, height: 1000 };
+  const free: Rect = { left: 0, top: 0, right: 1200, bottom: 850 };
+  // tall and narrow, like the live layout
+  let k = 3;
+  const r = () => ((k = (k * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+  const tall = new Float32Array(Array.from({ length: 500 }, () => [200 + r() * 90, r() * 300, 100 + r() * 90]).flat());
+  const project = (pose: { position: Vec3; target: Vec3 }) => {
+    const cam = new THREE.PerspectiveCamera(75, view.width / view.height, 0.1, 1e5);
+    cam.position.set(...pose.position);
+    cam.lookAt(...pose.target);
+    cam.updateMatrixWorld();
+    const xs: number[] = [], ys: number[] = [];
+    for (let i = 0; i < tall.length; i += 3) {
+      const v = new THREE.Vector3(tall[i], tall[i + 1], tall[i + 2]).project(cam);
+      xs.push((v.x + 1) * view.width / 2);
+      ys.push((1 - v.y) * view.height / 2);
+    }
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+
+  it('keeps every point inside the free rectangle and fills most of its tight axis', () => {
+    const box = project(fitPosePoints(tall, { fovDeg: 75, aspect: 1.6 }, view, free)!);
+    expect(box.left).toBeGreaterThanOrEqual(free.left);
+    expect(box.right).toBeLessThanOrEqual(free.right);
+    expect(box.top).toBeGreaterThanOrEqual(free.top);
+    expect(box.bottom).toBeLessThanOrEqual(free.bottom);
+    expect((box.bottom - box.top) / (free.bottom - free.top)).toBeGreaterThan(0.85);
+    // perspective: the near side weighs a little more than the far one
+    expect(Math.abs((box.left + box.right) / 2 - (free.left + free.right) / 2)).toBeLessThan(40);
+  });
+
+  it('draws a tall body larger than the bounding-sphere fit does', () => {
+    const sphere = project(fitPose(robustBounds(tall, tall.length / 3, 0, 1)!, { fovDeg: 75, aspect: 1.6 }, view, free));
+    const points = project(fitPosePoints(tall, { fovDeg: 75, aspect: 1.6 }, view, free)!);
+    expect(points.bottom - points.top).toBeGreaterThan(1.2 * (sphere.bottom - sphere.top));
+  });
+
+  it('nothing to frame: null; one point: a finite pose in front of it', () => {
+    expect(fitPosePoints(new Float32Array(0), { fovDeg: 75, aspect: 1.6 }, view, free)).toBeNull();
+    const pose = fitPosePoints(new Float32Array([1, 2, 3]), { fovDeg: 75, aspect: 1.6 }, view, free)!;
+    expect(pose.position.every(Number.isFinite)).toBe(true);
+    expect(pose.position[2]).toBeGreaterThan(3);
   });
 });

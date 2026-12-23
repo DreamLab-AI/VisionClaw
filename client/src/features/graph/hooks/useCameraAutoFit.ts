@@ -13,6 +13,8 @@ import {
   CLOUD_SETTLE_MS,
   unoccludedRect,
   fitPose,
+  fitPosePoints,
+  focusBodyPoints,
   fitIncludesCloud,
   normaliseFitTarget,
   type CloudFitInput,
@@ -79,11 +81,13 @@ function fitCameraToBounds(
   canvas: HTMLElement,
   bounds: RobustBounds,
   count: number,
+  points: Float32Array | null,
 ): void {
   const view = { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 };
   const free = unoccludedRect(view, occluderRects(canvas));
   const aspect = camera.aspect > 0 ? camera.aspect : view.width / view.height;
-  const pose = fitPose(bounds, { fovDeg: camera.fov, aspect }, view, free);
+  const lens = { fovDeg: camera.fov, aspect };
+  const pose = (points && fitPosePoints(points, lens, view, free)) || fitPose(bounds, lens, view, free);
   const target = new THREE.Vector3(...pose.target);
   camera.position.set(...pose.position);
   camera.lookAt(target);
@@ -102,6 +106,15 @@ function fitCameraToBounds(
     `distance=${camera.position.distanceTo(target).toFixed(1)}, nodes=${count}`
   );
 }
+
+/** How long after a fit an overlay arriving or leaving reframes an untouched camera. */
+const PANEL_REFIT_WINDOW_MS = 20_000;
+const PANEL_POLL_MS = 250;
+/** Quiet time after the overlays change before reframing (a panel may still be growing). */
+const PANEL_SETTLE_MS = 600;
+
+const occluderKey = (canvas: HTMLElement): string =>
+  occluderRects(canvas).map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round).join(',')).join(';');
 
 /** The memory cloud's fit input when it is on and loaded, else null. */
 export function cloudFitInput(): CloudFitInput | null {
@@ -148,7 +161,17 @@ export function useCameraAutoFit(
   cloudKeyRef.current = cloudFitKey(cloudEnabled, snapshotId, cloudScale);
   const settleRef = useRef(createSettleTrigger(CLOUD_SETTLE_MS));
 
-  const performFit = useCallback((target: FitTarget) => {
+  // The first fit runs before the drawer and legend are on screen: while the
+  // camera is where the fit left it, their arrival reframes the graph.
+  const refitTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopWatching = useCallback(() => {
+    if (refitTimerRef.current) clearInterval(refitTimerRef.current);
+    refitTimerRef.current = null;
+  }, []);
+  useEffect(() => stopWatching, [stopWatching]);
+
+  const performFit = useCallback((target: FitTarget, until = performance.now() + PANEL_REFIT_WINDOW_MS) => {
+    stopWatching();
     const positions = nodePositionsRef.current;
     if (!positions || positions.length === 0 || nodeCount === 0) return;
     const count = Math.min(nodeCount, Math.floor(positions.length / 3));
@@ -162,9 +185,19 @@ export function useCameraAutoFit(
         gl.domElement,
         bounds,
         count,
+        target === 'knowledge' ? focusBodyPoints(positions, count) : null,
       );
+      const left = camera.position.clone();
+      const aimed = camera.quaternion.clone();
+      const overlays = createSettleTrigger(PANEL_SETTLE_MS);
+      overlays.update(occluderKey(gl.domElement), performance.now());
+      refitTimerRef.current = setInterval(() => {
+        const untouched = camera.position.distanceTo(left) < 0.5 && camera.quaternion.angleTo(aimed) < 0.005;
+        if (!untouched || performance.now() > until) return stopWatching();
+        if (overlays.update(occluderKey(gl.domElement), performance.now())) performFit(target, until);
+      }, PANEL_POLL_MS);
     }
-  }, [camera, controls, gl, nodePositionsRef, nodeCount]);
+  }, [camera, controls, gl, nodePositionsRef, nodeCount, stopWatching]);
 
   // Listen for explicit fit requests from outside the Canvas
   useEffect(() => {
