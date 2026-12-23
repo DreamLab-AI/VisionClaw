@@ -16,7 +16,9 @@ import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { AgentDetailPanel } from '../../bots/components/AgentDetailPanel';
 import { SwarmObservabilityPanel } from '../../bots/components/SwarmObservabilityPanel';
 import { ChainPaymentsPanel } from '../../bots/chain/ChainPaymentsPanel';
-import { resolveSelectedAgentId } from '../../bots/agentSelection';
+import { isAgentNodeDetail, resolveSelectedAgentId, type NodeSelectedDetail } from '../../bots/agentSelection';
+import { useAgentRows } from '../../bots/hooks/useAgentRows';
+import type { AgentRow } from '../../bots/agentRows';
 import { useAgentDemo } from '../../bots/agentDemo';
 import { GlassPanel } from '../primitives/GlassPanel';
 
@@ -26,18 +28,24 @@ export const OPEN_AGENT_OPS_EVENT = 'visionclaw:open-agent-ops';
 export const AgentOpsSurface: React.FC = () => {
   const botsData = useBotsDataOptional()?.botsData ?? null;
   const [open, setOpen] = useState(false);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>(undefined);
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const agents = botsData?.agents;
+  const rows = useAgentRows();
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  // A selection lasts only as long as its agent does.
+  const selected = rows.find(r => r.key === selectedKey);
 
-  // Open behind an agent-node selection.
+  // Open behind an agent-node selection: a roster agent, or a marker the roster has never heard of (demo).
   useEffect(() => {
     const onSelected = (event: Event) => {
-      const detail = (event as CustomEvent).detail as
-        | { nodeId?: string; label?: string; metadata?: Record<string, unknown> | null }
-        | null;
-      const agentId = resolveSelectedAgentId(detail, agents);
-      if (agentId) {
-        setSelectedAgentId(agentId);
+      const detail = (event as CustomEvent).detail as NodeSelectedDetail | null;
+      const rosterId = resolveSelectedAgentId(detail, agents);
+      const row = rowsRef.current.find(r =>
+        rosterId ? r.rosterId === rosterId
+          : isAgentNodeDetail(detail) && r.wireId !== undefined && String(r.wireId) === detail?.nodeId);
+      if (row) {
+        setSelectedKey(row.key);
         setOpen(true);
       }
     };
@@ -53,8 +61,11 @@ export const AgentOpsSurface: React.FC = () => {
   }, []);
 
   const demo = useAgentDemo();
-  const agentCount = agents?.length ?? 0;
-  const handleAgentSelect = useCallback((id: string) => setSelectedAgentId(id), []);
+  const selectRow = useCallback((row: AgentRow) => setSelectedKey(k => (k === row.key ? undefined : row.key)), []);
+  const handleAgentSelect = useCallback(
+    (id: string) => setSelectedKey(rowsRef.current.find(r => r.rosterId === id)?.key),
+    [],
+  );
 
   return (
     <div className="relative flex flex-col items-start gap-2" data-corner-item="agents">
@@ -101,16 +112,22 @@ export const AgentOpsSurface: React.FC = () => {
             </p>
           )}
 
-          <SwarmObservabilityPanel className="mb-3" />
+          <SwarmObservabilityPanel className="mb-3" selectedKey={selected?.key} onSelectAgent={selectRow} />
 
           {/* S5: sidechain payments between agents, with mirror links. */}
           <ChainPaymentsPanel className="mb-3 pt-2 border-t border-white/10" />
 
           <div className="pt-2 border-t border-white/10">
-            <AgentDetailPanel
-              selectedAgentId={selectedAgentId}
-              onAgentSelect={handleAgentSelect}
-            />
+            {selected && !selected.rosterId ? (
+              <p className="text-xs text-muted-foreground">
+                {selected.name} has no roster record, so there is nothing to steer.
+              </p>
+            ) : (
+              <AgentDetailPanel
+                selectedAgentId={selected?.rosterId}
+                onAgentSelect={handleAgentSelect}
+              />
+            )}
           </div>
         </GlassPanel>
       )}
@@ -125,7 +142,7 @@ export const AgentOpsSurface: React.FC = () => {
       >
         <Bot size={13} aria-hidden="true" />
         Agents
-        <span className="cc-value-readout">{agentCount}</span>
+        <span className="cc-value-readout">{rows.length}</span>
       </button>
     </div>
   );

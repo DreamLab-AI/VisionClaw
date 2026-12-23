@@ -12,6 +12,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useBotsDataOptional } from '../contexts/BotsDataContext';
 import { computeSwarmSummary, extractMastFailureTags } from '../swarmObservability';
+import { useAgentRows } from '../hooks/useAgentRows';
+import { isActiveState, type AgentRow } from '../agentRows';
+import { AgentList } from './AgentList';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { observeCanary } from '../../../services/livenessCanary';
 import { createLogger } from '../../../utils/loggerConfig';
@@ -32,17 +35,13 @@ interface CanaryStatus {
   canaries: CanaryRow[];
 }
 
-const statusDot: Record<string, string> = {
-  active: '#10b981',
-  busy: '#f59e0b',
-  idle: '#6b7280',
-  error: '#ef4444',
-  initializing: '#3b82f6',
-  terminating: '#a855f7',
-  offline: '#374151',
-};
+interface SwarmObservabilityPanelProps {
+  className?: string;
+  selectedKey?: string;
+  onSelectAgent?: (row: AgentRow) => void;
+}
 
-export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ className }) => {
+export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = ({ className, selectedKey, onSelectAgent }) => {
   const context = useBotsDataOptional();
   const botsData = context?.botsData ?? null;
   const rosterDown = !!context?.pollingStatus?.error;
@@ -82,7 +81,8 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
     };
   }, []);
 
-  const agents = botsData?.agents ?? [];
+  const rows = useAgentRows();
+  const activeCount = rows.filter(r => isActiveState(r.state)).length;
   const kgUp = canary?.kg_backend_up;
 
   return (
@@ -109,7 +109,7 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
 
       {/* Aggregate tiles */}
       <div className="grid grid-cols-2 gap-2 mb-3">
-        <Tile label="Agents" value={`${summary.activeAgents}/${summary.agentCount}`} sub="active/total" />
+        <Tile label="Agents" value={`${activeCount}/${rows.length}`} sub="active/total" />
         {summary.successRatePct !== undefined && (
           <Tile label="Success" value={`${summary.successRatePct.toFixed(1)}%`} sub="task success rate" />
         )}
@@ -152,30 +152,9 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
       {/* Agent list */}
       <div className="mb-2">
         <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
-          Agents ({agents.length})
+          Agents ({rows.length})
         </div>
-        {agents.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No live agents polled yet.</p>
-        ) : (
-          <ul className="space-y-1 max-h-40 overflow-y-auto">
-            {agents.map((a) => (
-              <li key={a.id} className="flex items-center gap-2 text-[11px]">
-                <span
-                  className="inline-block h-2 w-2 rounded-full flex-shrink-0"
-                  style={{ background: statusDot[a.status] ?? '#6b7280' }}
-                />
-                <span className="flex-1 truncate">{a.name || a.id}</span>
-                <span className="text-muted-foreground">{a.type}</span>
-                {a.health !== undefined && <span title="health">{a.health.toFixed(0)}%</span>}
-                {a.workload !== undefined && (
-                  <span className="text-muted-foreground" title="workload">
-                    w{a.workload.toFixed(0)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <AgentList rows={rows} selectedKey={selectedKey} onSelect={onSelectAgent} />
       </div>
 
       {/* Canary status */}

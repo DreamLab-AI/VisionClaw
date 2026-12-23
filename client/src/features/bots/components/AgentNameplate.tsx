@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
-import { demoRoleLabel } from '../virtualAgents';
+import { nameplateText } from '../agentNames';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
   computeNameplateTier, tickNameplateDensity, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
@@ -20,18 +20,11 @@ import {
 } from '../nameplateTier';
 import { useOverlayPortal } from '../../graph/utils/overlayHost';
 
+export { nameplateText };
+
 /** Where a nameplate sits: the agent's marker position, from the marker map. */
 export function nameplateAnchor(wireId: number | string, out: { set(x: number, y: number, z: number): unknown }): boolean {
   return agentMarkerPosition(wireId, out);
-}
-
-/** The label text: the roster record's name, else the registry name, else the demo role, else the wire id. */
-export function nameplateText(
-  wireId: number,
-  registryName: string | undefined,
-  record: Pick<BotsAgent, 'name'> | undefined,
-): string {
-  return record?.name || registryName || demoRoleLabel(wireId) || `agent 0x${(wireId >>> 0).toString(16)}`;
 }
 
 export interface AgentNameplateProps {
