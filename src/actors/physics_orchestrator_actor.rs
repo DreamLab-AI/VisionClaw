@@ -2546,6 +2546,36 @@ mod freeze_switch_tests {
         after.performance.total_steps - before.performance.total_steps
     }
 
+    /// Auto-paused at equilibrium, the pipeline is stopped. A constraint that reaches only the
+    /// GPU actor starts it again.
+    #[actix::test]
+    async fn a_constraint_change_restarts_an_auto_paused_layout() {
+        let gpu = ForceComputeActor::headless().start();
+        let mut initial = params(true, 100.0);
+        initial.is_physics_paused = true;
+        let mut actor = PhysicsOrchestratorActor::new(initial, Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "control: paused");
+
+        gpu.send(crate::actors::messages::UpdateOntologyConstraintBuffer {
+            constraint_buffer: vec![crate::models::constraints::ConstraintData {
+                kind: 0,
+                count: 2,
+                node_idx: [0, 1, -1, -1],
+                params: [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                weight: 1.0,
+                activation_frame: 0,
+            }],
+        })
+        .await
+        .unwrap();
+        assert!(steps_over_a_while(&addr).await > 0);
+    }
+
     #[actix::test]
     async fn switching_physics_off_stops_the_steps_and_on_restarts_them() {
         let addr = start(params(true, 100.0)).await;
