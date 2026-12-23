@@ -22,7 +22,7 @@ relates: [ADR-2013, ADR-2143, ADR-2158, ADR-2160, ADR-2161]
 
 Plan: `docs/proposals/spatial-rooms/PLAN.md` §3, §4 (VisionClaw). Forum-side decisions are in the nostr-rust-forum repository (its ADR-2030, ADR-2031, ADR-2032, all proposed there). Those numbers are that repository's, not this tree's ADR-2030 to ADR-2032.
 
-> **Note, 2026-12-23.** ADR-2236 (proposed) narrows decision 7: an unbound room admits only keys with a role on this server, unless `PRESENCE_ADMIT_ANY_KEY` is set. The rest of decision 7 stands. In decision 9, a full room no longer refuses a key that is already in it (ADR-2237).
+> **Note, 2026-12-23.** ADR-2236 (accepted by the owner on this date) narrows decision 7: an unbound room admits only keys with a role on this server, unless `PRESENCE_ADMIT_ANY_KEY` is set. The rest of decision 7 stands. In decision 9, a full room no longer refuses a key that is already in it (ADR-2237).
 
 ## Context
 - A presence room is a free string the client sends in `auth`. `RoomId::parse` checks the prefix, `sha256-12-` and 12 hex characters, not that the hex derives from anything (`crates/visionclaw-xr-presence/src/types.rs:42-55`). The server never mints a room URN; the XR default is a constant (`xr-client/scripts/graph_scene.gd:83`).

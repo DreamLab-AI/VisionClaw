@@ -2,7 +2,7 @@
 id: ADR-2236
 title: Presence rooms admit only keys with a role
 date: 2026-12-23
-decision_status: proposed
+decision_status: accepted
 implementation_status: complete
 activation_status: inactive
 supersedes: []
@@ -10,7 +10,7 @@ superseded_by: []
 verified_commit: 631985936fab7dd43e4e3e7a5afa71f7ba22a533
 verified_paths: [src/services/room_admission.rs, src/handlers/presence_handler.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, tests/xr_room_admission.rs]
 owner: jjohare
-review_trigger: the owner accepts or rejects this record; the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
+review_trigger: the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
 repo: visionclaw
 domain: IDENTITY-authority-chain
 depends_on: [ADR-2157]
@@ -22,7 +22,7 @@ acceptance_boundary: Library tests and tests over a real presence socket with re
 
 # ADR-2236 — Presence rooms admit only keys with a role
 
-> **Proposed 2026-12-23.** Written by an engineer. The owner asked for the multi-user system to be improved and has not chosen this rule in their own words. It narrows decision 7 of ADR-2157, which they confirmed on 2026-10-30. Accepting it is the owner's act.
+> **Accepted by the owner, 2026-12-23.** Asked whether headset rooms should let in only people with a role on the server, in place of the rule confirmed on 2026-10-30 (ADR-2157 decision 7: any signed-in key), because rooms now share everyone's movements, the owner answered yes.
 
 ## Context
 - A headset now sends the position of its wearer's head and hands to everyone in the room (ADR-2237). Before that a room showed no more than names.
