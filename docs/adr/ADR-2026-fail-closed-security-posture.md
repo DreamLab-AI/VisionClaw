@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 93dc5f4b5f716e6d654d981d3582b3774efd79d1
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -341,5 +341,11 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 ADR-2245 tightens defaults: unsigned ontology writes are refused unless an operator allows them, and `demo-open` must also declare `PUBLIC_DEMO=read-only`. Nothing is widened by a missing flag.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
 
 **The decision holds.**

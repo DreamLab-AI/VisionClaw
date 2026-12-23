@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 93dc5f4b5f716e6d654d981d3582b3774efd79d1
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -302,5 +302,11 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 ADR-2245 changes one rule stated above: pinning needs the Editor role, not the `POWER_USER_PUBKEYS` list. The lattice, atomic role changes and the per-message role check on open sockets stand. `tests/wss_layout_write_roles.rs` now also pins as an Editor, demotes that Editor on the open socket, and checks that a read-only demo refuses an Editor.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
 
 **The decision holds.**
