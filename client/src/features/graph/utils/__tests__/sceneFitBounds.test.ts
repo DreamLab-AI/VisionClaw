@@ -12,6 +12,8 @@ import {
   fitIncludesCloud,
   focusBodyPoints,
   fitPosePoints,
+  neighbourhoodPoints,
+  FIT_LABEL_ROOM,
   DEFAULT_FIT_TARGET,
   type CloudFitInput,
   type Rect,
@@ -324,6 +326,36 @@ describe('the focus body is the one that holds the graph', () => {
   });
 });
 
+describe('focusBodyPoints keeps the whole body', () => {
+  // A dense core with a long thin spire, like the live layout: 2% of the rows, up to 2.5 core heights up.
+  const f = separatedFrame();
+  const core: Vec3[] = Array.from({ length: 980 }, (_, i) => [((i * 7) % 100) - 50, ((i * 13) % 100) - 50, ((i * 29) % 100) - 50]);
+  const spire: Vec3[] = Array.from({ length: 20 }, (_, i) => [0, 60 + i * 5, 0]);
+  const top = (rows: Vec3[]) => {
+    const pos = new Float32Array(rows.flatMap((p) => place(f, Vertex.Ontology, p)));
+    const pts = focusBodyPoints(pos, rows.length)!;
+    return Math.max(...Array.from({ length: pts.length / 3 }, (_, i) => pts[i * 3 + 1]));
+  };
+
+  it('a sparse spire is part of the graph, a lone stray far beyond it is not', () => {
+    expect(top([...core, ...spire])).toBeCloseTo(155, 3);
+    expect(top([...core, ...spire, [0, 900, 0]])).toBeCloseTo(155, 3);
+  });
+});
+
+describe('neighbourhoodPoints', () => {
+  const at = (n: number): Vec3[] => Array.from({ length: n }, (_, i) => [i + 1, 0, 0]);
+  it('frames the node first, then every neighbour of a small node', () => {
+    expect([...neighbourhoodPoints([0, 0, 0], [[500, 0, 0], [2, 0, 0], [NaN, 0, 0]])]).toEqual([0, 0, 0, 2, 0, 0, 500, 0, 0]);
+    expect([...neighbourhoodPoints([1, 2, 3], [])]).toEqual([1, 2, 3]);
+  });
+  it('leaves out the farthest tenth of a hub', () => {
+    const pts = neighbourhoodPoints([0, 0, 0], at(300));
+    expect(pts.length / 3).toBe(271);
+    expect(Math.max(...pts)).toBe(270);
+  });
+});
+
 describe('fitPosePoints', () => {
   const view = { width: 1600, height: 1000 };
   const free: Rect = { left: 0, top: 0, right: 1200, bottom: 850 };
@@ -351,6 +383,8 @@ describe('fitPosePoints', () => {
     expect(box.right).toBeLessThanOrEqual(free.right);
     expect(box.top).toBeGreaterThanOrEqual(free.top);
     expect(box.bottom).toBeLessThanOrEqual(free.bottom);
+    // and leaves the room a label needs above the top node
+    expect(box.top).toBeGreaterThanOrEqual(free.top + FIT_LABEL_ROOM.top - 1);
     expect((box.bottom - box.top) / (free.bottom - free.top)).toBeGreaterThan(0.85);
     // perspective: the near side weighs a little more than the far one
     expect(Math.abs((box.left + box.right) / 2 - (free.left + free.right) / 2)).toBeLessThan(40);
@@ -360,6 +394,22 @@ describe('fitPosePoints', () => {
     const sphere = project(fitPose(robustBounds(tall, tall.length / 3, 0, 1)!, { fovDeg: 75, aspect: 1.6 }, view, free));
     const points = project(fitPosePoints(tall, { fovDeg: 75, aspect: 1.6 }, view, free)!);
     expect(points.bottom - points.top).toBeGreaterThan(1.2 * (sphere.bottom - sphere.top));
+  });
+
+  it('keeps the view direction it is given, and its distance from a lone point', () => {
+    const from: Vec3 = [0.6, 0, -0.8];
+    const cam = { fovDeg: 75, aspect: 1.6 };
+    const pose = fitPosePoints(tall, cam, view, free, { from })!;
+    const d = pose.position.map((v, i) => v - pose.target[i]);
+    const l = Math.hypot(...d);
+    d.forEach((v, i) => expect(v / l).toBeCloseTo(from[i], 5));
+    const box = project(pose);
+    expect(box.left).toBeGreaterThanOrEqual(free.left);
+    expect(box.right).toBeLessThanOrEqual(free.right);
+    const lone = fitPosePoints(new Float32Array([5, 5, 5]), cam, view, free, { from, minClear: 14 })!;
+    expect(Math.hypot(...lone.position.map((v, i) => v - lone.target[i]))).toBeCloseTo(14, 4);
+    // straight down: a finite pose, not NaN
+    expect(fitPosePoints(tall, cam, view, free, { from: [0, 1, 0] })!.position.every(Number.isFinite)).toBe(true);
   });
 
   it('nothing to frame: null; one point: a finite pose in front of it', () => {

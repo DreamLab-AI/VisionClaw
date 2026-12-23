@@ -121,13 +121,14 @@ export function knowledgeBodyBounds(positions: ArrayLike<number>, count: number)
   return b ? { centre: place(frame, vertex, b.centre), radius: b.radius } : null;
 }
 
-/** Share of rows cut from each end of each axis before the focus fit frames them. */
-export const FIT_TRIM = 0.01;
-
 /**
- * Scene positions of the focus body without its far tail: the rows inside the
- * per-axis FIT_TRIM percentile box. What `fitPosePoints` frames.
+ * How far past its 5th–95th percentile box, in box sizes, the body is still
+ * framed on each axis. A tall or skewed layout stays whole; only a stray far
+ * beyond the rest is left out, so it cannot shrink everything else.
  */
+export const FIT_FENCE = 1.25;
+
+/** Scene positions of the focus body without its strays. What `fitPosePoints` frames. */
 export function focusBodyPoints(positions: ArrayLike<number>, count: number): Float32Array | null {
   const body = focusBody(positions, count);
   if (!body) return null;
@@ -137,7 +138,9 @@ export function focusBodyPoints(positions: ArrayLike<number>, count: number): Fl
     const axis = new Float32Array(n);
     for (let i = 0; i < n; i++) axis[i] = rows[i * 3 + k];
     axis.sort();
-    return [axis[Math.floor((n - 1) * FIT_TRIM)], axis[Math.ceil((n - 1) * (1 - FIT_TRIM))]];
+    const lo = axis[Math.floor((n - 1) * 0.05)], hi = axis[Math.ceil((n - 1) * 0.95)];
+    const reach = FIT_FENCE * (hi - lo);
+    return [lo - reach, hi + reach];
   });
   const out = new Float32Array(rows.length);
   let m = 0;
@@ -277,11 +280,11 @@ const FIT_DIR = (() => {
   return [0, 0.3 / l, 1 / l] as Vec3;
 })();
 
-/** camera basis of the fit view, as Object3D.lookAt builds it for a camera with +Y up */
-function cameraBasis(): { back: Vec3; right: Vec3; up: Vec3 } {
-  const back = FIT_DIR; // camera +Z (towards the viewer)
-  const right: Vec3 = [back[2], 0, -back[0]]; // normalize(up × back) with up = +Y
-  const rl = Math.hypot(...right) || 1;
+/** camera basis for a view from `back` (target → camera, unit), as Object3D.lookAt builds it with +Y up */
+function cameraBasis(back: Vec3 = FIT_DIR): { back: Vec3; right: Vec3; up: Vec3 } {
+  let right: Vec3 = [back[2], 0, -back[0]]; // normalize(up × back) with up = +Y
+  let rl = Math.hypot(...right);
+  if (rl < 1e-6) { right = [1, 0, 0]; rl = 1; } // straight down or up
   right[0] /= rl;
   right[2] /= rl;
   const up: Vec3 = [
@@ -343,14 +346,23 @@ export function fitPose(
   return { position, target };
 }
 
-/** Share of the free rectangle kept clear on each side of the fitted points (room for labels). */
-export const FIT_POINT_MARGIN = 0.05;
+/** Room kept clear around fitted points, CSS px: a label is centred above its node. */
+export const FIT_LABEL_ROOM = { side: 84, top: 36, bottom: 14 } as const;
+/** Most of a small free rectangle the label room may take, per side. */
+const FIT_ROOM_MAX = 0.15;
 /** Nearest the points fit puts the camera to the closest point. */
 const FIT_MIN_CLEAR = 30;
 
+export interface PointsFitOptions {
+  /** View direction, target → camera; omitted: the usual elevated view. */
+  from?: Vec3;
+  /** Nearest the camera may come to the closest point. */
+  minClear?: number;
+}
+
 /**
- * Camera pose that puts every one of `points` (flat xyz) inside `free`, as close
- * as the tighter axis allows, seen along the usual elevated view. A sphere fit
+ * Camera pose that puts every one of `points` (flat xyz), with room for its
+ * label, inside `free`, as close as the tighter axis allows. A sphere fit
  * wastes much of the window on a layout far taller than it is wide; this uses
  * the points' own outline. O(points): call at fit time only.
  */
@@ -359,7 +371,7 @@ export function fitPosePoints(
   cam: { fovDeg: number; aspect: number },
   view: { width: number; height: number },
   free: Rect,
-  margin = FIT_POINT_MARGIN,
+  opts: PointsFitOptions = {},
 ): FitPose | null {
   const n = Math.floor(points.length / 3);
   if (n === 0) return null;
@@ -369,12 +381,13 @@ export function fitPosePoints(
   const H = view.height > 0 ? view.height : 1;
   const ok = free.right - free.left > 1 && free.bottom - free.top > 1;
   const f = ok ? free : { left: 0, top: 0, right: W, bottom: H };
-  const mx = (f.right - f.left) * margin;
-  const my = (f.bottom - f.top) * margin;
-  const a0 = ((2 * (f.left + mx)) / W - 1) * tanH;
-  const a1 = ((2 * (f.right - mx)) / W - 1) * tanH;
-  const b0 = (1 - (2 * (f.bottom - my)) / H) * tanV;
-  const b1 = (1 - (2 * (f.top + my)) / H) * tanV;
+  const side = Math.min(FIT_LABEL_ROOM.side, (f.right - f.left) * FIT_ROOM_MAX);
+  const top = Math.min(FIT_LABEL_ROOM.top, (f.bottom - f.top) * FIT_ROOM_MAX);
+  const bottom = Math.min(FIT_LABEL_ROOM.bottom, (f.bottom - f.top) * FIT_ROOM_MAX);
+  const a0 = ((2 * (f.left + side)) / W - 1) * tanH;
+  const a1 = ((2 * (f.right - side)) / W - 1) * tanH;
+  const b0 = (1 - (2 * (f.bottom - bottom)) / H) * tanV;
+  const b1 = (1 - (2 * (f.top + top)) / H) * tanV;
   const lo: Vec3 = [Infinity, Infinity, Infinity];
   const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n * 3; i++) {
@@ -383,7 +396,7 @@ export function fitPosePoints(
     if (points[i] > hi[k]) hi[k] = points[i];
   }
   const c: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-  const { back, right, up } = cameraBasis();
+  const { back, right, up } = cameraBasis(opts.from);
   // A point at (x, y, z) about c, camera shifted by (X, Y) at depth d, is inside
   // when a0(d − z) ≤ x + X ≤ a1(d − z), and likewise vertically: each axis
   // bounds X from below and above, and d is the least depth at which they meet.
@@ -399,10 +412,27 @@ export function fitPosePoints(
     yMax = Math.min(yMax, -b1 * z - y);
     nearest = Math.max(nearest, z);
   }
-  const d = Math.max((xMin - xMax) / (a1 - a0), (yMin - yMax) / (b1 - b0), nearest + FIT_MIN_CLEAR);
+  const d = Math.max((xMin - xMax) / (a1 - a0), (yMin - yMax) / (b1 - b0), nearest + (opts.minClear ?? FIT_MIN_CLEAR));
   const x = (a0 * d + xMin + a1 * d + xMax) / 2;
   const y = (b0 * d + yMin + b1 * d + yMax) / 2;
   const position = [0, 1, 2].map((k) => c[k] - x * right[k] - y * up[k] + d * back[k]) as Vec3;
   const target = [0, 1, 2].map((k) => position[k] - d * back[k]) as Vec3;
   return { position, target };
+}
+
+/** Neighbours beyond this many are framed without their farthest tenth. */
+const FOCUS_ALL_NEIGHBOURS = 12;
+
+/**
+ * What a selection frames: the node (first row) and its neighbours. Every
+ * neighbour of a node with a few links; the nearest nine tenths of a hub's, so
+ * a few far links do not push the rest into a dot.
+ */
+export function neighbourhoodPoints(centre: Vec3, neighbours: readonly Vec3[]): Float32Array {
+  const byDistance = neighbours
+    .filter((p) => p.every(Number.isFinite))
+    .map((p) => ({ p, d: Math.hypot(p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]) }))
+    .sort((a, b) => a.d - b.d);
+  const keep = byDistance.length <= FOCUS_ALL_NEIGHBOURS ? byDistance.length : Math.ceil(byDistance.length * 0.9);
+  return new Float32Array([centre, ...byDistance.slice(0, keep).map((x) => x.p)].flat());
 }
