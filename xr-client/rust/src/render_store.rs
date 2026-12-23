@@ -254,18 +254,20 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-/// Deterministic per-node colour — a direct port of `graph_scene.gd::_community_color`.
-/// Golden-ratio hue walk keyed by community (or node id when community is 0), warm
-/// red blend for anomalies. The hue product is done in f64 to match GDScript's
-/// double-precision `float` so colours are bit-for-bit consistent with the old path.
-pub fn community_color(community_id: u32, anomaly: f32, node_id: u32) -> [f32; 4] {
-    let key = if community_id != 0 {
-        community_id
+/// A node in no community: neutral grey, so a graph with none computed does not look
+/// like thousands of them. The HUD's Key repeats it (`KEY_NO_COMMUNITY` in hud.gd).
+pub const NO_COMMUNITY_RGB: [f32; 3] = [0.55, 0.58, 0.62];
+
+/// Deterministic community colour: a golden-ratio hue walk keyed by community, grey for
+/// community 0 (none assigned), warm red blend for anomalies. The hue product is done in
+/// f64 to match GDScript's double-precision `float` (`hud.gd::community_swatch`).
+pub fn community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
+    let rgb = if community_id == 0 {
+        NO_COMMUNITY_RGB
     } else {
-        node_id
+        let hue = ((community_id as f64) * 0.618_033_988_75).fract() as f32;
+        hsv_to_rgb(hue, 0.6, 0.95)
     };
-    let hue = ((key as f64) * 0.618_033_988_75).fract() as f32;
-    let rgb = hsv_to_rgb(hue, 0.6, 0.95);
     anomaly_blend([rgb[0], rgb[1], rgb[2], 1.0], anomaly)
 }
 
@@ -1819,7 +1821,7 @@ impl RenderStore {
                     || self.centrality[slot] != centrality
                 {
                     self.centrality[slot] = centrality;
-                    self.color[slot] = community_color(community_id, anomaly, node_id);
+                    self.color[slot] = community_color(community_id, anomaly);
                     self.anomaly[slot] = anomaly;
                     self.community[slot] = community_id;
                     self.touch();
@@ -1832,8 +1834,7 @@ impl RenderStore {
                 self.targets.push(position);
                 self.positions.push(position);
                 self.centrality.push(centrality);
-                self.color
-                    .push(community_color(community_id, anomaly, node_id));
+                self.color.push(community_color(community_id, anomaly));
                 self.anomaly.push(anomaly);
                 self.cluster.push(0);
                 self.community.push(community_id);
@@ -2523,6 +2524,11 @@ impl RenderStore {
         let hex = crate::domain_palette::domain_hex(Some(domain));
         self.domain_hex.insert(node_id, hex);
         self.domain_rgb_cache.remove(&node_id);
+    }
+
+    /// Whether the server has put any node in a community.
+    pub fn has_communities(&self) -> bool {
+        self.community.iter().any(|&c| c != 0)
     }
 
     /// Server cluster id (V3 record offset 36) for the hull grouping.
@@ -3936,13 +3942,33 @@ mod tests {
     }
 
     #[test]
+    fn nodes_in_no_community_share_one_neutral_grey() {
+        let mut s = RenderStore::new();
+        s.set_color_mode(crate::domain_palette::ColorMode::Community);
+        s.upsert(1, [0.0; 3], 0, 0.0, 0.0);
+        s.upsert(2, [1.0, 0.0, 0.0], 0, 0.0, 0.0);
+        assert!(!s.has_communities());
+        let buf = s.build_node_buffer(&[1, 2], 1.0, 0.7, 1.9);
+        for at in [12, NODE_STRIDE + 12] {
+            for k in 0..3 {
+                assert!(
+                    approx(buf[at + k], NO_COMMUNITY_RGB[k]),
+                    "grey, whatever the id"
+                );
+            }
+        }
+        s.upsert(2, [1.0, 0.0, 0.0], 5, 0.0, 0.0);
+        assert!(s.has_communities());
+    }
+
+    #[test]
     fn community_color_is_deterministic_and_opaque() {
-        let a = community_color(5, 0.0, 1);
-        let b = community_color(5, 0.0, 1);
+        let a = community_color(5, 0.0);
+        let b = community_color(5, 0.0);
         assert_eq!(a, b);
         assert_eq!(a[3], 1.0);
         // Anomaly pushes toward warning red.
-        let warn = community_color(5, 1.0, 1);
+        let warn = community_color(5, 1.0);
         assert!(warn[0] > a[0], "anomalous node reddens");
     }
 
@@ -3999,7 +4025,7 @@ mod tests {
         // Switching back to the golden walk changes the swatch for the same node.
         s.set_color_mode(crate::domain_palette::ColorMode::Community);
         let golden = s.build_node_buffer(&[1], 1.0, 0.7, 1.9);
-        let g = community_color(44, 0.0, 1);
+        let g = community_color(44, 0.0);
         assert!(approx(golden[12], g[0]) && approx(golden[13], g[1]));
     }
 
@@ -4012,7 +4038,7 @@ mod tests {
         s.upsert(2, [1.0, 0.0, 0.0], 3, 0.0, 1.0);
         let base = s.build_node_buffer(&[1, 2], 1.0, 0.7, 1.9);
         // Unmarked: colour == community colour, query flag (custom.b, offset 18) == 0.
-        let community = community_color(3, 0.0, 1);
+        let community = community_color(3, 0.0);
         assert!(approx(base[12], community[0]) && approx(base[13], community[1]));
         assert!(approx(base[18], 0.0), "unmarked node has no query flag");
 
@@ -4185,7 +4211,7 @@ mod tests {
         // Origin y lifted by the offset (transform row1 col3 = index 7).
         assert!(approx(buf[3], 1.0) && approx(buf[7], 12.0) && approx(buf[11], 3.0));
         // Colour is the community colour, NOT the query palette; custom.b flag clear.
-        let community = community_color(4, 0.0, 1);
+        let community = community_color(4, 0.0);
         assert!(approx(buf[12], community[0]) && approx(buf[13], community[1]));
         assert!(approx(buf[18], 0.0), "plane copy carries no query flag");
         // Unknown ids are skipped, not faked.

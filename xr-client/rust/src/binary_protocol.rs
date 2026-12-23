@@ -1608,6 +1608,13 @@ impl BinaryProtocolClient {
         self.store.color_mode().code()
     }
 
+    /// Whether the server has computed communities; without them Community colouring is
+    /// one grey, and the HUD says so.
+    #[func]
+    fn has_communities(&self) -> bool {
+        self.store.has_communities()
+    }
+
     /// The colour mode a backend selects by default ("codescape" → 2, else 0).
     /// GDScript applies it on boot and on every backend switch (ADR-2143).
     #[func]

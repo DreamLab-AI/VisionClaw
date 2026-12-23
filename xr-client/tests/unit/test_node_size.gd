@@ -98,3 +98,21 @@ func test_marks_and_the_grab_tube_scale_with_the_volume() -> void:
 	assert_almost_eq(scene.focus_ring_scale(7), scene.FOCUS_RING_MIN_SCALE, 1e-6, "small, but still visible")
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+# --- community colouring before any run --------------------------------------------
+
+func test_choosing_community_colour_without_communities_says_so() -> void:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	scene._vc_conn.client.set_color_mode(1)
+	scene._say_when_no_communities()
+	assert_string_contains(scene.hud._notice_text, "No communities computed")
+	scene.hud.flash_notice("")
+	scene._vc_conn.client.set_color_mode(0)
+	scene._say_when_no_communities()
+	assert_eq(scene.hud._notice_text, "", "only in the Community mode")
+	scene.queue_free()
+	await get_tree().process_frame

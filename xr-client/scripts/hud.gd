@@ -358,6 +358,8 @@ const KEY_DOMAIN_SWATCHES: Array = [
 	["supply-chains-and-logistics", "Supply", Color("#C0793A")],
 ]
 const KEY_DOMAIN_FALLBACK: Color = Color("#90A4AE")
+## Mirrors NO_COMMUNITY_RGB in rust/src/render_store.rs.
+const KEY_NO_COMMUNITY := Color(0.55, 0.58, 0.62)
 # WP4 hull swatches: the first four of hulls.rs GPU_CLUSTER_COLORS (parity-tested).
 const KEY_HULL_SWATCHES: Array = [Color("#4FC3F7"), Color("#81C784"), Color("#FFB74D"), Color("#CE93D8")]
 # Work-beam action colours: semantic.rs AGENT_ACTION_COLORS = materials/agent_beam.gdshader
@@ -1514,6 +1516,7 @@ func _key_sections() -> Array:
 		{"title": "Nodes", "rows": [
 			[[community_swatch(1), community_swatch(2), community_swatch(3), community_swatch(4)],
 				"Community hue", "Colour: Community — each node takes a golden-ratio hue keyed by its community"],
+			[[KEY_NO_COMMUNITY], "No community", "Colour: Community — nodes in none; all grey means no communities computed"],
 			[KEY_HULL_SWATCHES, "Cluster hulls", "Hulls: translucent shell around each server cluster (largest 32, at least 4 members)"],
 			[[KEY_ANOMALY], "Anomaly (blends to red)", "Anomalous nodes blend toward warning red; brighter rim = higher centrality"],
 			[[query_swatch(0), query_swatch(1), query_swatch(2), query_swatch(3)],
@@ -1595,7 +1598,7 @@ func _domain_key_rows() -> Array:
 
 
 ## Sample community colour for community `k` (k ≥ 1). Mirrors
-## render_store::community_color / graph_scene._community_color (no anomaly).
+## render_store::community_color (no anomaly).
 static func community_swatch(k: int) -> Color:
 	return Color.from_hsv(fmod(float(k) * GOLDEN_RATIO_CONJ, 1.0), 0.6, 0.95)
 

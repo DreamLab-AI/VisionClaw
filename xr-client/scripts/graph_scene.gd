@@ -2565,6 +2565,7 @@ func _on_hud_control(action: String) -> void:
 	if _parity != null and _parity.handle_control(action):
 		if action == "color_mode_toggle":
 			_store_colour_mode()
+			_say_when_no_communities()
 		return
 	if action.begins_with("beat_") or action.begins_with("memory_bursts:"):
 		if _beat != null:
@@ -5010,21 +5011,6 @@ func _on_presence_connection_changed(connected: bool) -> void:
 		_schedule_presence_reconnect()
 
 
-# Deterministic community palette: golden-ratio hue walk gives well-separated
-# colours for any community count (same approach as the desktop renderer).
-# When the server has not computed communities (all community_id == 0, which
-# collapses every node to hue 0 / red), fall back to a per-node golden-ratio hue
-# so the graph still reads as varied rather than a uniform mass. Anomalous nodes
-# blend toward warning red regardless.
-func _community_color(community_id: int, anomaly: float, node_id: int = 0) -> Color:
-	var key: int = community_id if community_id != 0 else node_id
-	var hue: float = fmod(float(key) * 0.61803398875, 1.0)
-	var base: Color = Color.from_hsv(hue, 0.6, 0.95)
-	if anomaly > 0.5:
-		return base.lerp(Color(1.0, 0.15, 0.1), clampf((anomaly - 0.5) * 2.0, 0.0, 0.85))
-	return base
-
-
 func _on_topology_updated(_edge_count: int) -> void:
 	# A fresh topology is a new layout: release any two-hand manual latch so the
 	# adaptive fit re-frames the new graph automatically.
@@ -5164,6 +5150,13 @@ func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
 		# The Rust tube may catch a node on a press the cone gave to a frame or nothing.
 		if _press[hand].down:
 			_set_claim(hand, "node", vid)
+
+
+# Community colouring before any run is one grey: say why.
+func _say_when_no_communities() -> void:
+	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
+			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
+		hud.flash_notice("No communities computed: every node is grey")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document

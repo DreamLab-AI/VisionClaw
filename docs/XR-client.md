@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.37
+version: 0.1.38
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for nodes in no community. Headless GUT and software-GL evidence only, no headset."
   - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
   - "0.1.36 (2026-12-21): Invariant 4 holds for every ray-driven button (ADR-2033): the radial menu and the five buttons HUD.tscn declares fire on press; the hand that clicks the menu stays claimed until its trigger is released. Headless GUT evidence only, no headset."
   - "0.1.35 (2026-11-06): headset receipt for the overview-first client (ADR-2188): live on the HP at 88-90 fps with all three volumes (knowledge 84, ontology 9,604, Codescape 4,817 nodes), OpenXR focused, zero script/shader/heartbeat/reconnect errors over 15 minutes, on main 809a859aa. ADR-2188 activation is now active."
@@ -1248,7 +1249,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press lets the Rust tube catch a node in any draggable volume of the ring (or only the entered volume inside a room). Either way the catch happens on the press's first frame or not at all. Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.
   - **Refusals.** A link or HUD press, Codescape (no `DRAG`, E9) and a portal never grab (`grab_volume_allowed`: the entered volume, or any volume when none is entered). No grab starts during a room transition, and entering, swapping or leaving a space releases every held node (the Content transform snaps).
   - **Unchanged.** Double-click opens the node's document, the HUD and radial pointers do not grab, haptics are as before, and the two-hand graph gesture (both grips) still engages only on its own binding and never while a node is held, so two trigger grabs never start it.
-  - **Overlays.** The proximity labels are placed through GraphRoot (the knowledge frame), so only nodes held in the knowledge volume join the label pool. The focus and hover marker is placed through `focus_frame_for`: the Content transform of the volume holding the node, or the one the ray last targeted it in.
+  - **Overlays.** Labels are placed through the Content transform of each node's own volume. The focus and hover marker is placed through `focus_frame_for`: the Content transform of the volume holding the node, or the one the ray last targeted it in.
   - **Release rejoins the physics.** A drag release is not recorded in `_pinned_ids` any more, and `BackendConnection.send_drag_end` records no pin either (the server releases the node). Nothing in the client writes `_pinned_ids` now and no client-side `nodePin` sender exists, so the HUD **Unpin All** count stays 0, the Pins page stays empty and the fold request's `?pinned=` stays empty until a client-side Pin exists; a node just dragged can fold away. The Pins page is kept for that future Pin.
   - **A held node never refits its volume.** The E7 refit excludes every held node (`render_aabb_ids(ids, exclude)`, `ConnectionVolumeSource.grabbed_ids`, written by `_begin_grab` / `_end_grab`); without that a hand held beyond the box face made the node, the box scale and the server target run away. The gdext must be rebuilt for the array signature.
   - **Locks.** No grab starts during a room transition or while an arrangement ease runs. While a node is held, a link press, the HUD Front action and a box grip on that volume move no volume. The double-click state is per hand. The catch offset from the aim axis is kept for the whole hold (no snap of up to 5 cm).
@@ -1399,7 +1400,9 @@ cloud is folded away where its route is absent; the once-per-session canary latc
 **Palette.** `ColorMode::Codescape` (wire code 2, `rust/src/domain_palette.rs`) ports the desktop
 client's `communityRgb`: hue `(community * 83) mod 360`, HSL 0.68 / 0.56, no per-node fallback, so the
 headset and the browser agree on every swatch; activity heat keeps the warm blend
-(`render_store::codescape_community_color`). The Graph tab's Colour button cycles Domain, Community,
+(`render_store::codescape_community_color`). In VisionClaw's Community mode a node in no community is
+neutral grey (`NO_COMMUNITY_RGB`), and choosing the mode before any run says "No communities computed".
+The Graph tab's Colour button cycles Domain, Community,
 Codescape; `apply_backend_palette` selects the backend's default (Codescape 2, VisionClaw 0) at boot and
 on every switch.
 
