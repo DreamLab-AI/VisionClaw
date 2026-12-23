@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ef618c814880098d6f2ec393e543e72253b70df6
+verified_commit: 1b3873f23f6b668e64d709842dfff016ec8e13e7
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -326,3 +326,11 @@ Governed-path change since `7bd25427e`: `xr-client/rust/src/binary_protocol.rs`:
 - `0x44` is allocated but staged: `/ws/presence` decodes every binary frame as `0x43`, so an inbound `0x44` is refused. The room actor can encode and fan it out, but only its tests ask it to.
 
 No tag byte is allocated or changed. **Decision unaffected.** Checked by reading the diff and running the server library's `binary_protocol` and `adr_20` tests; no live socket was used.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `ef618c814`:
+
+- `src/utils/binary_protocol.rs`: `NodeClassFlags::is_empty`, and the encoder writes its fields through `as_chunks_mut`. No tag byte, and no byte of any frame, changes.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

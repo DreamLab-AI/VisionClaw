@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 1b3873f23f6b668e64d709842dfff016ec8e13e7
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, crates/visionclaw-actors/src/supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -254,3 +254,14 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/mod.rs`: comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `src/actors/graph_service_supervisor.rs`: `UpdateGraphData` and `AddNodesFromMetadata` tell clients of a change after it is applied, not before.
+- `tests/orchestration_improvements_test.rs`: one new field in a `BroadcastResult` literal.
+
+Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

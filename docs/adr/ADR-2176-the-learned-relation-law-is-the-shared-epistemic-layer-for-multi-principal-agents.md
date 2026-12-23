@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6fde3c088125ad241bc3fc0b58931eae9178a4f7
+verified_commit: 1b3873f23f6b668e64d709842dfff016ec8e13e7
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -146,3 +146,11 @@ Governed changes in `bd1b49b28..94ec690d8`:
 ## Re-verification — 2026-12-22 (`6fde3c088`)
 
 `docs/DATA-authority-erasure.md`: the recovery section names the append-only test's place and says the drill's timings need retaking. The erasure rules are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `6fde3c088`:
+
+- `src/handlers/api_handler/graph/mod.rs`: one line asks `ClientFilter::admits` whether a node is in the set, because the set is now optional. The visibility gate still runs before it.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
