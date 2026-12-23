@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.30
+version: 0.1.31
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.31 (2026-12-23): node holds while physics is switched off (ADR-2169 item 12); no frame changes."
   - "0.1.30 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; a `filter_update` that leaves out the linked-page scope keeps the session's, which starts as the stored `nodeFilter` setting; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
   - "0.1.28 (2026-12-22): every socket route passes the shared check in `ws_upgrade`; `/ws/mcp-relay` has no default target; `/api/client-logs` needs a signed-in user."
@@ -251,7 +252,8 @@ Rules:
 - a connection holds at most **2** nodes at once (one per hand); a third `nodeDragStart` is refused with a warning;
 - any number of connections may hold different nodes at once; if two hold the **same** node the last write wins, and a release counts only from the node's current owner;
 - a hold ends on `nodeDragEnd`, after 2 s without an update (drag timeout), or when the connection closes; the node then rejoins the simulation. An explicit pin on it is untouched;
-- while any node is held, by any connection, the GPU steps every tick (no stability skip, no equilibrium pause) and the stored `globalSpeed` is floored at 2.0 (ADR-2169 decision 6, owner-accepted 2026-11-01); the same holds for 2 s after the last release. While held, an elastic spring term runs with `spring_k` and `max_force` multiplied by 20 and the Verlet integrator; at release the springs end (the node is placed, nothing pulls it back to its pre-grab shape) and Verlet runs on for the 2 s (ADR-2169 items 8 and 9). Damping is always the stored value. Every client receives the result in the ordinary position stream (V3/V5, paced per client by the ack protocol, ADR-2141); the drag path broadcasts nothing itself.
+- while physics is switched off no step runs: a held node follows the hand, every other node keeps still, and the released node stays where it was put (ADR-2169 item 12, owner-accepted 2026-12-23);
+- while physics is on and any node is held, by any connection, the GPU steps every tick (no stability skip, no equilibrium pause) and the stored `globalSpeed` is floored at 2.0 (ADR-2169 decision 6, owner-accepted 2026-11-01); the same holds for 2 s after the last release. While held, an elastic spring term runs with `spring_k` and `max_force` multiplied by 20 and the Verlet integrator; at release the springs end (the node is placed, nothing pulls it back to its pre-grab shape) and Verlet runs on for the 2 s (ADR-2169 items 8 and 9). Damping is always the stored value. Every client receives the result in the ordinary position stream (V3/V5, paced per client by the ack protocol, ADR-2141); the drag path broadcasts nothing itself.
 
 ### Second producer: Codescape (`:4100`, ADR-2143)
 

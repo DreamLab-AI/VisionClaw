@@ -59,9 +59,9 @@ const MAX_KINETIC_ENERGY: f64 = 1.0e9;
 /// divergence means the layout has exploded and must be frozen.
 const MAX_CONSECUTIVE_BAD_FRAMES: u32 = 5;
 
-/// The one rule for "may a held node be moved by hand while physics is switched off?". The owner
-/// has not decided it, so the present behaviour stands: the held node follows the hand and every
-/// other node keeps still. Set it to `false` to make the freeze total.
+/// The one rule for "may a held node be moved by hand while physics is switched off?". Yes: the
+/// held node follows the hand and every other node keeps still (ADR-2169 item 12, accepted by the
+/// owner on 2026-12-23). Set it to `false` to make the freeze total.
 const HELD_NODES_MOVE_WHILE_FROZEN: bool = true;
 
 /// Steps a changed force keeps the stability gate open (`ForceComputeActor::wake`): about 10 s.
