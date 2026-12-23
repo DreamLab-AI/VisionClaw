@@ -45,6 +45,11 @@ hex = "0.4"
 # CLOCK_THREAD_CPUTIME_ID for the pack timing gate (thread_cpu.rs); already in
 # the tree via tokio, declared directly because it is used directly.
 libc = "0.2"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
+webpki-roots = "1"
+x509-parser = "0.18"
+bech32 = "0.11"
 
 [dev-dependencies]
 # The frozen position wire fixtures the server encoder is pinned to (ADR-2018/2019).
@@ -59,6 +64,7 @@ tempfile = "3"
 proptest = "1.5"
 tokio = { version = "1", features = ["full", "test-util"] }
 criterion = { version = "0.5", features = ["html_reports"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 
 [[bench]]
 name = "decode_throughput"
