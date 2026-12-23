@@ -40,9 +40,6 @@ class WebSocketServiceCompat {
   forceReconnect = () => useWebSocketStore.getState().forceReconnect();
   clearMessageQueue = () => useWebSocketStore.getState().clearMessageQueue();
   setCustomBackendUrl = (url: string | null) => useWebSocketStore.getState().setCustomBackendUrl(url);
-  sendNodePositionUpdates = (updates: Parameters<WebSocketState['sendNodePositionUpdates']>[0]) => useWebSocketStore.getState().sendNodePositionUpdates(updates);
-  flushPositionUpdates = () => useWebSocketStore.getState().flushPositionUpdates();
-  getPositionQueueMetrics = () => useWebSocketStore.getState().getPositionQueueMetrics();
   onMessage = (handler: Parameters<WebSocketState['onMessage']>[0]) => useWebSocketStore.getState().onMessage(handler);
   onConnectionStatusChange = (handler: Parameters<WebSocketState['onConnectionStatusChange']>[0]) => useWebSocketStore.getState().onConnectionStatusChange(handler);
   onConnectionStateChange = (handler: Parameters<WebSocketState['onConnectionStateChange']>[0]) => useWebSocketStore.getState().onConnectionStateChange(handler);

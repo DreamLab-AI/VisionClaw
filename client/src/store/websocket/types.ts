@@ -1,5 +1,4 @@
 import type { WebSocketMessage, WebSocketStatistics } from '../../types/websocketTypes';
-import type { NodePositionBatchQueue } from '../../utils/BatchQueue';
 import type { NodeType } from '../../types/binaryProtocol';
 
 // WebSocketAdapter interface for components that need to send binary data
@@ -75,18 +74,11 @@ export interface FilterUpdateParams {
   maxNodes?: number;
 }
 
-export interface NodePositionUpdate {
-  nodeId: number;
-  position: { x: number; y: number; z: number };
-  velocity?: { x: number; y: number; z: number };
-}
-
 export interface WebSocketInternals {
   messageHandlers: LegacyMessageHandler[];
   connectionStatusHandlers: ConnectionStatusHandler[];
   connectionStateHandlers: ConnectionStateHandler[];
   eventHandlers: Map<string, EventHandler[]>;
-  positionBatchQueue: NodePositionBatchQueue | null;
   heartbeatInterval: number | null;
   reconnectTimeout: number | null;
 }
@@ -139,11 +131,6 @@ export interface WebSocketState {
   forceReconnect: () => void;
   clearMessageQueue: () => void;
   setCustomBackendUrl: (backendUrl: string | null) => void;
-
-  // Node position updates
-  sendNodePositionUpdates: (updates: NodePositionUpdate[]) => void;
-  flushPositionUpdates: () => Promise<void>;
-  getPositionQueueMetrics: () => ReturnType<NodePositionBatchQueue['getMetrics']> | null;
 
   // Event handling
   onMessage: (handler: LegacyMessageHandler) => () => void;

@@ -3,7 +3,6 @@ import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
-import { binaryProtocol } from '../../../services/BinaryWebSocketProtocol';
 import { graphWorkerProxy } from './graphWorkerProxy';
 import type { GraphData, Node, Edge } from './graphWorkerProxy';
 import { useWorkerErrorStore } from '../../../store/workerErrorStore';
@@ -18,7 +17,7 @@ import { buildNodeIdMaps, upsertNodeIdEntry, setDataAndNotify, topologyHash } fr
 import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
 import { fetchGraphData, scheduleEmptyDataRetry, type GraphTypeFilter } from './dataManager/restClient';
-import { handleBinaryFrame, sendNodePositions as _sendNodePositions, enableBinaryUpdates as _enableBinaryUpdates } from './dataManager/wsClient';
+import { handleBinaryFrame } from './dataManager/wsClient';
 
 // Re-export types for backward compat
 export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
@@ -37,7 +36,6 @@ class GraphDataManager {
   private static instance: GraphDataManager;
 
   // ── WebSocket / binary ──────────────────────────────────────────────────
-  private binaryUpdatesEnabled: boolean = false;
   public webSocketService: WebSocketAdapter | null = null;
   private lastBinaryUpdateTime: number = 0;
 
@@ -60,11 +58,7 @@ class GraphDataManager {
   private graphTypeFilter: GraphTypeFilter = null;
   private workerUnsubscribers: Array<() => void> = [];
 
-  // ── User interaction state ──────────────────────────────────────────────
-  private isUserInteracting: boolean = false;
-  private interactionTimeoutRef: number | null = null;
-
-  // ── Shared retry timer (T6 + WS back-off share this slot) ──────────────
+  // ── Empty-graph retry timer (T6) ────────────────────────────────────────
   private retryTimeout: number | null = null;
 
   // REST topology authority (startup race). While a REST `/graph/data` load
@@ -613,31 +607,6 @@ class GraphDataManager {
     );
   }
 
-  public async sendNodePositions(): Promise<void> {
-    await _sendNodePositions(
-      this.binaryUpdatesEnabled,
-      this.webSocketService,
-      this.isUserInteracting,
-      this.lastGraphData,
-      this.nodeIdMap,
-      ensureNodeHasValidPosition,
-    );
-  }
-
-  public enableBinaryUpdates(): void {
-    _enableBinaryUpdates(
-      this.webSocketService,
-      enabled => this.setBinaryUpdatesEnabled(enabled),
-      this.retryTimeout,
-      handle => { this.retryTimeout = handle; },
-    );
-  }
-
-  public setBinaryUpdatesEnabled(enabled: boolean): void {
-    this.binaryUpdatesEnabled = enabled;
-    if (debugState.isEnabled()) logger.info(`Binary updates ${enabled ? 'enabled' : 'disabled'}`);
-  }
-
   // ── Listeners ─────────────────────────────────────────────────────────
 
   /**
@@ -664,38 +633,6 @@ class GraphDataManager {
     return ensureNodeHasValidPosition(node);
   }
 
-  // ── User interaction ──────────────────────────────────────────────────
-
-  public setUserInteracting(isInteracting: boolean): void {
-    if (this.isUserInteracting === isInteracting) return;
-    this.isUserInteracting = isInteracting;
-
-    if (isInteracting) {
-      if (this.interactionTimeoutRef) {
-        window.clearTimeout(this.interactionTimeoutRef);
-        this.interactionTimeoutRef = null;
-      }
-      binaryProtocol.setUserInteracting(true);
-      if (debugState.isEnabled()) logger.debug('User interaction started - WebSocket position updates enabled');
-    } else {
-      this.interactionTimeoutRef = window.setTimeout(() => {
-        this.isUserInteracting = false;
-        this.interactionTimeoutRef = null;
-
-        const flushedBuffer = binaryProtocol.setUserInteracting(false);
-        if (flushedBuffer && this.webSocketService && this.webSocketService.isReady()) {
-          this.webSocketService.send(flushedBuffer);
-        }
-
-        if (debugState.isEnabled()) logger.debug('User interaction ended - WebSocket position updates disabled');
-      }, 200);
-    }
-  }
-
-  public isUserCurrentlyInteracting(): boolean {
-    return this.isUserInteracting;
-  }
-
   // ── Dispose ───────────────────────────────────────────────────────────
 
   public dispose(): void {
@@ -710,10 +647,6 @@ class GraphDataManager {
       window.clearTimeout(this.retryTimeout);
       this.retryTimeout = null;
     }
-    if (this.interactionTimeoutRef !== null) {
-      window.clearTimeout(this.interactionTimeoutRef);
-      this.interactionTimeoutRef = null;
-    }
 
     this.workerUnsubscribers.forEach(unsub => unsub());
     this.workerUnsubscribers = [];
@@ -724,7 +657,6 @@ class GraphDataManager {
     this.webSocketService  = null;
     this.nodeIdMap.clear();
     this.reverseNodeIdMap.clear();
-    this.isUserInteracting = false;
 
     if (debugState.isEnabled()) logger.info('GraphDataManager disposed');
   }

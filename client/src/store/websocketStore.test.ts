@@ -38,46 +38,15 @@ vi.mock('../features/graph/managers/graphDataManager', () => ({
 }));
 
 vi.mock('../types/binaryProtocol', () => ({
-  parseBinaryNodeData: vi.fn(() => []),
-  isAgentNode: vi.fn(() => false),
-  createBinaryNodeData: vi.fn()
-}));
-
-vi.mock('../utils/BatchQueue', () => ({
-  NodePositionBatchQueue: vi.fn().mockImplementation(() => ({
-    enqueuePositionUpdate: vi.fn(),
-    flush: vi.fn().mockResolvedValue(undefined),
-    getMetrics: vi.fn(() => ({})),
-    destroy: vi.fn()
-  })),
-  createWebSocketBatchProcessor: vi.fn(() => ({
-    processBatch: vi.fn(),
-    onError: vi.fn(),
-    onSuccess: vi.fn()
-  }))
-}));
-
-vi.mock('../utils/validation', () => ({
-  validateNodePositions: vi.fn(() => ({ valid: true, errors: [] })),
-  createValidationMiddleware: vi.fn(() => (batch: unknown[]) => batch)
+  openPositionFrame: vi.fn(() => null)
 }));
 
 vi.mock('../services/BinaryWebSocketProtocol', () => ({
   binaryProtocol: {
-    parseHeader: vi.fn(),
-    extractPayload: vi.fn(),
+    decodeAgentActions: vi.fn(() => []),
     createBroadcastAck: vi.fn(() => new ArrayBuffer(0))
   },
-  MessageType: {
-    GRAPH_UPDATE: 1,
-    VOICE_DATA: 2,
-    POSITION_UPDATE: 3,
-    AGENT_POSITIONS: 4
-  },
-  GraphTypeFlag: {
-    KNOWLEDGE_GRAPH: 0,
-    ONTOLOGY: 1
-  }
+  MessageType: { AGENT_ACTION: 0x23, BROADCAST_ACK: 0x34 }
 }));
 
 vi.mock('../services/nostrAuthService', () => ({

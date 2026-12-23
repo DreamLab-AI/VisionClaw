@@ -49,13 +49,7 @@ import {
 } from './reconnect';
 
 import {
-  initializeBatchQueue,
-  destroyBatchQueue,
-  sendNodePositionUpdates as sendNodePositionUpdatesFn,
-  flushPositionUpdates as flushPositionUpdatesFn,
-  getPositionQueueMetrics as getPositionQueueMetricsFn,
   getCurrentNodeTypeMap,
-  getPositionBatchQueue,
   resetBinaryState,
 } from './binaryProtocol';
 
@@ -92,7 +86,6 @@ export type {
   SolidNotificationCallback,
   WebSocketState,
   FilterUpdateParams,
-  NodePositionUpdate,
   WebSocketInternals,
   FilterSnapshot,
   LegacyMessageHandler,
@@ -194,7 +187,6 @@ export const useWebSocketStore = create<WebSocketState>()(
           // once here (forced, de-duplicated thereafter by filterSync).
           syncFilterToServer(get, { force: true });
 
-          initializeBatchQueue(get);
           setupFilterSubscription(get);
           notifyConnectionStatusHandlers(true);
           startHeartbeat(get);
@@ -298,7 +290,6 @@ export const useWebSocketStore = create<WebSocketState>()(
           closedByUs.add(state.socket);
           stopHeartbeat();
           webSocketRegistry.unregister('graph');
-          destroyBatchQueue();
           cleanupFilterSubscriptions();
 
           try {
@@ -451,10 +442,6 @@ export const useWebSocketStore = create<WebSocketState>()(
         }
       },
 
-      sendNodePositionUpdates: (updates) => sendNodePositionUpdatesFn(updates),
-      flushPositionUpdates: () => flushPositionUpdatesFn(),
-      getPositionQueueMetrics: () => getPositionQueueMetricsFn(),
-
       onMessage: (handler) => registerMessageHandler(handler),
       onConnectionStatusChange: (handler) => registerConnectionStatusHandler(handler, get().isConnected),
       onConnectionStateChange: (handler) => registerConnectionStateHandler(handler, get().connectionState),
@@ -520,7 +507,6 @@ export const useWebSocketStore = create<WebSocketState>()(
         return {
           ...handlerState,
           reconnectTimeout: getReconnectTimer(),
-          positionBatchQueue: getPositionBatchQueue(),
         };
       }
     };

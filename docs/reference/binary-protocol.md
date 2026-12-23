@@ -58,9 +58,9 @@ version), the V4 delta (`0x04`, 20-byte `i16` deltas) and a magic-tagged
 web decoder (`client/src/types/binaryProtocol.ts`) and the XR decoder reject a
 `0x02`/`0x04` position frame whole, and the XR client does not acknowledge it, so
 under ADR-2141 pacing a producer that switched format would stall that client at
-the acknowledgement timeout rather than corrupt it. The web client's
-`BinaryWebSocketProtocol.ts` still declares a six-byte "MessageType" envelope
-(`0x01`, `0x10`–`0x54`, `0xFF`); the server neither sends nor parses it.
+the acknowledgement timeout rather than corrupt it. The web client's six-byte
+"MessageType" envelope (`0x01`, `0x10`–`0x54`, `0xFF`), which the server never
+sent or parsed, is gone too; its tag numbers stay reserved.
 
 **Other sockets.** Avatar poses travel on `/ws/presence`, not `/wss`, as opcode
 `0x43` (`crates/visionclaw-xr-presence/src/wire.rs`, `OPCODE_AVATAR_POSE`).

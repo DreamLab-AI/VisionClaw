@@ -14,7 +14,6 @@
  *   PROTOCOL_V3 = 3, PROTOCOL_V5 = 5, V5 sequence prefix = 8 bytes.
  */
 import { describe, it, expect } from 'vitest';
-import { SUPPORTED_HEADER_VERSIONS } from '../../services/binaryProtocol/frameTypes';
 import {
   BINARY_NODE_SIZE_V3,
   NODE_ID_MASK,
@@ -72,14 +71,6 @@ describe('wire constants (pinned against crates/visionclaw-protocol/src/wire_fix
   it('pins the protocol version bytes the server emits', () => {
     expect(PROTOCOL_V3).toBe(3);
     expect(PROTOCOL_V5).toBe(5);
-  });
-
-  it('gates the framed header on V3/V5 only — 4 was never written there (ADR-2078)', () => {
-    // The framed header's version byte carries the POSITION protocol version.
-    // `PROTOCOL_V4` names exactly one thing: the RETIRED delta tag, in
-    // client/src/types/binaryProtocol.ts, which the decoder refuses. It is not a header version.
-    expect([...SUPPORTED_HEADER_VERSIONS].sort()).toEqual([PROTOCOL_V3, PROTOCOL_V5]);
-    expect(SUPPORTED_HEADER_VERSIONS).not.toContain(4);
   });
 });
 

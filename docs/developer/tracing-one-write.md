@@ -174,13 +174,10 @@ Client decode, `parseBinaryNodeData` (`client/src/types/binaryProtocol.ts:163`),
 
 | Console message | Line | Meaning |
 |---|---|---|
-| `Declining V2 position frame...` | `types/binaryProtocol.ts:192` | Stale sender. |
-| `Declining frame for sibling opcode 0x..` | `:219` | A non-position frame reached the position decoder. |
-| `Declining frame with unknown protocol version N` | `:230` | Version byte not 3 or 5 (4 goes to the delta decoder). |
-| `Binary data length (N bytes) is not a multiple of node size (52)` | `:243` | Truncated or wrong-stride frame; only whole nodes are used. |
-| `Skipping corrupted node at index i` | `:315` | Non-finite or invalid record. |
-| `Error parsing binary node data:` | `store/websocket/binaryProtocol.ts:322` | Exception; the frame is dropped. |
-| `Unsupported framed-header version` | `services/BinaryWebSocketProtocol.ts:313` | Framed header carries a version outside {3, 5}. |
+| `Declining frame for sibling opcode 0x..` | `types/binaryProtocol.ts` (`openPositionFrame`) | A non-position frame reached the position decoder. |
+| `Declining frame with protocol version N` | the same | Version byte not 3 or 5: a stale sender. |
+| `Binary stream names N nodes missing from the topology` | `workers/lib/binary-processor.ts` | The graph held is older than the server's; the client fetches it again, at most every 30 s. |
+| `Error processing position frame:` | `store/websocket/binaryProtocol.ts` | The worker could not apply the chunk, so it is not acknowledged. |
 
 Commands (browser console on the client page, or via the `browser` skill; storage keys from `client/src/utils/clientDebugState.ts:10-11`; data logging needs both `debug.enabled` and `debug.data` (`isDataDebugEnabled`, `:134`); the accepted stored value format is **UNVERIFIED**):
 

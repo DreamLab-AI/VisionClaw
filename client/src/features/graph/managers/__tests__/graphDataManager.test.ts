@@ -83,19 +83,6 @@ vi.mock('../../../../store/websocketStore', () => ({
   WebSocketAdapter: vi.fn(),
 }));
 
-vi.mock('../../../../types/binaryProtocol', () => ({
-  parseBinaryNodeData: vi.fn(() => []),
-  createBinaryNodeData: vi.fn(() => new ArrayBuffer(0)),
-  BINARY_NODE_SIZE: 28,
-  PROTOCOL_V4: 4,
-}));
-
-vi.mock('../../../../services/BinaryWebSocketProtocol', () => ({
-  binaryProtocol: {
-    setUserInteracting: vi.fn(),
-  },
-}));
-
 vi.mock('../../../../types/idMapping', () => ({
   stringToU32: vi.fn((str: string) => {
     // Simple deterministic hash for testing

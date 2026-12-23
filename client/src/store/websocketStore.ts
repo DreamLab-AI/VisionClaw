@@ -23,7 +23,6 @@ export type {
   SolidNotificationCallback,
   WebSocketState,
   FilterUpdateParams,
-  NodePositionUpdate,
   WebSocketInternals,
   FilterSnapshot,
   LegacyMessageHandler,

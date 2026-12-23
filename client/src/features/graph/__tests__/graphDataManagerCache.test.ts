@@ -36,18 +36,6 @@ vi.mock('../../../store/workerErrorStore', () => ({
   },
 }));
 
-vi.mock('../../../services/BinaryWebSocketProtocol', () => ({
-  binaryProtocol: { setUserInteracting: vi.fn() },
-}));
-
-vi.mock('../../../types/binaryProtocol', () => ({
-  parseBinaryNodeData: vi.fn(),
-  createBinaryNodeData: vi.fn(),
-  BINARY_NODE_SIZE: 28,
-  PROTOCOL_V4: 4,
-  Vec3: class {},
-}));
-
 vi.mock('../../../types/idMapping', () => ({
   stringToU32: (s: string) => s.length,
 }));

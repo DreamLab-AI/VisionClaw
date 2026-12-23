@@ -198,39 +198,6 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
     try {
       const websocketService = webSocketService;
 
-      websocketService.onConnectionStatusChange((connected) => {
-        if (debugState.isEnabled()) {
-          logger.info(`WebSocket connection status changed: ${connected}`);
-        }
-
-
-        if (!connected) {
-          return;
-        }
-
-        if (connected) {
-          try {
-            if (websocketService.isReady()) {
-
-              logger.info('WebSocket is connected and fully established - enabling binary updates');
-              graphDataManager.setBinaryUpdatesEnabled(true);
-
-              // Nothing to subscribe to: the server streams positions to every registered
-              // session and sends the next chunk when this client acknowledges the last.
-            } else {
-              logger.info('WebSocket connected but not fully established yet - waiting for readiness');
-
-
-
-              graphDataManager.enableBinaryUpdates();
-            }
-          } catch (connectionError) {
-            logger.error('Error during WebSocket status change handling:', createErrorMetadata(connectionError));
-          }
-        }
-      });
-
-      
       if (websocketService) {
         const wsAdapter = {
           send: (data: ArrayBuffer) => {

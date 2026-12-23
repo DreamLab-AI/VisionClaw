@@ -1,32 +1,22 @@
 /**
  * binaryProtocol.ts — Binary message handling
  *
- * Handles: validateBinaryData, processBinaryData, protocol version dispatch,
- * position update parsing, batch queue, all binary frame processing.
+ * Handles: validateBinaryData, processBinaryData, position chunks and their acknowledgement,
+ * agent actions, error frames.
  */
 
 import { createLogger, createErrorMetadata } from '../../utils/loggerConfig';
 import { debugState } from '../../utils/clientDebugState';
-import { useSettingsStore } from '../settingsStore';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
 import {
-  parseBinaryNodeData,
   openPositionFrame,
-  isAgentNode,
-  type BinaryNodeData,
   getNodeType,
   getActualNodeId,
   NodeType,
-  PROTOCOL_V3,
-  PROTOCOL_V5,
 } from '../../types/binaryProtocol';
-import { NodePositionBatchQueue, createWebSocketBatchProcessor } from '../../utils/BatchQueue';
-import { validateNodePositions, createValidationMiddleware } from '../../utils/validation';
-import { binaryProtocol, MessageType, GraphTypeFlag } from '../../services/BinaryWebSocketProtocol';
-import type { WebSocketErrorFrame, NodePositionUpdate } from './types';
-import {
-  emit,
-} from './connectionManager';
+import { binaryProtocol, MessageType } from '../../services/BinaryWebSocketProtocol';
+import type { WebSocketErrorFrame } from './types';
+import { emit } from './connectionManager';
 import { markStreamLive } from './reconnect';
 import { pushTransientBeams } from '../transientBeamStore';
 import { useAgentTargetStore } from '../agentTargetStore';
@@ -43,83 +33,14 @@ const logger = createLogger('WebSocketStore');
 const MAX_NODE_TYPE_ENTRIES = 65536;
 
 // ── Encapsulated module-level state ────────────────────────────────────
-let positionBatchQueue: NodePositionBatchQueue | null = null;
 let binaryMessageCount = 0;
 let currentNodeTypeMap: Map<number, NodeType> = new Map();
 
 // ── State accessors (used by index.ts for _getInternals / _reset) ──
 
-export function getPositionBatchQueue(): NodePositionBatchQueue | null {
-  return positionBatchQueue;
-}
-
 export function resetBinaryState() {
-  if (positionBatchQueue) {
-    positionBatchQueue.destroy();
-  }
-  positionBatchQueue = null;
   binaryMessageCount = 0;
   currentNodeTypeMap = new Map();
-}
-
-// ── Batch queue initialization ─────────────────────────────────────────
-
-export function initializeBatchQueue(
-  get: () => { isConnected: boolean; socket: WebSocket | null },
-) {
-  if (positionBatchQueue) {
-    positionBatchQueue.destroy();
-  }
-
-  const validationMiddleware = createValidationMiddleware({
-    maxNodes: 10000,
-    maxCoordinate: 10000,
-    minCoordinate: -10000,
-    maxVelocity: 1000
-  });
-
-  const batchProcessor = createWebSocketBatchProcessor((data: ArrayBuffer) => {
-    const state = get();
-    if (!state.isConnected || !state.socket) {
-      logger.warn('Cannot send batch: WebSocket not connected');
-      return;
-    }
-
-    try {
-      state.socket.send(data);
-
-      if (debugState.isDataDebugEnabled()) {
-        logger.debug(`Sent binary batch: ${data.byteLength} bytes`);
-      }
-    } catch (error) {
-      logger.error('Error sending batch:', createErrorMetadata(error));
-      throw error;
-    }
-  });
-
-  positionBatchQueue = new NodePositionBatchQueue({
-    processBatch: async (batch: BinaryNodeData[]) => {
-      const validatedBatch = validationMiddleware(batch);
-
-      if (validatedBatch.length === 0) {
-        logger.warn('All nodes in batch failed validation');
-        return;
-      }
-
-      await batchProcessor.processBatch(validatedBatch);
-    },
-    onError: batchProcessor.onError,
-    onSuccess: batchProcessor.onSuccess
-  });
-
-  logger.info('Position batch queue initialized');
-}
-
-export function destroyBatchQueue() {
-  if (positionBatchQueue) {
-    positionBatchQueue.destroy();
-    positionBatchQueue = null;
-  }
 }
 
 // ── Position ACK ───────────────────────────────────────────────────────
@@ -203,9 +124,8 @@ export function validateBinaryData(data: ArrayBuffer): boolean {
   }
 
   const firstByte = new DataView(data).getUint8(0);
-  // Legacy frames lead with the protocol version (3/5); agent-action frames
-  // lead with the 0x23 MessageType tag (the server never wraps them in the
-  // V4 header). Anything else is unknown and rejected.
+  // Position frames lead with the protocol version (3/5), agent-action frames with the 0x23 tag.
+  // Nothing else is sent to this client.
   if (firstByte !== 3 && firstByte !== 5 && firstByte !== MessageType.AGENT_ACTION) {
     console.warn(`[WS] Unexpected binary frame lead byte: ${firstByte}`);
     return false;
@@ -271,97 +191,7 @@ export function handleErrorFrame(
 
 // ── Binary message processing handlers ─────────────────────────────────
 
-async function handleGraphUpdate(data: ArrayBuffer, header: ReturnType<typeof binaryProtocol.parseHeader>) {
-  if (!header) return;
-
-  const graphTypeFlag = header.graphTypeFlag as GraphTypeFlag;
-  const currentMode = useSettingsStore.getState().get<'knowledge_graph' | 'ontology'>('visualisation.graphs.mode') || 'knowledge_graph';
-
-  const shouldProcess =
-    (currentMode === 'knowledge_graph' && graphTypeFlag === GraphTypeFlag.KNOWLEDGE_GRAPH) ||
-    (currentMode === 'ontology' && graphTypeFlag === GraphTypeFlag.ONTOLOGY);
-
-  if (!shouldProcess) {
-    if (debugState.isDataDebugEnabled()) {
-      logger.debug(`Skipping graph update - mode mismatch: current=${currentMode}, flag=${graphTypeFlag}`);
-    }
-    return;
-  }
-
-  const payload = binaryProtocol.extractPayload(data, header);
-
-  emit('graph-update', {
-    graphType: graphTypeFlag === GraphTypeFlag.ONTOLOGY ? 'ontology' : 'knowledge_graph',
-    data: payload
-  });
-
-  if (debugState.isDataDebugEnabled()) {
-    logger.debug(`Processed graph update: mode=${currentMode}, size=${payload.byteLength}`);
-  }
-}
-
-async function handleVoiceData(data: ArrayBuffer, header: ReturnType<typeof binaryProtocol.parseHeader>) {
-  if (!header) return;
-
-  const payload = binaryProtocol.extractPayload(data, header);
-
-  emit('voice-data', payload);
-
-  if (debugState.isDataDebugEnabled()) {
-    logger.debug(`Processed voice data: size=${payload.byteLength}`);
-  }
-}
-
-async function handlePositionUpdate(
-  data: ArrayBuffer,
-  header: ReturnType<typeof binaryProtocol.parseHeader>,
-  get: () => { socket: WebSocket | null },
-  set: (partial: { nodeTypeMap: Map<number, NodeType> }) => void,
-) {
-  if (!header) return;
-
-  const payload = binaryProtocol.extractPayload(data, header);
-  let parsedNodes: BinaryNodeData[] | null = null;
-  try {
-    parsedNodes = parseBinaryNodeData(payload);
-  } catch (error) {
-    logger.error('Error parsing binary node data:', createErrorMetadata(error));
-    return;
-  }
-
-  updateNodeTypeMapFromParsed(parsedNodes, set);
-
-  const hasBotsData = parsedNodes.some(node => isAgentNode(node.nodeId));
-
-  if (hasBotsData) {
-    emit('bots-position-update', payload);
-    if (debugState.isDataDebugEnabled()) {
-      logger.debug('Emitted bots-position-update event');
-    }
-  }
-
-  const graphType = graphDataManager.getGraphType();
-
-  binaryMessageCount = (binaryMessageCount || 0) + 1;
-  if (binaryMessageCount % 100 === 1 && debugState.isDataDebugEnabled()) {
-    logger.debug('Position update received', { graphType, dataSize: payload.byteLength, msgCount: binaryMessageCount });
-  }
-
-  try {
-    await graphDataManager.updateNodePositions(payload);
-    if (binaryMessageCount % 100 === 1 && debugState.isDataDebugEnabled()) {
-      logger.debug('Node positions updated successfully', { graphType });
-    }
-  } catch (error) {
-    logger.error('[WebSocketStore] Error updating positions:', createErrorMetadata(error));
-    logger.error('Error processing position data in graphDataManager:', createErrorMetadata(error));
-  }
-
-  // No acknowledgement here: this is the framed message path, which carries no stream sequence.
-  // Stream chunks arrive as raw V3/V5 frames and are acknowledged in handleLegacyBinaryData.
-}
-
-async function handleLegacyBinaryData(
+async function handlePositionFrame(
   data: ArrayBuffer,
   get: () => { socket: WebSocket | null },
   set: (partial: { nodeTypeMap: Map<number, NodeType> }) => void,
@@ -378,17 +208,17 @@ async function handleLegacyBinaryData(
   binaryMessageCount = (binaryMessageCount || 0) + 1;
 
   if (binaryMessageCount % 100 === 1 && debugState.isDataDebugEnabled()) {
-    logger.debug('Legacy binary data received', { graphType, dataSize: data.byteLength, msgCount: binaryMessageCount });
+    logger.debug('Position frame received', { graphType, dataSize: data.byteLength, msgCount: binaryMessageCount });
   }
 
   try {
     await graphDataManager.updateNodePositions(data);
     if (binaryMessageCount % 100 === 1 && debugState.isDataDebugEnabled()) {
-      logger.debug('Node positions updated successfully (legacy)', { graphType });
+      logger.debug('Node positions updated successfully', { graphType });
     }
   } catch (error) {
     // Not applied, so not acknowledged: the server rebuilds this chunk after its ack timeout.
-    logger.error('Error processing legacy binary data:', createErrorMetadata(error));
+    logger.error('Error processing position frame:', createErrorMetadata(error));
     return;
   }
 
@@ -403,19 +233,9 @@ async function handleLegacyBinaryData(
 }
 
 /**
- * The ONLY agent-action wire frame is a bare type tag, not a 6-byte framed
- * header: `[0x23][count:u16][(len:u16)(event 15B+payload)]…`
- * (encode_agent_actions, src/utils/binary_protocol.rs:1233). Stripping
- * MESSAGE_HEADER_SIZE would misalign the batch count, so the tag is peeled with
- * a 1-byte offset instead of routing through parseHeader/extractPayload.
- *
- * ADR-2099: there is no second, framed-header decode path for 0x23, and there
- * cannot be one. The framed header writes its type byte at offset 0
- * (createMessage, BinaryWebSocketProtocol.ts:84) and parseHeader reads it back
- * from offset 0, so `header.type === AGENT_ACTION` implies `firstByte === 0x23`
- * — which processBinaryData has already routed here and returned on. A
- * `case MessageType.AGENT_ACTION` in that switch is unreachable by
- * construction; it was deleted, not kept as a fallback.
+ * Agent actions arrive under a bare one-byte tag:
+ * `[0x23][count:u16][(len:u16)(event 15B+payload)]…` (encode_agent_actions,
+ * src/utils/binary_protocol.rs).
  */
 function handleAgentActionTagged(data: ArrayBuffer) {
   const actions = data.byteLength >= 18
@@ -456,99 +276,11 @@ export async function processBinaryData(
       logger.debug(`Processing binary data: ${data.byteLength} bytes`);
     }
 
-    if (data.byteLength >= 1) {
-      const firstByte = new DataView(data).getUint8(0);
-      // ADR-2057: V2 is not accepted — the server rejects it outright.
-      if (firstByte === PROTOCOL_V3 || firstByte === PROTOCOL_V5) {
-        await handleLegacyBinaryData(data, get, set);
-        return;
-      }
-      // Total for 0x23: parseHeader reads its type from offset 0 too, so no
-      // agent-action frame can reach the switch below (ADR-2099).
-      if (firstByte === MessageType.AGENT_ACTION) {
-        handleAgentActionTagged(data);
-        return;
-      }
-    }
-
-    const header = binaryProtocol.parseHeader(data);
-    if (!header) {
-      logger.error('Failed to parse binary message header');
-      return;
-    }
-
-    switch (header.type) {
-      case MessageType.GRAPH_UPDATE:
-        await handleGraphUpdate(data, header);
-        break;
-
-      case MessageType.VOICE_DATA:
-        await handleVoiceData(data, header);
-        break;
-
-      case MessageType.POSITION_UPDATE:
-      case MessageType.AGENT_POSITIONS:
-        await handlePositionUpdate(data, header, get, set);
-        break;
-
-      default:
-        await handleLegacyBinaryData(data, get, set);
-        break;
-    }
+    // An unknown tag goes to the position reader, which declines it.
+    const isAgentAction = data.byteLength > 0 && new DataView(data).getUint8(0) === MessageType.AGENT_ACTION;
+    if (isAgentAction) handleAgentActionTagged(data);
+    else await handlePositionFrame(data, get, set);
   } catch (error) {
     logger.error('Error processing binary data:', createErrorMetadata(error));
   }
-}
-
-// ── Position update sending ────────────────────────────────────────────
-
-export function sendNodePositionUpdates(updates: NodePositionUpdate[]) {
-  if (!positionBatchQueue) {
-    logger.warn('Position batch queue not initialized');
-    return;
-  }
-
-  try {
-    const binaryNodes: BinaryNodeData[] = updates.map(update => ({
-      nodeId: update.nodeId,
-      position: update.position,
-      velocity: update.velocity || { x: 0, y: 0, z: 0 },
-      ssspDistance: 0,
-      ssspParent: -1
-    }));
-
-    const validation = validateNodePositions(binaryNodes, {
-      maxNodes: updates.length + 100
-    });
-
-    if (!validation.valid) {
-      logger.error('Position updates failed validation:', validation.errors);
-      return;
-    }
-
-    binaryNodes.forEach(node => {
-      const priority = isAgentNode(node.nodeId) ? 10 : 0;
-      positionBatchQueue!.enqueuePositionUpdate(node, priority);
-    });
-
-    if (debugState.isDataDebugEnabled()) {
-      logger.debug(`Queued ${updates.length} position updates for batching`);
-    }
-  } catch (error) {
-    logger.error('Error queuing position updates:', createErrorMetadata(error));
-  }
-}
-
-export function flushPositionUpdates(): Promise<void> {
-  if (positionBatchQueue) {
-    return positionBatchQueue.flush();
-  }
-  return Promise.resolve();
-}
-
-export function getPositionQueueMetrics(): ReturnType<NodePositionBatchQueue['getMetrics']> | null {
-  if (positionBatchQueue) {
-    return positionBatchQueue.getMetrics();
-  }
-  return null;
 }

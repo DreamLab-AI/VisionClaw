@@ -40,15 +40,6 @@ vi.mock('../../../features/analytics/store/nodeAnalyticsStore', () => ({
 }));
 vi.mock('../../transientBeamStore', () => ({ pushTransientBeams: vi.fn() }));
 vi.mock('../connectionManager', () => ({ emit: vi.fn() }));
-vi.mock('../../../utils/BatchQueue', () => ({
-  NodePositionBatchQueue: class {},
-  createWebSocketBatchProcessor: vi.fn(),
-}));
-vi.mock('../../../utils/validation', () => ({
-  validateNodePositions: () => ({ valid: true, errors: [] }),
-  createValidationMiddleware: vi.fn(),
-}));
-
 import { processBinaryData } from '../binaryProtocol';
 
 /** A V5 chunk: [0x05][u64 sequence][n x 52-byte records]. */

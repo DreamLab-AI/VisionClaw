@@ -157,7 +157,7 @@ export function handleTextMessage(
 
   // ADR-2047 (vc-core): live settings-change broadcast — the actual event
   // name the server emits is "settingsUpdated" (camelCase). The snake_case
-  // "settings_update" case in utils/validation.ts has no server sender; this
+  // "settings_update" spelling has no server sender; this
   // is the authoritative live path.
   if (message.type === 'settingsUpdated') {
     handleSettingsUpdated(message as unknown as SettingsUpdatedMessage);
