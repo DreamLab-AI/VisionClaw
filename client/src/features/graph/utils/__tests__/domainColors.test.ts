@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOMAIN_COLOR, DOMAIN_COLORS, getDomainColor } from '../domainColors';
+import { VISION, apply, contrast, deltaE2000, lab, linear } from '../../state/__tests__/colourScience';
 
 const legacyDomains = [
   ['artificial-intelligence', 'AI', '#4FC3F7'],
@@ -43,5 +44,39 @@ describe('corpus domain colours', () => {
   it('accepts surrounding whitespace without mutating the shared palette', () => {
     expect(getDomainColor(' ai ')).toBe('#4FC3F7');
     expect(Object.isFrozen(DOMAIN_COLORS)).toBe(true);
+  });
+});
+
+// The domains of the live corpus (2026-12). `supply-chain` is a spelling of supply chains and shares its colour.
+const CORPUS = [
+  'artificial-intelligence', 'blockchain', 'infrastructure', 'spatial-computing', 'robotics', 'governance',
+  'space-science-and-systems', 'machine-learning', 'security', 'earth-observation-and-geospatial-sensing',
+  'supply-chains-and-logistics', 'finance', 'data', 'standards', 'distributed-collaboration', 'metaverse',
+  'economics', 'digital-fabrication-and-physical-computing', 'distributed-systems',
+];
+/** The nine that shipped before; their mutual separation is theirs to keep. */
+const SHIPPED = new Set(['artificial-intelligence', 'blockchain', 'infrastructure', 'spatial-computing', 'robotics',
+  'space-science-and-systems', 'earth-observation-and-geospatial-sensing', 'supply-chains-and-logistics', 'distributed-collaboration']);
+
+describe('corpus domain colours', () => {
+  it('gives every corpus domain its own colour, none of them the fallback grey', () => {
+    const colours = CORPUS.map(getDomainColor);
+    expect(colours).not.toContain(DEFAULT_DOMAIN_COLOR);
+    expect(new Set(colours).size).toBe(CORPUS.length);
+    expect(getDomainColor('supply-chain')).toBe(getDomainColor('supply-chains-and-logistics'));
+  });
+
+  it('added colours read as text on both backdrops', () => {
+    for (const d of CORPUS.filter((d) => !SHIPPED.has(d))) {
+      expect(contrast(getDomainColor(d), '#000033'), d).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(Object.keys(VISION))('every added colour stays apart from all others and the grey in %s vision', (vision) => {
+    const all = [...CORPUS, 'unknown'].map((d) => [d, lab(apply(VISION[vision], linear(getDomainColor(d))))] as const);
+    for (const [a, p] of all) for (const [b, q] of all) {
+      if (a >= b || (SHIPPED.has(a) && SHIPPED.has(b)) || (SHIPPED.has(a) && b === 'unknown') || (SHIPPED.has(b) && a === 'unknown')) continue;
+      expect(deltaE2000(p, q), `${a} / ${b}`).toBeGreaterThanOrEqual(7.5);
+    }
   });
 });
