@@ -138,6 +138,10 @@ pub struct HandOut {
     /// The hand is held up, not resting low: only then may it move the user or call the
     /// menu and the panel. Pinch and fist work anywhere.
     pub raised: bool,
+    /// The hand's place and pointing direction for others to see: the ray from the hand,
+    /// also while a finger touches a panel and the aim jumps to just in front of it.
+    pub hand_at: V3,
+    pub hand_dir: V3,
 }
 
 impl HandOut {
@@ -153,6 +157,8 @@ impl HandOut {
             palm_charge: 0.0,
             summon: false,
             raised: false,
+            hand_at: V3::zeros(),
+            hand_dir: -V3::z(),
         }
     }
 }
@@ -407,6 +413,8 @@ impl HandGesture {
             palm_charge: (self.palm_t / PALM_HOLD_S).min(1.0),
             summon,
             raised,
+            hand_at: aim_origin,
+            hand_dir: aim_dir,
         };
         if let Some((at, dir)) = self.touch_ray(j, surfaces) {
             out.aim_origin = at;
@@ -787,6 +795,18 @@ fn to_godot(v: V3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
 
+/// A pose at `origin` with -Z along `dir`, kept upright.
+#[cfg(not(test))]
+fn upright(origin: V3, dir: V3) -> Transform3D {
+    let dir = to_godot(dir);
+    let up = if dir.y.abs() < 0.99 {
+        Vector3::UP
+    } else {
+        Vector3::BACK
+    };
+    Transform3D::new(Basis::looking_at(dir, up, false), to_godot(origin))
+}
+
 /// Hand 0 is the left, 1 the right; any other index reads as the right.
 #[cfg(not(test))]
 fn slot(hand: i32) -> usize {
@@ -870,13 +890,14 @@ impl HandGestures {
     #[func]
     fn aim(&self, hand: i32) -> Transform3D {
         let out = &self.out[slot(hand)];
-        let dir = to_godot(out.aim_dir);
-        let up = if dir.y.abs() < 0.99 {
-            Vector3::UP
-        } else {
-            Vector3::BACK
-        };
-        Transform3D::new(Basis::looking_at(dir, up, false), to_godot(out.aim_origin))
+        upright(out.aim_origin, out.aim_dir)
+    }
+
+    /// The pose others are shown (see [`HandOut::hand_at`]).
+    #[func]
+    fn presence(&self, hand: i32) -> Transform3D {
+        let out = &self.out[slot(hand)];
+        upright(out.hand_at, out.hand_dir)
     }
 
     #[func]
@@ -1640,6 +1661,18 @@ mod tests {
             let out = r.feed(&lap(ahead(side, Shape::MiddlePinch(0.012))), 60);
             assert!(!out.menu);
         });
+    }
+
+    /// A touching finger aims from in front of the panel; the hand itself has not moved there.
+    #[test]
+    fn a_touching_finger_does_not_move_where_the_hand_is() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        let j = finger(Side::Right, Shape::Point, 0.0);
+        r.feed(&finger(Side::Right, Shape::Point, 0.05), 20);
+        let out = r.feed(&j, 40);
+        assert!(out.touching);
+        assert!((out.hand_at - j[INDEX_PROXIMAL]).norm() < 0.005);
     }
 
     #[test]

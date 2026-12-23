@@ -260,6 +260,14 @@ func summons() -> bool:
 	return _gestures != null and ((is_hand(0) and _gestures.summon(0)) or (is_hand(1) and _gestures.summon(1)))
 
 
+## The pose others are shown for this side, in the world: a controller's own, or a bare
+## hand's, which a finger at a panel does not move.
+func presence_pose(hand: int) -> Transform3D:
+	if not is_hand(hand):
+		return _controllers[hand].global_transform
+	return global_transform * (_gestures.presence(hand) as Transform3D)
+
+
 ## Draw calls of the hands now shown, for the frame budget.
 func draw_calls() -> int:
 	var n: int = 0

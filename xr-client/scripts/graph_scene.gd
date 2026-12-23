@@ -5296,13 +5296,17 @@ func _send_own_pose() -> void:
 		return
 	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
 	var head: Transform3D = to_room * cam.global_transform
-	var left: Transform3D = to_room * left_controller.global_transform
-	var right: Transform3D = to_room * right_controller.global_transform
+	var left: Transform3D = to_room * _presence_pose(0)
+	var right: Transform3D = to_room * _presence_pose(1)
 	_presence_client.send_pose(
 			head.origin, head.basis.get_rotation_quaternion(),
 			left.origin, left.basis.get_rotation_quaternion(),
 			right.origin, right.basis.get_rotation_quaternion(),
 			left_controller.get_is_active(), right_controller.get_is_active())
+
+
+func _presence_pose(hand: int) -> Transform3D:
+	return _ctrl_at(hand).global_transform if _hands == null else _hands.presence_pose(hand)
 
 
 func _clear_avatars() -> void:

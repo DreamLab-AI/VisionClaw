@@ -8,6 +8,18 @@ const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const LEFT := 0
 const RIGHT := 1
 const DT := 1.0 / 90.0
+class SentPose:
+	extends RefCounted
+	var right := Vector3.INF
+
+	func poll() -> void:
+		pass
+
+	func send_pose(_h: Vector3, _hr: Quaternion, _l: Vector3, _lr: Quaternion, r: Vector3, _rr: Quaternion,
+			_hl: bool, _hr2: bool) -> void:
+		right = r
+
+
 const FAR := Vector3(0.0, 9.0, -20.0)  # above everything
 
 var _hands: Array = []
@@ -385,6 +397,27 @@ func test_a_pinch_pulled_sideways_turns_about_the_head() -> void:
 	_step(scene, 10)
 	assert_almost_eq(rad_to_deg(angle_difference(yaw, cam.global_rotation.y)), -GraphScene.HAND_TURN_DEG, 0.1, "to the right")
 	assert_lt(cam.global_position.distance_to(was), 0.001)
+	await _free(scene)
+
+
+# --- conflicts and interruptions ----------------------------------------------------------
+
+func test_others_see_a_bare_hand_where_it_is_while_it_touches_a_panel() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, RIGHT, "open", FAR)
+	scene.summon_hud()
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var normal: Vector3 = panel.global_basis.z.normalized()
+	var sent := SentPose.new()
+	scene._presence_client = sent
+	_hands[RIGHT].finger_at(panel.global_position + normal * 0.05, -normal)
+	_step(scene, 30)
+	_hands[RIGHT].finger_at(panel.global_position + normal * 0.004, -normal)
+	_step(scene, 60)
+	var knuckle: Vector3 = _hands[RIGHT].tracker.get_hand_joint_transform(7).origin
+	var room: Transform3D = scene.peers_root.global_transform.affine_inverse()
+	assert_lt(sent.right.distance_to(room * knuckle), 0.01, "not at the touch ray's start")
+	scene._presence_client = null
 	await _free(scene)
 
 
