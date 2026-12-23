@@ -227,7 +227,7 @@ The board's history from 7 September to 15 November 2026, with the definition of
 | VCX-06 | XR `ingest_frame` is a dead second ingest wrapper without the freshness gate or ack | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-09 | GDScript keeps hand copies of Rust constants (status, beam and role colours, query K) | none | visionclaw | untriaged | open | 2026-12-20 |
 | VCX-10 | There are two pocket-tts clients, VisionClaw `SpeechService` and codescape `TtsClient` | xr-presence | visionclaw, codescape | untriaged | open | 2026-12-21 |
-| VCX-11 | Browser `LiveKitVoiceService` has no importer, and `livekit-client` is not a dependency | xr-presence | visionclaw | untriaged | open | 2026-12-21 |
+| VCX-11 | Browser `LiveKitVoiceService` has no importer, and `livekit-client` is not a dependency | xr-presence | visionclaw | untriaged | done | 2026-12-21 |
 | VCX-12 | `ApplicationModeProvider` is mounted with a resize listener and has zero consumers | none | visionclaw | untriaged | open | 2026-12-21 |
 | ONT-01 (also ABM-07, XR-02) | Two live compilers publish from one visionGraph corpus | ontology-pipeline | visionclaw, ontomark, visiongraph | untriaged | open | 2026-12-21 |
 | ONT-14 | `/api/ontology/*` serves Oxigraph, rebuilt in-process from graph nodes, while `/public/ontology/` serves a vault-built TTL | ontology-pipeline | visionclaw | untriaged | open | 2026-12-21 |

@@ -73,3 +73,6 @@ removal, not only from the Phase 1 report.
 - `cd client && npm test` (`vitest run`) → `Test Files 69 passed (69)`, `Tests 773 passed (773)`.
 - `find client/src/features/contributor-studio client/src/features/workspace` → both
   "No such file or directory".
+
+**Amended by ADR-2238.** `workspaceApi.ts` and `useWorkspaces.ts`, kept here, had no caller and were
+deleted on 2026-12-23. That record gives the commits to mine.

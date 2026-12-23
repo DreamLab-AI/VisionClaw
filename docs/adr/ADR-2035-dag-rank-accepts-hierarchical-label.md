@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -461,3 +461,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`: the freeze switch, the single `wake`, and what a graph change resets. How a hierarchical edge is recognised and ranked is unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`force_compute_actor.rs` changes in one comment only. No behaviour changes.
+
+**The decision holds.** Checked by reading the diff.

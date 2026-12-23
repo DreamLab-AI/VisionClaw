@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: eddba8f33b7257ae57e7e25744e4695be919e439
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -469,3 +469,9 @@ The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
 Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client line citation moved by one line (the acknowledgement send). The Codescape rows and the frozen wire are unchanged. **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`docs/PROTOCOL-registry.md` gains one rule on node holds while physics is off. The frozen position wire and everything said of Codescape are unchanged.
+
+**The decision holds.** Checked by reading the diff.

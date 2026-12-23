@@ -71,3 +71,6 @@ and must be re-run at the landing commit.
   → no output. (`client/src/.claude-flow/logs/` holds historical agent transcripts, not source.)
 - `grep -c "isXRMode\|setXRMode\|xrSessionState" client/src/services/platformManager.ts` → `0`,
   while `isWebXRSupported`, `xrSupported`, `isXRSupported`, `xrDeviceType` and `isQuest` remain.
+
+**Amended by ADR-2238.** The capability probe (`platformManager.ts`) and `remoteLogger.ts`, kept here, had
+no caller and were deleted on 2026-12-23. That record gives the commits to mine.
