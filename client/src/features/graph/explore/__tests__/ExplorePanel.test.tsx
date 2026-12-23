@@ -15,7 +15,11 @@ vi.mock('../../managers/graphDataManager', () => ({
   graphDataManager: { onGraphDataChange: (l: (d: GraphData) => void) => { emit = l; return () => { emit = null; }; } },
 }));
 
+const labels = vi.hoisted(() => ({ response: null as unknown }));
+vi.mock('../../utils/useCommunityLabels', () => ({ useCommunityLabels: (enabled: boolean) => (enabled ? labels.response : null) }));
+
 import { ExplorePanel } from '../ExplorePanel';
+import { nodeAnalyticsStore } from '../../../analytics/store/nodeAnalyticsStore';
 import { exploreStore, clearAllFilters } from '../exploreStore';
 import { highlightMask, HIGHLIGHT_FILTERED_OUT } from '../../state/highlightMask';
 import { setSharedNodeIdToIndexMap } from '../../contexts/NodePositionContext';
@@ -128,5 +132,41 @@ describe('<ExplorePanel/> (ADR-2185)', () => {
   it('states that hierarchy-collapsed nodes are still counted', async () => {
     render(<ExplorePanel />);
     expect(screen.getByText(/collapsed hierarchy groups are still counted/)).toBeInTheDocument();
+  });
+
+  it('"+N more" opens the rest of a long category list', async () => {
+    render(<ExplorePanel />);
+    await load(Array.from({ length: 30 }, (_, i) => node(i + 1, `N${i}`, { domain: `domain-${i}` })));
+    const cats = () => within(screen.getByRole('group', { name: 'Domain categories' })).getAllByRole('button');
+    expect(cats()).toHaveLength(12);
+    fireEvent.click(screen.getByRole('button', { name: /18 hidden/ }));
+    expect(cats()).toHaveLength(30);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(cats()).toHaveLength(12);
+  });
+
+  it('names communities, and falls back to the number for a name the nodes contradict', async () => {
+    // slots 0-2 are community 4, slots 3-4 community 9 (stride 5, community at offset 2)
+    const wire = new Float32Array(5 * 5);
+    [4, 4, 4, 9, 9].forEach((c, i) => { wire[i * 5 + 2] = c; });
+    const spy = vi.spyOn(nodeAnalyticsStore, 'getIndexedBuffer').mockReturnValue(wire);
+    const entry = { stableId: 1, coreSize: 0, terms: [], domainMix: [], crossDomain: false, exemplars: [], hasHull: true };
+    labels.response = { generation: 1, communities: [
+      { ...entry, communityId: 4, size: 3, coreIds: [1, 2, 3], label: 'Robot arms' },
+      { ...entry, communityId: 9, size: 3, coreIds: [1, 2, 3], label: 'From an older run' },
+    ] };
+    try {
+      render(<ExplorePanel />);
+      await load(Array.from({ length: 5 }, (_, i) => node(i + 1, `N${i}`, { domain: 'd' })));
+      fireEvent.change(screen.getByLabelText('Categories'), { target: { value: 'community' } });
+      const cats = screen.getByRole('group', { name: 'Community categories' });
+      fireEvent.click(within(cats).getByRole('button', { name: 'Robot arms: 3 of 3 nodes' }));
+      expect(within(cats).getByRole('button', { name: 'Community 9: 2 of 2 nodes' })).toBeInTheDocument();
+      // the filter still keys on the wire id
+      expect(exploreStore.getClause('categories')).toMatchObject({ column: 'community', values: ['4'] });
+    } finally {
+      spy.mockRestore();
+      labels.response = null;
+    }
   });
 });

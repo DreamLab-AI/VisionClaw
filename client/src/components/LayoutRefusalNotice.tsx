@@ -34,7 +34,8 @@ export const LayoutRefusalNotice: React.FC = () => {
   return (
     <div
       role="alert"
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center space-x-3 max-w-lg px-4 py-2 bg-orange-600/95 text-white text-xs rounded-md shadow-lg backdrop-blur-sm pointer-events-auto"
+      // h-auto: base.css makes every direct child div of #root full height.
+      className="fixed h-auto bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center space-x-3 max-w-lg px-4 py-2 bg-orange-600/95 text-white text-xs rounded-md shadow-lg backdrop-blur-sm pointer-events-auto"
     >
       <Lock className="h-4 w-4 shrink-0" />
       <span>{refusal.message}</span>

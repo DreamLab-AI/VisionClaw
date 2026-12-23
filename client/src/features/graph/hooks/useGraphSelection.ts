@@ -3,7 +3,7 @@
  *
  * Extracted from GraphManager.tsx (Phase B1 modularisation).
  */
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import * as THREE from 'three'
 import type { GraphData, Node as GraphNode } from '../managers/graphDataManager'
 import {
@@ -12,6 +12,7 @@ import {
 } from '../state/highlightMask'
 import { SOURCE, writeEmphasis } from '../explore/filterRegistry'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
+import { buildEdgesByNode, buildNodeById, connectionsOf, neighbourIds, type GraphIndex } from '../utils/graphIndex'
 
 export interface GraphSelectionOptions {
   graphData: GraphData
@@ -91,6 +92,12 @@ function extractAttribution(
   }
 }
 
+/** The page's vault identity; both spellings are on the wire (restClient.ts). */
+function pageIdFrom(node: GraphNode): string | undefined {
+  const n = node as { metadataId?: string; metadata_id?: string }
+  return n.metadataId ?? n.metadata_id
+}
+
 export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionReturn {
   const { graphData, nodeIdToIndexMap, nodePositionsRef, connectionCountMap, camera } = opts
   const mask = opts.mask ?? sharedMask
@@ -133,41 +140,62 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     flyToProgressRef.current = 0
   }
 
-  // Dispatch visionclaw:node-selected when selection changes
-  useEffect(() => {
-    if (!selectedNodeId) {
-      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null }))
-      return
-    }
-    const node = graphData.nodes.find(n => String(n.id) === selectedNodeId)
+  // One id map and one adjacency index per graph load.
+  const nodeById = useMemo(() => buildNodeById(graphData.nodes), [graphData.nodes])
+  const edgesByNode = useMemo(() => buildEdgesByNode(graphData.edges), [graphData.edges])
+  const index = useMemo<GraphIndex>(() => ({ nodeById, edgesByNode }), [nodeById, edgesByNode])
+
+  // visionclaw:node-selected means "the user chose this node" and opens the Node
+  // tab. visionclaw:node-updated carries fresh detail for the node already chosen (a
+  // refetch, a filter reply, an expansion) and must never open anything.
+  // undefined = nothing announced yet, so the first run still reports "no selection".
+  const announcedIdRef = useRef<string | null | undefined>(undefined)
+  const announce = (type: 'visionclaw:node-selected' | 'visionclaw:node-updated', id: string): void => {
+    const node = index.nodeById.get(id)
     if (!node) return
-
-    const neighborIds = new Set<string>()
-    graphData.edges.forEach(edge => {
-      const src = String(edge.source)
-      const tgt = String(edge.target)
-      if (src === selectedNodeId) neighborIds.add(tgt)
-      if (tgt === selectedNodeId) neighborIds.add(src)
-    })
-    const neighbors = Array.from(neighborIds).map(nid => {
-      const n = graphData.nodes.find(nd => String(nd.id) === nid)
-      return { id: nid, label: n?.label || nid }
-    })
-
-    window.dispatchEvent(new CustomEvent('visionclaw:node-selected', {
+    const connections = connectionsOf(index, id)
+    window.dispatchEvent(new CustomEvent(type, {
       detail: {
-        nodeId: selectedNodeId,
+        nodeId: id,
         label: node.label,
+        // Stands in for the page slug when metadata carries none (pageLinks.ts).
+        metadataId: pageIdFrom(node),
         metadata: node.metadata || {},
-        connectionCount: connectionCountMap.get(selectedNodeId) || neighborIds.size,
-        neighbors,
+        connectionCount: connectionCountMap.get(id) || connections.length,
+        connections,
         // ADR-049 attribution, when the node carries assertion-version provenance
         // metadata. Undefined otherwise — the panel renders the section only when
         // present AND the provenance.showAttribution flag is on.
         attribution: extractAttribution(node.metadata),
       },
     }))
-  }, [selectedNodeId, graphData.nodes, graphData.edges, connectionCountMap])
+  }
+  useEffect(() => {
+    if (!selectedNodeId) {
+      if (announcedIdRef.current === null) return
+      announcedIdRef.current = null
+      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null }))
+      return
+    }
+    if (!index.nodeById.has(selectedNodeId)) return
+    const type = announcedIdRef.current === selectedNodeId ? 'visionclaw:node-updated' : 'visionclaw:node-selected'
+    announcedIdRef.current = selectedNodeId
+    announce(type, selectedNodeId)
+  }, [selectedNodeId, index, connectionCountMap])
+
+  // Choosing the node that is already selected changes no state, so the effect above
+  // stays silent. The user still expects to see it: the drawer may be on another tab,
+  // or showing an agent marker. Announced here instead. The ref keeps `choose` stable.
+  const reannounceRef = useRef<(id: string) => boolean>(() => false)
+  reannounceRef.current = (id) => {
+    if (id !== selectedNodeId || announcedIdRef.current !== id) return false
+    announce('visionclaw:node-selected', id)
+    return true
+  }
+  const choose = useCallback<React.Dispatch<React.SetStateAction<string | null>>>((next) => {
+    if (typeof next === 'string' && reannounceRef.current(next)) return
+    setSelectedNodeId(next)
+  }, [])
 
   // ADR-2183: selection and its neighbourhood emphasise through the highlight mask.
   // writeEmphasis skips unchanged sets, so graphData churn costs no recomposition.
@@ -178,18 +206,12 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       explore.setGraphSelection(null)
       return
     }
-    const neighbours: string[] = []
-    for (const edge of graphData.edges) {
-      const src = String(edge.source)
-      const tgt = String(edge.target)
-      if (src === selectedNodeId) neighbours.push(tgt)
-      else if (tgt === selectedNodeId) neighbours.push(src)
-    }
+    const neighbours = neighbourIds(index, selectedNodeId)
     writeEmphasis(SOURCE.SELECTION, HIGHLIGHT_SELECTED, [selectedNodeId], mask)
     writeEmphasis(SOURCE.NEIGHBOURS, HIGHLIGHT_FOCUS_NEIGHBOUR, neighbours, mask)
     // ADR-2185 D3: the widgets narrow to the selection and its neighbourhood.
     explore.setGraphSelection([selectedNodeId, ...neighbours])
-  }, [selectedNodeId, graphData.edges, mask, explore])
+  }, [selectedNodeId, index, mask, explore])
 
   // Click-to-focus: when the selection changes (node click, neighbour click, or
   // search), ease the camera to look at + approach the node. Guarded by
@@ -199,9 +221,9 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     if (!selectedNodeId) { lastFocusedIdRef.current = null; return }
     if (selectedNodeId === lastFocusedIdRef.current) return
     lastFocusedIdRef.current = selectedNodeId
-    const node = graphData.nodes.find(n => String(n.id) === selectedNodeId)
+    const node = nodeById.get(selectedNodeId)
     if (node) focusCameraOnNode(node)
-  }, [selectedNodeId, graphData.nodes, nodeIdToIndexMap, connectionCountMap, camera])
+  }, [selectedNodeId, nodeById, nodeIdToIndexMap, connectionCountMap, camera])
 
   // Search and deselect event listeners
   useEffect(() => {
@@ -215,7 +237,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       writeEmphasis(SOURCE.SEARCH, HIGHLIGHT_SEARCH_HIT, hits, mask)
 
       if (nodeId) {
-        targetNode = graphData.nodes.find(n => String(n.id) === nodeId)
+        targetNode = nodeById.get(String(nodeId))
       }
       if (!targetNode && query) {
         const lq = query.toLowerCase()
@@ -234,11 +256,8 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       // Selecting the node triggers the click-to-focus effect above, which
       // performs the size-scaled eased fly-to. If the same node is re-searched
       // (selection unchanged), fly explicitly since the effect would no-op.
-      if (String(targetNode.id) === selectedNodeId) {
-        focusCameraOnNode(targetNode)
-      } else {
-        setSelectedNodeId(String(targetNode.id))
-      }
+      if (String(targetNode.id) === selectedNodeId) focusCameraOnNode(targetNode)
+      choose(String(targetNode.id))
     }
 
     const handleDeselect = () => {
@@ -252,7 +271,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       window.removeEventListener('visionclaw:search', handleSearch)
       window.removeEventListener('visionclaw:node-deselect', handleDeselect)
     }
-  }, [graphData.nodes, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask])
+  }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask, choose])
 
-  return { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef }
+  return { selectedNodeId, setSelectedNodeId: choose, flyToTargetRef, flyToLookAtRef, flyToProgressRef }
 }

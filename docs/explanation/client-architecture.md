@@ -175,9 +175,9 @@ node/expand/relations/fold/pattern REST routes — the wire shapes live in
   bridge `cameraFocus.ts` lets HTML panels outside the R3F canvas fly the camera
   without importing Three.js internals (`focusNodeById`, and the shared
   `resolveNodeWorldPosition` SAB lookup GraphManager reuses for beam targets).
-- **Page-card panel + additive expansion.** `NodeDetailPanel.tsx` shows a node's
-  definition, `subClassOf` parents, typed relationships, lazily-fetched source
-  page-card, and connected nodes. `NodeContextMenu.tsx` implements the
+- **Node panel + additive expansion.** `NodeDetailPanel.tsx` shows a node's
+  definition, source, page quality and connections by relation, all from the loaded
+  graph. `NodeContextMenu.tsx` implements the
   predicate-count-first model: `GET /api/graph/node/{id}/relations` first, then a
   chosen `POST /api/graph/node/{id}/expand` **additively merges** the returned
   nodes/edges into the live graph with no reload (typed wrapper

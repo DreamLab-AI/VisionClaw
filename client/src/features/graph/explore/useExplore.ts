@@ -33,10 +33,12 @@ interface SourceState {
   nodes: GraphData['nodes'] | null;
   indexMap: Map<string, number>;
   analytics: Float32Array | null;
+  /** Links per render slot, counted as GraphManager's connectionCountMap counts them. */
+  degree: Uint32Array;
 }
 
 const source: SourceState = {
-  refs: 0, unsubscribe: null, timer: null, nodes: null, indexMap: new Map(), analytics: null,
+  refs: 0, unsubscribe: null, timer: null, nodes: null, indexMap: new Map(), analytics: null, degree: new Uint32Array(0),
 };
 
 function sameFloats(a: Float32Array | null, b: Float32Array | null): boolean {
@@ -44,6 +46,17 @@ function sameFloats(a: Float32Array | null, b: Float32Array | null): boolean {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(Number.isNaN(a[i]) && Number.isNaN(b[i]))) return false;
   return true;
+}
+
+export function countLinks(edges: GraphData['edges'], indexMap: ReadonlyMap<string, number>): Uint32Array {
+  const out = new Uint32Array(indexMap.size);
+  for (const e of edges) {
+    const s = indexMap.get(String(e.source));
+    const t = indexMap.get(String(e.target));
+    if (s !== undefined) out[s]++;
+    if (t !== undefined) out[t]++;
+  }
+  return out;
 }
 
 let builder: TableBuilder | null = null;
@@ -60,13 +73,14 @@ function rebuild(store: ExploreStore): void {
   source.analytics = a ? a.slice() : null;
   builder ??= createTableBuilder();
   const seq = ++buildSeq;
+  const degree = source.degree;
   void builder.build({
     nodes: source.nodes,
     indexMap: source.indexMap,
     analytics: source.analytics,
     nodeFilter: useSettingsStore.getState().settings?.nodeFilter,
   }).then((built) => {
-    if (seq === buildSeq) store.setColumns(built.table, built.eligible);
+    if (seq === buildSeq) store.setColumns({ ...built.table, degree }, built.eligible);
   });
 }
 
@@ -92,6 +106,7 @@ function readAnalytics(): Float32Array | null {
 function onGraphData(data: GraphData, store: ExploreStore): void {
   source.nodes = data.nodes;
   source.indexMap = new Map(data.nodes.map((n, i) => [String(n.id), i]));
+  source.degree = countLinks(data.edges, source.indexMap);
   rebuild(store);
 }
 
