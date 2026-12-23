@@ -18,6 +18,20 @@ use visionclaw_domain::ports::gpu_semantic_analyzer::{
     ImportanceAlgorithm, OptimizationResult, PathfindingResult, Result, SemanticConstraintConfig,
     SemanticStatistics,
 };
+use visionclaw_gpu::ptx_loader::{load_ptx_module_sync, PTXModule};
+
+/// PTX for a module the engine can run without. A failed load is logged and leaves that
+/// feature off, as in `ForceComputeActor`.
+fn optional_ptx(module: PTXModule) -> Option<String> {
+    load_ptx_module_sync(module)
+        .map_err(|e| {
+            warn!(
+                "GPU semantic analyzer: {:?} PTX not available: {}",
+                module, e
+            )
+        })
+        .ok()
+}
 
 pub struct GpuSemanticAnalyzerAdapter {
     gpu_compute: Option<UnifiedGPUCompute>,
@@ -49,18 +63,25 @@ impl GpuSemanticAnalyzerAdapter {
     }
 
     fn initialize_gpu(&mut self, num_nodes: usize, num_edges: usize) -> Result<()> {
-        let ptx_paths = [
-            include_str!("../utils/ptx/sssp_compact.ptx"),
-            include_str!("../utils/ptx/gpu_landmark_apsp.ptx"),
-            include_str!("../utils/ptx/gpu_clustering_kernels.ptx"),
-        ];
+        // The kernels `visionclaw-gpu` built, through the one loader every other GPU caller
+        // uses. Embedding `src/utils/ptx/*.ptx` broke a clean clone, because those files are
+        // git-ignored, and let an old checkout carry stale kernels unnoticed.
+        let main_ptx = load_ptx_module_sync(PTXModule::VisionflowUnified).map_err(|e| {
+            GpuSemanticAnalyzerError::CudaError(format!("Failed to load main PTX: {}", e))
+        })?;
+        let clustering_ptx = optional_ptx(PTXModule::GpuClusteringKernels);
+        let apsp_ptx = optional_ptx(PTXModule::GpuLandmarkApsp);
 
-        let ptx_combined = ptx_paths.join("\n");
-
-        let gpu_compute =
-            UnifiedGPUCompute::new(num_nodes, num_edges, &ptx_combined).map_err(|e| {
-                GpuSemanticAnalyzerError::CudaError(format!("Failed to initialize GPU: {}", e))
-            })?;
+        let gpu_compute = UnifiedGPUCompute::new_with_modules(
+            num_nodes,
+            num_edges,
+            &main_ptx,
+            clustering_ptx.as_deref(),
+            apsp_ptx.as_deref(),
+        )
+        .map_err(|e| {
+            GpuSemanticAnalyzerError::CudaError(format!("Failed to initialize GPU: {}", e))
+        })?;
 
         self.gpu_compute = Some(gpu_compute);
         info!(
