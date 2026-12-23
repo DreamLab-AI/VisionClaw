@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: ec724b97950af6f3ed6a7c35bd86829839a562d6
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -409,3 +409,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 7a6adcc83..b188b0397 -- client/sr
 The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from search results has a "Back to results" button that restores the scroll position, and its label follows an edit to the node. The seven sections, their order and the two-level rule are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`ec724b979`)
+
+`RightDrawer.tsx`: when the memory cloud is on, a visitor who cannot use it (signed out, or refused by the server) is shown Explore rather than Memory; the Memory tab stays (ADR-2241, proposed, amending §3). One drawer, three tabs, no occlusion change. **The decision holds.** `RightDrawer.test.tsx` passes.

@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_164 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_165 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -213,3 +213,4 @@ _164 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2233](ADR-2233-custodial-approvers-and-headset-signing-through-nip-46.md) | Approver keys are labelled human or custodial, and the headset signs through the human's own remote signer (NIP-46) | IDENTITY-authority-chain | 2026-12-20 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2234](ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md) | A vault case is applied by `vault apply`, which writes the page only after the decision is admitted and confirmed with the forum, and cites both signed events | IDENTITY-authority-chain | 2026-12-21 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md) | Delete retired code and index it by the commit to mine | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2241](ADR-2241-the-desktop-overview-adapts-to-the-graph-it-is-given.md) | The desktop overview adapts to the size and shape of the graph it is given | BASELINE-architecture | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
