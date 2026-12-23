@@ -1,7 +1,8 @@
 /**
  * AgentNameplate.tsx — the label above an agent's marker (ADR-2142 / ADR-2135).
  *
- * The anchor is the marker map's position and nothing else (`nameplateAnchor`). The text is the
+ * The anchor is the marker map's position and nothing else (`nameplateAnchor`), raised by the
+ * marker's own radius so that the label stands clear of the sphere however near the camera is. The text is the
  * `/bots/data` record's name when the roster knows the agent, else the name the agent's state frame carried
  * (the registry), else its wire id. Level of detail by camera distance as before (`nameplateTier`).
  */
@@ -14,6 +15,7 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
 import { nameplateText } from '../agentNames';
 import { agentState } from '../agentState';
+import { AGENT_MARKER_RADIUS } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
   computeNameplateTier, tickNameplateDensity, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
@@ -35,6 +37,7 @@ export interface AgentNameplateProps {
 }
 
 const _p = new THREE.Vector3();
+const _up = new THREE.Vector3();
 
 export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, color }) => {
   const overlayPortal = useOverlayPortal();
@@ -54,7 +57,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
     const ok = nameplateAnchor(wireId, _p);
     g.visible = ok;
     if (!ok) return;
-    g.position.copy(_p);
+    g.position.copy(_p).addScaledVector(_up.set(0, 1, 0).applyQuaternion(camera.quaternion), AGENT_MARKER_RADIUS);
     let next: NameplateTier = 'full';
     if (lod) {
       const dist = camera.position.distanceTo(_p);
@@ -73,8 +76,9 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
   return (
     <group ref={ref} visible={false}>
       {tier !== 'hidden' && (
-        <Html portal={overlayPortal} center style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translateY(-26px)' }}>
-          <div data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black' }}>
+        // drei's `center` is itself a transform, which this one would replace: centre here.
+        <Html portal={overlayPortal} style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translate(-50%, calc(-100% - 6px))' }}>
+          <div data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black', padding: '1px 5px', borderRadius: '4px', background: 'rgba(0, 0, 20, 0.72)' }}>
             <div>{text}</div>
             {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}
           </div>

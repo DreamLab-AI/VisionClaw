@@ -90,6 +90,9 @@ export function livePresence(agentId: number, seenAt: ReadonlyMap<number, number
 export const VIRTUAL_HOVER_RADIUS = 14;
 export const VIRTUAL_HOVER_LIFT = 8;
 
+/** Radius of a marker's sphere, in world units. */
+export const AGENT_MARKER_RADIUS = 2.2;
+
 const FALLBACK_COLOURS = ['#4fc3f7', '#ffd54f', '#81c784', '#ba68c8', '#ff8a65', '#4db6ac', '#f06292', '#9575cd'];
 
 /**

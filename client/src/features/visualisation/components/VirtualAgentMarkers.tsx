@@ -4,7 +4,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useAgentTargetStore } from '@/store/agentTargetStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { agentMarkers } from '@/features/bots/agentMarkerPass';
-import { agentMarkerColour, agentWireId } from '@/features/bots/virtualAgents';
+import { AGENT_MARKER_RADIUS, agentMarkerColour, agentWireId } from '@/features/bots/virtualAgents';
 import { getVisionClawColors } from '@/features/bots/components/BotsShared';
 import { useBotsDataOptional } from '@/features/bots/contexts/BotsDataContext';
 import { agentMarkerSelection, indexAgentsByWire } from '@/features/bots/agentSelection';
@@ -41,7 +41,7 @@ interface Props {
   radius?: number;
 }
 
-export const VirtualAgentMarkers: React.FC<Props> = ({ radius = 2.2 }) => {
+export const VirtualAgentMarkers: React.FC<Props> = ({ radius = AGENT_MARKER_RADIUS }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const attach = React.useCallback((mesh: THREE.InstancedMesh | null) => {
     if (mesh) withInstanceColour(mesh);
