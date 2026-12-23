@@ -1516,7 +1516,7 @@ func _key_sections() -> Array:
 		{"title": "Nodes", "rows": [
 			[[community_swatch(1), community_swatch(2), community_swatch(3), community_swatch(4)],
 				"Community hue", "Colour: Community — each node takes a golden-ratio hue keyed by its community"],
-			[[KEY_NO_COMMUNITY], "No community", "Colour: Community — nodes in none; all grey means no communities computed"],
+			[[KEY_NO_COMMUNITY], "Community 0 or none", "Colour: Community — grey is the first community found, or no community"],
 			[KEY_HULL_SWATCHES, "Cluster hulls", "Hulls: translucent shell around each server cluster (largest 32, at least 4 members)"],
 			[[KEY_ANOMALY], "Anomaly (blends to red)", "Anomalous nodes blend toward warning red; brighter rim = higher centrality"],
 			[[query_swatch(0), query_swatch(1), query_swatch(2), query_swatch(3)],

@@ -254,13 +254,15 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-/// A node in no community: neutral grey, so a graph with none computed does not look
-/// like thousands of them. The HUD's Key repeats it (`KEY_NO_COMMUNITY` in hud.gd).
+/// Community id 0: neutral grey, so a graph with none computed does not look like
+/// thousands of them. The server sends 0 for "none" and also for the first community a
+/// run finds, and nothing on the wire tells the two apart. The HUD's Key repeats the
+/// colour (`KEY_NO_COMMUNITY` in hud.gd).
 pub const NO_COMMUNITY_RGB: [f32; 3] = [0.55, 0.58, 0.62];
 
 /// Deterministic community colour: a golden-ratio hue walk keyed by community, grey for
-/// community 0 (none assigned), warm red blend for anomalies. The hue product is done in
-/// f64 to match GDScript's double-precision `float` (`hud.gd::community_swatch`).
+/// community 0 (see [`NO_COMMUNITY_RGB`]), warm red blend for anomalies. The hue product
+/// is done in f64 to match GDScript's double-precision `float` (`hud.gd::community_swatch`).
 pub fn community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
     let rgb = if community_id == 0 {
         NO_COMMUNITY_RGB
@@ -2526,7 +2528,8 @@ impl RenderStore {
         self.domain_rgb_cache.remove(&node_id);
     }
 
-    /// Whether the server has put any node in a community.
+    /// Whether any node carries a community id above 0. False before a run, and also
+    /// after a run that found one community, whose id is 0.
     pub fn has_communities(&self) -> bool {
         self.community.iter().any(|&c| c != 0)
     }

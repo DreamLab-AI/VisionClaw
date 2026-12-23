@@ -5163,11 +5163,12 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 			_set_claim(hand, "node", vid)
 
 
-# Community colouring before any run is one grey: say why.
+# Community colouring with every id 0 is one grey: say why. The wire uses 0 both for
+# "none" and for the first community found, so one single community looks the same.
 func _say_when_no_communities() -> void:
 	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
 			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
-		hud.flash_notice("No communities computed: every node is grey")
+		hud.flash_notice("No communities to colour (none computed, or only one): every node is grey")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document

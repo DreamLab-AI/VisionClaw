@@ -109,7 +109,7 @@ func test_choosing_community_colour_without_communities_says_so() -> void:
 	scene.set_physics_process(false)
 	scene._vc_conn.client.set_color_mode(1)
 	scene._say_when_no_communities()
-	assert_string_contains(scene.hud._notice_text, "No communities computed")
+	assert_string_contains(scene.hud._notice_text, "none computed, or only one")
 	scene.hud.flash_notice("")
 	scene._vc_conn.client.set_color_mode(0)
 	scene._say_when_no_communities()

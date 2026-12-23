@@ -5,7 +5,7 @@ version: 0.1.38
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for nodes in no community. Headless GUT and software-GL evidence only, no headset."
+  - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for community id 0 (none, or the first one found). Headless GUT and software-GL evidence only, no headset."
   - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
   - "0.1.36 (2026-12-21): Invariant 4 holds for every ray-driven button (ADR-2033): the radial menu and the five buttons HUD.tscn declares fire on press; the hand that clicks the menu stays claimed until its trigger is released. Headless GUT evidence only, no headset."
   - "0.1.35 (2026-11-06): headset receipt for the overview-first client (ADR-2188): live on the HP at 88-90 fps with all three volumes (knowledge 84, ontology 9,604, Codescape 4,817 nodes), OpenXR focused, zero script/shader/heartbeat/reconnect errors over 15 minutes, on main 809a859aa. ADR-2188 activation is now active."
@@ -1400,8 +1400,10 @@ cloud is folded away where its route is absent; the once-per-session canary latc
 **Palette.** `ColorMode::Codescape` (wire code 2, `rust/src/domain_palette.rs`) ports the desktop
 client's `communityRgb`: hue `(community * 83) mod 360`, HSL 0.68 / 0.56, no per-node fallback, so the
 headset and the browser agree on every swatch; activity heat keeps the warm blend
-(`render_store::codescape_community_color`). In VisionClaw's Community mode a node in no community is
-neutral grey (`NO_COMMUNITY_RGB`), and choosing the mode before any run says "No communities computed".
+(`render_store::codescape_community_color`). In VisionClaw's Community mode a node with
+`community_id` 0 is neutral grey (`NO_COMMUNITY_RGB`). The server sends 0 for a node in no community and
+also for the first community a run finds (its labels start at 0), so the Key names the row "Community 0 or
+none", and choosing the mode while every id is 0 says that none, or only one, was computed.
 The Graph tab's Colour button cycles Domain, Community,
 Codescape; `apply_backend_palette` selects the backend's default (Codescape 2, VisionClaw 0) at boot and
 on every switch.
