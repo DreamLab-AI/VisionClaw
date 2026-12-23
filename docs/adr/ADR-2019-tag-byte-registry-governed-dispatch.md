@@ -351,6 +351,12 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+No tag byte, dispatch arm or registry entry changes.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called. No tag byte is allocated, dropped or dispatched differently.

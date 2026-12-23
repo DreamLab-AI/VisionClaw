@@ -159,6 +159,12 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 
 **Tests:** `memory_keys_reach_only_sessions_that_may_read_the_memory_cloud` and `broker_events_reach_only_sessions_that_may_read_the_broker_inbox` failed before the change. Restricted frames are also no longer buffered for a disconnected session or written to the debug log.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`memory_route.rs` loses the unused `query_text` getter. The query point is decoded and drawn as before.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `query_text`. The query point and its parsing are untouched.

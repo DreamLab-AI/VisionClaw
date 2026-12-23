@@ -339,6 +339,12 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`binary_protocol.rs` loses functions and signals no scene used, and the free `ingest_frame` helper. `decode_position_frame`, the record layout and the envelope are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called, among them `ingest_frame`, `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.

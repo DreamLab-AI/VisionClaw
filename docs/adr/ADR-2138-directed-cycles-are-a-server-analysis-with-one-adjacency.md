@@ -212,6 +212,12 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `render_store.rs`: `77358b7fc` removes functions and signals that nothing called. `hud.gd`: help text and hints for bare hands (ADR-2242). The cycle row and its request are untouched.
