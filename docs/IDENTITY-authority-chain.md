@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.6
+version: 0.1.7
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.7 (2026-12-23): handlers take power-user standing from the stored role; one table lists every path that changes a shared fact and the authority it checks."
   - "0.1.6 (2026-12-22): no header names the caller: `X-Nostr-Pubkey` is not read; `/api/client-logs` needs a signed-in user."
   - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
   - "0.1.5 (2026-12-21): room admission, first step (ADR-2157 decisions 8 and 9): the RoomAdmission port exists, private rooms admit only listed keys, every room has a member cap. The NIP-29 source of membership remains proposed."
@@ -135,6 +136,31 @@ when `RBAC_DEFAULT_ROLE` is unset or empty (it was Editor until 2026-12-20). It 
 Viewer** on any lookup/parse error (`:204`). Role writes go through
 `assign_checked`/`revoke_checked` (`:243`, `:310`), which enforce the `can_assign`
 lattice and the last-Owner invariant atomically inside one transaction.
+
+Handlers that need a power user ask the same question: the `AuthenticatedUser`
+extractor (`src/settings/auth_extractor.rs`) and RAGFlow take it from
+`effective_access_level`, so a stored role decides and `POWER_USER_PUBKEYS`
+counts only for a key without one. Pinning nodes still goes by the list.
+
+### Who may change a shared fact
+
+The rule is that a shared fact changes only when the change cites a human-signed
+decision. The paths that exist, and what each one checks:
+
+| Path | Authority checked | Signed decision |
+|---|---|---|
+| `POST /api/enrichment-proposals/{id}/decide`, `POST /api/broker/cases/{id}/decide`, headset signer decisions (ADR-2233) | Agent key or power user to call; without a valid signed decision nothing is written back | Verified |
+| Knowledge-elevation pull requests (`case_application.rs`), `vault apply` | A signed decision bound to the proposal | Verified |
+| `POST /api/ingest/writeback`, `POST /api/decisions/record` | Off (403 `unsigned_write_disabled`) unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`; then Admin or Owner, and Editor or above | None |
+| `/api/ontology`: `POST /graph`; `POST`, `PUT`, `DELETE` on classes; `POST`, `PUT` on properties; `POST`, `DELETE` on axioms; `POST /inference` | Admin or Owner | None: whether to refuse these by default is the owner's pending decision |
+| `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | Admin or Owner; `:summary` and `:observed` only (ADR-2015) | None for the first, same pending decision; the second replays stored decisions |
+| Corpus sync: at boot, `POST /api/admin/sync`, `/api/files/process`, `/api/files/update_graph`, `/api/graph/update` | Admin or Owner for the routes | Not checked here: the store takes what the corpus says |
+
+Every write in the rows without a verified decision, and every corpus sync asked
+for through a route, leaves a record that power users read at
+`GET /api/broker/decisions/unsigned-writes`
+(`src/middleware/unsigned_write_audit.rs`). No socket message and no voice
+command changes a stored fact.
 
 ### The gate: RbacGate middleware
 

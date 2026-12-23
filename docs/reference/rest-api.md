@@ -182,7 +182,7 @@ All mutation endpoints (POST, PUT, DELETE) require authentication. GET endpoints
 
 **Active authentication method**: Nostr keypair + session token (NIP-98 and session bearer).
 **Deprecated**: JWT email/password login. Do not use in new integrations.
-**Dev bypass**: Set `SETTINGS_AUTH_BYPASS=true` to treat all requests as `dev-user`.
+**Dev bypass**: only in a debug build; see [Dev Bypass](#dev-bypass).
 
 ---
 
@@ -271,17 +271,30 @@ Legacy sessions are off unless the server runs with `VISIONCLAW_LEGACY_SESSIONS=
 
 ### Dev Bypass
 
-```bash
-SETTINGS_AUTH_BYPASS=true  # treats all requests as power user dev-user
-POWER_USER_PUBKEYS=pubkey1,pubkey2  # comma-separated power user pubkeys
-```
+Two switches exist, both off by default and compiled only into debug builds and
+builds with the `dev-auth` feature (`src/utils/auth.rs`):
+
+| Variable | Effect |
+|----------|--------|
+| `VISIONCLAW_DEV_MODE=1` | Every request is treated as a development power user |
+| `DEV_AUTH_LOOPBACK=1` | `Bearer dev-session-token` is accepted from a loopback address |
+
+`SETTINGS_AUTH_BYPASS` no longer does anything in a debug build. A release build
+refuses to start while it, `ALLOW_INSECURE_DEFAULTS` or either switch above is
+set (`FORBIDDEN_DEV_VARS`, `src/config/security_profile.rs`).
+
+### Power users
+
+A power user is a caller whose stored role is Admin or Owner. A key listed in
+`POWER_USER_PUBKEYS` (comma-separated) counts as an Admin only while it has no
+stored role: a listed key demoted to Editor is an Editor. A signed-in caller who
+is not a power user gets 403, not 401. Pinning nodes is the exception, and still
+goes by the list.
 
 ### Feature Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `NIP98_OPTIONAL_AUTH` | false | Enable optional-auth behaviour on wrappable endpoints (rollout safety) |
-| `POD_DEFAULT_PRIVATE` | false | New Pods default to private visibility |
 | `VISIBILITY_CLASSIFICATION` | false | Enable 4-state visibility enum (public, pod, private, opaque) |
 | `POD_SAGA_ENABLED` | false | Enable Pod provisioning saga pattern with retry |
 | `SOVEREIGN_SCHEMA` | false | Enable sovereign schema (ADR-050: kinds 30023/30100/30200/30300/30301/31400/31402) |
@@ -294,7 +307,7 @@ Configured in `api_handler/graph/mod.rs`.
 
 ### GET /api/graph/data
 
-Retrieve the full graph (all nodes and edges). Optionally filter by graph type. Supports optional authentication with caller-aware visibility filtering (requires `NIP98_OPTIONAL_AUTH=true` feature flag).
+Retrieve the full graph (all nodes and edges). Optionally filter by graph type. Supports optional authentication with caller-aware visibility filtering.
 
 **Query parameters**:
 
@@ -307,7 +320,7 @@ Retrieve the full graph (all nodes and edges). Optionally filter by graph type. 
 
 #### Caller-aware Filtering
 
-When `NIP98_OPTIONAL_AUTH=true` and caller is authenticated:
+When the caller is authenticated:
 
 - **Public nodes** (`visibility='public'`): Returned unchanged for all callers
 - **Own-private nodes** (`visibility='private'` AND `n.owner_pubkey == caller_pubkey`): Returned with full metadata
@@ -384,7 +397,8 @@ Additional read routes registered in the same live scope (`src/handlers/api_hand
 | GET | `/api/graph/data/paginated` | Optional | Paginated graph data |
 | GET | `/api/graph/positions` | Optional | Current node positions only |
 | GET | `/api/graph/auto-balance-notifications` | Optional | Auto-balance event notifications |
-| POST | `/api/graph/update` | `power_user` | Full bulk reload — re-fetches and rebuilds the graph from the content source |
+| POST | `/api/graph/update` | `power_user` | Sync the corpus into the store and reload the graph, as `POST /api/admin/sync` does |
+| GET | `/api/graph/download/{id}` | `authenticated` | Fetch an export (see [Export and Sharing](#export-and-sharing)) |
 | POST | `/api/graph/refresh` | `authenticated` | Read-back of current graph state (no mutation) |
 
 There is **no `GET /api/graph/stats`, `GET/POST/DELETE /api/graph/node(s)`, or per-node CRUD endpoint reachable at runtime.**
@@ -800,6 +814,14 @@ Content-Type: application/json
 { "content": "Ontology(<http://example.org/t> Declaration(Class(<http://example.org/Person>)))", "format": "functional" }
 ```
 
+### POST /api/ontology/apply
+
+Compute inferences for a list of triples and return them. Needs a power user. Nothing is stored: `updateGraph` is accepted and ignored, and `graphUpdated` in the reply is always `false`.
+
+### POST /api/ontology/derived/regenerate
+
+Rebuild the derived `:summary` graph from the approved write-backs, in one step: if one cannot be replayed the graph is left as it was and the reply is 500. `:observed` is not touched. Needs a power user. `dropped_without_decision` counts the `:summary` triples removed for good because no stored decision accounts for them (ADR-2015).
+
 ### POST /api/ontology/classify
 
 Run OWL classification (Whelk EL++ reasoner).
@@ -1129,15 +1151,18 @@ There is no `/api/semantic-forces/compute`, `/weights`, or `/reset` — those ar
 
 ## Sync Endpoints
 
-### Admin Sync — `/api/admin/sync/*`
+### Admin Sync — `POST /api/admin/sync`
 
 Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/admin/sync/trigger` | Trigger full sync (respects SHA1 incremental filter) |
-| POST | `/api/admin/sync/force` | Force full re-sync regardless of SHA1 cache |
-| GET | `/api/admin/sync/status` | Get last sync status and timestamp |
+| POST | `/api/admin/sync` | Sync files whose SHA1 changed, then reload the graph |
+| POST | `/api/admin/sync?force_full=true` | Sync every file, then reload the graph |
+
+Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route.
+
+Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`.
 
 Set `FORCE_FULL_SYNC=1` environment variable to bypass SHA1 incremental filtering for a single run, then reset to 0.
 
@@ -1650,8 +1675,9 @@ Configured in `api_handler/quest3/mod.rs`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `*` | `/api/export/*` | No | Graph export (JSON, CSV, GEXF) |
-| `*` | `/api/share/*` | No | Graph sharing |
+| POST | `/api/graph-export` | Editor or above | Write the graph to a file (`json`, `gexf`, `graphml`, `csv`, `dot`; `compress` for gzip). The reply has `download_url` and `expires_at` |
+| GET | `/api/graph/download/{id}` | The caller who made the export | The file, for 24 hours. Unknown, expired and other callers' exports all answer 404, as does every link from before a restart |
+| POST | `/api/graph-export/share` | Editor or above | Create a share link |
 | `*` | `/api/bots-viz/*` | No | Bot visualization data |
 
 ### Nostr
@@ -1740,7 +1766,7 @@ All API errors use a consistent JSON envelope:
 
 ## Rate Limiting
 
-REST API endpoints are not rate-limited at the application level. Use a reverse proxy (nginx) for production rate limiting. Suggested production limits:
+Some routes have their own limit; exporting and sharing the graph allow 20 requests an hour and 100 a day per signed-in key. For the rest use a reverse proxy (nginx). Suggested production limits:
 
 - 100 requests/minute per IP
 - 1000 requests/hour per authenticated pubkey
@@ -1773,11 +1799,24 @@ the Agent Control Surface Protocol (ACSP, kinds 31400--31405) to the forum's
 | GET | `/api/broker/inbox` | `power_user` (agentbox `X-Agent-Key`) | List broker cases (WS-12 read projection of the enrichment store) |
 | GET | `/api/broker/cases/:id` | `power_user` (agentbox `X-Agent-Key`) | Get a single case |
 | POST | `/api/broker/cases/:id/decide` | `power_user` (agentbox `X-Agent-Key`) | Control-centre operator decide path (REC-2 / D3, PRD-023 WP-4) — funnels through the same decision core as the row below |
+| GET | `/api/broker/decisions/unsigned-writes` | `power_user` (agentbox `X-Agent-Key`) | Changes to stored facts made without a signed decision, newest first, and corpus reloads under the surface `corpus-reload`. `limit` (default 100, at most 500) and `before`; the reply is `{records, next_before}`, and `next_before` is the `before` of the next page |
 | POST | `/api/enrichment-proposals/:id/decide` | `X-Agent-Key` | Record a broker decision (WS-9 decide; the durable + KG-writeback path) |
 
 `/api/broker` also serves `GET /cases/lifecycle`, `POST /cases/{id}/retry`, `GET /cases/{id}/history`, `GET /decisions/agent-only`, `GET /decisions/superseded` and the headset signer routes (`src/handlers/broker_inbox_handler.rs`, `configure_routes`). A decide request without a valid `signed_decision` is recorded unattributed and writes nothing back. There is no `GET /api/broker/cases` (list all) and no `POST /api/broker/cases` (create).
 
 The `broker:*` and `enrichment_decision` frames below reach only sessions this scope would admit (ADR-2136).
+
+### Decision traces and KPIs
+
+Traces name who proposed and who decided, so they need a power user even with `RBAC_PUBLIC_READS=1`.
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/api/trace` | `power_user` | Provenance of one subject across the stores |
+| GET | `/api/insight-loop/trace`, `/api/insight-loop/trace/{case_id}` | `power_user` | The path of an insight from proposal to write-back |
+| GET | `/api/decisions/{urn}/trace` | `power_user` | The record behind one decision |
+| GET | `/api/kpi/lineage/{snapshot_id}` | `power_user` | The cases behind a KPI value |
+| GET | `/api/kpi/summary` | public read | The KPI values. Computed and saved at most once in five minutes; reads in between get the last set |
 
 ### Nostr / WebSocket event integration
 

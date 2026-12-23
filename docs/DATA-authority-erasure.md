@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.4
+version: 0.2.5
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.5 (2026-12-23): What becomes of audio and transcripts is stated, Codescape's timeline file included. Regenerating the derived graphs keeps `:observed` (ADR-2015)."
   - "0.2.4 (2026-12-21): Oxigraph recovery: measured RPO and RTO figures with their limits, and the per-graph restore policy (ADR-2103 Decision items 2 and 4). No invariant changed; the figures are measured, not ratified."
   - "0.2.3 (2026-11-23): Backup-coverage bullet corrected: the visionclaw-backup tool and the periodic Oxigraph checkpoint are on main since 4f02b817c (2026-11-16), checkpointing is on by default in compose, and the host runs a nightly backup timer; the earlier text said both were unmerged. No invariant changed. Verified at 4900ec60b."
   - "0.2.2 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the NIP-29 membership cache and its persisted per-kind (rev, created_at, event id, content digest) group-state watermark (distinct from the catalogue watermark (rev, event id)), remote data spaces as render-only, and cross-space link records as 7-day leases with tombstones (audit round 2). The ownership matrix and Invariants are untouched. Drafted against e74bcddc7."
@@ -77,6 +78,21 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 - **Audit/RBAC.** Role store resolves the effective role with precedence
   explicit-assignment → power-user-Admin → default `Editor`, failing closed to
   `Viewer` on any error (`role_store.rs:188-199`).
+
+### Speech: what is kept, logged and sent out
+
+- **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
+  session are held in memory until the session expires (`voice_context_manager.rs`).
+- **Logged.** The kind of a spoken command and its length, never its words
+  (`describe_intent`, `src/services/speech_service.rs`;
+  `src/utils/mcp_connection.rs`).
+- **Sent out.** Audio goes to the configured recogniser: the Whisper service by
+  default, or OpenAI when that provider is selected. A spoken task goes in full
+  to the agent runtime over MCP, which keeps its own records.
+- **Codescape** does keep words: a spoken utterance is a `Say` entry with its text
+  in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
+  files are kept, so an entry goes only when about 40 MB newer has been written;
+  no age limit applies. To erase one sooner, delete the files.
 
 ### Linearisation of dual-writes
 
