@@ -1,0 +1,48 @@
+---
+id: ADR-2239
+title: People are drawn from their key and their tracked pose, and begin apart
+date: 2026-12-23
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: cab50a10584ce68db77b4a1ae77644fcbbf08397
+verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
+owner: jjohare
+review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
+repo: visionclaw
+domain: XR-client
+depends_on: [ADR-2237]
+relates: [ADR-2107, ADR-2109]
+evidence_class: source+test
+acceptance_boundary: Headless scene tests, simulated colour blindness and software-rendered images. It does not establish how this looks or feels in a headset, frame times on a GPU, or two real headsets joining over a network.
+---
+
+# ADR-2239 — People are drawn from their key and their tracked pose, and begin apart
+
+> **Proposed 2026-12-23.** Written by an engineer. The owner asked for better avatars in general terms and has not ruled on these choices.
+
+## Context
+- Another person was a light-blue ball, the shape and nearly the colour of a graph node. Nothing showed which way they faced or who they were but the name.
+- Only the head and hands are tracked.
+- Everybody began at the room's origin (ADR-2237), inside each other.
+
+## Decision
+1. **Shape.** A head with a visor in front, and below it a neck and chest without arms or legs. The body is placed by the head alone: under it, upright, turned the way it faces. No movement is drawn that was not tracked.
+2. **Hands** point along the controller's aim. The thumb is on the inner side; the left cuff is pale, the right one dark.
+3. **Look.** SHA-256 of the lower-case key picks one of eight colours and one of eight markings (none to three bands, with or without a pale crown), so it is the same on every headset. Two people can get the same look; it is never changed to avoid that, and the name is what identifies.
+4. **Labels.** The badge keeps its words, in one line of small print, and goes beyond 2.6 m unless it warns that nobody checked the key. Names are cut at 24 characters.
+5. **Starting spots.** A newcomer sends no pose until it has settled. It waits for a pose from everybody on the `joined` list, one second and a fifth more for each of them at most and four in all, and takes the first spot clear of them by 0.9 m, leaving one free for each who said nothing. It stays where it is if that is clear.
+6. The spot is taken once for a room, by moving the `XROrigin3D` in the dark, and never after the user has moved it or while they hold something. Nothing on the wire changes.
+
+## Consequences
+- A person costs 956 triangles in 4 draws (was 312 in 3), and up to 4 more draws for labels, as before. For eight people that is 5 152 triangles and at most 8 draws more.
+- With 64 looks, eight people include a pair alike about one time in three.
+- The body turns with every glance, which the person's real shoulders may not do.
+- A newcomer is unseen for as long as it waits.
+- Somebody who loses the connection and comes back is not moved, even if another has taken their place meanwhile.
+- If people wait on silent members and have heard from different ones, two can still choose the same spot.
+
+## Verification
+`xr-client/tests/unit/test_person_look.gd`, `test_start_spot.gd` (eight scenes that join at once), `test_avatar_budget.gd` and `test_did_badge.gd`. Run at the verified commit.

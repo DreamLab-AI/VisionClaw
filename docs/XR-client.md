@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.40
+version: 0.1.41
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
   - "0.1.39 (2026-12-23): line citations refreshed on the merged tree; no rule changed. Only the citations by symbol name were rechecked; other line numbers here may be older."
   - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for community id 0 (none, or the first one found). Headless GUT and software-GL evidence only, no headset."
@@ -383,8 +384,20 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **Seeing.** `joined` lists who is there; `roster_reset` clears whoever was shown before. A lost connection
   and a change of room clear them too. Nobody is drawn before their first pose. Level of detail measures
   the head. A head nearer than 0.9 m fades and is gone at 0.5 m, with a ring on the floor in its place.
+- **What they look like (ADR-2239).** `person_look.gd` builds the meshes. The visor is the front of the head.
+  The body hangs from the head and turns with it; it has no arms, because none are tracked. Hands point
+  along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
+  colours and one of eight markings, the same on every headset; two people can share a look. The colours are
+  kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
+  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
+  in 4 draws, and up to 4 more draws for the name and badge.
+- **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
+  (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is
+  clear of them, and otherwise moves its own `XROrigin3D` to the first clear spot, facing the boxes, in the
+  dark. Once for a room, and not if the user has moved the rig, teleported, entered a volume or is holding something. A recentring by
+  the runtime moves the head within the rig and does not trigger it.
 - **Who it is.** The name is the person's own choice; with none set, the last four characters of their
-  key are added to it. The badge shows the end of the key and who checked it: "key checked by server" for every
+  key are added to it; it is cut at 24 characters. The badge shows the end of the key and who checked it: "key checked by server" for every
   peer. The tick is for a check this headset makes itself, and nothing does so yet.
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
