@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.30
+version: 0.1.31
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.31 (2026-12-23): `/ws/presence`: a room admits only keys with a role (ADR-2236); close code 4410 added; the `0x43` fan-out runs on a timer, leaves out the receiver's own pose, and is followed by a WebSocket ping that carries its sequence (ADR-2237). No frame layout changes."
   - "0.1.30 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; a `filter_update` that leaves out the linked-page scope keeps the session's, which starts as the stored `nodeFilter` setting; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
   - "0.1.28 (2026-12-22): every socket route passes the shared check in `ws_upgrade`; `/ws/mcp-relay` has no default target; `/api/client-logs` needs a signed-in user."
@@ -176,8 +177,11 @@ utf8][u64 timestamp_us LE][u8 transform_mask]` then present transforms (28 bytes
 head/left/right order. `transform_mask` bits: `head 0b001`, `left 0b010`, `right 0b100`
 (`wire.rs:18-20`) — a presence bitmask, not a count, so asymmetric hand presence round-trips.
 Server broadcast sibling-envelope for fan-out: `[0x43][u64 broadcast_seq LE][u32 room_id LE][u16
-user_count LE]` (`src/actors/presence_actor.rs:49`, client parse
-`xr-client/rust/src/presence.rs:144`).
+user_count LE]` (`PresenceActor::poses_for` in `src/actors/presence_actor.rs`, client parse
+`decode_sibling_frame` in `xr-client/rust/src/presence.rs`). It holds the poses of members other than
+the receiver that are newer than the last it was sent. The server follows it with a WebSocket `Ping` whose
+payload is `broadcast_seq` (u64 LE); the standard `Pong` echoes it and is the only acknowledgement
+(ADR-2237).
 
 ### `0x44` — Agent co-presence
 
@@ -297,7 +301,7 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
-| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` admits a key with a role, or for a private room one on its list (close 4403), and the room's member cap applies (close 4409); a newer session of the same key closes the older (4410) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
 | `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
