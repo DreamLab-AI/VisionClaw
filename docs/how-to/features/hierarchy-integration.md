@@ -15,6 +15,8 @@ difficulty-level: intermediate
 
 # Quick Integration Guide: Hierarchical Visualization
 
+> **Retired.** `HierarchyRenderer`, `SemanticZoomControls` and `useHierarchyData` are no longer in the client, so these steps cannot be followed. The class tree is in the control centre under Ontology › Browse.
+
 ## Quick Start (5 Minutes)
 
 ### Step 1: Import Components
