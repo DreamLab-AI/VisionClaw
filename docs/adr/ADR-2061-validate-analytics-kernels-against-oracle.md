@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -320,3 +320,9 @@ Governed changes since `f6ab36f32`:
 So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood) are those of the older kernel. The staged one takes `k` up to 32 and keeps 64 neighbours, ties included.
 
 **The decision holds:** the kernel the server runs has an oracle test. Checked by reading the diff; the GPU tests were not run for this stamp.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The single-pass LOF kernel is deleted; the staged LOF kernels the server runs keep their oracle test. K-means and PageRank sums gain barriers. No tolerance or fixture changes.
+
+**The decision holds.** The GPU crate's accuracy tests passed on an RTX A6000 with the change.

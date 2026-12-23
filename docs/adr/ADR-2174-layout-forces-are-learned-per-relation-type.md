@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -72,3 +72,9 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff a6d05ed1a..b188b0397 -
 The merged tree of the revamp branches. The Context's citations into `visionclaw_unified.cu`, `execution.rs` and `physics_config.rs` are corrected to the current lines. LinLog is still the default attraction, Hooke the alternative, and the semantic pass still adds its forces before integration. The new all-pairs repulsion path and the restarted anneal change neither attraction law. No learned parameter has reached the kernel.
 
 The decision, still proposed, does not depend on these changes. Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The changes to the kernel files are deletions of code nothing launched, plus the source of the community centres. No per-relation force, `SimParams` field, settings key or wire frame is added.
+
+**The decision holds.** Checked by reading the diff.

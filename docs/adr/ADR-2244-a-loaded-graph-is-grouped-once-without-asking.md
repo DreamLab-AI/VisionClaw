@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 579dacf5ed456a670eadffd888861a915ac3dd08
+verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -54,7 +54,7 @@ said whether that was ever fixed.
   size, then loads graphs of 10,676, 16,014, 10,676 and 9,909 nodes (the last with 234,862 directed links,
   about the live graph's size). It runs Leiden and Louvain on each and steps physics after every run.
   `compute-sanitizer --tool memcheck`: 0 errors, as for all 13 lifecycle tests.
-- `cargo test --lib`: 2,327 passed. New: `a_loaded_graph_is_grouped_unless_switched_off`,
+- `cargo test --lib`, stacked on the kernel clean-up: 2,309 passed. New: `a_loaded_graph_is_grouped_unless_switched_off`,
   `grouping_a_loaded_graph_is_retried_a_few_times_but_not_when_it_found_no_groups`,
   `an_automatic_run_repeats_the_last_chosen_community_run`.
 - The scheduling between the actors was read, not tested.

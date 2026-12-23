@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 01347f499aee2c650543db66c14e44edea6ae507
+verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -272,3 +272,9 @@ in `ptx_loader.rs` now requires the force kernels' `c_params` to be `SIM_PARAMS_
 from, including a path the operator names. A refused file is logged and named in the error. The content tag is still
 checked only for the baked file: the production `cuda-ptx` stage compiles with other flags, so its tag differs by
 design. A stale copy with the right settings size but older kernels is therefore still not detected.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+`build.rs` and `ptx_loader.rs` list five modules instead of nine. The ISA rewrite, the fallback and the validation are unchanged.
+
+**The decision holds.** Checked by reading the diff.

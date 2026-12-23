@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 579dacf5ed456a670eadffd888861a915ac3dd08
+verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -298,7 +298,7 @@ The merged tree of the revamp branches. `src/actors/graph_service_supervisor.rs`
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
-## Re-verified 2026-12-23 (`579dacf5e`, a loaded graph is grouped once)
+## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
 
 `graph_service_supervisor.rs` gains one scheduled community run per graph load, with at most five tries. No restart, backoff or supervision machinery returns.
 
