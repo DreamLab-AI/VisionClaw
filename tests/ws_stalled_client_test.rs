@@ -66,7 +66,10 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for Session {
 impl Handler<SendToClientBinary> for Session {
     type Result = ();
     fn handle(&mut self, m: SendToClientBinary, ctx: &mut Self::Context) {
-        ctx.binary(m.0);
+        // As `SocketFlowServer`: an empty frame only checks that the mailbox drains.
+        if !m.0.is_empty() {
+            ctx.binary(m.0);
+        }
     }
 }
 impl Handler<SendToClientText> for Session {
@@ -137,6 +140,9 @@ impl Actor for Reader {
 impl Handler<SendToClientBinary> for Reader {
     type Result = ();
     fn handle(&mut self, m: SendToClientBinary, _: &mut Self::Context) {
+        if m.0.is_empty() {
+            return;
+        }
         self.acknowledged.fetch_add(1, Ordering::SeqCst);
         self.coordinator.do_send(ClientBroadcastAck {
             sequence_id: u64::from_le_bytes(m.0[1..9].try_into().unwrap()),

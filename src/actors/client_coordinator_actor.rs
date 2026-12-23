@@ -58,6 +58,24 @@ pub struct ClientState {
     pub stream: ClientStream,
 }
 
+impl ClientState {
+    /// With no positions to send, a congested client is tried with an empty frame, which its
+    /// session drops. If the mailbox takes it the client is reading again and its clock stops; if
+    /// it is still full the clock runs on. Having nothing to send is no sign that a client reads:
+    /// other frames (agent actions, text) still pile up in front of one that does not.
+    fn check_recovered(&mut self) {
+        if self.congested_since.is_some()
+            && self
+                .addr
+                .binary
+                .try_send(SendToClientBinary(Vec::new()))
+                .is_ok()
+        {
+            self.congested_since = None;
+        }
+    }
+}
+
 /// Recompute the set of nodes one client is streamed: the visibility gate for that client's
 /// identity first (the same `visible_subgraph` the `/wss` initial load and the REST graph reads
 /// use), then the client's own node filter over that view. Returns the view.
@@ -489,8 +507,9 @@ impl ClientManager {
     /// Track congestion from one broadcast: start the clock for clients whose mailbox was full,
     /// stop it for clients it reached. A client that was not tried keeps its clock: another
     /// client's acknowledgement says nothing about this one. (The clock also stops on an
-    /// acknowledgement and when the stream finds nothing to send, so a client that recovered and
-    /// then went quiet is not evicted for a stall that is over.)
+    /// acknowledgement, and when there is nothing to send but the mailbox has room again
+    /// ([`ClientState::check_recovered`]), so a client that recovered and then went quiet is not
+    /// evicted for a stall that is over.)
     pub fn record_congestion(&mut self, result: &BroadcastResult, now: Instant) {
         for id in &result.congested_clients {
             if let Some(client) = self.clients.get_mut(id) {
@@ -504,10 +523,10 @@ impl ClientManager {
         }
     }
 
-    /// No client can be sent positions at present, so none can be stalling on them.
+    /// No client can be sent positions at present: see which congested ones have recovered.
     fn nothing_to_stream(&mut self) {
         for client in self.clients.values_mut() {
-            client.congested_since = None;
+            client.check_recovered();
         }
     }
 
@@ -677,7 +696,7 @@ impl ClientManager {
         };
         // Nothing is sent, and nothing the client holds is forgotten, until its set is computed.
         let Some(allowed) = client.filter.filtered_node_ids.as_ref() else {
-            client.congested_since = None;
+            client.check_recovered();
             return;
         };
         if client.stream.is_waiting(cx.now, cx.settings.ack_timeout) {
@@ -724,7 +743,7 @@ impl ClientManager {
             .stream
             .plan(cx.cache, &visible, &analytics_key, cx.settings);
         if ids.is_empty() {
-            client.congested_since = None;
+            client.check_recovered();
             return;
         }
         let chunk: Vec<BinaryNodeDataClient> = ids
@@ -2760,6 +2779,44 @@ mod tests {
                 assert_eq!(quiet.sent, 0, "it holds everything");
             }
             assert!(m.evict_stalled(t0 + Duration::from_secs(10)).is_empty());
+        }
+    }
+
+    /// Nothing to send is not proof that a client reads. Its clock used to stop on every tick once
+    /// the layout had settled, or while its node set was being recomputed, so a client that stopped
+    /// reading then was never evicted and its queue kept growing.
+    #[actix::test]
+    async fn a_client_that_stops_reading_is_evicted_even_with_no_positions_to_send() {
+        for (case, set_computed, policy) in [
+            ("settled", true, loaded()),
+            ("no node set", false, loaded()),
+            ("no classification", true, Default::default()),
+        ] {
+            let mut m = ClientManager::new();
+            let c = stalled_client(Duration::from_millis(100));
+            let id = m.register_client(c.recipients);
+            admit(&mut m, id);
+            let cache = cache_of(3);
+            let (set, mut seq) = (stream(100, 0.25, 60_000), 0u64);
+            pump_all_now(&mut m, &cache, &loaded(), &set, &mut seq);
+            m.acknowledge(id, seq);
+            if !set_computed {
+                m.get_client_mut(id).unwrap().filter.filtered_node_ids = None;
+            }
+            // Other frames fill the mailbox; the session never runs (no await here).
+            let t0 = Instant::now();
+            for _ in 0..40 {
+                let r = m.broadcast_to_all(vec![0u8; 8]);
+                m.record_congestion(&r, t0);
+                let quiet = pump_all_now(&mut m, &cache, &policy, &set, &mut seq);
+                assert_eq!(quiet.sent, 0, "{case}");
+            }
+            assert!(m.evict_stalled(t0 + Duration::from_millis(99)).is_empty());
+            assert_eq!(
+                m.evict_stalled(t0 + Duration::from_millis(100)),
+                vec![id],
+                "{case}"
+            );
         }
     }
 
