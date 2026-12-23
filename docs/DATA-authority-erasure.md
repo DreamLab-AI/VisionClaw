@@ -88,7 +88,12 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   `src/utils/mcp_connection.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
   default, or OpenAI when that provider is selected. A spoken task goes in full
-  to the agent runtime over MCP, which keeps its own records.
+  to the agent runtime over MCP, which keeps its own records. Two optional
+  services also receive the words when configured: the governed voice loop posts
+  the full transcript, with a signed kind-31402 action, to the voice-intent
+  producer (`src/services/voice_intent_client.rs`), and Jev is asked about the
+  transcript, up to 400 characters of it (`src/services/jev_voice.rs`). An
+  erasure request has to be passed on to each of them.
 - **Codescape** does keep words: a spoken utterance is a `Say` entry with its text
   in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
   files are kept, so an entry goes only when about 40 MB newer has been written;

@@ -1198,7 +1198,9 @@ impl SpeechService {
                                 format!("Successfully spawned {} agent in swarm {}.", agent_type, swarm_id)
                             }
                             Err(e) => {
-                                error!("Failed to spawn agent: {}", e);
+                                // Neither the type, which can be a word taken from speech, nor the
+                                // error, which may quote it; mcp_connection logs the error's code.
+                                error!("Failed to spawn an agent by voice");
                                 format!("Failed to spawn {} agent. Error: {}", agent_type, e)
                             }
                         }
@@ -1329,6 +1331,7 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     const SENTENCE: &str = "Remind Marguerite that the zirconium invoice is overdue";
+    const SPAWN: &str = "Spawn agent Marguerite";
     const CHILD: &str = "VISIONCLAW_TEST_SPOKEN_TASK_LOG";
 
     /// Keeps every line logged, at every level.
@@ -1348,7 +1351,7 @@ mod tests {
     static LOG: Capture = Capture(std::sync::Mutex::new(Vec::new()));
 
     /// An MCP server that quotes the request in its reply: as an error for the
-    /// first task, as a result after that.
+    /// first task and for every agent spawn, as a result after that.
     async fn echoing_mcp_server() -> u16 {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1363,9 +1366,10 @@ mod tests {
                     if request["method"] == "initialize" {
                         reply["result"] = json!({"protocolVersion": "2024-11-05"});
                     } else {
-                        tasks += 1;
                         let quoted = request["params"].clone();
-                        if tasks == 1 {
+                        let spawn = quoted["name"] == "agent_spawn";
+                        tasks += usize::from(quoted["name"] == "task_orchestrate");
+                        if spawn || tasks == 1 {
                             reply["error"] = json!({"code": -32001, "message": quoted.to_string()});
                         } else {
                             reply["result"] = json!({"taskId": "t-1", "echo": quoted});
@@ -1408,13 +1412,22 @@ mod tests {
         assert!(replies[0].starts_with("Failed to execute"), "{replies:?}");
         assert!(replies[1].contains("t-1"), "{replies:?}");
 
+        // The type of agent asked for can be any word that was said.
+        let command = VoiceCommand::parse(SPAWN, "session".into()).unwrap();
+        debug!("{}", describe_intent(&command.parsed_intent));
+        let context = Arc::new(VoiceContextManager::new());
+        let reply =
+            SpeechService::execute_voice_command_with_context(command, context, &caller).await;
+        assert!(reply.starts_with("Failed to spawn"), "{reply}");
+
         let lines = LOG.0.lock().unwrap().clone();
         let said: Vec<_> = lines
             .iter()
             .filter(|l| {
-                ["Marguerite", "zirconium", "invoice"]
+                let line = l.to_lowercase();
+                ["marguerite", "zirconium", "invoice"]
                     .iter()
-                    .any(|w| l.contains(w))
+                    .any(|w| line.contains(w))
             })
             .collect();
         assert!(said.is_empty(), "the log repeats what was said: {said:#?}");
