@@ -72,10 +72,8 @@ pub use graph::{
 
 // Phase 5: New hexagonal architecture services
 pub mod physics_service;
-pub mod semantic_service;
 
 pub use physics_service::PhysicsService;
-pub use semantic_service::SemanticService;
 
 // ADR-2066: the Phase 7 `InferenceService` (formerly `inference_service`) was
 // never constructed anywhere — dead code alongside `src/handlers/inference_handler.rs`

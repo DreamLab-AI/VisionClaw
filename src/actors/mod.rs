@@ -44,7 +44,6 @@ pub mod messages;
 pub mod messaging;
 pub mod multi_mcp_visualization_actor;
 pub mod ontology_actor;
-pub mod semantic_processor_actor;
 pub mod task_orchestrator_actor;
 pub mod workspace_actor;
 // PRD-008 §5.3 — per-room XR presence broadcast actor
@@ -75,9 +74,6 @@ pub use ontology_actor::{
 };
 pub use optimized_settings_actor::OptimizedSettingsActor;
 pub use physics_orchestrator_actor::PhysicsOrchestratorActor;
-pub use semantic_processor_actor::{
-    AISemanticFeatures, SemanticProcessorActor, SemanticProcessorConfig, SemanticStats,
-};
 pub use task_orchestrator_actor::{
     CreateTask, GetSystemStatus, GetTaskStatus, InterruptAgentTask, InterruptError,
     ListActiveTasks, StopTask, SystemStatusInfo, TaskOrchestratorActor, TaskState,

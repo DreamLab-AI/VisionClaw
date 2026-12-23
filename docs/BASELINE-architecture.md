@@ -182,13 +182,14 @@ started directly in `AppState` (`src/app_state.rs:709`) and rebound into the
 supervisor via `SetClientCoordinatorAddr` (`src/app_state.rs:944` region) because
 the supervisor's own child has an empty client registry. Peer actors started in
 `AppState`: `MetadataActor` (`:802`), `AgentBeamActor` (`:719`, fans 0x23 agent
-frames), plus `OntologyActor`, `SemanticProcessorActor`, `MetadataActor`,
+frames), plus `OntologyActor`, `MetadataActor`,
 `OptimizedSettingsActor`, `WorkspaceActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).
-`SemanticProcessorActor` is started by `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:719`), not by `AppState`; `MultiMcpVisualizationActor` is declared in `src/actors/mod.rs` but started nowhere in `src/` (2026-09-06 grep) — a removal candidate for the next dead-code pass.
+`/api/semantic/*` has no actor: `semantic_handler.rs` runs the CPU analytics over the
+caller's view on a blocking thread, and answers 501 for an algorithm with no implementation.
+`MultiMcpVisualizationActor` is declared in `src/actors/mod.rs` but started nowhere in `src/` (2026-09-06 grep) — a removal candidate for the next dead-code pass.
 
 `GraphServiceSupervisor` is now the **only** supervision mechanism. Two others existed and both
 were dead; `ADR-2045` removed them. A generic restart supervisor (`SupervisorActor`, formerly

@@ -1,7 +1,7 @@
 //! Graph Service Supervisor - Lightweight supervisor for managing graph service actors
 //!
 //! This module implements a supervisor pattern that:
-//! - Spawns and manages 4 child actors (GraphState, Physics, Semantic, Client)
+//! - Spawns and manages 3 child actors (GraphState, Physics, Client)
 //! - Routes messages to appropriate actors based on message type
 //! - Handles actor restarts on failure with configurable policies
 //! - Coordinates inter-actor communication and state synchronization
@@ -13,7 +13,6 @@
 //! GraphServiceSupervisor
 //! ├── GraphStateActor          (State management & persistence)
 //! ├── PhysicsOrchestratorActor (Physics simulation & GPU compute)
-//! ├── SemanticProcessorActor   (Semantic analysis & AI features)
 //! └── ClientCoordinatorActor   (WebSocket & client management)
 //! ```
 //!
@@ -29,7 +28,6 @@
 //! Messages are routed based on their type:
 //! - Graph operations → GraphStateActor
 //! - Physics/GPU operations → PhysicsOrchestratorActor
-//! - Semantic analysis → SemanticProcessorActor
 //! - Client management → ClientCoordinatorActor
 
 use actix::dev::{MessageResponse, OneshotSender};
@@ -42,7 +40,7 @@ use std::time::{Duration, Instant};
 
 use crate::actors::graph_state_actor::GraphStateActor;
 use crate::actors::{
-    ClientCoordinatorActor, GPUManagerActor, PhysicsOrchestratorActor, SemanticProcessorActor,
+    ClientCoordinatorActor, GPUManagerActor, PhysicsOrchestratorActor,
 };
 // Removed unused import - we don't use graph_messages types for handlers
 use crate::actors::messages as msgs;
@@ -334,7 +332,6 @@ pub struct ActorInfo {
 pub enum ActorType {
     GraphState,
     PhysicsOrchestrator,
-    SemanticProcessor,
     ClientCoordinator,
 }
 
@@ -422,7 +419,6 @@ pub struct GraphServiceSupervisor {
     // Child actor addresses
     graph_state: Option<Addr<GraphStateActor>>,
     physics: Option<Addr<PhysicsOrchestratorActor>>,
-    semantic: Option<Addr<SemanticProcessorActor>>,
     client: Option<Addr<ClientCoordinatorActor>>,
 
     /// The real-agent `0x23` producer (ADR-2142 amendment 2026-11-01): swarm rosters and
@@ -518,7 +514,6 @@ impl GraphServiceSupervisor {
         Self {
             graph_state: None,
             physics: None,
-            semantic: None,
             client: None,
             gpu_manager: None,
             fc_subscribed_physics: false,
@@ -689,20 +684,6 @@ impl GraphServiceSupervisor {
         );
 
         self.actor_info.insert(
-            ActorType::SemanticProcessor,
-            ActorInfo {
-                name: "SemanticProcessor".to_string(),
-                actor_type: ActorType::SemanticProcessor,
-                health: ActorHealth::Unknown,
-                last_heartbeat: None,
-                restart_count: 0,
-                last_restart: None,
-                message_buffer: Vec::new(),
-                stats: ActorStats::default(),
-            },
-        );
-
-        self.actor_info.insert(
             ActorType::ClientCoordinator,
             ActorInfo {
                 name: "ClientCoordinator".to_string(),
@@ -718,7 +699,6 @@ impl GraphServiceSupervisor {
 
         self.start_actor(ActorType::ClientCoordinator, ctx);
         self.start_actor(ActorType::PhysicsOrchestrator, ctx);
-        self.start_actor(ActorType::SemanticProcessor, ctx);
         self.start_actor(ActorType::GraphState, ctx);
 
         // Health check interval for detecting stale heartbeats
@@ -737,7 +717,6 @@ impl GraphServiceSupervisor {
             let actor_types = [
                 (ActorType::GraphState, act.graph_state.is_some()),
                 (ActorType::PhysicsOrchestrator, act.physics.is_some()),
-                (ActorType::SemanticProcessor, act.semantic.is_some()),
                 (ActorType::ClientCoordinator, act.client.is_some()),
             ];
 
@@ -753,7 +732,7 @@ impl GraphServiceSupervisor {
             }
         });
 
-        self.supervision_stats.actors_supervised = 4;
+        self.supervision_stats.actors_supervised = 3;
         info!("All supervised actors initialized successfully");
     }
 
@@ -780,13 +759,6 @@ impl GraphServiceSupervisor {
                 let actor = PhysicsOrchestratorActor::new(params, None, None).start();
                 self.physics = Some(actor);
                 self.fc_subscribed_physics = false;
-            }
-            ActorType::SemanticProcessor => {
-                let config = Some(
-                    crate::actors::semantic_processor_actor::SemanticProcessorConfig::default(),
-                );
-                let actor = SemanticProcessorActor::new(config).start();
-                self.semantic = Some(actor);
             }
             ActorType::ClientCoordinator => {
                 let actor = ClientCoordinatorActor::new().start();
@@ -890,12 +862,10 @@ impl GraphServiceSupervisor {
 
         self.graph_state = None;
         self.physics = None;
-        self.semantic = None;
         self.client = None;
 
         self.start_actor(ActorType::GraphState, ctx);
         self.start_actor(ActorType::PhysicsOrchestrator, ctx);
-        self.start_actor(ActorType::SemanticProcessor, ctx);
         self.start_actor(ActorType::ClientCoordinator, ctx);
     }
 

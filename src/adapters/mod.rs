@@ -8,16 +8,11 @@
 //! Still in webxr (actor / utils deps — resolved in Phase A3):
 //! - `actor_graph_repository` (actors::graph_state_actor)
 //! - `actix_physics_adapter` (actors::physics_orchestrator_actor)
-//! - `actix_semantic_adapter` (actors::semantic_processor_actor)
-//! - `gpu_semantic_analyzer` (utils::unified_gpu_compute)
 //! - `oxigraph_graph_repository` (actors::graph_actor + utils::socket_flow_messages)
 //! - `physics_orchestrator_adapter` (actors::*)
 //! - `sqlite_settings_repository` (config::AppFullSettings)
 
 pub mod actor_graph_repository;
-
-#[cfg(feature = "gpu")]
-pub mod gpu_semantic_analyzer;
 
 /// ADR-090 shim — canonical source is visionclaw-adapters.
 pub mod whelk_inference_engine {
@@ -36,14 +31,10 @@ pub mod oxigraph_ontology_repository {
 
 #[cfg(feature = "gpu")]
 pub mod actix_physics_adapter;
-pub mod actix_semantic_adapter;
 
 pub mod physics_orchestrator_adapter;
 
 pub use actor_graph_repository::ActorGraphRepository;
-
-#[cfg(feature = "gpu")]
-pub use gpu_semantic_analyzer::GpuSemanticAnalyzerAdapter;
 
 // Canonical persistence adapters (ADR-11)
 pub mod oxigraph_graph_repository;
@@ -79,7 +70,6 @@ pub use whelk_inference_engine::WhelkInferenceEngine;
 
 #[cfg(feature = "gpu")]
 pub use actix_physics_adapter::ActixPhysicsAdapter;
-pub use actix_semantic_adapter::ActixSemanticAdapter;
 
 #[cfg(test)]
 mod tests;
