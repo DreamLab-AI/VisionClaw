@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -262,3 +262,9 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `src/handlers/socket_flow_handler/filter_auth.rs`: the merge brings in the stored-role and sign-in changes made on the branches. `try_dev_bypass` and its compile-time and run-time conditions are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+Compose's default role is Viewer and the request extractor derives the pin right from the role (ADR-2245). The bypass itself is untouched.
+
+**The decision holds.**

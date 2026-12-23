@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -524,3 +524,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. The profiles and their flags are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`demo-open` and `single-tenant` accept `viewer` or `editor` as the default role; `demo-open` also requires `PUBLIC_DEMO=read-only` (ADR-2245). There are still three profiles. Compose no longer matches `demo-open` by itself.
+
+**The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -304,3 +304,9 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The `dev-auth` feature and the hygiene stub are untouched. **The decision holds.**
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`security_profile.rs` gains one flag and a list of accepted values (ADR-2245). The release build check is untouched.
+
+**The decision holds.**

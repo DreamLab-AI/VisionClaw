@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -337,3 +337,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. Role lookup still answers Viewer on an error.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+ADR-2245 tightens defaults: unsigned ontology writes are refused unless an operator allows them, and `demo-open` must also declare `PUBLIC_DEMO=read-only`. Nothing is widened by a missing flag.
+
+**The decision holds.**

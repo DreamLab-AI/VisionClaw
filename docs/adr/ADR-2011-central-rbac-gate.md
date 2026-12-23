@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -186,3 +186,9 @@ Two changes to `required_level`. `POST /api/bots/settings-command` needs `WriteS
 ## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
 
 `api_routes::mount` now places one more layer in front of the whole route table, outside the gate: an upgrade to a route that is not a listed socket is answered 400 (`src/middleware/listed_sockets.rs`). No level changes. The decision holds.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+One exception is added to the write rule: `POST /api/graph-export` needs a signed-in caller, so Viewers can export (ADR-2245). Every other write still needs `WriteGraph`; a gate test covers both.
+
+**The decision holds.**

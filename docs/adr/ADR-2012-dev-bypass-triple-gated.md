@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: e2d81189c2642d2f613f60f6dfa17143f6fa08a4
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -191,3 +191,9 @@ The decision holds.
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
 `rbac_gate.rs` changes only as recorded in ADR-2011. One effect here: where `RBAC_PUBLIC_READS` is off, the gate no longer signs a development caller in on the five `/api` sockets; those open to such a caller only under `ALLOW_INSECURE_DEFAULTS`, as every other socket does. No gate of the bypass is widened. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`rbac_gate.rs` gains the export rule (ADR-2245). The development token and report mode are untouched.
+
+**The decision holds.**
