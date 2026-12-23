@@ -1357,6 +1357,7 @@ func _ready() -> void:
 	if _presence_client != null:
 		_presence_client.connect("avatar_joined", Callable(self, "_on_avatar_joined"))
 		_presence_client.connect("avatar_left", Callable(self, "_on_avatar_left"))
+		_presence_client.connect("roster_reset", Callable(self, "_clear_avatars"))
 		_presence_client.connect("avatar_pose_updated", Callable(self, "_on_avatar_pose_updated"))
 		if _presence_client.has_signal("connection_changed"):
 			_presence_client.connect("connection_changed", Callable(self, "_on_presence_connection_changed"))
@@ -3227,6 +3228,8 @@ func _clear_graph_mirror() -> void:
 func _connect_presence() -> void:
 	if _presence_client == null:
 		return
+	# Another session, perhaps of another room: nobody from the last one is known to be here.
+	_clear_avatars()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
 	if _presence_client.has_method("join"):
@@ -5012,6 +5015,8 @@ func _on_presence_connection_changed(connected: bool) -> void:
 		_presence_reconnect_attempts = 0
 		_presence_reconnect_timer = -1.0
 	else:
+		# Who is in the room is not known while it cannot be heard.
+		_clear_avatars()
 		_schedule_presence_reconnect()
 
 
@@ -5047,6 +5052,8 @@ func _recompute_instance_budgets() -> void:
 
 
 func _on_avatar_joined(did: String, display_name: String, avatar_id: String) -> void:
+	# The same person again, on a new session: one body, not two.
+	_on_avatar_left(avatar_id)
 	var template: PackedScene = load(AVATAR_TEMPLATE_PATH)
 	if template == null:
 		push_warning("Avatar template missing")
@@ -5081,6 +5088,11 @@ func _on_avatar_left(avatar_id: String) -> void:
 	_avatars.erase(avatar_id)
 	av.queue_free()
 	emit_signal("avatar_count_changed", _avatars.size())
+
+
+func _clear_avatars() -> void:
+	for avatar_id: String in _avatars.keys():
+		_on_avatar_left(avatar_id)
 
 
 func _on_avatar_pose_updated(

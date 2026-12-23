@@ -374,6 +374,42 @@ func test_graph_scene_avatar_leave_removes_child():
 	await get_tree().process_frame
 
 
+func test_joining_twice_leaves_one_avatar():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+	scene._on_avatar_joined("did:nostr:abc123", "Alice B", "avatar_001")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(scene.avatar_spawner.get_child_count(), 1, "one body for one person")
+	assert_eq(scene._avatars["avatar_001"].get_node("Head/Nameplate").text, "Alice B", "the newer name")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_a_lost_connection_or_a_new_session_leaves_no_avatars():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	watch_signals(scene)
+	for end: Callable in [
+		func() -> void: scene._presence_client.emit_signal("connection_changed", false),
+		func() -> void: scene._presence_client.emit_signal("roster_reset"),
+		func() -> void: scene._connect_presence(),
+	]:
+		scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+		scene._on_avatar_joined("did:nostr:def456", "Bob", "avatar_002")
+		end.call()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(scene._avatars.is_empty(), "nobody is listed")
+		assert_eq(scene.avatar_spawner.get_child_count(), 0, "nobody is drawn")
+		assert_signal_emitted_with_parameters(scene, "avatar_count_changed", [0])
+	scene.queue_free()
+	await get_tree().process_frame
+
+
 func test_graph_scene_avatar_leave_nonexistent_is_safe():
 	var packed: PackedScene = load("res://scenes/GraphScene.tscn")
 	var scene: Node3D = packed.instantiate()

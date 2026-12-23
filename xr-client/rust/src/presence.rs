@@ -20,6 +20,7 @@
 // (176 bytes); that generated code is outside this crate's control.
 #![allow(clippy::result_large_err)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -437,8 +438,70 @@ pub enum PresenceInbound {
     },
 }
 
+/// Someone else in the room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Peer {
+    pub avatar_id: String,
+    pub did: String,
+    pub display_name: String,
+}
+
+/// Which avatar each `local_id` in a pose frame stands for, in the present session.
+#[derive(Debug, Default)]
+pub struct Roster {
+    avatars: HashMap<u32, String>,
+}
+
+impl Roster {
+    /// Forget everyone: the session is over, or another begins.
+    pub fn clear(&mut self) {
+        self.avatars.clear();
+    }
+
+    /// Start again from the room as `joined` describes it, and return everyone else in it. The
+    /// server lists the joiner too, as `own_avatar_id`. A member whose key is malformed has no
+    /// avatar and is left out.
+    pub fn start(&mut self, own_avatar_id: &str, members: &[MemberDescriptor]) -> Vec<Peer> {
+        self.clear();
+        let mut peers = Vec::with_capacity(members.len());
+        for member in members {
+            let Ok(did) = Did::parse(member.did.clone()) else {
+                continue;
+            };
+            let avatar_id = AvatarId::from_did(&did).as_str().to_owned();
+            if avatar_id == own_avatar_id {
+                continue;
+            }
+            self.joined(member.local_id, &avatar_id);
+            peers.push(Peer {
+                avatar_id,
+                did: member.did.clone(),
+                display_name: member.display_name.clone(),
+            });
+        }
+        peers
+    }
+
+    /// `avatar_id` has come in, and its poses carry `local_id`.
+    pub fn joined(&mut self, local_id: Option<u32>, avatar_id: &str) {
+        if let Some(id) = local_id {
+            self.avatars.insert(id, avatar_id.to_owned());
+        }
+    }
+
+    /// `avatar_id` has gone.
+    pub fn left(&mut self, avatar_id: &str) {
+        self.avatars.retain(|_, avatar| avatar != avatar_id);
+    }
+
+    /// Whose pose `local_id` is.
+    pub fn avatar(&self, local_id: u32) -> Option<&str> {
+        self.avatars.get(&local_id).map(String::as_str)
+    }
+}
+
 #[cfg(not(test))]
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
@@ -449,14 +512,18 @@ pub struct PresenceClientNode {
     inbox: Arc<Mutex<VecDeque<PresenceInbound>>>,
     outbound: Option<tokio::sync::mpsc::UnboundedSender<PoseFrame>>,
     handle: Option<crate::transport::ConnHandle>,
-    /// Maps the server's per-pose `local_id` to the avatar URN announced at join.
-    local_to_avatar: HashMap<u32, String>,
+    roster: Roster,
     base: Base<RefCounted>,
 }
 
 #[cfg(not(test))]
 #[godot_api]
 impl PresenceClientNode {
+    /// A session has begun: whoever was shown before may be gone. `avatar_joined` follows for each
+    /// person already in the room.
+    #[signal]
+    fn roster_reset();
+
     #[signal]
     fn avatar_joined(did: GString, display_name: GString, avatar_id: GString);
 
@@ -488,7 +555,7 @@ impl PresenceClientNode {
             inbox: Arc::new(Mutex::new(VecDeque::new())),
             outbound: None,
             handle: None,
-            local_to_avatar: HashMap::new(),
+            roster: Roster::default(),
             base,
         })
     }
@@ -504,6 +571,8 @@ impl PresenceClientNode {
         display_name: GString,
         secret_hex: GString,
     ) {
+        // An inbox of its own: what an earlier session still has to say is not about this one.
+        self.close();
         let (handle, tx) = crate::transport::spawn_presence(
             url.to_string(),
             room_urn.to_string(),
@@ -521,6 +590,8 @@ impl PresenceClientNode {
             h.abort();
         }
         self.outbound = None;
+        self.inbox = Arc::new(Mutex::new(VecDeque::new()));
+        self.roster.clear();
     }
 
     /// Queue a local pose for transmission as a 0x43 frame. No-op before join.
@@ -585,15 +656,15 @@ impl PresenceClientNode {
                     .emit_signal("connection_changed", &[Variant::from(true)]);
             }
             PresenceInbound::Disconnected => {
+                self.roster.clear();
                 self.base_mut()
                     .emit_signal("connection_changed", &[Variant::from(false)]);
             }
-            PresenceInbound::Joined { members, .. } => {
-                for m in &members {
-                    if let Some(id) = m.local_id {
-                        self.local_to_avatar
-                            .insert(id, member_avatar_urn(m).unwrap_or_default());
-                    }
+            PresenceInbound::Joined { avatar_id, members } => {
+                let peers = self.roster.start(&avatar_id, &members);
+                self.base_mut().emit_signal("roster_reset", &[]);
+                for peer in peers {
+                    self.emit_joined(peer);
                 }
             }
             PresenceInbound::AvatarJoined {
@@ -602,20 +673,15 @@ impl PresenceClientNode {
                 did,
                 display_name,
             } => {
-                if let Some(id) = local_id {
-                    self.local_to_avatar.insert(id, avatar_id.clone());
-                }
-                self.base_mut().emit_signal(
-                    "avatar_joined",
-                    &[
-                        Variant::from(GString::from(did)),
-                        Variant::from(GString::from(display_name)),
-                        Variant::from(GString::from(avatar_id)),
-                    ],
-                );
+                self.roster.joined(local_id, &avatar_id);
+                self.emit_joined(Peer {
+                    avatar_id,
+                    did,
+                    display_name,
+                });
             }
             PresenceInbound::AvatarLeft { avatar_id } => {
-                self.local_to_avatar.retain(|_, v| v != &avatar_id);
+                self.roster.left(&avatar_id);
                 self.base_mut()
                     .emit_signal("avatar_left", &[Variant::from(GString::from(avatar_id))]);
             }
@@ -627,12 +693,23 @@ impl PresenceClientNode {
         }
     }
 
+    fn emit_joined(&mut self, peer: Peer) {
+        self.base_mut().emit_signal(
+            "avatar_joined",
+            &[
+                Variant::from(GString::from(peer.did)),
+                Variant::from(GString::from(peer.display_name)),
+                Variant::from(GString::from(peer.avatar_id)),
+            ],
+        );
+    }
+
     fn emit_batch(&mut self, batch: &SiblingBatch) {
         for pose in &batch.poses {
             let avatar_id = self
-                .local_to_avatar
-                .get(&pose.local_id)
-                .cloned()
+                .roster
+                .avatar(pose.local_id)
+                .map(str::to_owned)
                 .unwrap_or_else(|| pose.local_id.to_string());
             let head = &pose.frame.head;
             let pos = Vector3::new(head.position[0], head.position[1], head.position[2]);
@@ -682,13 +759,6 @@ fn transform_of(pos: Vector3, rot: Quaternion) -> Transform {
     }
 }
 
-#[cfg(not(test))]
-fn member_avatar_urn(m: &MemberDescriptor) -> Option<String> {
-    Did::parse(m.did.clone())
-        .ok()
-        .map(|did| AvatarId::from_did(&did).as_str().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -715,6 +785,43 @@ mod tests {
             "members": []
         })
         .to_string()
+    }
+
+    fn member(hex_digit: &str, local_id: u32) -> MemberDescriptor {
+        MemberDescriptor {
+            did: format!("did:nostr:{}", hex_digit.repeat(64)),
+            display_name: format!("member {hex_digit}"),
+            model_uri: None,
+            local_id: Some(local_id),
+        }
+    }
+
+    #[test]
+    fn a_late_joiner_is_told_of_everyone_but_themself() {
+        let own = format!("urn:visionclaw:avatar:{}", "a".repeat(64));
+        let mut roster = Roster::default();
+        let mut malformed = member("d", 9);
+        malformed.did = "did:web:example".into();
+        let members = [member("b", 1), member("a", 3), malformed, member("c", 2)];
+        let peers = roster.start(&own, &members);
+        let names: Vec<_> = peers.iter().map(|p| p.display_name.as_str()).collect();
+        assert_eq!(names, ["member b", "member c"]);
+        assert_eq!(roster.avatar(1), Some(peers[0].avatar_id.as_str()));
+        assert_eq!(roster.avatar(3), None, "one's own pose is nobody's");
+    }
+
+    #[test]
+    fn a_new_session_keeps_nobody_from_the_last() {
+        let own = format!("urn:visionclaw:avatar:{}", "a".repeat(64));
+        let mut roster = Roster::default();
+        roster.start(&own, &[member("b", 1), member("c", 2)]);
+        // Ids are given out afresh, so an old one may now be someone else's.
+        let peers = roster.start(&own, &[member("c", 1)]);
+        assert_eq!(peers.len(), 1);
+        assert_eq!(roster.avatar(1), Some(peers[0].avatar_id.as_str()));
+        assert_eq!(roster.avatar(2), None);
+        roster.left(&peers[0].avatar_id);
+        assert_eq!(roster.avatar(1), None);
     }
 
     #[tokio::test]
