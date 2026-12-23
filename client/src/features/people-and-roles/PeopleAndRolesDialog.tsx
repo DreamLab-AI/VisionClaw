@@ -35,6 +35,9 @@ const BUTTON =
 const PRIMARY =
   'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
+const DANGER =
+  'rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 interface Change {
   pubkey: string;
   current: Role | undefined;
@@ -117,7 +120,7 @@ const RoleRow: React.FC<{
         {mayChange ? (
           <select
             aria-label={`Role of ${short}`}
-            className={FIELD}
+            className={`${FIELD} min-w-[6.5rem]`}
             value={chosen}
             disabled={busy}
             onChange={(e) => setChosen(e.target.value as Role)}
@@ -165,19 +168,21 @@ const RoleRow: React.FC<{
   );
 };
 
-const Confirm: React.FC<{ change: Change | null; me: Me; onAnswer: (yes: boolean) => void }> = ({
-  change,
-  me,
-  onAnswer,
-}) => {
+const Confirm: React.FC<{
+  change: Change | null;
+  me: Me;
+  onAnswer: (yes: boolean) => void;
+  onClosed: () => void;
+}> = ({ change, me, onAnswer, onClosed }) => {
   const cancel = useRef<HTMLButtonElement>(null);
   if (!change) return null;
-  const who = change.pubkey === me.pubkey ? 'your own account' : shortNpub(change.pubkey);
+  const short = shortNpub(change.pubkey);
+  const who = change.pubkey === me.pubkey ? `your own account (${short})` : short;
   const removing = change.next === null;
   const title = removing ? 'Remove this role?' : 'Change an owner?';
   const what = removing
-    ? `Remove the ${ROLE_NAME[change.current!]} role from ${who} (${shortNpub(change.pubkey)}). Without a role they cannot enter shared headset rooms that ask for one.`
-    : `Make ${who} (${shortNpub(change.pubkey)}) ${ROLE_NAME[change.next!]}${change.current ? ` instead of ${ROLE_NAME[change.current]}` : ''}.`;
+    ? `Remove the ${ROLE_NAME[change.current!]} role from ${who}. Without a role they cannot enter shared headset rooms that ask for one.`
+    : `Make ${who} ${ROLE_NAME[change.next!]}${change.current ? ` instead of ${ROLE_NAME[change.current]}` : ''}.`;
   const own = change.pubkey === me.pubkey ? ' This is your own role: you may lose access to this screen.' : '';
 
   return (
@@ -185,6 +190,10 @@ const Confirm: React.FC<{ change: Change | null; me: Me; onAnswer: (yes: boolean
       <DialogContent
         role="alertdialog"
         className="max-w-md"
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          onClosed();
+        }}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           cancel.current?.focus();
@@ -196,7 +205,7 @@ const Confirm: React.FC<{ change: Change | null; me: Me; onAnswer: (yes: boolean
           <button ref={cancel} type="button" className={BUTTON} onClick={() => onAnswer(false)}>
             Cancel
           </button>
-          <button type="button" className={PRIMARY} onClick={() => onAnswer(true)}>
+          <button type="button" className={removing ? DANGER : PRIMARY} onClick={() => onAnswer(true)}>
             {removing ? 'Yes, remove role' : 'Yes, change role'}
           </button>
         </div>
@@ -218,6 +227,8 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
   const [newRole, setNewRole] = useState<Role>('viewer');
   const [pending, setPending] = useState<Change | null>(null);
   const roleSelect = useRef<HTMLSelectElement>(null);
+  const asker = useRef<HTMLElement | null>(null);
+  const messages = useRef<HTMLDivElement>(null);
 
   /** Read the list. A lost right to read it takes the list, and so the controls, away. */
   const load = useCallback(async (): Promise<Failure | null> => {
@@ -271,8 +282,10 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
   };
 
   const request = (change: Change) => {
-    if (changeNeedsConfirm(change.current, change.next)) setPending(change);
-    else void apply(change);
+    if (changeNeedsConfirm(change.current, change.next)) {
+      asker.current = document.activeElement as HTMLElement | null;
+      setPending(change);
+    } else void apply(change);
   };
 
   const onKeyText = (value: string) => {
@@ -319,16 +332,19 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
         </p>
       </dl>
 
-      {failure && (
-        <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
-          <span>{failure.message}</span>
-          {(failure.kind === 'unreachable' || failure.kind === 'failed') && !rows && (
-            <button type="button" className={BUTTON} onClick={() => void reload()}>Try again</button>
-          )}
+      {/* Stays in view: the row that was acted on may be far down a scrolling list. */}
+      <div ref={messages} tabIndex={-1} className={failure || notice || busy ? 'sticky top-0 z-10 rounded-md bg-background' : 'sr-only'}>
+        {failure && (
+          <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
+            <span>{failure.message}</span>
+            {(failure.kind === 'unreachable' || failure.kind === 'failed') && !rows && (
+              <button type="button" className={BUTTON} onClick={() => void reload()}>Try again</button>
+            )}
+          </div>
+        )}
+        <div role="status" className={notice || busy ? 'rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm' : 'sr-only'}>
+          {busy ? 'Waiting for your signer and the server…' : notice}
         </div>
-      )}
-      <div role="status" className={notice ? 'rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm' : 'sr-only'}>
-        {busy ? 'Waiting for your signer and the server…' : notice}
       </div>
 
       {loading && <p className="text-sm text-muted-foreground">Reading roles…</p>}
@@ -356,7 +372,7 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
                 Role to give
                 <select
                   ref={roleSelect}
-                  className={FIELD}
+                  className={`${FIELD} min-w-[6.5rem]`}
                   value={newRole}
                   disabled={busy}
                   onChange={(e) => setNewRole(e.target.value as Role)}
@@ -432,6 +448,12 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
       <Confirm
         change={pending}
         me={me}
+        onClosed={() => {
+          // Back to the button that asked; if the change has disabled or removed it, to the outcome.
+          const button = asker.current as HTMLButtonElement | null;
+          if (button?.isConnected && !button.disabled) button.focus();
+          else messages.current?.focus();
+        }}
         onAnswer={(yes) => {
           const change = pending;
           setPending(null);

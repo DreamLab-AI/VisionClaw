@@ -21,11 +21,12 @@ const auth = vi.hoisted(() => {
   };
 });
 
+const devMode = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
 vi.mock('../../../services/nostrAuthService', () => ({
   nostrAuth: {
     getCurrentAuthState: () => auth.state.current,
-    isDevMode: () => false,
+    isDevMode: () => devMode.on,
     onAuthStateChanged: (l: (s: unknown) => void) => {
       auth.listeners.add(l);
       l(auth.state.current);
@@ -99,6 +100,7 @@ beforeEach(() => {
   users = [row(OWNER, 'owner', 'bootstrap:env'), row(ADMIN, 'admin'), row(EDITOR, 'editor')];
   pairings = [];
   listFailure = null;
+  devMode.on = false;
 });
 afterEach(() => {
   cleanup();
@@ -133,6 +135,19 @@ describe('who sees it', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
+  });
+
+  it('keeps the way in when the same sign-in is announced again', async () => {
+    myRole = 'owner';
+    serve(OWNER);
+    // The development sign-in: the tab's key is a stand-in, and the server answers as its own user.
+    devMode.on = true;
+    auth.state.current = { authenticated: true, user: { pubkey: NEWCOMER } };
+    render(<PeopleAndRoles />);
+    await screen.findByRole('button', { name: 'People and roles' });
+    act(() => auth.set({ authenticated: true, user: { pubkey: NEWCOMER } }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'People and roles' })).toBeTruthy();
   });
 
   it('can be opened from the command palette, and is withdrawn on sign-out', async () => {
@@ -262,6 +277,21 @@ describe('giving a role', () => {
   });
 });
 
+describe('while a change is waiting to be signed', () => {
+  it('says so, and offers no second change', async () => {
+    await open();
+    let finish!: (v: unknown) => void;
+    api.put.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.click(grant());
+    expect(screen.getByRole('status').textContent).toContain('Waiting for your signer');
+    expect(screen.getByRole('status').closest('.sr-only')).toBeNull();
+    expect((grant() as HTMLButtonElement).disabled).toBe(true);
+    expect((within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish({ data: {} }));
+  });
+});
+
 describe('changing and removing', () => {
   it('changes an ordinary role without asking', async () => {
     await open();
@@ -281,6 +311,15 @@ describe('changing and removing', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the button that asked, when cancelled', async () => {
+    await open();
+    const remove = within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ });
+    remove.focus();
+    fireEvent.click(remove);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(remove));
   });
 
   it('confirms before removing, then says what the person can no longer do', async () => {

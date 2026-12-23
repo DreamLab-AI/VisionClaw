@@ -8,7 +8,9 @@ import { nostrAuth, type AuthState } from '../../services/nostrAuthService';
 import { fetchMe, type Me } from './rolesApi';
 
 export function useMyRole(): { me: Me | null; refresh: () => void } {
-  const [me, setMe] = useState<Me | null>(null);
+  // The answer is kept with the sign-in it was asked for, so that an account change can never
+  // show the previous person's role, and a repeated notice of the same sign-in changes nothing.
+  const [answer, setAnswer] = useState<{ askedFor: string; me: Me } | null>(null);
   const [signedIn, setSignedIn] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const known = useRef(false);
@@ -17,8 +19,8 @@ export function useMyRole(): { me: Me | null; refresh: () => void } {
     () =>
       nostrAuth.onAuthStateChanged((state: AuthState) => {
         const pubkey = state.authenticated ? (state.user?.pubkey.toLowerCase() ?? null) : null;
+        if (!pubkey) setAnswer(null);
         setSignedIn(pubkey);
-        setMe((current) => (current && current.pubkey === pubkey ? current : null));
       }),
     [],
   );
@@ -28,14 +30,15 @@ export function useMyRole(): { me: Me | null; refresh: () => void } {
     if (!signedIn) return;
     let stale = false;
     fetchMe().then(
-      (answer) => {
+      (me) => {
         if (stale) return;
         known.current = true;
         // The development token acts as the server's own user, not the tab's stand-in key.
-        setMe(answer && (answer.pubkey === signedIn || nostrAuth.isDevMode()) ? answer : null);
+        const mine = me && (me.pubkey === signedIn || nostrAuth.isDevMode());
+        setAnswer(mine ? { askedFor: signedIn, me } : null);
       },
       () => {
-        if (!stale) setMe(null);
+        if (!stale) setAnswer(null);
       },
     );
     return () => {
@@ -57,5 +60,5 @@ export function useMyRole(): { me: Me | null; refresh: () => void } {
   }, []);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
-  return { me: signedIn ? me : null, refresh };
+  return { me: answer && answer.askedFor === signedIn ? answer.me : null, refresh };
 }
