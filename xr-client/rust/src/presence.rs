@@ -503,6 +503,8 @@ impl Roster {
 }
 
 #[cfg(not(test))]
+use crate::pose_pacer::{PoseClock, PosePacer};
+#[cfg(not(test))]
 use std::collections::VecDeque;
 #[cfg(not(test))]
 use std::sync::Mutex;
@@ -515,6 +517,10 @@ pub struct PresenceClientNode {
     outbound: Option<tokio::sync::mpsc::UnboundedSender<PoseFrame>>,
     handle: Option<crate::transport::ConnHandle>,
     roster: Roster,
+    /// Whether the server has let us in. Poses before that have nowhere to go.
+    joined: bool,
+    pacer: PosePacer,
+    clock: PoseClock,
     base: Base<RefCounted>,
 }
 
@@ -560,6 +566,9 @@ impl PresenceClientNode {
             outbound: None,
             handle: None,
             roster: Roster::default(),
+            joined: false,
+            pacer: PosePacer::default(),
+            clock: PoseClock::new(current_micros()),
             base,
         })
     }
@@ -596,9 +605,12 @@ impl PresenceClientNode {
         self.outbound = None;
         self.inbox = Arc::new(Mutex::new(VecDeque::new()));
         self.roster.clear();
+        self.joined = false;
     }
 
-    /// Queue a local pose for transmission as a 0x43 frame. No-op before join.
+    /// Offer the present pose of head and hands, in the room frame (`docs/XR-client.md`). Call it
+    /// on every tick: [`PosePacer`] decides which are sent, as 0x43 frames, and at what rate.
+    /// Returns whether this one was. Nothing is sent outside a session.
     /// The flat Vector3/Quaternion arg list mirrors the XR tracker outputs the
     /// GDScript caller already holds, avoiding a per-frame Dictionary allocation.
     #[allow(clippy::too_many_arguments)]
@@ -613,17 +625,17 @@ impl PresenceClientNode {
         right_rot: Quaternion,
         has_left: bool,
         has_right: bool,
-    ) {
-        let Some(tx) = self.outbound.as_ref() else {
-            return;
+    ) -> bool {
+        let (true, Some(tx)) = (self.joined, self.outbound.as_ref()) else {
+            return false;
         };
-        let frame = PoseFrame {
-            timestamp_us: current_micros(),
-            head: transform_of(head_pos, head_rot),
-            left_hand: has_left.then(|| transform_of(left_pos, left_rot)),
-            right_hand: has_right.then(|| transform_of(right_pos, right_rot)),
-        };
-        let _ = tx.send(frame);
+        let frame = self.pacer.next(
+            self.clock.now_us(),
+            transform_of(head_pos, head_rot),
+            has_left.then(|| transform_of(left_pos, left_rot)),
+            has_right.then(|| transform_of(right_pos, right_rot)),
+        );
+        frame.is_some_and(|frame| tx.send(frame).is_ok())
     }
 
     /// Drain queued network events on the scene-tree thread and emit signals.
@@ -661,11 +673,14 @@ impl PresenceClientNode {
             }
             PresenceInbound::Disconnected => {
                 self.roster.clear();
+                self.joined = false;
                 self.base_mut()
                     .emit_signal("connection_changed", &[Variant::from(false)]);
             }
             PresenceInbound::Joined { avatar_id, members } => {
                 let peers = self.roster.start(&avatar_id, &members);
+                self.pacer.reset();
+                self.joined = true;
                 self.base_mut().emit_signal("roster_reset", &[]);
                 for peer in peers {
                     self.emit_joined(peer);

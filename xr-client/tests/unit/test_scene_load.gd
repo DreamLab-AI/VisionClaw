@@ -384,6 +384,45 @@ func _scene_with_peer() -> Node3D:
 	return scene
 
 
+# Stands in for the presence client, to see what the scene offers it.
+class PoseSink extends RefCounted:
+	var calls: Array = []
+
+	func poll() -> void:
+		pass
+
+	func send_pose(head_pos: Vector3, head_rot: Quaternion, left_pos: Vector3, left_rot: Quaternion,
+			right_pos: Vector3, right_rot: Quaternion, has_left: bool, has_right: bool) -> bool:
+		calls.append([head_pos, head_rot, left_pos, left_rot, right_pos, right_rot, has_left, has_right])
+		return true
+
+
+# What one headset sends, another draws at the same place in the room, wherever the sender has
+# walked or been teleported to and however the graph is arranged in either.
+func test_the_scene_sends_its_head_where_another_draws_it():
+	var scene: Node3D = await _scene_with_peer()
+	var sink := PoseSink.new()
+	scene._presence_client = sink
+	scene.graph_root.scale = Vector3.ONE * 0.03
+	var origin: XROrigin3D = scene.get_node("XROrigin3D")
+	origin.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(3, 0, -4))
+	var cam: Node3D = scene._find_xr_camera()
+	cam.position = Vector3(0.1, 1.7, 0.2)
+	scene._send_own_pose()
+	assert_eq(sink.calls.size(), 1)
+	var sent: Array = sink.calls[0]
+	assert_almost_eq(sent[0], cam.global_position, Vector3.ONE * 0.001, "locomotion is included")
+	assert_false(sent[6], "an untracked controller is no hand")
+	scene._on_avatar_pose_updated("avatar_001", sent[0], sent[1], sent[6], sent[7], sent[2], sent[3], sent[4], sent[5])
+	var head: Node3D = scene._avatars["avatar_001"].get_node("Head")
+	assert_almost_eq(head.global_position, cam.global_position, Vector3.ONE * 0.001, "the same place")
+	assert_almost_eq(head.global_transform.basis.z, cam.global_transform.basis.z, Vector3.ONE * 0.001, "facing the same way")
+	scene._physics_process(0.011)
+	assert_eq(sink.calls.size(), 2, "offered on every physics tick")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
 func test_a_peer_keeps_their_size_and_place_whatever_the_graph_does():
 	var scene: Node3D = await _scene_with_peer()
 	scene.graph_root.transform = Transform3D(Basis().scaled(Vector3.ONE * 0.03), Vector3(0, 1.3, -1.6))

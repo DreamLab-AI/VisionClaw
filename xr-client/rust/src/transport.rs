@@ -460,7 +460,11 @@ async fn presence_event_loop(
             }
             pose = outbound.recv() => {
                 match pose {
-                    Some(frame) => {
+                    Some(mut frame) => {
+                        // Where we were while the socket was held up is of no use to anyone.
+                        while let Ok(newer) = outbound.try_recv() {
+                            frame = newer;
+                        }
                         if let Err(e) = client.send_pose(&frame).await {
                             warn!(err = %e, "presence send_pose failed");
                         }

@@ -3262,6 +3262,7 @@ func _physics_process(delta: float) -> void:
 		conn.poll(delta)
 	if _presence_client != null and _presence_client.has_method("poll"):
 		_presence_client.poll()
+	_send_own_pose()
 	_update_lod()
 	_update_presses()
 	_update_locomotion(delta)
@@ -5107,6 +5108,23 @@ func _on_avatar_left(avatar_id: String) -> void:
 	_avatars.erase(avatar_id)
 	av.queue_free()
 	emit_signal("avatar_count_changed", _avatars.size())
+
+
+# Where this person's head and hands are, in the room frame that PeersRoot stands for
+# (docs/XR-client.md). The client sends at a fixed rate and only while in a room.
+func _send_own_pose() -> void:
+	var cam: Node3D = _find_xr_camera()
+	if _presence_client == null or cam == null or not _presence_client.has_method("send_pose"):
+		return
+	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
+	var head: Transform3D = to_room * cam.global_transform
+	var left: Transform3D = to_room * left_controller.global_transform
+	var right: Transform3D = to_room * right_controller.global_transform
+	_presence_client.send_pose(
+			head.origin, head.basis.get_rotation_quaternion(),
+			left.origin, left.basis.get_rotation_quaternion(),
+			right.origin, right.basis.get_rotation_quaternion(),
+			left_controller.get_is_active(), right_controller.get_is_active())
 
 
 func _clear_avatars() -> void:
