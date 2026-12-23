@@ -152,3 +152,11 @@ describe('StatusFlyout', () => {
     expect(screen.getByTestId('mock-init-prompt')).toBeInTheDocument();
   });
 });
+
+describe('StatusFlyout agent figures (agents-4)', () => {
+  it('shows no Active figure when the roster reports none', () => {
+    bots.current = { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 0, mcpConnected: true, dataSource: 'live' } };
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).not.toHaveTextContent('Active');
+  });
+});

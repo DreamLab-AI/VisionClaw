@@ -13,13 +13,14 @@ export interface BotsAgent {
   did_nostr?: string;
   type: 'coordinator' | 'researcher' | 'coder' | 'analyst' | 'architect' | 'tester' | 'reviewer' | 'optimizer' | 'documenter' | 'monitor' | 'specialist' |
         'requirements_analyst' | 'design_architect' | 'task_planner' | 'implementation_coder' | 'quality_reviewer' | 'steering_documenter' | 'queen';
-  status: 'idle' | 'busy' | 'active' | 'error' | 'initializing' | 'terminating' | 'offline';
-  health: number; 
-  cpuUsage: number; 
-  memoryUsage: number; 
+  status: 'idle' | 'busy' | 'active' | 'error' | 'initializing' | 'terminating' | 'offline' | 'unknown';
+  // Figures are present only when a producer sent them; absent means unknown, never zero.
+  health?: number; 
+  cpuUsage?: number; 
+  memoryUsage?: number; 
   workload?: number; 
-  createdAt: string; 
-  age: number; 
+  createdAt?: string; 
+  age?: number; 
   name?: string;
 
   
@@ -50,6 +51,8 @@ export interface BotsAgent {
    * where one is drawn is decided only by the marker pass (ADR-2142 / ADR-2135).
    */
   wireId?: number;
+  /** The work node the roster last recorded for the agent (`target_node_id`). */
+  targetNodeId?: number;
 
   swarmId?: string; 
   agentMode?: 'centralized' | 'distributed' | 'strategic';

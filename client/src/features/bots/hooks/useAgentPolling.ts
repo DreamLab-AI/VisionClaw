@@ -20,6 +20,12 @@ export function isGenuineAgentNode(node: AgentSwarmData['nodes'][number]): boole
   return node.type === 'agent' || node.type === 'bot';
 }
 
+/** A numeric metadata field, or undefined when the producer did not send a number. */
+function figure(value: string | undefined): number | undefined {
+  const n = parseFloat(value ?? '');
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /** Transform the agent-population poll response into BotsAgents and edges. */
 export function transformAgentData(data: AgentSwarmData): {
   agents: BotsAgent[];
@@ -39,15 +45,16 @@ export function transformAgentData(data: AgentSwarmData): {
       id: node.metadataId || String(node.id),
       name: node.label || `Agent-${node.id}`,
       type: agentType as BotsAgent['type'],
-      status: (node.metadata?.status || 'active') as BotsAgent['status'],
+      status: (node.metadata?.status || 'unknown') as BotsAgent['status'],
       wireId: node.id,
-      cpuUsage: parseFloat(node.metadata?.cpu_usage || '0'),
-      memoryUsage: parseFloat(node.metadata?.memory_usage || '0'),
-      health: parseFloat(node.metadata?.health || '100'),
-      workload: parseFloat(node.metadata?.workload || '0'),
-      tokens: parseInt(node.metadata?.tokens || '0'),
-      createdAt: node.metadata?.created_at || new Date().toISOString(),
-      age: parseInt(node.metadata?.age || '0'),
+      cpuUsage: figure(node.metadata?.cpu_usage),
+      memoryUsage: figure(node.metadata?.memory_usage),
+      health: figure(node.metadata?.health),
+      workload: figure(node.metadata?.workload),
+      tokens: figure(node.metadata?.tokens),
+      createdAt: node.metadata?.created_at || undefined,
+      age: figure(node.metadata?.age),
+      targetNodeId: figure(node.metadata?.target_node_id),
       swarmId: node.metadata?.swarm_id,
       parentQueenId: node.metadata?.parent_queen_id,
       capabilities: node.metadata?.capabilities ?

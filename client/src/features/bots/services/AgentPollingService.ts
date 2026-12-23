@@ -37,6 +37,7 @@ export interface AgentSwarmData {
       parent_queen_id?: string;
       capabilities?: string;
       did_nostr?: string;
+      target_node_id?: string;
       // S5 chain badge keys (server `chain_payments::node_keys`).
       chain_id?: string;
       chain_settled_sats?: string;

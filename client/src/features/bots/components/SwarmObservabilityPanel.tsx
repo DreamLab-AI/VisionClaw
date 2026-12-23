@@ -58,7 +58,7 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
     firedRef.current = true;
     observeCanary(
       'CANARY-VC-D8-OBS',
-      `swarm dashboard mounted agents=${summary.agentCount} active=${summary.activeAgents} tasks=${summary.completedTasks}/${summary.totalTasks}`,
+      `swarm dashboard mounted agents=${summary.agentCount} active=${summary.activeAgents} tasks=${summary.completedTasks ?? 'unknown'}/${summary.totalTasks ?? 'unknown'}`,
     );
   }, [summary.hasLiveData, summary.agentCount, summary.activeAgents, summary.completedTasks, summary.totalTasks]);
 
@@ -110,9 +110,15 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
       {/* Aggregate tiles */}
       <div className="grid grid-cols-2 gap-2 mb-3">
         <Tile label="Agents" value={`${summary.activeAgents}/${summary.agentCount}`} sub="active/total" />
-        <Tile label="Success" value={`${summary.successRatePct.toFixed(1)}%`} sub="task success rate" />
-        <Tile label="Tokens" value={summary.totalTokens.toLocaleString()} sub="cost proxy" />
-        <Tile label="Tasks" value={`${summary.completedTasks}/${summary.totalTasks}`} sub="done/total" />
+        {summary.successRatePct !== undefined && (
+          <Tile label="Success" value={`${summary.successRatePct.toFixed(1)}%`} sub="task success rate" />
+        )}
+        {summary.totalTokens !== undefined && (
+          <Tile label="Tokens" value={summary.totalTokens.toLocaleString()} sub="cost proxy" />
+        )}
+        {summary.totalTasks !== undefined && (
+          <Tile label="Tasks" value={`${summary.completedTasks ?? '?'}/${summary.totalTasks}`} sub="done/total" />
+        )}
       </div>
 
       {/* Topology */}
@@ -160,10 +166,12 @@ export const SwarmObservabilityPanel: React.FC<{ className?: string }> = ({ clas
                 />
                 <span className="flex-1 truncate">{a.name || a.id}</span>
                 <span className="text-muted-foreground">{a.type}</span>
-                <span title="health">{(a.health ?? 0).toFixed(0)}%</span>
-                <span className="text-muted-foreground" title="workload">
-                  w{(a.workload ?? 0).toFixed(0)}
-                </span>
+                {a.health !== undefined && <span title="health">{a.health.toFixed(0)}%</span>}
+                {a.workload !== undefined && (
+                  <span className="text-muted-foreground" title="workload">
+                    w{a.workload.toFixed(0)}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -192,39 +192,38 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             </div>
 
             {}
+            {/* Only the figures the producer sent. */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Health</div>
-                <div className="text-lg font-semibold">{selectedAgent.health.toFixed(1)}%</div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Success Rate</div>
-                <div className="text-lg font-semibold">
-                  {(selectedAgent.successRate || 0).toFixed(1)}%
+              {([
+                ['Health', selectedAgent.health, '%'],
+                ['Success Rate', selectedAgent.successRate, '%'],
+                ['CPU Usage', selectedAgent.cpuUsage, '%'],
+                // Every producer reports memory in megabytes (agent_monitor_actor.rs).
+                ['Memory Usage', selectedAgent.memoryUsage, ' MB'],
+              ] as const).map(([label, value, unit]) => value !== undefined && (
+                <div key={label} className="bg-muted rounded p-3">
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                  <div className="text-lg font-semibold">{value.toFixed(1)}{unit}</div>
                 </div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">CPU Usage</div>
-                <div className="text-lg font-semibold">{selectedAgent.cpuUsage.toFixed(1)}%</div>
-              </div>
-              <div className="bg-gray-50 rounded p-3">
-                <div className="text-xs text-gray-600">Memory Usage</div>
-                <div className="text-lg font-semibold">{selectedAgent.memoryUsage.toFixed(1)}%</div>
-              </div>
+              ))}
             </div>
 
-            {}
+            {[selectedAgent.tasksActive, selectedAgent.tasksCompleted, selectedAgent.declaredIntent, selectedAgent.currentTask].some(v => v !== undefined && v !== '') && (
             <div>
               <h5 className="font-semibold text-sm mb-2">Task Activity</h5>
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Active Tasks:</span>
-                  <span className="font-medium">{selectedAgent.tasksActive || 0}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Completed Tasks:</span>
-                  <span className="font-medium">{selectedAgent.tasksCompleted || 0}</span>
-                </div>
+                {selectedAgent.tasksActive !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Active Tasks:</span>
+                    <span className="font-medium">{selectedAgent.tasksActive}</span>
+                  </div>
+                )}
+                {selectedAgent.tasksCompleted !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Completed Tasks:</span>
+                    <span className="font-medium">{selectedAgent.tasksCompleted}</span>
+                  </div>
+                )}
                 {/* D7 (PRD-023 / ADR-130 register position — pre-action intent
                     legibility): the DECLARED intent, shown before the agent acts,
                     so the operator sees "about to: <declared action>" and not only
@@ -244,6 +243,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                 )}
               </div>
             </div>
+            )}
 
             {}
             {selectedAgent.capabilities && selectedAgent.capabilities.length > 0 && (
@@ -271,12 +271,12 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                     <span className="text-gray-600">Total Tokens:</span>
                     <span className="font-medium">{selectedAgent.tokens.toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Token Rate:</span>
-                    <span className="font-medium">
-                      {(selectedAgent.tokenRate || 0).toFixed(1)} tokens/min
-                    </span>
-                  </div>
+                  {selectedAgent.tokenRate !== undefined && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Token Rate:</span>
+                      <span className="font-medium">{selectedAgent.tokenRate.toFixed(1)} tokens/min</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -478,9 +478,11 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
             </div>
 
             {}
-            <div className="pt-3 border-t border-gray-200 text-xs text-gray-500">
-              Agent Age: {formatDuration(selectedAgent.age)}
-            </div>
+            {selectedAgent.age !== undefined && (
+              <div className="pt-3 border-t border-border text-xs text-muted-foreground">
+                Agent Age: {formatDuration(selectedAgent.age)}
+              </div>
+            )}
           </div>
         ) : (
           <p className="text-sm text-gray-500">Select an agent to view details</p>

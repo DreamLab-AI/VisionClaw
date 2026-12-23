@@ -356,7 +356,9 @@ const AgentsSection: React.FC<{ botsData: BotsSummary | null }> = ({ botsData })
           <div className="grid grid-cols-3 gap-1">
             <MetricTile icon={<Bot size={10} />} label="Agents" value={nodeCount} color="#fbbf24" />
             <MetricTile icon={<Network size={10} />} label="Links" value={botsData?.edgeCount ?? 0} color="#fbbf24" />
-            <MetricTile icon={<Activity size={10} />} label="Active" value={botsData?.multiAgentMetrics?.activeAgents ?? 0} color="#22c55e" />
+            {botsData?.multiAgentMetrics?.activeAgents !== undefined && (
+              <MetricTile icon={<Activity size={10} />} label="Active" value={botsData.multiAgentMetrics.activeAgents} color="#22c55e" />
+            )}
           </div>
           {(botsData?.tokenCount ?? 0) > 0 && (
             <div className="mt-1 flex items-center gap-1.5 rounded bg-foreground/5 px-2 py-1">

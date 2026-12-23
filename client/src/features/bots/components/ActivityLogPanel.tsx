@@ -107,7 +107,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         });
       }
 
-      if (agent.health < 50) {
+      if (agent.health !== undefined && agent.health < 50) {
         newEntries.push({
           id: `${agent.id}-health-${Date.now()}`,
           timestamp: new Date(),
@@ -119,7 +119,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         });
       }
 
-      if (agent.cpuUsage > 80) {
+      if (agent.cpuUsage !== undefined && agent.cpuUsage > 80) {
         newEntries.push({
           id: `${agent.id}-cpu-${Date.now()}`,
           timestamp: new Date(),
