@@ -510,6 +510,24 @@ func test_bare_hands_lowered_out_of_sight_do_not_start_gaze_selection() -> void:
 	await _free(scene)
 
 
+func test_a_palm_does_not_pull_the_panel_out_of_the_hand_carrying_it() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, RIGHT, "open", FAR)
+	_point(scene, LEFT, "open", FAR)
+	scene.summon_hud()
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var at := Transform3D(Basis.IDENTITY, panel.global_position + Vector3(0.1, -0.05, 0.05))
+	_hands[RIGHT].show("open", at)
+	_step(scene, 10)
+	_hands[RIGHT].show("fist", at)
+	_step(scene, 15)
+	assert_eq(scene._hud_grab_controller, scene.right_controller, "precondition")
+	_hands[LEFT].palm_to_face("open", _head)
+	_step(scene, 90)
+	assert_eq(scene._hud_grab_controller, scene.right_controller)
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:

@@ -3388,7 +3388,7 @@ func _update_hands(delta: float) -> void:
 	elif hud != null and hud.is_visible_in_tree():
 		panels.append({"node": hud.get_node("HudPanel"), "size": Vector2(HUD_QUAD_W, HUD_QUAD_H)})
 	_hands.step(delta, cam.transform, panels)
-	if _hands.summons():
+	if _hands.summons() and _hud_grab_controller == null:  # not out of the hand carrying it
 		if _radial != null and _radial.visible:
 			_radial.close()
 		summon_hud()
