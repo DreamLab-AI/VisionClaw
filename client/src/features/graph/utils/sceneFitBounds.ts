@@ -127,6 +127,8 @@ export function knowledgeBodyBounds(positions: ArrayLike<number>, count: number)
  * beyond the rest is left out, so it cannot shrink everything else.
  */
 export const FIT_FENCE = 1.25;
+/** Rows sampled to place the fence. */
+const FENCE_SAMPLE = 2000;
 
 /** Scene positions of the focus body without its strays. What `fitPosePoints` frames. */
 export function focusBodyPoints(positions: ArrayLike<number>, count: number): Float32Array | null {
@@ -134,21 +136,24 @@ export function focusBodyPoints(positions: ArrayLike<number>, count: number): Fl
   if (!body) return null;
   const { rows } = body;
   const n = rows.length / 3;
-  const range = [0, 1, 2].map((k) => {
-    const axis = new Float32Array(n);
-    for (let i = 0; i < n; i++) axis[i] = rows[i * 3 + k];
+  // The fence is wide, so percentiles of a sample place it well enough.
+  const stride = Math.max(1, Math.floor(n / FENCE_SAMPLE));
+  const lo: Vec3 = [0, 0, 0], hi: Vec3 = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    const axis = new Float32Array(Math.ceil(n / stride));
+    for (let i = 0; i < axis.length; i++) axis[i] = rows[i * stride * 3 + k];
     axis.sort();
-    const lo = axis[Math.floor((n - 1) * 0.05)], hi = axis[Math.ceil((n - 1) * 0.95)];
-    const reach = FIT_FENCE * (hi - lo);
-    return [lo - reach, hi + reach];
-  });
+    const from = axis[Math.floor((axis.length - 1) * 0.05)], to = axis[Math.ceil((axis.length - 1) * 0.95)];
+    lo[k] = from - FIT_FENCE * (to - from);
+    hi[k] = to + FIT_FENCE * (to - from);
+  }
   const out = new Float32Array(rows.length);
   let m = 0;
-  for (let i = 0; i < n; i++) {
-    if (range.every(([lo, hi], k) => rows[i * 3 + k] >= lo && rows[i * 3 + k] <= hi)) {
-      out.set(rows.subarray(i * 3, i * 3 + 3), m * 3);
-      m++;
-    }
+  for (let i = 0; i < rows.length; i += 3) {
+    const x = rows[i], y = rows[i + 1], z = rows[i + 2];
+    if (x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || z < lo[2] || z > hi[2]) continue;
+    out[m * 3] = x; out[m * 3 + 1] = y; out[m * 3 + 2] = z;
+    m++;
   }
   return m ? out.subarray(0, m * 3) : rows;
 }

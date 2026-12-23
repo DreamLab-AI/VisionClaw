@@ -64,15 +64,30 @@ type Controls = { target: THREE.Vector3; update: () => void } | null;
 function fitFor(
   target: FitTarget, positions: Float32Array, count: number, camera: THREE.PerspectiveCamera, canvas: HTMLElement,
 ): { pose: FitPose; reach: number } | null {
-  const bounds = sceneFitBounds(positions, count, fitIncludesCloud(target) ? cloudFitInput() : null, target);
-  if (!bounds) return null;
   const view = { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 };
   const free = unoccludedRect(view, occluderRects(canvas));
   const lens = { fovDeg: camera.fov, aspect: camera.aspect > 0 ? camera.aspect : view.width / view.height };
   const points = target === 'knowledge' ? focusBodyPoints(positions, count) : null;
-  const pose = (points && fitPosePoints(points, lens, view, free)) || fitPose(bounds, lens, view, free);
+  const outline = points && fitPosePoints(points, lens, view, free);
+  if (points && outline) {
+    const [x, y, z] = outline.position;
+    let far = 0;
+    for (let i = 0; i < points.length; i += 3) far = Math.max(far, (points[i] - x) ** 2 + (points[i + 1] - y) ** 2 + (points[i + 2] - z) ** 2);
+    return { pose: outline, reach: 2 * Math.sqrt(far) };
+  }
+  const bounds = sceneFitBounds(positions, count, fitIncludesCloud(target) ? cloudFitInput() : null, target);
+  if (!bounds) return null;
+  const pose = fitPose(bounds, lens, view, free);
   const c = bounds.centre, p = pose.position;
   return { pose, reach: Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) + 2 * bounds.radius };
+}
+
+/** A few dozen rows as one value: unchanged means the graph has neither moved nor grown. */
+function graphMark(positions: Float32Array | null, count: number): number {
+  let sum = count;
+  const step = Math.max(1, Math.floor(count / 64)) * 3;
+  if (positions) for (let i = 0; i < count * 3 && i + 2 < positions.length; i += step) sum += positions[i] + 2 * positions[i + 1] + 3 * positions[i + 2];
+  return sum;
 }
 
 /** Put the camera at the fitted pose. The far plane grows when the scene would cross it. */
@@ -93,7 +108,7 @@ const REFIT_WINDOW_MS = 20_000;
 const REFIT_POLL_MS = 250;
 /** Quiet time after the overlays change before reframing (a panel may still be growing). */
 const PANEL_SETTLE_MS = 600;
-/** How often the graph itself is measured again: a sort of its rows, so not on every poll. */
+/** How often the graph itself is measured again: a pass over its rows, so not on every poll. */
 const REFIT_MEASURE_MS = 1000;
 /** Smallest change of the fitted pose, as a share of its distance, worth moving the camera for. */
 const REFIT_MIN_SHIFT = 0.05;
@@ -176,6 +191,7 @@ export function useCameraAutoFit(
 
     const until = performance.now() + REFIT_WINDOW_MS;
     let measureAt = performance.now() + REFIT_MEASURE_MS;
+    let mark = graphMark(nodePositionsRef.current, nodeCountRef.current);
     const overlays = createSettleTrigger(PANEL_SETTLE_MS);
     overlays.update(occluderKey(canvas), performance.now());
     const timer = setInterval(() => {
@@ -185,6 +201,9 @@ export function useCameraAutoFit(
       const panels = overlays.update(occluderKey(canvas), now);
       if (!panels && now < measureAt) return;
       measureAt = now + REFIT_MEASURE_MS;
+      const markNow = graphMark(nodePositionsRef.current, nodeCountRef.current);
+      if (!panels && markNow === mark) return;
+      mark = markNow;
       const next = compute();
       if (!next) return;
       const p = next.pose.position, t = next.pose.target;
