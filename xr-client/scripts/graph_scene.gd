@@ -1022,6 +1022,11 @@ var _dc_last_time: Array[float] = [0.0, 0.0]
 # Movable world-anchored HUD state.
 var _hud_grab_controller: XRController3D = null
 var _hud_grab_offset: Transform3D = Transform3D.IDENTITY
+var _hud_cue: Label3D = null       # "look at the panel" line, fixed to the view
+var _hud_cue_left: float = 0.0     # seconds it still shows
+# A Menu press this long summons the HUD.
+const MENU_HOLD_SEC: float = 0.6
+var _menu_held: float = 0.0
 
 # --- HUD control-panel state (M2+ operator controls) -------------------------
 # Physics params tracked locally (server is authoritative but has no read-back on
@@ -3244,7 +3249,8 @@ func _physics_process(delta: float) -> void:
 	_update_box_grip(delta)
 	_arbitrate_pointers()
 	_update_hud_pointer()
-	_update_radial_menu()
+	_update_radial_menu(delta)
+	_update_hud_cue(delta)
 	_update_query_count(delta)
 	_update_teleport(delta)
 	# Two-hand pinch moves/turns/scales the volume arrangement; it runs before the
@@ -3358,6 +3364,85 @@ func _reparent_hud_to_world() -> void:
 	# faces the play-space centre. Turn round to use it; the wand can relocate it.
 	hud.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(205.0)), Vector3(0.6, 1.0, 0.9))
 	hud.visible = true
+
+
+# How far in front of the eyes a summoned panel stands, and how far below them.
+const HUD_SUMMON_M: float = 1.0
+const HUD_SUMMON_DROP_M: float = 0.1
+# A panel centre within this angle of the view direction counts as seen.
+const HUD_SEEN_DEG: float = 35.0
+const HUD_CUE_SEC: float = 8.0
+
+
+## Brings the HUD panel in front of the user, upright and facing them. Only ever on
+## request (a long press on Menu): the panel never moves by itself.
+func summon_hud() -> void:
+	var cam: XRCamera3D = _find_xr_camera()
+	var panel: Node3D = hud.get_node_or_null("HudPanel") as Node3D if hud != null else null
+	if cam == null or panel == null:
+		return
+	var fwd: Vector3 = -cam.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = cam.global_transform.basis.y * Vector3(1.0, 0.0, 1.0)  # looking straight down or up
+	fwd = fwd.normalized()
+	_hud_grab_controller = null
+	var at: Vector3 = cam.global_position + fwd * HUD_SUMMON_M + Vector3.DOWN * HUD_SUMMON_DROP_M
+	# The quad faces its +Z, so -Z points away from the user.
+	var want := Transform3D(Basis.looking_at(fwd, Vector3.UP), at)
+	var panel_in_hud: Transform3D = hud.global_transform.affine_inverse() * panel.global_transform
+	hud.global_transform = want * panel_in_hud.orthonormalized().affine_inverse()
+	hud.visible = true
+
+
+# Whether the panel's front is roughly where the user is looking.
+func _hud_in_view() -> bool:
+	var cam: XRCamera3D = _find_xr_camera()
+	var panel: Node3D = hud.get_node_or_null("HudPanel") as Node3D if hud != null else null
+	if cam == null or panel == null or not hud.is_visible_in_tree():
+		return false
+	var to: Vector3 = (panel.global_position - cam.global_position).normalized()
+	return to.dot(-cam.global_transform.basis.z) >= cos(deg_to_rad(HUD_SEEN_DEG)) \
+			and to.dot(panel.global_transform.basis.z) < 0.0
+
+
+# Something the user should see has opened on the panel: tick both hands and, when the
+# panel is out of view, say so in the lower part of the view until they look or it ages out.
+func _cue_hud(text: String) -> void:
+	_pulse(left_controller, 0.4, 0.08)
+	_pulse(right_controller, 0.4, 0.08)
+	var cam: XRCamera3D = _find_xr_camera()
+	if cam == null or _hud_in_view():
+		return
+	if _hud_cue == null:
+		_hud_cue = Label3D.new()
+		_hud_cue.name = "HudCue"
+		_hud_cue.pixel_size = 0.001
+		_hud_cue.font_size = 40
+		_hud_cue.outline_size = 10
+		_hud_cue.no_depth_test = true
+		_hud_cue.render_priority = 21
+		_hud_cue.outline_render_priority = 20
+		_hud_cue.position = Vector3(0.0, -0.3, -1.2)
+		cam.add_child(_hud_cue)
+	_hud_cue.text = "%s\nHold Menu to bring the panel here" % text
+	_hud_cue.visible = true
+	_hud_cue_left = HUD_CUE_SEC
+
+
+func _update_hud_cue(delta: float) -> void:
+	if _hud_cue == null or not _hud_cue.visible:
+		return
+	_hud_cue_left -= delta
+	if _hud_cue_left <= 0.0 or _hud_in_view():
+		_hud_cue.visible = false
+
+
+# Opens an approval case on the panel and says so.
+func _show_case(case_id: String, summary: String) -> void:
+	if hud != null and hud.has_method("show_case"):
+		hud.show_case(case_id, summary)
+		_cue_hud("An approval is waiting")
 
 
 # Grab the HUD with a wand: squeeze the grip button while the wand is near the panel
@@ -4738,9 +4823,9 @@ func _on_selection_made(handle: int, did_nostr: String, _resolver: int) -> void:
 	# liveness canary once (RES-a / ADR-130 D3).
 	_fire_m4_ray_canary(agent_id, did_nostr)
 	# If the selected agent is awaiting approval, open the intervention panel.
-	if _agent_cases.has(agent_id) and hud != null and hud.has_method("show_case"):
+	if _agent_cases.has(agent_id):
 		var c: Dictionary = _agent_cases[agent_id]
-		hud.show_case(c.get("case_id", ""), c.get("summary", ""))
+		_show_case(c.get("case_id", ""), c.get("summary", ""))
 
 
 # One-shot POST /api/canary/observe/CANARY-VC-M4-RAY, latched so it fires exactly
@@ -4814,8 +4899,7 @@ func _handle_broker_new_case(payload: Dictionary) -> void:
 		return
 	var summary: String = str(payload.get("title", ""))
 	# Surface the case through the HUD's existing intervention entry point.
-	if hud != null and hud.has_method("show_case"):
-		hud.show_case(case_id, summary)
+	_show_case(case_id, summary)
 
 
 func _tick_reconnect(delta: float) -> void:
@@ -5092,6 +5176,7 @@ func _open_node_document(node_id: int) -> void:
 		return
 	var title: String = label if label != "" else slug
 	hud.show_document(title, slug)
+	_cue_hud("Page opened: %s" % title.left(40))
 
 
 # Port of client/src/features/graph/utils/pageLinks.ts slugifyLabel: lowercase,
@@ -5125,8 +5210,9 @@ func _on_presence_kicked(reason: String) -> void:
 # the query-builder mark/clear/execute actions with any extra (future Wave-2
 # expand) items. While open, the wand ray drives the menu's SubViewport via its
 # pointer_input API (trigger = click), exactly the way the HUD pointer works. The
-# same button toggles the menu closed.
-func _update_radial_menu() -> void:
+# same button toggles the menu closed. The press acts at once; held for MENU_HOLD_SEC it
+# means "bring me the HUD" instead, and puts the menu away again.
+func _update_radial_menu(delta: float = 0.0) -> void:
 	if _radial == null:
 		return
 	# Edge-detect A/X on either controller.
@@ -5146,6 +5232,14 @@ func _update_radial_menu() -> void:
 			_radial.close()
 		else:
 			_open_radial_on_target(ax_ctrl)
+		_menu_held = 0.0
+	elif ax_down and _menu_held < MENU_HOLD_SEC:
+		_menu_held += delta
+		if _menu_held >= MENU_HOLD_SEC:
+			if _radial.visible:
+				_radial.close()
+			summon_hud()
+			_pulse(ax_ctrl, 0.4, 0.06)
 	_radial_ax_was_down = ax_down
 
 	# Drive the menu with the wand ray while it is open.

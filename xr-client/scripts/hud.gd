@@ -305,7 +305,8 @@ const TAB_LABELS: Dictionary = {
 }
 const DEFAULT_PAGE := "layers"
 ## Level-2 rail: width taken from the page host, and the most entries a section has.
-const RAIL_W: int = 210
+## Wide enough for its longest label in the theme's font.
+const RAIL_W: int = 244
 const RAIL_GAP: int = 12
 const RAIL_MAX: int = 3
 ## Wrap width of the Look page's status text (the page is about 1010 px wide).
@@ -628,6 +629,9 @@ func _build_pages_host() -> void:
 		var rb := _press_fire(Button.new()) as Button
 		rb.name = "RailButton%d" % i
 		rb.custom_minimum_size = Vector2(RAIL_W, BTN_H)
+		# A longer label is cut rather than pushing the rail over the page.
+		rb.clip_text = true
+		rb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		rb.set_meta(HINT_META, "Show this part of the section")
 		rb.visible = false
 		rb.pressed.connect(_on_rail_pressed.bind(i))
@@ -1396,7 +1400,7 @@ func _build_pins_page() -> VBoxContainer:
 	var region := _scroll_region(360)
 	_pins_list = VBoxContainer.new()
 	_pins_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pins_list.add_child(_mk_label("(none pinned — grab & release a node to pin it)", "Pinned node ids appear here"))
+	_pins_list.add_child(_mk_label("(none pinned — a node you let go of rejoins the physics)", "Pinned node ids appear here"))
 	(region.get_meta("scroll") as ScrollContainer).add_child(_pins_list)
 	page.add_child(region)
 	return page
@@ -1750,7 +1754,7 @@ func _style_toggle(b: Button, label: String, on: bool) -> void:
 func _build_help_page() -> VBoxContainer:
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 8)
-	page.add_child(_group_header("Vive Wand — Controls"))
+	page.add_child(_group_header("Controls"))
 	var region := _scroll_region(420)
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
@@ -1767,10 +1771,18 @@ func _build_help_page() -> VBoxContainer:
 func _cheat_sheet_bbcode() -> String:
 	var rows: Array[Array] = [
 		["[b][color=#79dfef]NODE[/color][/b]", ""],
-		["Trigger — point at a node & pull", "Grab it"],
-		["…release the trigger", "Pins the node in place"],
+		["Point at a node", "Show its name"],
+		["Trigger on a node", "Select it; keep it pulled to carry the node"],
+		["…release the trigger", "Lets go; the node rejoins the physics"],
 		["Trigger — double-pull on a node", "Open its page card"],
-		["Menu button (or A/X)", "Node menu (mark variable…)"],
+		["Trigger on a link between boxes", "Go to the link's far end"],
+		["Menu button (or A/X) on a node", "Node menu (mark variable…)"],
+		["Menu button on empty space", "List of top nodes to teleport to"],
+		["", ""],
+		["[b][color=#79dfef]BOXES[/color][/b]", ""],
+		["Trigger on a box frame", "Focus that box"],
+		["One grip on a box frame", "Move the box"],
+		["One grip on a corner handle", "Resize the box"],
 		["", ""],
 		["[b][color=#79dfef]GRAPH[/color][/b]", ""],
 		["BOTH grips (two hands)", "Seize the whole graph"],
@@ -1779,6 +1791,7 @@ func _cheat_sheet_bbcode() -> String:
 		["  move hands together", "Carry"],
 		["", ""],
 		["[b][color=#79dfef]PANEL & MOVE[/color][/b]", ""],
+		["Hold the Menu button (or A/X)", "Bring this panel in front of you"],
 		["One grip while near this panel", "Pick up & move the panel"],
 		["Trackpad / thumbstick", "Fly through the graph"],
 		["Point at the panel + trigger", "Click a button"],
@@ -2299,7 +2312,7 @@ func set_pinned_ids(ids: Array) -> void:
 	for c in _pins_list.get_children():
 		c.queue_free()
 	if ids.is_empty():
-		_pins_list.add_child(_mk_label("(none pinned — grab & release a node to pin it)", "Pinned node ids appear here"))
+		_pins_list.add_child(_mk_label("(none pinned — a node you let go of rejoins the physics)", "Pinned node ids appear here"))
 		call_deferred("_update_scroll_arrows")
 		return
 	for id: Variant in ids:
