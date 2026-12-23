@@ -188,3 +188,15 @@ The stored switches and their defaults are unchanged.
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`force_compute_actor.rs` and `physics_messages.rs`: an initial layout when physics is stored off (ADR-2241), which leaves the stored switch as it is. The switches of this record and the constraint sources are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. No operator switch changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

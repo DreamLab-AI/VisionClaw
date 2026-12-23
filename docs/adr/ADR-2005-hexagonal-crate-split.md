@@ -672,3 +672,15 @@ The GPU actors lose the unused buffer pool, APSP module and async transfer code.
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) adds messages inside the existing actors and no new layer.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`src/actors` gains one internal message, `InitialLayout`, from the GPU actor to the orchestrator (ADR-2241). No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

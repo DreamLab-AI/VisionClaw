@@ -163,3 +163,9 @@ The follow share reads the existing `pinned_mask` buffer. No graph-sized buffer 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) allocates its buffers through the existing declarations, and its test now uses the one engine constructor (`0f46c4fe4`).
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`construction.rs` moves one field, the engine's CUDA context reference, to the end of `UnifiedGPUCompute` so that it is released after everything that lives in the context; `lifecycle_gpu_tests.rs` gains the test for that. No buffer is added, removed or resized, and SSSP is unchanged.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

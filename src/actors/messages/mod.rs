@@ -70,6 +70,7 @@ pub use physics_messages::{
     GetStressMajorizationStats,
     HierarchyLevels,
     HoldNodes,
+    InitialLayout,
     InitializeGPU,
     InitializeGPUConnection,
     InitializeVisualAnalytics,
