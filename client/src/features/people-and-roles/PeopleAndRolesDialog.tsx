@@ -202,7 +202,7 @@ const Confirm: React.FC<{
             Cancel
           </button>
           <button type="button" className={removing ? DANGER : PRIMARY} onClick={() => onAnswer(true)}>
-            {removing ? 'Yes, remove role' : 'Yes, change role'}
+            {removing ? 'Yes, remove role' : change.current ? 'Yes, change role' : 'Yes, give role'}
           </button>
         </div>
       </DialogContent>

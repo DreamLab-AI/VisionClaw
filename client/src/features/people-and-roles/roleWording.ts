@@ -19,7 +19,7 @@ export const ROOMS = 'Any role lets a person into shared headset rooms. A privat
 
 /** `RBAC_DEFAULT_ROLE` and `POWER_USER_PUBKEYS`, neither of which the server lists. */
 export const WITHOUT_A_ROLE =
-  'People without a role are not shut out: they get what this server gives everybody who signs in, and keys named in its settings may act as admins. They are not listed here.';
+  'People without a role are not shut out: they get what this server gives everybody who signs in, and keys named in its settings may act as admins. Neither are in this list.';
 
 export const OWNER_ONLY = 'Only an owner can change this';
 

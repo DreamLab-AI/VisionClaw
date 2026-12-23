@@ -29,7 +29,7 @@ describe('what each role may do', () => {
 describe('what is said about having no role', () => {
   it('does not claim that the list is everybody who may use the server', () => {
     expect(WITHOUT_A_ROLE).toMatch(/not shut out/);
-    expect(WITHOUT_A_ROLE).toMatch(/not listed/);
+    expect(WITHOUT_A_ROLE).toMatch(/Neither are in this list/);
   });
 
   it('warns before a removal that it may leave, or give, more than reading', () => {

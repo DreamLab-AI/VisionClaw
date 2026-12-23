@@ -224,6 +224,15 @@ describe('when the right to it changes while the page is open', () => {
     expect(chip()).toBeTruthy();
   });
 
+  it('withdraws the way in from somebody the list was refused to, without asking the signer', async () => {
+    listFailure = apiError(403);
+    const dialog = await open('admin');
+    expect(screen.getByRole('alert').textContent).toContain('does not let you manage roles');
+    signer.wouldPrompt = true;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(chip()).toBeNull();
+  });
+
   it('keeps the way in when the server cannot be asked, or a signature is refused', async () => {
     await signInAs('owner', OWNER);
     for (const status of [401, 0, 503]) {
@@ -397,6 +406,14 @@ describe('giving a role', () => {
     expect(confirm.textContent).toContain(NEWCOMER_NPUB);
     expect(api.put).not.toHaveBeenCalled();
     fireEvent.click(within(confirm).getByRole('button', { name: /^Yes/ }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not question plain hex that is already on the list', async () => {
+    await open();
+    api.put.mockResolvedValue({ data: {} });
+    fireEvent.change(keyBox(), { target: { value: EDITOR } });
+    fireEvent.click(grant());
     await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
   });
 
@@ -801,13 +818,24 @@ describe('what the controls allow', () => {
     await act(async () => finish({ data: {} }));
   });
 
-  it('sends a row change for that person and role', async () => {
+  it('marks your paired headset in the list', async () => {
+    pairings = [{ device_pubkey: EDITOR, signer_pubkey: OWNER, relays: [] }];
+    await open();
+    await waitFor(() => expect(rowOf(EDITOR).textContent).toContain('Your headset'));
+    expect(rowOf(ADMIN).textContent).not.toContain('Your headset');
+  });
+
+  it('sends a row change for that person and role, and leaves a key being typed alone', async () => {
     await open();
     api.put.mockResolvedValue({ data: {} });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
     fireEvent.change(within(rowOf(EDITOR)).getByRole('combobox'), { target: { value: 'viewer' } });
     fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Change/ }));
     await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
     expect(api.put).toHaveBeenCalledWith(`/admin/rbac/users/${EDITOR}/role`, { role: 'viewer' }, { retries: 0 });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now has'));
+    await act(async () => {});
+    expect((keyBox() as HTMLInputElement).value).toBe(NEWCOMER_NPUB);
   });
 });
 
