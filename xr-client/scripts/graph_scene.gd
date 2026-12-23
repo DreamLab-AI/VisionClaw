@@ -1045,6 +1045,7 @@ var _hud_grab_controller: XRController3D = null
 var _hud_grab_offset: Transform3D = Transform3D.IDENTITY
 var _hud_cue: Label3D = null       # "look at the panel" line, fixed to the view
 var _hud_cue_left: float = 0.0     # seconds it still shows
+var _hud_cue_until_seen: bool = true  # goes as soon as the panel is in view
 # A Menu press this long summons the HUD.
 const MENU_HOLD_SEC: float = 0.6
 var _menu_held: float = 0.0
@@ -3380,7 +3381,9 @@ func _update_hands(delta: float) -> void:
 		return
 	# What a finger may press. The open menu is modal, as it is for a ray.
 	var panels: Array[Dictionary] = []
-	if _radial != null and _radial.visible:
+	if not _hands.any_hand():
+		pass
+	elif _radial != null and _radial.visible:
 		panels.append({"node": _radial.get_node("MenuPanel"), "size": Vector2.ONE * RADIAL_QUAD})
 	elif hud != null and hud.is_visible_in_tree():
 		panels.append({"node": hud.get_node("HudPanel"), "size": Vector2(HUD_QUAD_W, HUD_QUAD_H)})
@@ -3599,11 +3602,12 @@ func _cue_hud(text: String) -> void:
 	if _hud_in_view():
 		return
 	var how: String = "Hold an open palm to your face" if _hands != null and _hands.any_hand() else "Hold Menu"
-	_say_in_view("%s\n%s to bring the panel here" % [text, how])
+	_say_in_view("%s\n%s to bring the panel here" % [text, how], true)
 
 
-# A line in the lower part of the view. It goes when the panel is looked at, or ages out.
-func _say_in_view(text: String) -> void:
+# A line in the view until it ages out: low down, going once the panel is seen, or, for one
+# that must be read with the panel open, clear above where a summoned panel sits.
+func _say_in_view(text: String, until_seen: bool = false) -> void:
 	var cam: XRCamera3D = _find_xr_camera()
 	if cam == null:
 		return
@@ -3616,18 +3620,19 @@ func _say_in_view(text: String) -> void:
 		_hud_cue.no_depth_test = true
 		_hud_cue.render_priority = 21
 		_hud_cue.outline_render_priority = 20
-		_hud_cue.position = Vector3(0.0, -0.3, -1.2)
 		cam.add_child(_hud_cue)
 	_hud_cue.text = text
+	_hud_cue.position = Vector3(0.0, -0.3 if until_seen else 0.5, -1.2)
 	_hud_cue.visible = true
 	_hud_cue_left = HUD_CUE_SEC
+	_hud_cue_until_seen = until_seen
 
 
 func _update_hud_cue(delta: float) -> void:
 	if _hud_cue == null or not _hud_cue.visible:
 		return
 	_hud_cue_left -= delta
-	if _hud_cue_left <= 0.0 or _hud_in_view():
+	if _hud_cue_left <= 0.0 or (_hud_cue_until_seen and _hud_in_view()):
 		_hud_cue.visible = false
 
 
