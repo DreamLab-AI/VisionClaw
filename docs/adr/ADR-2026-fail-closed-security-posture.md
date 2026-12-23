@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 93dc5f4b5f716e6d654d981d3582b3774efd79d1
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -349,3 +349,9 @@ ADR-2245 tightens defaults: unsigned ontology writes are refused unless an opera
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**

@@ -62,7 +62,7 @@ impl UserRole {
     /// `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the
     /// legacy Admin fallback) or opted into for every signer with
     /// `RBAC_DEFAULT_ROLE=editor`, which the demo-open and single-tenant
-    /// profiles declare.
+    /// profiles allow.
     ///
     /// Until 2026-12-20 this was `Editor`, preserving the pre-RBAC "any
     /// authenticated user may write the graph" behaviour; a key never seen
