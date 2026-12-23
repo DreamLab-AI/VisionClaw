@@ -6,7 +6,8 @@
  *  - Memory (Memory explorer): available while the embedding cloud is on, and
  *    shown when the cloud is switched on and the drawer is closed.
  *  - Node (NodeDetailPanel): shown when a node is selected; closing it
- *    deselects the node and returns to the tab shown before it.
+ *    deselects the node and returns to the tab shown before it. New data for the
+ *    selected node (`node-updated`) refreshes the label and never changes tab.
  *
  * Keyboard and focus:
  *  - The tab list is a WAI-ARIA tablist: Left/Right/Home/End move between tabs.
@@ -96,6 +97,7 @@ export const RightDrawer: React.FC = () => {
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const prevTabRef = useRef<DrawerTab | null>(null);
   const [nodeLabel, setNodeLabel] = useState<string | null>(null);
+  const nodeIdRef = useRef<string | null>(null);
   const [announce, setAnnounce] = useState('');
   // Mount the explore panel on first use, then keep it (it holds search state).
   const [exploreMounted, setExploreMounted] = useState(false);
@@ -106,22 +108,39 @@ export const RightDrawer: React.FC = () => {
       const detail = (e as CustomEvent<NodeSelected | null>).detail;
       if (detail) {
         const label = detail.label ? String(detail.label) : 'Selected node';
+        nodeIdRef.current = detail.nodeId === undefined ? null : String(detail.nodeId);
         setNodeLabel(label);
         setAnnounce(`Node details: ${label}`);
         openDrawer('node');
       } else {
-        setNodeLabel(null);
-        dismissDrawerTab('node');
+        onDeselect();
       }
     };
     const onDeselect = () => {
+      nodeIdRef.current = null;
       setNodeLabel(null);
       dismissDrawerTab('node');
     };
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<NodeSelected | null>).detail;
+      if (detail?.label && nodeIdRef.current !== null && String(detail.nodeId) === nodeIdRef.current) {
+        setNodeLabel(String(detail.label));
+      }
+    };
+    // Asking for the node that is already selected changes no selection, so no
+    // node-selected follows; the user still expects to see it.
+    const onSearch = (e: Event) => {
+      const nodeId = (e as CustomEvent<NodeSelected | null>).detail?.nodeId;
+      if (nodeId !== undefined && nodeIdRef.current !== null && String(nodeId) === nodeIdRef.current) openDrawer('node');
+    };
     window.addEventListener('visionclaw:node-selected', onSelected);
+    window.addEventListener('visionclaw:node-updated', onUpdated);
+    window.addEventListener('visionclaw:search', onSearch);
     window.addEventListener('visionclaw:node-deselect', onDeselect);
     return () => {
       window.removeEventListener('visionclaw:node-selected', onSelected);
+      window.removeEventListener('visionclaw:node-updated', onUpdated);
+      window.removeEventListener('visionclaw:search', onSearch);
       window.removeEventListener('visionclaw:node-deselect', onDeselect);
     };
   }, [openDrawer, dismissDrawerTab]);

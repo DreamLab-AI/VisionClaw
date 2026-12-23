@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { graphDataManager, type GraphData, type Node } from '../managers/graphDataManager';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { nodePageUrl, nodePageSlug } from '../utils/pageLinks';
+import type { NodeConnection } from '../utils/graphIndex';
 import { createLogger } from '../../../utils/loggerConfig';
 
 const logger = createLogger('NodeDetailPanel');
@@ -45,7 +46,8 @@ export interface NodeSelectionDetail {
   label: string;
   metadata?: Record<string, any>;
   connectionCount: number;
-  neighbors: Array<{ id: string; label: string }>;
+  /** One entry per edge; absent for selections that are not graph nodes (agent markers). */
+  connections?: NodeConnection[];
   attribution?: NodeAttribution;
 }
 
@@ -80,16 +82,24 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
     const payload = customEvent.detail;
     if (payload) {
       // Not every producer sends the full shape: an agent-marker selection
-      // (bots/agentSelection.ts) has no neighbors or connectionCount.
+      // (bots/agentSelection.ts) has no connections or connectionCount.
       setDetail({
         ...payload,
-        neighbors: Array.isArray(payload.neighbors) ? payload.neighbors : [],
+        connections: Array.isArray(payload.connections) ? payload.connections : [],
         connectionCount: typeof payload.connectionCount === 'number' ? payload.connectionCount : 0,
       });
       setVisible(true);
     } else {
       setVisible(false);
     }
+  }, []);
+
+  // Fresh data for the node already shown. It never makes the panel visible, and an
+  // update for another node (an agent marker is showing) is ignored.
+  const handleNodeUpdated = useCallback((event: Event) => {
+    const payload = (event as CustomEvent<NodeSelectionDetail | null>).detail;
+    if (!payload) return;
+    setDetail(cur => (cur && cur.nodeId === payload.nodeId ? { ...payload, connections: payload.connections ?? [] } : cur));
   }, []);
 
   // Fetch the source page card whenever the selection changes. Keyed on nodeId so
@@ -126,10 +136,12 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
 
   useEffect(() => {
     window.addEventListener('visionclaw:node-selected', handleNodeSelected);
+    window.addEventListener('visionclaw:node-updated', handleNodeUpdated);
     return () => {
       window.removeEventListener('visionclaw:node-selected', handleNodeSelected);
+      window.removeEventListener('visionclaw:node-updated', handleNodeUpdated);
     };
-  }, [handleNodeSelected]);
+  }, [handleNodeSelected, handleNodeUpdated]);
 
   const handleClose = useCallback(() => {
     setVisible(false);
@@ -156,6 +168,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
 
   if (!detail) return null;
 
+  const neighbors = [...new Map((detail.connections ?? []).map(c => [c.id, c])).values()];
   const contentPreview = extractContentPreview(detail.metadata);
 
   return (
@@ -308,7 +321,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         <SourceSection status={sourceStatus} card={sourceCard} />
 
         {/* Neighbors */}
-        {detail.neighbors.length > 0 && (
+        {neighbors.length > 0 && (
           <div>
             <h3 style={{
               margin: '0 0 8px',
@@ -318,10 +331,10 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
               letterSpacing: 0.5,
               color: '#888',
             }}>
-              Connected Nodes ({detail.neighbors.length})
+              Connected Nodes ({neighbors.length})
             </h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {detail.neighbors.slice(0, 30).map(n => (
+              {neighbors.slice(0, 30).map(n => (
                 <li key={n.id}>
                   <button
                     onClick={() => handleNeighborClick(n.id)}
@@ -346,9 +359,9 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
                   </button>
                 </li>
               ))}
-              {detail.neighbors.length > 30 && (
+              {neighbors.length > 30 && (
                 <li style={{ padding: '6px 4px', color: '#666', fontSize: 11 }}>
-                  ...and {detail.neighbors.length - 30} more
+                  ...and {neighbors.length - 30} more
                 </li>
               )}
             </ul>
