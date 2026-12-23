@@ -136,6 +136,9 @@ describe('useGraphSelection → framing (ADR-2243)', () => {
     const { hook, arrive } = frameSetup(spread(n));
     act(() => { hook.result.current.setSelectedNodeId('0'); });
     expect(covered(arrive(0))).toBe(false);
+    // with room for its title and detail lines
+    expect(arrive(0).x).toBeGreaterThan(120);
+    expect(arrive(0).y).toBeGreaterThan(70);
     let hidden = 0;
     for (let i = 1; i <= n; i++) if (covered(arrive(i))) hidden++;
     expect(hidden).toBeLessThanOrEqual(n > 12 ? n * 0.1 : 0);

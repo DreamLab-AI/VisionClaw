@@ -346,10 +346,14 @@ export function fitPose(
   return { position, target };
 }
 
+export interface LabelRoom { side: number; top: number; bottom: number }
+
 /** Room kept clear around fitted points, CSS px: a label is centred above its node. */
-export const FIT_LABEL_ROOM = { side: 84, top: 36, bottom: 14 } as const;
+export const FIT_LABEL_ROOM: LabelRoom = { side: 84, top: 36, bottom: 14 };
+/** The same round a selection: the camera is close, so labels draw larger, and the node's own has detail lines. */
+export const FOCUS_LABEL_ROOM: LabelRoom = { side: 150, top: 72, bottom: 44 };
 /** Most of a small free rectangle the label room may take, per side. */
-const FIT_ROOM_MAX = 0.15;
+const FIT_ROOM_MAX = 0.25;
 /** Nearest the points fit puts the camera to the closest point. */
 const FIT_MIN_CLEAR = 30;
 
@@ -358,6 +362,8 @@ export interface PointsFitOptions {
   from?: Vec3;
   /** Nearest the camera may come to the closest point. */
   minClear?: number;
+  /** Room for labels; omitted: FIT_LABEL_ROOM. */
+  room?: LabelRoom;
 }
 
 /**
@@ -381,9 +387,10 @@ export function fitPosePoints(
   const H = view.height > 0 ? view.height : 1;
   const ok = free.right - free.left > 1 && free.bottom - free.top > 1;
   const f = ok ? free : { left: 0, top: 0, right: W, bottom: H };
-  const side = Math.min(FIT_LABEL_ROOM.side, (f.right - f.left) * FIT_ROOM_MAX);
-  const top = Math.min(FIT_LABEL_ROOM.top, (f.bottom - f.top) * FIT_ROOM_MAX);
-  const bottom = Math.min(FIT_LABEL_ROOM.bottom, (f.bottom - f.top) * FIT_ROOM_MAX);
+  const room = opts.room ?? FIT_LABEL_ROOM;
+  const side = Math.min(room.side, (f.right - f.left) * FIT_ROOM_MAX);
+  const top = Math.min(room.top, (f.bottom - f.top) * FIT_ROOM_MAX);
+  const bottom = Math.min(room.bottom, (f.bottom - f.top) * FIT_ROOM_MAX);
   const a0 = ((2 * (f.left + side)) / W - 1) * tanH;
   const a1 = ((2 * (f.right - side)) / W - 1) * tanH;
   const b0 = (1 - (2 * (f.bottom - bottom)) / H) * tanV;

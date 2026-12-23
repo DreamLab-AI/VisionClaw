@@ -14,7 +14,7 @@ import { SOURCE, writeEmphasis } from '../explore/filterRegistry'
 import { heldSelection, releaseView, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
 import { buildEdgesByNode, buildNodeById, connectionsOf, neighbourIds, type GraphIndex } from '../utils/graphIndex'
-import { createSettleTrigger, fitPosePoints, neighbourhoodPoints, unoccludedRect } from '../utils/sceneFitBounds'
+import { createSettleTrigger, fitPosePoints, FOCUS_LABEL_ROOM, neighbourhoodPoints, unoccludedRect } from '../utils/sceneFitBounds'
 import { occluderKey, occluderRects } from '../utils/sceneOccluders'
 
 /** How long after a selection its framing still answers to panels that open, close or grow. */
@@ -173,7 +173,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       neighbourhoodPoints([at.x, at.y, at.z], around),
       { fovDeg: lens.fov ?? 75, aspect: lens.aspect || view.width / view.height },
       view, unoccludedRect(view, canvas ? occluderRects(canvas) : []),
-      { from: [from.x, from.y, from.z], minClear: computeStandoff(node, connectionCountMap.get(id) || 0) },
+      { from: [from.x, from.y, from.z], minClear: computeStandoff(node, connectionCountMap.get(id) || 0), room: FOCUS_LABEL_ROOM },
     )
     if (!pose) return false
     flyToLookAtRef.current = new THREE.Vector3(...pose.target)
