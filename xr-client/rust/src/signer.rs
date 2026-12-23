@@ -64,6 +64,32 @@ impl NostrSigner {
         hex::encode(self.keypair.secret_bytes())
     }
 
+    /// The secret kept in `path`, or a new one written there the first time. The file is
+    /// readable by its owner only. A file that is there but holds no key is an error and is
+    /// left alone, because replacing it would change who this device is.
+    pub fn load_or_create(path: &std::path::Path) -> Result<Self, SignerError> {
+        use std::io::Write;
+        let failed = |e: std::io::Error| SignerError::Sign(format!("device key file: {e}"));
+        match std::fs::read_to_string(path) {
+            Ok(kept) => return Self::from_secret_hex(&kept),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(failed(e)),
+        }
+        let fresh = Self::generate();
+        // Written beside and renamed, so an app killed here leaves no half-written key.
+        let part = path.with_extension("part");
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&part).map_err(failed)?;
+        file.write_all(fresh.secret_hex().as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&part, path))
+            .map_err(failed)?;
+        Ok(fresh)
+    }
+
     fn challenge_digest(nonce: &[u8; 32], timestamp_us: u64) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(nonce);
@@ -230,6 +256,19 @@ impl NostrAuth {
         Gd::from_init_fn(|base| Self { signer, base })
     }
 
+    /// This device's own secret, kept in the app's private file `path` and made there the
+    /// first time ([`NostrSigner::load_or_create`]). Empty if it can be neither read nor made.
+    #[func]
+    fn device_secret(path: GString) -> GString {
+        match NostrSigner::load_or_create(std::path::Path::new(&path.to_string())) {
+            Ok(signer) => GString::from(signer.secret_hex()),
+            Err(e) => {
+                tracing::error!("no device key: {e}");
+                GString::new()
+            }
+        }
+    }
+
     /// The `Authorization` header value (`Nostr <base64(event)>`) for a NIP-98
     /// request to `url` with `method` (upper-case). `url` must be the
     /// fully-qualified request URL the server reconstructs, or the tag check
@@ -254,6 +293,26 @@ impl NostrAuth {
 mod tests {
     use super::*;
     use secp256k1::{XOnlyPublicKey, SECP256K1};
+
+    #[test]
+    fn a_device_key_is_made_once_and_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device.key");
+        let first = NostrSigner::load_or_create(&path).unwrap().secret_hex();
+        assert_eq!(
+            NostrSigner::load_or_create(&path).unwrap().secret_hex(),
+            first
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::write(&path, "not a key").unwrap();
+        assert!(NostrSigner::load_or_create(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a key");
+    }
 
     #[test]
     fn roundtrip_secret_hex_is_stable() {

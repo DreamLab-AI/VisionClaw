@@ -18,6 +18,7 @@ const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
 const LinkPicker := preload("res://scripts/link_picker.gd")
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
 
 const AVATAR_TEMPLATE_PATH := "res://scenes/Avatar.tscn"
 const AGENT_TEMPLATE_PATH := "res://scenes/AgentAvatar.tscn"
@@ -1355,7 +1356,7 @@ func _ready() -> void:
 	# NostrAuth.create always returns a signer (ephemeral if the secret is empty),
 	# so track whether a REAL secret was supplied: only then can NIP-98 authenticate
 	# as a power user; otherwise we fall back to the dev bearer (dev flow).
-	var _nostr_secret := OS.get_environment("XR_NOSTR_SECRET").strip_edges()
+	var _nostr_secret := HeadsetConfig.nostr_secret()
 	_nostr_secret_present = not _nostr_secret.is_empty()
 	_nostr_auth = NostrAuth.create(_nostr_secret)
 
@@ -1520,7 +1521,7 @@ func _ready() -> void:
 # caps, reconnect backoff, pins and generation. `_binary_client` is the
 # VisionClaw connection's client for the VisionClaw-only features.
 func _build_connections() -> void:
-	var secret: String = OS.get_environment("XR_NOSTR_SECRET")
+	var secret: String = HeadsetConfig.nostr_secret()
 	_vc_conn = BackendConnection.make(&"visionclaw", "visionclaw", _vc_base(), secret)
 	_cs_conn = BackendConnection.make(&"codescape", "codescape", _cs_base(), "")
 	for conn: Node in [_vc_conn, _cs_conn]:
@@ -3141,8 +3142,8 @@ func _on_hud_join_requested(room_urn: String) -> void:
 	_attempt_connect()
 
 
-# Resolve graph/presence endpoints and credentials from the environment and open
-# both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
+# Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
+# headset's own settings) and open both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
 # paths are appended. Empty secret => anonymous graph stream / ephemeral Nostr
 # identity.
 func _connect_from_env() -> void:
@@ -3152,13 +3153,12 @@ func _connect_from_env() -> void:
 		base + PRESENCE_PATH,
 		_env_or("XR_ROOM_URN", DEFAULT_ROOM_URN),
 		_env_or("XR_DISPLAY_NAME", DEFAULT_DISPLAY_NAME),
-		OS.get_environment("XR_NOSTR_SECRET")
+		HeadsetConfig.nostr_secret()
 	)
 
 
 func _env_or(name: String, fallback: String) -> String:
-	var value: String = OS.get_environment(name)
-	return value if value != "" else fallback
+	return HeadsetConfig.value(name, fallback)
 
 
 # VisionClaw ws base: XR_BACKEND_WS (scheme+host+port).
@@ -3168,7 +3168,7 @@ func _vc_base() -> String:
 
 # Codescape ws base: XR_CODESCAPE_WS, else XR_BACKEND_WS + CODESCAPE_PATH (once).
 func _cs_base() -> String:
-	var explicit: String = OS.get_environment("XR_CODESCAPE_WS")
+	var explicit: String = HeadsetConfig.value("XR_CODESCAPE_WS")
 	if explicit != "":
 		return BackendConnection.with_backend_prefix(explicit, "codescape")
 	return BackendConnection.with_backend_prefix(_env_or("XR_BACKEND_WS", DEFAULT_BACKEND_WS), "codescape")
