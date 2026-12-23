@@ -220,3 +220,21 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `graph_scene.gd` changes in one comment only.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Entering a volume and the portals are untouched. They move the volumes and not the person's origin, so entering does not move anyone in the shared room.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `hud.gd`: help text for hands. Trigger, grip and two-hand bindings are unchanged for controllers, and hands enter through the same code. Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`graph_scene.gd`, `hud.gd`: a bare hand's teleport and turn now cancel a node-teleport glide and are refused near the panel, with the menu open or with the hand at rest. The teleport is still dimmed, and the refusal of two-hand turn and scale in an entered or changing room is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

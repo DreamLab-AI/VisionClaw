@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -92,3 +92,9 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** The tiers, the allowance and the motes are untouched. The extras' cost does not depend on the new node radius, which changes no triangle count.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/scripts/spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are on **on Android only**, which turns the extras off there until somebody measures a Quest. The order of the three sources, the allocator, the tiers and the governor are untouched, and so is the default on a desktop.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

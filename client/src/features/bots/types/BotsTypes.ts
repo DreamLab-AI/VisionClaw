@@ -13,13 +13,18 @@ export interface BotsAgent {
   did_nostr?: string;
   type: 'coordinator' | 'researcher' | 'coder' | 'analyst' | 'architect' | 'tester' | 'reviewer' | 'optimizer' | 'documenter' | 'monitor' | 'specialist' |
         'requirements_analyst' | 'design_architect' | 'task_planner' | 'implementation_coder' | 'quality_reviewer' | 'steering_documenter' | 'queen';
-  status: 'idle' | 'busy' | 'active' | 'error' | 'initializing' | 'terminating' | 'offline';
-  health: number; 
-  cpuUsage: number; 
-  memoryUsage: number; 
+  status: 'idle' | 'busy' | 'active' | 'error' | 'initializing' | 'terminating' | 'offline' | 'unknown' |
+          'completed' | 'failed' | 'stopped' | 'done';
+  // Figures are present only when a producer sent them; absent means unknown, never zero.
+  health?: number; 
+  cpuUsage?: number; 
+  memoryUsage?: number; 
+  /** A 0-1 fraction. */
   workload?: number; 
-  createdAt: string; 
-  age: number; 
+  /** CPU and memory are the whole container's, shared by every agent in it, not this agent's. */
+  containerFigures?: boolean;
+  createdAt?: string; 
+  age?: number; 
   name?: string;
 
   
@@ -50,6 +55,8 @@ export interface BotsAgent {
    * where one is drawn is decided only by the marker pass (ADR-2142 / ADR-2135).
    */
   wireId?: number;
+  /** The work node the roster last recorded for the agent (`target_node_id`). */
+  targetNodeId?: number;
 
   swarmId?: string; 
   agentMode?: 'centralized' | 'distributed' | 'strategic';

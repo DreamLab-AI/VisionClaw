@@ -15,6 +15,8 @@ import { getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { occluderRects } from '../utils/sceneOccluders';
+import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
 import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
 import { fitTitle, measureEm } from '../../../rendering/text/textLayout';
@@ -306,7 +308,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
   hierarchyMap, graphTypeVisuals, distances,
 }) => {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const meshRef = useRef<THREE.Mesh>(null);
   const budgets = useLabelBudgets();
   const runnerRef = useRef(new LabelBudgetRunner());
@@ -569,6 +571,16 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         metadataEnabled && (bits & METADATA_BITS) !== 0, connectionCountMap, hierarchyMap, distances,
       );
     };
+    /**
+     * Height of the title's lower edge above the node. With detail lines under the
+     * title the whole block goes up, clear of the node and the ring round it.
+     */
+    const liftOf = (node: GraphNode, bits: number, lines: readonly LabelLine[], fontSize: number): number => {
+      const plain = radiusOf(node, modeOf(node)) + textPadding * fontSize;
+      if ((bits & METADATA_BITS) === 0 || lines.length < 2) return plain;
+      const ring = (FOCAL_RING_PX / 2 / budgets.fontPx) * fontSize;
+      return lines.slice(1).reduce((h, l) => h + atlas.lineHeight * LINE_SPACING * l.fontSize, Math.max(plain, ring));
+    };
     const measure: LabelMeasure = {
       node: (i, bits, out) => {
         const ri = runner.renderIndexOf(i);
@@ -584,7 +596,9 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         if (mode !== 'agent' && !distances && (bits & METADATA_BITS) === 0) { out.widthEm = titleOf(i).em; return; }
         // More than a plain title: measure the lines that will be drawn.
         out.widthEm = 0;
-        linesOf(i, bits, 1).forEach((line, k) => {
+        const lines = linesOf(i, bits, 1);
+        out.lift = liftOf(node, bits, linesOf(i, bits, em), em);
+        lines.forEach((line, k) => {
           out.widthEm = Math.max(out.widthEm, Math.min(maxEm, measureEm(line.text, atlas) * line.fontSize));
           if (k > 0) out.downEm += atlas.lineHeight * LINE_SPACING * line.fontSize;
         });
@@ -604,7 +618,8 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         out.downEm += atlas.lineHeight * LINE_SPACING * META_SCALE;
       },
     };
-    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
+    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
+      occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
     const mask = highlightMask.getMask();
 
     for (let k = 0; k < sel.count; k++) {
@@ -631,9 +646,9 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       // Labels are sized in CSS px (graphView.labels.fontPx) at this node's depth.
       const fontSize = budgets.fontPx * worldPerPx(camera, distanceToCamera, size.height);
       const opacity = 1;
-      const labelOffsetY = radiusOf(node, modeOf(node)) + textPadding * fontSize;
       const bits = originalIndex >= 0 && originalIndex < mask.length ? mask[originalIndex] : 0;
       const lines = linesOf(nodeIdx, bits, fontSize);
+      const labelOffsetY = liftOf(node, bits, lines, fontSize);
 
       // Zero-alloc layout: write glyphs directly into attribute buffers
       const glyphStart = glyphIdx;

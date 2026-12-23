@@ -229,3 +229,15 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 The one-client change (`9b98f7f38`) and the accessibility work met here. The merged client type-checks, builds and passes its 2,373 tests.
 
 **The decision holds.**
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`render_store.rs`: `77358b7fc` removes functions and signals that nothing called. `hud.gd`: help text and hints for bare hands (ADR-2242). The cycle row and its request are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`hud.gd`: wording of the bare-hand Help rows only. The cycles control and its readout are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

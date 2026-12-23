@@ -268,3 +268,9 @@ The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `sr
 Compose's default role is Viewer and the request extractor derives the pin right from the role (ADR-2245). The bypass itself is untouched.
 
 **The decision holds.**
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The bypass is unchanged, and it opens no presence room: admission looks only at the key and its stored role.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.

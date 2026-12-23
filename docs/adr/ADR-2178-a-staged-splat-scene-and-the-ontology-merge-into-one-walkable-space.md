@@ -144,3 +144,21 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 `graph_scene.gd` changes in one comment only.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Placement, the guest volume and the viewer scale are untouched. The scale is not shared: people in the room see each other at life size whatever scale each has chosen.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `hud.gd`: help text for hands. A hand's teleport moves the user's origin and no volume. Placement, the guest volume and the viewer scale are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`graph_scene.gd`, `hud.gd`: bare-hand guards and Help wording. The splat staging and the merged space are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

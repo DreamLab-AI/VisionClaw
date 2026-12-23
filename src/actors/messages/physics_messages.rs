@@ -601,6 +601,15 @@ pub struct SetPhysicsSettled {
     pub settled: bool,
 }
 
+/// Sent by ForceComputeActor to PhysicsOrchestratorActor: the initial layout that runs while
+/// physics is switched off has begun or ended (ADR-2241). The GPU actor holds the positions, so it
+/// alone knows whether they have been laid out; the orchestrator steps only while told to.
+#[derive(Message, Debug, Clone)]
+#[rtype(result = "()")]
+pub struct InitialLayout {
+    pub running: bool,
+}
+
 /// Pin/unpin nodes directly on the GPU compute buffer so a client-dragged node's
 /// position enters the force computation and neighbours spring around it.
 ///

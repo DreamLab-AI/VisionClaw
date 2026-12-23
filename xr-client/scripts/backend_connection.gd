@@ -18,6 +18,7 @@ extends Node
 ## Wire ids are valid only within one generation; consumers compare the value
 ## they cached against `generation` before trusting an id.
 
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 
 const GRAPH_STREAM_PATH := "/wss"
@@ -211,7 +212,7 @@ func gate(cap: String, label: String, quiet := false) -> bool:
 ## HTTP origin for this backend: `XR_BACKEND_HTTP` (prefixed for Codescape) when
 ## set, else the ws base with its scheme swapped (wss → https, ws → http).
 func http_base() -> String:
-	var override: String = OS.get_environment("XR_BACKEND_HTTP")
+	var override: String = HeadsetConfig.value("XR_BACKEND_HTTP")
 	if override != "":
 		return with_backend_prefix(override, mode)
 	return ws_to_http(ws_base)

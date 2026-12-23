@@ -821,6 +821,7 @@ async fn main() -> std::io::Result<()> {
         admission: std::sync::Arc::new(
             visionclaw_server::services::room_admission::ConfiguredRoomAdmission::new(
                 room_settings,
+                visionclaw_server::services::role_store::global_role_store(),
             ),
         ),
     });

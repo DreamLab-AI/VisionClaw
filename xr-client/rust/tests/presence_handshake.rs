@@ -95,7 +95,7 @@ async fn server_close_during_init_yields_rejected() {
     let signer = Arc::new(FakeSigner::new());
     let mut client = PresenceClient::new(transport, signer, room());
 
-    inbox.send(WsMessage::Close).await.unwrap();
+    inbox.send(WsMessage::Close(None)).await.unwrap();
 
     let err = client.handshake("alice".into(), None).await.unwrap_err();
     assert!(matches!(err, PresenceError::Rejected(_)));

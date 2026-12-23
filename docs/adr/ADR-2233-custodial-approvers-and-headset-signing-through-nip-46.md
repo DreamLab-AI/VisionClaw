@@ -686,3 +686,15 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 `security_profile.rs` gains one flag (ADR-2245). Approver labels and headset signing are untouched.
 
 **The decision holds.**
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/scripts/hud.gd`: help text and hints for bare hands (ADR-2242). Pairing, signing and the second press on Approve and Deny are untouched. The headset's own device key is still only a device key: it must be paired or given a role.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`hud.gd`: wording of the bare-hand Help rows only. Signing and approval are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

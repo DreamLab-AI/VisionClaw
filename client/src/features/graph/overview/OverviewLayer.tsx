@@ -15,22 +15,39 @@
  * Exposes the position texture through OverviewTextureContext so the inferred
  * edges draw on the same path.
  */
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import type * as THREE from 'three';
 import { clearOverviewFaults, setOverviewPositions } from './overviewLive';
 import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
-import { highlightMask } from '../state/highlightMask';
+import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED } from '../state/highlightMask';
+import { relationVisibility } from '../state/relationVisibility';
 import { resolveOverviewEdgeCapacity } from '../state/overviewEdgeCapacity';
 import type { EdgePlan } from '../hooks/edgeBufferPlan';
 import type { GemNodesHandle } from '../components/GemNodes';
 import { NodePositionTexture } from './nodePositionTexture';
-import { selectDrawnEdges, overviewEdgeOpacity } from './edgeStyle';
+import { selectDrawnEdges, overviewEdgeOpacity, EDGE_OPACITY_SLIDER_MAX } from './edgeStyle';
+import { edgeAlphaScales, edgeGeometryStats, type EdgeGeometryStats } from './edgeDensity';
 import { publishOverviewEdgeReport, resetOverviewEdgeReport } from './overviewEdgeStore';
 import { OverviewEdgeLines, type OverviewEdgeData, type OverviewEdgeStyle } from './OverviewEdgeLines';
 import { OverviewNodes } from './OverviewNodes';
 import { useRefVersion } from '../hooks/useEdgePointsHolder';
+
+/** Shortest time between two measurements of the edge geometry while positions move. */
+const DENSITY_REMEASURE_MS = 1000;
+/** The same when what is greyed out changed: the user did that and is watching. */
+const DENSITY_MASK_REMEASURE_MS = 200;
+
+/** Whether an edge is drawn normally: neither end greyed out, its relation not dimmed. */
+export function litEdges(data: OverviewEdgeData): ((edge: number) => boolean) | undefined {
+  const mask = highlightMask.getMask();
+  const dimmed = data.typeIdx && data.types ? relationVisibility.mask(data.types) : null;
+  if (highlightMask.presentFlags === 0 && !dimmed?.includes(1)) return undefined;
+  const greyed = (i: number) => i < mask.length && highlightLevel(mask[i]) === HIGHLIGHT_LEVEL_GREYED;
+  return (e) => !greyed(data.src[e]) && !greyed(data.tgt[e]) && !(dimmed && dimmed[data.typeIdx![e]]);
+}
 
 export const OverviewTextureContext = createContext<NodePositionTexture | null>(null);
 export const useOverviewPositionTexture = () => useContext(OverviewTextureContext);
@@ -67,13 +84,31 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
   const positions = useMemo(() => new NodePositionTexture(), []);
   useEffect(() => () => positions.dispose(), [positions]);
 
+  // Edge geometry for the density-aware alpha: re-measured when the drawn set
+  // changes, soon after what is greyed out changes, and at most once a second
+  // while positions move.
+  const densityRef = useRef<{ all: EdgeGeometryStats | null; lit: EdgeGeometryStats | null }>({ all: null, lit: null });
+  const densityAge = useRef({ at: 0, data: null as OverviewEdgeData | null, mask: -1, relations: -1, stale: true });
+  const edgeDataForDensity = useRef<OverviewEdgeData | null>(null);
+
   useFrame(() => {
     const p = nodePositionsRef.current;
     if (!p || nodeCount === 0) return;
-    positions.update(p, nodeCount, highlightMask.getMask(), highlightMask.version);
+    const age = densityAge.current;
+    if (positions.update(p, nodeCount, highlightMask.getMask(), highlightMask.version)) age.stale = true;
     // GraphManager publishes nodePositionsRef only once the stream has delivered
     // non-zero positions, so from here the texture holds the real layout.
     setOverviewPositions(true);
+    const data = edgeDataForDensity.current;
+    const now = performance.now();
+    const greying = highlightMask.version !== age.mask || relationVisibility.version !== age.relations;
+    const wait = greying ? DENSITY_MASK_REMEASURE_MS : DENSITY_REMEASURE_MS;
+    if (data !== age.data || ((age.stale || greying) && now - age.at >= wait)) {
+      const all = data ? edgeGeometryStats(p, nodeCount, data) : null;
+      const lit = data ? litEdges(data) : undefined;
+      densityRef.current = { all, lit: data && lit ? edgeGeometryStats(p, nodeCount, data, lit) : all };
+      densityAge.current = { at: now, data, mask: highlightMask.version, relations: relationVisibility.version, stale: false };
+    }
   }, -0.4);
   useEffect(() => () => setOverviewPositions(false), []);
 
@@ -87,6 +122,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     return { count: cap.drawn, src: plan.srcIdx, tgt: plan.tgtIdx, colors: plan.colors, weights: plan.weights, pick, typeIdx: plan.typeIdx, types: plan.types };
   }, [planVersion, oe.enabled, oe.capacity]);
 
+  edgeDataForDensity.current = edgeData;
   const { ref: edgeDataRef, version: edgeDataVersion } = useRefVersion(edgeData);
 
   useEffect(() => {
@@ -113,6 +149,19 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     greyoutOpacity: greyOpacity,
   }), [oe.widthPx, oe.maxWidthPx, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity, edgeOpacity, greyOpacity]);
 
+  const alphaScale = useCallback((camera: THREE.Camera, viewHeightPx: number) => edgeAlphaScales(
+    densityRef.current.all, densityRef.current.lit, {
+      camera: camera.position,
+      fovDeg: (camera as THREE.PerspectiveCamera).fov ?? 75,
+      viewHeightPx,
+      widthPx: oe.widthPx,
+      setting: edgeOpacitySetting,
+      settingDefault: DEFAULT_EDGES_SETTINGS.opacity,
+      settingMax: EDGE_OPACITY_SLIDER_MAX,
+      selection: positions.hasSelection,
+    },
+  ), [edgeOpacitySetting, oe.widthPx, positions]);
+
   const nodeStyle = useMemo(() => ({
     spriteSizePx: gv.nodes.spriteSizePx,
     nodeSize,
@@ -123,7 +172,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
 
   return (
     <OverviewTextureContext.Provider value={positions}>
-      <OverviewEdgeLines positions={positions} dataRef={edgeDataRef} dataVersion={edgeDataVersion} style={edgeStyle} visible={oe.enabled} publishLive />
+      <OverviewEdgeLines positions={positions} dataRef={edgeDataRef} dataVersion={edgeDataVersion} style={edgeStyle} visible={oe.enabled} publishLive alphaScale={alphaScale} />
       <OverviewNodes positions={positions} sourceRef={spriteGemRef} style={nodeStyle} />
       {children}
     </OverviewTextureContext.Provider>

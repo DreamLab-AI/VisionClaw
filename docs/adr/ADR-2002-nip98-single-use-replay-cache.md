@@ -358,3 +358,9 @@ The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line ci
 `docs/SECURITY-profiles.md`: the profile table and the read-only demo's sockets are described (ADR-2245). Replay protection is untouched.
 
 **The decision holds.**
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.

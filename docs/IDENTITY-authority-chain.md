@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.8
+version: 0.1.9
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.9 (2026-12-23): a presence room that is not private admits only keys with a role in the role store (ADR-2236); it admitted any key."
   - "0.1.8 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.7 (2026-12-23): handlers take power-user standing from the stored role; one table lists every path that changes a shared fact and the authority it checks."
   - "0.1.6 (2026-12-22): no header names the caller: `X-Nostr-Pubkey` is not read; `/api/client-logs` needs a signed-in user."
@@ -294,9 +295,17 @@ the socket is rejected in release; the insecure-allow branch is
 After the presence handshake proves a key, `handle_auth` (`src/handlers/presence_handler.rs`) asks
 the `RoomAdmission` port (`crates/visionclaw-xr-presence/src/ports/mod.rs`) whether that key may
 enter, before the room is created. The implementation today is configuration
-(`src/services/room_admission.rs`): a room is public unless the operator names it private, and a
-private room admits only the keys in the operator's list, refusing everyone if the list cannot be
-read. Each room also has a member cap, enforced inside the join. Settings and close codes:
+(`src/services/room_admission.rs`):
+
+- A room the operator names private admits only the keys in the operator's list, and refuses
+  everyone if the list cannot be read.
+- Every other room, the headset's default included, admits only a key that has a role of its own in the
+  role store (ADR-2236). Any role will do. `RBAC_DEFAULT_ROLE` and `POWER_USER_PUBKEYS` do not count: the
+  first is what a key gets when nobody knows it. No role store, or one that cannot be read, admits nobody.
+- `PRESENCE_ADMIT_ANY_KEY=1` opens those other rooms to any key, for a demonstration. It never opens a
+  private one.
+
+A member who loses the role, or the place on the list, is put out. Each room also has a member cap, enforced inside the join. Settings and close codes:
 [`reference/websocket-protocol.md`](reference/websocket-protocol.md).
 
 ## Proposed (ADR-2157, ADR-2160, ADR-2161; proposed, not implemented): room membership from the home relay
@@ -307,7 +316,7 @@ Of what follows, only the port and the member cap exist in code (section above).
 - **Credentials and pinning.** Membership authority is the home relay's signed 39002. The operator pins the home key out of band; NIP-11 `self` is discovery only. The bridge's NIP-42 AUTH proves only the bridge key and carries no user authority. Its read access to `private` or `hidden` groups is a scoped read grant, separate from membership: never write, never in 39002, issued and revoked by the forum.
 - **A single route to voice.** A LiveKit token is minted only after the handshake and `RoomAdmission` pass; there is no second credential path (ADR-2160). Tokens are never minted for unbound or unregistered rooms, carry room-scoped grants only and live at most L. LiveKit does not enforce `aud`, so the SFU binding is custody of the per-SFU API key (the token's `iss`) and its secret. A removal calls LiveKit `RemoveParticipant`; a reconciler lists each bound room every C and removes anyone not admitted, because LiveKit does not eject on token expiry; mint and revoke share a per-room lock; a removed member gets no refresh; the 25 s grace is for voluntary leaves only. Because an issued token cannot be revoked, the voice bound is the weaker D_voice = 2L + 2S + C = 150 s (rejoins removed within C until then); presence and dataspace streams keep D = 90 s. If the LiveKit API is unreachable beyond D, minting stops and an alarm fires; the unenforced window is an accepted residual risk needing operator sign-off.
 - **ADR-2013.** ADR-2013 defers enterprise identity federation and NIP-26 delegation; it does not address relay federation. This proposal stays inside it because the principal remains the user's own key, 39002 is an authorisation input, and the bridge proves only itself. If a room ever accepts a delegated key or the bridge signs as a user, ADR-2013's review trigger fires.
-- **Unbound rooms** (`sha256-12`, including the XR default room) are still allowed (ADR-2157 decision 7, operator-confirmed 2026-10-30): presence only, never voice, an authenticated DID, and the member cap. `presence.bound_only` defaults to false and becomes true when P2 activates.
+- **Unbound rooms** (`sha256-12`, including the XR default room) are still allowed (ADR-2157 decision 7, operator-confirmed 2026-10-30; since narrowed by ADR-2236 to keys with a role): presence only, never voice, an authenticated DID, and the member cap. `presence.bound_only` defaults to false and becomes true when P2 activates.
 - **Invariant 3 applies**: no error path in admission may widen access.
 
 ### Peer node key (ADR-2161, proposed)

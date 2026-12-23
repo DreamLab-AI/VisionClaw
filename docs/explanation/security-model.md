@@ -318,6 +318,11 @@ signature against the claimed pubkey. The nonce is single-use within a
 cannot be replayed. This closes DID forgery (T-WS-1, §7) and fails closed per
 ADR-011.
 
+A proved key says who somebody is, not that they may come in. A room admits only keys with a role on
+this server, or for a private room those on its list, and refuses everyone when it cannot tell
+([ADR-2236](../adr/ADR-2236-presence-rooms-admit-only-keys-with-a-role.md)). That matters because everyone in a
+room is sent the position of everyone else's head and hands.
+
 ### Binary protocol
 
 The position-update protocol carries only numeric node IDs and `f32`
@@ -463,7 +468,8 @@ flowchart TB
 - **Information disclosure (PII)** — the defining XR risk. **Scene mesh is
   default-deny** (no serialiser; adding it to any wire format needs an ADR),
   **eye gaze is opt-in** and on-device only, **pose and hand kinematics are
-  in-flight only** (broadcast and dropped), and passthrough texture is
+  in-flight only** (sent to the
+  room's members; the server keeps only the newest, in memory, until its owner leaves), and passthrough texture is
   non-readable in user space.
 - **Repudiation** — only a minimal membership ledger `(room_id, pubkey,
   join_ts, leave_ts)` is kept for moderation; pose and voice are not logged.

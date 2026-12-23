@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [crates/visionclaw-memory-cloud/src/pca.rs, crates/visionclaw-memory-cloud/src/snapshot.rs, crates/visionclaw-memory-cloud/src/wire.rs, src/services/memory_cloud_service.rs, xr-client/rust/src/memory_query.rs, xr-client/rust/src/memory_route.rs, xr-client/scripts/onscreen_keyboard.gd, xr-client/scripts/memory_search.gd]
 owner: jjohare
 review_trigger: the snapshot projection changing from PCA; a second consumer drawing from query.position; the headset gaining its own HNSW or the vectors blob
@@ -164,3 +164,9 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 `memory_route.rs` loses the unused `query_text` getter. The query point is decoded and drawn as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/rust/src/memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `query_text`. The query point and its parsing are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

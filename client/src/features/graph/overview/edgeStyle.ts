@@ -89,6 +89,19 @@ export function fadeAlpha(lenPx: number, nearPx: number, farPx: number, minOpaci
   return fadeAlphaWith(numberOps, lenPx, nearPx, farPx, minOpacity);
 }
 
+/** The slow breathe never takes a line below this alpha; a line already fainter does not breathe. */
+export const BREATHE_MIN_ALPHA = 0.05;
+
+/**
+ * Alpha of a line within the breathe: `swell` is 0 at the peak and 1 at the
+ * trough, where the line has lost `depth` of its strength, but never what keeps
+ * it visible. Written once for the shader and the tests, as `fadeAlphaWith`.
+ */
+export function breatheAlphaWith<N, B>(o: ScalarOps<N, B>, alpha: N, depth: N, swell: N): N {
+  const floor = o.select(o.gt(alpha, o.lit(BREATHE_MIN_ALPHA)), o.lit(BREATHE_MIN_ALPHA), alpha);
+  return o.max(o.mul(alpha, o.sub(o.lit(1), o.mul(o.clamp01(depth), swell))), floor);
+}
+
 /** Overview line alpha at the shipped Edge Opacity default (ADR-2181 D2). */
 export const OVERVIEW_EDGE_BASE_OPACITY = 0.6;
 
@@ -184,4 +197,12 @@ export function edgeOverdrawCoverage(s: EdgeOverdrawScene & { alpha: number }): 
   if (!(s.areaPx > 0)) return 0;
   const exposure = (s.edgeCount * s.meanLengthPx * s.widthPx * s.alpha) / s.areaPx;
   return exposure > 0 ? 1 - Math.exp(-exposure) : 0;
+}
+
+/** Least opacity of the selected node's link tubes: they must read over every other link. */
+export const SELECTED_TUBE_MIN_OPACITY = 0.6;
+
+/** Edge settings for the selected node's tubes: the stored ones, never fainter than the floor. */
+export function selectedTubeSettings<T extends { opacity?: number }>(edges: T): T {
+  return { ...edges, opacity: Math.max(SELECTED_TUBE_MIN_OPACITY, edges.opacity ?? 0) };
 }

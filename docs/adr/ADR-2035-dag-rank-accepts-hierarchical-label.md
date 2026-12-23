@@ -483,3 +483,15 @@ The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`:
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`force_compute_actor.rs`: an initial layout when physics is stored off (ADR-2241). How a hierarchical edge is recognised and ranked is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. DAG ranking is untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

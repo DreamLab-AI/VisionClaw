@@ -337,7 +337,7 @@ func test_graph_scene_avatar_join_adds_child():
 	add_child(scene)
 	await get_tree().process_frame
 
-	var spawner: Node3D = scene.get_node("GraphRoot/AvatarSpawner")
+	var spawner: Node3D = scene.get_node("PeersRoot/AvatarSpawner")
 	var before_count: int = spawner.get_child_count()
 
 	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
@@ -359,7 +359,7 @@ func test_graph_scene_avatar_leave_removes_child():
 	scene._on_avatar_joined("did:nostr:abc123", "Bob", "avatar_002")
 	await get_tree().process_frame
 
-	var spawner: Node3D = scene.get_node("GraphRoot/AvatarSpawner")
+	var spawner: Node3D = scene.get_node("PeersRoot/AvatarSpawner")
 	var count_after_join: int = spawner.get_child_count()
 
 	scene._on_avatar_left("avatar_002")
@@ -370,6 +370,184 @@ func test_graph_scene_avatar_leave_removes_child():
 	assert_eq(spawner.get_child_count(), count_after_join - 1, "avatar leave removes child from spawner")
 	assert_false(scene._avatars.has("avatar_002"), "avatar removed from dictionary")
 
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func _scene_with_peer() -> Node3D:
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	# As in a headset; headless, the flat camera is the current one.
+	(scene.get_node("XROrigin3D/XRCamera3D") as Camera3D).current = true
+	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+	return scene
+
+
+# Stands in for the presence client, to see what the scene offers it.
+class PoseSink extends RefCounted:
+	var calls: Array = []
+
+	func poll() -> void:
+		pass
+
+	func send_pose(head_pos: Vector3, head_rot: Quaternion, left_pos: Vector3, left_rot: Quaternion,
+			right_pos: Vector3, right_rot: Quaternion, has_left: bool, has_right: bool) -> bool:
+		calls.append([head_pos, head_rot, left_pos, left_rot, right_pos, right_rot, has_left, has_right])
+		return true
+
+
+# What one headset sends, another draws at the same place in the room, wherever the sender has
+# walked or been teleported to and however the graph is arranged in either.
+func test_the_scene_sends_its_head_where_another_draws_it():
+	var scene: Node3D = await _scene_with_peer()
+	var sink := PoseSink.new()
+	scene._presence_client = sink
+	scene.graph_root.scale = Vector3.ONE * 0.03
+	var origin: XROrigin3D = scene.get_node("XROrigin3D")
+	origin.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(3, 0, -4))
+	var cam: Node3D = scene._find_xr_camera()
+	cam.position = Vector3(0.1, 1.7, 0.2)
+	scene._send_own_pose()
+	assert_eq(sink.calls.size(), 1)
+	var sent: Array = sink.calls[0]
+	assert_almost_eq(sent[0], cam.global_position, Vector3.ONE * 0.001, "locomotion is included")
+	assert_false(sent[6], "an untracked controller is no hand")
+	scene._on_avatar_pose_updated("avatar_001", sent[0], sent[1], sent[6], sent[7], sent[2], sent[3], sent[4], sent[5])
+	var head: Node3D = scene._avatars["avatar_001"].get_node("Head")
+	assert_almost_eq(head.global_position, cam.global_position, Vector3.ONE * 0.001, "the same place")
+	assert_almost_eq(head.global_transform.basis.z, cam.global_transform.basis.z, Vector3.ONE * 0.001, "facing the same way")
+	scene._physics_process(0.011)
+	assert_eq(sink.calls.size(), 2, "offered on every physics tick")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_a_peer_keeps_their_size_and_place_whatever_the_graph_does():
+	var scene: Node3D = await _scene_with_peer()
+	scene.graph_root.transform = Transform3D(Basis().scaled(Vector3.ONE * 0.03), Vector3(0, 1.3, -1.6))
+	scene._on_avatar_pose_updated("avatar_001", Vector3(2, 1.6, -1), Quaternion.IDENTITY,
+			false, false, Vector3.ZERO, Quaternion.IDENTITY, Vector3.ZERO, Quaternion.IDENTITY)
+	var head: Node3D = scene._avatars["avatar_001"].get_node("Head")
+	assert_almost_eq(head.global_transform.basis.get_scale(), Vector3.ONE, Vector3.ONE * 0.001, "life size")
+	assert_almost_eq(head.global_position, Vector3(2, 1.6, -1), Vector3.ONE * 0.001, "where they said, at once")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+# The LOD pass measures the head. The avatar node itself stays at the room's origin.
+func test_detail_follows_the_head_and_a_very_close_one_fades():
+	var scene: Node3D = await _scene_with_peer()
+	var av: Node3D = scene._avatars["avatar_001"]
+	var cam: Vector3 = scene._find_xr_camera().global_position
+	var at := func(offset: Vector3) -> void:
+		scene._on_avatar_pose_updated("avatar_001", cam + offset, Quaternion.IDENTITY,
+				false, false, Vector3.ZERO, Quaternion.IDENTITY, Vector3.ZERO, Quaternion.IDENTITY)
+		av._ease(1.0)
+		# The pass runs on every second call.
+		scene._update_lod()
+		scene._update_lod()
+	scene._update_lod()
+	scene._update_lod()
+	assert_false(av.visible, "nobody is drawn before they have said where they are")
+	at.call(Vector3(0, 0, -2))
+	assert_true(av.visible)
+	assert_eq(av._lod_level, 0, "near")
+	assert_eq(av._solidity, 1.0, "solid at 2 m")
+	assert_false(av.get_node("NearRing").visible)
+	at.call(Vector3(0, 0, -20))
+	assert_eq(av._lod_level, 2, "far")
+	at.call(Vector3(0, 0, -100))
+	assert_false(av.visible, "culled")
+	at.call(Vector3(0, 0, -0.7))
+	assert_true(av.visible)
+	assert_between(av._solidity, 0.1, 0.9, "fading")
+	at.call(Vector3(0, 0, -0.3))
+	assert_eq(av._solidity, 0.0, "gone")
+	assert_eq(av.get_node("Head").material_override.albedo_color.a, 0.0)
+	assert_false(av.get_node("Head/Nameplate").visible, "no name across the view")
+	var ring: Node3D = av.get_node("NearRing")
+	assert_true(ring.visible, "a ring marks where they stand")
+	assert_almost_eq(ring.global_position, Vector3(cam.x, 0.02, cam.z - 0.3), Vector3.ONE * 0.001, "on the floor")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_avatars_fade_one_at_a_time():
+	var scene: Node3D = await _scene_with_peer()
+	scene._on_avatar_joined("did:nostr:def456", "Bob", "avatar_002")
+	scene._avatars["avatar_001"].set_viewer_distance(0.1)
+	assert_eq(scene._avatars["avatar_002"].get_node("Head").material_override.albedo_color.a, 1.0)
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_joining_twice_leaves_one_avatar():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+	scene._on_avatar_joined("did:nostr:abc123", "Alice B", "avatar_001")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(scene.avatar_spawner.get_child_count(), 1, "one body for one person")
+	assert_eq(scene._avatars["avatar_001"].get_node("Head/Nameplate").text, "Alice B", "the newer name")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_a_lost_connection_or_a_new_session_leaves_no_avatars():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	watch_signals(scene)
+	for end: Callable in [
+		func() -> void: scene._presence_client.emit_signal("connection_changed", false),
+		func() -> void: scene._presence_client.emit_signal("roster_reset"),
+		func() -> void: scene._connect_presence(),
+	]:
+		scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+		scene._on_avatar_joined("did:nostr:def456", "Bob", "avatar_002")
+		end.call()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(scene._avatars.is_empty(), "nobody is listed")
+		assert_eq(scene.avatar_spawner.get_child_count(), 0, "nobody is drawn")
+		assert_signal_emitted_with_parameters(scene, "avatar_count_changed", [0])
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_a_replaced_session_does_not_go_back_in_and_a_dropped_one_does():
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	scene._on_presence_connection_changed(false)
+	assert_gt(scene._presence_reconnect_timer, 0.0, "a dropped connection is tried again")
+	scene._reset_reconnect_state()
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	scene._on_presence_connection_changed(false)
+	assert_gt(scene._presence_reconnect_timer, 0.0, "a role may be given later")
+	scene._reset_reconnect_state()
+	scene._on_presence_kicked(4410, "replaced")
+	scene._on_presence_connection_changed(false)
+	assert_lt(scene._presence_reconnect_timer, 0.0, "the newer session is left alone")
+	scene._reset_reconnect_state()
+	assert_false(scene._presence_replaced, "joining again is the user's to ask for")
+	scene.free()
+
+
+func test_a_refusal_is_told_once_and_again_after_a_good_session():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	assert_string_contains(scene.hud._notice_text, "XR_NOSTR_SECRET", "a headset without a key is told so")
+	scene.hud._notice_text = ""
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	assert_eq(scene.hud._notice_text, "", "each retry does not repeat it")
+	scene._on_presence_connection_changed(true)
+	scene._nostr_secret_hex = "ab".repeat(32)
+	scene._on_presence_kicked(4403, "no longer admitted to this room")
+	assert_string_contains(scene.hud._notice_text, "role", "a key without a role is told so")
 	scene.queue_free()
 	await get_tree().process_frame
 

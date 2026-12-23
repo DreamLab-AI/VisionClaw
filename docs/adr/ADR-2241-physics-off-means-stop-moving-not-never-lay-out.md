@@ -1,0 +1,85 @@
+---
+id: ADR-2241
+title: Physics off means stop moving, not never lay out
+date: 2026-12-23
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+amends: [ADR-2140, ADR-2169]
+verified_commit: 589d9af98ca241097bbe4c36b586f17d6c83c4a7
+verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
+owner: jjohare
+review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
+repo: visionclaw
+domain: PROTOCOL-registry
+evidence_class: source+test
+acceptance_boundary: unit tests of both actors, one boot of both on a real GPU with a 300-node graph, and the force actor alone stepped over the 9,909-node graph; no server has started with it, and neither a browser nor a headset has shown it
+---
+
+# ADR-2241 — Physics off means stop moving, not never lay out
+
+## Context
+
+`physics.enabled` is the dock's Physics switch. Older builds stored it and ignored it, so a stored
+`false` may be common and may never have been noticed. The server now obeys it, at boot included
+(ADR-2140). Node positions are not saved, so a server that starts with `false` showed the random seed
+positions for ever: a tangle that looks like a fault.
+
+## Decision
+
+1. **A graph that has not been laid out gets one initial layout even if physics is off.** Then the
+   engine freezes and publishes the resting frame. The stored value is not changed.
+2. **The GPU actor decides.** It holds the positions, so it alone knows whether they have been laid
+   out (`laid_out`, `is_arranging` in `force_compute_actor.rs`). It tells the orchestrator, which
+   schedules the steps, with the internal message `InitialLayout { running }`. The knowledge dies with
+   the positions: a restarted GPU actor lays the graph out again.
+3. **It ends** at rest (the settled counter of the telemetry), after `INITIAL_LAYOUT_STEPS` = 2,400
+   steps, or when the divergence breaker trips. On the live graph (9,909 nodes, 179,996 links, about
+   57 steps a second) kinetic energy per node was 118, 7.4, 2.2 and 1.5 at steps 395, 1,089, 1,766 and
+   2,445. The descent is over by about step 1,800; the bound adds a third for graphs that settle more
+   slowly. Energy flattens far above the rest threshold, so on a large graph the bound is the normal
+   end. It counts steps, not seconds: a slow card takes longer, but does not stop half way.
+4. **The user's action wins at once.** Switching on during the initial layout carries on as normal
+   running. Switching off then, or at any time while physics is on and a graph is loaded, freezes
+   there, however far the layout has come. The first parameters a new GPU actor receives are the
+   stored ones, so an "off" in them is not such an action.
+5. **Nothing else ends or extends it.** Settings writes, holds, resumes and settle modes act as they do
+   with physics on, within the same bound. Repeated failed steps stop it through the degraded state,
+   as they stop a normal run; clients are then told it is off, and a later resume carries it on.
+6. **Graph changes.** A frozen layout keeps every node it had and seeds the new ones, as before. If it
+   keeps none, the new graph gets an initial layout. A change during an initial layout keeps the places
+   reached so far and starts the bound again only if more than half of the nodes are new.
+7. **A layout reset while physics is off** leaves a random sphere, so it is followed by an initial
+   layout.
+8. **Status uses existing fields.** `physicsRunning` true with `isSettled` false is arranging;
+   `physicsRunning` false with `isSettled` true is off. No wire, settings or API format changes.
+
+## Consequences
+
+- After a start with physics off the graph moves for a time while the switch shows off. The status
+  flyout reads "Settling", then "Paused".
+- To stop an initial layout early, switch physics on and off again.
+- A few pages laid out and frozen before a much larger import arrives leave the import on its seed
+  positions, because one kept node is enough to keep the freeze. Switching physics on lays it out.
+- ADR-2169 item 12 holds once the graph is laid out. During an initial layout its items 3 to 9 apply.
+- While frozen the orchestrator now also retries a GPU initialisation that failed without an answer,
+  after the same 30 s as with physics on. Before, only a running layout retried it.
+
+## Verification
+
+- `freeze_tests` and `freeze_switch_tests` cover the bound, rest, divergence, the switch in both
+  directions, both orders of its arrival, and the retried initialisation.
+- On a GPU, `a_boot_with_physics_stored_off_lays_the_graph_out_once_and_freezes` (ignored by default)
+  boots both actors as the server does, graph last. Before the change it failed with 0 steps run. With
+  it, 2,400 steps took about 44 s, and energy per node fell from about 800 (2 s after
+  the start) to 0.09.
+- The same test then resets the layout, sees it arranged again, and ends that by switching physics
+  on and off.
+- The 9,909-node graph (179,996 links) from random seeds, stored physics settings, force actor only,
+  two seeds (RTX A6000, about 17 s for 2,400 steps): kinetic energy per node was 50, 5.3, 2.0, 1.2
+  and 0.6 at steps 600, 1,200, 1,800, 2,400 and 4,800. Mean link length over mean node distance, lower
+  being tighter, was 0.60, 0.59, 0.57, 0.57 and 0.54. The second 2,400 steps gain little.
+- The same boot with the first GPU initialisation made to fail was run once by hand: the retry came
+  after 30 s and the layout then ran to its end.

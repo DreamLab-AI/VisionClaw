@@ -1,23 +1,64 @@
 extends Node3D
 
+const PersonLook := preload("res://scripts/person_look.gd")
+
+## Another person in the room. The avatar's own space is the room frame (docs/XR-client.md):
+## metres, floor at y = 0. The node itself stays at the frame's origin and its head and hands move,
+## so "where this person is" is [method head_position], never `global_position`.
+##
+## Only the head and hands are tracked. The body hangs from the head and turns the way it faces; it
+## has no arms, and does not lean, step or sit.
+
 ## Default hand offsets relative to head when full hand tracking data is unavailable.
 const DEFAULT_HAND_OFFSET_Y: float = -0.4
 const DEFAULT_HAND_OFFSET_X: float = 0.25
 const INTERPOLATION_SPEED: float = 12.0
 
+## A head nearer than this to the viewer's begins to fade, and is gone at the second distance: a
+## body that fills the view is worse than none. A ring on the floor then marks where they stand.
+const FADE_FROM_M: float = 0.9
+const FADE_GONE_M: float = 0.5
+const NEAR_RING_HEIGHT_M: float = 0.02
+
+## Heights of the labels above the eyes.
+const BADGE_LIFT_M: float = 0.20
+const NAME_LIFT_M: float = 0.25
+const VOICE_LIFT_M: float = 0.32
+## The badge is small print. It goes at this distance, where it can no longer be read, and comes back
+## a little nearer. A warning that nobody has checked the key does not go.
+const BADGE_GONE_M: float = 2.6
+const BADGE_BACK_M: float = 2.4
+## A longer name is cut: it would lie across the people on either side.
+const NAME_MAX_CHARS: int = 24
+
+## The name a headset gives when its user has set none (XR_DISPLAY_NAME).
+const DEFAULT_DISPLAY_NAME: String = "XR User"
+
+## Who has seen this person prove that they hold their key.
+enum Proof {
+	NOBODY,
+	## The server, by the signed challenge at the door. It is the server's word.
+	SERVER,
+	## This headset, by checking a signature itself. Nothing does so yet.
+	THIS_HEADSET,
+}
+
 const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
+const COLOR_SERVER_CHECKED: Color = Color(0.82, 0.87, 0.94)
 const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 
 @onready var head: MeshInstance3D = $Head
+@onready var body: MeshInstance3D = $Body
 @onready var left_hand: MeshInstance3D = $LeftHand
 @onready var right_hand: MeshInstance3D = $RightHand
 @onready var nameplate: Label3D = $Head/Nameplate
 @onready var did_badge: Label3D = $Head/DidBadge
 @onready var voice_indicator: MeshInstance3D = $Head/VoiceIndicator
+@onready var near_ring: MeshInstance3D = $NearRing
 
 ## Identity carried from the presence join (graph_scene.gd:431 sets `did` meta).
 var _did: String = ""
-var _verified: bool = false
+var _proof: Proof = Proof.NOBODY
 
 ## Current LOD level (0=High, 1=Med, 2=Low, 3=Culled).
 var _lod_level: int = 0
@@ -33,35 +74,110 @@ var _has_left: bool = false
 var _has_right: bool = false
 var _has_received_pose: bool = false
 
+## How solid the body is, 0..1 (see FADE_FROM_M).
+var _solidity: float = 1.0
+## One material for all the parts of this person.
+var _material: StandardMaterial3D = null
+var _badge_in_reach: bool = true
+
+
+func _ready() -> void:
+	# The scene's material is shared by every avatar; each fades on its own.
+	_material = head.material_override.duplicate()
+	for part: MeshInstance3D in [head, body, left_hand, right_hand]:
+		part.material_override = _material
+	near_ring.material_override = near_ring.material_override.duplicate()
+	_apply_look()
+
+
+# The colour and mark that this person's key gives them.
+func _apply_look() -> void:
+	if _material == null:
+		return
+	var look: Vector2i = PersonLook.of_key(_did)
+	head.mesh = PersonLook.head_mesh(look.x, look.y)
+	body.mesh = PersonLook.body_mesh(look.x, look.y)
+	left_hand.mesh = PersonLook.hand_mesh(look.x, true)
+	right_hand.mesh = PersonLook.hand_mesh(look.x, false)
+	(near_ring.material_override as StandardMaterial3D).albedo_color = PersonLook.COLOURS[look.x]
+
+
+## Whether it is known where this person is.
+func is_placed() -> bool:
+	return _has_received_pose
+
+
+## Where this person's head is, in the world.
+func head_position() -> Vector3:
+	return head.global_position
+
+
+## Tells the avatar how far its head is from the viewer's.
+func set_viewer_distance(metres: float) -> void:
+	var solidity: float = smoothstep(FADE_GONE_M, FADE_FROM_M, metres)
+	if solidity != _solidity:
+		_solidity = solidity
+		_material.albedo_color.a = _solidity
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if _solidity >= 1.0 \
+				else BaseMaterial3D.TRANSPARENCY_ALPHA
+		near_ring.visible = _solidity < 1.0
+	_badge_in_reach = metres < (BADGE_GONE_M if _badge_in_reach else BADGE_BACK_M)
+	_set_label_visibility(_lod_level == 0 and _solidity > 0.0)
+
 
 func set_display_name(display_name: String) -> void:
 	if nameplate != null:
 		nameplate.text = display_name
 
 
-## Render the actor's did:nostr identity (M1, PRD-023 WP-9). The badge shows the
-## display name on the nameplate and a short-DID (…last8) here; `verified`
-## reflects the Schnorr-challenge check (ADR-130 Decision 6). An unverified claim
-## renders visually distinct (amber + "?") and is never mistaken for a trusted
-## identity — the invariant-2 counter to a self-reported nameplate.
-func set_avatar_identity(display_name: String, did: String, verified: bool) -> void:
+## Shows who this person says they are, and who has checked it (M1, PRD-023 WP-9; ADR-130
+## Decision 6). The name is the person's own choice and nobody checks it. The key is what
+## identifies them, and `proof` says who saw them prove that they hold it.
+func set_avatar_identity(display_name: String, did: String, proof: Proof) -> void:
 	_did = did
-	_verified = verified
-	set_display_name(display_name)
+	_proof = proof
+	set_display_name(shown_name(display_name, did))
+	_apply_look()
 	_refresh_did_badge()
 
 
-func set_verified(verified: bool) -> void:
-	_verified = verified
+func set_proof(proof: Proof) -> void:
+	_proof = proof
 	_refresh_did_badge()
+
+
+## The name to show. People who have not chosen one are told apart by the end of their key.
+static func shown_name(display_name: String, did: String) -> String:
+	var chosen: String = _one_line(display_name).strip_edges()
+	if chosen != "" and chosen != DEFAULT_DISPLAY_NAME:
+		return chosen if chosen.length() <= NAME_MAX_CHARS else chosen.left(NAME_MAX_CHARS - 1) + "…"
+	return ("%s %s" % [DEFAULT_DISPLAY_NAME, did.right(4)]).strip_edges()
+
+
+# The name is the other person's text, and nothing on the way here limits what is in it. A line
+# break would grow the plate over the badge, where it could hide a warning or write its own.
+static func _one_line(text: String) -> String:
+	var line: String = ""
+	for i: int in text.length():
+		var code: int = text.unicode_at(i)
+		var breaks: bool = code < 0x20 or (code >= 0x7f and code <= 0x9f) or code == 0x2028 or code == 0x2029
+		line += " " if breaks else text[i]
+	return line
 
 
 func _refresh_did_badge() -> void:
 	if did_badge == null:
 		return
-	var mark: String = "✓" if _verified else "?"
-	did_badge.text = "%s %s" % [mark, _short_did(_did)]
-	did_badge.modulate = COLOR_VERIFIED if _verified else COLOR_UNVERIFIED
+	match _proof:
+		Proof.THIS_HEADSET:
+			did_badge.text = "✓ %s" % _short_did(_did)
+			did_badge.modulate = COLOR_VERIFIED
+		Proof.SERVER:
+			did_badge.text = "%s · key checked by server" % _short_did(_did)
+			did_badge.modulate = COLOR_SERVER_CHECKED
+		_:
+			did_badge.text = "? %s" % _short_did(_did)
+			did_badge.modulate = COLOR_UNVERIFIED
 
 
 # "…<last8>" of the did:nostr pubkey hex; empty DID reads "unverified".
@@ -87,6 +203,7 @@ func apply_pose(
 	right_pos: Vector3 = Vector3.ZERO,
 	right_rot: Quaternion = Quaternion.IDENTITY
 ) -> void:
+	var first: bool = not _has_received_pose
 	_has_received_pose = true
 	_target_head_pos = head_pos
 	_target_head_basis = Basis(head_rot)
@@ -109,15 +226,23 @@ func apply_pose(
 			_target_right_pos = right_pos
 			_target_right_basis = Basis(right_rot)
 
+	if first:
+		# Appear where they are, rather than fly there from the room's origin.
+		_ease(1.0)
+
 
 func _process(delta: float) -> void:
 	if not _has_received_pose:
 		return
-	var weight: float = clampf(INTERPOLATION_SPEED * delta, 0.0, 1.0)
+	_ease(clampf(INTERPOLATION_SPEED * delta, 0.0, 1.0))
 
+
+# Move the body `weight` of the way to where the last pose put it.
+func _ease(weight: float) -> void:
 	if head != null:
 		head.transform.origin = head.transform.origin.lerp(_target_head_pos, weight)
 		head.transform.basis = _slerp_rotation(head.transform.basis, _target_head_basis, weight)
+		_hang_from_head()
 
 	if left_hand != null:
 		left_hand.visible = _has_left and _lod_level < 2
@@ -130,6 +255,25 @@ func _process(delta: float) -> void:
 		if _has_right:
 			right_hand.transform.origin = right_hand.transform.origin.lerp(_target_right_pos, weight)
 			right_hand.transform.basis = _slerp_rotation(right_hand.transform.basis, _target_right_basis, weight)
+
+
+# The body, the labels and the floor ring follow the head as it is drawn.
+func _hang_from_head() -> void:
+	near_ring.position = Vector3(head.position.x, NEAR_RING_HEIGHT_M, head.position.z)
+	# The line through the ears stays level when somebody looks up or down, where the line of sight
+	# would point nowhere. With the head on its side it says nothing, and the body stays as it was.
+	var turned: Basis = head.transform.basis
+	var right := Vector3(turned.x.x, 0.0, turned.x.z)
+	if right.length_squared() > 0.04:
+		right = right.normalized()
+		body.transform.basis = Basis(right, Vector3.UP, right.cross(Vector3.UP))
+	body.transform.origin = head.transform * PersonLook.NECK
+	# Over the head whichever way it is tilted.
+	var upright: Basis = turned.inverse()
+	var crown: Vector3 = body.transform.basis.z * PersonLook.NECK.z
+	did_badge.position = upright * (crown + Vector3.UP * BADGE_LIFT_M)
+	nameplate.position = upright * (crown + Vector3.UP * NAME_LIFT_M)
+	voice_indicator.position = upright * (crown + Vector3.UP * VOICE_LIFT_M)
 
 
 # Rotation ease via quaternions. Basis.slerp casts both operands to Quaternion
@@ -176,7 +320,7 @@ func _set_label_visibility(shown: bool) -> void:
 	if nameplate != null:
 		nameplate.visible = shown
 	if did_badge != null:
-		did_badge.visible = shown
+		did_badge.visible = shown and (_badge_in_reach or _proof == Proof.NOBODY)
 
 
 func set_speaking(active: bool) -> void:

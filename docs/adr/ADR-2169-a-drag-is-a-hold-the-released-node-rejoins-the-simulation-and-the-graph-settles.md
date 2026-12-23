@@ -210,3 +210,18 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 `position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+ADR-2241 (proposed): with physics off, a graph that was never laid out first gets one initial layout.
+- Item 12 holds once the graph is laid out: `HELD_NODES_MOVE_WHILE_FROZEN`, the fixed display centres and the frozen frame are unchanged, and their tests pass.
+- During the initial layout items 3 to 9 apply as with physics on. A hold does not extend it, and it may end while a node is held; item 12 then applies.
+- `hold_registry.rs`, `step_overrides` and the hold handlers are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. `hold_registry.rs`, `step_overrides`, the hold handlers and item 12 are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

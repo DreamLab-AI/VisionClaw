@@ -320,3 +320,15 @@ While a node is held, the force pass shares out its neighbours' spring stiffness
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
 **The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+The amendment above says that `physics.enabled` off means no step runs, at boot included. ADR-2241 (proposed) narrows that: a graph that was never laid out first gets one initial layout, then freezes. The stored value is not changed, and no scale factor, clamp or floor was added. `docs/reference/physics-parameters.md` says the same.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. No force, parameter or stored key changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

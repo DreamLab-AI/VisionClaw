@@ -530,3 +530,9 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 `demo-open` and `single-tenant` accept `viewer` or `editor` as the default role; `demo-open` also requires `PUBLIC_DEMO=read-only` (ADR-2245). There are still three profiles. Compose no longer matches `demo-open` by itself.
 
 **The decision holds.**
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The three profiles and their flags are unchanged. `PRESENCE_ADMIT_ANY_KEY` is off in all of them.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
