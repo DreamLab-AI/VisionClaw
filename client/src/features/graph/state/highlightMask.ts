@@ -30,6 +30,12 @@ export const HIGHLIGHT_SEARCH_HIT = 1 << 2;
 /** Greyed out: excluded by at least one active filter source. */
 export const HIGHLIGHT_FILTERED_OUT = 1 << 3;
 export const HIGHLIGHT_FOCUS_NEIGHBOUR = 1 << 4;
+/**
+ * Outside the selection's neighbourhood while a node is selected. Derived on
+ * recomposition, owned by no source: it draws like FILTERED_OUT but is not a
+ * filter, so filter counts and "hide filtered" never see it.
+ */
+export const HIGHLIGHT_RECEDED = 1 << 5;
 
 /** The flags an emphasis source may own. FILTERED_OUT is owned by filter sources only. */
 export type EmphasisFlag =
@@ -49,12 +55,14 @@ export type HighlightLevel = 0 | 1 | 2;
 /**
  * Collapse a node's bits to ADR-2183's 0 / 1 / 2. Selection and hover always
  * emphasise, even on a greyed node (the user pointed at it); otherwise a greyed
- * node stays greyed, and a search hit or focus neighbour emphasises.
+ * node stays greyed, and a search hit or focus neighbour emphasises. What is
+ * left recedes to grey while a node is selected.
  */
 export function highlightLevel(bits: number): HighlightLevel {
   if (bits & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) return HIGHLIGHT_LEVEL_EMPHASISED;
   if (bits & HIGHLIGHT_FILTERED_OUT) return HIGHLIGHT_LEVEL_GREYED;
   if (bits & EMPHASIS_MASK) return HIGHLIGHT_LEVEL_EMPHASISED;
+  if (bits & HIGHLIGHT_RECEDED) return HIGHLIGHT_LEVEL_GREYED;
   return HIGHLIGHT_LEVEL_NORMAL;
 }
 
@@ -217,6 +225,9 @@ export class HighlightMask {
       }
     }
     for (let i = 0; i < n; i++) present |= bits[i];
+    if (present & HIGHLIGHT_SELECTED) {
+      for (let i = 0; i < n; i++) if (!(bits[i] & EMPHASIS_MASK)) { bits[i] |= HIGHLIGHT_RECEDED; present |= HIGHLIGHT_RECEDED; }
+    }
     this._presentFlags = present;
     this._version++;
     for (const l of this.listeners) l(this._version);

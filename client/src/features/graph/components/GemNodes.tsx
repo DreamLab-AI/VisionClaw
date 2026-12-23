@@ -27,7 +27,7 @@ import {
 const logger = createLogger('GemNodes');
 import { computeNodeScale } from '../utils/nodeScaling';
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
-import { highlightMask, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED } from '../state/highlightMask';
+import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED } from '../state/highlightMask';
 import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type GreyoutStyle } from '../overview/highlightVisual';
 import { selectGemLod, createGemLodScratch, cameraMoved, GEM_BUDGET } from '../overview/gemLod';
 import { PositionSnapshot } from '../hooks/edgeBufferPlan';
@@ -235,6 +235,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   // Gem LOD (knowledge population): 1 = draw the gem, 0 = sprite only.
   const lodFlagsRef = useRef<Uint8Array | null>(null);
   const lodForcedRef = useRef<Uint8Array | null>(null);
+  const lodSkipRef = useRef<Uint8Array | null>(null);
   const lodScratchRef = useRef(createGemLodScratch());
   const lodCamRef = useRef({ x: 0, y: 0, z: 0, init: false });
   const lodDirtyRef = useRef(true);
@@ -953,11 +954,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     if (lodMesh) {
       let flags = lodFlagsRef.current;
       let forced = lodForcedRef.current;
+      let skip = lodSkipRef.current;
       if (!flags || flags.length < cacheLen) {
         // eslint-disable-next-line no-restricted-syntax -- grow-only, sized to capacity
         flags = new Uint8Array(cacheLen); lodFlagsRef.current = flags;
         // eslint-disable-next-line no-restricted-syntax -- grow-only, sized to capacity
         forced = new Uint8Array(cacheLen); lodForcedRef.current = forced;
+        // eslint-disable-next-line no-restricted-syntax -- grow-only, sized to capacity
+        skip = new Uint8Array(cacheLen); lodSkipRef.current = skip;
         lodDirtyRef.current = true;
       }
       const lodDistance = gv.nodes?.gemLodDistance ?? DEFAULT_GRAPH_VIEW.nodes.gemLodDistance;
@@ -966,17 +970,19 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       // version bumps only when the selection actually changed.
       const due = lodDirtyRef.current || lodFrameRef.current % LOD_POSITION_EVERY === 0 || (lodFrameRef.current % LOD_EVERY === 0 &&
         cameraMoved(lodCamRef.current, camera.position.x, camera.position.y, camera.position.z, Math.max(0.5, lodDistance * 0.02)));
-      if (due && positions && forced) {
+      if (due && positions && forced && skip) {
         lodDirtyRef.current = false;
         const selRender = selectedNodeId ? props.nodeIdToIndexMap.get(selectedNodeId) ?? -1 : -1;
         for (let i = 0; i < visCount; i++) {
           const ri = posIdxCache[i];
-          forced[i] = ri === selRender || ((ri < mask.length ? mask[ri] : 0) & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) ? 1 : 0;
+          const bits = ri < mask.length ? mask[ri] : 0;
+          forced[i] = ri === selRender || (bits & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) ? 1 : 0;
+          skip[i] = highlightLevel(bits) === HIGHLIGHT_LEVEL_GREYED ? 1 : 0;
         }
         selectGemLod({
           positions, renderIndex: posIdxCache, count: visCount,
           camX: camera.position.x, camY: camera.position.y, camZ: camera.position.z,
-          lodDistance, budget: GEM_BUDGET, forced,
+          lodDistance, budget: GEM_BUDGET, forced, skip,
         }, flags, lodScratchRef.current);
         let sum = visCount;
         for (let i = 0; i < visCount; i++) if (flags[i]) sum = (sum * 31 + i + 1) >>> 0;

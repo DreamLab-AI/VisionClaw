@@ -9,7 +9,8 @@
  * Unlit, alpha-blended, depth-tested.
  *
  * The highlight level arrives in the texture's w: greyed nodes are
- * desaturated and mixed `uGreyMix` toward the background at `uGreyOpacity`;
+ * desaturated and mixed `uGreyMix` toward the background at `uGreyOpacity`,
+ * and sit at the back of the depth range so they never hide what is not greyed;
  * emphasised nodes are drawn `uEmphScale` larger and brighter. In halo mode
  * (the emphasis overlay that feeds selective bloom; max-blended) only emphasised nodes
  * draw, as a larger soft glow.
@@ -113,6 +114,10 @@ export async function createTslOverviewNodeMaterial(
       const l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col.assign(mix(vec3(l), vec3(u.bg), clamp(u.greyMix, 0, 1)));
       alpha.assign(u.greyOpacity);
+      // Sprites write depth, so a near greyed one would punch a hole in the lit
+      // nodes and links behind it. Squeezed into the last slice of the depth range
+      // greyed sprites still sort among themselves but only ever lie behind.
+      clip.z.assign(clip.w.mul(0.999).add(clip.z.mul(0.0009)));
     }).ElseIf(emph, () => {
       col.mulAssign(u.emphBrighten);
     });
