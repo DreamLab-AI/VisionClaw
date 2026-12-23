@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use crate::actors::messages::*;
 use crate::actors::position_stream::{AnalyticsKey, ClientStream, StreamSettings};
 use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId, Position3D};
+use crate::utils::binary_protocol::{encode_position_frame, NodeClassFlags, NodeClassIds};
 use crate::utils::socket_flow_messages::BinaryNodeDataClient;
 use visionclaw_domain::models::graph::GraphData;
 
@@ -393,6 +394,7 @@ impl BroadcastResult {
 pub struct PumpContext<'a> {
     pub cache: &'a HashMap<u32, BinaryNodeDataClient>,
     pub nta: &'a crate::actors::messages::NodeTypeArrays,
+    pub classes: &'a NodeClassFlags,
     pub settings: &'a StreamSettings,
     pub analytics:
         Option<&'a std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>>,
@@ -714,7 +716,10 @@ impl ClientManager {
             .filter_map(|i| cx.cache.get(i).copied())
             .collect();
         *seq += 1;
-        let frame = Self::serialize_positions(&chunk, cx.nta, *seq, cx.analytics);
+        // The sequence names the chunk: clients echo it in their acknowledgement, and the XR
+        // client's freshness gate requires it to increase on a connection. Slot 28 (path distance)
+        // is not fed by the live stream.
+        let frame = encode_position_frame(*seq, &chunk, cx.classes, None, cx.analytics);
         let before = result.sent;
         result.deliver_binary(client_id, client, frame);
         if result.sent > before {
@@ -733,44 +738,6 @@ impl ClientManager {
         // Even a late acknowledgement shows that the client is reading.
         client.congested_since = None;
         client.stream.acknowledge(seq)
-    }
-
-    /// Serialize positions into a V5 binary frame.
-    ///
-    /// V5 wire format: `[1 byte: version=5][8 bytes: sequence LE][V3 node data without version byte]`.
-    /// The sequence names the chunk: clients echo it in their acknowledgement, and the XR client's
-    /// freshness gate requires it to increase on a connection.
-    fn serialize_positions(
-        positions: &[BinaryNodeDataClient],
-        nta: &crate::actors::messages::NodeTypeArrays,
-        broadcast_sequence: u64,
-        analytics_data: Option<
-            &std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
-        >,
-    ) -> Vec<u8> {
-        use crate::utils::binary_protocol::{encode_node_data_extended_with_sssp, NodeClassIds};
-        use crate::utils::socket_flow_messages::BinaryNodeData;
-        let nodes: Vec<(u32, BinaryNodeData)> =
-            positions.iter().map(|pos| (pos.node_id, *pos)).collect();
-        let encoded = encode_node_data_extended_with_sssp(
-            &nodes,
-            NodeClassIds {
-                agent: &nta.agent_ids,
-                knowledge: &nta.knowledge_ids,
-                ontology_class: &nta.ontology_class_ids,
-                ontology_individual: &nta.ontology_individual_ids,
-                ontology_property: &nta.ontology_property_ids,
-            },
-            None,
-            analytics_data,
-        );
-        let mut result = Vec::with_capacity(1 + 8 + encoded.len().saturating_sub(1));
-        result.push(5u8);
-        result.extend_from_slice(&broadcast_sequence.to_le_bytes());
-        if encoded.len() > 1 {
-            result.extend_from_slice(&encoded[1..]);
-        }
-        result
     }
 
     /// Hand `message` to the sessions `audience` admits. Returns how many.
@@ -858,9 +825,10 @@ pub struct ClientCoordinatorActor {
     /// The latest display position of every node in the graph.
     position_cache: HashMap<u32, BinaryNodeDataClient>,
 
-    /// Every node id in the current graph, from the last classification snapshot. A node the
-    /// physics leaves out keeps its last position only while it is listed here.
-    graph_ids: HashSet<u32>,
+    /// The class of every node in the current graph, from the last classification snapshot: the
+    /// flag bits of a streamed id. A node the physics leaves out keeps its last position only
+    /// while it is listed here.
+    node_classes: NodeClassFlags,
 
     /// Chunks delivered to clients' mailboxes, and their bytes.
     broadcast_count: u64,
@@ -938,7 +906,7 @@ impl ClientCoordinatorActor {
             },
             settings_repository: None,
             position_cache: HashMap::new(),
-            graph_ids: HashSet::new(),
+            node_classes: NodeClassFlags::default(),
             broadcast_count: 0,
             bytes_sent: 0,
             connection_stats: ConnectionStats::default(),
@@ -1220,19 +1188,14 @@ impl ClientCoordinatorActor {
             arrays.knowledge_ids.len(), arrays.agent_ids.len(), arrays.ontology_class_ids.len(),
             arrays.ontology_individual_ids.len(), arrays.ontology_property_ids.len()
         );
-        // The graph state actor puts every node in exactly one class, so together they are the graph.
-        self.graph_ids.clear();
-        self.graph_ids.extend(
-            [
-                &arrays.agent_ids,
-                &arrays.knowledge_ids,
-                &arrays.ontology_class_ids,
-                &arrays.ontology_individual_ids,
-                &arrays.ontology_property_ids,
-            ]
-            .into_iter()
-            .flatten(),
-        );
+        // The graph state actor classifies every node, so the map also lists the whole graph.
+        self.node_classes = NodeClassFlags::new(NodeClassIds {
+            agent: &arrays.agent_ids,
+            knowledge: &arrays.knowledge_ids,
+            ontology_class: &arrays.ontology_class_ids,
+            ontology_individual: &arrays.ontology_individual_ids,
+            ontology_property: &arrays.ontology_property_ids,
+        });
         if arrays.loaded {
             self.forget_removed_nodes();
         }
@@ -1241,8 +1204,8 @@ impl ClientCoordinatorActor {
 
     /// Drop cached positions of nodes that have left the graph.
     fn forget_removed_nodes(&mut self) {
-        let graph_ids = &self.graph_ids;
-        self.position_cache.retain(|id, _| graph_ids.contains(id));
+        let classes = &self.node_classes;
+        self.position_cache.retain(|id, _| classes.contains(*id));
     }
 
     /// Replace the cache with one step's positions. The physics omits a node whose position is not
@@ -1266,6 +1229,7 @@ impl ClientCoordinatorActor {
         let cx = PumpContext {
             cache: &self.position_cache,
             nta: &self.node_type_arrays,
+            classes: &self.node_classes,
             settings: &self.stream_settings,
             analytics: analytics_ref,
             now: Instant::now(),
@@ -2471,6 +2435,7 @@ mod tests {
             &PumpContext {
                 cache,
                 nta,
+                classes: &NodeClassFlags::default(),
                 settings: set,
                 analytics: None,
                 now: Instant::now(),
@@ -2753,6 +2718,7 @@ mod tests {
             &PumpContext {
                 cache: &cache,
                 nta: &nta,
+                classes: &NodeClassFlags::default(),
                 settings: &set,
                 analytics: None,
                 now: later,
@@ -2889,6 +2855,7 @@ mod tests {
             let cx = PumpContext {
                 cache: &cache,
                 nta: &nta,
+                classes: &NodeClassFlags::default(),
                 settings: &set,
                 analytics: None,
                 now,
@@ -3350,9 +3317,11 @@ mod tests {
         let (nta, set, mut seq) = (loaded(), stream(100, 0.25, 500), 0u64);
         let t0 = Instant::now();
 
+        let classes = NodeClassFlags::default();
         let cx = |now| PumpContext {
             cache: &cache,
             nta: &nta,
+            classes: &classes,
             settings: &set,
             analytics: None,
             now,

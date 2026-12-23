@@ -419,6 +419,105 @@ pub struct NodeClassIds<'a> {
     pub ontology_property: &'a [u32],
 }
 
+/// The class whose flag each node id is stamped with, looked up once per node while encoding.
+/// Built when the graph's classification changes, not per frame.
+#[derive(Debug, Clone, Default)]
+pub struct NodeClassFlags(HashMap<u32, WireIdClass>);
+
+impl NodeClassFlags {
+    /// An id in more than one list takes the first of: agent, knowledge, ontology class,
+    /// individual, property.
+    pub fn new(ids: NodeClassIds<'_>) -> Self {
+        let by_precedence = [
+            (ids.agent, WireIdClass::Agent),
+            (ids.knowledge, WireIdClass::Knowledge),
+            (ids.ontology_class, WireIdClass::OntologyClass),
+            (ids.ontology_individual, WireIdClass::OntologyIndividual),
+            (ids.ontology_property, WireIdClass::OntologyProperty),
+        ];
+        let mut map = HashMap::with_capacity(by_precedence.iter().map(|(ids, _)| ids.len()).sum());
+        for (ids, class) in by_precedence {
+            for &id in ids {
+                map.entry(id).or_insert(class);
+            }
+        }
+        Self(map)
+    }
+
+    /// Whether the classification lists this node.
+    pub fn contains(&self, node_id: u32) -> bool {
+        self.0.contains_key(&node_id)
+    }
+
+    /// The node id as it goes on the wire.
+    fn stamp(&self, node_id: u32) -> u32 {
+        match self.0.get(&node_id) {
+            Some(WireIdClass::Agent) => set_agent_flag(node_id),
+            Some(WireIdClass::Knowledge) => set_knowledge_flag(node_id),
+            Some(WireIdClass::OntologyClass) => set_ontology_class_flag(node_id),
+            Some(WireIdClass::OntologyIndividual) => set_ontology_individual_flag(node_id),
+            Some(WireIdClass::OntologyProperty) => set_ontology_property_flag(node_id),
+            // An id that already carries a class pattern was stamped by the caller: compact raw
+            // ids (ADR-2024) never use those bits, and masking them would strip the class.
+            None if get_node_type(node_id) != NodeType::Unknown => node_id,
+            Some(WireIdClass::Untyped) | None => {
+                enforce_wire_id_bounds(node_id, WireIdClass::Untyped)
+            }
+        }
+    }
+}
+
+/// Encode one V5 position frame, `[0x05][u64 sequence LE]` then one 52-byte record per node: the
+/// encoder of the live stream.
+///
+/// `sssp` maps node id to (distance, parent) and `analytics` to [`NodeAnalytics`], both by compact
+/// id. A node absent from them gets (infinity, -1) and the default.
+pub fn encode_position_frame(
+    sequence: u64,
+    nodes: &[BinaryNodeData],
+    classes: &NodeClassFlags,
+    sssp: Option<&HashMap<u32, (f32, i32)>>,
+    analytics: Option<&HashMap<u32, NodeAnalytics>>,
+) -> Vec<u8> {
+    let mut buffer = Vec::with_capacity(1 + WIRE_V5_SEQ_SIZE + nodes.len() * WIRE_V3_ITEM_SIZE);
+    buffer.push(PROTOCOL_V5);
+    buffer.extend_from_slice(&sequence.to_le_bytes());
+    for node in nodes {
+        // The maps are keyed by compact id; a caller-stamped id carries class bits.
+        let base_id = node.node_id & NODE_ID_MASK;
+        let (sssp_distance, sssp_parent) = sssp
+            .and_then(|m| m.get(&base_id))
+            .copied()
+            .unwrap_or((f32::INFINITY, -1));
+        let a = analytics
+            .and_then(|m| m.get(&base_id))
+            .copied()
+            .unwrap_or_default();
+        // Written as one record so the bounds are checked once per node.
+        let mut record = [0u8; WIRE_V3_ITEM_SIZE];
+        let fields: [[u8; 4]; WIRE_V3_ITEM_SIZE / 4] = [
+            to_wire_id_v2(classes.stamp(node.node_id)).to_le_bytes(),
+            node.x.to_le_bytes(),
+            node.y.to_le_bytes(),
+            node.z.to_le_bytes(),
+            node.vx.to_le_bytes(),
+            node.vy.to_le_bytes(),
+            node.vz.to_le_bytes(),
+            sssp_distance.to_le_bytes(),
+            sssp_parent.to_le_bytes(),
+            a.cluster_id.to_le_bytes(),
+            a.anomaly.to_le_bytes(),
+            a.community_id.to_le_bytes(),
+            a.centrality.to_le_bytes(),
+        ];
+        for (slot, field) in record.chunks_exact_mut(4).zip(fields) {
+            slot.copy_from_slice(&field);
+        }
+        buffer.extend_from_slice(&record);
+    }
+    buffer
+}
+
 /// Encode node data with optional per-node SSSP distances and analytics.
 /// `sssp_data` maps node_id -> (distance, parent_id).
 /// `analytics_data` maps node_id -> NodeAnalytics{cluster_id, community_id, anomaly, centrality}.
@@ -911,6 +1010,139 @@ mod adr_2024_wire_id_bounds {
             "untyped node must carry no class flag"
         );
         assert_eq!(get_node_type(wire_id), NodeType::Unknown);
+    }
+}
+
+#[cfg(test)]
+mod position_frame_equivalence {
+    //! `encode_position_frame` must give the bytes the list-scanning encoder gave.
+    use super::*;
+
+    fn nodes(ids: impl IntoIterator<Item = u32>) -> Vec<BinaryNodeData> {
+        ids.into_iter()
+            .map(|id| BinaryNodeData {
+                node_id: id,
+                x: id as f32 * 0.5,
+                y: -(id as f32),
+                z: 1.0 / (id as f32 + 1.0),
+                vx: 0.25,
+                vy: f32::MIN_POSITIVE,
+                vz: -0.0,
+            })
+            .collect()
+    }
+
+    /// The V5 frame as the coordinator built it before: the V3 frame, re-wrapped.
+    fn scanned(
+        sequence: u64,
+        nodes: &[BinaryNodeData],
+        ids: NodeClassIds<'_>,
+        sssp: Option<&HashMap<u32, (f32, i32)>>,
+        analytics: Option<&HashMap<u32, NodeAnalytics>>,
+    ) -> Vec<u8> {
+        let pairs: Vec<_> = nodes.iter().map(|n| (n.node_id, *n)).collect();
+        let v3 = encode_node_data_extended_with_sssp(&pairs, ids, sssp, analytics);
+        let mut frame = vec![PROTOCOL_V5];
+        frame.extend_from_slice(&sequence.to_le_bytes());
+        frame.extend_from_slice(&v3[1..]);
+        frame
+    }
+
+    #[test]
+    fn the_map_encoder_gives_the_scanning_encoders_bytes() {
+        // Ids 0..50 in every combination of the five classes (bit i of the id = class i), so every
+        // overlap and the unclassified case occur; then ids the caller stamped itself.
+        let class = |i: u32| (0..50).filter(|id| id >> i & 1 == 1).collect::<Vec<u32>>();
+        let lists: Vec<Vec<u32>> = (0..5).map(class).collect();
+        let ids = NodeClassIds {
+            agent: &lists[0],
+            knowledge: &lists[1],
+            ontology_class: &lists[2],
+            ontology_individual: &lists[3],
+            ontology_property: &lists[4],
+        };
+        let stamped = [
+            set_agent_flag(60),
+            set_knowledge_flag(61),
+            set_ontology_class_flag(62),
+            set_ontology_individual_flag(3),
+            set_ontology_property_flag(NODE_ID_MASK),
+        ];
+        let nodes = nodes((0..50).chain(stamped).chain([NODE_ID_MASK]));
+        let analytics: HashMap<u32, NodeAnalytics> = (0..64)
+            .step_by(3)
+            .map(|id| {
+                let a = NodeAnalytics {
+                    cluster_id: id,
+                    community_id: id * 7,
+                    anomaly: 0.1 * id as f32,
+                    centrality: 1.0 / (id + 1) as f32,
+                };
+                (id, a)
+            })
+            .collect();
+        let sssp: HashMap<u32, (f32, i32)> =
+            (0..64).step_by(2).map(|id| (id, (id as f32, 1))).collect();
+
+        let flags = NodeClassFlags::new(ids);
+        for sequence in [0, 1, u64::MAX] {
+            for (sssp, analytics) in [(None, None), (Some(&sssp), Some(&analytics))] {
+                assert_eq!(
+                    encode_position_frame(sequence, &nodes, &flags, sssp, analytics),
+                    scanned(sequence, &nodes, ids, sssp, analytics),
+                );
+            }
+        }
+        assert_eq!(
+            encode_position_frame(9, &[], &flags, None, None),
+            scanned(9, &[], ids, None, None),
+            "an empty chunk"
+        );
+    }
+
+    /// Not a check, a measurement: `cargo test encoder_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "measurement"]
+    fn encoder_time_for_2500_of_9500_nodes() {
+        let agent: Vec<u32> = (0..100).collect();
+        let knowledge: Vec<u32> = (100..5_000).collect();
+        let class: Vec<u32> = (5_000..8_500).collect();
+        let individual: Vec<u32> = (8_500..9_000).collect();
+        let property: Vec<u32> = (9_000..9_500).collect();
+        let ids = NodeClassIds {
+            agent: &agent,
+            knowledge: &knowledge,
+            ontology_class: &class,
+            ontology_individual: &individual,
+            ontology_property: &property,
+        };
+        let analytics: HashMap<u32, NodeAnalytics> = (0..9_500)
+            .map(|id| (id, NodeAnalytics::default()))
+            .collect();
+        // Spread over the whole graph, as a chunk of the largest movers is.
+        let nodes = nodes((0..2_500u32).map(|i| i * 3_803 % 9_500));
+        let flags = NodeClassFlags::new(ids);
+        let median = |f: &dyn Fn() -> Vec<u8>| {
+            let mut t: Vec<_> = (0..201)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    std::hint::black_box(f());
+                    start.elapsed()
+                })
+                .collect();
+            t.sort_unstable();
+            t[100]
+        };
+        let build = median(&|| {
+            std::hint::black_box(NodeClassFlags::new(ids));
+            Vec::new()
+        });
+        println!(
+            "before {:?}, after {:?} per chunk; map built once per graph change in {:?}",
+            median(&|| scanned(1, &nodes, ids, None, Some(&analytics))),
+            median(&|| encode_position_frame(1, &nodes, &flags, None, Some(&analytics))),
+            build
+        );
     }
 }
 
