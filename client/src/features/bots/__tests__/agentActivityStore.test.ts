@@ -25,4 +25,29 @@ describe('agent activity store', () => {
     useAgentActivityStore.getState().push(Array.from({ length: AGENT_ACTIVITY_LIMIT + 5 }, () => event()));
     expect(useAgentActivityStore.getState().entries).toHaveLength(AGENT_ACTIVITY_LIMIT);
   });
+
+  it('forgets the names of agents that are neither listed nor in the record', () => {
+    const { remember } = useAgentActivityStore.getState();
+    useAgentActivityStore.getState().push([event()]);
+    remember([{ wireId: DEMO_ARCHITECT, name: 'Architect' }]);
+    for (let i = 0; i < 500; i++) remember([{ wireId: 0x82000000 + i, name: `task ${i}` }]);
+    const { names } = useAgentActivityStore.getState();
+    expect(names.get(DEMO_ARCHITECT)).toBe('Architect');
+    expect(names.size).toBeLessThanOrEqual(2);
+  });
+
+  it('never replaces a known name with the bare wire id', () => {
+    const { remember } = useAgentActivityStore.getState();
+    useAgentActivityStore.getState().push([event({ sourceAgentId: 0x82000005 })]);
+    remember([{ wireId: 0x82000005, name: 'Indexer' }]);
+    remember([{ wireId: 0x82000005, name: 'agent 0x82000005' }]);
+    expect(useAgentActivityStore.getState().names.get(0x82000005)).toBe('Indexer');
+  });
+
+  it('clears names with the record', () => {
+    useAgentActivityStore.getState().push([event()]);
+    useAgentActivityStore.getState().remember([{ wireId: DEMO_ARCHITECT, name: 'Architect' }]);
+    useAgentActivityStore.getState().clear();
+    expect(useAgentActivityStore.getState().names.size).toBe(0);
+  });
 });

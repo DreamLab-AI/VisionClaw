@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import type { AgentActionEvent } from '../../services/binaryProtocol/frameTypes';
 import { toFeedEntry, type AgentActionFeedEntry } from './agentFeedEntry';
+import { nameplateText } from './agentNames';
 import { agentWireId } from './virtualAgents';
 
 export const AGENT_ACTIVITY_LIMIT = 200;
@@ -34,9 +35,20 @@ export const useAgentActivityStore = create<AgentActivityState>((set) => ({
   },
   names: new Map(),
   remember: (agents) => set((state) => {
-    const fresh = agents.filter(a => a.wireId !== undefined && state.names.get(a.wireId) !== a.name);
-    if (fresh.length === 0) return state;
-    return { names: new Map([...state.names, ...fresh.map(a => [a.wireId!, a.name] as const)]) };
+    // Names are kept for whoever is listed now or still has a line; anyone else would pile up for ever.
+    const names = new Map<number, string>();
+    for (const e of state.entries) {
+      const held = state.names.get(e.sourceAgentId);
+      if (held !== undefined) names.set(e.sourceAgentId, held);
+    }
+    for (const { wireId, name } of agents) {
+      if (wireId === undefined) continue;
+      // A bare wire id is the lack of a name, so it never replaces one.
+      const held = state.names.get(wireId);
+      names.set(wireId, held !== undefined && name === nameplateText(wireId, undefined, undefined) ? held : name);
+    }
+    const same = names.size === state.names.size && [...names].every(([id, name]) => state.names.get(id) === name);
+    return same ? state : { names };
   }),
-  clear: () => set({ entries: [] }),
+  clear: () => set({ entries: [], names: new Map() }),
 }));
