@@ -347,6 +347,6 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
-`xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called, among them `ingest_frame`, `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.
+`xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that no scene called, among them `ingest_frame` (used only by tests), `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

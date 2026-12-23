@@ -244,6 +244,6 @@ Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`:
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
-`hud.gd`: the Help page and its hints follow what is in use, controllers or bare hands (ADR-2242); no control was added, and the page-fit tests pass. `spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are now on **on Android only**; a desktop still starts with full visuals. No shader, shadow or screen effect was added.
+`hud.gd`: the Help page and its hints follow what is in use, controllers or bare hands (ADR-2242); no control was added. The headless page-fit tests pass; they do not check the hand help, and its fit was checked by eye in software-GL captures only. `spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are now on **on Android only**; a desktop still starts with full visuals. No shader, shadow or screen effect was added.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

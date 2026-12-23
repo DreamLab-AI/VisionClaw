@@ -1,6 +1,6 @@
 # Godot Addons
 
-Install via Godot AssetLib at first project open. Pinned versions:
+Both addons are committed; nothing needs installing. Pinned versions:
 
 | Addon | Version | Source |
 |---|---|---|

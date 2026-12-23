@@ -359,8 +359,9 @@ are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.s
 is the pre-merge check (GitHub Actions is off for this repository).
 
 ### Identity and signing (NIP-98)
-`NostrAuth.create(OS.get_environment("XR_NOSTR_SECRET"))` always returns a signer
-— ephemeral if the secret is empty (`graph_scene.gd:425-430`). `XR_NOSTR_SECRET`
+`NostrAuth.create(HeadsetConfig.nostr_secret())` always returns a signer: the
+`XR_NOSTR_SECRET` key, else on Android the key kept on the device, else an
+ephemeral one (`graph_scene.gd`, `headset_config.gd`). `XR_NOSTR_SECRET`
 is a hex BIP-340 key and is **required** in practice: besides the presence
 challenge/response handshake it signs the NIP-98 `authenticate` on the graph
 socket (on the upgrade request where the server negotiates it, otherwise as the first message) that gates server-authoritative node drag/pin (README, `transport.rs`).
@@ -406,8 +407,9 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 
 ### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)
 - **One path.** `hand_input.gd` feeds the joints of each `XRHandTracker` to `HandGesture` (`rust/src/hand_gesture.rs`) and writes the result to a virtual `XRControllerTracker`, which the controller node listens to while that hand is bare. Presses, claims, picks, grabs, the two-hand gesture, the panel and the radial menu are the controller's code, unchanged.
-- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.55 scale and distance. A pinch at the floor teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
-- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and none begins while the palm faces the wearer (that pinch is Horizon OS's own). A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything.
+- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.55 scale and distance. A pinch held at the floor for 0.25 s teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
+- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and no pinch, fist, Menu or touch begins while the palm faces the wearer (that pinch is Horizon OS's own); only the panel summon does. A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything. A hand more than 55 cm under the eyes does not teleport, turn, press Menu or summon. A pinch near the panel, or while the radial menu is open, moves nobody. A bare fist picks the panel up only within 10 cm of its face (a controller: within 40 cm of its centre, as before). While OpenXR focus is lost or the app is paused, bare hands let go and are hidden.
+- **What others see.** The same head and hand pose message; a bare hand is sent where the hand is, not where a touching finger aims from.
 - **Change of source.** A tracked controller wins at once; a hand takes over after 0.25 s. The node is untracked for a frame between them, so nothing is carried across. Joints that the runtime infers from a held controller are ignored. Help and cues follow the source.
 - **Android only.** The OpenXR hand extensions are enabled by `.android` project settings; a tethered headset asks for nothing new. On Android the renderer is Compatibility too, the display runs at up to 90 Hz with the physics tick to match, foveation is on, and low-cost visuals are the default.
 - **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
@@ -1076,9 +1078,8 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   corrected in text on 2026-10-07 (it now states the verified runtime). The array
   itself stays open: it is editor-managed metadata (4.6.1 `--import` on HP leaves
   the file byte-identical), and its renderer tag is the Quest renderer decision
-  (`rendering_method.mobile="mobile"` vs the Compatibility runtime that works),
-  which belongs to audit WP0 with an ADR and a headset receipt (Invariant 1). A
-  hand-edit would pre-empt that decision. Documented in `xr-client/README.md:15-18`
+  (`rendering_method.mobile` is now `gl_compatibility` under ADR-2242, which is only
+  proposed), which still wants a headset receipt (Invariant 1). Documented in `xr-client/README.md:15-18`
   as well as here.
 - **Benchmark triangle budget — Resolved 2026-10-07.** It failed at baseline
   (576 000 triangles for 1 000 gem nodes; 1.04 M at 13k nodes once edges were
