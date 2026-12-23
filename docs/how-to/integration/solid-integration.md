@@ -251,7 +251,7 @@ Each user's Pod follows this directory structure:
 | PUT | `/solid/{path}` | Create or replace resource |
 | POST | `/solid/{container}/` | Create resource in container (Slug header for name) |
 | DELETE | `/solid/{path}` | Delete resource |
-| PATCH | `/solid/{path}` | Partial update (SPARQL Update or N3 Patch) |
+| PATCH | `/solid/{path}` | Partial update (SPARQL Update or N3 Patch) of a document stored as N-Triples; 409 for any other |
 | HEAD | `/solid/{path}` | Metadata only |
 
 ### WebSocket Notifications

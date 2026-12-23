@@ -137,3 +137,7 @@ subprotocol of its second point stays, as a single-use signature and not a reusa
 ## Note — 2026-12-22 (`e2d81189c`)
 
 The identity a socket opened with is checked again while it is open, in `ws_upgrade.rs`, before each piece of data from the client and every five seconds: the browser session key or session must still be live, and the role must still meet the route's level. A caller who signed with their own key is held to the role only, since the server issued nothing it could withdraw. The `/api` sockets make the same upgrade check whether or not reads need a sign-in.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+A change of role, a revoked session key and a logout now end the sockets concerned at once (`src/services/standing.rs`) rather than within five seconds. The five-second look remains for expiry. An upgrade to any route outside `SOCKET_ROUTES` is refused before its handler runs (`src/middleware/listed_sockets.rs`), and a test over real connections holds every listed route to that.

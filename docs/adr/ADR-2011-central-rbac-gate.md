@@ -182,3 +182,7 @@ The decision holds.
 Two changes to `required_level`. `POST /api/bots/settings-command` needs `WriteSettings`: it starts an agent told to write settings. A `GET` of a route in the socket table (`ws_upgrade::SOCKET_ROUTES`) is left to `ws_upgrade::admit`, which signs in every socket's caller and checks the role; the gate reads only headers, so it refused an upgrade signed in the subprotocol wherever `RBAC_PUBLIC_READS` was off. The five socket routes under `/api` are listed among the reviewed open reads in `src/api_routes.rs`, and a test over real connections tries every listed route for an upgrade.
 
 `main.rs` now mounts `api_routes::mount`, which wraps `/api` in the gate, and a test sends every non-public write unsigned through that function. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+`api_routes::mount` now places one more layer in front of the whole route table, outside the gate: an upgrade to a route that is not a listed socket is answered 400 (`src/middleware/listed_sockets.rs`). No level changes. The decision holds.

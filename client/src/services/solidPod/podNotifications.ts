@@ -273,10 +273,10 @@ export class PodNotificationManager {
       logger.debug('Resource changed', { url });
       this.notifySubscribers(url, { type: 'pub', url });
       this.emitLifecycle({ type: 'pub', url });
-    } else if (msg.startsWith('error ')) {
-      // Server-reported protocol error. Carried by the store's client before
-      // consolidation (ADR-2100); kept here so no consumer loses the signal.
-      const message = msg.slice(6);
+    } else if (msg.startsWith('err ') || msg.startsWith('error ')) {
+      // `err <url> forbidden` answers a refused subscription, `error <text>`
+      // is the protocol's general form (ADR-2100: no consumer loses the signal).
+      const message = msg.slice(msg.indexOf(' ') + 1);
       logger.error('Solid WebSocket error message', { error: message });
       this.emitLifecycle({ type: 'server-error', message });
     }

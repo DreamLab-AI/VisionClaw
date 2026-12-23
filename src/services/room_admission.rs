@@ -10,13 +10,12 @@
 //! { "urn:visionclaw:room:sha256-12-0123456789ab": ["did:nostr:<64 hex>"] }
 //! ```
 //!
-//! The file is read at each entry to a private room, so a change needs no restart. If it is
-//! unset, unreadable or malformed, every private room refuses everyone and public rooms are
-//! unaffected. If `PRESENCE_PRIVATE_ROOMS` itself has an entry that is not a room id, nobody can
-//! say which rooms were meant to be private, so every room refuses until it is corrected.
-//!
-//! Admission is decided at entry. Taking a key off the list stops its next entry; it does not
-//! end a session already in the room.
+//! The file is read at each entry to a private room and, for each member in one, once a second
+//! (`presence_handler`), so a change needs no restart and a key taken off the list is put out. If
+//! it is unset, unreadable or malformed, every private room refuses entry at once, and puts out
+//! those inside if that lasts for five looks in a row; public rooms are unaffected. If
+//! `PRESENCE_PRIVATE_ROOMS` itself has an entry that is not a room id, nobody can say which rooms
+//! were meant to be private, so every room refuses until it is corrected.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -183,8 +182,10 @@ impl RoomAdmission for ConfiguredRoomAdmission {
             return Ok(());
         }
         let lists = self.settings.load_members().map_err(|why| {
-            error!(%room, "refusing entry to a private room: {ROOM_MEMBERS_FILE_ENV}: {why}");
-            refuse()
+            error!(%room, "nobody may enter a private room: {ROOM_MEMBERS_FILE_ENV}: {why}");
+            RoomError::AdmissionUnknown {
+                room: room.to_string(),
+            }
         })?;
         let member = lists
             .get(&key)

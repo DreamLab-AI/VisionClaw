@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -286,3 +286,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `tests/wss_layout_write_roles.rs`: the test follows the socket rule that a power user's connection ends with the level.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-22 (`24013ddff`)
+
+The pod, socket and command changes of `fix/socket-followups-2026-12-22` are merged with the published main. Governed changes:
+
+- `src/services/role_store.rs`: every committed change of a role signals open sockets to check their caller again. The transactions, the last-Owner guard and the audit records are unchanged.
+
+**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.

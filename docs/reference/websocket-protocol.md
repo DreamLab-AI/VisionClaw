@@ -292,14 +292,47 @@ file `PRESENCE_ROOM_MEMBERS_FILE` names:
 { "urn:visionclaw:room:sha256-12-0123456789ab": ["did:nostr:<64 hex>"] }
 ```
 
-The file is read at each entry to a private room, so a change needs no restart. If it is unset,
-unreadable or malformed, private rooms refuse everyone and public rooms are unaffected. If
+The file is read at each entry to a private room and once a second for each member in one, so a
+change needs no restart, and whoever is taken off the list is put out within about a second (close
+code 4403). If it is unset, unreadable or malformed, private rooms refuse every new entry at once,
+and those inside are put out if five looks in a row, a second apart, all fail; one look that succeeds
+starts the count again. A key taken off the list at the same moment therefore stays up to about five
+seconds longer. Public rooms are unaffected. Replace the file in one step (write a new one beside it
+and rename it). If
 `PRESENCE_PRIVATE_ROOMS` has an entry that is not a room URN, every room refuses until it is
 corrected, because the server cannot tell which room was meant.
 
-Two limits. Admission is decided at entry: taking a key off the list does not end a session already
-in the room. And the cap counts keys, which cost nothing to make, so it bounds load on a public
-room but does not stop one person filling it.
+One limit: the cap counts keys, which cost nothing to make, so it bounds load on a public room but
+does not stop one person filling it.
+
+---
+
+## Pod notifications — `/api/solid/.notifications`
+
+Tells a client which resources of the embedded pod changed, in the text protocol
+`solid-0.1` (the Solid WebSockets API), one line to a frame:
+
+| From | Line | Meaning |
+|---|---|---|
+| server | `protocol solid-0.1` | sent first |
+| client | `sub <uri>` | answered `ack <uri>` or `err <uri> forbidden` |
+| client | `unsub <uri>` | not answered |
+| server | `pub <uri>` | the resource was written or deleted |
+
+A `<uri>` is an address of this server's pods, absolute or from the root (`/api/solid/…`, or
+`/solid/…` behind the proxy), and the server repeats it as the client wrote it. A change to
+anything inside a container is also announced to the container's subscribers, under the
+container's address. A connection may watch 100 addresses.
+
+The pod's own access rules decide, as for a `GET`: at `sub`, and again at each change, when a
+change the caller may not read is passed over in silence. Pods act for an account's own signer,
+so a caller who signed in with a browser session key or a session is anonymous here.
+Changes made to the files by anything but the server are not announced.
+A connection that falls more than 256 changes behind misses the oldest of them without being told
+(the server logs it), so a client that must not miss one reads the resource again now and then.
+
+This is the predecessor of the Solid Notifications Protocol, whose `WebSocketChannel2023` is
+not offered: it needs a subscription endpoint and a discovery document as well.
 
 ---
 
@@ -332,14 +365,25 @@ server is configured to have: `VISIONCLAW_PUBLIC_ORIGINS`, `CORS_ALLOWED_ORIGINS
 port. The `Host` and `X-Forwarded-Host` of a request never add an address. A program
 sends no Origin, so the routes programs use refuse only a foreign one.
 
+**Any other route.** An upgrade to a route that is not in this table is answered 400
+`{"error":"not_a_socket_route"}` before its handler runs.
+
 **While a socket is open.** The server looks again at what the caller signed in with,
-and at their role, before each piece of data the client sends and every five seconds.
+and at their role, before each piece of data the client sends, as soon as a role, a
+browser session key or a session is changed, revoked or logged out, and every five
+seconds. The last is for what ends without an event: expiry, and a role table edited
+by something other than the server. This does not wait for the client to read: once the
+caller has lost their standing the server takes nothing more from the route's handler to
+send, and cuts a connection it cannot write to at once (a tenth of a second), dropping what
+the client had left unread.
 The connection ends, without a close frame, when the browser session key is revoked
 or expired, when the session is logged out or expired, when the role falls below the
 route's level, and when a caller who signed in with power-user rights loses them. The
 client reconnects with a new signature if it may. A caller who signed with their own
 key keeps the socket while the role holds: the server issued them nothing it could
-withdraw. `/ws/presence` is not watched: its challenge proves only the key.
+withdraw. `/ws/presence` is watched for the list of a private room only: its challenge
+proves the key, and no role is asked for. An Editor who becomes a Viewer keeps `/wss`,
+and each layout write is answered `layoutWriteRefused` with the role.
 
 **Speech (`/ws/speech`).** Without a credential the socket opens, but accepts nothing
 except `authenticate`, is sent nothing but the greeting, and is closed with code

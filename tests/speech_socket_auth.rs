@@ -45,6 +45,7 @@ use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::services::speech_service::SpeechService;
+use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -117,6 +118,8 @@ impl Seen {
 struct World {
     port: u16,
     seen: Arc<Seen>,
+    /// Sends what `/ws/client-messages` hands over.
+    messages: tokio::sync::mpsc::UnboundedSender<ClientMessage>,
     roles: Arc<RoleStore>,
     viewer: Keys,
     editor: Keys,
@@ -352,6 +355,7 @@ impl World {
             state.share_repository.clone(),
         ));
         let limit = handlers::memory_cloud_query_rate_limit(60);
+        let messages = state.client_message_tx.clone();
         let state = web::Data::new(state);
         let server = HttpServer::new(move || {
             App::new()
@@ -360,10 +364,11 @@ impl World {
                 .app_data(features.clone())
                 .app_data(presence.clone())
                 .app_data(solid.clone())
-                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
                 .route("/routes", web::get().to(list_routes))
+                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
         })
         .workers(1)
+        .on_connect(handlers::socket_flow_handler::transport::capture_transport)
         .bind("127.0.0.1:0")
         .unwrap();
         let port = server.addrs()[0].port();
@@ -372,6 +377,7 @@ impl World {
         World {
             port,
             seen,
+            messages,
             roles,
             viewer,
             editor,
@@ -439,11 +445,13 @@ impl World {
     }
 
     /// The status with which `path` answers a plain HTTP request to upgrade,
-    /// signed by `keys` if given. `None` when it does not answer.
-    async fn upgrade(&self, path: &str, keys: Option<&Keys>) -> Option<u16> {
+    /// signed by `keys` if given, and why if it is not 101. `None` when it does
+    /// not answer.
+    async fn upgrade(&self, path: &str, keys: Option<&Keys>) -> Option<(u16, String)> {
         let mut request = reqwest::Client::new()
             .get(format!("{}{path}", self.own_origin()))
-            .timeout(Duration::from_secs(20))
+            // The first ones wait for the actors, which start on the same thread.
+            .timeout(Duration::from_secs(120))
             .header("X-Real-IP", own_address())
             .header("Origin", self.own_origin())
             .header("Connection", "Upgrade")
@@ -453,7 +461,11 @@ impl World {
         if let Some(keys) = keys {
             request = request.header("Authorization", as_header(&self.signed_event(keys, path)));
         }
-        Some(request.send().await.ok()?.status().as_u16())
+        let reply = request.send().await.ok()?;
+        match reply.status().as_u16() {
+            101 => Some((101, String::new())),
+            code => Some((code, reply.text().await.ok()?)),
+        }
     }
 
     async fn status(&self, path: &str, headers: &[(&str, String)]) -> u16 {
@@ -1087,8 +1099,9 @@ async fn every_socket_refuses_a_foreign_or_missing_origin() {
 }
 
 /// Whatever a handler is called and however it opens its socket: every route
-/// the running server lists is asked for an upgrade, and what answers is a
-/// socket of `ROUTES`, closed to a caller who proves nothing.
+/// the running server lists is asked for an upgrade. A socket of `ROUTES` opens,
+/// though not to a caller who proves nothing, and everything else gives the one
+/// refusal that is made before any handler runs.
 #[actix_web::test]
 async fn no_other_route_opens_a_socket() {
     let _one = SERIAL.lock().await;
@@ -1100,6 +1113,9 @@ async fn no_other_route_opens_a_socket() {
     let mut paths = std::collections::BTreeSet::new();
     for item in list.iter().filter(|i| i["resource_type"] == "resource") {
         let methods = item["methods"].as_array().unwrap();
+        if item["full_path"] == "/routes" {
+            continue; // this test's own, outside `mount`
+        }
         if methods.is_empty() || methods.iter().any(|m| m == "GET") {
             paths.insert(item["full_path"].as_str().unwrap().to_string());
         }
@@ -1119,20 +1135,27 @@ async fn no_other_route_opens_a_socket() {
         .buffer_unordered(16)
         .collect()
         .await;
-    let (mut wrong, mut opened, mut unwired) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut wrong, mut opened) = (Vec::new(), Vec::new());
     for (path, unsigned, signed) in answers {
         let known = ROUTES.iter().find(|r| r.path == path);
-        if unsigned == Some(101) && !known.is_some_and(|r| r.signs_in_later) {
-            wrong.push(format!("{path} opens to a caller who proves nothing"));
-        }
-        match signed {
-            Some(101) if known.is_none() => wrong.push(format!("{path} is a socket not in ROUTES")),
-            Some(101) => opened.push(path),
-            None | Some(429 | 500) => unwired.push(path),
+        let refused = |answer: &Option<(u16, String)>| {
+            let Some((400, why)) = answer else {
+                return false;
+            };
+            why.contains("not_a_socket_route")
+        };
+        let opens = |answer: &Option<(u16, String)>| matches!(answer, Some((101, _)));
+        match known {
+            None if !refused(&unsigned) || !refused(&signed) => {
+                wrong.push(format!("{path} is not refused: {unsigned:?}, {signed:?}"))
+            }
+            Some(r) if opens(&unsigned) && !r.signs_in_later => {
+                wrong.push(format!("{path} opens to a caller who proves nothing"))
+            }
+            Some(_) if opens(&signed) => opened.push(path),
             _ => {}
         }
     }
-    unwired.retain(|path| !UNWIRED.contains(path));
     // Behind its feature flag, which is off.
     let flagged = "/api/ontology/ws";
     for r in ROUTES.iter().filter(|r| r.path != flagged) {
@@ -1140,62 +1163,8 @@ async fn no_other_route_opens_a_socket() {
             wrong.push(format!("{} did not open", r.path));
         }
     }
-    // Such an answer does not say whether the route is a socket, so it must be
-    // one that has been read.
-    if !unwired.is_empty() {
-        wrong.push(format!("no answer, or 429 or 500: {unwired:#?}"));
-    }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
-
-/// Reads that may answer 500 or nothing here, for want of a GPU, of state only
-/// `main.rs` sets up, or of an end to the request body. None is a socket: only
-/// `ws_upgrade` opens one, as a test there checks by reading the source.
-const UNWIRED: &[&str] = &[
-    "/api/analytics/stress-majorization/config",
-    "/api/analytics/stress-majorization/stats",
-    "/api/canary/status",
-    "/api/decisions/{urn}/trace",
-    "/api/files/get_content/{filename}",
-    "/api/graph/positions",
-    "/api/jev/status",
-    "/api/kpi/lineage/{snapshot_id}",
-    "/api/kpi/summary",
-    "/api/memory-cloud",
-    "/api/memory-cloud/health",
-    "/api/memory-cloud/vectors",
-    "/api/metrics",
-    "/api/ontology/classes/{iri}",
-    "/api/ontology/classes/{iri}/axioms",
-    "/api/ontology/properties/{iri}",
-    "/api/schema",
-    "/api/schema/edge-types",
-    "/api/schema/edge-types/{type}",
-    "/api/schema/llm-context",
-    "/api/schema/node-types",
-    "/api/schema/node-types/{type}",
-    "/api/semantic-forces/hierarchy-levels",
-    "/api/semantic/statistics",
-    "/api/settings/all",
-    "/api/settings/constraints",
-    "/api/settings/node-filter",
-    "/api/settings/physics",
-    "/api/settings/quality-gates",
-    "/api/settings/user/filter",
-    "/api/settings/visual",
-    "/api/solid/{tail:.*}",
-    "/api/splats",
-    "/api/splats/blob/{address}",
-    "/api/workspace/count",
-    "/api/workspace/list",
-    "/api/workspace/{id}",
-    "/pay/.balance",
-    "/pay/.costs",
-    "/pay/.info",
-    "/pay/.offers",
-    "/pay/.pool",
-    "/pay/{resource_path:.*}",
-];
 
 /// Without `ORCHESTRATOR_WS_URL` the relay connects nowhere and says so, after
 /// the sign-in, which still comes first.
@@ -1591,6 +1560,793 @@ async fn a_session_key_cannot_log_in() {
     assert!(w.login(&w.login_event(&w.editor)).await.is_some());
 }
 
+/// A pod request signed by `keys`, and its answer.
+async fn pod(w: &World, keys: &Keys, method: &str, path: &str, body: &str) -> (u16, String) {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, method, &url, 0);
+    pod_with(w, &event, method, path, body).await
+}
+
+async fn pod_with(w: &World, event: &str, method: &str, path: &str, body: &str) -> (u16, String) {
+    let reply = reqwest::Client::new()
+        .request(method.parse().unwrap(), format!("{}{path}", w.own_origin()))
+        .header("Authorization", as_header(event))
+        .header("Content-Type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    (reply.status().as_u16(), reply.text().await.unwrap())
+}
+
+/// The path of the pod of `keys`, made if it is not there.
+async fn own_pod(w: &World, keys: &Keys) -> String {
+    let (code, said) = pod(w, keys, "POST", "/api/solid/pods/init-nip98", "").await;
+    assert!(matches!(code, 200 | 201), "{code}: {said}");
+    format!("/api/solid/{}", keys.public_key().to_bech32().unwrap())
+}
+
+/// The gate in front of `/api` uses the signature up; the pod acts for whoever
+/// the gate found, and a signature still counts once.
+#[actix_web::test]
+async fn a_signed_pod_request_acts_for_its_signer_once() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    for path in ["/api/solid/pods", "/api/solid/pods/init"] {
+        let (code, said) = pod(&w, &w.editor, "POST", path, "{}").await;
+        assert!(matches!(code, 200 | 201), "{path}: {code}: {said}");
+    }
+    let home = own_pod(&w, &w.editor).await;
+    let note = format!("{home}/preferences/note.json");
+    let (code, said) = pod(&w, &w.editor, "PUT", &note, r#"{"a":1}"#).await;
+    assert!(matches!(code, 200 | 201 | 204), "{code}: {said}");
+    let (code, said) = pod(&w, &w.editor, "GET", &note, "").await;
+    assert_eq!((code, said.as_str()), (200, r#"{"a":1}"#));
+
+    // Used once, on a request that changes something.
+    let url = format!("{}{note}", w.own_origin());
+    let once = World::event(&w.editor, Kind::HttpAuth, "PUT", &url, 0);
+    let (code, _) = pod_with(&w, &once, "PUT", &note, "2").await;
+    assert!(matches!(code, 200 | 201 | 204), "{code}");
+    let (code, _) = pod_with(&w, &once, "PUT", &note, "3").await;
+    assert_eq!(code, 401, "the same signature again");
+
+    // Somebody else, and a session key even for its owner.
+    let (code, _) = pod(&w, &w.other_editor, "PUT", &note, "4").await;
+    assert_eq!(code, 403, "another account");
+    let session = w.bind_session_key(&w.editor, 600).await;
+    let event = w.signed_by_session_key(&session, &w.editor, "PUT", &note);
+    let (code, _) = pod_with(&w, &event, "PUT", &note, "5").await;
+    assert!(matches!(code, 401 | 403), "a session key: {code}");
+    assert_eq!(pod(&w, &w.editor, "GET", &note, "").await.1, "2");
+}
+
+/// `method path` on a pod, with these headers besides the signature.
+async fn pod_ask(w: &World, keys: &Keys, method: &str, path: &str, more: &[(&str, &str)]) -> u16 {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, method, &url, 0);
+    let mut ask = reqwest::Client::new()
+        .request(method.parse().unwrap(), url)
+        .header("Authorization", as_header(&event))
+        .body("written by the caller");
+    for (name, value) in more {
+        ask = ask.header(*name, *value);
+    }
+    ask.send().await.unwrap().status().as_u16()
+}
+
+/// Every file and folder in the pod store, by its path from the root.
+fn stored(w: &World) -> Vec<String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            found.push(name);
+            if path.is_dir() {
+                walk(root, &path, found);
+            }
+        }
+    }
+    let (root, mut found) = (w._data.path().join("solid"), Vec::new());
+    walk(&root, &root, &mut found);
+    found.sort();
+    found
+}
+
+#[actix_web::test]
+async fn making_a_pod_writes_nothing_outside_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let before = stored(&w);
+    own_pod(&w, &w.editor).await;
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let made: Vec<_> = stored(&w)
+        .into_iter()
+        .filter(|p| !before.contains(p))
+        .collect();
+    let (own, outside): (Vec<_>, Vec<_>) = made
+        .iter()
+        .partition(|p| **p == npub || p.starts_with(&format!("{npub}/")));
+    assert!(outside.is_empty(), "{outside:?}");
+    for part in [
+        ".acl",
+        "profile/card",
+        "ontology/contributions",
+        "ontology/proposals",
+        "ontology/annotations",
+        "preferences",
+        "inbox",
+    ] {
+        assert!(own.contains(&&format!("{npub}/{part}")), "{part}: {own:?}");
+    }
+}
+
+/// Having a pod gives no say over the rest of the store: not over what the
+/// operator keeps there, nor over the name of a pod still to be made.
+#[actix_web::test]
+async fn a_pods_owner_rules_that_pod_alone() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let own = own_pod(&w, &w.editor).await;
+    let store = w._data.path().join("solid");
+    std::fs::create_dir_all(store.join("public")).unwrap();
+    std::fs::write(store.join("public/notice"), "the operator's").unwrap();
+
+    let theirs = format!(
+        "/api/solid/{}",
+        w.other_editor.public_key().to_bech32().unwrap()
+    );
+    for path in [
+        "/api/solid/.acl".to_string(),
+        "/api/solid/notice".into(),
+        "/api/solid/public/notice".into(),
+        "/api/solid/public/.acl".into(),
+        format!("{theirs}/.acl"),
+        format!("{theirs}/profile/card"),
+    ] {
+        for method in ["GET", "PUT", "PATCH", "DELETE"] {
+            let more = [("Content-Type", "text/n3")];
+            let code = pod_ask(&w, &w.editor, method, &path, &more).await;
+            assert_eq!(code, 403, "{method} {path}");
+        }
+    }
+    let code = pod_ask(&w, &w.editor, "POST", "/api/solid/", &[("Slug", "x")]).await;
+    assert_eq!(code, 403, "POST to the root");
+    let notice = std::fs::read_to_string(store.join("public/notice")).unwrap();
+    assert_eq!(notice, "the operator's");
+
+    // The name is still there for the one it belongs to, and only for them.
+    assert_eq!(own_pod(&w, &w.other_editor).await, theirs);
+    for (keys, home, want) in [
+        (&w.other_editor, &theirs, 201),
+        (&w.editor, &theirs, 403),
+        (&w.editor, &own, 201),
+        (&w.other_editor, &own, 403),
+    ] {
+        let code = pod_ask(&w, keys, "PUT", &format!("{home}/preferences/a"), &[]).await;
+        assert_eq!(code, want, "{home}");
+    }
+}
+
+/// An earlier release wrote a rule at the root each time a pod was made.
+#[actix_web::test]
+async fn a_rule_at_the_root_is_reported_at_every_start() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let complaints = || {
+        let log = LOGGED.lock().unwrap();
+        let about = |l: &&String| l.starts_with("ERROR") && l.contains("root-access-rule");
+        log.iter().filter(about).cloned().collect::<Vec<_>>()
+    };
+    own_pod(&w, &w.editor).await;
+    handlers::init_solid_state().await;
+    assert_eq!(
+        complaints(),
+        Vec::<String>::new(),
+        "a store of this release"
+    );
+    let rule = json!({"@graph": [grant(&w.editor, &["Read", "Write", "Control"])]});
+    let at = w._data.path().join("solid/.acl");
+    std::fs::write(&at, rule.to_string()).unwrap();
+    for _ in 0..2 {
+        LOGGED.lock().unwrap().clear();
+        handlers::init_solid_state().await;
+        let said = complaints();
+        assert_eq!(said.len(), 1, "{said:?}");
+        let who = format!("{}: Read, Write, Control", w.editor.public_key().to_hex());
+        assert!(said[0].contains(&who), "{said:?}");
+    }
+    assert!(at.exists(), "the server leaves it to the operator");
+}
+
+/// The `Link` header that asks for a folder.
+const CONTAINER: &str = "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"";
+
+/// One rule of an access document: `modes` on a folder and what is in it.
+fn grant(keys: &Keys, modes: &[&str]) -> Value {
+    let modes: Vec<_> = modes
+        .iter()
+        .map(|m| json!({"@id": format!("acl:{m}")}))
+        .collect();
+    json!({
+        "@id": format!("#{}", uuid::Uuid::new_v4()),
+        "@type": "acl:Authorization",
+        "acl:agent": {"@id": format!("did:nostr:{}", keys.public_key().to_hex())},
+        "acl:accessTo": {"@id": "./"},
+        "acl:default": {"@id": "./"},
+        "acl:mode": modes,
+    })
+}
+
+/// Reading or writing the document that says who may do what takes Control of
+/// what it speaks for (WAC), however the request spells its name.
+#[actix_web::test]
+async fn an_access_document_needs_control() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let shared = format!("{home}/shared");
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Write"]),
+        grant(&w.admin, &["Read", "Write"]),
+    ]})
+    .to_string();
+    let rule = format!("{shared}/.acl");
+    let (code, said) = pod(&w, &w.editor, "PUT", &rule, &rules).await;
+    assert_eq!(code, 201, "{said}");
+    let before = stored(&w);
+
+    let names = [
+        ".acl",
+        ".ACL",
+        ".Acl",
+        "%2Eacl",
+        ".%61cl",
+        "%2e%41%43%4c",
+        "/.acl",
+        ".acl/",
+        "note.acl",
+        "note.aCl",
+        ".meta",
+        "note.meta",
+        "note.META",
+    ];
+    for guest in [&w.other_editor, &w.admin] {
+        for name in names {
+            for method in ["GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+                let more = [("Content-Type", "text/n3")];
+                let path = format!("{shared}/{name}");
+                let code = pod_ask(&w, guest, method, &path, &more).await;
+                assert_eq!(code, 403, "{method} {name}");
+            }
+        }
+        for slug in [".acl", ".ACL", "note.acl", ".meta", "note.Meta"] {
+            let code = pod_ask(&w, guest, "POST", &format!("{shared}/"), &[("Slug", slug)]).await;
+            assert_eq!(code, 403, "POST {slug}");
+        }
+        let there = [("Destination", rule.as_str())];
+        for method in ["COPY", "MOVE"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/x"), &there).await;
+            assert!(code >= 400, "{method}: {code}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+    assert_eq!(
+        pod(&w, &w.editor, "GET", &rule, "").await,
+        (200, rules.clone())
+    );
+
+    // What they were given still works, as does everything for the owner.
+    let note = format!("{shared}/note");
+    assert_eq!(pod_ask(&w, &w.other_editor, "PUT", &note, &[]).await, 201);
+    assert_eq!(pod_ask(&w, &w.other_editor, "GET", &note, &[]).await, 403);
+    assert_eq!(pod_ask(&w, &w.admin, "GET", &note, &[]).await, 200);
+    let own = format!("{note}.acl");
+    for (method, body, want) in [
+        ("PUT", "no rules", 422),
+        ("PUT", "{}", 422),
+        ("PUT", rules.as_str(), 201),
+        ("HEAD", "", 200),
+        ("GET", "", 200),
+        ("PUT", rules.as_str(), 201),
+        ("DELETE", "", 204),
+    ] {
+        let (code, said) = pod(&w, &w.editor, method, &own, body).await;
+        assert_eq!(code, want, "the owner: {method} {body}: {said}");
+    }
+    let slug = [("Slug", "note.meta")];
+    let code = pod_ask(&w, &w.editor, "POST", &format!("{shared}/"), &slug).await;
+    assert_eq!(code, 201, "the owner: POST");
+    let slug = [("Slug", "note.acl")];
+    let code = pod_ask(&w, &w.editor, "POST", &format!("{shared}/"), &slug).await;
+    assert_eq!(code, 422, "the owner: POST of what holds no rules");
+    let patch = [("Content-Type", "application/sparql-update")];
+    let code = pod_ask(&w, &w.editor, "PATCH", &rule, &patch).await;
+    assert_eq!(code, 409, "the owner: PATCH of what is not N-Triples");
+    let (code, _) = pod(&w, &w.editor, "GET", &rule, "").await;
+    assert_eq!(code, 200, "the owner still controls the folder");
+}
+
+/// Append adds: a name already taken is a hint the server does not follow.
+#[actix_web::test]
+async fn adding_to_a_folder_replaces_nothing_without_write() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let inbox = format!("{}/inbox/", own_pod(&w, &w.editor).await);
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Append"]),
+    ]});
+    let rule = format!("{inbox}.acl");
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &rules.to_string()).await;
+    assert_eq!(code, 201);
+    let first = format!("{inbox}first");
+    assert_eq!(pod(&w, &w.editor, "PUT", &first, "kept").await.0, 201);
+    for slug in ["first", "second"] {
+        let code = pod_ask(&w, &w.other_editor, "POST", &inbox, &[("Slug", slug)]).await;
+        assert_eq!(code, 201, "{slug}");
+    }
+    assert_eq!(pod(&w, &w.editor, "GET", &first, "").await.1, "kept");
+    let second = pod(&w, &w.editor, "GET", &format!("{inbox}second"), "").await;
+    assert_eq!(second, (200, "written by the caller".into()));
+}
+
+/// A folder's own rule holds however the request names the folder: with its
+/// trailing slash, without it, or in another spelling.
+#[actix_web::test]
+async fn a_folders_own_rule_holds_however_it_is_named() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let (owner, guest) = (&w.editor, &w.other_editor);
+    let shared = format!("{}/box", own_pod(&w, owner).await);
+    let own = || grant(owner, &["Read", "Write", "Control"]);
+    let closed = json!({"@graph": [own()]}).to_string();
+    let open = json!({"@graph": [own(), grant(guest, &["Read", "Write"])]}).to_string();
+    for (name, body) in [
+        (".acl", &open),
+        ("inner/.acl", &closed),
+        ("inner/kept", &closed),
+        ("plain/kept", &closed),
+        ("file", &closed),
+        ("file.acl", &closed),
+        ("note", &closed),
+    ] {
+        let (code, said) = pod(&w, owner, "PUT", &format!("{shared}/{name}"), body).await;
+        assert_eq!(code, 201, "{name}: {said}");
+    }
+    let before = stored(&w);
+    let slug = [("Slug", "added"), ("Content-Type", "text/n3")];
+    for name in [
+        "inner", "inner/", "/inner", "inner//", "%69nner", "inn%65r/", "inner%2F", "%2Finner",
+        "file", "file/", "/file", "%66ile",
+    ] {
+        for method in ["POST", "GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/{name}"), &slug).await;
+            assert_eq!(code, 403, "{method} {name}");
+        }
+        let folder = [("Slug", "added"), ("Link", CONTAINER)];
+        for method in ["POST", "PUT"] {
+            let code = pod_ask(&w, guest, method, &format!("{shared}/{name}"), &folder).await;
+            assert_eq!(code, 403, "{method} a folder: {name}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+
+    // Another case is another name on this disk, or the same closed folder.
+    for name in ["INNER", "Inner/", "FILE"] {
+        for method in ["POST", "GET", "HEAD", "PUT", "PATCH", "DELETE"] {
+            pod_ask(&w, guest, method, &format!("{shared}/{name}"), &slug).await;
+        }
+    }
+    for (name, holds) in [("inner/", vec![".acl", "kept"]), ("plain/", vec!["kept"])] {
+        let (code, listing) = pod(&w, owner, "GET", &format!("{shared}/{name}"), "").await;
+        assert_eq!(code, 200, "{name}");
+        assert!(!listing.contains("added"), "{name}: {listing}");
+        assert!(holds.iter().all(|h| listing.contains(h)), "{listing}");
+    }
+
+    // A file takes no additions, and is judged by its own rule, not as a folder.
+    for (keys, name) in [(owner, "file"), (owner, "file/"), (guest, "note")] {
+        let code = pod_ask(&w, keys, "POST", &format!("{shared}/{name}"), &slug).await;
+        assert_eq!(code, 405, "POST {name}");
+        let (_, kept) = pod(
+            &w,
+            owner,
+            "GET",
+            &format!("{shared}/{}", name.trim_end_matches('/')),
+            "",
+        )
+        .await;
+        assert_eq!(kept, closed, "{name}");
+    }
+    // Whoever may add still can, with or without the slash.
+    for (keys, name) in [
+        (owner, "inner"),
+        (owner, "inner/"),
+        (guest, "plain"),
+        (guest, "new"),
+    ] {
+        let code = pod_ask(&w, keys, "POST", &format!("{shared}/{name}"), &slug).await;
+        assert_eq!(code, 201, "POST {name}");
+        let added = format!("{shared}/{}/added", name.trim_end_matches('/'));
+        let said = pod(&w, owner, "GET", &added, "").await;
+        assert_eq!(said, (200, "written by the caller".into()), "{added}");
+    }
+}
+
+/// An earlier release's rule at the root reaches no pod that has a rule.
+#[actix_web::test]
+async fn a_rule_at_the_root_adds_nothing_to_a_pod() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let rule = json!({"@graph": [grant(&w.other_editor, &["Read", "Write", "Control"])]});
+    std::fs::write(w._data.path().join("solid/.acl"), rule.to_string()).unwrap();
+    let before = stored(&w);
+    for path in [
+        home.clone(),
+        format!("{home}/"),
+        home.replace("npub1", "%6Epub1"),
+    ] {
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            let more = [("Slug", "added"), ("Content-Type", "text/n3")];
+            let code = pod_ask(&w, &w.other_editor, method, &path, &more).await;
+            assert_eq!(code, 403, "{method} {path}");
+        }
+    }
+    assert_eq!(stored(&w), before);
+}
+
+/// Being told that a folder changed takes the right to read that folder.
+#[actix_web::test]
+async fn a_folder_is_watched_under_its_own_rule() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/box", own_pod(&w, &w.editor).await);
+    let own = || grant(&w.editor, &["Read", "Write", "Control"]);
+    for (name, rules) in [
+        (".acl", vec![own(), grant(&w.other_editor, &["Read"])]),
+        ("inner/.acl", vec![own()]),
+    ] {
+        let rules = json!({"@graph": rules}).to_string();
+        let (code, _) = pod(&w, &w.editor, "PUT", &format!("{shared}/{name}"), &rules).await;
+        assert_eq!(code, 201);
+    }
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.other_editor, path);
+    let mut guest = w.open(path, signed).await.unwrap();
+    assert!(line(&mut guest).await.is_some(), "the greeting");
+    for name in ["inner/", "inner", "%69nner", "/inner"] {
+        let uri = format!("{shared}/{name}");
+        guest.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        assert_eq!(line(&mut guest).await, Some(format!("err {uri} forbidden")));
+    }
+}
+
+/// A rule that is there and cannot be read lets nobody in: the one above it
+/// does not take its place.
+#[actix_web::test]
+async fn a_rule_that_cannot_be_read_is_not_an_absent_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/box", own_pod(&w, &w.editor).await);
+    let rules = json!({"@graph": [
+        grant(&w.editor, &["Read", "Write", "Control"]),
+        grant(&w.other_editor, &["Read", "Write"]),
+    ]});
+    for (name, body) in [(".acl", rules.to_string()), ("inner/note", "kept".into())] {
+        let (code, _) = pod(&w, &w.editor, "PUT", &format!("{shared}/{name}"), &body).await;
+        assert_eq!(code, 201);
+    }
+    // A link out of the store is not followed, so reading it fails.
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let outside = w._data.path().join("outside");
+    std::fs::write(&outside, "elsewhere").unwrap();
+    let at = w
+        ._data
+        .path()
+        .join("solid")
+        .join(npub)
+        .join("box/inner/.acl");
+    std::os::unix::fs::symlink(&outside, at).unwrap();
+    for method in ["GET", "PUT", "PATCH", "DELETE"] {
+        let path = format!("{shared}/inner/note");
+        let more = [("Content-Type", "text/n3")];
+        let code = pod_ask(&w, &w.other_editor, method, &path, &more).await;
+        assert_eq!(code, 403, "{method}");
+    }
+}
+
+/// `PATCH` as SPARQL, and its answer.
+async fn patch(w: &World, keys: &Keys, path: &str, update: &str) -> (u16, String) {
+    let url = format!("{}{path}", w.own_origin());
+    let event = World::event(keys, Kind::HttpAuth, "PATCH", &url, 0);
+    let reply = reqwest::Client::new()
+        .patch(url)
+        .header("Authorization", as_header(&event))
+        .header("Content-Type", "application/sparql-update")
+        .body(update.to_string())
+        .send()
+        .await
+        .unwrap();
+    (reply.status().as_u16(), reply.text().await.unwrap())
+}
+
+/// A patch changes what a document says; one the server cannot read stays as it
+/// is, and nothing is stored.
+#[actix_web::test]
+async fn a_patch_never_replaces_what_it_cannot_read() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let add = r#"INSERT DATA { <http://e/s> <http://e/p> "new" . }"#;
+    let acl = "http://www.w3.org/ns/auth/acl#";
+    let a_reader = format!(
+        "INSERT DATA {{ <http://e/#r> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{acl}Authorization> . \
+         <http://e/#r> <{acl}agent> <did:nostr:{}> . <http://e/#r> <{acl}accessTo> <http://e/> . \
+         <http://e/#r> <{acl}default> <http://e/> . <http://e/#r> <{acl}mode> <{acl}Read> . }}",
+        w.other_editor.public_key().to_hex()
+    );
+    // The rule the server itself wrote, and the owner still rules.
+    let rule = format!("{home}/.acl");
+    let (_, rules) = pod(&w, &w.editor, "GET", &rule, "").await;
+    let (code, said) = patch(&w, &w.editor, &rule, &a_reader).await;
+    assert_eq!(code, 409, "{said}");
+    assert_eq!(
+        pod(&w, &w.editor, "GET", &rule, "").await,
+        (200, rules.clone())
+    );
+    assert_eq!(pod(&w, &w.editor, "PUT", &rule, &rules).await.0, 201);
+
+    let root = w._data.path().join("solid");
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let triple = "<http://e/s> <http://e/p> \"";
+    for (name, body) in [
+        ("json", br#"{"a": 1}"#.to_vec()),
+        (
+            "turtle",
+            b"@prefix e: <http://e/> .\ne:s e:p 1 ; e:q 2 .".to_vec(),
+        ),
+        ("text", b"plain words".to_vec()),
+        (
+            "part",
+            format!("{triple}old\" .\nnot a triple\n").into_bytes(),
+        ),
+        ("latin1", [triple.as_bytes(), b"caf\xe9\" .\n"].concat()),
+    ] {
+        let at = root.join(&npub).join("preferences").join(name);
+        std::fs::write(&at, &body).unwrap();
+        let path = format!("{home}/preferences/{name}");
+        let (code, said) = patch(&w, &w.editor, &path, add).await;
+        assert_eq!(code, 409, "{name}: {said}");
+        assert_eq!(std::fs::read(&at).unwrap(), body, "{name}");
+    }
+
+    // One it can read keeps what it said, and one that is not there is made.
+    let path = format!("{home}/preferences/triples");
+    let old = format!("{triple}old\" .\n");
+    assert_eq!(pod(&w, &w.editor, "PUT", &path, &old).await.0, 201);
+    assert_eq!(patch(&w, &w.editor, &path, add).await.0, 200);
+    let (_, now) = pod(&w, &w.editor, "GET", &path, "").await;
+    assert!(now.contains("\"old\"") && now.contains("\"new\""), "{now}");
+    let absent = format!("{home}/preferences/absent");
+    assert_eq!(patch(&w, &w.editor, &absent, add).await.0, 201);
+
+    // A rule kept as triples can be patched, but not until none is left.
+    let rule = format!("{home}/inbox/note.acl");
+    let owned: String = [
+        (
+            &"http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string(),
+            format!("{acl}Authorization"),
+        ),
+        (
+            &format!("{acl}agent"),
+            format!("did:nostr:{}", w.editor.public_key().to_hex()),
+        ),
+        (&format!("{acl}accessTo"), "./".to_string()),
+        (&format!("{acl}default"), "./".to_string()),
+        (&format!("{acl}mode"), format!("{acl}Control")),
+        (&format!("{acl}mode"), format!("{acl}Read")),
+    ]
+    .map(|(what, value)| format!("<http://e/#own> <{what}> <{value}> .\n"))
+    .concat();
+    let (code, said) = pod(&w, &w.editor, "PUT", &rule, &owned).await;
+    assert_eq!(code, 201, "{said}");
+    let (code, said) = patch(&w, &w.editor, &rule, "DELETE WHERE { ?s ?p ?o }").await;
+    assert_eq!(code, 422, "{said}");
+    assert_eq!(pod(&w, &w.editor, "GET", &rule, "").await, (200, owned));
+    let (code, said) = patch(&w, &w.editor, &rule, &a_reader).await;
+    assert_eq!(code, 200, "{said}");
+    let (code, now) = pod(&w, &w.editor, "GET", &rule, "").await;
+    assert_eq!(code, 200, "the owner still controls it");
+    let guest = w.other_editor.public_key().to_hex();
+    assert!(now.contains("#own>") && now.contains(&guest), "{now}");
+}
+
+/// `If-None-Match: *` means "only if there is none"; a document that is there
+/// and cannot be read is not none.
+#[actix_web::test]
+async fn a_document_that_cannot_be_read_is_not_an_absent_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let npub = w.editor.public_key().to_bech32().unwrap();
+    let outside = w._data.path().join("outside");
+    std::fs::write(&outside, "elsewhere").unwrap();
+    let at = w._data.path().join("solid").join(npub).join("inbox/link");
+    std::os::unix::fs::symlink(&outside, &at).unwrap();
+    let there = || {
+        std::fs::symlink_metadata(&at)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    };
+    let path = format!("{home}/inbox/link");
+    let code = pod_ask(&w, &w.editor, "PUT", &path, &[("If-None-Match", "*")]).await;
+    assert_eq!((code, there()), (500, true), "PUT");
+    let (code, _) = patch(
+        &w,
+        &w.editor,
+        &path,
+        "INSERT DATA { <http://e/s> <http://e/p> 1 . }",
+    )
+    .await;
+    assert_eq!((code, there()), (500, true), "PATCH");
+}
+
+/// `solid-0.1`: one line of text to a frame.
+async fn line(ws: &mut Ws) -> Option<String> {
+    let end = tokio::time::Instant::now() + QUIET;
+    loop {
+        if let M::Text(t) = next_frame(ws, end).await? {
+            return Some(t);
+        }
+    }
+}
+
+#[actix_web::test]
+async fn pod_notifications_name_what_changed_to_those_who_may_read_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let (note, folder) = (
+        format!("{home}/preferences/n%20ote.json"),
+        format!("{}{home}/preferences/", w.own_origin()),
+    );
+    let path = "/api/solid/.notifications";
+    let mut own = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    let mut other = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    for ws in [&mut own, &mut other] {
+        assert_eq!(line(ws).await.as_deref(), Some("protocol solid-0.1"));
+        for uri in [&note, &folder] {
+            ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        }
+    }
+    for uri in [&note, &folder] {
+        assert_eq!(line(&mut own).await, Some(format!("ack {uri}")));
+        assert_eq!(line(&mut other).await, Some(format!("err {uri} forbidden")));
+    }
+
+    for method in ["PUT", "DELETE"] {
+        let (code, said) = pod(&w, &w.editor, method, &note, "1").await;
+        assert!(code < 300, "{method}: {code}: {said}");
+        let mut heard = [line(&mut own).await, line(&mut own).await];
+        heard.sort();
+        let mut want = [Some(format!("pub {note}")), Some(format!("pub {folder}"))];
+        want.sort();
+        assert_eq!(heard, want, "{method}");
+    }
+    own.send(M::Text(format!("unsub {folder}"))).await.unwrap();
+    own.send(M::Text(format!("unsub {note}"))).await.unwrap();
+    // An answer to this shows that both were read.
+    own.send(M::Text("sub https://pod.example/x".into()))
+        .await
+        .unwrap();
+    let elsewhere = "err https://pod.example/x forbidden";
+    assert_eq!(line(&mut own).await.as_deref(), Some(elsewhere));
+    pod(&w, &w.editor, "PUT", &note, "2").await;
+    assert_eq!(line(&mut own).await, None, "after unsub");
+    assert_eq!(line(&mut other).await, None, "another account");
+}
+
+#[actix_web::test]
+async fn a_pod_socket_watches_a_hundred_addresses_and_no_endless_one() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let home = own_pod(&w, &w.editor).await;
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.editor, path);
+    let mut ws = w.open(path, signed).await.unwrap();
+    assert!(line(&mut ws).await.is_some(), "the greeting");
+    let long = format!("sub {home}/{}", "x".repeat(2048));
+    ws.send(M::Text(long)).await.unwrap();
+    assert_eq!(line(&mut ws).await.as_deref(), Some("err uri too long"));
+    for n in 0..100 {
+        ws.send(M::Text(format!("sub {home}/{n}"))).await.unwrap();
+        assert_eq!(line(&mut ws).await, Some(format!("ack {home}/{n}")));
+    }
+    let full = "err subscription limit reached";
+    for (uri, answer) in [
+        (format!("{home}/100"), full.to_string()),
+        (format!("{home}/99"), format!("ack {home}/99")),
+    ] {
+        ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        assert_eq!(line(&mut ws).await, Some(answer), "{uri}");
+    }
+}
+
+/// A subscription gives no right to later changes: the rules are read again for
+/// each.
+#[actix_web::test]
+async fn a_guest_taken_off_a_folder_hears_no_more_of_it() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let shared = format!("{}/shared/", own_pod(&w, &w.editor).await);
+    let (rule, note) = (format!("{shared}.acl"), format!("{shared}note"));
+    let own = || grant(&w.editor, &["Read", "Write", "Control"]);
+    let with_guest = json!({"@graph": [own(), grant(&w.other_editor, &["Read"])]});
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &with_guest.to_string()).await;
+    assert_eq!(code, 201);
+
+    let path = "/api/solid/.notifications";
+    let signed = w.signed_protocol(&w.other_editor, path);
+    let mut guest = w.open(path, signed).await.unwrap();
+    assert!(line(&mut guest).await.is_some(), "the greeting");
+    guest.send(M::Text(format!("sub {shared}"))).await.unwrap();
+    assert_eq!(line(&mut guest).await, Some(format!("ack {shared}")));
+    assert_eq!(pod(&w, &w.editor, "PUT", &note, "1").await.0, 201);
+    assert_eq!(line(&mut guest).await, Some(format!("pub {shared}")));
+
+    let alone = json!({"@graph": [own()]}).to_string();
+    let (code, _) = pod(&w, &w.editor, "PUT", &rule, &alone).await;
+    assert_eq!(code, 201);
+    for body in ["2", "3"] {
+        assert_eq!(pod(&w, &w.editor, "PUT", &note, body).await.0, 201);
+    }
+    assert_eq!(line(&mut guest).await, None);
+}
+
+/// A pod acts for an account's own signer. Whoever signs in with a session key
+/// is nobody in particular there, and nobody is let in unless
+/// `SOLID_ALLOW_ANONYMOUS` says so, and then only to what is public.
+#[actix_web::test]
+async fn a_session_key_subscribes_as_nobody_in_particular() {
+    let _one = SERIAL.lock().await;
+    for allowed in [false, true] {
+        std::env::set_var("SOLID_ALLOW_ANONYMOUS", allowed.to_string());
+        let w = World::start().await;
+        std::env::remove_var("SOLID_ALLOW_ANONYMOUS");
+        // Everyone may read the folder of a pod itself, but nothing in it.
+        let home = own_pod(&w, &w.editor).await;
+        let (public, private) = (format!("{home}/"), format!("{home}/preferences/"));
+        let path = "/api/solid/.notifications";
+        let key = w.bind_session_key(&w.editor, 600).await;
+        let event = w.signed_by_session_key(&key, &w.editor, "GET", path);
+        let mut ws = w.open(path, World::as_protocol(&event)).await.unwrap();
+        assert!(line(&mut ws).await.is_some(), "the greeting");
+        for uri in [&private, &public] {
+            ws.send(M::Text(format!("sub {uri}"))).await.unwrap();
+        }
+        assert_eq!(
+            line(&mut ws).await,
+            Some(format!("err {private} forbidden"))
+        );
+        let answer = if allowed {
+            format!("ack {public}")
+        } else {
+            format!("err {public} forbidden")
+        };
+        assert_eq!(line(&mut ws).await, Some(answer), "anonymous: {allowed}");
+    }
+}
+
 #[actix_web::test]
 async fn pod_subscriptions_leave_no_client_text_in_the_log() {
     let _one = SERIAL.lock().await;
@@ -1600,10 +2356,13 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
         .open(path, w.signed_protocol(&w.editor, path))
         .await
         .unwrap();
+    let home = own_pod(&w, &w.editor).await;
+    let own = format!("sub {home}/marked-by-the-client");
+    ws.send(M::Text(own)).await.unwrap();
+    wait_text(&mut ws, "ack").await;
     let text = "https://pod.example/x\n[ERROR] marked-by-the-client";
     for kind in ["sub", "unsub", "ack", "marked-by-the-client"] {
-        let frame = json!({"type": kind, "resource": text}).to_string();
-        ws.send(M::Text(frame)).await.unwrap();
+        ws.send(M::Text(format!("{kind} {text}"))).await.unwrap();
     }
     ws.send(M::Text("marked-by-the-client".into()))
         .await
@@ -1629,6 +2388,9 @@ async fn pod_subscriptions_leave_no_client_text_in_the_log() {
 
 /// How soon an idle socket must notice: the server looks every five seconds.
 const NOTICED: Duration = Duration::from_secs(15);
+/// How soon a socket ends after a change that is announced, on a busy machine.
+/// Less than the five seconds after which the server looks anyway.
+const AT_ONCE: Duration = Duration::from_secs(3);
 /// Long enough for it to have looked twice.
 const LOOKED_TWICE: Duration = Duration::from_secs(12);
 
@@ -1657,13 +2419,7 @@ async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
             if speaks {
                 let _ = ws.send(M::Text("after the demotion".into())).await;
             }
-            // A frame is judged when it arrives, silence at the next look.
-            let wait = if speaks {
-                Duration::from_secs(3)
-            } else {
-                NOTICED
-            };
-            if !ends(&mut ws, wait).await {
+            if !ends(&mut ws, AT_ONCE).await {
                 wrong.push(format!("{path} stays open, speaks: {speaks}"));
             }
         }
@@ -1688,7 +2444,7 @@ async fn the_graph_socket_closes_when_its_caller_may_no_longer_read_restricted_d
         let signed = w.signed_protocol(&w.admin, "/wss");
         let mut ws = w.open("/wss", signed).await.unwrap();
         w.roles.set(&hex, now, None).await.unwrap();
-        assert!(ends(&mut ws, NOTICED).await, "an Admin's, now {now:?}");
+        assert!(ends(&mut ws, AT_ONCE).await, "an Admin's, now {now:?}");
         let signed = w.signed_protocol(&w.admin, "/wss");
         assert!(w.open("/wss", signed).await.is_ok(), "{now:?} may open one");
     }
@@ -1765,6 +2521,94 @@ async fn a_demoted_editor_publishes_no_agent_event() {
     assert!(hub.try_recv().is_err(), "a Viewer's event was published");
 }
 
+/// Nothing is handed to a reader who has just lost the role, silent or not: it
+/// waits for one who has it.
+#[actix_web::test]
+async fn a_demoted_reader_takes_no_more_messages() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let path = "/ws/client-messages";
+    let say = |words: &str| {
+        let message = ClientMessage {
+            content: words.into(),
+            timestamp: chrono::Utc::now(),
+            session_id: None,
+            agent_id: None,
+        };
+        w.messages.send(message).unwrap();
+    };
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    say("before");
+    wait_text(&mut ws, "before").await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    say("afterwards");
+    let end = tokio::time::Instant::now() + AT_ONCE;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("afterwards"), "{m}");
+    }
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "afterwards").await;
+}
+
+/// Nor to one who does not read what is sent, whose connection the server cannot
+/// write to and whose handler therefore does not run.
+#[actix_web::test]
+async fn a_demoted_reader_who_stopped_reading_is_sent_nothing_more() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let path = "/ws/client-messages";
+    let say = |words: String| {
+        let message = ClientMessage {
+            content: words,
+            timestamp: chrono::Utc::now(),
+            session_id: None,
+            agent_id: None,
+        };
+        w.messages.send(message).unwrap();
+    };
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.editor, path))
+        .await
+        .unwrap();
+    // More than the connection holds.
+    for _ in 0..15 {
+        say("x".repeat(1024 * 1024));
+    }
+    tokio::time::sleep(QUIET).await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for n in 0..40 {
+        say(format!("afterwards {n}"));
+    }
+    let mut unread = 0;
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("afterwards"), "a later message");
+        unread += m.len();
+    }
+    assert!(tokio::time::Instant::now() < end, "the connection ended");
+    // What was on its way is dropped too, but for what had left the server.
+    assert!(unread < 14 * 1024 * 1024, "{unread} bytes");
+
+    let mut ws = w
+        .open(path, w.signed_protocol(&w.other_editor, path))
+        .await
+        .unwrap();
+    for n in 0..40 {
+        let said = wait_text(&mut ws, "afterwards").await;
+        assert!(said.contains(&format!("afterwards {n}\"")), "{said}");
+    }
+}
+
 #[actix_web::test]
 async fn sockets_close_when_the_session_key_that_opened_them_is_revoked_or_expires() {
     let _one = SERIAL.lock().await;
@@ -1796,7 +2640,11 @@ async fn sockets_close_when_the_session_key_that_opened_them_is_revoked_or_expir
                 .unwrap();
             assert_eq!(reply.status().as_u16(), 200, "revoke");
         }
-        let wait = NOTICED + Duration::from_secs(if revoked { 0 } else { seconds });
+        let wait = if revoked {
+            AT_ONCE
+        } else {
+            NOTICED + Duration::from_secs(seconds)
+        };
         let ended = open
             .iter_mut()
             .map(|(path, ws)| async move { (*path, ends(ws, wait).await) });
@@ -1855,11 +2703,63 @@ async fn sockets_close_when_the_session_that_opened_them_logs_out() {
     w.log_out(&w.editor, &token).await;
     let ended = open
         .iter_mut()
-        .map(|(path, ws)| async move { (path.clone(), ends(ws, NOTICED).await) });
+        .map(|(path, ws)| async move { (path.clone(), ends(ws, AT_ONCE).await) });
     for (path, ended) in futures_util::future::join_all(ended).await {
         if !ended {
             wrong.push(format!("{path} stays open"));
         }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The changes above are made in the store itself. These are the ways an
+/// administrator and a user make them.
+#[actix_web::test]
+async fn sockets_close_at_every_change_an_administrator_or_the_user_makes() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let hex = w.editor.public_key().to_hex();
+    let role = format!("/api/admin/rbac/users/{hex}/role");
+    let path = "/ws/client-messages";
+    let mut wrong = Vec::new();
+    for (method, body) in [("PUT", r#"{"role":"viewer"}"#), ("DELETE", "")] {
+        w.roles.set(&hex, UserRole::Editor, None).await.unwrap();
+        let signed = w.signed_protocol(&w.editor, path);
+        let mut ws = w.open(path, signed).await.unwrap();
+        let (code, said) = pod(&w, &w.admin, method, &role, body).await;
+        assert_eq!(code, 200, "{method}: {said}");
+        if !ends(&mut ws, AT_ONCE).await {
+            wrong.push(format!("open after {method} of the role: {said}"));
+        }
+    }
+
+    // All of a person's session keys, ended with their own.
+    let keys = [
+        w.bind_session_key(&w.other_editor, 600).await,
+        w.bind_session_key(&w.other_editor, 600).await,
+    ];
+    let mut open = Vec::new();
+    for key in &keys {
+        let event = w.signed_by_session_key(key, &w.other_editor, "GET", path);
+        open.push(w.open(path, World::as_protocol(&event)).await.unwrap());
+    }
+    let (code, said) = pod(&w, &w.other_editor, "DELETE", SESSION_KEY, "").await;
+    assert_eq!(code, 200, "{said}");
+    let ended = open.iter_mut().map(|ws| ends(ws, AT_ONCE));
+    if futures_util::future::join_all(ended).await != [true, true] {
+        wrong.push("open after all session keys were revoked".into());
+    }
+
+    // A person has eight; the ninth takes the place of the oldest.
+    let first = w.bind_session_key(&w.admin, 600).await;
+    for _ in 0..7 {
+        w.bind_session_key(&w.admin, 600).await;
+    }
+    let event = w.signed_by_session_key(&first, &w.admin, "GET", path);
+    let mut ws = w.open(path, World::as_protocol(&event)).await.unwrap();
+    w.bind_session_key(&w.admin, 600).await;
+    if !ends(&mut ws, AT_ONCE).await {
+        wrong.push("open after its key was pushed out".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

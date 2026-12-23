@@ -22,11 +22,12 @@ pub trait IdentityVerifier: Send + Sync {
 
 /// Decides whether an identity may enter a room (ADR-2157 decision 8).
 ///
-/// Asked once per entry, with the identity the server **verified**, before the room is created or
-/// joined. An implementation that cannot reach its source of truth must refuse: `Ok` means "known
+/// Asked at each entry, with the identity the server **verified**, before the room is created or
+/// joined, and again while the member is inside. An implementation that cannot reach its source of truth must refuse: `Ok` means "known
 /// to be allowed", never "not known to be forbidden".
 pub trait RoomAdmission: Send + Sync {
-    /// `Ok(())` admits `did` to `room`; otherwise [`RoomError::NotAdmitted`].
+    /// `Ok(())` admits `did` to `room`; otherwise [`RoomError::NotAdmitted`], or
+    /// [`RoomError::AdmissionUnknown`] if the source of truth cannot be read.
     fn admit(&self, room: &RoomId, did: &Did) -> Result<(), RoomError>;
 }
 

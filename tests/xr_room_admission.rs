@@ -233,6 +233,76 @@ async fn a_private_room_admits_its_members_and_refuses_a_stranger() {
     assert_eq!(removed.close_code(), Some(4403), "{removed:?}");
 }
 
+/// How `socket` ends within `seconds`, if it does.
+async fn ending(socket: &mut Socket, seconds: u64) -> Option<u16> {
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    loop {
+        match tokio::time::timeout_at(end, socket.next()).await {
+            Err(_) => return None,
+            Ok(Some(Ok(Message::Close(frame)))) => return frame.map(|f| u16::from(f.code)),
+            Ok(Some(Ok(_))) => {}
+            Ok(_) => return Some(0),
+        }
+    }
+}
+
+/// Whoever is taken off the list leaves the room, though they say nothing; those
+/// still on it and those in a public room stay.
+#[actix_web::test]
+async fn a_member_taken_off_the_list_is_put_out_of_the_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stays, goes) = (key(), key());
+    let list = |keys: &[&Keypair]| {
+        let dids: Vec<_> = keys
+            .iter()
+            .map(|k| format!("did:nostr:{}", pubkey(k)))
+            .collect();
+        serde_json::json!({ PRIVATE_ROOM: dids }).to_string()
+    };
+    let file = members_file(&dir, &list(&[&stays, &goes]));
+    let url = serve(None, Some(PRIVATE_ROOM), Some(&file)).await;
+    let mut inside = Vec::new();
+    for (k, room) in [
+        (&goes, PRIVATE_ROOM),
+        (&stays, PRIVATE_ROOM),
+        (&goes, DEMO_ROOM),
+    ] {
+        let Entry::Joined(socket, _) = enter(&url, room, k).await else {
+            panic!("{room} admits them")
+        };
+        inside.push(socket);
+    }
+    std::fs::write(&file, list(&[&stays])).unwrap();
+    let endings = futures::future::join_all(inside.iter_mut().map(|s| ending(s, 3))).await;
+    assert_eq!(endings, [Some(4403), None, None]);
+}
+
+/// A list that cannot be read for a moment lets nobody in and puts nobody out; one
+/// that stays unreadable empties the room.
+#[actix_web::test]
+async fn a_list_that_cannot_be_read_for_a_moment_empties_no_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let member = key();
+    let did = pubkey(&member);
+    let whole = format!(r#"{{ "{PRIVATE_ROOM}": ["did:nostr:{did}"] }}"#);
+    let file = members_file(&dir, &whole);
+    let url = serve(None, Some(PRIVATE_ROOM), Some(&file)).await;
+    let Entry::Joined(mut inside, _) = enter(&url, PRIVATE_ROOM, &member).await else {
+        panic!("a member may enter")
+    };
+    // Two moments of three seconds, which would be too long as one.
+    for _ in 0..2 {
+        std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        let refused = enter(&url, PRIVATE_ROOM, &member).await;
+        assert_eq!(refused.close_code(), Some(4403), "{refused:?}");
+        assert_eq!(ending(&mut inside, 3).await, None, "half-written");
+        std::fs::write(&file, &whole).unwrap();
+        assert_eq!(ending(&mut inside, 2).await, None, "whole again");
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(ending(&mut inside, 10).await, Some(4403), "it stays away");
+}
+
 /// Every way of not knowing the list refuses the private room and leaves the public one alone.
 #[actix_web::test]
 async fn a_list_that_cannot_be_read_refuses_the_private_room_only() {

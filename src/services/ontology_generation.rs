@@ -20,6 +20,11 @@ const NAMES: [&str; 5] = [
     "visionflow.stats.json",
     "index.jsonld",
 ];
+/// Whether `name` is a file of the server's own, which no pod request reaches.
+fn reserved(name: &str) -> bool {
+    name.starts_with(".ontology-")
+        || name.eq_ignore_ascii_case(crate::utils::sole_process::PODS_LOCK_FILE)
+}
 pub type PublishedFile = (String, String, Bytes);
 
 #[async_trait]
@@ -32,12 +37,27 @@ pub trait OntologyPublication: Storage {
 
 pub struct PublishedStorage {
     inner: FsBackend,
+    /// The path of each resource written or deleted through this storage.
+    changes: tokio::sync::broadcast::Sender<String>,
 }
 impl PublishedStorage {
     pub async fn new(root: impl Into<PathBuf>) -> Result<Self, PodError> {
         Ok(Self {
             inner: FsBackend::new(root).await?,
+            changes: tokio::sync::broadcast::channel(256).0,
         })
+    }
+    /// The path of every resource written or deleted from now on. All of this
+    /// server's pod writes go through one storage, so none is missed; a change
+    /// made to the files by anything else is not seen.
+    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.changes.subscribe()
+    }
+    fn announce(&self, path: &str) {
+        // An error only says that nobody is listening.
+        let _ = self
+            .changes
+            .send(format!("/{}", path.trim_start_matches('/')));
     }
     /// Versioned reads use the SAME resource-specific and inherited WAC ACLs
     /// as the canonical resource. A pinned URL must not evade a private ACL.
@@ -91,7 +111,7 @@ impl PublishedStorage {
     async fn resolve(&self, path: &str) -> Result<String, PodError> {
         if path
             .split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
+            .any(|s| reserved(s) || s == "." || s == "..")
         {
             return Err(PodError::Forbidden);
         }
@@ -115,7 +135,7 @@ impl PublishedStorage {
     fn writable(path: &str) -> Result<(), PodError> {
         if path
             .split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
+            .any(|s| reserved(s) || s == "." || s == "..")
             || path
                 .strip_prefix(PREFIX)
                 .is_some_and(|p| NAMES.contains(&p) || p.starts_with('@'))
@@ -214,7 +234,11 @@ impl OntologyPublication for PublishedStorage {
         Ok(self.generation().await?.is_some())
     }
     async fn publish_ontology(&self, files: Vec<PublishedFile>) -> Result<(), PodError> {
-        self.publish_with_failure(files, None).await
+        self.publish_with_failure(files, None).await?;
+        for name in NAMES {
+            self.announce(&format!("{PREFIX}{name}"));
+        }
+        Ok(())
     }
 }
 #[async_trait]
@@ -228,22 +252,30 @@ impl Storage for PublishedStorage {
     async fn exists(&self, p: &str) -> Result<bool, PodError> {
         self.inner.exists(&self.resolve(p).await?).await
     }
+    async fn is_directory(&self, p: &str) -> bool {
+        match self.resolve(p).await {
+            Ok(path) => self.inner.is_directory(&path).await,
+            Err(_) => false,
+        }
+    }
     async fn put(&self, p: &str, b: Bytes, c: &str) -> Result<ResourceMeta, PodError> {
         Self::writable(p)?;
-        self.inner.put(p, b, c).await
+        let meta = self.inner.put(p, b, c).await?;
+        self.announce(p);
+        Ok(meta)
     }
     async fn delete(&self, p: &str) -> Result<(), PodError> {
         Self::writable(p)?;
-        self.inner.delete(p).await
+        self.inner.delete(p).await?;
+        self.announce(p);
+        Ok(())
     }
     async fn list(&self, p: &str) -> Result<Vec<String>, PodError> {
-        if p.split('/')
-            .any(|s| s.starts_with(".ontology-") || s == "." || s == "..")
-        {
+        if p.split('/').any(|s| reserved(s) || s == "." || s == "..") {
             return Err(PodError::Forbidden);
         }
         let mut list = self.inner.list(p).await?;
-        list.retain(|s| !s.starts_with(".ontology-"));
+        list.retain(|s| !reserved(s.trim_end_matches('/')));
         if p.trim_end_matches('/') == PREFIX.trim_end_matches('/')
             && self.generation().await?.is_some()
         {
@@ -257,7 +289,9 @@ impl Storage for PublishedStorage {
     }
     async fn create_container(&self, p: &str) -> Result<ResourceMeta, PodError> {
         Self::writable(p)?;
-        self.inner.create_container(p).await
+        let meta = self.inner.create_container(p).await?;
+        self.announce(p);
+        Ok(meta)
     }
     async fn watch(&self, p: &str) -> Result<tokio::sync::mpsc::Receiver<StorageEvent>, PodError> {
         self.inner.watch(&self.resolve(p).await?).await
@@ -282,6 +316,34 @@ mod tests {
                 )
             })
             .collect()
+    }
+    #[tokio::test]
+    async fn the_servers_lock_is_out_of_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        let _claimed = crate::utils::sole_process::claim_pods(dir.path()).unwrap();
+        let store = PublishedStorage::new(dir.path()).await.unwrap();
+        assert!(store.list("/").await.unwrap().is_empty());
+        for path in ["/.visionclaw-pods.lock", "/.VisionClaw-Pods.lock"] {
+            assert!(store.get(path).await.is_err());
+            assert!(store.put(path, Bytes::new(), "text/plain").await.is_err());
+            assert!(store.delete(path).await.is_err());
+        }
+    }
+    #[tokio::test]
+    async fn every_kind_of_change_is_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PublishedStorage::new(dir.path()).await.unwrap();
+        let mut changes = store.changes();
+        store.create_container("/a/").await.unwrap();
+        store.put("/a/b", Bytes::new(), "text/plain").await.unwrap();
+        store.delete("/a/b").await.unwrap();
+        store.publish_ontology(files("new")).await.unwrap();
+        let mut want = vec!["/a/".to_string(), "/a/b".into(), "/a/b".into()];
+        want.extend(NAMES.iter().map(|n| format!("{PREFIX}{n}")));
+        for path in want {
+            assert_eq!(changes.try_recv().unwrap(), path);
+        }
+        assert!(changes.try_recv().is_err());
     }
     #[tokio::test]
     async fn every_pre_activation_failure_preserves_prior_generation_after_restart() {

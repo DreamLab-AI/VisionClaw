@@ -5,6 +5,7 @@
 //! can enumerate the very tree the server mounts and refuse a route that would be open to an
 //! unsigned caller by accident.
 
+use actix_web::middleware::from_fn;
 use actix_web::web;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -14,22 +15,30 @@ use crate::handlers::{
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
     multi_mcp_websocket_handler, pages_handler, validation_handler, workspace_handler,
 };
+use crate::middleware::listed_sockets::listed_sockets_only;
 use crate::middleware::{PublicDemoGuard, RateLimit, RbacGate};
 
 /// Mount every route of the server: [`configure_root`], and [`configure`] under `/api` behind the
-/// two guards of that scope.
+/// two guards of that scope. In front of all of them, an upgrade to a route that is not a listed
+/// socket is refused.
+///
+/// This takes every path, so a route registered after it is never reached.
 pub fn mount(
     cfg: &mut web::ServiceConfig,
     graph_export: web::Data<graph_export_handler::GraphExportHandler>,
     memory_cloud_query_limit: RateLimit,
 ) {
-    cfg.configure(configure_root).service(
-        web::scope("/api")
-            // With PUBLIC_DEMO=read-only every mutating method answers 403. Off by default.
-            .wrap(PublicDemoGuard::from_env())
-            // The central gate (ADR-142): who may call what, `rbac_gate::required_level`.
-            .wrap(RbacGate::from_env())
-            .configure(|cfg| configure(cfg, graph_export, memory_cloud_query_limit)),
+    let api = web::scope("/api")
+        // With PUBLIC_DEMO=read-only every mutating method answers 403. Off by default.
+        .wrap(PublicDemoGuard::from_env())
+        // The central gate (ADR-142): who may call what, `rbac_gate::required_level`.
+        .wrap(RbacGate::from_env())
+        .configure(|cfg| configure(cfg, graph_export, memory_cloud_query_limit));
+    cfg.service(
+        web::scope("")
+            .wrap(from_fn(listed_sockets_only))
+            .configure(configure_root)
+            .service(api),
     );
 }
 
@@ -350,8 +359,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = test::init_service(
             App::new()
-                .configure(mount_all(dir.path()).await)
-                .route("/routes", web::get().to(list_routes)),
+                .route("/routes", web::get().to(list_routes))
+                .configure(mount_all(dir.path()).await),
         )
         .await;
         let resp =

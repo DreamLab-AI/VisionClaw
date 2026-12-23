@@ -3,8 +3,12 @@ import { createErrorMetadata } from '../utils/loggerConfig';
 import { debugState } from '../utils/clientDebugState';
 import { unifiedApiClient, isApiError } from '../services/api/UnifiedApiClient';
 import { nostrAuth } from '../services/nostrAuthService';
+import { signedWebSocketProtocols } from '../services/signedWebSocketProtocols';
 
 const logger = createLogger('AnalyticsAPI');
+
+const ANALYTICS_WS_PATH = '/api/analytics/ws';
+const UPDATE_INTERVAL_MS = 1000;
 
 // Type definitions for analytics API
 export interface VisualAnalyticsParams {
@@ -50,6 +54,11 @@ export interface AnalysisTask {
   result?: any;
   error?: string;
 }
+
+/** What the analytics socket says about a task. */
+export type TaskProgress = Pick<AnalysisTask, 'task_id' | 'status' | 'progress' | 'error'> & {
+  method: string;
+};
 
 export interface StructuralAnalysisRequest {
   graph_data: {
@@ -133,7 +142,8 @@ export interface CycleReport {
 
 export class AnalyticsAPI {
   private websocket: WebSocket | null = null;
-  private taskSubscriptions = new Map<string, (task: AnalysisTask) => void>();
+  private connecting = false;
+  private taskSubscriptions = new Map<string, (task: TaskProgress) => void>();
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
 
@@ -440,7 +450,11 @@ export class AnalyticsAPI {
   }
 
   
-  public subscribeToTask(taskId: string, callback: (task: AnalysisTask) => void): () => void {
+  /**
+   * Hear how a clustering task goes, at every server update until unsubscribed.
+   * The result itself comes from `getAnalysisResults`.
+   */
+  public subscribeToTask(taskId: string, callback: (task: TaskProgress) => void): () => void {
     this.taskSubscriptions.set(taskId, callback);
     this.ensureWebSocketConnection();
 
@@ -453,59 +467,56 @@ export class AnalyticsAPI {
   }
 
   
+  /** Open the socket, unless it is open or being opened. */
   private ensureWebSocketConnection(): void {
-    if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
-      return;
-    }
+    if (this.websocket || this.connecting) return;
+    this.connecting = true;
+    this.openWebSocket()
+      .catch((error) => logger.error('Analytics WebSocket not opened:', createErrorMetadata(error)))
+      .finally(() => {
+        this.connecting = false;
+      });
+  }
 
+  private async openWebSocket(): Promise<void> {
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProtocol}//${window.location.host}/ws/analytics`;
+    const wsUrl = `${wsProtocol}//${window.location.host}${ANALYTICS_WS_PATH}`;
+
+    // A development session has no key to sign with.
+    const protocols = nostrAuth.isDevMode() ? [] : await signedWebSocketProtocols(wsUrl, nostrAuth);
+    if (this.taskSubscriptions.size === 0) return; // unsubscribed while signing
 
     logger.debug('Connecting to analytics WebSocket:', wsUrl);
-
-    this.websocket = new WebSocket(wsUrl);
+    this.websocket = new WebSocket(wsUrl, protocols);
 
     this.websocket.onopen = () => {
       logger.info('Analytics WebSocket connected');
       this.reconnectAttempts = 0;
-
-      // Send NIP-98 auth as first message
-      const user = nostrAuth.getCurrentUser();
-      if (user?.pubkey) {
-        if (nostrAuth.isDevMode()) {
-          this.websocket?.send(JSON.stringify({ type: 'auth', token: nostrAuth.getDevSessionToken() }));
-        } else {
-          (async () => {
-            try {
-              const httpUrl = wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
-              const eventToken = await nostrAuth.signRequest(httpUrl, 'GET');
-              this.websocket?.send(JSON.stringify({ type: 'authenticate', event: eventToken }));
-            } catch (e) {
-              logger.error('NIP-98 analytics WS auth failed:', e);
-            }
-          })();
-        }
-      }
-
-
-      const taskIds = Array.from(this.taskSubscriptions.keys());
-      for (const taskId of taskIds) {
-        this.websocket?.send(JSON.stringify({
-          type: 'subscribe',
-          task_id: taskId
-        }));
-      }
+      // Only what a task subscriber uses; the server sends everything else too
+      // unless told otherwise.
+      this.sendToServer('updateSubscriptions', {
+        gpuMetrics: false,
+        clusteringProgress: true,
+        anomalyAlerts: false,
+        insightsUpdates: false,
+        performanceMonitoring: false,
+        updateIntervalMs: UPDATE_INTERVAL_MS,
+      });
+      this.sendToServer('requestImmediateUpdate', null);
     };
 
     this.websocket.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'task_update' && data.task) {
-          const callback = this.taskSubscriptions.get(data.task.task_id);
-          if (callback) {
-            callback(data.task);
-          }
-        }
+        const message = JSON.parse(event.data);
+        if (message.messageType !== 'clusteringProgress') return;
+        const { taskId, status, progress, method, error } = message.data;
+        this.taskSubscriptions.get(taskId)?.({
+          task_id: taskId,
+          status,
+          progress,
+          method,
+          error: error ?? undefined,
+        });
       } catch (error) {
         logger.error('Failed to parse WebSocket message:', createErrorMetadata(error));
       }
@@ -527,6 +538,10 @@ export class AnalyticsAPI {
   }
 
   
+  private sendToServer(messageType: string, data: unknown): void {
+    this.websocket?.send(JSON.stringify({ messageType, data, timestamp: Date.now(), clientId: null }));
+  }
+
   private disconnectWebSocket(): void {
     if (this.websocket) {
       this.websocket.close();

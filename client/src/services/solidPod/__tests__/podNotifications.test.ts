@@ -15,6 +15,11 @@ class FakeSocket {
   readyState = 0;
   onopen?: () => void;
   onclose?: (e: { code: number; reason: string }) => void;
+  onmessage?: (e: { data: string }) => void;
+  sent: string[] = [];
+  send(text: string) {
+    this.sent.push(text);
+  }
   constructor(public url: string, public protocols?: string[]) {
     FakeSocket.all.push(this);
   }
@@ -109,5 +114,30 @@ describe('pod notification sign-in', () => {
     sign('a+b/cA==');
     await attempt;
     expect(FakeSocket.all).toHaveLength(0);
+  });
+
+  it('speaks solid-0.1 with the server', async () => {
+    const pods = await manager();
+    const heard: unknown[] = [];
+    pods.onLifecycle((e) => heard.push(e));
+    const changed = vi.fn();
+    pods.subscribe('/api/solid/npub1a/notes/', changed);
+    await pods.connect();
+    const [socket] = FakeSocket.all;
+    socket.open();
+    for (const line of [
+      'protocol solid-0.1',
+      'ack /api/solid/npub1a/notes/',
+      'pub /api/solid/npub1a/notes/',
+      'err /api/solid/npub1b/ forbidden',
+    ]) {
+      socket.onmessage?.({ data: line });
+    }
+    expect(socket.sent).toEqual(['sub /api/solid/npub1a/notes/']);
+    expect(changed.mock.calls.map(([n]) => n.type)).toEqual(['ack', 'pub']);
+    expect(heard).toContainEqual({
+      type: 'server-error',
+      message: '/api/solid/npub1b/ forbidden',
+    });
   });
 });

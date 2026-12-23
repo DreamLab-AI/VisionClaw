@@ -17,7 +17,7 @@
 //! Features:
 //! - NIP-98 authentication (BIP-340 Schnorr) via solid_pod_rs::auth::nip98
 //! - WAC ACL enforcement via solid_pod_rs::wac::evaluate_access
-//! - Pod auto-provisioning via solid_pod_rs::provision::provision_pod
+//! - Pod auto-provisioning, always inside `/<npub>/`
 //! - WebSocket notifications (solid-0.1 protocol)
 //! - DID resolution via solid_pod_rs::interop::did_nostr
 //! - Content negotiation (JSON-LD, Turtle)
@@ -58,9 +58,7 @@ use solid_pod_rs::ldp::{
     vary_header, ConditionalOutcome, PatchDialect, PreferHeader, ACCEPT_PATCH, ACCEPT_POST,
 };
 #[cfg(feature = "solid-pod-embed")]
-use solid_pod_rs::provision::{provision_pod, ProvisionPlan};
-#[cfg(feature = "solid-pod-embed")]
-use solid_pod_rs::wac::{evaluate_access, method_to_mode};
+use solid_pod_rs::wac::{effective_acl_target, evaluate_access, method_to_mode, AccessMode};
 #[cfg(feature = "solid-pod-embed")]
 use solid_pod_rs::Storage;
 
@@ -97,15 +95,43 @@ pub struct SolidProxyError {
     pub details: Option<String>,
 }
 
-/// Result of extracting user identity from request
+/// Who signed a request.
 #[derive(Debug, Clone)]
 pub struct UserIdentity {
     /// User's Nostr public key (hex)
     pub pubkey: String,
-    /// Original NIP-98 token to forward
-    pub nip98_token: String,
-    /// Full Authorization header value
-    pub auth_header: String,
+}
+
+/// What the gate in front of `/api` found out about a signed request.
+enum GateSigner {
+    /// The account whose own key signed it.
+    Account(String),
+    /// It was signed by a browser session key, which may not act on a pod.
+    SessionKey,
+    /// The gate did not look: the route needs no role here.
+    Unknown,
+}
+
+/// Who the gate says signed `req`. It leaves its finding in the request's
+/// extensions, which nothing a caller sends can reach.
+fn signer_known_to_the_gate(req: &HttpRequest) -> GateSigner {
+    use crate::middleware::auth::{get_authenticated_user, via_session_key};
+    match get_authenticated_user(req) {
+        _ if via_session_key(req) => {
+            warn!("Pods refuse a session-key signature (they need the account's own signer)");
+            GateSigner::SessionKey
+        }
+        // The development bypass admits a caller without reading the signature.
+        Some(user) if user.pubkey != crate::utils::auth::DEV_MODE_PUBKEY => {
+            GateSigner::Account(user.pubkey)
+        }
+        _ => GateSigner::Unknown,
+    }
+}
+
+/// Where the pods are kept: `SOLID_DATA_ROOT`.
+pub fn data_root() -> PathBuf {
+    std::env::var_os("SOLID_DATA_ROOT").map_or_else(|| "/data/solid".into(), PathBuf::from)
 }
 
 /// Shared state for the embedded Solid pod backend
@@ -126,9 +152,7 @@ impl SolidPodState {
     /// because FsBackend::new is async.
     #[cfg(feature = "solid-pod-embed")]
     pub async fn new_async() -> Self {
-        let data_root = PathBuf::from(
-            std::env::var("SOLID_DATA_ROOT").unwrap_or_else(|_| "/data/solid".to_string()),
-        );
+        let data_root = data_root();
 
         let server_keys = std::env::var("SOLID_PROXY_SECRET_KEY")
             .ok()
@@ -183,8 +207,11 @@ impl SolidPodState {
     // `SolidPodState` at all (it registers no routes and no app_data).
     // Removed as dead code.
 
-    /// Extract and verify user identity from NIP-98 Authorization header.
-    /// Validates the NIP-98 signature, timestamp, URL, and method.
+    /// The user whose signature the request carries in `Authorization`.
+    ///
+    /// A signature is used once. Where the gate has already used it, who signed
+    /// is what the gate found ([`signer_known_to_the_gate`]); otherwise it is
+    /// verified here: signature, time, address and method.
     pub fn extract_user_identity(&self, req: &HttpRequest) -> Option<UserIdentity> {
         let auth_header = req.headers().get("Authorization")?;
         let auth_str = auth_header.to_str().ok()?;
@@ -194,16 +221,20 @@ impl SolidPodState {
             return None;
         }
 
+        match signer_known_to_the_gate(req) {
+            GateSigner::Account(pubkey) => return Some(UserIdentity { pubkey }),
+            GateSigner::SessionKey => return None,
+            GateSigner::Unknown => {}
+        }
+
         let token = &auth_str[6..]; // Skip "Nostr "
 
         let expected_url = crate::utils::auth::nip98_request_url(req);
         let expected_method = req.method().as_str();
 
         match validate_nip98_token(token, &expected_url, expected_method, None) {
-            // ADR-2205: the pod owner is the signer, and the token is forwarded
-            // upstream where the Solid server verifies it as that signer. A
-            // session key would resolve to an ephemeral identity there, so it
-            // fails closed here; the browser signs these requests for real.
+            // ADR-2205: a pod acts for the account's own signer, so a session
+            // key fails closed here; the browser signs these requests for real.
             Ok(validation) if validation.session_principal.is_some() => {
                 warn!("Solid proxy refuses a session-key NIP-98 token (needs the account's own signer)");
                 None
@@ -215,8 +246,6 @@ impl SolidPodState {
                 );
                 Some(UserIdentity {
                     pubkey: validation.pubkey,
-                    nip98_token: token.to_string(),
-                    auth_header: auth_str.to_string(),
                 })
             }
             Err(e) => {
@@ -319,19 +348,14 @@ pub async fn handle_solid_proxy(
     // Determine the required WAC access mode
     let access_mode = method_to_mode(method.as_str());
 
-    // Try to load the ACL for this resource.
-    // WAC lookup: check for .acl sidecar, walk up to parent containers.
-    let authorization_path = FsBackend::authorization_path(&storage_path);
-    let acl_doc = load_acl_for_path(&state.storage, &authorization_path).await;
-
-    // Evaluate WAC access
-    let allowed = evaluate_access(
-        acl_doc.as_ref(),
-        agent.as_deref(),
-        &authorization_path,
-        access_mode,
-        None,
-    );
+    // A POST adds to a folder, so its target is one, even if it is not there yet.
+    let storage_path = if method == Method::POST && !storage_path.ends_with('/') {
+        format!("{storage_path}/")
+    } else {
+        storage_path
+    };
+    let allowed =
+        pod_rules_allow(&state.storage, agent.as_deref(), &storage_path, access_mode).await;
 
     if !allowed {
         if agent.is_none() {
@@ -354,7 +378,7 @@ pub async fn handle_solid_proxy(
         "GET" => handle_get(&state.storage, &req, &storage_path).await,
         "HEAD" => handle_head(&state.storage, &storage_path).await,
         "PUT" => handle_put(&state.storage, &req, &storage_path, body).await,
-        "POST" => handle_post(&state.storage, &req, &storage_path, body).await,
+        "POST" => handle_post(&state.storage, &req, &storage_path, agent.as_deref(), body).await,
         "DELETE" => handle_delete(&state.storage, &storage_path).await,
         "PATCH" => handle_patch(&state.storage, &req, &storage_path, body).await,
         _ => HttpResponse::MethodNotAllowed().json(SolidProxyError {
@@ -585,7 +609,18 @@ async fn handle_put(
         }
     } else {
         // Check preconditions
-        let existing_etag = storage.head(path).await.ok().map(|m| m.etag);
+        let existing_etag = match storage.head(path).await {
+            Ok(meta) => Some(meta.etag),
+            Err(PodError::NotFound(_)) => None,
+            // It is there, or may be: `If-None-Match: *` must not take it for absent.
+            Err(e) => {
+                error!("Storage HEAD for PUT error on {}: {}", path, e);
+                return HttpResponse::InternalServerError().json(SolidProxyError {
+                    error: "Storage error".to_string(),
+                    details: Some(e.to_string()),
+                });
+            }
+        };
         let if_match = req.headers().get("if-match").and_then(|v| v.to_str().ok());
         let if_none_match = req
             .headers()
@@ -602,6 +637,9 @@ async fn handle_put(
             }
         }
 
+        if let Some(refused) = refuse_no_rules(path, &body) {
+            return refused;
+        }
         match storage
             .put(path, Bytes::from(body.to_vec()), content_type)
             .await
@@ -631,6 +669,7 @@ async fn handle_post(
     storage: &Arc<FsBackend>,
     req: &HttpRequest,
     container_path: &str,
+    agent: Option<&str>,
     body: web::Bytes,
 ) -> HttpResponse {
     let content_type = req
@@ -639,6 +678,15 @@ async fn handle_post(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream");
     let slug = req.headers().get("slug").and_then(|v| v.to_str().ok());
+
+    if !as_stored(storage, container_path).await.ends_with('/') {
+        return HttpResponse::MethodNotAllowed()
+            .insert_header(("Allow", "GET, HEAD, PUT, PATCH, DELETE"))
+            .json(SolidProxyError {
+                error: "Not a container".to_string(),
+                details: Some(format!("Nothing can be added to a file: {container_path}")),
+            });
+    }
 
     // Resolve the child path from the Slug header
     let child_path = match resolve_slug(container_path, slug) {
@@ -649,6 +697,34 @@ async fn handle_post(
                 details: Some(e.to_string()),
             });
         }
+    };
+
+    // The caller may add to the container. The name they ask for may need more:
+    // Control for an access document, Write for one that is taken.
+    let (_, needed) = governed(&child_path, AccessMode::Append);
+    let child_path = if needed == AccessMode::Control {
+        if !pod_rules_allow(storage, agent, &child_path, needed).await {
+            return HttpResponse::Forbidden().json(SolidProxyError {
+                error: "Access denied".to_string(),
+                details: Some(format!("WAC denies {needed:?} access to {child_path}")),
+            });
+        }
+        child_path
+    } else if !matches!(storage.head(&child_path).await, Err(PodError::NotFound(_)))
+        && !pod_rules_allow(storage, agent, &child_path, AccessMode::Write).await
+    {
+        // A Slug is a hint: the server picks a free name instead.
+        match resolve_slug(container_path, None) {
+            Ok(free) => free,
+            Err(e) => {
+                return HttpResponse::BadRequest().json(SolidProxyError {
+                    error: "Invalid container".to_string(),
+                    details: Some(e.to_string()),
+                });
+            }
+        }
+    } else {
+        child_path
     };
 
     // Check if this is a container creation
@@ -683,6 +759,9 @@ async fn handle_post(
             }
         }
     } else {
+        if let Some(refused) = refuse_no_rules(&child_path, &body) {
+            return refused;
+        }
         match storage
             .put(&child_path, Bytes::from(body.to_vec()), content_type)
             .await
@@ -766,11 +845,22 @@ async fn handle_patch(
 
     match current {
         Ok((current_body, _meta)) => {
-            // Parse current body as N-Triples graph for RDF patches
-            let current_str = String::from_utf8_lossy(&current_body).to_string();
-            let graph = match ldp::Graph::parse_ntriples(&current_str) {
-                Ok(g) => g,
-                Err(_) => ldp::Graph::new(), // Non-RDF resource, start empty
+            // What the patch does not mention has to survive it, so a document
+            // that cannot be read whole is not patched.
+            let read = std::str::from_utf8(&current_body)
+                .map_err(|e| e.to_string())
+                .and_then(|text| ldp::Graph::parse_ntriples(text).map_err(|e| e.to_string()));
+            let graph = match read {
+                Ok(graph) => graph,
+                Err(why) => {
+                    return HttpResponse::Conflict().json(SolidProxyError {
+                        error: "The stored document cannot be patched".to_string(),
+                        details: Some(format!(
+                            "It is not N-Triples, and was left as it is ({why}). \
+                             Read it, change it and store it with PUT"
+                        )),
+                    });
+                }
             };
 
             let outcome = match dialect {
@@ -788,6 +878,9 @@ async fn handle_patch(
             match outcome {
                 Ok(patch_out) => {
                     let new_body = patch_out.graph.to_ntriples();
+                    if let Some(refused) = refuse_no_rules(path, new_body.as_bytes()) {
+                        return refused;
+                    }
                     match storage
                         .put(
                             path,
@@ -825,6 +918,9 @@ async fn handle_patch(
                         ldp::PatchCreateOutcome::Applied { graph, .. } => graph,
                     };
                     let new_body = new_graph.to_ntriples();
+                    if let Some(refused) = refuse_no_rules(path, new_body.as_bytes()) {
+                        return refused;
+                    }
                     let ct = "application/n-triples";
                     match storage
                         .put(path, Bytes::from(new_body.into_bytes()), ct)
@@ -860,9 +956,100 @@ async fn handle_patch(
     }
 }
 
+/// What a request for `mode` on `path` has to be allowed: for an access or
+/// metadata document, Control of what it describes, whether it is read or
+/// written (`effective_acl_target`); for anything else, the request itself.
+///
+/// The storage takes `//` and a trailing `/` as the plain name, and a disk may
+/// ignore the case of letters, so a name that differs only in these counts too.
+#[cfg(feature = "solid-pod-embed")]
+fn governed(path: &str, mode: AccessMode) -> (String, AccessMode) {
+    let names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
+    let plain = format!("/{}", names.join("/"));
+    for suffix in [".acl", ".meta"] {
+        let stem = plain.len().saturating_sub(suffix.len());
+        if plain
+            .get(stem..)
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+        {
+            return effective_acl_target(&format!("{}{suffix}", &plain[..stem]), mode);
+        }
+    }
+    (path.to_string(), mode)
+}
+
+/// The answer to storing `body` at `path` if that is an access document and
+/// `body` holds no rules. Such a document lets nobody in, so whoever stored it
+/// could not correct it.
+#[cfg(feature = "solid-pod-embed")]
+fn refuse_no_rules(path: &str, body: &[u8]) -> Option<HttpResponse> {
+    let name = path.trim_end_matches('/').to_ascii_lowercase();
+    (name.ends_with(".acl") && rules_in(body).is_none()).then(|| {
+        HttpResponse::UnprocessableEntity().json(SolidProxyError {
+            error: "Not an access document".to_string(),
+            details: Some("It must hold access rules, as JSON-LD or Turtle".to_string()),
+        })
+    })
+}
+
+/// `path` as its rules know it: a folder's ends in `/` and a file's does not,
+/// whatever the request wrote. What is not there is what the request makes of it.
+#[cfg(feature = "solid-pod-embed")]
+async fn as_stored(storage: &Arc<FsBackend>, path: &str) -> String {
+    let names: Vec<_> = path.split('/').filter(|n| !n.is_empty()).collect();
+    if names.is_empty() {
+        return "/".to_string();
+    }
+    let plain = format!("/{}", names.join("/"));
+    let folder = storage.is_directory(&plain).await
+        || (path.ends_with('/') && !storage.exists(&plain).await.unwrap_or(false));
+    if folder {
+        plain + "/"
+    } else {
+        plain
+    }
+}
+
+/// Whether the pod's rules allow `agent` this access to the resource at `path`:
+/// its own rule if it has one, else the nearest container's.
+#[cfg(feature = "solid-pod-embed")]
+pub(crate) async fn pod_rules_allow(
+    storage: &Arc<FsBackend>,
+    agent: Option<&str>,
+    path: &str,
+    mode: AccessMode,
+) -> bool {
+    let (path, mode) = governed(&FsBackend::authorization_path(path), mode);
+    let path = as_stored(storage, &path).await;
+    let rules = load_acl_for_path(storage, &path).await;
+    evaluate_access(rules.as_ref(), agent, &path, mode, None)
+}
+
 // ============================================================================
 // WAC ACL Resolution
 // ============================================================================
+
+/// The rule at `at`: `None` if there is none, and `Some(None)` if there is one
+/// that cannot be read. That one lets nobody in; it is not passed over for a
+/// rule further up.
+#[cfg(feature = "solid-pod-embed")]
+async fn rule_at(
+    storage: &Arc<FsBackend>,
+    at: &str,
+) -> Option<Option<solid_pod_rs::wac::AclDocument>> {
+    use std::io::ErrorKind::{IsADirectory, NotADirectory};
+    match storage.get(at).await {
+        Ok((body, _)) => Some(parse_acl_body(&body)),
+        // `InvalidPath`: the store holds nothing under such a name.
+        Err(PodError::NotFound(_) | PodError::InvalidPath(_)) => None,
+        // A folder of that name, or a file where a folder would be: no rule.
+        Err(PodError::Io(e)) if matches!(e.kind(), IsADirectory | NotADirectory) => None,
+        Err(e) => {
+            error!("The access rule {at} cannot be read, so it lets nobody in: {e}");
+            Some(None)
+        }
+    }
+}
 
 /// Walk up the path hierarchy to find the nearest .acl sidecar.
 /// Returns the parsed ACL document, or None if no ACL is found.
@@ -885,30 +1072,17 @@ async fn load_acl_for_path(
     } else {
         format!("{}.acl", trimmed)
     };
-    if let Ok((body, _)) = storage.get(&resource_acl).await {
-        return parse_acl_body(&body);
+    if let Some(rule) = rule_at(storage, &resource_acl).await {
+        return rule;
     }
 
-    // Walk up parent containers — each parent's ACL is at /<parent>/.acl
-    let mut current = trimmed.to_string();
-    loop {
-        match current.rfind('/') {
-            Some(0) => {
-                // Root container
-                if let Ok((body, _)) = storage.get("/.acl").await {
-                    return parse_acl_body(&body).map(inherited_from_ancestor);
-                }
-                break;
-            }
-            Some(pos) => {
-                current = current[..pos].to_string();
-            }
-            None => break,
-        }
-
-        let parent_acl = format!("{}/.acl", current);
-        if let Ok((body, _)) = storage.get(&parent_acl).await {
-            return parse_acl_body(&body).map(inherited_from_ancestor);
+    // Walk up parent containers: each parent's ACL is at /<parent>/.acl, and
+    // the root's at /.acl.
+    let mut current = trimmed;
+    while let Some(pos) = current.rfind('/') {
+        current = &current[..pos];
+        if let Some(rule) = rule_at(storage, &format!("{current}/.acl")).await {
+            return rule.map(inherited_from_ancestor);
         }
     }
 
@@ -922,6 +1096,15 @@ fn inherited_from_ancestor(
 ) -> solid_pod_rs::wac::AclDocument {
     doc.inherited = true;
     doc
+}
+
+/// The rules in an access document, if there are any that can be read. Without
+/// one it lets nobody in.
+#[cfg(feature = "solid-pod-embed")]
+pub(crate) fn rules_in(body: &[u8]) -> Option<Vec<solid_pod_rs::wac::AclAuthorization>> {
+    parse_acl_body(body)?
+        .graph
+        .filter(|rules| !rules.is_empty())
 }
 
 #[cfg(feature = "solid-pod-embed")]
@@ -949,7 +1132,10 @@ async fn pod_exists(storage: &Arc<FsBackend>, npub: &str) -> bool {
     storage.exists(&pod_path).await.unwrap_or(false)
 }
 
-/// Create the pod using solid_pod_rs::provision::provision_pod and custom containers
+/// Make the pod `/<npub>/`: its folders, profile card and access rule.
+///
+/// The library's `provision_pod` is not used: it writes from the storage root,
+/// where every pod lives, and so would set the rules for all of them.
 #[cfg(feature = "solid-pod-embed")]
 async fn create_pod_with_structure(
     storage: &Arc<FsBackend>,
@@ -958,44 +1144,6 @@ async fn create_pod_with_structure(
     pod_base_url: &str,
 ) -> Result<PodStructure, String> {
     let pod_base = format!("{}/{}", pod_base_url, npub);
-
-    // Use solid_pod_rs provisioning for the core pod structure
-    let plan = ProvisionPlan {
-        pubkey: pubkey.to_string(),
-        display_name: None,
-        pod_base: pod_base.clone(),
-        containers: vec![
-            "/profile/".into(),
-            "/ontology/".into(),
-            "/ontology/contributions/".into(),
-            "/ontology/proposals/".into(),
-            "/ontology/annotations/".into(),
-            "/preferences/".into(),
-            "/inbox/".into(),
-        ],
-        root_acl: Some(build_pod_root_acl(pubkey, &pod_base)),
-        quota_bytes: None,
-    };
-
-    // provision_pod writes relative to the storage root. We need the pod
-    // under /<npub>/ so we scope by putting the pod path prefix on the
-    // storage calls. Since provision_pod writes to /profile/card etc,
-    // we need to write our Nostr-specific profile separately.
-    match provision_pod(storage.as_ref(), &plan).await {
-        Ok(outcome) => {
-            info!(
-                "Provisioned pod for {}: webid={}, containers={:?}",
-                npub, outcome.webid, outcome.containers_created
-            );
-        }
-        Err(e) => {
-            // Non-fatal: log and continue with manual structure creation
-            warn!(
-                "provision_pod partial failure for {}: {} — creating structure manually",
-                npub, e
-            );
-        }
-    }
 
     // Write Nostr-specific WebID profile card with pod-relative paths
     let profile_path = format!("/{}/profile/card", npub);
@@ -1387,6 +1535,11 @@ async fn get_user_from_request(
 
     // Try NIP-98 first (primary authentication path)
     if auth_str.starts_with("Nostr ") {
+        match signer_known_to_the_gate(req) {
+            GateSigner::Account(pubkey) => return nostr_service.get_user(&pubkey).await,
+            GateSigner::SessionKey => return None,
+            GateSigner::Unknown => {}
+        }
         let request_url = crate::utils::auth::nip98_request_url(req);
         let request_method = req.method().as_str();
 
@@ -1414,188 +1567,6 @@ async fn get_user_from_request(
     } else {
         None
     }
-}
-
-// ============================================================================
-// WebSocket Handler for Solid-0.1 Notifications
-// ============================================================================
-
-use actix::{Actor, ActorContext, StreamHandler};
-use actix_web_actors::ws;
-
-/// How many resources one notification socket may watch.
-const MAX_SUBSCRIPTIONS: usize = 256;
-
-/// WebSocket actor for solid-0.1 notifications backed by storage events
-///
-/// ADR-2066: the `storage_rx` field this actor used to carry (a
-/// `Receiver<solid_pod_rs::storage::StorageEvent>`, feature-gated on
-/// `solid-pod-embed`) was dead — always initialised to `None`, never fed by any
-/// sender, never polled anywhere in `started`/`StreamHandler::handle`. The
-/// comment that used to sit above the `Subscribe` arm claiming "storage watch is
-/// handled at the handler level" was aspirational, not real wiring. Removed; the
-/// actor only tracks subscriptions for filtering, as it always actually did.
-pub struct SolidNotificationWs {
-    /// Who the connection is for
-    pubkey: Option<String>,
-    /// Subscribed resources
-    subscriptions: Vec<String>,
-}
-
-impl SolidNotificationWs {
-    pub fn new(pubkey: Option<String>) -> Self {
-        Self {
-            pubkey,
-            subscriptions: Vec::new(),
-        }
-    }
-
-    /// The user, for the log. What the client sends is never logged.
-    fn user(&self) -> &str {
-        self.pubkey.as_deref().unwrap_or("anonymous")
-    }
-}
-
-impl Actor for SolidNotificationWs {
-    type Context = ws::WebsocketContext<Self>;
-
-    fn started(&mut self, _ctx: &mut Self::Context) {
-        info!(
-            "Solid notification WebSocket started for user: {:?}",
-            self.pubkey.as_ref().map(|p| &p[..16.min(p.len())])
-        );
-    }
-
-    fn stopped(&mut self, _ctx: &mut Self::Context) {
-        info!("Solid notification WebSocket stopped");
-    }
-}
-
-/// Message format for solid-0.1 protocol
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum SolidNotificationMessage {
-    /// Subscribe to resource changes
-    #[serde(rename = "sub")]
-    Subscribe { resource: String },
-    /// Unsubscribe from resource
-    #[serde(rename = "unsub")]
-    Unsubscribe { resource: String },
-    /// Acknowledgment from server
-    #[serde(rename = "ack")]
-    Ack { resource: String },
-    /// Publication notification (resource changed)
-    #[serde(rename = "pub")]
-    Publish { resource: String },
-    /// Ping for keepalive
-    #[serde(rename = "ping")]
-    Ping,
-    /// Pong response
-    #[serde(rename = "pong")]
-    Pong,
-}
-
-impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SolidNotificationWs {
-    fn handle(&mut self, msg: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
-        match msg {
-            Ok(ws::Message::Text(text)) => {
-                debug!("Received {} bytes of solid notification text", text.len());
-
-                match serde_json::from_str::<SolidNotificationMessage>(&text) {
-                    Ok(SolidNotificationMessage::Subscribe { resource }) => {
-                        if self.subscriptions.len() >= MAX_SUBSCRIPTIONS {
-                            warn!(
-                                "Solid notifications: {} reached the subscription limit",
-                                self.user()
-                            );
-                            return;
-                        }
-                        self.subscriptions.push(resource.clone());
-                        info!(
-                            "Solid notifications: {} subscribed, {} in all",
-                            self.user(),
-                            self.subscriptions.len()
-                        );
-
-                        // ADR-2066: no storage watcher is registered anywhere for
-                        // this resource — there was never any handler-level wiring
-                        // feeding storage events back into this actor (the dead
-                        // `storage_rx` field this comment used to justify has been
-                        // removed). This actor only tracks subscriptions for
-                        // client-side filtering; it does not push change events.
-                        let ack = SolidNotificationMessage::Ack { resource };
-                        if let Ok(json) = serde_json::to_string(&ack) {
-                            ctx.text(json);
-                        }
-                    }
-                    Ok(SolidNotificationMessage::Unsubscribe { resource }) => {
-                        self.subscriptions.retain(|r| r != &resource);
-                        info!(
-                            "Solid notifications: {} unsubscribed, {} left",
-                            self.user(),
-                            self.subscriptions.len()
-                        );
-                    }
-                    Ok(SolidNotificationMessage::Ping) => {
-                        let pong = SolidNotificationMessage::Pong;
-                        if let Ok(json) = serde_json::to_string(&pong) {
-                            ctx.text(json);
-                        }
-                    }
-                    Ok(_) => {
-                        debug!("Solid notifications: a message only the server sends");
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Solid notifications: unreadable message from {} ({:?} error)",
-                            self.user(),
-                            e.classify()
-                        );
-                    }
-                }
-            }
-            Ok(ws::Message::Ping(msg)) => {
-                ctx.pong(&msg);
-            }
-            Ok(ws::Message::Pong(_)) => {}
-            Ok(ws::Message::Binary(_)) => {
-                warn!("Binary messages not supported for solid notifications");
-            }
-            Ok(ws::Message::Close(reason)) => {
-                let code = reason.map(|r| u16::from(r.code));
-                info!("Solid notifications: {} closed ({code:?})", self.user());
-                ctx.stop();
-            }
-            Ok(ws::Message::Continuation(_)) => {
-                warn!("Continuation frames not supported");
-            }
-            Ok(ws::Message::Nop) => {}
-            Err(e) => {
-                error!("WebSocket protocol error: {}", e);
-                ctx.stop();
-            }
-        }
-    }
-}
-
-/// WebSocket handler for solid-0.1 notifications
-pub async fn handle_solid_notifications_ws(
-    req: HttpRequest,
-    stream: web::Payload,
-    _state: web::Data<SolidPodState>,
-) -> Result<HttpResponse, actix_web::Error> {
-    let nostr = req.app_data::<web::Data<crate::services::nostr_service::NostrService>>();
-    let admission = match crate::handlers::socket_flow_handler::ws_upgrade::admit(
-        &req,
-        nostr.map(|n| n.get_ref()),
-    )
-    .await
-    {
-        Ok(admission) => admission,
-        Err(refused) => return Ok(refused),
-    };
-    let ws_actor = SolidNotificationWs::new(admission.identity.as_ref().map(|i| i.pubkey.clone()));
-    admission.start(ws_actor, &req, stream)
 }
 
 // ============================================================================
@@ -1753,6 +1724,7 @@ pub fn get_global_storage() -> Option<()> {
 #[cfg(feature = "solid-pod-embed")]
 pub async fn init_solid_state() -> web::Data<SolidPodState> {
     let state = SolidPodState::new_async().await;
+    crate::services::root_access_rule::report(&state.storage).await;
     let _ = GLOBAL_STORAGE.set(Arc::clone(&state.storage));
     web::Data::new(state)
 }
@@ -1777,7 +1749,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             // WebSocket endpoint for notifications (solid-0.1 protocol)
             .route(
                 "/.notifications",
-                web::get().to(handle_solid_notifications_ws),
+                web::get().to(super::pod_notifications::pod_notifications_ws),
             )
             // Pod management endpoints
             .route("/pods", web::post().to(create_pod))
@@ -1820,7 +1792,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 mod wac_inheritance_tests {
     use super::*;
     use bytes::Bytes;
-    use solid_pod_rs::wac::{evaluate_access, AccessMode, IdOrIds, IdRef};
+    use solid_pod_rs::wac::{IdOrIds, IdRef};
 
     /// The pod root ACL the host writes, except that the public rule names
     /// the pod container absolutely (`/pod/`), so `accessTo` would cover the
@@ -1874,6 +1846,24 @@ mod wac_inheritance_tests {
             AccessMode::Read,
             None
         ));
+    }
+
+    /// The development bypass admits a caller under a name of its own, which is
+    /// nobody's pod.
+    #[test]
+    fn the_development_bypass_signs_for_nobody() {
+        use crate::middleware::auth::AuthenticatedUser;
+        use actix_web::HttpMessage;
+        let signer = |pubkey: &str| {
+            let req = actix_web::test::TestRequest::default().to_http_request();
+            req.extensions_mut().insert(AuthenticatedUser {
+                pubkey: pubkey.into(),
+            });
+            signer_known_to_the_gate(&req)
+        };
+        let bypass = signer(crate::utils::auth::DEV_MODE_PUBKEY);
+        assert!(matches!(bypass, GateSigner::Unknown));
+        assert!(matches!(signer("ab"), GateSigner::Account(key) if key == "ab"));
     }
 
     #[test]

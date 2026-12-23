@@ -26,13 +26,20 @@ use crate::actors::presence_actor::{
 };
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
-    AvatarId, AvatarMetadata, Did, RoomId,
+    AvatarId, AvatarMetadata, Did, RoomError, RoomId,
 };
 
 const RATE_LIMIT_FRAMES_PER_SEC: usize = 120;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+
+/// How often a room is asked whether it still admits a member who is in it: the
+/// longest a removed member stays.
+const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
+/// After how many looks in a row at a list that cannot be read a member is put
+/// out: a file being replaced is unreadable for less.
+const UNKNOWN_LOOKS: u32 = 5;
 
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
 /// The room is private and this key is not on its list, or the list could not be read.
@@ -145,6 +152,8 @@ enum SessionPhase {
     Joined {
         avatar_id: AvatarId,
         room_addr: actix::Addr<PresenceActor>,
+        room: RoomId,
+        member: Did,
     },
 }
 
@@ -154,6 +163,8 @@ pub struct PresenceSession {
     frame_window: VecDeque<Instant>,
     last_heartbeat: Instant,
     handshake_started_at: Instant,
+    /// How many looks in a row could not tell whether the member is admitted.
+    unknown_looks: u32,
 }
 
 impl PresenceSession {
@@ -173,6 +184,7 @@ impl PresenceSession {
             frame_window: VecDeque::new(),
             last_heartbeat: Instant::now(),
             handshake_started_at: Instant::now(),
+            unknown_looks: 0,
         }
     }
 
@@ -357,7 +369,9 @@ impl PresenceSession {
                         }
                         act.phase = SessionPhase::Joined {
                             avatar_id: ack.avatar_id,
-                            room_addr: room_addr_for_state.clone(),
+                            room_addr: room_addr_for_state,
+                            room: room_for_join.clone(),
+                            member: verified,
                         };
                         info!(room = %room_for_join, "presence session joined");
                     }
@@ -383,6 +397,7 @@ impl PresenceSession {
             SessionPhase::Joined {
                 avatar_id,
                 room_addr,
+                ..
             } => (avatar_id.clone(), room_addr.clone()),
             _ => {
                 close_with(ctx, CLOSE_CODE_VALIDATION, "binary before auth");
@@ -426,6 +441,33 @@ impl PresenceSession {
         }
     }
 
+    /// End the session of a member the room no longer admits: at once if it says
+    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
+    fn check_membership(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        let SessionPhase::Joined { room, member, .. } = &self.phase else {
+            return;
+        };
+        match self.state.admission.admit(room, member) {
+            Ok(()) => {
+                self.unknown_looks = 0;
+                return;
+            }
+            Err(RoomError::AdmissionUnknown { .. }) => {
+                self.unknown_looks += 1;
+                if self.unknown_looks < UNKNOWN_LOOKS {
+                    return;
+                }
+            }
+            Err(_) => {}
+        }
+        info!(%room, %member, "no longer admitted; closing");
+        close_with(
+            ctx,
+            CLOSE_CODE_NOT_ADMITTED,
+            "no longer admitted to this room",
+        );
+    }
+
     fn heartbeat(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
         if Instant::now().duration_since(self.last_heartbeat) > HEARTBEAT_INTERVAL * 2 {
             warn!("client heartbeat missed; closing");
@@ -465,12 +507,14 @@ impl Actor for PresenceSession {
             act.heartbeat(ctx);
             act.enforce_handshake_deadline(ctx);
         });
+        ctx.run_interval(MEMBERSHIP_CHECK, Self::check_membership);
     }
 
     fn stopping(&mut self, _ctx: &mut Self::Context) -> actix::Running {
         if let SessionPhase::Joined {
             avatar_id,
             room_addr,
+            ..
         } = &self.phase
         {
             room_addr.do_send(LeaveRoom {

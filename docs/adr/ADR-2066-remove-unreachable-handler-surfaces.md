@@ -180,3 +180,7 @@ reads `NostrService`) were removed.
 $ grep -rn "FastWebSocketServer\|SetNodeSSSP\|ProtectedSettingsActor\|get_api_keys(" src crates --include=*.rs
 # only nostr_handler's own get_api_keys route handler remains
 ```
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+The notification socket this record describes as only tracking subscriptions now delivers: `src/handlers/pod_notifications.rs` replaces it, and `PublishedStorage` announces each write and delete made through it. The unused `storage_rx` field stays removed. The decision holds.

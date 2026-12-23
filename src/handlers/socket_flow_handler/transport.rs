@@ -27,7 +27,32 @@ use crate::actors::messages::TransportCloser;
 #[derive(Clone)]
 pub struct ConnTransport(Arc<OwnedFd>);
 
+/// A connection that may have ended: it does not keep the socket open.
+pub(super) struct ConnHold(std::sync::Weak<OwnedFd>);
+
+impl ConnHold {
+    /// End the connection now, discarding what the peer has not been sent.
+    pub(super) fn cut(&self) {
+        let Some(fd) = self.0.upgrade() else {
+            return;
+        };
+        let socket = socket2::SockRef::from(&*fd);
+        // Without this the system goes on offering the rest to the peer.
+        if let Err(e) = socket.set_linger(Some(std::time::Duration::ZERO)) {
+            debug!("[WebSocket] linger: {e} (already closed?)");
+        }
+        if let Err(e) = socket.shutdown(std::net::Shutdown::Both) {
+            debug!("[WebSocket] transport shutdown: {e} (already closed?)");
+        }
+    }
+}
+
 impl ConnTransport {
+    /// For ending this connection later, if it is still there.
+    pub(super) fn hold(&self) -> ConnHold {
+        ConnHold(Arc::downgrade(&self.0))
+    }
+
     /// A closer that shuts the connection's socket down (both directions).
     pub fn closer(&self) -> TransportCloser {
         let fd = self.0.clone();

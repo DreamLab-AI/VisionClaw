@@ -40,6 +40,206 @@ cargo build -p visionclaw-gpu
 cargo build --manifest-path crates/visionclaw-contracts/Cargo.toml
 ```
 
+### Commands of the server binary
+
+`visionclaw-server` starts the server unless its first argument is one of these. Any other first
+argument that does not begin with `-` is refused, so a mistyped command starts nothing.
+
+| Command | Does |
+|---|---|
+| `mint-nostr-key --out <path>` | Makes the service's own signing key |
+| `fold-respelt-keys [--apply]` | Finds records kept under another spelling of their owner's key |
+| `root-access-rule [--apply]` | Shows the access rule at the root of the pod store, and removes it |
+
+The last two only print what they would do; `--apply` does it. **A server of an earlier release knows
+neither them nor the refusal: it ignores the word and starts a server.** So never run them with the
+program of a container that is already there; use the new image, as described below.
+
+**`fold-respelt-keys`.** Earlier releases stored a public key as the caller had written it, capitals
+included; the server now looks an owner up in lower case. The command prints what it would move
+(`fold: …`) and what it leaves for a person to decide, with the reason (`left: …`). It moves
+
+- settings and physics profiles, if the owner has no other row of that name;
+- the owner's name in the access rules of a pod, if the pod's own `npub` is that key and the
+  document does not name the owner properly already.
+
+It changes nothing else. It reports, for correction by hand, other people named in capitals, an
+owner written as `DID:NOSTR:…`, a settings owner written as an address (`did:nostr:…`, `npub…`) and
+documents that hold no rule it can read. Read the dry run first: moving a rule gives the pod's owner
+back what the rule grants.
+
+**`root-access-rule`.** Earlier releases wrote an access rule at the root of the pod store
+(`$SOLID_DATA_ROOT/.acl`) whenever a pod was made, naming whoever made it. Such a rule holds for
+everything that has no nearer one. This release writes none, and logs an error at each start while
+there is one that gives more than reading. The command prints what the rule gives and to whom
+(`remove: …`, or `left: …` if it only lets people read), then every other rule in the store that
+gives Control to somebody who is not the owner of the pod it is in (`check: …`). Decide about those
+by hand: a folder may be shared on purpose. **It does not list an outsider who has only Write or
+Append**; [search for those](#who-else-may-write). `--apply` removes the root rule only, whoever
+wrote it.
+
+#### Running them on a deployment
+
+Do this for every pod store before the first start of the new release. Both commands read `DATA_DIR`
+(default `./data`, from the current directory) and `SOLID_DATA_ROOT` (default `/data/solid`) as the
+server does.
+
+**The Docker commands in this section have not been run.** They were written from the compose file and
+the Dockerfile; each is marked `# not run`. Read what a command does before you run it, and stop if it
+answers otherwise than is said here. The commands of the program itself, and the search script, have
+been tried on made-up stores outside Docker.
+
+**Where full public keys end up.** Both commands print them, with setting names and pod paths, on
+standard output; so does the copy `--apply` keeps under `DATA_DIR`. While a root rule is in place, the
+server also names everyone in it in its log at each start. Keep these out of shared logs.
+
+1. **Find the stores of the running container.** `printenv` and `inspect` change nothing.
+
+   ```bash
+   # not run
+   docker exec <container> printenv DATA_DIR SOLID_DATA_ROOT
+   # not run
+   docker inspect -f '{{range .Mounts}}{{.Name}}{{.Source}} at {{.Destination}}{{println}}{{end}}' <container>
+   ```
+
+   The compose file gives production one volume, `visionclaw-data`, with the pods in
+   `/app/data/solid`, and development two: `visionclaw-data` at `/app/data` and `visionclaw-solid` at
+   `/data/solid`. Use the names you find: Docker makes an empty volume for a name it does not know,
+   and an empty store looks fine.
+
+2. **Build the new image** from the new checkout, under a name of its own. It serves for the stores of
+   either profile. The second command must print a number above 0; if it prints 0, this is an old
+   program: stop here.
+
+   ```bash
+   # not run
+   docker build -f Dockerfile.production -t visionclaw-check .
+   # not run
+   docker run --rm --entrypoint grep visionclaw-check -c root-access-rule /app/visionclaw-server
+   ```
+
+3. **Dry run of `root-access-rule`**, in a one-off container with no network and the data mounted read
+   only. It is safe beside the running server. `--runtime nvidia` is there because the program does not
+   load without the driver's library.
+
+   ```bash
+   # production (not run)
+   docker run --rm --network none --runtime nvidia \
+     -e DATA_DIR=/app/data -e SOLID_DATA_ROOT=/app/data/solid \
+     -v visionclaw-data:/app/data:ro \
+     --entrypoint /app/visionclaw-server visionclaw-check root-access-rule
+
+   # development, whose files belong to root (not run)
+   docker run --rm --network none --runtime nvidia --user 0:0 \
+     -e DATA_DIR=/app/data -e SOLID_DATA_ROOT=/data/solid \
+     -v visionclaw-data:/app/data:ro -v visionclaw-solid:/data/solid:ro \
+     --entrypoint /app/visionclaw-server visionclaw-check root-access-rule
+   ```
+
+   You want `fine: /.acl is not there`, and every `check:` line to be a sharing its owner meant.
+   `no pods at …` means the wrong directory. `left: …` means that whatever has no nearer rule is open
+   to those it names. If the command stops with `Permission denied`, there is a rule file that the
+   user it runs as may not open. It does not say which; the search of step 4 does, and so does the
+   server's log when somebody asks for what the rule covers. Put it right before the new release
+   starts, or [its owner is shut out](#an-owner-who-is-locked-out).
+
+4. **[Search for outsiders who may write](#who-else-may-write).**
+
+5. **Stop the server and make sure of it yourself.** `--apply` refuses while a server holds the locks
+   on these directories, but a server of a release before the locks holds none, and **`--apply` cannot
+   see it**. This must list no container, for each volume:
+
+   ```bash
+   # not run
+   docker ps --filter volume=visionclaw-data
+   # not run
+   docker ps --filter volume=visionclaw-solid
+   ```
+
+   Look for a server started outside Docker on the same directories as well.
+
+6. **Back up `DATA_DIR` and `SOLID_DATA_ROOT` whole.** The
+   [store backup tool](../how-to/store-backup-restore.md) does not cover the pods, so copy those files
+   too.
+
+7. **Dry run of `fold-respelt-keys`**, now that the server is stopped: the commands of step 3 with that
+   word and without `:ro`. It changes no record, but SQLite may leave `settings.sqlite3-shm` and an
+   empty `settings.sqlite3-wal` beside the database. They do no harm and the server uses them again.
+
+8. **Apply**: the commands of step 3 without `:ro` and with `--apply` at the end, for each of the two
+   that has something to do. Keep `--user` as it is there: a file made by the wrong user is one the
+   server cannot open. `--apply` refuses a `DATA_DIR` without `settings.sqlite3`. Run
+   `root-access-rule` once more without `--apply`: it should say `fine: /.acl is not there`.
+
+9. **Start the new server** and look for `root-access-rule` in its log: it should not be there.
+
+To undo a run, stop the server and copy back what the command kept: rules from
+`$DATA_DIR/respelt-keys-archive/` (to the same path under `SOLID_DATA_ROOT`) or
+`$DATA_DIR/root-access-rule-archive/` (to `$SOLID_DATA_ROOT/.acl`), and rows from the table
+`settings_archive`, whose `key` is `<table>:<name>` and whose `owner_pubkey` is the former spelling.
+Or restore the backup.
+
+#### Who else may write
+
+This prints, for every rule in the store that gives Write or Append, the key its pod names as its own,
+and then on one line, in the order of the file, each `Authorization` with its keys, classes of people and
+modes. It names each rule it cannot open. It reads only.
+
+```bash
+# not run: the docker part; the script has been
+docker run --rm -i --network none -v visionclaw-data:/app/data:ro --entrypoint sh \
+  visionclaw-check -s /app/data/solid <<'SEARCH'
+cd "$1" || exit 1
+find . -iname '*.acl' ! -type d | sort | while IFS= read -r rule; do
+  [ -r "$rule" ] || { echo "== $rule  CANNOT BE OPENED"; continue; }
+  grep -qE 'Write|Append' "$rule" || continue
+  pod=$(printf '%s' "$rule" | cut -d/ -f2)
+  own=$(grep -oE 'nostr:pubkey "[0-9a-f]{64}"' "$pod/profile/card" 2>/dev/null | head -n 1)
+  echo "== $rule  (pod of ${own:-unknown})"
+  grep -oE 'Authorization|did:nostr:[0-9A-Za-z]+|foaf:Agent|foaf/0\.1/Agent|AuthenticatedAgent|agentGroup|Read|Write|Append|Control' \
+    "$rule" | tr '\n' ' '
+  echo
+done
+SEARCH
+```
+
+For development add `--user 0:0`, mount `visionclaw-solid:/data/solid:ro` and give `/data/solid`. The
+rule the server writes for a pod prints exactly this, with the pod's own key:
+
+```text
+Authorization did:nostr:<key> Read Write Control Authorization foaf:Agent Read
+```
+
+**Open and read every rule that prints anything else**, even one that names no other key: in
+`Authorization did:nostr:<key> Read Control Authorization foaf:Agent Read Write` everybody may write.
+`foaf:Agent` is everybody, `AuthenticatedAgent` everybody who signs in. The line follows the order of the
+file, and somebody who writes a rule by hand may put the modes before the people; so open a rule that
+prints the line above, too, if the server did not write it. The server's is a single line of JSON that begins
+`{"@graph":[{"@id":"#owner"`. A profile card is its owner's to edit; where it matters, compare the pod's
+`npub` instead. To withdraw a right, the owner stores a corrected rule.
+
+#### An owner who is locked out
+
+Only the operator can let them back in; no Admin can do it through the server. There are two causes.
+
+**The server cannot open the rule file**, because it belongs to another user or its mode forbids it (for
+example after `--apply` was run as the wrong user). The rule above it does not take its place, so the
+owner gets `403` for everything the rule covers: for a pod's own `.acl` the whole pod, the rule itself
+included. Opening the pod (`POST /api/solid/pods/init-nip98`) answers `200` and repairs nothing. The
+server's log names the file: `The access rule … cannot be read, so it lets nobody in`. Give the file the
+owner and mode of the files beside it, and access is back at the next request. If that is not possible,
+move it away as described below. A file that opens but holds no rule the server understands has the same
+effect, and `root-access-rule` lists it (`check: … holds no rule that can be read`); move that one away.
+
+**A valid rule leaves its owner out.** Move it away.
+
+To move a rule away, stop the server and move `$SOLID_DATA_ROOT/<npub>/.acl` out of the pod store (not to
+another name inside it, where it would be served as a document), then start the server. The pod is closed
+to everyone, unless there is a root rule, until its owner opens it: signing in and opening the pod
+(`POST /api/solid/pods/init-nip98`) writes a new rule that gives it to them. What they had shared at the
+top of the pod must be shared again. For a rule further down, such as `<npub>/box/.acl`, moving it away
+is enough: the rule above it then holds.
+
 ### Feature flags
 
 These are the real features declared in the root `Cargo.toml`. The default set

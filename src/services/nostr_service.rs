@@ -703,6 +703,7 @@ impl NostrService {
             user.session_token = None;
             user.last_seen = time::timestamp_seconds();
             drop(users);
+            super::standing::changed();
 
             // Remove session from Redis
             #[cfg(feature = "redis")]

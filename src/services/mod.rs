@@ -28,14 +28,18 @@ pub mod vault_verify;
 // path runs horned-owl extraction over classes' `markdown_content` after
 // `OntologyParser`/`save_ontology` persist them — this module previously
 // existed but was never declared here, so it was dead code.
+pub mod one_shot;
 pub mod owl_extractor_service;
 pub mod owl_validator;
 pub mod page_parser;
 pub mod parsers;
 pub mod perplexity_service;
 pub mod ragflow_service;
+pub mod respelt_keys;
 pub mod role_store;
 pub mod room_admission;
+#[cfg(feature = "solid-pod-embed")]
+pub mod root_access_rule;
 pub mod schema_service;
 pub mod semantic_analyzer;
 pub mod semantic_pathfinding_service;
@@ -66,6 +70,7 @@ pub mod pathfinding;
 pub mod semantic_type_registry;
 pub mod speech_service;
 pub mod speech_voice_integration;
+pub mod standing;
 pub mod voice_authority;
 pub mod voice_clarification;
 pub mod voice_context_manager;

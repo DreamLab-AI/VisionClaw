@@ -237,6 +237,7 @@ impl SessionKeyStore {
         if table.bindings.len() >= MAX_BINDINGS {
             return Err(BindError::TableFull);
         }
+        let mut pushed_out = false;
         while table
             .by_principal
             .get(principal)
@@ -244,6 +245,7 @@ impl SessionKeyStore {
         {
             let oldest = table.by_principal[principal][0].clone();
             table.remove_key(&oldest);
+            pushed_out = true;
         }
 
         table
@@ -260,6 +262,10 @@ impl SessionKeyStore {
             .or_default()
             .push_back(now);
         table.global_binds.push_back(now);
+        drop(table);
+        if pushed_out {
+            super::standing::changed();
+        }
         Ok(binding)
     }
 
@@ -282,15 +288,20 @@ impl SessionKeyStore {
         for key in &keys {
             table.bindings.remove(key);
         }
+        drop(table);
+        super::standing::changed();
         keys.len()
     }
 
     /// Drop one binding; returns whether it existed.
     pub fn revoke_key(&self, session_pubkey: &str) -> bool {
         let mut table = self.table.write().unwrap_or_else(|e| e.into_inner());
-        table
+        let existed = table
             .remove_key(&session_pubkey.to_ascii_lowercase())
-            .is_some()
+            .is_some();
+        drop(table);
+        super::standing::changed();
+        existed
     }
 
     /// Number of entries held (live or not yet swept).

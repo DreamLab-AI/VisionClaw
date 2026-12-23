@@ -7,14 +7,17 @@
 //! table is refused, and the tests below fail if a socket is started anywhere
 //! else.
 //!
-//! A socket does not outlive the standing it was opened with: [`Standing`] is
-//! looked at before every piece of data the client sends and every
-//! [`STANDING_CHECK`], and when the caller has lost it the connection ends.
+//! A socket does not outlive the standing it was opened with. A task of its own
+//! ([`watch`]) looks at the [`Standing`] at every change and every
+//! [`STANDING_CHECK`], and it is looked at before every piece of data the client
+//! sends. When the caller has lost it, nothing more is taken from the handler
+//! for sending, and the connection ends, whether or not the client reads.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use actix::{Actor, StreamHandler};
+use actix_web::body::{BodySize, BoxBody, MessageBody};
 use actix_web::error::PayloadError;
 use actix_web::web::Bytes;
 use actix_web::{web, HttpRequest, HttpResponse};
@@ -23,6 +26,7 @@ use futures_util::{Stream, StreamExt};
 use log::{debug, info, warn};
 
 use super::http_handler::is_insecure_defaults_allowed;
+use super::transport::{ConnHold, ConnTransport};
 use super::types::WEBSOCKET_RATE_LIMITER;
 use super::ws_auth::{self, WsCredential, WsIdentity};
 use crate::services::nostr_service::NostrService;
@@ -152,8 +156,9 @@ pub const SOCKET_ROUTES: &[SocketRoute] = &[
     ),
 ];
 
-/// How long a caller who sends nothing can keep a socket after losing the
-/// standing it needs.
+/// How often an open socket looks at its caller's standing anyway. A change of
+/// role, a revocation and a logout are seen at once (`services::standing`);
+/// this is for a session key or a session that expires.
 const STANDING_CHECK: Duration = Duration::from_secs(5);
 
 /// Who an open socket acts for. A handler that lets its caller sign in with a
@@ -207,33 +212,109 @@ impl Standing {
     }
 }
 
-/// `stream`, for as long as `standing` holds. Its end stops the socket's actor.
-fn while_standing(
-    stream: web::Payload,
+/// How long the server may take to let go of a socket whose caller's standing is
+/// lost. One it cannot write to is not let go of at all, and is cut then.
+const LET_GO: Duration = Duration::from_millis(100);
+/// How long the connection then has to end by itself before it is cut too.
+const CUT_AFTER: Duration = Duration::from_secs(1);
+
+/// Whether an open socket's caller still has the standing it needs.
+#[derive(Clone)]
+struct Check {
     standing: Standing,
     route: &'static SocketRoute,
     nostr: Option<NostrService>,
+}
+
+impl Check {
+    async fn holds(&self) -> bool {
+        match &self.nostr {
+            Some(nostr) => self.standing.holds(self.route, nostr).await,
+            None => true,
+        }
+    }
+}
+
+/// Watch one socket until its `body` is dropped; when `check` fails, end it.
+///
+/// This is not left to the handler, nor to anything it is polled with: while a
+/// client does not read, the server cannot write to it and polls neither. The
+/// bytes already handed to the operating system are discarded with the
+/// connection, if the server was given a hold on it ([`ConnTransport`]).
+async fn watch(
+    check: Check,
+    mut changes: tokio::sync::watch::Receiver<()>,
+    lost: tokio::sync::watch::Sender<bool>,
+    connection: Option<ConnHold>,
+) {
+    let mut tick = tokio::time::interval(STANDING_CHECK);
+    loop {
+        tokio::select! {
+            _ = lost.closed() => return,
+            Ok(()) = changes.changed() => {}
+            _ = tick.tick() => {}
+        }
+        if !check.holds().await {
+            break;
+        }
+    }
+    lost.send_replace(true);
+    if tokio::time::timeout(LET_GO, lost.closed()).await.is_ok() {
+        tokio::time::sleep(CUT_AFTER).await;
+    }
+    if let Some(connection) = connection {
+        connection.cut();
+    }
+}
+
+/// Resolves when the watching task says the standing is lost.
+async fn standing_lost(mut lost: tokio::sync::watch::Receiver<bool>) {
+    if lost.wait_for(|lost| *lost).await.is_err() {
+        // The task has ended without saying so: the runtime is stopping.
+        std::future::pending().await
+    }
+}
+
+/// What the client sends, for as long as the standing holds. Its end stops the
+/// socket's actor.
+fn while_standing(
+    stream: web::Payload,
+    check: Check,
+    lost: tokio::sync::watch::Receiver<bool>,
 ) -> impl Stream<Item = Result<Bytes, PayloadError>> {
-    let check = tokio::time::interval(STANDING_CHECK);
-    futures_util::stream::unfold(
-        (stream, check, standing, nostr),
-        move |(mut stream, mut check, standing, nostr)| async move {
-            loop {
-                let data = tokio::select! {
-                    data = stream.next() => Some(data?),
-                    _ = check.tick() => None,
-                };
-                if let Some(nostr) = &nostr {
-                    if !standing.holds(route, nostr).await {
-                        return None;
-                    }
-                }
-                if let Some(data) = data {
-                    return Some((data, (stream, check, standing, nostr)));
-                }
-            }
-        },
-    )
+    stream
+        .then(move |data| {
+            let check = check.clone();
+            async move { check.holds().await.then_some(data) }
+        })
+        .take_while(|data| std::future::ready(data.is_some()))
+        .filter_map(std::future::ready)
+        .take_until(Box::pin(standing_lost(lost)))
+}
+
+/// What the handler sends, for as long as the standing holds.
+struct WhileStanding {
+    body: BoxBody,
+    lost: std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>,
+}
+
+impl MessageBody for WhileStanding {
+    type Error = Box<dyn std::error::Error>;
+
+    fn size(&self) -> BodySize {
+        self.body.size()
+    }
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<Bytes, Self::Error>>> {
+        if self.lost.as_mut().poll(cx).is_ready() {
+            // Not polled again: the end of the body ends the response.
+            return std::task::Poll::Ready(None);
+        }
+        std::pin::Pin::new(&mut self.body).poll_next(cx)
+    }
 }
 
 /// An upgrade that passed its route's checks.
@@ -264,13 +345,28 @@ impl Admission {
         A: Actor<Context = ws::WebsocketContext<A>>
             + StreamHandler<Result<ws::Message, ws::ProtocolError>>,
     {
-        let stream = while_standing(stream, self.standing, self.route, self.nostr);
+        let check = Check {
+            standing: self.standing,
+            route: self.route,
+            nostr: self.nostr,
+        };
+        let (says_lost, lost) = tokio::sync::watch::channel(false);
+        let stream = while_standing(stream, check.clone(), lost.clone());
         let builder =
             ws::WsResponseBuilder::new(actor, req, stream).protocols(self.route.protocols);
-        match self.route.max_frame {
+        let response = match self.route.max_frame {
             Some(bytes) => builder.frame_size(bytes).start(),
             None => builder.start(),
-        }
+        }?;
+        // Changes from here on: one made since the upgrade was admitted is seen
+        // by the first look, which is at once.
+        let changes = crate::services::standing::subscribe();
+        let connection = req.conn_data::<ConnTransport>().map(ConnTransport::hold);
+        actix_web::rt::spawn(watch(check, changes, says_lost, connection));
+        Ok(response.map_body(|_, body| {
+            let lost = Box::pin(standing_lost(lost));
+            BoxBody::new(WhileStanding { body, lost })
+        }))
     }
 }
 
@@ -413,6 +509,25 @@ mod tests {
     //! real connections in `tests/speech_socket_auth.rs`.
     use super::*;
     use std::path::{Path, PathBuf};
+
+    /// What the handler still has to send is not taken once the standing is lost.
+    #[tokio::test]
+    async fn a_body_ends_when_the_standing_is_lost() {
+        let (says_lost, lost) = tokio::sync::watch::channel(false);
+        let more = futures_util::stream::repeat_with(|| {
+            Ok::<_, std::convert::Infallible>(Bytes::from_static(b"more"))
+        });
+        let mut body = WhileStanding {
+            body: BoxBody::new(actix_web::body::BodyStream::new(more)),
+            lost: Box::pin(standing_lost(lost)),
+        };
+        assert!(matches!(body.size(), BodySize::Stream));
+        let mut next =
+            async || std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_next(cx)).await;
+        assert_eq!(next().await.unwrap().unwrap(), "more");
+        says_lost.send_replace(true);
+        assert!(next().await.is_none());
+    }
 
     fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {

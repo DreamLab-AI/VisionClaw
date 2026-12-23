@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: abce1099ab6b8ea8864c571e00b144f287248b6d
+verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -320,3 +320,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-22 (`abce1099a`)
 
 One governed path changed, `docs/SECURITY-profiles.md`: its entry on query-string tokens now says that no socket reads one, and the version line moves to 0.1.11. Its text on replay, and on a body that is unbound when the event has no `payload` tag, is unchanged. No code changed. The decision holds.
+
+## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
+
+**A verified request keeps its signer.** The gate in front of `/api` uses the signature up. The pod handlers used to verify it again and met their own replay cache, so every signed pod write was refused; they now act for the signer the gate recorded in the request's extensions, which no caller can write to, and verify only where the gate did not. A signature still counts once.
+
+**What the process lock cannot see.** It is a lock on one file in `DATA_DIR`. A server with another `DATA_DIR`, even one that links to the same files, takes a lock of its own, and so does one started after the lock file was deleted under a running server. `docs/SECURITY-profiles.md` says so and says never to delete the file. The decision holds.
+
+## Note — 2026-12-22 (`6deedff78`)
+
+**The pod store is claimed as well.** Start-up now also takes a lock in `SOLID_DATA_ROOT`, so a second server or a command with another `DATA_DIR` but the same pods is refused. A server for which both directories are others is still not seen. The replay cache and its window are unchanged. The decision holds.
+
+## Re-verification — 2026-12-22 (`24013ddff`)
+
+The pod, socket and command changes of `fix/socket-followups-2026-12-22` are merged with the published main. Governed changes:
+
+- `docs/SECURITY-profiles.md`: what the locks cannot see, as the two notes above describe. `src/utils/nip98.rs` is unchanged since the last check.
+
+**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
