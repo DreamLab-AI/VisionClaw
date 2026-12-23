@@ -1,21 +1,10 @@
 /** One entry per agent: name, state, what it says it is doing, and the node it is working on. */
 import React from 'react';
 import type { AgentRow } from '../agentRows';
+import { stateColour } from '../agentState';
 import { useNodeLabels } from '../hooks/useNodeLabels';
 import { NodeTarget } from './NodeTarget';
 import { DemoBadge } from './DemoBadge';
-
-const STATE_DOT: Record<string, string> = {
-  active: '#10b981',
-  working: '#10b981',
-  busy: '#f59e0b',
-  done: '#38bdf8',
-  idle: '#6b7280',
-  error: '#ef4444',
-  initializing: '#3b82f6',
-  terminating: '#a855f7',
-  offline: '#374151',
-};
 
 export interface AgentListProps {
   rows: AgentRow[];
@@ -54,7 +43,7 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
               <span
                 aria-hidden="true"
                 className="inline-block h-2 w-2 flex-shrink-0 rounded-full"
-                style={{ background: STATE_DOT[row.state] ?? '#6b7280' }}
+                style={{ background: stateColour(row.state) }}
               />
               <span className="truncate font-medium">{row.name}</span>
               {row.demo && <DemoBadge />}
@@ -64,7 +53,7 @@ export const AgentList: React.FC<AgentListProps> = ({ rows, selectedKey, onSelec
               <div className="flex gap-2 pl-3.5 text-[10px] text-muted-foreground">
                 {record && <span>{record.type}</span>}
                 {record?.health !== undefined && <span>health {record.health.toFixed(0)}%</span>}
-                {record?.workload !== undefined && <span>workload {Number(record.workload.toFixed(1))}</span>}
+                {record?.workload !== undefined && <span>workload {Math.round(record.workload * 100)}%</span>}
                 {!row.live && <span title="No activity or state frame in the last 30 seconds, so no marker is drawn">no live signal</span>}
               </div>
             )}

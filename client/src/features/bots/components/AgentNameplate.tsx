@@ -13,6 +13,7 @@ import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { agentMarkerPosition } from '../agentMarkerPass';
 import { nameplateText } from '../agentNames';
+import { agentState } from '../agentState';
 import type { BotsAgent } from '../types/BotsTypes';
 import {
   computeNameplateTier, tickNameplateDensity, NAMEPLATE_DENSITY_LIMIT, NAMEPLATE_HYSTERESIS,
@@ -40,6 +41,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
   const ref = useRef<THREE.Group>(null);
   const camera = useThree(s => s.camera);
   const registryName = useAgentTargetStore(s => s.agents.get(wireId)?.name);
+  const lifecycle = useAgentTargetStore(s => s.agents.get(wireId)?.state);
   const agentVisuals = useSettingsStore(s => s.settings?.visualisation?.graphTypeVisuals?.agent);
   const lod = agentVisuals?.nameplateLod ?? true;
   const fullDistance = agentVisuals?.nameplateFullDistance ?? 40;
@@ -74,7 +76,7 @@ export const AgentNameplate: React.FC<AgentNameplateProps> = ({ wireId, record, 
         <Html portal={overlayPortal} center style={{ pointerEvents: 'none', whiteSpace: 'nowrap', textAlign: 'center', transform: 'translateY(-26px)' }}>
           <div data-testid="agent-nameplate" style={{ color, fontSize: '11px', fontFamily: 'monospace', textShadow: '0 0 3px black' }}>
             <div>{text}</div>
-            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {record.status}</div>}
+            {tier === 'full' && record && <div style={{ fontSize: '9px', opacity: 0.8 }}>{record.type} · {agentState(lifecycle && { state: lifecycle }, record)}</div>}
           </div>
         </Html>
       )}

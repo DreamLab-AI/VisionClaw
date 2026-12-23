@@ -47,6 +47,6 @@ describe('unknown agent figures', () => {
     render(<><SwarmObservabilityPanel /><AgentDetailPanel /></>);
     expect(screen.getByText('Success')).toBeInTheDocument();
     expect(screen.getByText('3/4')).toBeInTheDocument();
-    expect(screen.getByText('128.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('128.0')).toBeInTheDocument();
   });
 });

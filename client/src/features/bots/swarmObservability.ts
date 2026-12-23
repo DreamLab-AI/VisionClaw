@@ -6,6 +6,7 @@
 // unit-testable without React. The panel that renders these is
 // `SwarmObservabilityPanel`.
 
+import { isActiveState } from './agentState';
 import type { BotsAgent } from './types/BotsTypes';
 
 /** The subset of `BotsData` this module needs (kept structural to avoid a
@@ -69,7 +70,7 @@ export function computeSwarmSummary(input: SwarmObservabilityInput | null | unde
   const agentCount = agents.length;
   const activeAgents =
     metrics?.activeAgents ??
-    agents.filter((a) => a.status === 'active' || a.status === 'busy').length;
+    agents.filter((a) => isActiveState(a.status)).length;
 
   const completedTasks = metrics?.completedTasks ?? sum(agents.map((a) => a.tasksCompleted));
   const totalTasks =

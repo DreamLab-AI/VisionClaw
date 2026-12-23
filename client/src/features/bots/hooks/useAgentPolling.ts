@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { agentPollingService, AgentSwarmData, PollingConfig } from '../services/AgentPollingService';
 import type { BotsAgent, BotsEdge } from '../types/BotsTypes';
+import { figure, reportedFigures } from '../agentFigures';
+import { rosterStatus } from '../agentState';
 import { createLogger } from '../../../utils/loggerConfig';
 import { agentTelemetry } from '../../../telemetry/AgentTelemetry';
 import { badgeFromNodeMetadata, edgeInfoFromWire } from '../chain/chainPayments';
@@ -20,12 +22,6 @@ export function isGenuineAgentNode(node: AgentSwarmData['nodes'][number]): boole
   return node.type === 'agent' || node.type === 'bot';
 }
 
-/** A numeric metadata field, or undefined when the producer did not send a number. */
-function figure(value: string | undefined): number | undefined {
-  const n = parseFloat(value ?? '');
-  return Number.isFinite(n) ? n : undefined;
-}
-
 /** Transform the agent-population poll response into BotsAgents and edges. */
 export function transformAgentData(data: AgentSwarmData): {
   agents: BotsAgent[];
@@ -40,20 +36,19 @@ export function transformAgentData(data: AgentSwarmData): {
 
   const agents = agentNodes.map(node => {
     const agentType = node.metadata?.agent_type || node.type || 'specialist';
+    // The MCP client stamps `created_at` with the time of each poll, so an age of zero says nothing.
+    const age = figure(node.metadata?.age) || undefined;
 
     return {
       id: node.metadataId || String(node.id),
       name: node.label || `Agent-${node.id}`,
       type: agentType as BotsAgent['type'],
-      status: (node.metadata?.status || 'unknown') as BotsAgent['status'],
+      status: rosterStatus(node.metadata?.status),
       wireId: node.id,
-      cpuUsage: figure(node.metadata?.cpu_usage),
-      memoryUsage: figure(node.metadata?.memory_usage),
-      health: figure(node.metadata?.health),
-      workload: figure(node.metadata?.workload),
+      ...reportedFigures(node.metadata),
       tokens: figure(node.metadata?.tokens),
-      createdAt: node.metadata?.created_at || undefined,
-      age: figure(node.metadata?.age),
+      createdAt: (age !== undefined && node.metadata?.created_at) || undefined,
+      age,
       targetNodeId: figure(node.metadata?.target_node_id),
       swarmId: node.metadata?.swarm_id,
       parentQueenId: node.metadata?.parent_queen_id,

@@ -4,6 +4,9 @@ import { Card } from '../../design-system/components/Card';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../../design-system/components/Select';
 import { Button } from '../../design-system/components/Button';
 import { Input } from '../../design-system/components/Input';
+import { useAgentTargetStore } from '../../../store/agentTargetStore';
+import { agentState, stateColour } from '../agentState';
+import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
 import { createLogger } from '../../../utils/loggerConfig';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
@@ -66,6 +69,9 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   const selectedAgent: BotsAgent | null = selectedAgentId
     ? agents.find(a => a.id === selectedAgentId) ?? null
     : agents.find(a => a.id === pickedId) ?? agents[0] ?? null;
+  const wireId = selectedAgent?.wireId;
+  const lifecycle = useAgentTargetStore(s => (wireId === undefined ? undefined : s.agents.get(agentWireId(wireId))));
+  const state = agentState(lifecycle, selectedAgent ?? undefined);
 
   // A newly-selected agent may have a different interruptibility, so clear any
   // disclosed "not interruptible" state when the selection changes.
@@ -131,19 +137,6 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
     );
   }
 
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      active: 'bg-emerald-500/100',
-      busy: 'bg-yellow-500',
-      idle: 'bg-muted0',
-      error: 'bg-red-500/100',
-      initializing: 'bg-sky-500/100',
-      terminating: 'bg-purple-500',
-      offline: 'bg-gray-800'
-    };
-    return colors[status] || 'bg-muted0';
-  };
-
   const formatDuration = (ms: number) => {
     const seconds = Math.floor(ms / 1000);
     const minutes = Math.floor(seconds / 60);
@@ -182,11 +175,11 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
           <div className="space-y-4">
             {}
             <div className="flex items-center gap-3">
-              <div className={`w-3 h-3 rounded-full ${getStatusColor(selectedAgent.status)}`} />
+              <div data-testid="agent-state-dot" aria-hidden="true" className="w-3 h-3 rounded-full" style={{ background: stateColour(state) }} />
               <div>
                 <h4 className="font-semibold">{selectedAgent.name || selectedAgent.id}</h4>
                 <p className="text-sm text-muted-foreground">
-                  {selectedAgent.type} • {selectedAgent.status}
+                  {selectedAgent.type} • {state}
                 </p>
               </div>
             </div>
@@ -197,10 +190,12 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
               {([
                 ['Health', selectedAgent.health, '%'],
                 ['Success Rate', selectedAgent.successRate, '%'],
-                ['CPU Usage', selectedAgent.cpuUsage, '%'],
-                // Every producer reports memory in megabytes (agent_monitor_actor.rs).
-                ['Memory Usage', selectedAgent.memoryUsage, ' MB'],
-              ] as const).map(([label, value, unit]) => value !== undefined && (
+                [selectedAgent.containerFigures ? 'Container CPU' : 'CPU Usage', selectedAgent.cpuUsage, '%'],
+                // Only the container's memory has a stated unit; the MCP and REST producers name none.
+                selectedAgent.containerFigures
+                  ? ['Container Memory', selectedAgent.memoryUsage, ' MB']
+                  : ['Memory Usage', selectedAgent.memoryUsage, ''],
+              ] as Array<[string, number | undefined, string]>).map(([label, value, unit]) => value !== undefined && (
                 <div key={label} className="bg-muted rounded p-3">
                   <div className="text-xs text-muted-foreground">{label}</div>
                   <div className="text-lg font-semibold">{value.toFixed(1)}{unit}</div>

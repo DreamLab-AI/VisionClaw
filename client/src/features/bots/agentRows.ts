@@ -4,6 +4,7 @@
  */
 import { nameplateText } from './agentNames';
 import type { AgentActionFeedEntry } from './agentFeedEntry';
+import { agentState, isFinishedState } from './agentState';
 import { agentWireId, isVirtualAgentId, livePresence } from './virtualAgents';
 import type { MarkerRegistry } from './agentMarkerPass';
 import type { AgentInfo } from '../../store/agentTargetStore';
@@ -26,8 +27,7 @@ export interface AgentRow {
   targetNodeId?: number;
 }
 
-/** States that count as doing something. */
-export const isActiveState = (state: string): boolean => state === 'active' || state === 'busy' || state === 'working';
+export { isActiveState } from './agentState';
 
 export function buildAgentRows(
   roster: readonly BotsAgent[],
@@ -49,14 +49,13 @@ export function buildAgentRows(
   const row = (wireId: number | undefined, record: BotsAgent | undefined): AgentRow => {
     const live = wireId !== undefined && livePresence(wireId, registry.seenAt, now);
     const info = live ? registry.agents.get(wireId) : undefined;
-    const recorded = record && record.status !== 'unknown' ? record.status : undefined;
-    const state = info?.state === 'done' ? 'done' : recorded ?? (info ? 'working' : 'unknown');
+    const state = agentState(info, record);
     const targetNodeId = (live ? registry.targets.get(wireId) : undefined) || record?.targetNodeId || undefined;
 
     // An intent belongs to the action that declared it: not to a finished agent, nor once it has moved on.
     const last = live ? latest.get(wireId) : undefined;
     const moved = !!last?.targetNodeId && targetNodeId !== undefined && last.targetNodeId !== targetNodeId;
-    const intent = state === 'done' ? undefined
+    const intent = isFinishedState(state) ? undefined
       : (moved ? undefined : last?.intent) ?? record?.declaredIntent ?? record?.currentTask;
 
     return {
