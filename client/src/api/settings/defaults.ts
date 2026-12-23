@@ -328,7 +328,7 @@ export const DEFAULT_EDGES_SETTINGS = {
 
 export const DEFAULT_LABELS_SETTINGS = {
   enableLabels: true,
-  textColor: '#676565',
+  textColor: '#F2F5F8',
   textResolution: 32,
   textPadding: 0.3,
   billboardMode: 'camera' as const,

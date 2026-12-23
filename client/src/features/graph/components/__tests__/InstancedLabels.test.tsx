@@ -1,0 +1,119 @@
+/**
+ * InstancedLabels on hand-driven frames (ADR-2186): what is drawn at overview,
+ * for a selected node, and while the camera moves.
+ */
+import React, { useEffect, useRef } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, act, cleanup } from '@testing-library/react';
+import * as THREE from 'three';
+
+const subs = new Set<React.MutableRefObject<() => void>>();
+const camera = new THREE.PerspectiveCamera(50, 1600 / 900, 0.1, 1e5);
+vi.mock('@react-three/fiber', () => ({
+  useThree: () => ({ camera, size: { width: 1600, height: 900 } }),
+  useFrame: (cb: () => void) => {
+    const ref = useRef(cb);
+    ref.current = cb;
+    useEffect(() => { subs.add(ref); return () => { subs.delete(ref); }; }, []);
+  },
+}));
+
+const live = vi.hoisted(() => ({ geometry: null as unknown }));
+vi.mock('../../../../rendering/text/createTextMaterial', () => ({
+  createTextUniforms: () => ({ uAtlas: { value: null }, uCamRight: { value: new THREE.Vector3() }, uCamUp: { value: new THREE.Vector3() } }),
+  createTslTextMaterial: async (_u: unknown, geometry: unknown) => { live.geometry = geometry; return new THREE.MeshBasicMaterial(); },
+}));
+// jsdom has no 2D canvas: every glyph half an em wide, its char code as the u coordinate.
+vi.mock('../../../../rendering/text/GlyphAtlas', () => ({
+  createGlyphAtlas: () => ({
+    texture: null, lineHeight: 1.1, atlasSize: 1024, fontSize: 48,
+    metrics: { get: (c: string) => ({ u: c.codePointAt(0), v: 0, w: 0.02, h: 0.05, advance: 0.5, xOffset: 0, yOffset: 0 }) },
+  }),
+}));
+
+// Under react-dom the mesh ref is an element without userData.
+vi.mock('../../../../rendering/renderFaults', async (orig) => ({
+  ...(await orig<typeof import('../../../../rendering/renderFaults')>()), onRenderFault: () => {}, onPipelineError: () => {},
+}));
+
+import { InstancedLabels, titleColor } from '../InstancedLabels';
+import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
+import type { Node as GraphNode } from '../../managers/graphDataManager';
+
+const NODES = [-60, 0, 60].map((x, i) => ({
+  id: String(i), label: `Title${i}`, position: { x, y: 0, z: 0 }, metadata: { source_domain: 'robotics', quality: 0.8 },
+}) as unknown as GraphNode);
+const indexMap = new Map(NODES.map((n, i) => [String(n.id), i]));
+const positions = { current: Float32Array.from([-60, 0, 0, 0, 0, 0, 60, 0, 0]) };
+let now = 1000;
+
+function drawn(): string {
+  const g = live.geometry as THREE.InstancedBufferGeometry;
+  const uv = g.getAttribute('aUVRect');
+  let out = '';
+  for (let i = 0; i < g.instanceCount; i++) out += String.fromCodePoint(uv.getX(i));
+  return out;
+}
+const tick = (ms = 300) => { now += ms; act(() => { subs.forEach((s) => s.current()); }); };
+
+async function mount(): Promise<void> {
+  await act(async () => {
+    render(
+      <InstancedLabels
+        nodes={NODES} nodeIdToIndexMap={indexMap} nodePositionsRef={positions} labelPositionsRef={{ current: [] }}
+        settings={{ visualisation: { graphs: { knowledge: { labels: { enableLabels: true, showMetadata: true } } } } }}
+        graphMode="knowledge_graph" perNodeVisualModeMap={new Map()} connectionCountMap={new Map()} hierarchyMap={new Map()}
+        graphTypeVisuals={undefined} ssspResult={null}
+      />,
+    );
+  });
+  tick(); tick();
+}
+
+describe('InstancedLabels', () => {
+  beforeEach(() => {
+    now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    camera.position.set(0, 0, 200); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+    highlightMask.setIndexResolver(() => indexMap);
+    highlightMask.clearAll();
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); subs.clear(); });
+
+  it('draws titles only at overview', async () => {
+    await mount();
+    expect(drawn().match(/Title\d/g)?.sort()).toEqual(['Title0', 'Title1', 'Title2']);
+    expect(drawn()).not.toContain('link');
+    expect(drawn()).not.toContain('robotics');
+  });
+
+  it('adds the metadata lines to a selected node only', async () => {
+    await mount();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    expect(drawn().match(/link/g)).toHaveLength(1);
+    expect(drawn().startsWith('Title1')).toBe(true);
+  });
+
+  it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {
+    await mount();
+    const g = live.geometry as THREE.InstancedBufferGeometry;
+    const before = g.instanceCount;
+    expect(before).toBeGreaterThan(0);
+    for (let i = 0; i < 20; i++) {
+      camera.position.x += 5;
+      positions.current[0] = -60 - i;
+      tick(16);
+      expect(g.instanceCount).toBe(before);
+    }
+    const at = Array.from({ length: before }, (_, i) => g.getAttribute('aLabelPos').getX(i));
+    expect(at).toContain(-79);
+    positions.current[0] = -60;
+  });
+
+  it('titles are near-white unless the user picked a colour', () => {
+    expect(titleColor(undefined)).toBe('#F2F5F8');
+    expect(titleColor('#676565')).toBe('#F2F5F8');
+    expect(titleColor('#ff0000')).toBe('#ff0000');
+  });
+});

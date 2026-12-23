@@ -14,6 +14,35 @@ export interface GlyphInstance {
 // Fallback metrics for characters not in the atlas
 const FALLBACK_ADVANCE = 0.5;
 
+/** Distance between line tops, in glyph heights. */
+export const LINE_SPACING = 1.3;
+
+/** Advance width of `text` in ems, as the layouts below step it. */
+export function measureEm(text: string, atlas: GlyphAtlasResult): number {
+  let w = 0;
+  for (const char of text) w += atlas.metrics.get(char)?.advance ?? FALLBACK_ADVANCE;
+  return w;
+}
+
+const ELLIPSIS = '...';
+/** Longest title drawn whatever the width allows. */
+const MAX_TITLE_CHARS = 40;
+
+/** Shorten a title to `maxEm`, ending in an ellipsis rather than mid-word. */
+export function fitTitle(text: string, atlas: GlyphAtlasResult, maxEm: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= MAX_TITLE_CHARS && measureEm(text, atlas) <= maxEm) return text;
+  const room = maxEm - measureEm(ELLIPSIS, atlas);
+  let kept = '';
+  let w = 0;
+  for (const char of chars.slice(0, MAX_TITLE_CHARS - ELLIPSIS.length)) {
+    w += atlas.metrics.get(char)?.advance ?? FALLBACK_ADVANCE;
+    if (w > room) break;
+    kept += char;
+  }
+  return kept.trimEnd() + ELLIPSIS;
+}
+
 /**
  * Convert multi-line label text into positioned glyph instances.
  * Each glyph gets a local offset from the label's anchor point (center-top).
@@ -73,7 +102,7 @@ export function layoutText(
       accumulated += m.advance * scale;
     }
 
-    lineOffsetY += glyphHeight * 1.3;
+    lineOffsetY += glyphHeight * LINE_SPACING;
   }
 
   return result;
@@ -173,7 +202,7 @@ export function layoutTextInline(
       glyphIdx++;
     }
 
-    lineOffsetY += glyphHeight * 1.3;
+    lineOffsetY += glyphHeight * LINE_SPACING;
   }
 
   return glyphIdx - offset;
