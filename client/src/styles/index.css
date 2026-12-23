@@ -8,9 +8,6 @@
 /* Tailwind CSS v4 - must come first for @apply to work */
 @import "tailwindcss";
 
-/* External styles */
-@import '@radix-ui/themes/styles.css';
-
 /* Custom styles (after Tailwind so @apply works) */
 @import './base.css';
 @import './tailwind-utilities.css';

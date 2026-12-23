@@ -16,9 +16,6 @@ export default defineConfig(({ mode }) => {
     'process.env.BYPASS_WEBGL': JSON.stringify(process.env.BYPASS_WEBGL || 'false'),
     'process.env': JSON.stringify({}), // Fallback for any other process.env access
   },
-  optimizeDeps: {
-    include: ['@getalby/sdk']
-  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
