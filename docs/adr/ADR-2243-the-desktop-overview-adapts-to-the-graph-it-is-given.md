@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d59f65a13c9ea7715f8c290e35f8839829f055d8
+verified_commit: c81c1a75d2b6ea0f809949a21a793a32858c13cf
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2189]
 owner: jjohare
