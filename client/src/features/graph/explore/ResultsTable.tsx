@@ -13,6 +13,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ExploreStore } from './exploreStore';
 import type { NodeColumns } from './tableSchema';
+import { downloadCsv, rowsToCsv } from './exportCsv';
 import { cellText, defaultDirection, sortRows, type Sort, type SortKey } from './resultRows';
 
 export const ROW_HEIGHT = 38;
@@ -38,6 +39,10 @@ const css = {
     background: 'transparent', border: 0, padding: '2px 0', color: 'inherit', font: 'inherit', fontSize: 11,
     cursor: 'pointer', opacity: on ? 1 : 0.7, fontWeight: on ? 600 : 400,
   }),
+  export: {
+    background: 'rgba(255,255,255,0.08)', color: 'inherit', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 4,
+    padding: '2px 8px', cursor: 'pointer', fontSize: 11,
+  } as React.CSSProperties,
   scroller: { overflowY: 'auto', position: 'relative' } as React.CSSProperties,
   row: (at: number, active: boolean): React.CSSProperties => ({
     position: 'absolute', top: at * ROW_HEIGHT, left: 0, right: 0, height: ROW_HEIGHT, boxSizing: 'border-box',
@@ -143,7 +148,13 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({ store, table, gridRe
     <section aria-label="Results" data-testid="explore-results">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
         <strong>Results</strong>
-        <span style={{ opacity: 0.7 }}>{nf.format(rows.length)}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ opacity: 0.7 }}>{nf.format(rows.length)}</span>
+          <button type="button" style={css.export} disabled={rows.length === 0} title="Save these rows, in this order"
+            onClick={() => downloadCsv(rowsToCsv(table, rows), `visionclaw-nodes-${new Date().toISOString().slice(0, 10)}.csv`)}>
+            Export CSV
+          </button>
+        </span>
       </div>
       <div
         ref={ref}
