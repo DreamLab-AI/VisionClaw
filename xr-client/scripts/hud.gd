@@ -66,6 +66,10 @@ const NG_PAGE_BASE: String = "https://narrativegoldmine.com/api/pages/"
 const DOC_TIMEOUT_SEC: float = 10.0
 const DOC_SCROLL_STEP: int = 140
 var _doc_title: String = ""
+const TAP_HINT_CONTROLLERS := "Tap the beat — or press B/Y, or click the centre of the left trackpad/stick"
+# Bare hands, not controllers, are in use (set_bare_hands).
+var _bare_hands: bool = false
+var _help_text: RichTextLabel = null
 
 # --- Layout constants --------------------------------------------------------
 const XRTheme = preload("res://scripts/xr_theme.gd")
@@ -1134,7 +1138,7 @@ func _build_graph_query_box() -> VBoxContainer:
 	var region := _scroll_region(300)
 	_query_vars_list = VBoxContainer.new()
 	_query_vars_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_query_vars_list.add_child(_mk_label("(mark nodes with the wand MENU button)", "Marked query variables appear here"))
+	_query_vars_list.add_child(_mk_label("(mark nodes from their own menu)", "Marked query variables appear here"))
 	(region.get_meta("scroll") as ScrollContainer).add_child(_query_vars_list)
 	page.add_child(region)
 	var btns := _grid(2)
@@ -1549,10 +1553,10 @@ func _key_sections() -> Array:
 			[[KEY_EDGE_SUBCLASS], "Subclass-of", "Ontology subclass / hierarchy edge"],
 			[[KEY_EDGE_INFERRED], "Inferred", "Edge inferred by the reasoner, not asserted"],
 		]},
-		{"title": "Wand and panel", "rows": [
-			[[KEY_RAY_IDLE], "Ray idle", "Wand ray while tracking"],
-			[[KEY_RAY_ACTIVE], "Ray firing", "Wand ray as the trigger pulls"],
-			[[KEY_PANEL_HOVER], "Panel hover", "This panel when a wand is near enough to grab it"],
+		{"title": "Pointer and panel", "rows": [
+			[[KEY_RAY_IDLE], "Ray idle", "The ray of a controller or hand while it is tracked"],
+			[[KEY_RAY_ACTIVE], "Ray firing", "The ray as you pull the trigger or pinch"],
+			[[KEY_PANEL_HOVER], "Panel hover", "This panel when a controller or hand is near enough to grab it"],
 			[[KEY_PANEL_GRAB], "Panel grabbed", "This panel while being carried"],
 		]},
 		{"title": "Agent avatars", "rows": [
@@ -1724,7 +1728,7 @@ func _build_beat_row() -> HBoxContainer:
 	_beat_label.clip_text = true
 	_beat_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_beat_label)
-	_beat_tap_button = _action_btn("Tap", "beat_tap", "Tap the beat — or press B/Y, or click the centre of the left trackpad/stick")
+	_beat_tap_button = _action_btn("Tap", "beat_tap", TAP_HINT_CONTROLLERS)
 	_beat_tap_button.name = "BeatTap"
 	_beat_tap_button.size_flags_horizontal = Control.SIZE_FILL
 	row.add_child(_beat_tap_button)
@@ -1764,15 +1768,60 @@ func _build_help_page() -> VBoxContainer:
 	rt.fit_content = true
 	rt.scroll_active = false
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rt.set_meta(HINT_META, "Every wand binding")
+	rt.set_meta(HINT_META, "Everything a controller or a bare hand can do; follows what is in use")
 	rt.text = _cheat_sheet_bbcode()
+	_help_text = rt
 	(region.get_meta("scroll") as ScrollContainer).add_child(rt)
 	page.add_child(region)
 	return page
 
 
+## Tells the panel what is in use, so its help and hints name gestures or buttons to match.
+func set_bare_hands(on: bool) -> void:
+	_bare_hands = on
+	if _help_text != null:
+		_help_text.text = _cheat_sheet_bbcode()
+	if _beat_tap_button != null:
+		_beat_tap_button.set_meta(HINT_META, "Tap the beat" if on else TAP_HINT_CONTROLLERS)
+
+
+func _hand_rows() -> Array[Array]:
+	return [
+		["[b][color=#79dfef]NODE[/color][/b]", ""],
+		["Point at a node", "Show its name"],
+		["Pinch on a node", "Select it; keep pinching to carry the node"],
+		["…open your fingers", "Lets go; the node rejoins the physics"],
+		["Pinch twice on a node", "Open its page card"],
+		["Pinch on a link between boxes", "Go to the link's far end"],
+		["Thumb to MIDDLE finger on a node", "Node menu (mark variable…)"],
+		["Thumb to MIDDLE finger on empty space", "List of top nodes to teleport to"],
+		["", ""],
+		["[b][color=#79dfef]BOXES[/color][/b]", ""],
+		["Pinch on a box frame", "Focus that box"],
+		["Fist on a box frame", "Move the box"],
+		["Fist on a corner handle", "Resize the box"],
+		["", ""],
+		["[b][color=#79dfef]GRAPH[/color][/b]", ""],
+		["BOTH fists", "Seize the whole graph"],
+		["  hands apart / together", "Scale"],
+		["  twist your hands", "Rotate"],
+		["  move hands together", "Carry"],
+		["", ""],
+		["[b][color=#79dfef]PANEL & MOVE[/color][/b]", ""],
+		["Hold an open palm to your face", "Bring this panel in front of you"],
+		["Fist while near this panel", "Pick up & move the panel"],
+		["Touch a button, or point and pinch", "Click it"],
+		["Pinch at the floor, then let go", "Teleport there"],
+		["Pinch at nothing and pull sideways", "Turn"],
+	]
+
+
 func _cheat_sheet_bbcode() -> String:
-	var rows: Array[Array] = [
+	return _rows_bbcode(_hand_rows() if _bare_hands else _controller_rows())
+
+
+func _controller_rows() -> Array[Array]:
+	return [
 		["[b][color=#79dfef]NODE[/color][/b]", ""],
 		["Point at a node", "Show its name"],
 		["Trigger on a node", "Select it; keep it pulled to carry the node"],
@@ -1802,6 +1851,9 @@ func _cheat_sheet_bbcode() -> String:
 		["[b][color=#79dfef]BEAT[/color][/b]", ""],
 		["B/Y, or click the LEFT pad/stick centre", "Tap the tempo (Session tab shows it)"],
 	]
+
+
+func _rows_bbcode(rows: Array[Array]) -> String:
 	var lines: Array[String] = []
 	for r: Array in rows:
 		if String(r[1]).is_empty():
@@ -2294,7 +2346,7 @@ func set_marked_vars(rows: Array) -> void:
 	for c in _query_vars_list.get_children():
 		c.queue_free()
 	if rows.is_empty():
-		_query_vars_list.add_child(_mk_label("(mark nodes with the wand MENU button)", "Marked query variables appear here"))
+		_query_vars_list.add_child(_mk_label("(mark nodes from their own menu)", "Marked query variables appear here"))
 		call_deferred("_update_scroll_arrows")
 		return
 	for r: Variant in rows:
