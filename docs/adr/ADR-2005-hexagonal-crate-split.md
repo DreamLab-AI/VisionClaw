@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -635,3 +635,14 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 No crate, dependency or module moved.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. Governed changes since `2a820b9ce`:
+
+- `src/actors/`: the physics freeze and the single `wake`, the per-client node sets described above, the clustering and anomaly actors translating GPU slots to node ids once, and the supervisor announcing a graph only after it is replaced.
+- `crates/visionclaw-actors/src/messages/`: the position snapshot's messages are gone; `AnomalyParams.radius`, `PerformGPUClustering.automatic`, `HeldTopology` and `StoredLinkedPageScope` are new or changed. All are plain data.
+
+No crate, workspace member or dependency between crates moved.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

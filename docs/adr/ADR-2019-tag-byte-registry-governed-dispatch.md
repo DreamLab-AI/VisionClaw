@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -344,3 +344,9 @@ Branch `revamp/stream-delivery`. Governed changes since `ef618c814`:
 - `src/utils/binary_protocol.rs`: `NodeClassFlags::is_empty`, and the encoder writes its fields through `as_chunks_mut`. No tag byte, and no byte of any frame, changes.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were. No tag byte is allocated or changed.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

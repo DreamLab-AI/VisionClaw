@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -128,3 +128,14 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Amendment — 2026-12-23: three more buffers in the table, and what a graph change now resets (re-verified at `79ce9dde5`)
+
+- `buffers.rs`: `repulsion_out_x`, `_y` and `_z`, the output of the all-pairs repulsion kernel, are declared in `graph_sized_buffers!` with one element per node. `FIXED_EXTENT` still lists 15.
+- A graph change also restarts the temperature decay, and an upload marks the spatial grid stale so that no later reader uses cells of the old layout.
+- `community.rs`: levels are compared by modularity at the requested resolution. The label capacity checks are unchanged.
+- `zero_buffer` is removed. The harness gained the all-pairs path and `g_force_extras`.
+
+SSSP, its validation and its default are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

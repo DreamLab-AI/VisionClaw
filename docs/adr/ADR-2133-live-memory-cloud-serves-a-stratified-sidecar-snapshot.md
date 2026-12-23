@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 280c7c95971cf7b07fa848c3426e3574fb761335
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -301,3 +301,9 @@ The decision holds.
 ## Re-verification — 2026-12-23 (`280c7c959`)
 
 Branch `revamp/client-connection`. The one governed change since `bf02b0977` is in `GraphCanvas.tsx`: it mounts `KeepView`, which carries the camera across a rebuild of the canvas after a lost graphics device. `EmbeddingCloudLayer` is mounted as before, with the same setting. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `GraphCanvas.tsx`: the image role now wraps only the canvas, the wisp and fog opacity settings are passed on, and `KeepView` is mounted as noted above. `EmbeddingCloudLayer` is mounted as before.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

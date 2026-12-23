@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -332,3 +332,9 @@ Branch `revamp/stream-delivery`. Governed changes since `eba81532a`:
 The record is still 52 bytes with the same fields in the same places. `the_map_encoder_gives_the_scanning_encoders_bytes` compares it with the previous encoder, kept in the tests, over every overlap of classes; `the_v5_envelope_is_purely_additive_over_the_real_v3_body` and the shared V3 fixture pass. The server has no other position encoder, so it sends only V5 frames; the decoder still accepts a bare V3 one.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

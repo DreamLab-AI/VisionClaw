@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1b3873f23f6b668e64d709842dfff016ec8e13e7
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -186,3 +186,9 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 - `src/actors/client_coordinator_actor.rs`: node sets, eviction, the `filter_update` answer, and the removal of the disconnected-client queue and voice relay. `relay_text_to_pubkey` is identical (compared with `origin/main` by diff) and `relay_reaches_only_the_same_pubkeys_other_sessions` passes. A client that stops reading is now closed after its stall timeout in more cases; like any closed session it then gets no relays.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`: the per-client node sets, now computed off the actor's thread, and the graph sent before its counts. `relay_text_to_pubkey` is untouched.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

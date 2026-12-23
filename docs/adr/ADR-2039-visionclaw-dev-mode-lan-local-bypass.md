@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -256,3 +256,9 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/settings/auth_extractor.rs`: the caller also carries whether its key is on the power-user list, which pinning asks; the development bypass sets it, as it did before. The conditions of `try_dev_bypass` are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `src/handlers/socket_flow_handler/filter_auth.rs`: the merge brings in the stored-role and sign-in changes made on the branches. `try_dev_bypass` and its compile-time and run-time conditions are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

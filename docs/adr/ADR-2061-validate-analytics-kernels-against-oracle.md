@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -308,3 +308,15 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
 `docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The trust table is unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Amendment — 2026-12-23: the server's outlier analysis is a second, staged version with its own oracle test (re-verified at `79ce9dde5`)
+
+Governed changes since `f6ab36f32`:
+
+- `gpu_clustering_kernels.cu`: LOF now runs as `lof_knn_kernel`, `lof_density_kernel` and `lof_score_kernel`, over exact neighbours from every pair. `compute_lof_kernel`, which this record's LOF text describes, stays only for its conformance test; the server does not launch it.
+- `analytics_oracle_conformance.rs`: `adr_2061_staged_lof_matches_oracle` holds the staged kernels to the same CPU reference. Commit `21ee03815` reports agreement to 4e-7 on 601 points.
+- `docs/GPU-wire-abi.md` 0.1.12: the trust table has a row for each version.
+
+So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood) are those of the older kernel. The staged one takes `k` up to 32 and keeps 64 neighbours, ties included.
+
+**The decision holds:** the kernel the server runs has an oracle test. Checked by reading the diff; the GPU tests were not run for this stamp.

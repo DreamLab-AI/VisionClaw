@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -455,3 +455,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. No edge or label is written differently. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`: the freeze switch, the single `wake`, and what a graph change resets. How a hierarchical edge is recognised and ranked is unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

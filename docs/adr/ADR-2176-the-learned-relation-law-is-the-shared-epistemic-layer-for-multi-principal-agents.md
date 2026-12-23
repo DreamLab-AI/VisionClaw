@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -166,3 +166,9 @@ Branch `revamp/stream-delivery`. Governed changes since `6fde3c088`:
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` reports sync errors. `docs/DATA-authority-erasure.md`: two more receivers of a transcript are named. The decision, still proposed, does not depend on either. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+`docs/DATA-authority-erasure.md` 0.2.6: line citations only. `src/handlers/api_handler/graph/mod.rs`: the changes noted above, and the REST graph asks the shared filter through `ClientFilter::admits`.
+
+The decision, still proposed, does not depend on either. Checked by reading the diff; no test was run for this stamp.

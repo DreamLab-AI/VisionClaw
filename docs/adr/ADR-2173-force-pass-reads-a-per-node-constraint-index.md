@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -92,3 +92,12 @@ This stamp covers the ADR-2192 amendment above at the merge with main. `constrai
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -- src/actors/gpu/force_compute_actor.rs src/utils/unified_gpu_compute/execution.rs src/utils/unified_gpu_compute/memory.rs`). The per-node constraint index, `g_constraint_index`, the kernel arities (30 and 29) and the change-only upload are untouched; the kernel launch only changes which buffer feeds the FA2 repulsion pointer (`repulsion_strength`, ADR-2204 S4a, no signature change). **The live-shape figures are out of date.** The "96,742 constraints" (20,000 of them sibling alignment, per the comment in `execution.rs`) and the 9.7 ms / 29 ms step times were measured before `06f78f2d4` (ADR-2204 D5) deleted sibling alignment and stopped the Whelk `subClassOf`/`partOf` closure reaching the constraint mapper, so the live constraint set is smaller and its per-node lists shorter than the synthetic set here; the bit-identical and speed-up results stand for a graph of that shape but are no longer the live shape. Constraints are also now addressed by compact node id (`5407bd48c`). The hub-knee figures are unaffected. Not run: GPU tests.
+
+## Amendment — 2026-12-23: both kernels reach the index through one body, and some figures are of their date (re-verified at `79ce9dde5`)
+
+- **Where the loop is.** `force_pass_kernel` and `force_pass_with_stability_kernel` are launchers around `write_node_force`, which walks the node's own constraint list. `g_constraint_index`, the arities (30 and 29) and the change-only upload are unchanged.
+- **Nodes at rest.** The stability kernel no longer skips a node because its own velocity is small; the whole-graph skip stays. So a constraint on a still node acts on every step that runs. No step runs while `physics.enabled` is off, so "active on every step" means every step taken.
+- **What is left of the step.** "The remaining 9.5 ms is repulsion and springs" was measured before the all-pairs repulsion path (`RepulsionPath::choose`), which replaces the grid walk when the grid has few cells or the graph is small. The live step has not been measured again here.
+- **Lines.** The Decision's line numbers are those of `e2afd65d6`. In `force_compute_actor.rs` now: `replace_constraint_cache` `:1994`, `sync_constraints` `:2036` (called at `:2105`), and the two places a new engine marks the set pending, `:1066` and `:4142`.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

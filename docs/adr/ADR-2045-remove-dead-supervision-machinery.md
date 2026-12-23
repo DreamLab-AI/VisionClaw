@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -291,3 +291,9 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/actors/graph_service_supervisor.rs`: it announces a graph change after the graph is replaced. `tests/orchestration_improvements_test.rs`: the field noted above. The supervisor still restarts nothing, and the removed machinery has not returned.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
