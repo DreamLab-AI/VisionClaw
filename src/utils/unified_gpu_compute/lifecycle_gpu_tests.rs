@@ -956,7 +956,6 @@ fn community_runs_leave_physics_running_as_the_graph_changes_size() {
         PRODUCTION_CAPACITY,
         &g.ptx,
         Some(&clustering),
-        None,
     )
     .expect("engine");
     let mut params = SimulationParams::from(&PhysicsSettings::default());
