@@ -173,6 +173,8 @@ export const SettingsPanel: React.FC = () => {
       inert={!openPanel}
       data-testid="settings-panel"
       data-open={openPanel}
+      // The camera frames the graph, and labels are placed, clear of the open panel.
+      data-scene-occluder={openPanel ? '' : undefined}
       className="fixed left-4 top-4 z-40 w-[380px] max-w-[92vw] flex overflow-hidden"
       style={{
         // ADR-2189 §4: end just above the dock, whatever its height.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -468,8 +468,28 @@ The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client line citation moved by one line (the acknowledgement send). The Codescape rows and the frozen wire are unchanged. **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who may enter a presence room, close code 4410 and how the `0x43` fan-out is timed (ADR-2236, ADR-2237). The frame layouts, the frozen position wire and everything said of Codescape are unchanged. Codescape is not touched.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `docs/PROTOCOL-registry.md` gains one rule on node holds while physics is off. The frozen position wire and everything said of Codescape are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`docs/PROTOCOL-registry.md` 0.1.32: one clause on the initial layout when physics is off (ADR-2241). The frozen position wire and everything said of Codescape are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+`docs/PROTOCOL-registry.md` carries the initial-layout entry as 0.1.32 and presence as 0.1.33. The Codescape rows and the frozen wire are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

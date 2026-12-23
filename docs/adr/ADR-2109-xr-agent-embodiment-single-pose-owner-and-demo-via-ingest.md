@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -321,3 +321,33 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is still no demo branch in the scene.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone. Agent state still arrives through `apply_agent_state_frame`, as this record describes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). `GraphScene.tscn` gains `PeersRoot`. Decision 1 now holds for people as well as agents: neither is under `GraphRoot`. `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is no demo branch.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`binary_protocol.rs`, `render_store.rs`: `77358b7fc` removes functions and signals that nothing called, among them `apply_agent_state`, which Decision 5 names and which nothing has called since the demo moved to the server. `graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `agent_choreography.gd` is still the only writer of an agent's pose, and `AgentsRoot` is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`graph_scene.gd`: for bare hands only, what is sent as this user's hand pose, when travel may start, when the panel may be picked up or summoned, and release on loss of focus; lowered bare hands no longer start gaze-dwell selection. The pose message is unchanged, and `agent_choreography.gd` is still the only writer of an agent's pose.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+Bare hands (ADR-2242), the shared room (ADR-2237) and the new avatars meet in `graph_scene.gd` and `GraphScene.tscn`. `agent_choreography.gd` is still the only writer of an agent's pose.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.

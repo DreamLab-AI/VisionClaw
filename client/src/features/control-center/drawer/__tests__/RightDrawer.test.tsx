@@ -28,6 +28,7 @@ vi.mock('../../../graph/components/NodeDetailPanel', () => ({
   },
 }));
 
+import { useMemoryCloudStore } from '../../../visualisation/memoryCloud/memoryCloudInstance';
 import { RightDrawer } from '../RightDrawer';
 
 function setCloud(enabled: boolean) {
@@ -48,6 +49,8 @@ function selectNode(label: string | null) {
 beforeEach(() => {
   useControlCenterUI.setState({ drawerTab: null, previousDrawerTab: null });
   setCloud(false);
+  useSettingsStore.setState({ authenticated: true });
+  useMemoryCloudStore.setState({ status: 'idle' });
 });
 afterEach(() => cleanup());
 
@@ -170,5 +173,44 @@ describe('RightDrawer', () => {
     expect(screen.getByRole('button', { name: 'Close node details' })).toBeInTheDocument();
     h.throwNode = false;
     err.mockRestore();
+  });
+
+  it('a signed-out visitor lands on Explore, not on a panel they cannot use', () => {
+    useSettingsStore.setState({ authenticated: false });
+    render(<RightDrawer />);
+    setCloud(true);
+    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
+    // Memory is still there for whoever asks for it
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
+    expect(useControlCenterUI.getState().drawerTab).toBe('memory');
+  });
+
+  it('gives an unasked-for Memory tab up to Explore once the server refuses the cloud, and only once', () => {
+    render(<RightDrawer />);
+    setCloud(true);
+    expect(useControlCenterUI.getState().drawerTab).toBe('memory');
+    act(() => useMemoryCloudStore.setState({ status: 'forbidden' }));
+    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
+    expect(useControlCenterUI.getState().drawerTab).toBe('memory');
+  });
+
+  it('closing a node does not bring back a Memory tab that was refused meanwhile', () => {
+    render(<RightDrawer />);
+    setCloud(true);
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: { nodeId: '1', label: 'A' } })); });
+    expect(useControlCenterUI.getState().drawerTab).toBe('node');
+    act(() => useMemoryCloudStore.setState({ status: 'forbidden' }));
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null })); });
+    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
+  });
+
+  it('leaves a Memory tab the user chose where it is when access is refused', () => {
+    render(<RightDrawer />);
+    setCloud(true);
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
+    act(() => useMemoryCloudStore.setState({ status: 'forbidden' }));
+    expect(useControlCenterUI.getState().drawerTab).toBe('memory');
   });
 });

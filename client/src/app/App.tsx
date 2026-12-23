@@ -4,6 +4,8 @@ import { useSettingsStore } from '../store/settingsStore';
 import { createLogger } from '../utils/loggerConfig';
 import MainLayout from './MainLayout';
 import { BotsDataProvider } from '../features/bots/contexts/BotsDataContext';
+import { useAgentActivityStore } from '../features/bots/agentActivityStore';
+import { useAgentTargetStore } from '../store/agentTargetStore';
 import { CommandPalette } from '../features/command-palette/components/CommandPalette';
 import { initializeCommandPalette } from '../features/command-palette/defaultCommands';
 import { registerSettingsCommands } from '../features/control-center/registry/paletteCommands';
@@ -38,6 +40,14 @@ function App() {
   useBotsWebSocketIntegration();
 
   useAutoBalanceNotifications();
+
+  // What agents did belongs to the session that watched it. These stores outlive the graph's components, so
+  // they are emptied when the person changes, not on every renewal of the same sign-in.
+  const pubkey = authenticated ? user?.pubkey : undefined;
+  useEffect(() => {
+    useAgentActivityStore.getState().clear();
+    useAgentTargetStore.getState().clear();
+  }, [pubkey]);
 
   // Update settings store with auth state and connect Solid WebSocket
   useEffect(() => {

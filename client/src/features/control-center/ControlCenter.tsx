@@ -191,13 +191,12 @@ const LegendSlot: React.FC = () => {
       right: drawerOpen ? 'calc(var(--cc-edge, 1rem) + var(--cc-drawer-width, min(380px, 100vw - 2rem)) + 0.5rem)' : 'var(--cc-edge, 1rem)',
       bottom: 'var(--cc-dock-clearance, 9rem)',
       maxWidth: 'min(280px, 40vw)',
-      maxHeight: '40vh',
-      overflowY: 'auto',
       zIndex: 'var(--cc-z-chrome, 40)' as unknown as number,
       pointerEvents: 'auto',
     }}
   >
-    <GraphLegend />
+    {/* The panel scrolls, not the slot: its box is what the camera and the labels keep clear of. */}
+    <GraphLegend style={{ maxHeight: '40vh', overflowY: 'auto' }} />
   </div>
   );
 };

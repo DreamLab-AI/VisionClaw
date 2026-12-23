@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -524,3 +524,27 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. The profiles and their flags are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The three profiles and their flags are unchanged. `PRESENCE_ADMIT_ANY_KEY` is off in all of them.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`demo-open` and `single-tenant` accept `viewer` or `editor` as the default role; `demo-open` also requires `PUBLIC_DEMO=read-only` (ADR-2245). There are still three profiles. Compose no longer matches `demo-open` by itself.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). No profile and no profile flag changes.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

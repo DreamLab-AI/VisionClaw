@@ -1,40 +1,39 @@
-# Android Permissions — VisionClaw XR
+# Android permissions: VisionClaw XR
 
-The Quest 3 APK requests the following permissions. Each is justified by the
-feature in `docs/PRD-008-xr-godot-replacement.md` it supports; removal of any
-breaks the corresponding feature.
+What the Quest app asks for, and which code uses it. The list is held to
+`export_presets.cfg` by `tests/unit/test_xr_config.gd`. Add a permission only together with
+the code that needs it (ADR-2242).
 
-## Meta Quest specific
+## Asked for
 
-| Permission | Why | PRD-008 ref |
+| Permission | Granted | Used by |
 |---|---|---|
-| `com.oculus.permission.HAND_TRACKING` | `XR_EXT_hand_tracking` extension required to drive `XrInteraction` ray cast and pinch detection from bare hands | §5.4 hand tracking row |
-| `com.oculus.permission.USE_SCENE` | `XR_FB_scene` + `XR_FB_scene_capture` for room-mesh occlusion of graph behind real walls | §5.4 scene mesh row |
-| `com.oculus.permission.USE_ANCHOR_API` | `XR_FB_spatial_entity` + `XR_FB_spatial_entity_storage` for graph-origin anchor persistence across sessions | §5.4 spatial anchors row |
+| `android.permission.INTERNET` | at install | The graph and presence sockets and the server's HTTP API |
+| `com.oculus.permission.HAND_TRACKING` | at install | The joints of bare hands (`scripts/hand_input.gd`). Without it only controllers work |
+| `android.permission.RECORD_AUDIO` | by the wearer, when they turn Mic on | Beat sync, opt-in (`scripts/beat_pulse.gd`, ADR-2134). Never requested at start |
+| `org.khronos.openxr.permission.OPENXR`, `OPENXR_SYSTEM` | at install | Added by Godot's OpenXR export so that the app can find the headset's OpenXR runtime |
 
-## Standard Android
+The manifest also declares the feature `oculus.software.handtracking` as **not required**
+(`addons/visionclaw_quest/`), so a wearer who has hand tracking off can still run the app
+with controllers.
 
-| Permission | Why | PRD-008 ref |
-|---|---|---|
-| `android.permission.INTERNET` | TLS WebSocket to `/wss` (graph) + `/ws/presence` and HTTPS to LiveKit token endpoint | §5.2 (binary protocol) + §5.5 (voice) |
-| `android.permission.RECORD_AUDIO` | (1) LiveKit microphone capture for spatial voice. (2) **Beat sync, opt-in** (ADR-2134 / WP8): when the wearer turns on the Session-tab Mic toggle, the headset listens for the music's tempo so the graph pulses on the beat. Requested at that press, never at start-up | §5.5 voice routing; ADR-2134 |
-| `android.permission.MODIFY_AUDIO_SETTINGS` | LiveKit AAR sets the audio mode for VoIP routing | §5.5 |
-| `android.permission.ACCESS_NETWORK_STATE` | Reconnect logic must observe network transitions to avoid burning battery on doomed retries | §11.1 |
-| `android.permission.ACCESS_WIFI_STATE` | Same as above | §11.1 |
-| `android.permission.WAKE_LOCK` | Maintain CPU during XR session — Horizon OS otherwise idles the CPU during periods where only the GPU is busy | G1 (90 fps) |
-| `android.permission.VIBRATE` | Haptic pulses on hand pinch / grab confirmation | §5.4 hand interaction row |
+## No longer asked for (ADR-2242)
 
-## Notes
+| Permission | Why it went |
+|---|---|
+| `com.oculus.permission.USE_SCENE` | There is no room-mesh occlusion in the app |
+| `com.oculus.permission.USE_ANCHOR_API` | There are no stored spatial anchors in the app |
+| `MODIFY_AUDIO_SETTINGS` | There is no voice call; the LiveKit transport is not built |
+| `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Reconnection is by timer and asks Android nothing |
+| `WAKE_LOCK` | The running OpenXR session keeps the headset awake |
+| `VIBRATE` | It is for a phone's motor. Controller haptics go through OpenXR |
 
-- **Microphone for beat sync (ADR-2134).**
-  - It is off by default. It needs a deliberate press of the Session-tab Mic toggle, and the runtime permission is requested only then. A denial leaves it off and says so on the HUD.
-  - While the mic is listening, a red `● MIC` badge shows in the HUD header on every tab.
-  - Captured audio goes to a muted capture bus, so it is never played back. It is held only as a rolling 8 s analysis window in memory, reduced to an onset envelope and a tempo estimate, and discarded. It is never recorded, written to storage or transmitted. Only the derived tempo (bpm, phase, confidence) drives the local pulse, and the mic clock is not relayed to other sessions.
-  - A tempo may drive the pulse only after two consecutive estimates agree at high confidence (≥ 0.6), so the wearer's speech does not lock a false beat.
-  - Turning the toggle off drops the buffered samples at once.
+Not asked for either: camera (the app offers no passthrough), location, storage.
 
-- **No camera permission.** Passthrough is rendered by the OpenXR runtime; the
-  app does not see camera frames.
-- **No location permission.** Spatial anchors are device-local and do not
-  derive from GPS.
-- **Scene mesh data stays on device** — see `docs/xr-godot-threat-model.md` A7.
+## Microphone for beat sync (ADR-2134)
+
+- It is off by default. It needs a deliberate press of the Session-tab Mic toggle, and the runtime permission is requested only then. A denial leaves it off and says so on the HUD.
+- While the mic is listening, a red `● MIC` badge shows in the HUD header on every tab.
+- Captured audio goes to a muted capture bus, so it is never played back. It is held only as a rolling 8 s analysis window in memory, reduced to an onset envelope and a tempo estimate, and discarded. It is never recorded, written to storage or transmitted. Only the derived tempo (bpm, phase, confidence) drives the local pulse, and the mic clock is not relayed to other sessions.
+- A tempo may drive the pulse only after two consecutive estimates agree at high confidence (≥ 0.6), so the wearer's speech does not lock a false beat.
+- Turning the toggle off drops the buffered samples at once.

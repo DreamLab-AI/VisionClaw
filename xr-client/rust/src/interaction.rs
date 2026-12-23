@@ -169,9 +169,6 @@ impl XrInteraction {
     #[signal]
     fn node_grabbed(node_id: u32, position: Vector3);
 
-    #[signal]
-    fn haptic_pulse(controller: i32, intensity: f32);
-
     #[func]
     fn create() -> Gd<Self> {
         Gd::from_init_fn(|base| Self {

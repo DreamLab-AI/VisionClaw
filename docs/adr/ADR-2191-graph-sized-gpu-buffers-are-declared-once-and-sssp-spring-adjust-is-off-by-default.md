@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -139,3 +139,39 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 SSSP, its validation and its default are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
+
+`lifecycle_gpu_tests.rs` gains one test: community runs on graphs that grow and shrink, with a physics step after each. The buffer table and the SSSP rules are unchanged.
+
+**The decision holds.** All 13 lifecycle tests passed under memcheck on an RTX A6000 with 0 errors.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The buffer table keeps its rules. The gate script no longer copies PTX for deleted modules, and the engine has one constructor.
+
+**The decision holds.** The lifecycle tests passed under memcheck on an RTX A6000 with 0 errors, on the branch that stacks on this one.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+The follow share reads the existing `pinned_mask` buffer. No graph-sized buffer is added, and the SSSP paths are untouched.
+
+**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) allocates its buffers through the existing declarations, and its test now uses the one engine constructor (`0f46c4fe4`).
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`construction.rs` moves one field, the engine's CUDA context reference, to the end of `UnifiedGPUCompute` so that it is released after everything that lives in the context; `lifecycle_gpu_tests.rs` gains the test for that. No buffer is added, removed or resized, and SSSP is unchanged.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The engine's context reference is released last, and the teardown test uses the one remaining constructor. No buffer is added, removed or resized.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).

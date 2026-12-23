@@ -1,5 +1,3 @@
-agentbox/docs/reference/adr/**
 docs/adr/**
 docs/reference/**
-agentbox/docs/README.md
 docs/adr/superseded/ADR-037-binary-protocol-consolidation.md

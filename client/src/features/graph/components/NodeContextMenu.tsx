@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   fetchNodeRelations,
   expandNode,
@@ -106,7 +106,8 @@ export const NodeContextMenu: React.FC = () => {
   const menuItems = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   // Start on the first item; again when the relations arrive, if there was none before.
-  useEffect(() => {
+  // Before paint: a key pressed as soon as the menu shows must reach it.
+  useLayoutEffect(() => {
     if (detail && !menuRef.current?.contains(document.activeElement)) menuItems()[0]?.focus({ preventScroll: true });
   }, [detail, status]);
 

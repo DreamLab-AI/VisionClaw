@@ -1729,11 +1729,6 @@ impl MemoryRoute {
     }
 
     #[func]
-    fn query_text(&self) -> GString {
-        GString::from(self.route.frame.as_ref().map_or("", |f| f.query.as_str()))
-    }
-
-    #[func]
     fn hop_count(&self) -> i64 {
         self.route
             .frame

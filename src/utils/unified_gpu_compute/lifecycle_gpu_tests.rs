@@ -935,3 +935,98 @@ fn graph_changes_discard_node_indexed_state() {
     load(&mut engine, &graph(400, 1, 1.0, 0.5, 3.0, 92));
     assert_eq!(armed(&engine), [false; 4], "shrink");
 }
+
+/// The automatic grouping pass was switched off because Louvain read past its buffers and
+/// poisoned the context that physics shares; the notes name a node count that disagreed with
+/// the edge buffers (16,014 against 10,676). Drive the engine through those sizes and the live
+/// graph's (9,909 nodes, about 236,000 directed links), growing and shrinking, and step physics
+/// after every run. The gate runs this under memcheck, which sees reads an ordinary run hides.
+#[test]
+#[ignore = "needs GPU: run with --ignored --test-threads=1"]
+fn community_runs_leave_physics_running_as_the_graph_changes_size() {
+    let Some(g) = gpu("community_runs_leave_physics_running_as_the_graph_changes_size") else {
+        return;
+    };
+    let clustering = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+        visionclaw_gpu::ptx_loader::PTXModule::GpuClusteringKernels,
+    )
+    .expect("clustering PTX");
+    let mut engine = UnifiedGPUCompute::new_with_modules(
+        PRODUCTION_CAPACITY,
+        PRODUCTION_CAPACITY,
+        &g.ptx,
+        Some(&clustering),
+    )
+    .expect("engine");
+    let mut params = SimulationParams::from(&PhysicsSettings::default());
+    params.warmup_iterations = 0;
+    for (n, extra, seed) in [
+        (10_676, 1.5, 61),
+        (16_014, 1.5, 62),
+        (10_676, 1.5, 63),
+        (9_909, 10.9, 64),
+    ] {
+        // Forty planted groups, so a run has something to find.
+        let graph = graph(n, 40, extra, 0.5, 3.0, seed);
+        load(&mut engine, &graph);
+        for method in ["leiden", "louvain"] {
+            let (labels, count, modularity, _, sizes, _) = match method {
+                "leiden" => engine.run_leiden_community_detection(100, 1.0, 0),
+                _ => engine.run_louvain_community_detection(100, 1.0, 0),
+            }
+            .unwrap_or_else(|e| panic!("{method} on {n} nodes: {e}"));
+            println!(
+                "{method}: {n} nodes, {} links, {count} groups, modularity {modularity:.3}",
+                graph.cols.len()
+            );
+            assert_eq!(labels.len(), n);
+            assert!(labels.iter().all(|&l| l >= 0 && (l as usize) < count));
+            assert_eq!(sizes.iter().sum::<i32>() as usize, n);
+            assert!(modularity > 0.3, "{method} on {n} nodes: {modularity}");
+            engine
+                .execute_physics_step_with_bypass(&params, true)
+                .unwrap_or_else(|e| panic!("physics after {method} on {n} nodes: {e}"));
+            let (x, y, z) = engine.get_node_positions().expect("positions");
+            assert!(x.iter().chain(&y).chain(&z).all(|v| v.is_finite()));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Teardown
+// ---------------------------------------------------------------------------
+
+/// Set in the child process of the test below.
+const LAST_HOLDER_CHILD: &str = "VISIONCLAW_TEST_LAST_HOLDER";
+
+/// An engine that is the last holder of the device's primary context frees itself cleanly: the
+/// server's last engine is one at shutdown, and a stopping compute actor's can be. A fault there
+/// kills the process, so the drop runs in a child.
+#[test]
+#[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+fn an_engine_that_holds_the_last_context_reference_drops_cleanly() {
+    if std::env::var_os(LAST_HOLDER_CHILD).is_some() {
+        cust::init(cust::CudaFlags::empty()).expect("cuInit");
+        let module = visionclaw_gpu::ptx_loader::PTXModule::VisionflowUnified;
+        let ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(module).expect("PTX");
+        let engine = UnifiedGPUCompute::new_with_modules(1000, 1000, &ptx, None).expect("engine");
+        drop(engine);
+        return;
+    }
+    let name = concat!(
+        module_path!(),
+        "::an_engine_that_holds_the_last_context_reference_drops_cleanly"
+    );
+    let (_crate, name) = name.split_once("::").expect("a crate path");
+    let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([name, "--exact", "--ignored", "--test-threads=1"])
+        .env(LAST_HOLDER_CHILD, "1")
+        .output()
+        .expect("child test process");
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && stdout.contains("1 passed"),
+        "{}: {stdout}",
+        child.status
+    );
+}

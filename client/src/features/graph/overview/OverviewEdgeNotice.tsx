@@ -28,6 +28,7 @@ export const OverviewEdgeNotice: React.FC<OverviewEdgeNoticeProps> = ({ classNam
       role="status"
       aria-live="polite"
       data-testid="overview-edge-notice"
+      data-scene-occluder=""
       className={className}
       title={`Edge budget ${report.capacity.toLocaleString('en-GB')}: raise visualisation.graphView.overviewEdges.capacity (or set it to 'auto') to draw every edge.`}
       style={className ? style : {

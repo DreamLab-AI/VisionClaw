@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -56,7 +56,9 @@ prove release. See the [reconciliation](../reference/external-review-2026-11-02.
 
 10. **Constraints are not part of the hold (owner, 2026-11-01).** The ontology constraints act at their stored strength through a hold, the 2 s settle window and warm-up, as they do at idle; none of the hold overrides (items 5 to 9) touches them. The actor uploads the constraint set when it changes and not on every step, which is what made the constraints exert no force on bypass steps. ADR-2173 records the mechanism and the evidence.
 
-12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset. (Item 11 is reserved by pull request #81.)
+11. **Amendment — the hand leads (owner-accepted 2026-12-23).** Item 9's gain multiplies every spring alike, so a neighbour of the held node is pulled by one spring and held back by all its others, and follows by about one over its link count. Replaying grabs on the live graph (9,909 nodes, stored settings), neighbours followed 0.14 of the drag with a third of the links and 0.05 with all 117,808 linked pairs, which is the slowness reported in the headset; time since start made no difference. While a node is held, each free neighbour now gives a share of its total spring stiffness to its held link and scales its other links down to match (`HOLD_FOLLOW_SHARE`, **0.3**), so its total stiffness is unchanged. The share fades as 64 over the link count for neighbours with more than 64 links, so that a small node does not tow a hub. The pinned mask reads 2 (`HOLD_MASK_HELD`) for a held node and 1 for an explicit pin, which leads nobody. Nothing changes outside a hold, and nothing stored changes. To withdraw it, set the share to 0. Measured on the live graph: neighbours follow 0.41 of the drag; with the hand still, the fastest node averages at most 0.41 units per tick over the first second, against 0.39 before; the graph as a whole drifts more, a median 0.04 to 0.18 units per tick against 0.004 to 0.015; 30 s after release the node is back by 0.61 of the drag against 0.68. **Not established:** how it feels in the headset or browser.
+
+12. **Amendment — a node may be moved by hand while physics is off (owner-accepted 2026-12-23).** The Physics switch (`physics.enabled`) freezes the layout: no GPU step runs, whatever is held, so items 3 to 9 apply only while physics is on. A held node still follows the hand, every other node keeps still, and on release the node stays where it was put. When physics is switched on again it rejoins the simulation from there, unless it has an explicit pin. The rule is one constant, `HELD_NODES_MOVE_WHILE_FROZEN` in `force_compute_actor.rs`; `false` makes the freeze total. Tests: `a_held_node_follows_the_hand_while_every_other_node_keeps_still`, `dragging_the_median_node_of_a_frozen_population_shifts_nobody_else`. Switching on again after a move was checked by reading the code (each move is written to the GPU and to the kept layout), not by a test. Not run in a browser or a headset.
 
 ## Consequences
 - A client that relied on the drag-end pin must send `nodePin`. The XR client's own pin set (`fx/fy/fz`) is a client follow-up (ADR-2172 stops recording drag releases as pins).
@@ -182,3 +184,56 @@ Item by item against the merged tree, by reading the code and with the library t
 The measured figures above were not taken again.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The hold overlay, the pinned mask and the settle window are untouched; the changes are deleted kernels and the source of the community centres.
+
+**The decision holds.** The 44 force-kernel tests passed on an RTX A6000 with the change.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+Merged with the combined revamp branch, so items 11 and 12 are together for the first time. Item 11 acts only inside a GPU step, and item 12 covers the time when no step runs, so they do not overlap: with physics off a held node moves and nobody follows.
+
+The server library tests passed (2,326), with the 44 force-kernel tests and the hold and pin tests on an RTX A6000. Not established: how it feels in a headset or browser.
+
+## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
+
+The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
+
+**Item 11 is accepted:** the owner agreed on 2026-12-23 to try it on the trial server and to merge it. How it feels in a headset is still not established.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+ADR-2241 (proposed): with physics off, a graph that was never laid out first gets one initial layout.
+- Item 12 holds once the graph is laid out: `HELD_NODES_MOVE_WHILE_FROZEN`, the fixed display centres and the frozen frame are unchanged, and their tests pass.
+- During the initial layout items 3 to 9 apply as with physics on. A hold does not extend it, and it may end while a node is held; item 12 then applies.
+- `hold_registry.rs`, `step_overrides` and the hold handlers are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. `hold_registry.rs`, `step_overrides`, the hold handlers and item 12 are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. During an initial layout a held node's neighbours follow it (item 11), because steps run; once it ends, item 12 applies and they do not.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who may hold a node changes with it; what a hold does, and the initial layout (ADR-2241), do not.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

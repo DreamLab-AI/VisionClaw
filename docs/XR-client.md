@@ -1,10 +1,13 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.39
+version: 0.1.42
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
+  - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
+  - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
   - "0.1.39 (2026-12-23): line citations refreshed on the merged tree; no rule changed. Only the citations by symbol name were rechecked; other line numbers here may be older."
   - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for community id 0 (none, or the first one found). Headless GUT and software-GL evidence only, no headset."
   - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
@@ -356,8 +359,9 @@ are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.s
 is the pre-merge check (GitHub Actions is off for this repository).
 
 ### Identity and signing (NIP-98)
-`NostrAuth.create(OS.get_environment("XR_NOSTR_SECRET"))` always returns a signer
-— ephemeral if the secret is empty (`graph_scene.gd:425-430`). `XR_NOSTR_SECRET`
+`NostrAuth.create(HeadsetConfig.nostr_secret())` always returns a signer: the
+`XR_NOSTR_SECRET` key, else on Android the key kept on the device, else an
+ephemeral one (`graph_scene.gd`, `headset_config.gd`). `XR_NOSTR_SECRET`
 is a hex BIP-340 key and is **required** in practice: besides the presence
 challenge/response handshake it signs the NIP-98 `authenticate` on the graph
 socket (on the upgrade request where the server negotiates it, otherwise as the first message) that gates server-authoritative node drag/pin (README, `transport.rs`).
@@ -367,6 +371,49 @@ Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 (`hud.gd:1176-1188`). A legacy dev bearer is the fallback
 only when no real secret is present; `_nostr_secret_present` gates this and the
 dev bearer 401s in release builds (`graph_scene.gd:85-90`).
+
+### People in the same room (ADR-2237)
+- **The room frame.** Metres, Godot axes (x right, y up, -z forward), floor at y = 0. It is the frame of
+  the scene's `PeersRoot`, which stays at the scene root's origin and is never moved, turned or scaled.
+  The origin is where a headset's tracking origin starts; sticks and teleports move the `XROrigin3D`
+  through the frame, and so move the person for everyone else too. How each person has arranged their own
+  volumes is not shared: a volume moved by one stays where it was for the others.
+- **Sending.** `_send_own_pose` offers head and controllers on every physics tick.
+  `rust/src/pose_pacer.rs` sends at most one pose in 50 ms (about 18 a second at 90 Hz, under the 20 that
+  Codescape relays), and only what the server's validators accept, with a margin: within 49.5 m, slower than
+  18 m/s, hands within 1.4 m of the head. A hand that fails is left out. During a glide faster than that
+  nothing is sent until the distance is one a person could have covered.
+- **Seeing.** `joined` lists who is there; `roster_reset` clears whoever was shown before. A lost connection
+  and a change of room clear them too. Nobody is drawn before their first pose. Level of detail measures
+  the head. A head nearer than 0.9 m fades and is gone at 0.5 m, with a ring on the floor in its place.
+- **What they look like (ADR-2239).** `person_look.gd` builds the meshes. The visor is the front of the head.
+  The body hangs from the head and turns with it; it has no arms, because none are tracked. Hands point
+  along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
+  colours and one of eight markings, the same on every headset; two people can share a look. The colours are
+  kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
+  it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
+  in 4 draws, and up to 4 more draws for the name and badge.
+- **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
+  (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is
+  clear of them, and otherwise moves its own `XROrigin3D` to the first clear spot, facing the boxes, in the
+  dark. Once for a room, and not if the user has moved the rig, teleported, entered a volume or is holding something. A recentring by
+  the runtime moves the head within the rig and does not trigger it.
+- **Who it is.** The name is the person's own choice; with none set, the last four characters of their
+  key are added to it; line breaks and other control characters in it are shown as spaces, so that it stays clear of the badge; it is cut at 24 characters. The badge shows the end of the key and who checked it: "key checked by server" for every
+  peer. The tick is for a check this headset makes itself, and nothing does so yet.
+- **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
+  the user once. After 4410 the headset does not go back in by itself, because its other session would then be
+  put out; every other loss is retried.
+
+### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)
+- **One path.** `hand_input.gd` feeds the joints of each `XRHandTracker` to `HandGesture` (`rust/src/hand_gesture.rs`) and writes the result to a virtual `XRControllerTracker`, which the controller node listens to while that hand is bare. Presses, claims, picks, grabs, the two-hand gesture, the panel and the radial menu are the controller's code, unchanged.
+- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.55 scale and distance. A pinch held at the floor for 0.25 s teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
+- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and no pinch, fist, Menu or touch begins while the palm faces the wearer (that pinch is Horizon OS's own); only the panel summon does. A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything. A hand more than 55 cm under the eyes does not teleport, turn, press Menu or summon. A pinch near the panel, or while the radial menu is open, moves nobody. Bare hands out of the cameras' sight do not start gaze-dwell selection. A bare fist picks the panel up only within 10 cm of its face (a controller: within 40 cm of its centre, as before). While OpenXR focus is lost or the app is paused, bare hands let go and are hidden.
+- **What others see.** The same head and hand pose message; a bare hand is sent where the hand is, not where a touching finger aims from.
+- **Change of source.** A tracked controller wins at once; a hand takes over after 0.25 s. The node is untracked for a frame between them, so nothing is carried across. Joints that the runtime infers from a held controller are ignored. Help and cues follow the source.
+- **Android only.** The OpenXR hand extensions are enabled by `.android` project settings; a tethered headset asks for nothing new. On Android the renderer is Compatibility too, the display runs at up to 90 Hz with the physics tick to match, foveation is on, and low-cost visuals are the default.
+- **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
+- **Cost.** 1 656 triangles and one draw call a hand.
 
 ### Rendering offload and edge stride (INVARIANT 16)
 Rust `RenderStore` packs the whole instance buffer; GDScript does a single buffer
@@ -1031,9 +1078,8 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   corrected in text on 2026-10-07 (it now states the verified runtime). The array
   itself stays open: it is editor-managed metadata (4.6.1 `--import` on HP leaves
   the file byte-identical), and its renderer tag is the Quest renderer decision
-  (`rendering_method.mobile="mobile"` vs the Compatibility runtime that works),
-  which belongs to audit WP0 with an ADR and a headset receipt (Invariant 1). A
-  hand-edit would pre-empt that decision. Documented in `xr-client/README.md:15-18`
+  (`rendering_method.mobile` is now `gl_compatibility` under ADR-2242, which is only
+  proposed), which still wants a headset receipt (Invariant 1). Documented in `xr-client/README.md:15-18`
   as well as here.
 - **Benchmark triangle budget — Resolved 2026-10-07.** It failed at baseline
   (576 000 triangles for 1 000 gem nodes; 1.04 M at 13k nodes once edges were
@@ -1062,8 +1108,9 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   Parse/Compile Error in the import or GUT logs, or when GUT's `Scripts N` differs
   from the `test_*.gd` files on disk. On HP: 26/26 scripts, 182/182 under GL.
 - **Quest 3 is unmeasured.** Quest 3 is the sole *ship* target
-  (`project.godot:2`, README) but the APK is **unbuilt** and the cross-build is
-  frozen — no Android NDK is provisioned in this environment (README line 6).
+  (`project.godot:2`, README) but the APK is **unbuilt**. The arm64 library builds and the
+  export reaches Gradle, which needs Android SDK packages the build host lacks
+  (`xr-client/android-export-template-config.txt`).
   The 90 fps figure (13,164 nodes / 145,692 edges) was validated only on VIVE Pro
   + dual-RTX-6000 desktop OpenXR (README line 226). No Quest performance number
   exists. Legacy PRD-008 treats Quest as the primary; that is aspirational.
@@ -1296,7 +1343,8 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
    `EDGE_STRIDE_TYPED`); never divide packed buffers by 12.
 4. Every ray-driven button (HUD and radial menu) uses `ACTION_MODE_BUTTON_PRESS`.
 5. Layout-tab page content must fit the 532px host (overflow guard is the tripwire).
-6. `XR_NOSTR_SECRET` required for drag/pin/presence; NIP-98 header URL must be the
+6. `XR_NOSTR_SECRET` required for drag/pin/presence, and its key needs a role on the
+   server to enter a room (ADR-2236); NIP-98 header URL must be the
    exact request URL incl. query.
 7. DAG-rank detection ranks class subsumption only, decided by `owl_property_iri`
    provenance (`Edge::asserts_subsumption`), never by the `hierarchical` force label.
@@ -1310,6 +1358,9 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
     shows the `● MIC` header badge while active, and its audio is only analysed
     in memory: never recorded, stored or transmitted (ADR-2134,
     `permissions-required.md`).
+11. `PeersRoot` is the shared room frame: it stays at the scene root's origin, unturned and at scale 1.
+    A person's position leaves the headset only through `pose_pacer.rs`, and only for a room that admits by
+    role or by list, unless its operator has opened it (ADR-2236, ADR-2237).
 
 ## Change process
 Edit the affected `.gd`/`.rs` file, run `cargo test -p visionclaw-xr-gdext`

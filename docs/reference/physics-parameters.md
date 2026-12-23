@@ -204,11 +204,25 @@ layout re-explores rather than staying pinned in its current minimum.
 
 ## Switching physics off
 
-`physics.enabled` off freezes the layout: no step runs, and every node keeps its place. A held node
-still follows the hand that holds it; whether it should is not yet decided by the owner
-(`HELD_NODES_MOVE_WHILE_FROZEN`, `src/actors/gpu/force_compute_actor.rs`). The switch is honoured at
-boot, and a physics reset keeps it as it was. Forces changed while it is off take effect when it is
-switched on again.
+`physics.enabled` off means "stop moving", not "never lay out" (ADR-2241, proposed).
+
+- **Laid out:** no step runs, and every node keeps its place. A held node still follows the hand that
+  holds it (ADR-2169 item 12; `HELD_NODES_MOVE_WHILE_FROZEN`, `src/actors/gpu/force_compute_actor.rs`).
+- **Not laid out:** positions are not saved, so after a start there is only a random seed. The engine
+  runs one initial layout, then freezes and publishes the resting frame. The same happens when a graph
+  replaces the frozen one and shares no node with it, after a layout reset, and when the GPU actor has
+  been restarted.
+- **Its end:** at rest, or after 2,400 steps (`INITIAL_LAYOUT_STEPS`), about 42 s on the live graph.
+  Settings writes, holds and resume requests do not extend it.
+- **The switch wins:** switching on carries on as normal running; switching off after that freezes at
+  once, however far the layout has come.
+- **Any other graph change while frozen** leaves the existing nodes where they are; new ones take a
+  start position.
+
+`GET /api/graph/settlement` tells the two apart: `physicsRunning` is true and `isSettled` false during
+the initial layout, and the reverse once it is frozen. The stored value is `false` in both. A physics
+reset keeps the switch as it was. Forces changed while it is off take effect at once in an initial
+layout, otherwise when it is switched on again.
 
 ---
 

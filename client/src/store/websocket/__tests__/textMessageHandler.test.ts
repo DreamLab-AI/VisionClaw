@@ -120,7 +120,7 @@ describe('handleTextMessage — settingsUpdated (ADR-2047)', () => {
     });
   });
 
-  it('applies the supplied settings object directly for the nodeFilter category', () => {
+  it('applies the supplied nodeFilter directly when this session has no filter yet', () => {
     const nodeFilterSettings = {
       enabled: true,
       qualityThreshold: 0.5,
@@ -144,7 +144,7 @@ describe('handleTextMessage — settingsUpdated (ADR-2047)', () => {
     expect(mockGetSettingsByPaths).not.toHaveBeenCalled();
   });
 
-  it('a second session takes the cap from a peer node-filter write (ADR-2192)', () => {
+  it('a session with no filter yet takes the cap from a peer node-filter write (ADR-2192)', () => {
     // The server frame is the stored document (node_filter_broadcast), so it carries maxNodes;
     // the receiver replaces its nodeFilter with it and its filter subscription then sends
     // max_nodes in its own filter_update (filterSync.test).

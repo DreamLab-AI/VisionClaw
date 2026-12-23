@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -214,3 +214,33 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds, with item 4 narrowed.** Item 4 says the two-hand binding is unchanged. It is now refused while a room is entered or changing, because it turned and scaled the room around the user; in the ring it works as before. That agrees with item 1, under which the room cannot be moved or resized. A grab still starts only in the entered volume.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`graph_scene.gd` changes in one comment only.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
+
+Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Entering a volume and the portals are untouched. They move the volumes and not the person's origin, so entering does not move anyone in the shared room.
+
+**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `hud.gd`: help text for hands. Trigger, grip and two-hand bindings are unchanged for controllers, and hands enter through the same code. Entering, leaving and the portals are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`graph_scene.gd`, `hud.gd`: a bare hand's teleport and turn now cancel a node-teleport glide and are refused near the panel, with the menu open or with the hand at rest. The teleport is still dimmed, and the refusal of two-hand turn and scale in an entered or changing room is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Entering, leaving and the portals are untouched by both.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.

@@ -41,8 +41,10 @@ use visionclaw_xr_presence::{PoseFrame, RoomId};
 
 use crate::binary_protocol::GraphInbound;
 use crate::liveness::{Liveness, LivenessAction, LivenessConfig, ReadClock, ReadProgress};
-use crate::ports::{TransportError, WsMessage, WsTransport};
-use crate::presence::{decode_sibling_frame, PresenceClient, PresenceInbound, ServerMessage};
+use crate::ports::{CloseReason, TransportError, WsMessage, WsTransport};
+use crate::presence::{
+    decode_sibling_frame, PresenceClient, PresenceError, PresenceInbound, ServerMessage,
+};
 use crate::runtime::runtime;
 use crate::signer::NostrSigner;
 
@@ -415,7 +417,12 @@ async fn presence_pump(
                     );
                     presence_event_loop(&transport, &client, &inbox, &mut outbound).await;
                 }
-                Err(e) => error!(err = %e, "presence handshake failed"),
+                Err(e) => {
+                    error!(err = %e, "presence handshake failed");
+                    if let PresenceError::Closed(reason) = e {
+                        push_presence(&inbox, PresenceInbound::Kicked(reason));
+                    }
+                }
             }
         }
         Err(e) => error!(err = %e, url = %url, "presence connect failed"),
@@ -438,7 +445,13 @@ async fn presence_event_loop(
                         Err(e) => warn!(err = %e, "presence sibling decode failed"),
                     },
                     Ok(WsMessage::Text(t)) => handle_room_event(&t, inbox),
-                    Ok(WsMessage::Close) => break,
+                    Ok(WsMessage::Close(reason)) => {
+                        if let Some(reason) = reason {
+                            warn!(code = reason.code, reason = %reason.text, "presence closed");
+                            push_presence(inbox, PresenceInbound::Kicked(reason));
+                        }
+                        break;
+                    }
                     Err(e) => {
                         warn!(err = %e, "presence recv error");
                         break;
@@ -447,7 +460,11 @@ async fn presence_event_loop(
             }
             pose = outbound.recv() => {
                 match pose {
-                    Some(frame) => {
+                    Some(mut frame) => {
+                        // Where we were while the socket was held up is of no use to anyone.
+                        while let Ok(newer) = outbound.try_recv() {
+                            frame = newer;
+                        }
                         if let Err(e) = client.send_pose(&frame).await {
                             warn!(err = %e, "presence send_pose failed");
                         }
@@ -547,7 +564,13 @@ impl WsTransport for TungsteniteWsTransport {
                     let _ = self.sink.lock().await.send(Message::Pong(p)).await;
                 }
                 Some(Ok(Message::Pong(_))) | Some(Ok(Message::Frame(_))) => continue,
-                Some(Ok(Message::Close(_))) | None => return Ok(WsMessage::Close),
+                Some(Ok(Message::Close(frame))) => {
+                    return Ok(WsMessage::Close(frame.map(|frame| CloseReason {
+                        code: frame.code.into(),
+                        text: frame.reason.into_owned(),
+                    })))
+                }
+                None => return Ok(WsMessage::Close(None)),
                 Some(Err(e)) => return Err(TransportError::Recv(e.to_string())),
             }
         }

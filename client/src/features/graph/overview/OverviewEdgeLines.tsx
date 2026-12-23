@@ -17,6 +17,7 @@ import {
   createTslOverviewEdgeMaterial,
 } from '../../../rendering/materials/OverviewEdgeMaterial';
 import { relationVisibility } from '../state/relationVisibility';
+import type { EdgeAlphaScales } from './edgeDensity';
 import { edgeWidthPx } from './edgeStyle';
 import { useOverviewMaterial } from './useOverviewMaterial';
 import { buildFault, isOverviewFaulted, overviewPositionsReady, setOverviewLive } from './overviewLive';
@@ -72,9 +73,11 @@ interface Props {
   name?: string;
   /** Publish this batch as the live overview edges (the asserted batch only). */
   publishLive?: boolean;
+  /** Density factors on the opacities for this camera (edgeDensity.ts); omitted → 1. */
+  alphaScale?: (camera: THREE.Camera, viewHeightPx: number) => EdgeAlphaScales;
 }
 
-export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVersion, style, visible, renderOrder = 1, name = 'overview-edges', publishLive = false }) => {
+export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVersion, style, visible, renderOrder = 1, name = 'overview-edges', publishLive = false, alphaScale }) => {
   const { size, gl } = useThree();
   const data = dataRef.current;
   const capacity = data ? Math.max(1, 2 ** Math.ceil(Math.log2(Math.max(1, data.count)))) : 1;
@@ -174,8 +177,9 @@ export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVer
     uniforms.uFadeNear.value = style.fadeNearPx;
     uniforms.uFadeFar.value = style.fadeFarPx;
     uniforms.uMinOpacity.value = style.minOpacity;
-    uniforms.uOpacity.value = style.opacity;
-    uniforms.uGreyOpacity.value = style.greyoutOpacity;
+    const scale = alphaScale?.(camera, size.height || 1);
+    uniforms.uOpacity.value = style.opacity * (scale?.lit ?? 1);
+    uniforms.uGreyOpacity.value = style.greyoutOpacity * (scale?.grey ?? 1);
     uniforms.uDashed.value = style.dashed ? 1 : 0;
     uniforms.uUseTint.value = style.tint && !data?.colors ? 1 : 0;
   });

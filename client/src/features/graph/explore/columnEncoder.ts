@@ -54,6 +54,9 @@ export const SIZE_FACTOR_MIN = 0.5;
 export const SIZE_FACTOR_MAX = 2.5;
 /** Most legend swatches before an "other" row. */
 export const LEGEND_MAX_SWATCHES = CATEGORICAL_PALETTE.length;
+/** Domains have a fixed colour each, so each gets a row: an "Other" swatch would not match its nodes. */
+export const DOMAIN_MAX_SWATCHES = 24;
+const isDomainColumn = (name: string) => name === 'domain' || name === 'source_domain';
 
 // --- Legend model ----------------------------------------------------------------
 
@@ -196,14 +199,15 @@ function categoricalColor(table: NodeColumns, def: ColumnDef): ColorPart {
 
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   let colorOf: (v: string) => string;
-  if (name === 'domain' || name === 'source_domain') {
+  const maxRows = isDomainColumn(name) ? DOMAIN_MAX_SWATCHES : LEGEND_MAX_SWATCHES;
+  if (isDomainColumn(name)) {
     colorOf = (v) => getDomainColor(v);
   } else {
     const assigned = new Map(ranked.slice(0, CATEGORICAL_PALETTE.length).map(([v], i) => [v, CATEGORICAL_PALETTE[i]]));
     colorOf = (v) => assigned.get(v) ?? OTHER_COLOR;
   }
-  const shown = ranked.slice(0, LEGEND_MAX_SWATCHES);
-  const other = ranked.slice(LEGEND_MAX_SWATCHES).reduce((s, [, n]) => s + n, 0);
+  const shown = ranked.slice(0, maxRows);
+  const other = ranked.slice(maxRows).reduce((s, [, n]) => s + n, 0);
   const cache = new Map<string, THREE.Color>();
   const isWire = def.source.from === 'wire';
   return {
@@ -219,7 +223,7 @@ function categoricalColor(table: NodeColumns, def: ColumnDef): ColorPart {
     legend: {
       channel: 'color', kind: 'categorical', column: name,
       swatches: shown.map(([value, count]) => ({ value, color: colorOf(value), count })),
-      other, nulls, otherValues: ranked.slice(LEGEND_MAX_SWATCHES).map(([v]) => v),
+      other, nulls, otherValues: ranked.slice(maxRows).map(([v]) => v),
     },
   };
 }
@@ -320,11 +324,12 @@ function schemeCategorical(
 ): LegendEntry {
   const { counts, nulls, fromFallback } = categoryCounts(table, column, opts.fallback);
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const maxRows = isDomainColumn(column) ? DOMAIN_MAX_SWATCHES : LEGEND_MAX_SWATCHES;
   return {
     channel: 'color', kind: 'categorical', column, title, note: opts.note,
-    swatches: ranked.slice(0, LEGEND_MAX_SWATCHES).map(([value, count]) => ({ value, color: colorOf(value), count })),
-    other: ranked.slice(LEGEND_MAX_SWATCHES).reduce((s, [, n]) => s + n, 0),
-    otherValues: ranked.slice(LEGEND_MAX_SWATCHES).map(([v]) => v),
+    swatches: ranked.slice(0, maxRows).map(([value, count]) => ({ value, color: colorOf(value), count })),
+    other: ranked.slice(maxRows).reduce((s, [, n]) => s + n, 0),
+    otherValues: ranked.slice(maxRows).map(([v]) => v),
     selectable: !fromFallback,
     nulls,
   };

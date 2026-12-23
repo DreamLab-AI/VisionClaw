@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: ac6e13bec9632c8db48aad558af19cf323280fe1
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -352,3 +352,27 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line citations into `src/` point at the current lines. The replay rules are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
+
+Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
+
+**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`docs/SECURITY-profiles.md`: the profile table and the read-only demo's sockets are described (ADR-2245). Replay protection is untouched.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
+
+`docs/SECURITY-profiles.md` gains the row for `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). The replay cache is untouched.
+
+**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.

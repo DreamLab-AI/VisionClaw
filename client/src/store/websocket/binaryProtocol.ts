@@ -20,6 +20,7 @@ import { emit } from './connectionManager';
 import { markStreamLive } from './reconnect';
 import { pushTransientBeams } from '../transientBeamStore';
 import { useAgentTargetStore } from '../agentTargetStore';
+import { useAgentActivityStore } from '../../features/bots/agentActivityStore';
 import { isAgentStateFrame } from '../../services/binaryProtocol/agentActionPayload';
 import { nodeAnalyticsStore } from '../../features/analytics/store/nodeAnalyticsStore';
 
@@ -255,6 +256,8 @@ function dispatchAgentActions(actions: ReturnType<typeof binaryProtocol.decodeAg
     // Embodied transient beams (0x23 → TransientBeamsLayer). Distinct sink,
     // pushed in parallel so neither path can starve the other.
     pushTransientBeams(work);
+    // The Agent Ops activity list, kept whether or not the panel is open.
+    useAgentActivityStore.getState().push(work);
   }
   // The agent registry: every source id with live evidence, and its lifecycle (agentTargetStore).
   useAgentTargetStore.getState().pushActions(actions);

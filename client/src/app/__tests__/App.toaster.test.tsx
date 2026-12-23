@@ -16,6 +16,8 @@ vi.mock('../MainLayout', () => ({ default: () => <p>graph</p> }));
 vi.mock('../AppInitializer', () => ({ default: () => null }));
 
 import App from '../App';
+import { useAgentActivityStore } from '../../features/bots/agentActivityStore';
+import { useAgentTargetStore } from '../../store/agentTargetStore';
 import { toast } from '../../features/design-system/components/Toast';
 
 describe('the application root shows toasts', () => {
@@ -35,5 +37,31 @@ describe('the application root shows toasts', () => {
     rerender(<App />);
     expect(screen.getByText('Connecting to server...')).toBeInTheDocument();
     expect(screen.getAllByText('Your change was stored.')).toHaveLength(1);
+  });
+});
+
+describe('agent records and sign-out', () => {
+  const user = (pubkey: string) => ({ authenticated: true, isLoading: false, user: { pubkey, isPowerUser: true } });
+  const heard = () => act(() => {
+    const events = [{ sourceAgentId: 0x82000005, targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }];
+    useAgentTargetStore.getState().pushActions(events);
+    useAgentActivityStore.getState().push(events);
+  });
+  const held = () => [useAgentActivityStore.getState().entries.length, useAgentTargetStore.getState().seenAt.size];
+
+  it('does not show one person\'s agent history to the next', () => {
+    auth.state = user('ab'.repeat(32));
+    const { rerender } = render(<App />);
+    heard();
+    auth.state = user('ab'.repeat(32)); // the same person, a fresh object
+    rerender(<App />);
+    expect(held()).toEqual([1, 1]);
+    auth.state = { authenticated: false, isLoading: false, user: null };
+    rerender(<App />);
+    expect(held()).toEqual([0, 0]);
+    heard(); // the socket may still deliver before it closes
+    auth.state = user('cd'.repeat(32));
+    rerender(<App />);
+    expect(held()).toEqual([0, 0]);
   });
 });

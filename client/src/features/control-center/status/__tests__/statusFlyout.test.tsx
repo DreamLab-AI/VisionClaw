@@ -152,3 +152,23 @@ describe('StatusFlyout', () => {
     expect(screen.getByTestId('mock-init-prompt')).toBeInTheDocument();
   });
 });
+
+describe('StatusFlyout agent figures (agents-4)', () => {
+  it('shows no Active figure when the roster reports none', () => {
+    bots.current = { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 0, mcpConnected: true, dataSource: 'live' } };
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).not.toHaveTextContent('Active');
+  });
+});
+
+describe('StatusFlyout with demo agents and an empty roster (agents-4)', () => {
+  it('counts them, says they are demo, and still offers Initialize', async () => {
+    const { useAgentTargetStore } = await import('../../../../store/agentTargetStore');
+    useAgentTargetStore.getState().pushActions([{ sourceAgentId: 0x8000d001, targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]);
+    bots.current = { botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' } };
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).toHaveTextContent('1 of these are demo agents');
+    expect(screen.getByTestId('status-agents-initialize')).toBeInTheDocument();
+    useAgentTargetStore.getState().clear();
+  });
+});

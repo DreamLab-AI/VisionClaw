@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-23: people in headsets see each other
+
+- **Presence rooms admit only keys with a role on this server** (ADR-2236). They admitted any key. Give each
+  person a role before they next put a headset on; one without a role is refused with close code 4403. A headset with no
+  `XR_NOSTR_SECRET` has a new key at each start and is refused too. For a demonstration, set
+  `PRESENCE_ADMIT_ANY_KEY=1` in the server's environment file.
+- Headsets send the position of head and hands to the others in the room, about 18 times a second. Before this
+  release nobody's position left their headset.
+- Someone who joins late sees who is there already, and nobody stays on show after they have gone.
+- A headset that lost its connection gets back in at once. Its older session is closed (4410).
+- Other people are life size, and fade when they are very close.
+- A person's badge says "key checked by server"; it was marked as unchecked.
+
+Update server and headsets together: an old headset neither sends its position nor learns why it was refused.
+
 ### 2026-12-22: pods, sockets that end with a role, and two commands for old data
 
 Rebuild and restart the server to get this. **Before the first start, check every pod store** as described
@@ -89,11 +104,12 @@ needed.
 | `FORUM_API_URL` (new) | empty | The forum's `https` API, asked before an approved case is applied. Empty: decisions are recorded and no approved case is applied. Deploy the forum's migration `0021`, and an auth worker that serves `signed_event`, first. |
 | `VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF` (new) | on in development, off in production | Lets a key held by an agent approve an agent's proposal with no human. |
 | `VISIONCLAW_ACKNOWLEDGE_AGENT_ONLY_SIGNOFF_IN_PRODUCTION` (new) | off | Needed as well to turn the setting above on in production; without it the start is refused (exit 2). |
-| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` (new) | off | `1` enables `POST /api/ingest/writeback` and `POST /api/decisions/record`. Otherwise both answer `403`. |
+| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` (new) | off | `1` enables `POST /api/ingest/writeback`, `POST /api/decisions/record` and the ontology routes that change facts (ADR-2245). Otherwise they answer `403`. |
 | `VISIONCLAW_HEADSET_SIGNER_TIMEOUT_SECS` (new) | `120` | How long to wait for a person's remote signer. |
 | `PRESENCE_MAX_MEMBERS_PER_ROOM` (new) | `32` | Members in one presence room. |
-| `PRESENCE_PRIVATE_ROOMS`, `PRESENCE_ROOM_MEMBERS_FILE` (new) | empty | Rooms that admit only listed keys, and the file that lists them. Empty: every room is public. |
-| `RBAC_DEFAULT_ROLE` (changed) | `viewer` in code | Role of a signed-in key with no assigned role; it was Editor. The development compose file still passes `editor`, so there any valid signer can write. |
+| `PRESENCE_PRIVATE_ROOMS`, `PRESENCE_ROOM_MEMBERS_FILE` (new) | empty | Rooms that admit only listed keys, and the file that lists them. Empty: no room is private. |
+| `PRESENCE_ADMIT_ANY_KEY` (new) | off | `1` opens the rooms that are not private to any key. Otherwise they admit only keys with a role. |
+| `RBAC_DEFAULT_ROLE` (changed) | `viewer` in code | Role of a signed-in key with no assigned role; it was Editor. The development compose file now passes `viewer` too (ADR-2245), so give yourself a role with `RBAC_OWNER_PUBKEY`. |
 | `LOOM_BIND` (new) | `127.0.0.1` | The Loom's port is no longer reachable from the LAN unless you change this. |
 | `STRATUM_DECISIONS`, `STRATUM_SPEECH` | `external` | The launcher starts no local decision or speech service unless asked. |
 

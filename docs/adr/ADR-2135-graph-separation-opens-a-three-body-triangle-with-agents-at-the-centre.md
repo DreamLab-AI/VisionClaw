@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -360,3 +360,29 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 `src/actors/gpu/display_projection.rs`: the projection can now be given the centres to place each population about (`project_display_about`). While `physics.enabled` is off, `ForceComputeActor` passes the centres it found when the layout froze, so moving a held node does not shift its whole graph. While physics runs, each population is still re-centred on its live median, as the Triangle clause says. The geometry, the yaws and the drift are unchanged.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`cloud_frame.rs` and `memory_route.rs` each lose one unused getter. The triangle layout and the cloud frame are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verification — 2026-12-23 (`ec724b979`)
+
+`sceneFitBounds.ts`: the `'knowledge'` scope now takes the body that holds the graph and frames its outline (ADR-2243, proposed). The `'graphs'` and `'scene'` results, which the Camera and Done-rule clauses rest on, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
+
+## Re-verification — 2026-12-23 (`cc2c20111`)
+
+`sceneFitBounds.ts`: the `'knowledge'` scope keeps all but far strays and leaves room for labels, and the file gains the framing of a selected node with its neighbours (ADR-2243, proposed). `sceneFitBounds()` and `fitPose()`, which the `'graphs'` and `'scene'` scopes use, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+`sceneFitBounds.ts` is as checked at `cc2c20111`; the headset's frame arithmetic is as checked on `revamp/quest-hands`.
+
+**The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).

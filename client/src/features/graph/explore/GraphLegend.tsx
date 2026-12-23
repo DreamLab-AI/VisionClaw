@@ -9,12 +9,12 @@
  * Categorical: one swatch per value with its node count, "other" and "no value"
  * rows. Hover or focus highlights a row's nodes; a click greys out the rest
  * (`filter:explore:legend`, so "Clear filters" clears it) and a second click
- * brings them back. Shift-click adds a row. Communities show the server's names
+ * brings them back. Shift-click adds a row. Long lists fold, keeping the colours in view. Communities show the server's names
  * and the detection run behind them. Relations: the edge types on the graph, each
  * a button that dims its edges (state/relationVisibility.ts). Numeric / temporal: the sequential ramp with min and max. Size: a
  * small-to-large dot pair with min and max.
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
 import { useExploreEncoding, useExploreState, useExploreTableSource } from './useExplore';
@@ -65,7 +65,8 @@ const css = {
   count: { opacity: 0.7, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties,
   ramp: { height: 8, borderRadius: 4, background: rampCss(), margin: '4px 0 2px' } as React.CSSProperties,
   ends: { display: 'flex', justifyContent: 'space-between', opacity: 0.8, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties,
-  section: { marginTop: 8 } as React.CSSProperties,
+  strip: { display: 'flex', flexWrap: 'wrap', gap: 3, flex: 1 } as React.CSSProperties,
+  section: { marginTop: 5 } as React.CSSProperties,
 };
 
 /** What a row does; omitted, the rows are plain text. */
@@ -104,6 +105,45 @@ const Row: React.FC<{
   );
 };
 
+/** Rows a legend list shows before it folds. */
+const FOLD_COLOURS = 5;
+const FOLD_RELATIONS = 3;
+
+/**
+ * The first `limit` rows, and the rest folded into one button that still shows
+ * their colours and names them on hover. A row in use (`pinned`) never folds:
+ * it is what the user clicks to undo.
+ */
+const FoldedList: React.FC<{
+  items: readonly { key: string; color: string; label: string; pinned: boolean; row: React.ReactNode }[];
+  limit: number; children?: React.ReactNode;
+}> = ({ items, limit, children }) => {
+  const [open, setOpen] = useState(false);
+  // One hidden row would save nothing: the button takes its place.
+  const folds = items.length > limit + 1;
+  const hidden = folds ? items.filter((x, i) => i >= limit && !x.pinned) : [];
+  const shown = open ? items : items.filter((x) => !hidden.includes(x));
+  return (
+    <ul style={css.list}>
+      {shown.map((x) => x.row)}
+      {hidden.length > 0 && (
+        <li>
+          <button type="button" aria-expanded={open} style={css.button(false)} onClick={() => setOpen(!open)}
+            title={open ? undefined : hidden.map((x) => x.label).join('\n')}>
+            <span style={{ opacity: 0.85, whiteSpace: 'nowrap' }}>{open ? 'Show fewer' : `${hidden.length} more`}</span>
+            {!open && (
+              <span aria-hidden="true" style={css.strip}>
+                {hidden.map((x) => <span key={x.key} style={{ ...css.swatch(x.color), width: 7, height: 7 }} />)}
+              </span>
+            )}
+          </button>
+        </li>
+      )}
+      {children}
+    </ul>
+  );
+};
+
 const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ entry, actions }) => {
   const name = columnLabel(entry.column);
   const title = entry.title ?? `${entry.channel === 'color' ? 'Colour' : 'Size'}: ${name}`;
@@ -113,11 +153,14 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
     return (
       <section style={css.section} aria-labelledby={titleId} data-testid={`legend-${entry.channel}`}>
         <div id={titleId} style={css.title}>{title}</div>
-        <ul style={css.list}>
-          {entry.swatches.map((s) => (
+        <FoldedList limit={FOLD_COLOURS} items={entry.swatches.map((s) => ({
+          key: s.value, color: s.color, label: s.label ?? s.value,
+          pinned: rowActions?.picked(entry.column).includes(s.value) ?? false,
+          row: (
             <Row key={s.value} color={s.color} label={s.label ?? s.value} detail={s.detail} count={s.count}
               column={entry.column} values={[s.value]} actions={rowActions} />
-          ))}
+          ),
+        }))}>
           {entry.other > 0 && (
             <Row color={entry.otherColor ?? OTHER_COLOR} label="Other" detail={entry.otherDetail} count={entry.other}
               column={entry.column} values={entry.otherValues} actions={rowActions} />
@@ -125,8 +168,8 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
           {entry.nulls > 0 && (
             <Row color={entry.nullColor ?? NULL_COLOR} label={entry.nullLabel ?? 'No value'} count={entry.nulls} column={entry.column} />
           )}
-        </ul>
-        {entry.note && <div style={css.count}>{entry.note}</div>}
+        </FoldedList>
+        {entry.note && <div style={{ ...css.count, ...css.value }} title={entry.note}>{entry.note}</div>}
       </section>
     );
   }
@@ -135,10 +178,8 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
   const noData = !Number.isFinite(entry.min);
   return (
     <section style={css.section} aria-labelledby={titleId} data-testid={`legend-${entry.channel}`}>
-      <div id={titleId} style={css.title}>{title}</div>
-      {noData ? (
-        <div style={css.count}>No values on the graph load</div>
-      ) : entry.channel === 'color' ? (
+      <div id={titleId} style={css.title}>{title}{noData && <span style={{ ...css.count, fontWeight: 400 }}> (no values)</span>}</div>
+      {noData ? null : entry.channel === 'color' ? (
         <div role="img" aria-label={`${name} from ${min} to ${max}`}>
           <div style={css.ramp} />
           <div style={css.ends}><span>{min}</span><span>{max}</span></div>
@@ -159,21 +200,23 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
 const Relations: React.FC<{ relations: readonly RelationCount[] }> = ({ relations }) => (
   <section style={css.section} aria-labelledby="graph-legend-relations" data-testid="legend-relations">
     <div id="graph-legend-relations" style={css.title}>Relations</div>
-    <ul style={css.list}>
-      {relations.map(({ type, count }) => {
-        const dimmed = relationVisibility.isDimmed(type);
-        return (
+    <FoldedList limit={FOLD_RELATIONS} items={relations.map(({ type, count }) => {
+      const dimmed = relationVisibility.isDimmed(type);
+      const color = `#${getEdgeTypeColor(type === UNTYPED ? undefined : type).getHexString()}`;
+      return {
+        key: type, color, label: columnLabel(type), pinned: dimmed,
+        row: (
           <li key={type}>
             <button type="button" aria-pressed={!dimmed} title={dimmed ? 'Show these edges' : 'Dim these edges'}
               style={{ ...css.button(false), opacity: dimmed ? 0.45 : 1 }} onClick={() => relationVisibility.toggle(type)}>
-              <span style={css.line(`#${getEdgeTypeColor(type === UNTYPED ? undefined : type).getHexString()}`)} aria-hidden="true" />
+              <span style={css.line(color)} aria-hidden="true" />
               <span style={css.value}>{columnLabel(type)}</span>
               <span style={css.count}>{nf.format(count)}</span>
             </button>
           </li>
-        );
-      })}
-    </ul>
+        ),
+      };
+    })} />
   </section>
 );
 

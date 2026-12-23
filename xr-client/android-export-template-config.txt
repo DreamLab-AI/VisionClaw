@@ -1,49 +1,35 @@
-Android Export Template Configuration — VisionClaw XR (PRD-008)
+Android build configuration: VisionClaw XR on Quest 3 (ADR-2242)
 ================================================================
 
-OpenXR Loader Libraries (bundled into the Gradle build via the Godot OpenXR
-Vendors plugin — pinned in xr-client/addons/README.md):
+What Godot 4.8-beta2's own Gradle template needs. The SDK packages are the ones the export
+refused to go on without:
 
-  Required runtime loaders inside the APK:
-    libs/arm64-v8a/libopenxr_loader.so      (Meta + Khronos shared loader)
+  JDK                        17
+  Android SDK packages       platform-tools
+                             platforms;android-36
+                             build-tools;36.1.0      (apksigner)
+                             cmdline-tools;latest
+                             and their licences accepted (sdkmanager --licenses)
+  Android NDK                r27d was used to link the Rust library
+  Godot export templates     4.8-beta2, for android_source.zip
+  Network                    services.gradle.org, Google Maven and Maven Central on the
+                             first build. Java does not read https_proxy: behind a proxy
+                             set systemProp.https.proxyHost/proxyPort in gradle.properties
 
-  Vendor-specific extension entry points (auto-resolved at xrCreateInstance):
-    XR_KHR_*    — Khronos core extensions (composition_layer_depth, etc.)
-    XR_FB_*     — Meta passthrough, scene, spatial_entity, foveation
-    XR_EXT_*    — hand_tracking, hand_interaction, performance_settings,
-                  local_floor, eye_gaze_interaction (optional)
+The OpenXR loader comes from Maven through Godot's template. No vendors plugin.
 
-  Reference: PRD-008 §5.4 OpenXR Feature Set table.
+Preset: min SDK 29, target SDK 34, arm64-v8a only, Gradle build on.
 
-Gradle build settings:
-    minSdk:        29   (Quest Horizon OS minimum)
-    targetSdk:     34
-    NDK:           r26d (Android target aarch64-linux-android only)
-    JDK:           17
-    ABI filters:   arm64-v8a   (Quest 3 / Quest 2)
+Native library: visionclaw_xr_gdext.gdextension loads it from
+  rust/target/aarch64-linux-android/{debug,release}/
+There is nothing to copy. Link with -Wl,-z,max-page-size=16384. The host library in
+rust/target/debug/ must exist too, because the editor that exports loads the project.
 
-Native library staging:
-    Cargo build:    cargo ndk -t aarch64-linux-android build --release
-                    -p visionclaw-xr-gdext
-    Output:         xr-client/rust/target/aarch64-linux-android/release/
-                      libvisionclaw_xr_gdext.so
-    Stage step:     cp into xr-client/addons/visionclaw_xr_gdext/aarch64/
-                    so the .gdextension manifest can resolve at runtime.
+Signing: --export-debug takes a debug keystore from
+  GODOT_ANDROID_KEYSTORE_DEBUG_PATH, _USER and _PASSWORD
+or from the editor settings. --export-release needs a release keystore, which does not exist
+yet. Never commit either.
 
-APK signing:
-    Debug:    ~/.android/debug.keystore (auto)
-    Release:  signed with key referenced in
-              xr-client/android/release.keystore.properties
-              (path .gitignored — never commit the keystore)
-
-Verification command after install:
+Check after installing:
     adb shell dumpsys package uk.xrsystems.visionclaw.xr | grep -E "permission|uses-feature"
-
-Expected output excerpt:
-    uses-feature: name='oculus.software.handtracking' required='true'
-    uses-feature: name='com.oculus.feature.PASSTHROUGH' required='true'
-    permission: name='com.oculus.permission.HAND_TRACKING'
-    permission: name='com.oculus.permission.USE_SCENE'
-    permission: name='com.oculus.permission.USE_ANCHOR_API'
-    permission: name='android.permission.RECORD_AUDIO'
-    permission: name='android.permission.INTERNET'
+against permissions-required.md.

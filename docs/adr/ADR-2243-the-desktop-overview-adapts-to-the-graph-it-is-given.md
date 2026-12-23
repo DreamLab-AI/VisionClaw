@@ -1,0 +1,47 @@
+---
+id: ADR-2243
+title: The desktop overview adapts to the size and shape of the graph it is given
+date: 2026-12-23
+decision_status: proposed
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
+verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
+relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
+owner: jjohare
+review_trigger: "A real-GPU look at the live graph; a layout whose knowledge body is between 1% and 10% of the graph by intent; a request for a user setting for edge density."
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class: source+test
+acceptance_boundary: "Vitest unit tests and software-rendered captures of the live corpus (9,909 nodes, 20,000 of 179,996 edges drawn) with fixed positions. Not measured on a real GPU or a live server; no frame timings."
+---
+
+# ADR-2243 — The desktop overview adapts to the size and shape of the graph it is given
+
+## Context
+On the live corpus the fixed overview alpha covered about nine pixels in ten and hid node colour. Every node was in the ontology body, so ADR-2180's knowledge-body fit framed an empty vertex.
+
+## Decision
+1. **Edge alpha follows density.** The overview alpha is scaled so the lit edges cover at most about a third of the area they lie in, body by body, with a floor. It strengthens with zoom. Links greyed by a filter, a selection or the relation legend are not counted with the lit ones; their own opacity is scaled by the density of the whole set. Only the links of the selected or hovered node come to full strength, as lines and as tubes, and the selected node's tubes are never fainter than 0.6. Edge Opacity keeps its meaning: at or below the default it scales this; raised to the top of the slider it draws as before. The breathe takes no line below alpha 0.05. No new setting.
+2. **A selection makes the rest recede.** While a node is selected, every node that is not selected, a neighbour, hovered or a search hit is drawn at the grey-out level, without a label (amends ADR-2183 D3). It is not a filter: counts and "hide filtered" do not change. The selected node has a ring in front of everything. Past forty emphasised nodes only the selected one glows.
+3. **A selection is framed with its neighbourhood.** The camera shows the node and its neighbours (the nearest nine tenths of a hub's) in the part of the canvas no panel covers, along the current view direction, and again if the panels change within four seconds.
+4. **The focus body is the one that holds the graph.** The knowledge body keeps the frame while it holds at least a tenth of the rows; otherwise the ontology body does (amends ADR-2180 D1).
+5. **The focus fit frames the points**, all but strays more than 1.25 box sizes outside the 5th to 95th percentile box, with room for labels. For twenty seconds it follows the panels and a growing graph. A press on the canvas, the wheel, or any other camera move ends that.
+6. **Labels that cannot be read are not drawn**: none crosses the edge of the view or lies under a panel, except the selected or hovered node's (amends ADR-2186 D1).
+7. **Panels and colour.** A visitor who cannot use the memory cloud is shown Explore rather than Memory (amends ADR-2189 §3). Every corpus domain has its own colour on desktop and XR. Long legend lists fold behind a button that shows the remaining colours and names them (amends ADR-2184 D4).
+
+## Consequences
+Lines are faint on large graphs, by intent. Framing a tall layout whole makes its dense core smaller in the first view. With glow switched off (`nodes.bloomScope`) the ring is not drawn.
+
+Nineteen hues cannot all stay apart for every colour-vision type. In normal, protan and deutan vision the added colours keep CIEDE2000 7.5 or more from every other; in tritan vision the least distance is 5.4 (supply chains and finance). The nine older colours are unchanged, and robotics and infrastructure are 4.5 apart in deutan vision.
+
+## Verification
+`npx vitest run` (edgeDensity, litEdges, edgeStyle, highlightMask, sceneFitBounds, useCameraAutoFit, useGraphSelection, labelBudget, GraphLegend, RightDrawer, domainColors); `cargo test --test domain_palette_parity` in `xr-client/rust`.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+Main's shown path (`HIGHLIGHT_PATH`) and this record's receding nodes had both taken bit 5 of the highlight mask; receding now uses bit 6. A node on a shown path is emphasised like a neighbour: it never recedes, keeps its name, and glows even past forty emphasised nodes. It has no ring.
+
+**The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).

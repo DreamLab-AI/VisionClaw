@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { fadeAlpha, fadeAlphaWith, numberOps, tslScalarOps, edgeWidthPx, selectDrawnEdges, WEIGHT_AT_MAX_WIDTH } from '../edgeStyle';
+import { fadeAlpha, fadeAlphaWith, numberOps, tslScalarOps, edgeWidthPx, selectDrawnEdges, WEIGHT_AT_MAX_WIDTH, breatheAlphaWith, BREATHE_MIN_ALPHA,
+} from '../edgeStyle';
 import {
   publishOverviewEdgeReport, getOverviewEdgeReport, resetOverviewEdgeReport, subscribeOverviewEdgeReport,
   overviewEdgeNoticeText,
@@ -101,6 +102,31 @@ describe('one length fade for the CPU and the shader (VC-31 parallel fade)', () 
       const tsl = fadeAlphaWith(ops, new N(len), new N(near), new N(far), new N(min)) as unknown as N;
       expect(tsl.v).toBeCloseTo(fadeAlpha(len, near, far, min), 12);
       expect(fadeAlphaWith(numberOps, len, near, far, min)).toBe(fadeAlpha(len, near, far, min));
+    }
+  });
+});
+
+describe('selected-node link tubes', () => {
+  it('are lifted to a readable opacity and keep a higher stored one', async () => {
+    const { selectedTubeSettings, SELECTED_TUBE_MIN_OPACITY } = await import('../edgeStyle');
+    expect(selectedTubeSettings({ opacity: 0.15, baseWidth: 0.1 })).toEqual({ opacity: SELECTED_TUBE_MIN_OPACITY, baseWidth: 0.1 });
+    expect(selectedTubeSettings({ opacity: 0.9 }).opacity).toBe(0.9);
+    expect(selectedTubeSettings({} as { opacity?: number }).opacity).toBe(SELECTED_TUBE_MIN_OPACITY);
+  });
+});
+
+
+describe('breatheAlphaWith', () => {
+  const at = (alpha: number, swell: number, depth = 0.8) => breatheAlphaWith(numberOps, alpha, depth, swell);
+  it('dips strong lines by the full depth and leaves the peak alone', () => {
+    expect(at(0.6, 0)).toBeCloseTo(0.6, 9);
+    expect(at(0.6, 1)).toBeCloseTo(0.12, 9);
+  });
+  it('never takes a line below the floor, nor raises one that starts below it', () => {
+    for (const swell of [0, 0.25, 0.5, 0.75, 1]) {
+      expect(at(0.1, swell)).toBeGreaterThanOrEqual(BREATHE_MIN_ALPHA);
+      expect(at(0.03, swell)).toBeCloseTo(0.03, 9);
+      expect(at(0, swell)).toBe(0); // Edge Opacity 0 still hides the lines
     }
   });
 });

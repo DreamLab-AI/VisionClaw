@@ -73,18 +73,17 @@ pub struct AuthenticatedUser {
     /// `POWER_USER_PUBKEYS` with no stored role counts as Admin; a stored role
     /// always wins over the list.
     pub is_power_user: bool,
-    /// Whether the key is on the `POWER_USER_PUBKEYS` list, whatever its stored
-    /// role. Pinning alone asks this, over REST and on the socket.
+    /// Whether the role may change the shared layout (Editor or above), which
+    /// includes pinning: the answer the socket gives (`ws_auth::may_write_graph`).
     pub may_pin: bool,
 }
 
 impl AuthenticatedUser {
     /// The caller behind a verified `pubkey`, with the rights of its role.
     async fn with_role(pubkey: String, nostr_service: &NostrService) -> Self {
-        let is_power_user = effective_access_level(&pubkey, nostr_service)
-            .await
-            .has_permission(&AccessLevel::PowerUser);
-        let may_pin = nostr_service.is_power_user(&pubkey).await;
+        let access = effective_access_level(&pubkey, nostr_service).await;
+        let is_power_user = access.has_permission(&AccessLevel::PowerUser);
+        let may_pin = access.has_permission(&AccessLevel::WriteGraph);
         Self {
             pubkey,
             is_power_user,
@@ -92,14 +91,12 @@ impl AuthenticatedUser {
         }
     }
 
-    /// `403` unless the caller's key is on the `POWER_USER_PUBKEYS` list.
+    /// `403` unless the caller's role is Editor or above.
     pub fn require_may_pin(&self) -> Result<(), ActixError> {
         if self.may_pin {
             Ok(())
         } else {
-            Err(ErrorForbidden(
-                "Power user access required: pinning goes by the POWER_USER_PUBKEYS list",
-            ))
+            Err(ErrorForbidden("Pinning nodes needs the Editor role"))
         }
     }
 

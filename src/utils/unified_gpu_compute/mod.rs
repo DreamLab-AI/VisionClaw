@@ -46,90 +46,7 @@
 //! 2. They contain no pointers, references, or non-Send types
 //! 3. Arbitrary bit patterns represent valid (if potentially meaningless) values
 //!
-//! ## Async Transfer Usage
-//!
-//! The async transfer methods provide multiple ways to access GPU data without blocking:
-//!
-//! ### Method 1: High-Level Async (get_node_positions_async and get_node_velocities_async)
-//! These implement a sophisticated double-buffering strategy with automatic buffer management:
-//!
-//! ```rust,ignore
-//! use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
-//!
-//!
-//! let mut gpu_compute = UnifiedGPUCompute::new(num_nodes, num_edges, ptx_content)?;
-//!
-//!
-//! loop {
-//!
-//!     gpu_compute.execute_physics_step(&simulation_params)?;
-//!
-//!
-//!     let (pos_x, pos_y, pos_z) = gpu_compute.get_node_positions_async()?;
-//!     let (vel_x, vel_y, vel_z) = gpu_compute.get_node_velocities_async()?;
-//!
-//!
-//!     update_visualization(&pos_x, &pos_y, &pos_z);
-//!     analyze_motion_patterns(&vel_x, &vel_y, &vel_z);
-//!
-//!
-//! }
-//!
-//!
-//! gpu_compute.sync_all_transfers()?;
-//! let (final_pos_x, final_pos_y, final_pos_z) = gpu_compute.get_node_positions_async()?;
-//! ```
-//!
-//! ### Method 2: Low-Level Async (start_async_download_* and wait_for_download_*)
-//! For fine-grained control over transfer timing and maximum performance:
-//!
-//! ```rust,ignore
-//! use crate::utils::unified_gpu_compute::UnifiedGPUCompute;
-//!
-//!
-//! let mut gpu_compute = UnifiedGPUCompute::new(num_nodes, num_edges, ptx_content)?;
-//!
-//!
-//! loop {
-//!
-//!     gpu_compute.start_async_download_positions()?;
-//!     gpu_compute.start_async_download_velocities()?;
-//!
-//!
-//!     gpu_compute.execute_physics_step(&simulation_params)?;
-//!
-//!
-//!     update_network_data();
-//!     process_user_input();
-//!     analyze_performance_metrics();
-//!
-//!
-//!     let (pos_x, pos_y, pos_z) = gpu_compute.wait_for_download_positions()?;
-//!     let (vel_x, vel_y, vel_z) = gpu_compute.wait_for_download_velocities()?;
-//!
-//!
-//!     update_visualization(&pos_x, &pos_y, &pos_z);
-//!     compute_motion_analysis(&vel_x, &vel_y, &vel_z);
-//! }
-//! ```
-//!
-//! ## Performance Characteristics
-//!
-//! ### Transfer Methods Performance Comparison:
-//! - **Synchronous transfers** (`get_node_positions()`, `get_node_velocities()`):
-//!   Block CPU until GPU copy completes (~2-5ms per transfer)
-//! - **High-level async** (`get_node_positions_async()`, `get_node_velocities_async()`):
-//!   Return immediately with previous frame data (~0.1ms)
-//! - **Low-level async** (`start_async_download_*()`, `wait_for_download_*()`):
-//!   Maximum performance with fine-grained control (~0.05ms start, ~0-2ms wait)
-//!
-//! ### Resource Usage:
-//! - **Memory overhead**: 2x host memory for double buffering (acceptable trade-off)
-//! - **Latency**: 1-frame delay for data freshness (usually imperceptible)
-//! - **GPU streams**: Dedicated transfer stream prevents interference with compute kernels
-
 // Submodules
-mod async_transfer;
 mod buffers;
 mod clustering;
 mod community;
@@ -146,6 +63,18 @@ mod lifecycle_gpu_tests;
 /// units of stretch) does not move. Nothing stored changes; the multiplier is not applied
 /// outside a hold.
 pub const HOLD_SPRING_GAIN: f32 = 20.0;
+
+/// Pinned-mask value of a node somebody is holding. Any non-zero value stops the integrator; only
+/// this one makes the node's neighbours follow (an explicit pin is 1). `HOLD_MASK_HELD` in
+/// `visionclaw_unified.cu` must match.
+pub const HOLD_MASK_HELD: i32 = 2;
+
+/// Share of a held node's neighbour's spring stiffness that its link to the held node carries
+/// (ADR-2169 item 11). Without it a neighbour followed by about one over its link count, so a
+/// graph with three times the links followed the hand a third as far. 0.3 was chosen by replaying
+/// grabs on the live graph: neighbours follow 0.41 of the drag against 0.05, and with the hand
+/// still nothing shakes more than it did. The kernel fades it for neighbours with over 64 links.
+pub const HOLD_FOLLOW_SHARE: f32 = 0.3;
 mod leiden;
 mod memory;
 mod metrics;

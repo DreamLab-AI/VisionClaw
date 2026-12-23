@@ -5,8 +5,8 @@ Godot + godot-rust (gdext) + OpenXR client per
 [ADR-071](../docs/archive/adr/ADR-071-godot-rust-xr-replacement.md).
 
 **Two run targets, one codebase:**
-- **Quest 3 native APK** — the sole *ship* target. Cross-build is currently
-  **frozen** (no Android NDK provisioned in this environment; see below).
+- **Quest 3 native APK** — the sole *ship* target. The Rust library builds for it and the
+  export runs as far as Gradle; no APK has been built yet (see below).
 - **Desktop OpenXR (SteamVR / VIVE Pro)** — the close-out *validation* target
   per [ADR-136](../docs/archive/adr/ADR-136-desktop-openxr-vive-validation-target.md).
   This is the path that has **actually rendered on a headset** — see
@@ -57,7 +57,7 @@ xr-client/
 ├── permissions-required.md             Android permission justification
 ├── scenes/
 │   ├── XRBoot.tscn                     Boot: OpenXR init + capability probe
-│   ├── GraphScene.tscn                 Graph rendering + AvatarSpawner
+│   ├── GraphScene.tscn                 Graph rendering + PeersRoot (other people, in the room frame)
 │   ├── HUD.tscn                        Settings / room controls / debug
 │   └── Avatar.tscn                     Per-remote-presence template
 ├── scripts/                            GDScript wiring (no business logic)
@@ -70,11 +70,11 @@ xr-client/
 
 | Tool | Version | Notes |
 |---|---|---|
-| Godot | 4.8-beta2, the one engine (ADR-2165; single engine since 2026-11-10) | Editor build for desktop OpenXR; Android export templates only when the Quest build is unfrozen |
-| Godot OpenXR Vendors plugin | not installed | Desktop OpenXR on SteamVR needs none. The frozen Quest/Android XR export would need it; 5.2 adds 4.8 spatial-container export (minimum for 4.8 unverified) |
+| Godot | 4.8-beta2, the one engine (ADR-2165; single engine since 2026-11-10) | Editor build for desktop OpenXR; Android export templates for the Quest build |
+| Godot OpenXR Vendors plugin | not installed | Neither SteamVR nor the Quest export needs it (ADR-2242). 5.2 adds 4.8 spatial-container export (minimum for 4.8 unverified) |
 | Rust toolchain | stable 1.82+ | `rust-toolchain.toml` not pinned in this dir; uses workspace default |
 | Android target | `aarch64-linux-android` | `rustup target add aarch64-linux-android` |
-| Android NDK | r26d | Pinned in `xr-client/android/local.properties.template` (created in W2) |
+| Android NDK, SDK packages | see `android-export-template-config.txt` | Found by running the export |
 | `cargo-ndk` | latest | `cargo install cargo-ndk` |
 | JDK | 17 | Android Gradle plugin requirement |
 
@@ -88,26 +88,48 @@ cd xr-client/rust && cargo build -p visionclaw-xr-gdext && cd ../..
 
 # 2. Build for Quest 3 (arm64 Android)
 cd xr-client/rust
-cargo ndk -t aarch64-linux-android -o ../addons/visionclaw_xr_gdext build --release
-cd ../..
+RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+  cargo ndk -t aarch64-linux-android -P 29 build -p visionclaw-xr-gdext
+cd ..
 
-# 3. Open Godot and import the project (Quest export also needs the OpenXR
-#    Vendors plugin, which is not vendored in addons/; 5.2 is the line that adds
-#    Godot 4.8 spatial-container export, and its 4.8 requirement is unverified)
+# 3. Import, then export a debug APK (SDK, templates and keystore:
+#    android-export-template-config.txt)
+godot --headless --editor --xr-mode off --path . --import --quit
+mkdir -p export
+godot --headless --path . --install-android-build-template \
+  --export-debug "Quest 3 arm64" export/visionclaw-xr.apk
 
-# 4. Export the APK
-godot --headless --export-release "Quest 3 arm64" xr-client/export/visionclaw-xr.apk
-
-# 5. Side-load to Quest 3 (developer mode + USB debugging)
-adb install -r xr-client/export/visionclaw-xr.apk
-adb shell am start -n uk.xrsystems.visionclaw.xr/com.godot.game.GodotApp
+# 4. Side-load to Quest 3 (developer mode + USB debugging)
+adb install -r export/visionclaw-xr.apk
+adb shell am start -n uk.xrsystems.visionclaw.xr/com.godot.game.GodotAppLauncher
 ```
 
-> **Quest APK cross-build is FROZEN.** Steps 2 and 4–5 above are the design
-> path but do **not** run in the current environment: there is no Android NDK,
-> no `aarch64-linux-android` Rust std component, and no `cargo-ndk`. All headset
-> validation to date is via the **desktop OpenXR** path (see below); the arm64
-> APK build is pending a provisioned Android toolchain.
+> **No APK has been built yet.** On 2026-12-23 the arm64 library built (cargo with the
+> NDK r27d linker, not through cargo-ndk), and step 3 packed the project, wrote the manifest
+> and stopped at Gradle: the build host has no Android SDK packages. Every headset session so far used the desktop OpenXR path below.
+
+### Settings of a standalone headset
+
+An Android app has no environment, so for server addresses, room and display name the app
+reads `user://headset.cfg`: the variable names in lower case without `XR_`
+(`scripts/headset_config.gd`). With a debug APK:
+
+```bash
+printf '[headset]\nbackend_ws="ws://<backend-host>:4000"\ndisplay_name="<name>"\n' > headset.cfg
+adb push headset.cfg /data/local/tmp/
+adb shell run-as uk.xrsystems.visionclaw.xr cp /data/local/tmp/headset.cfg files/headset.cfg
+```
+
+The signing key is made on the headset the first time and stays in the app's private
+storage; the APK never contains one. The key has no role until the owner gives it one or
+pairs the headset. The sockets speak `ws://` only (the client has no TLS), so use a trusted
+network or a VPN.
+
+### Bare hands
+
+Hands and controllers can be swapped at any time; a held controller wins. The Help page
+lists the gestures when hands are in use, and the controller bindings otherwise. Details:
+[ADR-2242](../docs/adr/ADR-2242-bare-hands-drive-the-controller-path-on-the-quest.md).
 
 ## Desktop OpenXR run (VIVE Pro / SteamVR — the working headset path)
 
@@ -211,9 +233,9 @@ Read by `scripts/graph_scene.gd`; the registration lives in
 
 | Class | Module | Signals |
 |---|---|---|
-| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `position_updated(node_id: u32, position: Vector3, velocity: Vector3)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`, `nodes_near`, `upsert`, `set_meta`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
-| `PresenceClientNode` | `presence.rs` | `avatar_joined(did, display_name, avatar_id)`, `avatar_left(avatar_id)`, `avatar_pose_updated(avatar_id, head_pos, head_rot, has_left, has_right)`, `presence_kicked(reason)` |
-| `XrInteraction` | `interaction.rs` | `node_targeted(node_id, distance)`, `node_grabbed(node_id, position)`, `haptic_pulse(controller, intensity)` |
+| `BinaryProtocolClient` | `binary_protocol.rs` (+ `render_store.rs`) | `connection_changed`, `stream_live`, `topology_updated(edge_count)`, `text_message(json)` — also fronts the Rust **`RenderStore`** render offload via `#[func]` adapters (`build_node_buffer`, `faded_node_buffer`, `set_labelled`, `build_edge_buffer`, `hunt`, `nodes_near_masked`); decodes Protocol V3 **and** the V5 wrapper (`0x05` + 8-byte broadcast seq). Desktop-parity adapters (2026-10-07): `set_color_mode`/`get_color_mode` (domain default), `handle_settings_text`, `poll_graph_refetch`, `parse_physics_view`, `set_own_pubkey`, `build_hull_mesh`, `hull_mesh_from_points`, `ingest_text` — see `docs/XR-client.md` §Desktop parity |
+| `PresenceClientNode` | `presence.rs` | `roster_complete()`, `avatar_joined(did, display_name, avatar_id)`, `avatar_left(avatar_id)`, `avatar_pose_updated(avatar_id, head_pos, head_rot, has_left, has_right)`, `presence_kicked(reason)` |
+| `XrInteraction` | `interaction.rs` | `node_targeted(node_id, distance)`, `node_grabbed(node_id, position)` |
 | `LodPolicy` | `lod.rs` | (no signals; `should_recompute()` + `classify_distance()` getters) |
 | `SpatialVoiceRouter` | `webrtc_audio.rs` | (no signals; `attach_track`, `detach_track`, `update_listener`) |
 | `AgentAvatarNode` | `avatar_state.rs` | `activity_changed` — copresence activity state machine + gaze-attention |
@@ -328,7 +350,7 @@ records instead of clamping (no more edge-fan-on-clamp).
 `next_pass` (`materials/node_halo.gdshader`), TIME-driven additive edge-flow shader
 (`materials/edge_flow.gdshader`), centrality-driven node size tells.
 
-**Still WIP:** copresence canaries unfired; Quest APK frozen; per-frame edge-endpoint
+**Still WIP:** copresence canaries unfired; Quest APK not built; per-frame edge-endpoint
 tracking of moving nodes and adaptive-fit-during-grab are follow-ups; glow parity
 still sacrificed on Compat.
 

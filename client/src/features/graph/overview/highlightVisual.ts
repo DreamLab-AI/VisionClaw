@@ -13,6 +13,8 @@
  */
 import {
   highlightLevel,
+  HIGHLIGHT_PATH,
+  HIGHLIGHT_SELECTED,
   HIGHLIGHT_LEVEL_GREYED,
   HIGHLIGHT_LEVEL_EMPHASISED,
   type HighlightLevel,
@@ -22,6 +24,19 @@ import {
 export const EMPHASIS_SCALE = 1.35;
 /** Colour gain of an emphasised node before bloom (pushes it over the bloom threshold). */
 export const EMPHASIS_BRIGHTEN = 1.25;
+
+/** With a node selected, more emphasised nodes than this and only that node glows. */
+export const HALO_CROWD = 40;
+
+/**
+ * Whether an emphasised node gets the halo. The neighbours of a hub overlap, and
+ * hundreds of glows would wash out the hub, its links and the labels; there the
+ * glow marks the selected node, and the path being shown to it, alone.
+ */
+export function glows(bits: number, emphasised: number, selection: boolean): boolean {
+  if (highlightLevel(bits) !== HIGHLIGHT_LEVEL_EMPHASISED) return false;
+  return !selection || emphasised <= HALO_CROWD || (bits & (HIGHLIGHT_SELECTED | HIGHLIGHT_PATH)) !== 0;
+}
 
 export interface GreyoutStyle {
   /** `graphView.explore.greyoutMix`: 0..1 toward the background. */

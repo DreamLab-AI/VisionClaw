@@ -54,6 +54,10 @@ pub struct ClusteringActor {
     /// Shared analytics store — populated after clustering so the binary broadcast
     /// path can embed real cluster_id values in V3 wire format (ADR-014 DL4 fix).
     node_analytics: Option<NodeAnalyticsMap>,
+
+    /// The last community run somebody asked for that produced a grouping. An automatic run
+    /// repeats it, so a reload does not replace a chosen resolution with the default.
+    last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
 }
 
 impl ClusteringActor {
@@ -61,6 +65,7 @@ impl ClusteringActor {
         Self {
             shared_context: None,
             node_analytics: None,
+            last_community: Arc::default(),
         }
     }
 
@@ -729,6 +734,7 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
         let mut actor_clone = self.clone();
 
         Box::pin(async move {
+            let msg = repeat_last_choice(msg, &actor_clone.last_community);
             match plan_run(&msg)? {
                 RunPlan::Dbscan(params) => {
                     let (epsilon, min_points) = (params.epsilon, params.min_points);
@@ -749,6 +755,9 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                         .await?;
                     if result.modularity < MODULARITY_GATE {
                         return Err(rejected_run(result.modularity));
+                    }
+                    if !msg.automatic {
+                        *lock(&actor_clone.last_community) = Some(msg.clone());
                     }
                     // Convert communities to Cluster format
                     Ok(result
@@ -780,10 +789,34 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
     }
 }
 
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// An automatic run takes the method and parameters of the last community run somebody chose.
+/// A chosen run, or an automatic one with nothing to repeat, is what it says.
+fn repeat_last_choice(
+    msg: PerformGPUClustering,
+    last: &std::sync::Mutex<Option<PerformGPUClustering>>,
+) -> PerformGPUClustering {
+    match (msg.automatic, lock(last).as_ref()) {
+        (true, Some(chosen)) => PerformGPUClustering {
+            method: chosen.method.clone(),
+            params: chosen.params.clone(),
+            ..msg
+        },
+        _ => msg,
+    }
+}
+
+/// How a run that found no clear grouping begins its error. The run itself worked, so nothing
+/// is gained by trying it again.
+pub(crate) const NO_CLEAR_COMMUNITIES: &str = "No clear communities";
+
 /// Why a finished community run changed nothing on screen.
 fn rejected_run(modularity: f32) -> String {
     format!(
-        "No clear communities: modularity {modularity:.3} is below {MODULARITY_GATE:.2}. \
+        "{NO_CLEAR_COMMUNITIES}: modularity {modularity:.3} is below {MODULARITY_GATE:.2}. \
          The previous grouping is unchanged"
     )
 }
@@ -1417,6 +1450,36 @@ mod numbering_tests {
     }
 
     #[test]
+    fn an_automatic_run_repeats_the_last_chosen_community_run() {
+        let last = std::sync::Mutex::new(None);
+        let auto = || request("leiden", serde_json::json!({"resolution": 1.0}), true);
+
+        let run = repeat_last_choice(auto(), &last);
+        assert_eq!(
+            (run.method.as_str(), run.params.resolution),
+            ("leiden", Some(1.0))
+        );
+
+        *lock(&last) = Some(request(
+            "louvain",
+            serde_json::json!({"resolution": 2.5}),
+            false,
+        ));
+        let run = repeat_last_choice(auto(), &last);
+        assert_eq!(
+            (run.method.as_str(), run.params.resolution),
+            ("louvain", Some(2.5))
+        );
+        assert!(run.automatic, "it still keeps cluster ids");
+
+        let chosen = request("communities", serde_json::json!({"resolution": 0.7}), false);
+        assert_eq!(
+            repeat_last_choice(chosen, &last).params.resolution,
+            Some(0.7)
+        );
+    }
+
+    #[test]
     fn ranks_run_from_the_largest_group_down_and_keep_none_apart() {
         assert_eq!(
             rank_by_size(&[5, 9, 9, -1, 9, 5, 2]),
@@ -1555,7 +1618,6 @@ mod precondition_tests {
 pub(super) mod gpu_fixture {
     use super::super::cuda_stream_wrapper::SafeCudaStream;
     use super::super::shared::{GPUResourceMetrics, SharedGPUContext, UnifiedGPUCompute};
-    use crate::gpu::memory_manager::GpuMemoryManager;
     use crate::utils::ptx::{load_ptx_module_sync, PTXModule};
     use cust::memory::CopyDestination;
     use std::sync::{Arc, Mutex};
@@ -1583,14 +1645,9 @@ pub(super) mod gpu_fixture {
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
-        let mut uc = UnifiedGPUCompute::new_with_modules(
-            n,
-            indices.len(),
-            &unified,
-            Some(&clustering),
-            None,
-        )
-        .expect("engine");
+        let mut uc =
+            UnifiedGPUCompute::new_with_modules(n, indices.len(), &unified, Some(&clustering))
+                .expect("engine");
         let axis = |a: usize| -> Vec<f32> { points.iter().map(|p| p[a]).collect() };
         uc.upload_positions(&axis(0), &axis(1), &axis(2))
             .expect("positions");
@@ -1603,9 +1660,6 @@ pub(super) mod gpu_fixture {
             device,
             stream: Arc::new(Mutex::new(SafeCudaStream::new(stream))),
             unified_compute: Arc::new(Mutex::new(uc)),
-            memory_manager: Arc::new(Mutex::new(
-                GpuMemoryManager::with_limit(1 << 30).expect("memory manager"),
-            )),
             gpu_access_lock: Arc::new(tokio::sync::RwLock::new(())),
             resource_metrics: Arc::new(Mutex::new(GPUResourceMetrics::default())),
             operation_batch: Arc::new(Mutex::new(Vec::new())),

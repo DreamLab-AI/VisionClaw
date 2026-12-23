@@ -93,6 +93,29 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 | Settings wire protocol, stale copy | `src/protocols/binary_settings_protocol.rs` | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` |
 | MCP socket probes | `src/bin/test_mcp_connection.rs`, `src/bin/test_tcp_connection_fixed.rs` | nothing; the port 9500 producer is gone |
 
+### GPU kernels and helpers (all at BASE)
+
+`cuda/` is `crates/visionclaw-gpu/src/cuda_sources/`.
+
+| Feature | Where | Now |
+|---|---|---|
+| Landmark choice, Barnes-Hut stress layout, approximate all-pairs paths | `cuda/gpu_landmark_apsp.cu` | stress majorisation in `cuda/gpu_clustering_kernels.cu`; all-pairs paths are refused (ADR-2054) |
+| Shortest-path frontier compaction, atomic and scan | `cuda/sssp_compact.cu` | `compact_frontier_kernel` in `cuda/visionclaw_unified.cu` |
+| Shortest paths by edge relaxation, with a negative-cycle check | `sssp_*_kernel` in `cuda/gpu_clustering_kernels.cu` | `relaxation_step_kernel` and `sssp.rs`; negative weights are refused |
+| Bounding box in one kernel | `cuda/gpu_aabb_reduction.cu` | the two bounding-box kernels in `cuda/visionclaw_unified.cu` |
+| Grid helpers and automatic block size | `cuda/dynamic_grid.cu` | `build_grid_kernel`; `VISIONCLAW_BLOCK_SIZE` |
+| Second copies of K-means, LOF and z-score, and feature statistics | `cuda/visionclaw_unified.cu` | `cuda/gpu_clustering_kernels.cu` |
+| LOF through a spatial grid | `compute_lof_kernel` in `cuda/gpu_clustering_kernels.cu` | `lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel` |
+| Tiled DBSCAN neighbours, label compaction, weighted K-means seeding | `dbscan_find_neighbors_tiled_kernel`, `dbscan_compact_labels_kernel`, `compute_total_weight_kernel`, `select_weighted_centroid_kernel` in the same file | the untiled DBSCAN kernels and `init_centroids_kernel` |
+| Physicality and role centroids, hierarchy levels | `cuda/semantic_forces.cu` | `calculate_type_centroids` in the same file serves all three groupings; levels are worked out in `src/gpu/semantic_forces.rs` |
+| PageRank normalisation | `pagerank_normalize_kernel` in `cuda/pagerank.cu` | none needed: dangling mass is redistributed at each step |
+| Double-buffered position downloads | `src/utils/unified_gpu_compute/async_transfer.rs` | the blocking downloads in `execution.rs` |
+| Pooled GPU buffers with leak detection | `src/gpu/memory_manager.rs`, `tests/gpu_memory_manager_test.rs` | `cust` buffers owned by `UnifiedGPUCompute` |
+| Render-data conversions | `src/gpu/conversion_utils.rs` | the length check in `RenderData::validate` |
+
+`crates/visionclaw-gpu/tests/kernel_inventory.rs` fails when a kernel has two definitions or no
+caller.
+
 ### Tests
 
 At BASE the 42 root test files were commented out. The commit given is the last with running code.
@@ -113,6 +136,7 @@ At BASE the 42 root test files were commented out. The commit given is the last 
 | Agents, voice, identifiers, suites | `mcp-integration-tests.rs`, `voice_agent_integration_test.rs`, `uuid_mapping_integration_test.rs`, `test_node_id_truncation_fix.rs`, `production_validation_suite.rs`, `run_validation_suite.rs`, `test_utils.rs` | `3eaf3ffc7` |
 | Uncompiled ports, adapters, inference, pipeline, benchmark and demo code | `ports/`, `adapters/`, `inference/`, `integration/`, `benchmarks/`, `performance/`, `examples/` | BASE |
 | Oxigraph fixture loader, ontology fixtures | `fixtures/data-model/seed/seed-oxigraph.rs`, `fixtures/ontology/test_ontologies.rs` | BASE |
+| GPU placeholders that only panicked or asserted nothing | `gpu_stability_test.rs`; the tests of that kind in `analytics_correctness_test.rs`, `sssp_integration_test.rs` and `analytics_endpoints_test.rs` | BASE; the oracle suite in `crates/visionclaw-gpu/tests/` and `lifecycle_gpu_tests` check PageRank, DBSCAN and shortest paths |
 | Checks of no product code | `test_wire_format.rs`, `constraints_validation.rs`, `qe_t5_shadow_modularity.rs`, `test_validation_fixes.rs`, `validation_fixes_test.rs`, `basic_ontology_test.rs`, `test_hostname_resolution.rs`, `ontology_api_test.rs` | BASE |
 
 Worth writing afresh first: sync regression, ontology actor and physics parameter flow.
@@ -127,6 +151,24 @@ Worth writing afresh first: sync regression, ontology actor and physics paramete
 | Benchmarks and charts | `benchmark.js`, `visualize-results.js`; `client/scripts/run-benchmarks.ts` | none |
 | Task hooks, agent setup | `hooks/`, `aqe-setup.sh` | none |
 | One-off migrations and packaging | `migrations/001_fix_ontology_schema.sql`, `init-vircadia-db.sql`, `assemble-blobs.sh`, `concatenate-pipeline.sh`, `generate_pipeline_context.sh`, `production-entrypoint.sh`, `verify-no-legacy.sh`, `verify-phase3-optimizations.sh`, `take-screenshot.js` | `scripts/production-startup.sh` for the entry point |
+
+### Headset functions no scene calls (all at BASE)
+
+Under `xr-client/rust/src/`. Most were one-line doors into Rust state that stays.
+
+| Job | Function or signal | Now |
+|---|---|---|
+| Per-node position and colour signals, and the change filter behind them | `position_updated`, `node_visuals_updated`, `VisualsKey`, `ingest_frame` in `binary_protocol.rs` | the render store packs MultiMesh buffers |
+| Node lookups | `get_node_ids`, `nodes_near`, `render_aabb`, `is_type_visible`, `highlight_flags_of`, `highlight_version` in `binary_protocol.rs`; `aabb_percentile` in `render_store.rs` | `node_ids_for_mask`, `nodes_near_masked`, `render_aabb_ids`, `highlight_level_of` |
+| Attention heat switch and reading | `set_attention_heat`, `get_node_heat` in `binary_protocol.rs` | heat stays on; `RenderStore::set_heat_enabled` and `heat_of` |
+| Agent liveness readings and status by hand | `last_agent_action_age_ms`, `agent_actions_total`, `apply_agent_state` in `binary_protocol.rs` | `agent_count`; agent state arrives as frames |
+| Highest-centrality subset | `visible_subset` and `select_top_by_centrality` in `lod.rs` | the packer's budget |
+| Placement band, cloud scale, gaze source and origin, attention target, microphone state, route query | `set_band` in `proxemics.rs`, `default_cloud_scale` in `cloud_frame.rs`, `last_origin` and `last_source_is_eye` in `gaze.rs`, `attention_tag` and `attention_node` in `avatar_state.rs`, `mic_enabled` in `pulse.rs`, `query_text` in `memory_route.rs` | the Rust types behind each class |
+| Haptic signal | `haptic_pulse` in `interaction.rs` | `trigger_haptic_pulse` in the scene scripts |
+
+Kept, though no scene calls them: `search_labels` (headset search is not wired up yet), the
+diagnostics named by ADR-2018, ADR-2034 and ADR-2109, the voice functions, and
+`ingest_pose_bytes`, whose file has other work in progress.
 
 Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
 removed; nothing in them is worth mining. The localhost TLS key in that folder stays in

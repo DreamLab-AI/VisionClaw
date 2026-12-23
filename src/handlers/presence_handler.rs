@@ -21,9 +21,10 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::actors::presence_actor::{
-    BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PresenceActor,
-    RoomEventEnvelope,
+    BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PosesDelivered,
+    PresenceActor, RoomEventEnvelope, SessionId, SessionReplaced,
 };
+use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
     AvatarId, AvatarMetadata, Did, RoomError, RoomId,
@@ -40,12 +41,17 @@ const MEMBERSHIP_CHECK: Duration = Duration::from_secs(1);
 /// After how many looks in a row at a list that cannot be read a member is put
 /// out: a file being replaced is unreadable for less.
 const UNKNOWN_LOOKS: u32 = 5;
+/// How long one look may take. A source that does not answer is one that cannot be read.
+const ADMISSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
-/// The room is private and this key is not on its list, or the list could not be read.
+/// This key is not on the private room's list or has no role on this server, or that could not
+/// be read.
 const CLOSE_CODE_NOT_ADMITTED: u16 = 4403;
 /// The room holds as many members as it may.
 const CLOSE_CODE_ROOM_FULL: u16 = 4409;
+/// The same key has joined the room again from another connection, which has its place now.
+const CLOSE_CODE_REPLACED: u16 = 4410;
 const CLOSE_CODE_RATE_LIMIT: u16 = 4429;
 const CLOSE_CODE_VALIDATION: u16 = 4400;
 
@@ -151,6 +157,7 @@ enum SessionPhase {
     },
     Joined {
         avatar_id: AvatarId,
+        session: SessionId,
         room_addr: actix::Addr<PresenceActor>,
         room: RoomId,
         member: Did,
@@ -165,6 +172,27 @@ pub struct PresenceSession {
     handshake_started_at: Instant,
     /// How many looks in a row could not tell whether the member is admitted.
     unknown_looks: u32,
+    /// A look at whether the member is still admitted is under way.
+    looking: bool,
+    /// Broadcast sequence of the last pose frame sent to the client, and of the last it is known
+    /// to have received. See [`PresenceSession::answered`].
+    last_sent: u64,
+    last_answered: u64,
+}
+
+/// Ask whether `did` may be in `room`, giving up after [`ADMISSION_TIMEOUT`].
+async fn admitted(
+    admission: Arc<dyn RoomAdmission>,
+    room: RoomId,
+    did: Did,
+) -> Result<(), RoomError> {
+    tokio::time::timeout(ADMISSION_TIMEOUT, admission.admit(&room, &did))
+        .await
+        .unwrap_or_else(|_| {
+            Err(RoomError::AdmissionUnknown {
+                room: room.to_string(),
+            })
+        })
 }
 
 impl PresenceSession {
@@ -185,6 +213,9 @@ impl PresenceSession {
             last_heartbeat: Instant::now(),
             handshake_started_at: Instant::now(),
             unknown_looks: 0,
+            looking: false,
+            last_sent: 0,
+            last_answered: 0,
         }
     }
 
@@ -307,12 +338,26 @@ impl PresenceSession {
         };
 
         // Before the room exists: a refused key must not be able to create one. The client learns
-        // only that it was refused; the reason is in the log.
-        if self.state.admission.admit(&room, &verified).is_err() {
-            close_with(ctx, CLOSE_CODE_NOT_ADMITTED, "not admitted to this room");
-            return;
-        }
+        // only that it was refused; the reason is in the log. The session waits for the answer,
+        // so nothing else the client sends is looked at before it.
+        let admission = admitted(self.state.admission.clone(), room.clone(), verified.clone());
+        ctx.wait(admission.into_actor(self).map(move |verdict, act, ctx| {
+            if verdict.is_err() {
+                close_with(ctx, CLOSE_CODE_NOT_ADMITTED, "not admitted to this room");
+                return;
+            }
+            act.enter_room(room, verified, metadata, ctx);
+        }));
+    }
 
+    /// Put an admitted key into its room and answer `joined`.
+    fn enter_room(
+        &mut self,
+        room: RoomId,
+        verified: Did,
+        metadata: ClientMetadata,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
         let registry = self.state.registry.clone();
         let room_addr = {
             let mut entry = registry
@@ -335,17 +380,20 @@ impl PresenceSession {
         };
         let session_addr = ctx.address();
         let frame_recipient: Recipient<BroadcastFrame> = session_addr.clone().recipient();
-        let event_recipient: Recipient<RoomEventEnvelope> = session_addr.recipient();
+        let event_recipient: Recipient<RoomEventEnvelope> = session_addr.clone().recipient();
 
         let join = room_addr.send(JoinRoom {
             did: verified.clone(),
             metadata: avatar_metadata,
             frame_recipient,
             event_recipient,
+            replaced_recipient: session_addr.recipient(),
         });
         let room_for_join = room.clone();
         let room_addr_for_state = room_addr.clone();
-        ctx.spawn(
+        // Wait, not spawn: what the room sends its new member must follow `joined`, which is the
+        // first thing the client expects.
+        ctx.wait(
             join.into_actor(self)
                 .map(move |res, act, inner_ctx| match res {
                     Ok(Ok(ack)) => {
@@ -369,14 +417,12 @@ impl PresenceSession {
                         }
                         act.phase = SessionPhase::Joined {
                             avatar_id: ack.avatar_id,
+                            session: ack.session,
                             room_addr: room_addr_for_state,
                             room: room_for_join.clone(),
                             member: verified,
                         };
                         info!(room = %room_for_join, "presence session joined");
-                    }
-                    Ok(Err(JoinRejection::DuplicateMember)) => {
-                        close_with(inner_ctx, CLOSE_CODE_VALIDATION, "duplicate member");
                     }
                     Ok(Err(JoinRejection::RoomFull)) => {
                         close_with(inner_ctx, CLOSE_CODE_ROOM_FULL, "room is full");
@@ -393,12 +439,13 @@ impl PresenceSession {
     }
 
     fn handle_pose_frame(&mut self, bin: bytes::Bytes, ctx: &mut ws::WebsocketContext<Self>) {
-        let (avatar, addr) = match &self.phase {
+        let (avatar, session, addr) = match &self.phase {
             SessionPhase::Joined {
                 avatar_id,
+                session,
                 room_addr,
                 ..
-            } => (avatar_id.clone(), room_addr.clone()),
+            } => (avatar_id.clone(), *session, room_addr.clone()),
             _ => {
                 close_with(ctx, CLOSE_CODE_VALIDATION, "binary before auth");
                 return;
@@ -413,6 +460,7 @@ impl PresenceSession {
             async move {
                 addr.send(IngestPose {
                     avatar_id: avatar,
+                    session,
                     frame_bytes: payload,
                 })
                 .await
@@ -441,13 +489,30 @@ impl PresenceSession {
         }
     }
 
-    /// End the session of a member the room no longer admits: at once if it says
-    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
+    /// Look at whether the member may still be here, and end the session if not.
     fn check_membership(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
         let SessionPhase::Joined { room, member, .. } = &self.phase else {
             return;
         };
-        match self.state.admission.admit(room, member) {
+        if self.looking {
+            return;
+        }
+        self.looking = true;
+        let look = admitted(self.state.admission.clone(), room.clone(), member.clone());
+        ctx.spawn(look.into_actor(self).map(|verdict, act, ctx| {
+            act.looking = false;
+            act.apply_membership(verdict, ctx);
+        }));
+    }
+
+    /// End the session of a member the room no longer admits: at once if it says
+    /// so, and after [`UNKNOWN_LOOKS`] if it cannot say.
+    fn apply_membership(
+        &mut self,
+        verdict: Result<(), RoomError>,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        match verdict {
             Ok(()) => {
                 self.unknown_looks = 0;
                 return;
@@ -460,7 +525,9 @@ impl PresenceSession {
             }
             Err(_) => {}
         }
-        info!(%room, %member, "no longer admitted; closing");
+        if let SessionPhase::Joined { room, member, .. } = &self.phase {
+            info!(%room, %member, "no longer admitted; closing");
+        }
         close_with(
             ctx,
             CLOSE_CODE_NOT_ADMITTED,
@@ -474,7 +541,34 @@ impl PresenceSession {
             ctx.stop();
             return;
         }
-        ctx.ping(b"");
+        // The client answers only the latest ping, so this one must stand in for any before it.
+        ctx.ping(&self.last_sent.to_le_bytes());
+    }
+
+    /// The client has answered a ping. Each pose frame is followed by a ping that names its
+    /// broadcast sequence, and what comes back tells the room how far this session has got; the
+    /// socket itself would take any number of frames and keep them.
+    fn answered(&mut self, payload: &[u8]) {
+        let Ok(sequence) = payload.try_into().map(u64::from_le_bytes) else {
+            return;
+        };
+        if sequence <= self.last_answered || sequence > self.last_sent {
+            return;
+        }
+        self.last_answered = sequence;
+        if let SessionPhase::Joined {
+            avatar_id,
+            session,
+            room_addr,
+            ..
+        } = &self.phase
+        {
+            room_addr.do_send(PosesDelivered {
+                avatar_id: avatar_id.clone(),
+                session: *session,
+                broadcast_sequence: sequence,
+            });
+        }
     }
 }
 
@@ -513,12 +607,14 @@ impl Actor for PresenceSession {
     fn stopping(&mut self, _ctx: &mut Self::Context) -> actix::Running {
         if let SessionPhase::Joined {
             avatar_id,
+            session,
             room_addr,
             ..
         } = &self.phase
         {
             room_addr.do_send(LeaveRoom {
                 avatar_id: avatar_id.clone(),
+                session: *session,
             });
         }
         actix::Running::Stop
@@ -534,8 +630,9 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for PresenceSession {
                 self.last_heartbeat = Instant::now();
                 ctx.pong(&p);
             }
-            Ok(ws::Message::Pong(_)) => {
+            Ok(ws::Message::Pong(payload)) => {
                 self.last_heartbeat = Instant::now();
+                self.answered(&payload);
             }
             Ok(ws::Message::Close(reason)) => {
                 info!("client closed: {reason:?}");
@@ -554,7 +651,13 @@ impl Handler<BroadcastFrame> for PresenceSession {
     type Result = ();
 
     fn handle(&mut self, msg: BroadcastFrame, ctx: &mut Self::Context) {
+        let pose = msg.bytes.first() == Some(&OPCODE_AVATAR_POSE);
         ctx.binary(msg.bytes);
+        // Agent presence (0x44) has a sequence of its own and is not counted.
+        if pose {
+            self.last_sent = msg.broadcast_sequence;
+            ctx.ping(&msg.broadcast_sequence.to_le_bytes());
+        }
     }
 }
 
@@ -565,6 +668,19 @@ impl Handler<RoomEventEnvelope> for PresenceSession {
         if let Ok(json) = serde_json::to_string(&msg) {
             ctx.text(json);
         }
+    }
+}
+
+impl Handler<SessionReplaced> for PresenceSession {
+    type Result = ();
+
+    fn handle(&mut self, _: SessionReplaced, ctx: &mut Self::Context) {
+        info!("replaced by a newer session of the same key; closing");
+        close_with(
+            ctx,
+            CLOSE_CODE_REPLACED,
+            "replaced by a newer connection with the same key",
+        );
     }
 }
 

@@ -44,7 +44,15 @@ pub trait WsTransport: Send + Sync {
 pub enum WsMessage {
     Binary(Vec<u8>),
     Text(String),
-    Close,
+    /// The server closed the socket, with its reason if it gave one.
+    Close(Option<CloseReason>),
+}
+
+/// Why the server closed a socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloseReason {
+    pub code: u16,
+    pub text: String,
 }
 
 pub trait Signer: Send + Sync {

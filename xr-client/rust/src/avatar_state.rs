@@ -520,25 +520,6 @@ impl AgentAvatarNode {
         let d = self.avatar.gaze.gaze_dir();
         Vector3::new(d[0], d[1], d[2])
     }
-
-    /// Attention tag: 0 none, 1 user, 2 graph node.
-    #[func]
-    fn attention_tag(&self) -> i32 {
-        match self.avatar.gaze.attention() {
-            AttentionTarget::None => 0,
-            AttentionTarget::User => 1,
-            AttentionTarget::GraphNode(_) => 2,
-        }
-    }
-
-    /// Attention graph-node id, or 0 when attention is not a node.
-    #[func]
-    fn attention_node(&self) -> u32 {
-        match self.avatar.gaze.attention() {
-            AttentionTarget::GraphNode(id) => id,
-            _ => 0,
-        }
-    }
 }
 
 #[cfg(not(test))]
