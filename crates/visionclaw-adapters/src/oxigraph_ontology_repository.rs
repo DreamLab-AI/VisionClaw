@@ -600,6 +600,8 @@ const APSP_IRI: &str = "urn:ngm:pathcache:apsp";
 /// RocksDB column families.
 pub struct OxigraphOntologyRepository {
     store: Arc<Store>,
+    /// See [`Self::lock_derived`].
+    derived: tokio::sync::Mutex<()>,
 }
 
 impl OxigraphOntologyRepository {
@@ -643,13 +645,16 @@ impl OxigraphOntologyRepository {
             .map_err(|e| db_err(format!("join error: {e}")))??;
         tracing::info!("loaded {shape_count} SHACL NodeShape(s) into {GRAPH_SHAPES}");
 
-        Ok(Self { store })
+        Ok(Self::from_store(store))
     }
 
     /// Construct over an already-opened store (used by tests + the migration
     /// tool which opens once and writes via several adapters).
     pub fn from_store(store: Arc<Store>) -> Self {
-        Self { store }
+        Self {
+            store,
+            derived: tokio::sync::Mutex::new(()),
+        }
     }
 
     /// Convenience accessor for tests / migration tooling.
@@ -763,6 +768,15 @@ impl OxigraphOntologyRepository {
         let combined = stmts.join(" ;\n");
         self.run_update(format!("{PROLOGUE}{combined}\n")).await?;
         Ok(quads.len())
+    }
+
+    /// Hold the derived graphs while a write to them spans several steps, some
+    /// of them in another store. A write-back holds this from its append until
+    /// its decision is marked committed, and a regeneration from reading the
+    /// committed decisions until it has replaced `:summary`, so neither erases
+    /// the other's work. The single writes below do not take it themselves.
+    pub async fn lock_derived(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.derived.lock().await
     }
 
     /// Replace the whole of `:summary` with `quads`, all of which must target it.

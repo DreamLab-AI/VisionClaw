@@ -112,7 +112,10 @@ the rest, and `:observed` was lost every time. Now:
 - `:observed` is not cleared. Only `POST /api/ontology/derived` writes it and
   nothing stored could rebuild it;
 - the reply's `cleared` is `["summary"]`, and `dropped_without_decision` counts
-  the `:summary` triples removed that no stored decision accounts for.
+  the `:summary` triples removed that no stored decision accounts for;
+- a regeneration and a write-back do not overlap (`lock_derived`): a write-back
+  holds the lock from its append until its decision is marked committed, so an
+  approval made during a regeneration is not erased.
 
 "Disposable" above therefore holds for replayed write-backs only: what
 `POST /api/ontology/derived` wrote to `:summary` is still lost on regeneration.

@@ -164,6 +164,8 @@ async fn write_derived(
         .map(|q| (q.graph, q.s, q.p, q.o))
         .collect();
 
+    // A regeneration under way counts what it removes; do not write behind it.
+    let _derived = state.ontology_repository.lock_derived().await;
     // Layer-2 fence + injection guards live inside append_derived_quads.
     match state.ontology_repository.append_derived_quads(quads).await {
         Ok(n) => HttpResponse::Ok().json(json!({ "success": true, "written": n })),
@@ -242,6 +244,8 @@ pub(crate) async fn regenerate_derived(
     ontology: &OxigraphOntologyRepository,
     enrichment: &crate::adapters::sqlite_enrichment_repository::SqliteEnrichmentRepository,
 ) -> Result<RegenerateReport, String> {
+    // Held to the end: an approval written back in between would be erased.
+    let _derived = ontology.lock_derived().await;
     let writebacks = enrichment
         .committed_writebacks()
         .await
@@ -921,5 +925,38 @@ mod tests {
         // The marker of the last run is not a loss.
         let again = regenerate_derived(&onto, &enrich).await.unwrap();
         assert_eq!(again.dropped_without_decision, 0);
+    }
+
+    /// A regeneration that starts while an approval is being written back waits
+    /// for its commit mark, and so replays it instead of erasing it.
+    #[tokio::test]
+    async fn regenerate_waits_for_a_write_back_under_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let d = decision("case-race", true, false, 10);
+        enrich
+            .create_or_update(&proposal(&d.case_id))
+            .await
+            .unwrap();
+        enrich.record_decision(&d).await.unwrap();
+
+        // The decide path, stopped between its append and its commit mark.
+        let under_way = onto.lock_derived().await;
+        onto.append_derived_quads(writeback_quads(&d).unwrap())
+            .await
+            .unwrap();
+        let regenerate = regenerate_derived(&onto, &enrich);
+        tokio::pin!(regenerate);
+        let early =
+            tokio::time::timeout(std::time::Duration::from_millis(300), &mut regenerate).await;
+        assert!(early.is_err(), "regenerate did not wait: {early:?}");
+        enrich
+            .mark_writeback_committed(&d.case_id, &d.activity_urn, 1)
+            .await
+            .unwrap();
+        drop(under_way);
+
+        assert_eq!(regenerate.await.unwrap().replayed, 1);
+        assert!(summary_text(&onto).await.contains("case-race"));
     }
 }
