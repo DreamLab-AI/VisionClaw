@@ -690,3 +690,22 @@ func test_codescapes_requests_are_held_to_codescapes_certificate() -> void:
 	assert_eq(http.request(conn.http_base() + "/x"), OK)
 	await _until(func() -> bool: return not got.is_empty())
 	assert_eq(got, [HTTPRequest.RESULT_SUCCESS])
+
+
+func test_a_public_certificate_seen_on_connecting_is_remembered() -> void:
+	await _start("ws://127.0.0.1:9")
+	var base: String = _scene._vc_conn.ws_base
+	ServerTrust.mark_public(NetTrust.authority_of(base))  # as the socket does
+	_scene._guide._on_connected(&"visionclaw", true)
+	assert_eq(_saved().get_value("servers", "127.0.0.1:9", {}), {"public": true})
+	ServerTrust.forget("127.0.0.1:9")
+
+
+func test_arming_one_button_does_not_arm_another() -> void:
+	await _start("ws://127.0.0.1:9")
+	_panel().show_address("", [] as Array[String])
+	_panel()._set_typed("http://192.0.2.7")
+	_press("Connect")
+	await _settle(0.45)
+	assert_false(_panel()._twice(_button("Close"), "Press again"), "a first press of its own")
+	assert_not_null(_button("Connect"), "and the other is no longer armed")
