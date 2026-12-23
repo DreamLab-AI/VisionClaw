@@ -335,6 +335,52 @@ describe('while a change is waiting to be signed', () => {
   });
 });
 
+describe('when another administrator changed the same person meanwhile', () => {
+  const promoteEditor = () => {
+    users = users.map((u) => (u.pubkey === EDITOR ? row(EDITOR, 'owner', ADMIN) : u));
+  };
+
+  it('does not send a change that was chosen against an old role', async () => {
+    await open();
+    promoteEditor();
+    fireEvent.change(within(rowOf(EDITOR)).getByRole('combobox'), { target: { value: 'viewer' } });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Change role/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Nothing was sent');
+    expect(alert.textContent).toContain('Owner');
+    expect(api.put).not.toHaveBeenCalled();
+    expect((within(rowOf(EDITOR)).getByRole('combobox') as HTMLSelectElement).value).toBe('owner');
+  });
+
+  it('does not send a removal confirmed against an old role', async () => {
+    await open();
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    const yes = await screen.findByRole('button', { name: 'Yes, remove role' });
+    promoteEditor();
+    fireEvent.click(yes);
+    expect((await screen.findByRole('alert')).textContent).toContain('Nothing was sent');
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('does not give a role to somebody who has just been given another', async () => {
+    await open();
+    users = [row(NEWCOMER, 'admin', ADMIN), ...users];
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    fireEvent.click(grant());
+    expect((await screen.findByRole('alert')).textContent).toContain('Nothing was sent');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the list cannot be read first', async () => {
+    await open();
+    listFailure = apiError(0);
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    fireEvent.click(grant());
+    expect((await screen.findByRole('alert')).textContent).toContain('Nothing was sent');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+});
+
 describe('changing and removing', () => {
   it('changes an ordinary role without asking', async () => {
     await open();
@@ -400,7 +446,6 @@ describe('changing and removing', () => {
 
   it('withdraws the controls once you have given up the right to use them', async () => {
     await open('admin');
-    users = [row(OWNER, 'owner'), row(ADMIN, 'editor')];
     api.delete.mockImplementation(async () => {
       listFailure = apiError(403);
       return { data: { reverted_to: 'viewer' } };

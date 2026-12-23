@@ -273,6 +273,27 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
     setFailure(null);
     setNotice('');
     try {
+      // The routes take no expected role, so a change chosen from an old list would silently undo
+      // another administrator's. Read again first; only the moment while it is signed is left open.
+      let fresh: Assignment[];
+      try {
+        fresh = await fetchAssignments();
+      } catch (error) {
+        const failed = describeFailure(error);
+        if (failed.kind === 'signed-out' || failed.kind === 'no-right') setRows(null);
+        setFailure({ ...failed, message: `${failed.message} Nothing was sent.` });
+        return;
+      }
+      setRows(fresh);
+      const now = fresh.find((r) => r.pubkey === change.pubkey)?.role;
+      if (now !== change.current) {
+        const holds = now ? `now has the ${ROLE_NAME[now]} role` : 'no longer has a role';
+        setFailure({
+          kind: 'refused',
+          message: `Nothing was sent: somebody else changed this person meanwhile. ${shortNpub(change.pubkey)} ${holds}. Look at the list, then choose again.`,
+        });
+        return;
+      }
       let revertedTo: Role | null = null;
       if (change.next) await assignRole(change.pubkey, change.next);
       else revertedTo = await removeRole(change.pubkey);
