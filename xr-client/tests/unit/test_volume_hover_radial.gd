@@ -117,11 +117,69 @@ func test_a_hand_that_owns_something_does_not_hover() -> void:
 
 func test_teleport_goes_to_the_box_that_draws_the_node() -> void:
 	var scene: Node3D = await _make_scene()
+	scene._reduced_motion = false
 	scene._teleport_to_node(ONT)
 	var cam: Node3D = scene._find_xr_camera()
 	var origin: Node3D = scene._find_xr_origin()
 	var end: Vector3 = cam.global_position + (scene._teleport_to.origin - origin.transform.origin)
 	assert_almost_eq(end.distance_to(_world(scene, &"ontology", ONT)), scene.TELEPORT_FRONT_M, 0.01)
+	await _free(scene)
+
+
+func test_reduce_motion_teleports_by_a_cut_in_the_dark() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._reduced_motion = true
+	var origin: Node3D = scene._find_xr_origin()
+	var start: Vector3 = origin.position
+	scene._teleport_to_node(ONT)
+	var moved_at: Array[float] = []
+	for i: int in 60:
+		var was: Vector3 = origin.position
+		scene._tick_portals(0.02)
+		scene._update_teleport(0.02)
+		if origin.position != was:
+			moved_at.append((scene._portals.fade_quad.material_override as StandardMaterial3D).albedo_color.a)
+	assert_eq(moved_at, [1.0] as Array[float], "one move, while the view is fully dark")
+	assert_ne(origin.position, start)
+	assert_almost_eq(scene._find_xr_camera().global_position.distance_to(_world(scene, &"ontology", ONT)), scene.TELEPORT_FRONT_M, 0.01)
+	assert_false(scene._portals.fade_quad.visible, "and the view comes back")
+	await _free(scene)
+
+
+func test_two_hands_do_not_turn_a_room_that_is_entered_or_changing() -> void:
+	var scene: Node3D = await _make_scene()
+	var left := XRControllerTracker.new()
+	left.name = &"left_hand"
+	XRServer.add_tracker(left)
+	var place := func(l: Vector3, r: Vector3) -> void:
+		left.set_pose(&"aim", Transform3D(Basis.IDENTITY, l), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+		_tracker.set_pose(&"aim", Transform3D(Basis.IDENTITY, r), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	# Runs the gesture alone, hands closed then moved apart and tilted.
+	var gesture := func() -> bool:
+		var was: Transform3D = scene._arrangement.global_transform
+		place.call(Vector3(-0.2, 1.2, 0.0), Vector3(0.2, 1.2, 0.0))
+		for t: XRControllerTracker in [left, _tracker]:
+			t.set_input(&"grip", 1.0)
+		scene._update_two_hand_manip(0.02)
+		place.call(Vector3(-0.4, 1.0, 0.0), Vector3(0.4, 1.4, 0.0))
+		scene._update_two_hand_manip(0.02)
+		var changed: bool = not scene._arrangement.global_transform.is_equal_approx(was)
+		for t: XRControllerTracker in [left, _tracker]:
+			t.set_input(&"grip", 0.0)
+		scene._update_two_hand_manip(0.02)
+		return changed
+	assert_true(scene._portals.enter(&"ontology", Vector3(0.0, 1.6, 0.0)))
+	assert_true(scene._portals.is_transitioning())
+	assert_false(gesture.call(), "while the room is changing")
+	for i: int in 60:
+		scene._tick_portals(0.02)
+	assert_true(scene._portals.is_entered())
+	assert_false(gesture.call(), "while entered")
+	scene._portals.force_leave()
+	for i: int in 60:
+		scene._tick_portals(0.02)
+	assert_true(gesture.call(), "back in the ring it works again")
+	XRServer.remove_tracker(left)
 	await _free(scene)
 
 

@@ -543,7 +543,9 @@ with the hot path in Rust (`memory_cloud.rs`, `memory_route.rs`).
   holding five tubes (outer/inner sheath, root #6f9bff → white → tip #ff7a3d
   body, white core, comet tail; `memory_route.gdshader` reveals the trace and
   tapers the 18 % tail on the GPU), beads + comet head/glow, and billboard
-  rings (root, answer, pulse, sidecar gold). Off-route sprites dim by 0.75.
+  rings (root, answer, pulse, sidecar gold). Off-route sprites dim by 0.5 and all
+  sprites draw at opacity 0.3 (`XR_DIM_OFF_ROUTE`, `XR_OPACITY`; the desktop keeps 0.75 and
+  0.12, which left the cloud near black in the headset renderer).
   Like the desktop overlay (`depthTest = false`), the three route materials draw
   with `depth_test_disabled` at `render_priority` 10 (`ROUTE_RENDER_PRIORITY`,
   after edges 0 and halos/beams 1), so the opaque glass nodes cannot hide the
@@ -1223,6 +1225,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
 
   | Input | Target | Effect | Code |
   |---|---|---|---|
+  | Teleport (top-labels list, swarm roster) | a node, in the box that draws it | a 0.5 s glide; with Reduce motion on, one cut while the portal dim is fully dark, refused during a room transition | `_teleport_to_node`, `SpacePortals.change_in_dark` |
   | Menu or A/X held 0.6 s | anywhere | brings the HUD 1 m in front of the eyes, upright; the panel never moves by itself. An approval or a page that opens while it is out of view ticks both hands and shows a line in the lower view for up to 8 s | `graph_scene.gd` `summon_hud`, `_cue_hud` |
   | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
@@ -1234,7 +1237,7 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   | Grip squeezed near the HUD panel | HUD | carry the HUD (wins first). A hand already closed when it arrives does not, nor does any hand while a box grip is pending or held | `_update_hud_grab` |
   | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:566` `begin_box_grip` |
   | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:604` `drive_box_grip` |
-  | Both grips | anywhere | move, turn and scale the whole arrangement (unchanged); a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
+  | Both grips | anywhere in the ring view; refused inside an entered or changing room | move, turn and scale the whole arrangement; a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
   | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s; the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
   | HUD Graph **Reset Layout** | all boxes | ring slots and default bounds restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:631` `reset_volume_layout` |
   | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1381` `enter_volume_space`, `space_portals.gd:301` `enter` |

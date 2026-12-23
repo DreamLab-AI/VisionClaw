@@ -740,14 +740,18 @@ func _update_box_grip(delta: float) -> void:
 
 ## Starts a box grip from a frame_picker hit: a handle begins a resize, a frame
 ## a move. Focuses the box either way (the handles draw on the focused box).
+# While a space is entered the portal ring is laid out by SpacePortals: neither a box nor
+# the whole arrangement is moved, turned or resized until the user leaves. That includes
+# the dim back, when the space is already marked left but the ring is not yet restored.
+func _ring_locked() -> bool:
+	return _portals != null and (_portals.is_entered() or _portals.arrangement_locked() \
+			or _portals.is_transitioning())
+
+
 func begin_box_grip(ctrl: Node3D, hit: Dictionary) -> void:
 	if ctrl == null or hit.is_empty() or _arrangement == null:
 		return
-	# While a space is entered the portal ring is laid out by SpacePortals; boxes
-	# are not moved or resized until the user leaves, and that includes the dim
-	# back, when the space is already marked left but the ring is not yet restored.
-	if _portals != null and (_portals.is_entered() or _portals.arrangement_locked() \
-			or _portals.is_transitioning()):
+	if _ring_locked():
 		return
 	var vid := StringName(hit["volume"])
 	var v: Node3D = _volumes.get(vid, null)
@@ -3321,8 +3325,7 @@ func _physics_process(delta: float) -> void:
 
 # Trackpad/stick locomotion: slide the XR rig through the graph. Either wand's
 # primary axis drives movement in the camera's horizontal facing plane (push
-# up = move the way you look, sideways = strafe). Vertical fly is on the same
-# stick's push when the trigger is not held, kept simple and comfortable.
+# up = move the way you look, sideways = strafe). Height never changes.
 func _update_locomotion(delta: float) -> void:
 	var origin: XROrigin3D = get_node_or_null("XROrigin3D")
 	var camera: XRCamera3D = _find_xr_camera()
@@ -3686,9 +3689,10 @@ var _manip_session_base_scale: float = -1.0
 
 
 ## The two-hand gesture may run only with both wands tracking and no node,
-## HUD or box grab holding a hand.
-static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool) -> bool:
-	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab
+## HUD or box grab holding a hand, in the ring view: inside a room it would turn and scale
+## the room around the user, and leaving would discard the change.
+static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool, ring_locked: bool = false) -> bool:
+	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab and not ring_locked
 
 
 func _update_two_hand_manip(_delta: float) -> void:
@@ -3699,7 +3703,7 @@ func _update_two_hand_manip(_delta: float) -> void:
 	# taking a hand blocks the two-hand gesture (and vice versa).
 	var eligible: bool = lc != null and rc != null and two_hand_eligible(
 		lc.get_is_active(), rc.get_is_active(), _any_grab_id(),
-		_hud_grab_controller != null, _box_grab_ctrl != null)
+		_hud_grab_controller != null, _box_grab_ctrl != null, _ring_locked())
 	if _two_hand_active:
 		# End when either grip relaxes below the release threshold, a wand drops
 		# out, or a grab claims a hand. Hysteresis: release < engage so a grip held
@@ -5484,16 +5488,35 @@ func _refresh_topology_additive() -> void:
 
 # --- Feature 2: teleport to a node ------------------------------------------
 
-# Glide the XROrigin so `node_id` sits TELEPORT_FRONT_M in front of the user's gaze,
-# then pulse-highlight it. Reuses the locomotion frame (origin translation only; no
+# Move the XROrigin so `node_id` sits TELEPORT_FRONT_M in front of the user's gaze,
+# then pulse-highlight it. A glide, or with Reduce motion on a cut in the dark, as the
+# portals do. Reuses the locomotion frame (origin translation only; no
 # rotation) so it composes with the existing manual transform.
 func _teleport_to_node(node_id: int) -> void:
-	if _binary_client == null:
-		return
-	var cam: XRCamera3D = _find_xr_camera()
 	var origin: XROrigin3D = _find_xr_origin()
-	if cam == null or origin == null:
+	if _binary_client == null or origin == null:
 		return
+	if _reduced_motion and _portals != null:
+		if not _portals.change_in_dark(_teleport_cut.bind(node_id)):
+			return  # a room transition is under way
+	else:
+		_teleport_from = origin.transform
+		_teleport_to = _teleport_target(origin, node_id)
+		_teleport_t = 0.0
+		_teleport_active = true
+	_start_teleport_pulse(node_id)
+
+
+func _teleport_cut(node_id: int) -> void:
+	var origin: XROrigin3D = _find_xr_origin()
+	if origin != null:
+		_teleport_active = false
+		origin.transform = _teleport_target(origin, node_id)
+
+
+# The origin transform that puts `node_id` in front of the camera.
+func _teleport_target(origin: XROrigin3D, node_id: int) -> Transform3D:
+	var cam: XRCamera3D = _find_xr_camera()
 	# Where the node is drawn: in its own volume's box, not always the knowledge one.
 	var target_world: Vector3 = _content_xf(_volume_of_node(node_id)) * _binary_client.node_position(node_id)
 	# Desired camera position: TELEPORT_FRONT_M back along the camera's forward from
@@ -5507,13 +5530,13 @@ func _teleport_to_node(node_id: int) -> void:
 	# Move the origin by the delta between where the camera should be and where it is
 	# (origin-space translation = world delta; camera offset within origin is fixed).
 	var delta: Vector3 = desired_cam - cam.global_position
-	_teleport_from = origin.transform
-	_teleport_to = origin.transform.translated(delta)
-	_teleport_t = 0.0
-	_teleport_active = true
-	# Pulse-highlight the target briefly by borrowing the query-var overlay channel
-	# (recolour + rim-flag). Guarded: skip if the node is already a genuine query
-	# var so the transient highlight never clobbers a user's mark.
+	return origin.transform.translated(delta)
+
+
+# Pulse-highlight the target briefly by borrowing the query-var overlay channel
+# (recolour + rim-flag). Guarded: skip if the node is already a genuine query
+# var so the transient highlight never clobbers a user's mark.
+func _start_teleport_pulse(node_id: int) -> void:
 	_teleport_pulse_id = node_id
 	_teleport_pulse_t = 0.0
 	_teleport_pulse_applied = false
