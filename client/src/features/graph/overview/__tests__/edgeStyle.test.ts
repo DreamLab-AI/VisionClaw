@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { fadeAlpha, fadeAlphaWith, numberOps, tslScalarOps, edgeWidthPx, selectDrawnEdges, WEIGHT_AT_MAX_WIDTH } from '../edgeStyle';
+import { fadeAlpha, fadeAlphaWith, numberOps, tslScalarOps, edgeWidthPx, selectDrawnEdges, WEIGHT_AT_MAX_WIDTH, breatheAlphaWith, BREATHE_MIN_ALPHA,
+} from '../edgeStyle';
 import {
   publishOverviewEdgeReport, getOverviewEdgeReport, resetOverviewEdgeReport, subscribeOverviewEdgeReport,
   overviewEdgeNoticeText,
@@ -114,3 +115,18 @@ describe('selected-node link tubes', () => {
   });
 });
 
+
+describe('breatheAlphaWith', () => {
+  const at = (alpha: number, swell: number, depth = 0.8) => breatheAlphaWith(numberOps, alpha, depth, swell);
+  it('dips strong lines by the full depth and leaves the peak alone', () => {
+    expect(at(0.6, 0)).toBeCloseTo(0.6, 9);
+    expect(at(0.6, 1)).toBeCloseTo(0.12, 9);
+  });
+  it('never takes a line below the floor, nor raises one that starts below it', () => {
+    for (const swell of [0, 0.25, 0.5, 0.75, 1]) {
+      expect(at(0.1, swell)).toBeGreaterThanOrEqual(BREATHE_MIN_ALPHA);
+      expect(at(0.03, swell)).toBeCloseTo(0.03, 9);
+      expect(at(0, swell)).toBe(0); // Edge Opacity 0 still hides the lines
+    }
+  });
+});

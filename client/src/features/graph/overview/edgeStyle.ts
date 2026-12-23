@@ -89,6 +89,19 @@ export function fadeAlpha(lenPx: number, nearPx: number, farPx: number, minOpaci
   return fadeAlphaWith(numberOps, lenPx, nearPx, farPx, minOpacity);
 }
 
+/** The slow breathe never takes a line below this alpha; a line already fainter does not breathe. */
+export const BREATHE_MIN_ALPHA = 0.05;
+
+/**
+ * Alpha of a line within the breathe: `swell` is 0 at the peak and 1 at the
+ * trough, where the line has lost `depth` of its strength, but never what keeps
+ * it visible. Written once for the shader and the tests, as `fadeAlphaWith`.
+ */
+export function breatheAlphaWith<N, B>(o: ScalarOps<N, B>, alpha: N, depth: N, swell: N): N {
+  const floor = o.select(o.gt(alpha, o.lit(BREATHE_MIN_ALPHA)), o.lit(BREATHE_MIN_ALPHA), alpha);
+  return o.max(o.mul(alpha, o.sub(o.lit(1), o.mul(o.clamp01(depth), swell))), floor);
+}
+
 /** Overview line alpha at the shipped Edge Opacity default (ADR-2181 D2). */
 export const OVERVIEW_EDGE_BASE_OPACITY = 0.6;
 
