@@ -5,7 +5,7 @@ version: 0.1.29
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
+  - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; a `filter_update` that leaves out the linked-page scope keeps the session's, which starts as the stored `nodeFilter` setting; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
   - "0.1.28 (2026-12-22): every socket route passes the shared check in `ws_upgrade`; `/ws/mcp-relay` has no default target; `/api/client-logs` needs a signed-in user."
   - "0.1.26 (2026-12-21): four text frames on `/wss` go only to sessions that may read their source over REST (ADR-2136): `memory_flash` to power users; `enrichment_decision`, `broker:new_case` and `broker:case_decided` to sessions the broker routes accept. Every other session received them before. No wire format changes."
   - "0.1.27 (2026-12-21): `/ws/presence` row: room admission and member cap, close codes 4403 and 4409 (ADR-2157, first step)."
@@ -220,7 +220,7 @@ A session authenticated at the upgrade now reports its pubkey to the coordinator
 
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
-| `filter_update` | client → server | `filter` object; in it, optional **`topologyRevision`** (string) | the revision from the last `filter_update_success` whose graph the client still holds; absent, empty or not a string means none (`filter_auth.rs` `claimed_revision`) |
+| `filter_update` | client → server | the filter fields, in one place: the `filter` object if there is one, else the `data` object (desktop), else the frame itself (headset). Beside them, optional **`topologyRevision`** (string) | the revision from the last `filter_update_success` whose graph the client still holds; absent, empty or not a string means none (`filter_auth.rs` `claimed_revision`). It is read only from the place the filter fields are read from: a desktop frame carries it as `data.topologyRevision`, not `data.filter.topologyRevision` |
 | `filter_update_success` | server → client | `data: {visible_nodes, total_nodes, topologyRevision?}` | ADR-2192 counts. `topologyRevision` names the graph this filter and identity yield; it is present only in the answer to a `filter_update` |
 
 Rules (`client_coordinator_actor.rs`, `answer_filter_update` and `holds_graph`):
@@ -228,7 +228,9 @@ Rules (`client_coordinator_actor.rs`, `answer_filter_update` and `holds_graph`):
 - The string is opaque. It changes when the server restarts, on every graph change, and when what this caller may see or has filtered in changes. Positions are not part of it.
 - The graph is also sent when this connection was sent a different graph since; when `enabled` and `server_remove` are both on; and when the capped load that starts each connection may have replaced the held graph.
 - Counts sent because the graph changed carry no revision, since no graph comes with them.
+- A client stores a revision only once it holds the graph it names: it applied the `initialGraphLoad` that came just before, or no graph came and the revision equals the one it sent. If it skipped that load (the desktop skips one smaller than its own graph unless removal is on), it drops its revision; otherwise every later answer would be counts alone and it would keep the old graph.
 - A client drops its revision when it clears its graph or replaces it from another source.
+- `include_linked_pages` (or `includeLinkedPages`) left out keeps the session's scope. That starts as the stored `nodeFilter.includeLinkedPages` and follows it until the client states its own. The scope decides which nodes are streamed even when `enabled` is false. The other fields left out take their shipped defaults.
 
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)
 
