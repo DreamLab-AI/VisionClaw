@@ -22,7 +22,7 @@ use tracing::{info, warn};
 
 use crate::actors::presence_actor::{
     BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PresenceActor,
-    RoomEventEnvelope,
+    RoomEventEnvelope, SessionId, SessionReplaced,
 };
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
@@ -49,6 +49,8 @@ const CLOSE_CODE_AUTH_FAIL: u16 = 4401;
 const CLOSE_CODE_NOT_ADMITTED: u16 = 4403;
 /// The room holds as many members as it may.
 const CLOSE_CODE_ROOM_FULL: u16 = 4409;
+/// The same key has joined the room again from another connection, which has its place now.
+const CLOSE_CODE_REPLACED: u16 = 4410;
 const CLOSE_CODE_RATE_LIMIT: u16 = 4429;
 const CLOSE_CODE_VALIDATION: u16 = 4400;
 
@@ -154,6 +156,7 @@ enum SessionPhase {
     },
     Joined {
         avatar_id: AvatarId,
+        session: SessionId,
         room_addr: actix::Addr<PresenceActor>,
         room: RoomId,
         member: Did,
@@ -370,13 +373,14 @@ impl PresenceSession {
         };
         let session_addr = ctx.address();
         let frame_recipient: Recipient<BroadcastFrame> = session_addr.clone().recipient();
-        let event_recipient: Recipient<RoomEventEnvelope> = session_addr.recipient();
+        let event_recipient: Recipient<RoomEventEnvelope> = session_addr.clone().recipient();
 
         let join = room_addr.send(JoinRoom {
             did: verified.clone(),
             metadata: avatar_metadata,
             frame_recipient,
             event_recipient,
+            replaced_recipient: session_addr.recipient(),
         });
         let room_for_join = room.clone();
         let room_addr_for_state = room_addr.clone();
@@ -406,14 +410,12 @@ impl PresenceSession {
                         }
                         act.phase = SessionPhase::Joined {
                             avatar_id: ack.avatar_id,
+                            session: ack.session,
                             room_addr: room_addr_for_state,
                             room: room_for_join.clone(),
                             member: verified,
                         };
                         info!(room = %room_for_join, "presence session joined");
-                    }
-                    Ok(Err(JoinRejection::DuplicateMember)) => {
-                        close_with(inner_ctx, CLOSE_CODE_VALIDATION, "duplicate member");
                     }
                     Ok(Err(JoinRejection::RoomFull)) => {
                         close_with(inner_ctx, CLOSE_CODE_ROOM_FULL, "room is full");
@@ -430,12 +432,13 @@ impl PresenceSession {
     }
 
     fn handle_pose_frame(&mut self, bin: bytes::Bytes, ctx: &mut ws::WebsocketContext<Self>) {
-        let (avatar, addr) = match &self.phase {
+        let (avatar, session, addr) = match &self.phase {
             SessionPhase::Joined {
                 avatar_id,
+                session,
                 room_addr,
                 ..
-            } => (avatar_id.clone(), room_addr.clone()),
+            } => (avatar_id.clone(), *session, room_addr.clone()),
             _ => {
                 close_with(ctx, CLOSE_CODE_VALIDATION, "binary before auth");
                 return;
@@ -450,6 +453,7 @@ impl PresenceSession {
             async move {
                 addr.send(IngestPose {
                     avatar_id: avatar,
+                    session,
                     frame_bytes: payload,
                 })
                 .await
@@ -569,12 +573,14 @@ impl Actor for PresenceSession {
     fn stopping(&mut self, _ctx: &mut Self::Context) -> actix::Running {
         if let SessionPhase::Joined {
             avatar_id,
+            session,
             room_addr,
             ..
         } = &self.phase
         {
             room_addr.do_send(LeaveRoom {
                 avatar_id: avatar_id.clone(),
+                session: *session,
             });
         }
         actix::Running::Stop
@@ -621,6 +627,19 @@ impl Handler<RoomEventEnvelope> for PresenceSession {
         if let Ok(json) = serde_json::to_string(&msg) {
             ctx.text(json);
         }
+    }
+}
+
+impl Handler<SessionReplaced> for PresenceSession {
+    type Result = ();
+
+    fn handle(&mut self, _: SessionReplaced, ctx: &mut Self::Context) {
+        info!("replaced by a newer session of the same key; closing");
+        close_with(
+            ctx,
+            CLOSE_CODE_REPLACED,
+            "replaced by a newer connection with the same key",
+        );
     }
 }
 

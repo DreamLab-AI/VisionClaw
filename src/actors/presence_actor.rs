@@ -137,6 +137,8 @@ pub struct BroadcastFrame {
     pub broadcast_sequence: u64,
 }
 
+/// Enter a room. The sender has verified the key behind `did`: if that key is already in the
+/// room, this session takes its place and the older one is told with [`SessionReplaced`].
 #[derive(Message, Debug)]
 #[rtype(result = "Result<JoinAck, JoinRejection>")]
 pub struct JoinRoom {
@@ -144,7 +146,19 @@ pub struct JoinRoom {
     pub metadata: AvatarMetadata,
     pub frame_recipient: Recipient<BroadcastFrame>,
     pub event_recipient: Recipient<RoomEventEnvelope>,
+    pub replaced_recipient: Recipient<SessionReplaced>,
 }
+
+/// Tells one stay of a member in a room from the next. An avatar id is derived from the key, so
+/// it is the same for a session and for the one that replaced it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionId(u64);
+
+/// The same key has joined again from another connection, and this session is no longer in the
+/// room.
+#[derive(Message, Debug, Clone, Copy)]
+#[rtype(result = "()")]
+pub struct SessionReplaced;
 
 /// One existing room member as seen at join time, pairing the domain metadata
 /// with the transport `local_id` the broadcast frames will tag this avatar's
@@ -159,13 +173,13 @@ pub struct MemberSnapshot {
 #[derive(Debug, Clone)]
 pub struct JoinAck {
     pub avatar_id: AvatarId,
+    /// To be given with everything this session sends the room.
+    pub session: SessionId,
     pub members: Vec<MemberSnapshot>,
 }
 
 #[derive(Debug, Clone, thiserror::Error, Serialize)]
 pub enum JoinRejection {
-    #[error("avatar already present in room")]
-    DuplicateMember,
     #[error("room is full")]
     RoomFull,
     #[error("internal room error: {0}")]
@@ -176,12 +190,16 @@ pub enum JoinRejection {
 #[rtype(result = "()")]
 pub struct LeaveRoom {
     pub avatar_id: AvatarId,
+    /// Ignored unless this is the member's present session.
+    pub session: SessionId,
 }
 
 #[derive(Message, Debug)]
 #[rtype(result = "IngestOutcome")]
 pub struct IngestPose {
     pub avatar_id: AvatarId,
+    /// Refused unless this is the member's present session.
+    pub session: SessionId,
     pub frame_bytes: Vec<u8>,
 }
 
@@ -240,8 +258,10 @@ pub enum RoomEventEnvelope {
 }
 
 struct Subscriber {
+    session: SessionId,
     frame_recipient: Recipient<BroadcastFrame>,
     event_recipient: Recipient<RoomEventEnvelope>,
+    replaced_recipient: Recipient<SessionReplaced>,
     queue_depth: usize,
     violations: VecDeque<Instant>,
 }
@@ -253,6 +273,7 @@ pub struct PresenceActor {
     pending_poses: HashMap<AvatarId, Vec<u8>>,
     avatar_id_to_local: HashMap<AvatarId, u32>,
     next_local_id: u32,
+    next_session: u64,
     broadcast_sequence: u64,
     bounds: Aabb,
     max_velocity_mps: f32,
@@ -282,6 +303,7 @@ impl PresenceActor {
             pending_poses: HashMap::new(),
             avatar_id_to_local: HashMap::new(),
             next_local_id: 1,
+            next_session: 1,
             broadcast_sequence: 0,
             bounds: Aabb::symmetric(50.0),
             max_velocity_mps: 20.0,
@@ -595,6 +617,13 @@ impl PresenceActor {
         }
     }
 
+    /// Whether `session` is the one `avatar_id` is in the room with now.
+    fn is_present(&self, avatar_id: &AvatarId, session: SessionId) -> bool {
+        self.subscribers
+            .get(avatar_id)
+            .is_some_and(|sub| sub.session == session)
+    }
+
     fn cleanup_subscriber(&mut self, avatar_id: &AvatarId) {
         let did_str = self
             .room
@@ -677,24 +706,33 @@ impl PresenceActor {
     ) -> Result<JoinAck, JoinRejection> {
         // A session that died since the last sweep must not hold a place.
         self.evict_disconnected_subscribers();
+        // Nor one whose connection dropped without a word: its key has come back, so the older
+        // session is over, however alive it still looks.
+        let returning = AvatarId::from_did(&msg.did);
+        if let Some(older) = self.subscribers.get(&returning) {
+            info!(room = %self.room_id, avatar = %returning, "a new session replaces the older one");
+            older.replaced_recipient.do_send(SessionReplaced);
+            self.cleanup_subscriber(&returning);
+        }
         let display_name = msg.metadata.display_name.clone();
         let did = msg.metadata.did.clone();
         let avatar_id = self
             .room
             .join(msg.did.clone(), msg.metadata.clone())
             .map_err(|e| match e {
-                visionclaw_xr_presence::RoomError::DuplicateDid { .. } => {
-                    JoinRejection::DuplicateMember
-                }
                 visionclaw_xr_presence::RoomError::RoomFull { .. } => JoinRejection::RoomFull,
                 other => JoinRejection::Internal(other.to_string()),
             })?;
 
+        let session = SessionId(self.next_session);
+        self.next_session += 1;
         self.subscribers.insert(
             avatar_id.clone(),
             Subscriber {
+                session,
                 frame_recipient: msg.frame_recipient,
                 event_recipient: msg.event_recipient,
+                replaced_recipient: msg.replaced_recipient,
                 queue_depth: 0,
                 violations: VecDeque::new(),
             },
@@ -738,7 +776,11 @@ impl PresenceActor {
             count = self.subscribers.len(),
             "avatar joined"
         );
-        Ok(JoinAck { avatar_id, members })
+        Ok(JoinAck {
+            avatar_id,
+            session,
+            members,
+        })
     }
 }
 
@@ -746,8 +788,11 @@ impl Handler<LeaveRoom> for PresenceActor {
     type Result = ();
 
     fn handle(&mut self, msg: LeaveRoom, ctx: &mut Self::Context) -> Self::Result {
-        self.cleanup_subscriber(&msg.avatar_id);
-        self.shutdown_if_empty(ctx);
+        // A replaced session leaves late, and must not take its replacement with it.
+        if self.is_present(&msg.avatar_id, msg.session) {
+            self.cleanup_subscriber(&msg.avatar_id);
+            self.shutdown_if_empty(ctx);
+        }
     }
 }
 
@@ -761,7 +806,7 @@ impl Handler<IngestPose> for PresenceActor {
 
 impl PresenceActor {
     fn handle_ingest(&mut self, msg: IngestPose, ctx: &mut Context<Self>) -> IngestOutcome {
-        if !self.subscribers.contains_key(&msg.avatar_id) {
+        if !self.is_present(&msg.avatar_id, msg.session) {
             return IngestOutcome::ValidationFailed("not a room member".into());
         }
         self.stats.poses_ingested_total += 1;
@@ -879,12 +924,15 @@ impl Handler<RoomStats> for PresenceActor {
 mod tests {
     use super::*;
     use actix::Arbiter;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use visionclaw_xr_presence::{wire::encode, PoseFrame};
 
+    #[derive(Default)]
     struct CollectActor {
         frames: Arc<Mutex<Vec<BroadcastFrame>>>,
         events: Arc<Mutex<Vec<RoomEventEnvelope>>>,
+        replaced: Arc<AtomicUsize>,
     }
 
     impl Actor for CollectActor {
@@ -902,6 +950,14 @@ mod tests {
         type Result = ();
         fn handle(&mut self, msg: RoomEventEnvelope, _: &mut Context<Self>) {
             self.events.lock().unwrap().push(msg);
+        }
+    }
+
+    /// Stays alive, as a session on a dead connection does.
+    impl Handler<SessionReplaced> for CollectActor {
+        type Result = ();
+        fn handle(&mut self, _: SessionReplaced, _: &mut Context<Self>) {
+            self.replaced.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -943,6 +999,7 @@ mod tests {
         let collector = CollectActor {
             frames: frames.clone(),
             events: events.clone(),
+            ..Default::default()
         }
         .start();
 
@@ -953,6 +1010,7 @@ mod tests {
                 metadata: meta(&d, "alice"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -962,6 +1020,7 @@ mod tests {
         actor
             .send(LeaveRoom {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
             })
             .await
             .unwrap();
@@ -980,11 +1039,13 @@ mod tests {
         let collector_a = CollectActor {
             frames: frames_a.clone(),
             events: events_a,
+            ..Default::default()
         }
         .start();
         let collector_b = CollectActor {
             frames: frames_b.clone(),
             events: events_b,
+            ..Default::default()
         }
         .start();
 
@@ -997,6 +1058,7 @@ mod tests {
                 metadata: meta(&d_a, "alice"),
                 frame_recipient: collector_a.clone().recipient(),
                 event_recipient: collector_a.clone().recipient(),
+                replaced_recipient: collector_a.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1008,6 +1070,7 @@ mod tests {
                 metadata: meta(&d_b, "bob"),
                 frame_recipient: collector_b.clone().recipient(),
                 event_recipient: collector_b.clone().recipient(),
+                replaced_recipient: collector_b.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1018,6 +1081,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack_a.avatar_id.clone(),
+                session: ack_a.session,
                 frame_bytes: bytes,
             })
             .await
@@ -1041,7 +1105,12 @@ mod tests {
             .start();
         let frames = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
-        let collector = CollectActor { frames, events }.start();
+        let collector = CollectActor {
+            frames,
+            events,
+            ..Default::default()
+        }
+        .start();
 
         let d = did(0x42);
         let ack = actor
@@ -1050,6 +1119,7 @@ mod tests {
                 metadata: meta(&d, "eve"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1061,6 +1131,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
                 frame_bytes: bytes,
             })
             .await
@@ -1086,7 +1157,12 @@ mod tests {
             .start();
         let frames = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
-        let collector = CollectActor { frames, events }.start();
+        let collector = CollectActor {
+            frames,
+            events,
+            ..Default::default()
+        }
+        .start();
 
         let d = did(0x55);
         let ack = actor
@@ -1095,6 +1171,7 @@ mod tests {
                 metadata: meta(&d, "stretch"),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
@@ -1113,6 +1190,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: ack.avatar_id,
+                session: ack.session,
                 frame_bytes: bytes,
             })
             .await
@@ -1142,17 +1220,27 @@ mod tests {
         name: &str,
         collector: &Addr<CollectActor>,
     ) -> AvatarId {
+        enter(actor, d, name, collector).await.avatar_id
+    }
+
+    /// Join `d` to `actor`.
+    async fn enter(
+        actor: &Addr<PresenceActor>,
+        d: &Did,
+        name: &str,
+        collector: &Addr<CollectActor>,
+    ) -> JoinAck {
         actor
             .send(JoinRoom {
                 did: d.clone(),
                 metadata: meta(d, name),
                 frame_recipient: collector.clone().recipient(),
                 event_recipient: collector.clone().recipient(),
+                replaced_recipient: collector.clone().recipient(),
             })
             .await
             .unwrap()
             .unwrap()
-            .avatar_id
     }
 
     type Collected<T> = Arc<Mutex<Vec<T>>>;
@@ -1167,6 +1255,7 @@ mod tests {
         let addr = CollectActor {
             frames: frames.clone(),
             events: events.clone(),
+            ..Default::default()
         }
         .start();
         (addr, frames, events)
@@ -1272,7 +1361,8 @@ mod tests {
         let actor = PresenceActor::new(sample_room()).start();
         let (coll_a, _, _) = collector();
         let (coll_b, _, _) = collector();
-        let a = join(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let ack = enter(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let a = ack.avatar_id;
         // A second member keeps the room alive: leaving the LAST member stops the
         // actor entirely, which would test mailbox shutdown rather than authority.
         let _b = join(&actor, &did(0x20), "agent-b", &coll_b).await;
@@ -1280,6 +1370,7 @@ mod tests {
         actor
             .send(LeaveRoom {
                 avatar_id: a.clone(),
+                session: ack.session,
             })
             .await
             .unwrap();
@@ -1503,7 +1594,8 @@ mod tests {
         let actor = PresenceActor::new(sample_room()).start();
         let (coll_a, _, _) = collector();
         let (coll_b, frames_b, _) = collector();
-        let a = join(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let ack = enter(&actor, &did(0x10), "agent-a", &coll_a).await;
+        let a = ack.avatar_id;
         let _b = join(&actor, &did(0x20), "agent-b", &coll_b).await;
 
         // Presence alone: exactly one 0x44 frame, no 0x43 frame.
@@ -1530,6 +1622,7 @@ mod tests {
         let outcome = actor
             .send(IngestPose {
                 avatar_id: a.clone(),
+                session: ack.session,
                 frame_bytes: encode(&sample_frame(1_000), &sample_room(), &a)
                     .unwrap()
                     .to_vec(),
@@ -1617,5 +1710,75 @@ mod tests {
             delta.attention.is_none(),
             "unchanged attention must be elided"
         );
+    }
+
+    // ── ADR-2237: one key, one session ─────────────────────────────────────
+
+    async fn pose(actor: &Addr<PresenceActor>, who: &JoinAck, at_us: u64) -> IngestOutcome {
+        let bytes = encode(&sample_frame(at_us), &sample_room(), &who.avatar_id).unwrap();
+        actor
+            .send(IngestPose {
+                avatar_id: who.avatar_id.clone(),
+                session: who.session,
+                frame_bytes: bytes.to_vec(),
+            })
+            .await
+            .unwrap()
+    }
+
+    #[actix::test]
+    async fn a_second_session_of_a_key_replaces_the_first() {
+        let actor = PresenceActor::new(sample_room())
+            .with_max_members(2)
+            .start();
+        let old = CollectActor::default();
+        let replaced = old.replaced.clone();
+        let old = old.start();
+        let (peer, _, peer_events) = collector();
+        let (new, _, _) = collector();
+        let _peer = enter(&actor, &did(0x20), "peer", &peer).await;
+        let first = enter(&actor, &did(0x10), "alice", &old).await;
+        // The room is full, and the returning key still has its place.
+        let second = enter(&actor, &did(0x10), "alice", &new).await;
+
+        assert_eq!(second.avatar_id, first.avatar_id);
+        assert_ne!(second.session, first.session);
+        assert_eq!(second.members.len(), 2, "one place, not two");
+        assert_eq!(
+            pose(&actor, &second, 1_000_000).await,
+            IngestOutcome::Accepted
+        );
+
+        // Whatever the first session still had to say is ignored, its leaving included.
+        assert!(matches!(
+            pose(&actor, &first, 2_000_000).await,
+            IngestOutcome::ValidationFailed(_)
+        ));
+        actor
+            .send(LeaveRoom {
+                avatar_id: first.avatar_id.clone(),
+                session: first.session,
+            })
+            .await
+            .unwrap();
+        assert_eq!(actor.send(ListMembers).await.unwrap().len(), 2);
+        assert_eq!(
+            pose(&actor, &second, 3_000_000).await,
+            IngestOutcome::Accepted
+        );
+
+        actix::clock::sleep(Duration::from_millis(50)).await;
+        assert_eq!(replaced.load(Ordering::SeqCst), 1, "the first is told once");
+        let kinds: Vec<_> = peer_events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| match e {
+                RoomEventEnvelope::AvatarJoined { .. } => "joined",
+                RoomEventEnvelope::AvatarLeft { .. } => "left",
+                RoomEventEnvelope::AgentPresenceExpired { .. } => "expired",
+            })
+            .collect();
+        assert_eq!(kinds, ["joined", "left", "joined"]);
     }
 }

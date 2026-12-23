@@ -266,16 +266,24 @@ async fn the_cap_is_configurable() {
     assert_eq!(c.close_code(), Some(4409), "{c:?}");
 }
 
-/// Hex has two cases, so one key can spell its DID many ways. They are one person.
+/// Hex has two cases, so one key can spell its DID many ways. They are one person, who has one
+/// place: coming back, as a headset whose connection dropped does, takes it over at once.
 #[actix_web::test]
-async fn one_key_takes_one_place_however_it_spells_its_did() {
-    let url = serve(None, None, None).await;
+async fn one_key_takes_one_place_and_its_newest_session_has_it() {
+    let url = serve(Some("2"), None, None).await;
+    let _peer = enter(&url, DEMO_ROOM, &key()).await;
     let k = key();
-    let first = enter(&url, DEMO_ROOM, &k).await;
-    assert_eq!(first.close_code(), None, "{first:?}");
+    let Entry::Joined(mut first, _) = enter(&url, DEMO_ROOM, &k).await else {
+        panic!("there is room")
+    };
     let shouted = format!("did:nostr:{}", pubkey(&k).to_uppercase());
     let again = enter_as(&url, DEMO_ROOM, &k, &shouted).await;
-    assert_eq!(again.close_code(), Some(4400), "{again:?}");
+    let Entry::Joined(mut second, frame) = again else {
+        panic!("the same key may come back: {again:?}")
+    };
+    assert_eq!(frame["members"].as_array().unwrap().len(), 2);
+    assert_eq!(ending(&mut first, 5).await, Some(4410));
+    assert_eq!(ending(&mut second, 2).await, None, "the first left alone");
 }
 
 /// The same for a room id: every spelling is one room, with one set of places.
