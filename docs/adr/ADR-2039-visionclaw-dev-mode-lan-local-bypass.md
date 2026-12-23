@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
+verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -240,3 +240,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`04e751249`)
 
 `src/settings/auth_extractor.rs`: a signed caller's power-user standing comes from the stored role, and a refusal answers 403. `try_dev_bypass` and its compile-time and run-time conditions are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/settings/auth_extractor.rs`: the caller also carries whether its key is on the power-user list, which pinning asks; the development bypass sets it, as it did before. The conditions of `try_dev_bypass` are unchanged. The decision holds. Checked by reading the diff.
