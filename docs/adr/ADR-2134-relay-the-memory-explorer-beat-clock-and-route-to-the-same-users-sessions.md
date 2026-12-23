@@ -193,6 +193,12 @@ The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`pulse.rs` loses the unused `mic_enabled` getter. The beat clock and the route relay are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/pulse.rs`: `77358b7fc` removes functions and signals that nothing called, here `mic_enabled`. The beat clock, the microphone gate and the relay are untouched.

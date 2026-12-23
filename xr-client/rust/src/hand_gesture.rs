@@ -79,6 +79,10 @@ const PALM_OFF_COS: f32 = 0.64;
 const PALM_GAZE_COS: f32 = 0.866;
 const PALM_MAX_SPEED: f32 = 0.3;
 
+/// A palm lower than this under the eyes is resting: standing arms hang about 0.8 m down
+/// and hands in a lap about 0.65 m, a hand held up to point under 0.5 m.
+const RAISED_DROP_M: f32 = 0.55;
+
 /// Touch: how near in front of a panel a fingertip takes over from the ray, how far it may
 /// push through or draw back before the ray returns, and where a press begins and ends.
 const TOUCH_ENTER_M: f32 = 0.10;
@@ -86,7 +90,6 @@ const TOUCH_LEAVE_M: f32 = 0.12;
 const TOUCH_THROUGH_M: f32 = 0.10;
 const TOUCH_PRESS_M: f32 = 0.006;
 const TOUCH_RELEASE_M: f32 = 0.020;
-const TOUCH_EDGE_M: f32 = 0.01;
 /// The touching ray starts this far in front of the panel.
 const TOUCH_RAY_M: f32 = 0.10;
 
@@ -132,6 +135,13 @@ pub struct HandOut {
     pub palm_charge: f32,
     /// True for the one frame on which that hold completes.
     pub summon: bool,
+    /// The hand is held up, not resting low: only then may it move the user or call the
+    /// menu and the panel. Pinch and fist work anywhere.
+    pub raised: bool,
+    /// The hand's place and pointing direction for others to see: the ray from the hand,
+    /// also while a finger touches a panel and the aim jumps to just in front of it.
+    pub hand_at: V3,
+    pub hand_dir: V3,
 }
 
 impl HandOut {
@@ -146,6 +156,9 @@ impl HandOut {
             touching: false,
             palm_charge: 0.0,
             summon: false,
+            raised: false,
+            hand_at: V3::zeros(),
+            hand_dir: -V3::z(),
         }
     }
 }
@@ -214,10 +227,7 @@ fn over(s: &Surface, tip: &V3) -> Option<(f32, V3, bool)> {
     let normal = s.half_x.cross(&s.half_y).try_normalize(1.0e-9)?;
     let to = tip - s.centre;
     let depth = to.dot(&normal);
-    let inside = |half: &V3| {
-        let len = half.norm();
-        to.dot(half).abs() <= len * (len + TOUCH_EDGE_M)
-    };
+    let inside = |half: &V3| to.dot(half).abs() <= half.norm_squared();
     Some((depth, normal, inside(&s.half_x) && inside(&s.half_y)))
 }
 
@@ -289,6 +299,13 @@ impl HandGesture {
         dt: f32,
     ) -> HandOut {
         let dt = dt.clamp(1.0e-3, 0.1);
+        // A head that is not a number would stay in the ray's filter for good.
+        let head = head.filter(|h| {
+            h.position
+                .iter()
+                .chain(h.forward.iter())
+                .all(|c| c.is_finite())
+        });
         let believed = joints.filter(|j| {
             j.iter().all(|p| p.iter().all(|c| c.is_finite()))
                 && self.wrist.is_none_or(|w| {
@@ -378,9 +395,11 @@ impl HandGesture {
             self.palm_spent = false;
         }
 
+        let raised = head.is_none_or(|h| j[PALM].y >= h.position.y - RAISED_DROP_M);
+
         self.touch(j, surfaces, index_curl);
-        self.hold_step(index_curl, dt);
-        let summon = self.palm(j, head, index_curl.max(most_curled(&curl)), dt);
+        self.hold_step(index_curl, curl(MIDDLE_TIP), raised, dt);
+        let summon = self.palm(j, head, index_curl.max(most_curled(&curl)), raised, dt);
 
         let (aim_origin, aim_dir) = self.aim(j, head, dt);
         let mut out = HandOut {
@@ -393,6 +412,9 @@ impl HandGesture {
             touching: self.touching,
             palm_charge: (self.palm_t / PALM_HOLD_S).min(1.0),
             summon,
+            raised,
+            hand_at: aim_origin,
+            hand_dir: aim_dir,
         };
         if let Some((at, dir)) = self.touch_ray(j, surfaces) {
             out.aim_origin = at;
@@ -419,7 +441,7 @@ impl HandGesture {
         self.menu_armed = false;
     }
 
-    fn hold_step(&mut self, index_curl: f32, dt: f32) {
+    fn hold_step(&mut self, index_curl: f32, middle_curl: f32, raised: bool, dt: f32) {
         let held = match self.hold {
             Hold::None => false,
             Hold::Pinch => self.pinch >= RELEASE_THRESHOLD,
@@ -442,9 +464,12 @@ impl HandGesture {
         self.fist_armed |= self.fist < RELEASE_THRESHOLD;
         self.menu_armed |= self.middle < RELEASE_THRESHOLD;
         let menu_shape = self.menu_armed
+            && raised
             && self.middle >= ACTIVATION_THRESHOLD
             && self.pinch < RELEASE_THRESHOLD
-            && index_curl < INDEX_FIST_CURL;
+            && index_curl < INDEX_FIST_CURL
+            // A thumb resting on a curled finger is how a hand points, not a pinch.
+            && middle_curl < INDEX_FIST_CURL;
         self.menu_t = if menu_shape { self.menu_t + dt } else { 0.0 };
         if self.fist_armed && self.fist >= ACTIVATION_THRESHOLD {
             self.hold = Hold::Fist;
@@ -465,6 +490,7 @@ impl HandGesture {
         j: &[V3; JOINT_COUNT],
         head: Option<Head>,
         most_curled: f32,
+        raised: bool,
         dt: f32,
     ) -> bool {
         let looked_at = head.is_some_and(|h| {
@@ -472,6 +498,7 @@ impl HandGesture {
                 >= PALM_GAZE_COS
         });
         let showing = self.palm_facing
+            && raised
             && !self.palm_spent
             && self.hold == Hold::None
             && looked_at
@@ -768,6 +795,18 @@ fn to_godot(v: V3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
 
+/// A pose at `origin` with -Z along `dir`, kept upright.
+#[cfg(not(test))]
+fn upright(origin: V3, dir: V3) -> Transform3D {
+    let dir = to_godot(dir);
+    let up = if dir.y.abs() < 0.99 {
+        Vector3::UP
+    } else {
+        Vector3::BACK
+    };
+    Transform3D::new(Basis::looking_at(dir, up, false), to_godot(origin))
+}
+
 /// Hand 0 is the left, 1 the right; any other index reads as the right.
 #[cfg(not(test))]
 fn slot(hand: i32) -> usize {
@@ -798,6 +837,15 @@ impl HandGestures {
             self.out[h] = HandOut::gone();
         }
         changed
+    }
+
+    /// Drops the hand's holds and travel at once (the headset took the focus).
+    #[func]
+    fn release(&mut self, hand: i32) {
+        let h = slot(hand);
+        self.hands[h].reset();
+        self.travel[h] = Travel::Idle;
+        self.out[h] = HandOut::gone();
     }
 
     #[func]
@@ -851,13 +899,14 @@ impl HandGestures {
     #[func]
     fn aim(&self, hand: i32) -> Transform3D {
         let out = &self.out[slot(hand)];
-        let dir = to_godot(out.aim_dir);
-        let up = if dir.y.abs() < 0.99 {
-            Vector3::UP
-        } else {
-            Vector3::BACK
-        };
-        Transform3D::new(Basis::looking_at(dir, up, false), to_godot(out.aim_origin))
+        upright(out.aim_origin, out.aim_dir)
+    }
+
+    /// The pose others are shown (see [`HandOut::hand_at`]).
+    #[func]
+    fn presence(&self, hand: i32) -> Transform3D {
+        let out = &self.out[slot(hand)];
+        upright(out.hand_at, out.hand_dir)
     }
 
     #[func]
@@ -899,6 +948,9 @@ impl HandGestures {
     #[func]
     fn travel_begin(&mut self, hand: i32) {
         let h = slot(hand);
+        if !self.out[h].raised {
+            return; // a resting hand moves nobody
+        }
         self.travel[h] = Travel::begin(self.out[h].aim_origin, self.out[h].aim_dir);
     }
 
@@ -1535,6 +1587,224 @@ mod tests {
         }
         assert_eq!(steps, [0, 0, 1, 0, 1, 0, -1]);
         assert_eq!(t.end(true), None);
+    }
+
+    /// Thumb tip laid on the curled middle finger, index out: how many people point.
+    #[test]
+    fn a_pointing_hand_with_its_thumb_on_a_curled_finger_is_not_the_menu_button() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            r.shape(Shape::Open, 10);
+            let mut j = ahead(side, Shape::Point);
+            j[THUMB_TIP] = j[MIDDLE_TIP];
+            for _ in 0..90 {
+                assert!(!r.feed(&j, 1).menu);
+            }
+        });
+    }
+
+    #[test]
+    fn a_finger_just_off_the_edge_of_a_panel_does_not_press() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        // The fingertip is at x = 0.25; the panel's right edge is 5 mm short of it.
+        r.surfaces[0].centre.x = 0.25 - 0.005 - 0.4;
+        r.feed(&finger(Side::Right, Shape::Point, 0.05), 10);
+        let out = r.feed(&finger(Side::Right, Shape::Point, 0.0), 10);
+        assert_eq!((out.touching, out.trigger), (false, 0.0));
+    }
+
+    #[test]
+    fn a_head_that_is_not_a_number_does_not_spoil_the_ray_for_good() {
+        let mut r = Rig::new(Side::Right);
+        r.shape(Shape::Open, 10);
+        let lost = Head {
+            position: V3::repeat(f32::NAN),
+            forward: V3::repeat(f32::NAN),
+        };
+        let j = ahead(Side::Right, Shape::Open);
+        let out = r.g.step(Some(&j), Some(lost), &[], DT);
+        assert!(out.aim_dir.iter().all(|c| c.is_finite()));
+        let out = r.feed(&j, 10);
+        assert!(
+            out.aim_dir.iter().all(|c| c.is_finite()),
+            "{:?}",
+            out.aim_dir
+        );
+    }
+
+    /// The same shape, resting in the lap: 65 cm under the eyes.
+    fn lap(mut j: [V3; JOINT_COUNT]) -> [V3; JOINT_COUNT] {
+        let drop = V3::new(0.0, j[PALM].y - (HEAD.position.y - 0.65), 0.0);
+        for p in &mut j {
+            *p -= drop;
+        }
+        j
+    }
+
+    #[test]
+    fn a_palm_resting_in_the_lap_summons_nothing_even_when_looked_at() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            let palm = lap(palm_up(side, Shape::Open));
+            // Turned flat, palm to the head, and looked straight at.
+            let to_head = unit_or(HEAD.position - palm[PALM], V3::y());
+            let was = V3::new(0.0, 0.0, 1.0);
+            let tip = Rotation3::rotation_between(&was, &to_head).unwrap();
+            let at = palm[PALM];
+            let j = palm.map(|p| tip * (p - at) + at);
+            let head = Head {
+                position: HEAD.position,
+                forward: unit_or(at - HEAD.position, -V3::z()),
+            };
+            assert!(!(0..200).any(|_| r.g.step(Some(&j), Some(head), &[], DT).summon));
+        });
+    }
+
+    #[test]
+    fn a_hand_at_rest_is_not_raised_and_cannot_open_the_menu() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            assert!(r.shape(Shape::Open, 10).raised);
+            assert!(!r.feed(&lap(ahead(side, Shape::Open)), 30).raised);
+            let out = r.feed(&lap(ahead(side, Shape::MiddlePinch(0.012))), 60);
+            assert!(!out.menu);
+        });
+    }
+
+    /// A touching finger aims from in front of the panel; the hand itself has not moved there.
+    #[test]
+    fn a_touching_finger_does_not_move_where_the_hand_is() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        let j = finger(Side::Right, Shape::Point, 0.0);
+        r.feed(&finger(Side::Right, Shape::Point, 0.05), 20);
+        let out = r.feed(&j, 40);
+        assert!(out.touching);
+        assert!((out.hand_at - j[INDEX_PROXIMAL]).norm() < 0.005);
+    }
+
+    #[test]
+    fn a_large_hand_pinches_across_a_wider_gap() {
+        let mut r = Rig::new(Side::Right);
+        let at = V3::new(0.2, 1.3, -0.35);
+        let sized = |shape| placed(hand(Side::Right, shape, 1.35), Rotation3::identity(), at);
+        r.feed(&sized(Shape::Open), 10);
+        // 30 mm between the joints: a press for this hand, half a pull for the model one.
+        assert_eq!(r.feed(&sized(Shape::Pinch(0.030 / 1.35)), 15).trigger, 1.0);
+    }
+
+    /// Palm turned `degrees` away from the line to the head.
+    fn tilted(side: Side, shape: Shape, degrees: f32) -> [V3; JOINT_COUNT] {
+        let at = V3::new(0.0, 1.45, -0.4);
+        let to_head = unit_or(HEAD.position - at, V3::y());
+        let axis = nalgebra::Unit::new_normalize(to_head.cross(&V3::x()));
+        let normal = Rotation3::from_axis_angle(&axis, degrees.to_radians()) * to_head;
+        let turn = Rotation3::rotation_between(&-V3::y(), &normal).unwrap();
+        let j = hand(side, shape, 1.0);
+        placed(j, turn, at - turn * j[PALM])
+    }
+
+    #[test]
+    fn a_palm_that_was_facing_stays_so_until_well_turned_away() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            r.feed(&tilted(side, Shape::Open, 0.0), 10);
+            r.feed(&tilted(side, Shape::Open, 43.0), 20);
+            assert_eq!(
+                r.feed(&tilted(side, Shape::Pinch(0.012), 43.0), 20).trigger,
+                0.0
+            );
+        });
+    }
+
+    /// Whether the panel is summoned at any time while these joints are held still.
+    fn summons(r: &mut Rig, j: &[V3; JOINT_COUNT], head: Head) -> bool {
+        let mut fired = false;
+        for _ in 0..200 {
+            fired |= r.g.step(Some(j), Some(head), &[], DT).summon;
+        }
+        fired
+    }
+
+    #[test]
+    fn a_palm_summons_only_when_looked_at_open_and_free() {
+        both(|side| {
+            let open = palm_up(side, Shape::Open);
+            assert!(summons(&mut Rig::new(side), &open, HEAD), "the control");
+            let aside = Head {
+                forward: V3::new(1.0, 0.0, 0.0),
+                ..HEAD
+            };
+            assert!(!summons(&mut Rig::new(side), &open, aside), "looking away");
+            for shape in [Shape::Pinch(0.012), Shape::MiddlePinch(0.012)] {
+                let j = palm_up(side, shape);
+                assert!(!summons(&mut Rig::new(side), &j, HEAD), "fingers pinched");
+            }
+            let mut half = open;
+            for tip in [MIDDLE_TIP, RING_TIP, LITTLE_TIP] {
+                half[tip] = half[tip].lerp(&half[PALM], 0.55);
+            }
+            assert!(!summons(&mut Rig::new(side), &half, HEAD), "half curled");
+        });
+    }
+
+    #[test]
+    fn a_palm_on_the_move_summons_nothing() {
+        let mut r = Rig::new(Side::Right);
+        let palm = palm_up(Side::Right, Shape::Open);
+        for i in 0..200 {
+            // Half a metre a second, to and fro.
+            let x = ((i % 36) as f32 - 18.0).abs() * DT * 0.5;
+            let j = palm.map(|p| p + V3::new(x, 0.0, 0.0));
+            assert!(!r.feed(&j, 1).summon);
+        }
+    }
+
+    #[test]
+    fn a_thumb_on_a_folded_index_finger_is_not_a_pinch() {
+        let mut r = Rig::new(Side::Right);
+        r.shape(Shape::Open, 10);
+        let mut j = ahead(Side::Right, Shape::Open);
+        j[INDEX_TIP] = j[PALM] + V3::new(-0.02, -0.04, 0.0);
+        j[THUMB_TIP] = j[INDEX_TIP];
+        assert!(r.feed(&j, 30).trigger < RELEASE_THRESHOLD);
+    }
+
+    #[test]
+    fn a_middle_pinch_with_the_index_in_the_way_is_not_the_menu_button() {
+        // Index half pinched at the same time, or folded into the palm.
+        let mut near = ahead(Side::Right, Shape::MiddlePinch(0.012));
+        near[INDEX_TIP] = near[THUMB_TIP] + V3::new(0.027, 0.0, 0.0);
+        let mut folded = ahead(Side::Right, Shape::MiddlePinch(0.012));
+        folded[INDEX_TIP] = folded[PALM] + V3::new(-0.02, -0.04, 0.0);
+        for j in [near, folded] {
+            let mut r = Rig::new(Side::Right);
+            r.shape(Shape::Open, 10);
+            assert!(!(0..60).any(|_| r.feed(&j, 1).menu));
+        }
+    }
+
+    #[test]
+    fn a_pinch_made_at_a_panel_and_drawn_away_is_not_a_press() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        r.feed(&finger(Side::Right, Shape::Open, 0.05), 10);
+        r.feed(&finger(Side::Right, Shape::Pinch(0.012), 0.05), 15);
+        let out = r.feed(&finger(Side::Right, Shape::Pinch(0.012), 0.3), 15);
+        assert_eq!((out.touching, out.trigger), (false, 0.0));
+    }
+
+    #[test]
+    fn the_ray_is_held_steadier_while_the_fingers_close() {
+        let shift = |shape| {
+            let mut r = Rig::new(Side::Right);
+            r.shape(Shape::Open, 60);
+            let before = r.shape(shape, 30).aim_origin;
+            let jolted = ahead(Side::Right, shape).map(|p| p + V3::new(0.01, 0.0, 0.0));
+            (r.feed(&jolted, 4).aim_origin - before).norm()
+        };
+        assert!(shift(Shape::Pinch(0.034)) < shift(Shape::Open) * 0.7);
     }
 
     #[test]

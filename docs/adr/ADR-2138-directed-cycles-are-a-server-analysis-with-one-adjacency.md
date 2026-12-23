@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
+verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -212,8 +212,20 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `render_store.rs`: `77358b7fc` removes functions and signals that nothing called. `hud.gd`: help text and hints for bare hands (ADR-2242). The cycle row and its request are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+`hud.gd`: wording of the bare-hand Help rows only. The cycles control and its readout are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.

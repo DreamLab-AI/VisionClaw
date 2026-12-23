@@ -361,6 +361,12 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
+## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+
+`cloud_frame.rs` and `memory_route.rs` each lose one unused getter. The triangle layout and the cloud frame are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.

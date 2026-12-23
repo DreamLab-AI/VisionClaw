@@ -110,8 +110,8 @@ adb shell am start -n uk.xrsystems.visionclaw.xr/com.godot.game.GodotAppLauncher
 
 ### Settings of a standalone headset
 
-An Android app has no environment, so the app reads `user://headset.cfg` where a desktop
-launch reads variables: the same names in lower case without `XR_`
+An Android app has no environment, so for server addresses, room and display name the app
+reads `user://headset.cfg`: the variable names in lower case without `XR_`
 (`scripts/headset_config.gd`). With a debug APK:
 
 ```bash

@@ -8,6 +8,41 @@ const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
 const LEFT := 0
 const RIGHT := 1
 const DT := 1.0 / 90.0
+class SentPose:
+	extends RefCounted
+	var right := Vector3.INF
+
+	func poll() -> void:
+		pass
+
+	func send_pose(_h: Vector3, _hr: Quaternion, _l: Vector3, _lr: Quaternion, r: Vector3, _rr: Quaternion,
+			_hl: bool, _hr2: bool) -> void:
+		right = r
+
+
+class Arbiter:
+	extends RefCounted
+	var hands_free: Array = []
+
+	func begin_frame() -> void:
+		pass
+
+	func push_controller(_a, _b, _c, _d, _e, _f) -> void:
+		pass
+
+	func set_gaze(_a, _b) -> void:
+		pass
+
+	func set_candidates(_a, _b, _c) -> void:
+		pass
+
+	func consume_press(_a) -> void:
+		pass
+
+	func tick(free: bool, _t, _d) -> void:
+		hands_free.append(free)
+
+
 const FAR := Vector3(0.0, 9.0, -20.0)  # above everything
 
 var _hands: Array = []
@@ -388,6 +423,142 @@ func test_a_pinch_pulled_sideways_turns_about_the_head() -> void:
 	await _free(scene)
 
 
+# --- conflicts and interruptions ----------------------------------------------------------
+
+func test_others_see_a_bare_hand_where_it_is_while_it_touches_a_panel() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, RIGHT, "open", FAR)
+	scene.summon_hud()
+	scene.hud._show_tab("help")  # text under the finger: a press here changes no setting
+	await get_tree().process_frame
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var normal: Vector3 = panel.global_basis.z.normalized()
+	var sent := SentPose.new()
+	scene._presence_client = sent
+	_hands[RIGHT].finger_at(panel.global_position + normal * 0.05, -normal)
+	_step(scene, 30)
+	_hands[RIGHT].finger_at(panel.global_position + normal * 0.004, -normal)
+	_step(scene, 60)
+	var knuckle: Vector3 = _hands[RIGHT].tracker.get_hand_joint_transform(7).origin
+	var room: Transform3D = scene.peers_root.global_transform.affine_inverse()
+	assert_lt(sent.right.distance_to(room * knuckle), 0.01, "not at the touch ray's start")
+	scene._presence_client = null
+	await _free(scene)
+
+
+func test_two_fists_scale_even_with_the_panel_summoned_to_hand() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, LEFT, "open", FAR)
+	_point(scene, RIGHT, "open", FAR)
+	scene.summon_hud()
+	var at := [Transform3D(Basis.IDENTITY, Vector3(-0.2, 1.3, -0.3)), Transform3D(Basis.IDENTITY, Vector3(0.2, 1.3, -0.3))]
+	for shape: String in ["open", "fist"]:
+		for hand: int in [LEFT, RIGHT]:
+			_hands[hand].show(shape, at[hand])
+		_step(scene, 30)
+	assert_null(scene._hud_grab_controller, "not the panel")
+	assert_true(scene._two_hand_active)
+	await _free(scene)
+
+
+func test_a_pinch_that_just_misses_a_panel_or_menu_moves_nobody() -> void:
+	var scene: Node3D = await _make_scene()
+	_head = Transform3D(Basis(Vector3.UP, PI), _head.origin)  # nothing but floor that way
+	(scene.get_node("XROrigin3D/XRCamera3D") as Node3D).transform = _head
+	_point(scene, RIGHT, "open", Vector3(0.0, 1.0, 3.0))
+	scene.summon_hud()
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var below: Vector3 = panel.global_transform * Vector3(0.0, -GraphScene.HUD_QUAD_H * 0.5 - 0.06, 0.0)
+	for shape: String in ["open", "pinch"]:
+		_hands[RIGHT].point_at(shape, below, _head, 0.2)  # well short of the panel
+		_step(scene, 40)
+	assert_false(scene._ray_on_panel(scene.right_controller), "precondition: it does miss")
+	assert_true(scene._press[RIGHT].down, "precondition: pinched")
+	assert_false(scene._hands.travelling(RIGHT), "a near miss of the panel")
+	_hands[RIGHT].point_at("open", below, _head, 0.2)
+	_step(scene, 15)
+	scene.hud.global_position = Vector3(5.0, 1.0, 5.0)
+	scene._radial.open([{"label": "One", "action": "noop"}], Vector3(0.0, 1.5, 0.6))
+	var floor_at := Vector3(-0.9, 0.0, 1.2)
+	_point(scene, RIGHT, "open", floor_at)
+	_point(scene, RIGHT, "pinch", floor_at, 40)
+	assert_false(scene._hands.travelling(RIGHT), "the open menu is modal")
+	await _free(scene)
+
+
+func test_moving_by_hand_ends_a_glide_that_would_overwrite_it() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._teleport_active = true
+	scene._snap_turn(1)
+	assert_false(scene._teleport_active, "turn")
+	scene._teleport_active = true
+	scene._travel_to(Vector3(0.5, 0.0, 0.5))
+	for i: int in 120:
+		scene._tick_portals(DT)
+	assert_false(scene._teleport_active, "teleport")
+	await _free(scene)
+
+
+func test_bare_hands_lowered_out_of_sight_do_not_start_gaze_selection() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.spawn_agent("agent_1", "Planner", "did:nostr:" + "a".repeat(64), false)
+	var arbiter := Arbiter.new()
+	scene._selection = arbiter
+	_point(scene, RIGHT, "open", FAR)
+	_hands[RIGHT].lose()
+	_step(scene, 40)
+	assert_false(arbiter.hands_free.is_empty())
+	assert_false(arbiter.hands_free.has(true))
+	await _free(scene)
+
+
+func test_a_palm_does_not_pull_the_panel_out_of_the_hand_carrying_it() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, RIGHT, "open", FAR)
+	_point(scene, LEFT, "open", FAR)
+	scene.summon_hud()
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var at := Transform3D(Basis.IDENTITY, panel.global_position + Vector3(0.1, -0.05, 0.05))
+	_hands[RIGHT].show("open", at)
+	_step(scene, 10)
+	_hands[RIGHT].show("fist", at)
+	_step(scene, 15)
+	assert_eq(scene._hud_grab_controller, scene.right_controller, "precondition")
+	_hands[LEFT].palm_to_face("open", _head)
+	_step(scene, 90)
+	assert_eq(scene._hud_grab_controller, scene.right_controller)
+	await _free(scene)
+
+
+func test_the_headset_menu_takes_the_hands_away_until_focus_returns() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	for how: String in ["focus", "pause"]:
+		_point(scene, RIGHT, "open", at)
+		_point(scene, RIGHT, "pinch", at)
+		assert_eq(scene._grab_id[RIGHT], 5, "precondition")
+		if how == "focus":
+			scene._set_hands_focus(false)
+		else:
+			scene._notification(MainLoop.NOTIFICATION_APPLICATION_PAUSED)
+		_step(scene, 2)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: nothing stays held" % how)
+		assert_false(scene._hands.get_node("RightHand").visible, "%s: nothing is drawn" % how)
+		_point(scene, RIGHT, "open", at)
+		_point(scene, RIGHT, "pinch", at, 30)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: pinches meant for the system menu" % how)
+		if how == "focus":
+			scene._set_hands_focus(true)
+		else:
+			scene._notification(MainLoop.NOTIFICATION_APPLICATION_RESUMED)
+		_step(scene, 30)
+		assert_eq(scene._grab_id[RIGHT], -1, "%s: still pinched on return is not a press" % how)
+		_hands[RIGHT].lose()
+		_step(scene, 60)
+		scene._dc_last_id[RIGHT] = -1  # the next round's pinch is not a double pinch
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:
@@ -395,6 +566,9 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	assert_string_contains(scene.hud._help_text.text, "Trigger on a node")
 	_point(scene, RIGHT, "open", FAR)
 	assert_string_contains(scene.hud._help_text.text, "Pinch on a node")
+	assert_string_contains(scene.hud._help_text.text, "Pinch and hold at the floor", "a quick pinch goes nowhere")
+	assert_string_contains(scene.hud._help_text.text, "Fist on the panel itself")
+	assert_string_contains(scene.hud._help_text.text, "need your hand raised")
 	assert_false(scene.hud._help_text.text.contains("rigger"), "no buttons a hand does not have")
 	assert_true(scene._hands.get_node("RightHand").visible)
 	scene.summon_hud()

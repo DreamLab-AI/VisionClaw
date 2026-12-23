@@ -38,6 +38,7 @@ var _materials: Array[StandardMaterial3D] = []
 var _palm_hint: Label3D = null
 var _joints: PackedVector3Array = PackedVector3Array()
 var _bare: bool = false
+var _focused: bool = true
 
 
 ## `controllers` are the left and right controller nodes. Call once, inside the XR origin.
@@ -95,7 +96,7 @@ func _make_mesh(hand: int) -> MultiMeshInstance3D:
 ## One frame, before anything reads the controllers. `head` is the camera in the origin's
 ## space; `panels` are the quads a finger may press, as {node, size}.
 func step(delta: float, head: Transform3D, panels: Array[Dictionary]) -> void:
-	if _gestures == null:
+	if _gestures == null or not _focused:
 		return
 	# Joints, head and panels meet in tracking space.
 	var frame: Transform3D = XRServer.get_reference_frame()
@@ -124,6 +125,20 @@ func step(delta: float, head: Transform3D, panels: Array[Dictionary]) -> void:
 		_gestures.step(hand, _joints if tracked else PackedVector3Array(), frame.affine_inverse() * head, surfaces, delta)
 		_write(hand)
 		_draw_hand(hand, tracked)
+	_update_palm_hint()
+
+
+## Without the headset's focus (its own menu is up, or the app is paused) the joints are
+## not ours: every hold ends at once, the hands are hidden, and each must be seen open again.
+func set_focused(on: bool) -> void:
+	_focused = on
+	if on or _gestures == null:
+		return
+	for hand: int in 2:
+		if is_hand(hand):
+			_gestures.release(hand)
+			_blank(hand)
+			_meshes[hand].visible = false
 	_update_palm_hint()
 
 
@@ -258,6 +273,14 @@ func shows_ray(hand: int) -> bool:
 ## True on the frame an open palm has been held to the face long enough.
 func summons() -> bool:
 	return _gestures != null and ((is_hand(0) and _gestures.summon(0)) or (is_hand(1) and _gestures.summon(1)))
+
+
+## The pose others are shown for this side, in the world: a controller's own, or a bare
+## hand's, which a finger at a panel does not move.
+func presence_pose(hand: int) -> Transform3D:
+	if not is_hand(hand):
+		return _controllers[hand].global_transform
+	return global_transform * (_gestures.presence(hand) as Transform3D)
 
 
 ## Draw calls of the hands now shown, for the frame budget.
