@@ -110,10 +110,16 @@ export function handleTextMessage(
     emit('layoutWriteRefused', message.data);
   }
 
+  // Sent on connect when the server has no stored graph to push yet, or at all.
+  if (message.type === 'graph_loading' || message.type === 'graph_load_failed') {
+    graphDataManager.noteServerLoadState(message.type);
+  }
+
   if (message.type === 'filter_update_error') {
     // ADR-2192: the server could not read the graph for this client's recompute.
     const reason = typeof message.data?.error === 'string' ? message.data.error : 'unknown error';
     useNodeFilterCountStore.getState().setError(reason);
+    graphDataManager.noteServerLoadError(`The server could not read the graph: ${reason}`);
   }
 
   if (message.type === 'filter_update_success') {

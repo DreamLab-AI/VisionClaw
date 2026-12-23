@@ -170,7 +170,8 @@ const AppInitializer: React.FC<AppInitializerProps> = ({ onInitialized, onError 
           } catch (fetchError) {
             logger.error('Failed to fetch initial graph data:', createErrorMetadata(fetchError));
             logger.debug(`+${((performance.now() - t0) / 1000).toFixed(1)}s  graph data FAILED`);
-            await graphDataManager.setGraphData({ nodes: [], edges: [] });
+            // Nothing is cleared here: a graph pushed over the socket may already be showing.
+            // The manager records the failure, and GraphLoadOverlay offers Retry.
           }
         })();
 

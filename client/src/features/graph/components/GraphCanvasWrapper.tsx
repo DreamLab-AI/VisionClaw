@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import GraphCanvas from './GraphCanvas';
+import { GraphLoadOverlay } from './GraphLoadOverlay';
 import { createLogger } from '../../../utils/loggerConfig';
 
 class CanvasErrorBoundary extends React.Component<
@@ -133,9 +134,12 @@ const detectTestMode = (): boolean => {
 
 const GraphCanvasWrapper: React.FC = () => {
     return (
-        <CanvasErrorBoundary>
-            <GraphCanvas />
-        </CanvasErrorBoundary>
+        <>
+            <CanvasErrorBoundary>
+                <GraphCanvas />
+            </CanvasErrorBoundary>
+            <GraphLoadOverlay />
+        </>
     );
 };
 

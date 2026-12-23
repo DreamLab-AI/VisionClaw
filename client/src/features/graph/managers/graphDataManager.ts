@@ -7,6 +7,9 @@ import { binaryProtocol } from '../../../services/BinaryWebSocketProtocol';
 import { graphWorkerProxy } from './graphWorkerProxy';
 import type { GraphData, Node, Edge } from './graphWorkerProxy';
 import { useWorkerErrorStore } from '../../../store/workerErrorStore';
+import {
+  describeLoadFailure, graphNotReadyCode, setGraphLoadStatus, STORED_GRAPH_FAILED, type GraphNotReady,
+} from './graphLoadStatus';
 import { waitForWorkerReady } from './dataManager/workerWait';
 
 // Sub-modules
@@ -23,6 +26,9 @@ export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
 export type GraphNode = Node;
 
 const logger = createLogger('GraphDataManager');
+
+/** The server's Retry-After while its stored graph is loading. */
+const SERVER_LOADING_POLL_MS = 5000;
 
 class GraphDataManager {
   private static instance: GraphDataManager;
@@ -64,6 +70,9 @@ class GraphDataManager {
   // lands. The latest such load is held here and resolved when REST settles.
   private restLoadsInFlight: number = 0;
   private heldServerLoad: { data: GraphData; isFilterResponse: boolean } | null = null;
+
+  /** Next look at a server that was still loading its stored graph. */
+  private serverLoadingPoll: number | null = null;
 
   private updateCount: number = 0;
 
@@ -199,17 +208,61 @@ class GraphDataManager {
 
   public async fetchInitialData(): Promise<GraphData> {
     this.restLoadsInFlight++;
-    let restSucceeded = false;
+    this.stopServerLoadingPoll();
+    if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
+    let failure: { error: unknown } | null = null;
     try {
-      const data = await this._fetchInitialDataInner();
-      restSucceeded = true;
-      return data;
+      return await this._fetchInitialDataInner();
+    } catch (error) {
+      failure = { error };
+      throw error;
     } finally {
       this.restLoadsInFlight--;
       if (this.restLoadsInFlight === 0) {
-        await this.resolveHeldServerLoad(restSucceeded);
+        await this.resolveHeldServerLoad(failure === null);
+        this.settleLoadStatus(failure);
       }
     }
+  }
+
+  /** A failure is reported only when it leaves nothing on screen. */
+  private settleLoadStatus(failure: { error: unknown } | null): void {
+    const serverLoading = failure !== null && graphNotReadyCode(failure.error) === 'graph_loading';
+    if (serverLoading) this.pollLoadingServer();
+    if (this.nodeIdMap.size > 0) setGraphLoadStatus({ phase: 'ready' });
+    else if (serverLoading) setGraphLoadStatus({ phase: 'server-loading' });
+    else if (failure) setGraphLoadStatus({ phase: 'failed', reason: describeLoadFailure(failure.error) });
+    else setGraphLoadStatus({ phase: 'empty' });
+  }
+
+  private pollLoadingServer(): void {
+    this.stopServerLoadingPoll();
+    this.serverLoadingPoll = window.setTimeout(() => {
+      this.serverLoadingPoll = null;
+      this.fetchInitialData().catch(err => logger.warn('Graph load after waiting failed:', createErrorMetadata(err)));
+    }, SERVER_LOADING_POLL_MS);
+  }
+
+  private stopServerLoadingPoll(): void {
+    if (this.serverLoadingPoll !== null) window.clearTimeout(this.serverLoadingPoll);
+    this.serverLoadingPoll = null;
+  }
+
+  /** The socket's word on the stored graph. A REST load in flight brings its own answer. */
+  public noteServerLoadState(state: GraphNotReady): void {
+    if (this.nodeIdMap.size > 0 || this.isRestLoadInFlight()) return;
+    if (state === 'graph_loading') {
+      setGraphLoadStatus({ phase: 'server-loading' });
+      this.pollLoadingServer();
+    } else {
+      this.noteServerLoadError(STORED_GRAPH_FAILED);
+    }
+  }
+
+  /** The server could not answer a request for the graph. Matters only when none is held. */
+  public noteServerLoadError(reason: string): void {
+    if (this.nodeIdMap.size > 0 || this.isRestLoadInFlight()) return;
+    setGraphLoadStatus({ phase: 'failed', reason });
   }
 
   private async _fetchInitialDataInner(): Promise<GraphData> {
@@ -317,6 +370,9 @@ class GraphDataManager {
     }
 
     buildNodeIdMaps(validatedData.nodes, this.nodeIdMap, this.reverseNodeIdMap);
+    // While a REST load is in flight an empty graph is not yet the answer.
+    if (validatedData.nodes.length > 0) setGraphLoadStatus({ phase: 'ready' });
+    else if (!this.isRestLoadInFlight()) setGraphLoadStatus({ phase: 'empty' });
 
     // ADR-03 D5: single cached delivery path
     setDataAndNotify(
@@ -626,6 +682,7 @@ class GraphDataManager {
   public dispose(): void {
     this.heldServerLoad = null;
     this.restLoadsInFlight = 0;
+    this.stopServerLoadingPoll();
     if (this.retryTimeout !== null) {
       window.clearTimeout(this.retryTimeout);
       this.retryTimeout = null;

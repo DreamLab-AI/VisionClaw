@@ -467,6 +467,11 @@ export interface FilterErrorMessage extends BaseWebSocketMessage {
   data: { error: string };
 }
 
+/** Sent on connect while the server has no stored graph to push: still loading, or failed. */
+export interface GraphNotReadyMessage extends BaseWebSocketMessage {
+  type: 'graph_loading' | 'graph_load_failed';
+}
+
 export interface InitialGraphLoadMessage extends BaseWebSocketMessage {
   type: 'initialGraphLoad';
   nodes: Array<{
@@ -574,6 +579,7 @@ export type WebSocketMessage =
   | ErrorMessage
   | FilterConfirmedMessage
   | FilterErrorMessage
+  | GraphNotReadyMessage
   | InitialGraphLoadMessage
   | MemoryFlashMessage;
 
