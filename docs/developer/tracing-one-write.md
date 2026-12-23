@@ -192,7 +192,7 @@ cargo test -p visionclaw-protocol                                               
 
 Door C leaves the position path: `AgentBeamActor` projects actions and sends a coalesced `0x23` AGENT_ACTION frame (`src/actors/agent_beam_actor.rs:13-27`, `encode_agent_actions`). The client decodes `0x23` in `client/src/services/binaryProtocol/agentMessages.ts`. A `0x23` frame given to `parseBinaryNodeData` is declined as a sibling opcode (row `:219` above).
 
-Do not use `tests/test_wire_format.rs` as evidence: it still asserts a 26-byte format.
+`test_wire_format_size` in `src/utils/binary_protocol.rs` asserts the record size.
 
 ## Layer 7. WAC inheritance
 

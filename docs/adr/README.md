@@ -42,6 +42,9 @@ The [historical closeout routing note](../adr-history-closeout.md) points each f
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
 
+**Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
+lists retired code by feature, for every domain, with what replaced it and the commit to mine.
+
 _166 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
@@ -211,4 +214,4 @@ _166 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2234](ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md) | A vault case is applied by `vault apply`, which writes the page only after the decision is admitted and confirmed with the forum, and cites both signed events | IDENTITY-authority-chain | 2026-12-21 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2236](ADR-2236-presence-rooms-admit-only-keys-with-a-role.md) | Presence rooms admit only keys with a role | IDENTITY-authority-chain | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2237](ADR-2237-people-in-a-room-share-one-metric-frame-and-poses-go-out-on-a-timer.md) | People in a room share one metric frame, and their poses go out on a timer | XR-client | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
-| [ADR-2239](ADR-2239-people-are-drawn-from-their-key-and-tracked-pose-and-begin-apart.md) | People are drawn from their key and their tracked pose, and begin apart | XR-client | 2026-12-23 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md) | Delete retired code and index it by the commit to mine | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |

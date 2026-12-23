@@ -50,9 +50,6 @@ Quest 3 (ARM) is expected to run 3–5× slower than this x86_64 baseline. The f
 | Subsystem | Harness | Command |
 |-----------|---------|---------|
 | XR presence wire | Criterion bench `wire` | `cargo bench -p visionclaw-xr-presence --bench wire -- --warm-up-time 1 --measurement-time 3` |
-| Stress majorization | Rust test | `cargo test --release --test stress_majorization_benchmark -- --nocapture` |
-| Reasoning, repository, constraints | Rust modules under `tests/benchmarks/` and `tests/performance/` | Not a standalone target yet; wire into a `[[bench]]` or `tests/*.rs` entry before quoting a figure |
-| Client (graph, load, VR, network) | `client/scripts/run-benchmarks.ts` | `npm --prefix client run benchmark:ci` (writes `./ci-results`) |
 | XR client frame time | Godot scene `xr-client/perf/benchmark_scene.tscn` | `godot --headless --path xr-client --script perf/run_benchmark.gd` (see `xr-client/perf/README.md`) |
 | Voice / STT latency | Python scripts | `scripts/benchmark_stt_streaming.py`, `scripts/benchmark_stt_estate.py` |
 
