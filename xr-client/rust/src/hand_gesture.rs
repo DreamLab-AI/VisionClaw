@@ -1685,6 +1685,129 @@ mod tests {
     }
 
     #[test]
+    fn a_large_hand_pinches_across_a_wider_gap() {
+        let mut r = Rig::new(Side::Right);
+        let at = V3::new(0.2, 1.3, -0.35);
+        let sized = |shape| placed(hand(Side::Right, shape, 1.35), Rotation3::identity(), at);
+        r.feed(&sized(Shape::Open), 10);
+        // 30 mm between the joints: a press for this hand, half a pull for the model one.
+        assert_eq!(r.feed(&sized(Shape::Pinch(0.030 / 1.35)), 15).trigger, 1.0);
+    }
+
+    /// Palm turned `degrees` away from the line to the head.
+    fn tilted(side: Side, shape: Shape, degrees: f32) -> [V3; JOINT_COUNT] {
+        let at = V3::new(0.0, 1.45, -0.4);
+        let to_head = unit_or(HEAD.position - at, V3::y());
+        let axis = nalgebra::Unit::new_normalize(to_head.cross(&V3::x()));
+        let normal = Rotation3::from_axis_angle(&axis, degrees.to_radians()) * to_head;
+        let turn = Rotation3::rotation_between(&-V3::y(), &normal).unwrap();
+        let j = hand(side, shape, 1.0);
+        placed(j, turn, at - turn * j[PALM])
+    }
+
+    #[test]
+    fn a_palm_that_was_facing_stays_so_until_well_turned_away() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            r.feed(&tilted(side, Shape::Open, 0.0), 10);
+            r.feed(&tilted(side, Shape::Open, 43.0), 20);
+            assert_eq!(
+                r.feed(&tilted(side, Shape::Pinch(0.012), 43.0), 20).trigger,
+                0.0
+            );
+        });
+    }
+
+    /// Whether the panel is summoned at any time while these joints are held still.
+    fn summons(r: &mut Rig, j: &[V3; JOINT_COUNT], head: Head) -> bool {
+        let mut fired = false;
+        for _ in 0..200 {
+            fired |= r.g.step(Some(j), Some(head), &[], DT).summon;
+        }
+        fired
+    }
+
+    #[test]
+    fn a_palm_summons_only_when_looked_at_open_and_free() {
+        both(|side| {
+            let open = palm_up(side, Shape::Open);
+            assert!(summons(&mut Rig::new(side), &open, HEAD), "the control");
+            let aside = Head {
+                forward: V3::new(1.0, 0.0, 0.0),
+                ..HEAD
+            };
+            assert!(!summons(&mut Rig::new(side), &open, aside), "looking away");
+            for shape in [Shape::Pinch(0.012), Shape::MiddlePinch(0.012)] {
+                let j = palm_up(side, shape);
+                assert!(!summons(&mut Rig::new(side), &j, HEAD), "fingers pinched");
+            }
+            let mut half = open;
+            for tip in [MIDDLE_TIP, RING_TIP, LITTLE_TIP] {
+                half[tip] = half[tip].lerp(&half[PALM], 0.55);
+            }
+            assert!(!summons(&mut Rig::new(side), &half, HEAD), "half curled");
+        });
+    }
+
+    #[test]
+    fn a_palm_on_the_move_summons_nothing() {
+        let mut r = Rig::new(Side::Right);
+        let palm = palm_up(Side::Right, Shape::Open);
+        for i in 0..200 {
+            // Half a metre a second, to and fro.
+            let x = ((i % 36) as f32 - 18.0).abs() * DT * 0.5;
+            let j = palm.map(|p| p + V3::new(x, 0.0, 0.0));
+            assert!(!r.feed(&j, 1).summon);
+        }
+    }
+
+    #[test]
+    fn a_thumb_on_a_folded_index_finger_is_not_a_pinch() {
+        let mut r = Rig::new(Side::Right);
+        r.shape(Shape::Open, 10);
+        let mut j = ahead(Side::Right, Shape::Open);
+        j[INDEX_TIP] = j[PALM] + V3::new(-0.02, -0.04, 0.0);
+        j[THUMB_TIP] = j[INDEX_TIP];
+        assert!(r.feed(&j, 30).trigger < RELEASE_THRESHOLD);
+    }
+
+    #[test]
+    fn a_middle_pinch_with_the_index_in_the_way_is_not_the_menu_button() {
+        // Index half pinched at the same time, or folded into the palm.
+        let mut near = ahead(Side::Right, Shape::MiddlePinch(0.012));
+        near[INDEX_TIP] = near[THUMB_TIP] + V3::new(0.027, 0.0, 0.0);
+        let mut folded = ahead(Side::Right, Shape::MiddlePinch(0.012));
+        folded[INDEX_TIP] = folded[PALM] + V3::new(-0.02, -0.04, 0.0);
+        for j in [near, folded] {
+            let mut r = Rig::new(Side::Right);
+            r.shape(Shape::Open, 10);
+            assert!(!(0..60).any(|_| r.feed(&j, 1).menu));
+        }
+    }
+
+    #[test]
+    fn a_pinch_made_at_a_panel_and_drawn_away_is_not_a_press() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        r.feed(&finger(Side::Right, Shape::Open, 0.05), 10);
+        r.feed(&finger(Side::Right, Shape::Pinch(0.012), 0.05), 15);
+        let out = r.feed(&finger(Side::Right, Shape::Pinch(0.012), 0.3), 15);
+        assert_eq!((out.touching, out.trigger), (false, 0.0));
+    }
+
+    #[test]
+    fn the_ray_is_held_steadier_while_the_fingers_close() {
+        let shift = |shape| {
+            let mut r = Rig::new(Side::Right);
+            r.shape(Shape::Open, 60);
+            let before = r.shape(shape, 30).aim_origin;
+            let jolted = ahead(Side::Right, shape).map(|p| p + V3::new(0.01, 0.0, 0.0));
+            (r.feed(&jolted, 4).aim_origin - before).norm()
+        };
+        assert!(shift(Shape::Pinch(0.034)) < shift(Shape::Open) * 0.7);
+    }
+
+    #[test]
     fn a_bone_row_runs_from_joint_to_joint() {
         let j = ahead(Side::Right, Shape::Open);
         let rows = bone_rows(&j);

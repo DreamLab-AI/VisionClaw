@@ -553,6 +553,7 @@ func test_the_headset_menu_takes_the_hands_away_until_focus_returns() -> void:
 		assert_eq(scene._grab_id[RIGHT], -1, "%s: still pinched on return is not a press" % how)
 		_hands[RIGHT].lose()
 		_step(scene, 60)
+		scene._dc_last_id[RIGHT] = -1  # the next round's pinch is not a double pinch
 	await _free(scene)
 
 
