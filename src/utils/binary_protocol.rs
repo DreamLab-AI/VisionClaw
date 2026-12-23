@@ -1,10 +1,7 @@
 use crate::types::vec3::Vec3Data;
 use crate::utils::socket_flow_messages::BinaryNodeData;
-use log::{debug, error, trace};
-use serde::{Deserialize, Serialize};
-use serde_json;
+use log::{debug, error};
 use std::collections::HashMap;
-use visionclaw_domain::models::constraints::{AdvancedParams, Constraint};
 
 // Protocol versions for wire format (V1 REMOVED - no backward compatibility)
 // PROTOCOL_V2 (value: 2) removed — server no longer sends or decodes V2 frames
@@ -370,46 +367,7 @@ impl BinaryNodeDataWireExt for BinaryNodeData {
     }
 }
 
-pub fn needs_v2_protocol(nodes: &[(u32, BinaryNodeData)]) -> bool {
-    nodes.iter().any(|(node_id, _)| {
-        let actual_id = get_actual_node_id(*node_id);
-        actual_id > 0x3FFF
-    })
-}
-
-pub fn encode_node_data_with_types(
-    nodes: &[(u32, BinaryNodeData)],
-    agent_node_ids: &[u32],
-    knowledge_node_ids: &[u32],
-) -> Vec<u8> {
-    encode_node_data_extended(nodes, agent_node_ids, knowledge_node_ids, &[], &[], &[])
-}
-
-pub fn encode_node_data_extended(
-    nodes: &[(u32, BinaryNodeData)],
-    agent_node_ids: &[u32],
-    knowledge_node_ids: &[u32],
-    ontology_class_ids: &[u32],
-    ontology_individual_ids: &[u32],
-    ontology_property_ids: &[u32],
-) -> Vec<u8> {
-    encode_node_data_extended_with_sssp(
-        nodes,
-        NodeClassIds {
-            agent: agent_node_ids,
-            knowledge: knowledge_node_ids,
-            ontology_class: ontology_class_ids,
-            ontology_individual: ontology_individual_ids,
-            ontology_property: ontology_property_ids,
-        },
-        None,
-        None,
-    )
-}
-
-/// Node ids to stamp with each class flag while encoding. An id in none of
-/// the sets is forwarded as-is (callers that pre-stamp pass the default,
-/// all-empty sets).
+/// The node ids of each class, from which [`NodeClassFlags`] is built.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NodeClassIds<'a> {
     pub agent: &'a [u32],
@@ -516,172 +474,6 @@ pub fn encode_position_frame(
         buffer.extend_from_slice(&record);
     }
     buffer
-}
-
-/// Encode node data with optional per-node SSSP distances and analytics.
-/// `sssp_data` maps node_id -> (distance, parent_id).
-/// `analytics_data` maps node_id -> NodeAnalytics{cluster_id, community_id, anomaly, centrality}.
-/// When absent for a node, defaults to (INFINITY, -1) / NodeAnalytics::default().
-pub fn encode_node_data_extended_with_sssp(
-    nodes: &[(u32, BinaryNodeData)],
-    class_ids: NodeClassIds<'_>,
-    sssp_data: Option<&HashMap<u32, (f32, i32)>>,
-    analytics_data: Option<&HashMap<u32, NodeAnalytics>>,
-) -> Vec<u8> {
-    let NodeClassIds {
-        agent: agent_node_ids,
-        knowledge: knowledge_node_ids,
-        ontology_class: ontology_class_ids,
-        ontology_individual: ontology_individual_ids,
-        ontology_property: ontology_property_ids,
-    } = class_ids;
-    // Always use V3 as the default protocol (P0-4 Analytics Extension)
-    let protocol_version = PROTOCOL_V3;
-    let item_size = WIRE_V3_ITEM_SIZE;
-
-    if !nodes.is_empty() {
-        trace!(
-            "Encoding {} nodes with agent flags using protocol v{} (item_size={})",
-            nodes.len(),
-            protocol_version,
-            item_size
-        );
-    }
-
-    let mut buffer = Vec::with_capacity(1 + nodes.len() * item_size);
-
-    buffer.push(protocol_version);
-
-    let sample_size = std::cmp::min(3, nodes.len());
-    if sample_size > 0 {
-        trace!(
-            "Sample of nodes being encoded with agent flags (protocol v{}):",
-            protocol_version
-        );
-    }
-
-    for (node_id, node) in nodes {
-        let flagged_id = if agent_node_ids.contains(node_id) {
-            set_agent_flag(*node_id)
-        } else if knowledge_node_ids.contains(node_id) {
-            set_knowledge_flag(*node_id)
-        } else if ontology_class_ids.contains(node_id) {
-            set_ontology_class_flag(*node_id)
-        } else if ontology_individual_ids.contains(node_id) {
-            set_ontology_individual_flag(*node_id)
-        } else if ontology_property_ids.contains(node_id) {
-            set_ontology_property_flag(*node_id)
-        } else if get_node_type(*node_id) != NodeType::Unknown {
-            // Already stamped by the caller. `position_updates.rs` and
-            // `actor_messages.rs` apply the class flag themselves and pass empty
-            // class sets, so their ids arrive here with bits 26-31 set by
-            // contract. Compact raw ids (ADR-2024) never carry those bits, so a
-            // recognised class pattern means "stamped": forward unchanged.
-            // Running the bound check on a stamped id panicked every broadcast
-            // in debug builds (each XR client saw a 2 s "connection reset"
-            // loop, 2026-09-08) and would strip the class flag in release.
-            *node_id
-        } else {
-            // ADR-2024: the untyped branch previously only debug_assert!ed and
-            // then forwarded the id unchanged, so a release build shipped an
-            // over-range id onto the wire with no diagnostic. It now enforces the
-            // same bound as the five typed branches.
-            enforce_wire_id_bounds(*node_id, WireIdClass::Untyped)
-        };
-
-        if sample_size > 0 && *node_id < sample_size as u32 {
-            trace!(
-                "Encoding node {}: pos=[{:.3},{:.3},{:.3}], vel=[{:.3},{:.3},{:.3}], is_agent={}",
-                node_id,
-                node.x,
-                node.y,
-                node.z,
-                node.vx,
-                node.vy,
-                node.vz,
-                agent_node_ids.contains(node_id)
-            );
-        }
-
-        // V3 always uses u32 IDs
-        let wire_id = to_wire_id_v2(flagged_id);
-        buffer.extend_from_slice(&wire_id.to_le_bytes());
-
-        // Position (12 bytes)
-        buffer.extend_from_slice(&node.x.to_le_bytes());
-        buffer.extend_from_slice(&node.y.to_le_bytes());
-        buffer.extend_from_slice(&node.z.to_le_bytes());
-
-        // Velocity (12 bytes)
-        buffer.extend_from_slice(&node.vx.to_le_bytes());
-        buffer.extend_from_slice(&node.vy.to_le_bytes());
-        buffer.extend_from_slice(&node.vz.to_le_bytes());
-
-        // SSSP / analytics maps are keyed by COMPACT node id, but `node_id` here
-        // carries the type flag bits in its high bits. Strip them before lookup,
-        // otherwise every lookup misses and cluster_id/sssp default to 0/INFINITY.
-        let base_id = *node_id & NODE_ID_MASK;
-
-        // SSSP data (8 bytes) - read from sssp_data if available
-        let (sssp_distance, sssp_parent) = sssp_data
-            .and_then(|m| m.get(&base_id))
-            .copied()
-            .unwrap_or((f32::INFINITY, -1));
-        buffer.extend_from_slice(&sssp_distance.to_le_bytes());
-        buffer.extend_from_slice(&sssp_parent.to_le_bytes());
-
-        // Analytics data (16 bytes) - V3 extension populated from shared analytics store
-        let a = analytics_data
-            .and_then(|m| m.get(&base_id))
-            .copied()
-            .unwrap_or_default();
-        buffer.extend_from_slice(&a.cluster_id.to_le_bytes());
-        buffer.extend_from_slice(&a.anomaly.to_le_bytes());
-        buffer.extend_from_slice(&a.community_id.to_le_bytes());
-        buffer.extend_from_slice(&a.centrality.to_le_bytes());
-    }
-
-    if !nodes.is_empty() {
-        trace!(
-            "Encoded binary data with agent flags (v{}): {} bytes for {} nodes",
-            protocol_version,
-            buffer.len(),
-            nodes.len()
-        );
-    }
-    buffer
-}
-
-pub fn encode_node_data_with_flags(
-    nodes: &[(u32, BinaryNodeData)],
-    agent_node_ids: &[u32],
-) -> Vec<u8> {
-    encode_node_data_with_types(nodes, agent_node_ids, &[])
-}
-
-// NOTE (task #70 D8b analytics consolidation): the duplicate analytics writers
-// `encode_node_data_with_analytics` and its sole delegate `encode_node_data_with_all`
-// were removed. Both had zero callers anywhere in `src/` or `crates/` and were
-// masked by the module-wide `allow(dead_code)` this file used to carry. The single
-// live full-feature writer is `encode_node_data_extended_with_sssp` (used by the client coordinator
-// and `encode_node_data_with_live_analytics`), which produces the identical V3
-// 52-byte wire frame. The independent `visionclaw-protocol` crate copy is unaffected.
-
-pub fn encode_node_data(nodes: &[(u32, BinaryNodeData)]) -> Vec<u8> {
-    encode_node_data_with_types(nodes, &[], &[])
-}
-
-/// Encode node data with live analytics and SSSP distances from shared stores.
-/// Convenience wrapper for the broadcast path that only has node positions and
-/// references to the shared analytics + SSSP maps. `sssp_data` maps compact
-/// node_id -> (distance, parent_id); when `None`, wire slot 28 defaults to
-/// (INFINITY, -1) per node.
-pub fn encode_node_data_with_live_analytics(
-    nodes: &[(u32, BinaryNodeData)],
-    analytics_data: Option<&HashMap<u32, NodeAnalytics>>,
-    sssp_data: Option<&HashMap<u32, (f32, i32)>>,
-) -> Vec<u8> {
-    encode_node_data_extended_with_sssp(nodes, NodeClassIds::default(), sssp_data, analytics_data)
 }
 
 pub fn decode_node_data(data: &[u8]) -> Result<Vec<(u32, BinaryNodeData)>, String> {
@@ -892,9 +684,14 @@ fn decode_node_data_v3(data: &[u8]) -> Result<Vec<(u32, BinaryNodeData)>, String
     Ok(updates)
 }
 
-pub fn calculate_message_size(updates: &[(u32, BinaryNodeData)]) -> usize {
-    // V3 is now the default protocol (52 bytes per node, ADR-031 D2 centrality@48)
-    1 + updates.len() * WIRE_V3_ITEM_SIZE
+/// Bytes before the first record of a V5 frame.
+#[cfg(test)]
+const HEADER: usize = 1 + WIRE_V5_SEQ_SIZE;
+
+/// One frame from the production encoder, with no path distances or analytics.
+#[cfg(test)]
+fn frame(nodes: &[BinaryNodeData], ids: NodeClassIds<'_>) -> Vec<u8> {
+    encode_position_frame(1, nodes, &NodeClassFlags::new(ids), None, None)
 }
 
 #[cfg(test)]
@@ -1000,9 +797,9 @@ mod adr_2024_wire_id_bounds {
             vy: 0.0,
             vz: 0.0,
         };
-        let encoded = encode_node_data_with_types(&[(NODE_ID_MASK, node)], &[], &[]);
-        assert_eq!(encoded.len(), 1 + WIRE_V3_ITEM_SIZE);
-        let wire_id = u32::from_le_bytes([encoded[1], encoded[2], encoded[3], encoded[4]]);
+        let encoded = frame(&[node], NodeClassIds::default());
+        assert_eq!(encoded.len(), HEADER + WIRE_V3_ITEM_SIZE);
+        let wire_id = u32::from_le_bytes(encoded[HEADER..HEADER + 4].try_into().unwrap());
         assert_eq!(wire_id, NODE_ID_MASK);
         assert_eq!(
             wire_id & !NODE_ID_MASK,
@@ -1032,7 +829,7 @@ mod position_frame_equivalence {
             .collect()
     }
 
-    /// The V5 frame as the coordinator built it before: the V3 frame, re-wrapped.
+    /// The previous encoder, kept as the reference: each id is searched for in the lists in turn.
     fn scanned(
         sequence: u64,
         nodes: &[BinaryNodeData],
@@ -1040,11 +837,43 @@ mod position_frame_equivalence {
         sssp: Option<&HashMap<u32, (f32, i32)>>,
         analytics: Option<&HashMap<u32, NodeAnalytics>>,
     ) -> Vec<u8> {
-        let pairs: Vec<_> = nodes.iter().map(|n| (n.node_id, *n)).collect();
-        let v3 = encode_node_data_extended_with_sssp(&pairs, ids, sssp, analytics);
-        let mut frame = vec![PROTOCOL_V5];
+        let mut frame = vec![5u8];
         frame.extend_from_slice(&sequence.to_le_bytes());
-        frame.extend_from_slice(&v3[1..]);
+        for node in nodes {
+            let id = node.node_id;
+            let wire_id = if ids.agent.contains(&id) {
+                set_agent_flag(id)
+            } else if ids.knowledge.contains(&id) {
+                set_knowledge_flag(id)
+            } else if ids.ontology_class.contains(&id) {
+                set_ontology_class_flag(id)
+            } else if ids.ontology_individual.contains(&id) {
+                set_ontology_individual_flag(id)
+            } else if ids.ontology_property.contains(&id) {
+                set_ontology_property_flag(id)
+            } else {
+                id // stamped by the caller, or unclassified and in range
+            };
+            frame.extend_from_slice(&wire_id.to_le_bytes());
+            for v in [node.x, node.y, node.z, node.vx, node.vy, node.vz] {
+                frame.extend_from_slice(&v.to_le_bytes());
+            }
+            let base = id & NODE_ID_MASK;
+            let (distance, parent) = sssp
+                .and_then(|m| m.get(&base))
+                .copied()
+                .unwrap_or((f32::INFINITY, -1));
+            frame.extend_from_slice(&distance.to_le_bytes());
+            frame.extend_from_slice(&parent.to_le_bytes());
+            let a = analytics
+                .and_then(|m| m.get(&base))
+                .copied()
+                .unwrap_or_default();
+            frame.extend_from_slice(&a.cluster_id.to_le_bytes());
+            frame.extend_from_slice(&a.anomaly.to_le_bytes());
+            frame.extend_from_slice(&a.community_id.to_le_bytes());
+            frame.extend_from_slice(&a.centrality.to_le_bytes());
+        }
         frame
     }
 
@@ -1158,33 +987,29 @@ mod adr_2019_shared_fixture_equivalence {
 
     #[test]
     fn the_v3_fixture_matches_the_real_position_encoder_byte_for_byte() {
-        let nodes: Vec<(u32, BinaryNodeData)> = (1u32..=3)
-            .map(|i| {
-                (
-                    i,
-                    BinaryNodeData {
-                        node_id: i,
-                        x: i as f32,
-                        y: i as f32 * 2.0,
-                        z: i as f32 * 3.0,
-                        vx: 0.0,
-                        vy: 0.0,
-                        vz: 0.0,
-                    },
-                )
+        let nodes: Vec<BinaryNodeData> = (1u32..=3)
+            .map(|i| BinaryNodeData {
+                node_id: i,
+                x: i as f32,
+                y: i as f32 * 2.0,
+                z: i as f32 * 3.0,
+                vx: 0.0,
+                vy: 0.0,
+                vz: 0.0,
             })
             .collect();
-        let real = encode_node_data_with_types(&nodes, &[], &[]);
+        let real = frame(&nodes, NodeClassIds::default());
 
         let fixture = fx::v3_frame(
             &nodes
                 .iter()
-                .map(|(id, n)| fx::NodeRecord::plain(*id, [n.x, n.y, n.z]))
+                .map(|n| fx::NodeRecord::plain(n.node_id, [n.x, n.y, n.z]))
                 .collect::<Vec<_>>(),
         );
         assert_eq!(
-            real, fixture,
-            "shared V3 fixture has drifted from the real encoder"
+            real[HEADER..],
+            fixture[1..],
+            "shared V3 fixture has drifted from the real encoder's records"
         );
     }
 
@@ -1231,7 +1056,7 @@ mod adr_2019_shared_fixture_equivalence {
     #[test]
     fn the_v5_envelope_is_purely_additive_over_the_real_v3_body() {
         // ADR-2018's invariant, checked against the real encoder: stripping the
-        // V5 header must leave exactly the bytes the V3 encoder produces.
+        // V5 header must leave exactly the V3 body.
         let node = BinaryNodeData {
             node_id: 5,
             x: 1.0,
@@ -1241,9 +1066,11 @@ mod adr_2019_shared_fixture_equivalence {
             vy: 0.0,
             vz: 0.0,
         };
-        let real_v3 = encode_node_data_with_types(&[(5, node)], &[], &[]);
-        let fixture_v5 = fx::v5_frame(77, &[fx::NodeRecord::plain(5, [1.0, 2.0, 3.0])]);
-        assert_eq!(&real_v3[1..], &fixture_v5[1 + fx::V5_SEQ_BYTES..]);
+        let real = encode_position_frame(77, &[node], &NodeClassFlags::default(), None, None);
+        let record = fx::NodeRecord::plain(5, [1.0, 2.0, 3.0]);
+        let fixture_v5 = fx::v5_frame(77, &[record]);
+        assert_eq!(real, fixture_v5, "the whole frame, sequence included");
+        assert_eq!(real[HEADER..], fx::v3_frame(&[record])[1..]);
         assert_eq!(fx::v5_sequence_of(&fixture_v5), Some(77));
     }
 
@@ -1320,6 +1147,11 @@ mod adr_2019_shared_fixture_equivalence {
 mod tests {
     use super::*;
 
+    fn encode(nodes: &[(u32, BinaryNodeData)], ids: NodeClassIds<'_>) -> Vec<u8> {
+        let nodes: Vec<BinaryNodeData> = nodes.iter().map(|(_, n)| *n).collect();
+        frame(&nodes, ids)
+    }
+
     #[test]
     fn test_wire_format_size() {
         // V1 REMOVED - was 34 bytes, caused node ID truncation
@@ -1368,10 +1200,9 @@ mod tests {
             ),
         ];
 
-        let encoded = encode_node_data(&nodes);
+        let encoded = encode(&nodes, NodeClassIds::default());
 
-        // V3 is now the default: 1 header byte + nodes * 48 bytes
-        assert_eq!(encoded.len(), 1 + nodes.len() * WIRE_V3_ITEM_SIZE);
+        assert_eq!(encoded.len(), HEADER + nodes.len() * WIRE_V3_ITEM_SIZE);
 
         let decoded = decode_node_data(&encoded).unwrap();
         assert_eq!(nodes.len(), decoded.len());
@@ -1400,30 +1231,6 @@ mod tests {
         assert!(result
             .unwrap_err()
             .contains("V2 protocol no longer supported"));
-    }
-
-    #[test]
-    fn test_message_size_calculation() {
-        let nodes = vec![(
-            1u32,
-            BinaryNodeData {
-                node_id: 1,
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-                vx: 0.1,
-                vy: 0.2,
-                vz: 0.3,
-            },
-        )];
-
-        let size = calculate_message_size(&nodes);
-        // V3 (ADR-031 analytics extension): 1 header + 52 bytes per node
-        assert_eq!(size, 1 + WIRE_V3_ITEM_SIZE);
-        assert_eq!(WIRE_V3_ITEM_SIZE, 52);
-
-        let encoded = encode_node_data(&nodes);
-        assert_eq!(encoded.len(), size);
     }
 
     #[test]
@@ -1495,14 +1302,13 @@ mod tests {
         ];
         let nodes: Vec<(u32, BinaryNodeData)> = stamped.iter().map(|&id| (id, mk(id))).collect();
 
-        let encoded =
-            encode_node_data_extended_with_sssp(&nodes, NodeClassIds::default(), None, None);
-        assert_eq!(encoded[0], PROTOCOL_V3);
-        assert_eq!(encoded.len(), 1 + stamped.len() * WIRE_V3_ITEM_SIZE);
+        let encoded = encode(&nodes, NodeClassIds::default());
+        assert_eq!(encoded[0], PROTOCOL_V5);
+        assert_eq!(encoded.len(), HEADER + stamped.len() * WIRE_V3_ITEM_SIZE);
         // Read the id straight off the wire: the decoder is free to strip flags,
         // the contract under test is what the encoder emits.
         for (i, expected) in stamped.iter().enumerate() {
-            let at = 1 + i * WIRE_V3_ITEM_SIZE;
+            let at = HEADER + i * WIRE_V3_ITEM_SIZE;
             let wire_id = u32::from_le_bytes([
                 encoded[at],
                 encoded[at + 1],
@@ -1554,10 +1360,15 @@ mod tests {
 
         // Mark node 2 as agent
         let agent_ids = vec![2u32];
-        let encoded = encode_node_data_with_flags(&nodes, &agent_ids);
+        let encoded = encode(
+            &nodes,
+            NodeClassIds {
+                agent: &agent_ids,
+                ..Default::default()
+            },
+        );
 
-        // V3 format: 1 header + nodes * 48 bytes
-        assert_eq!(encoded.len(), 1 + nodes.len() * WIRE_V3_ITEM_SIZE);
+        assert_eq!(encoded.len(), HEADER + nodes.len() * WIRE_V3_ITEM_SIZE);
 
         let decoded = decode_node_data(&encoded).unwrap();
         assert_eq!(nodes.len(), decoded.len());
@@ -1598,12 +1409,9 @@ mod tests {
             ),
         ];
 
-        assert!(needs_v2_protocol(&large_nodes));
+        let encoded = encode(&large_nodes, NodeClassIds::default());
 
-        let encoded = encode_node_data(&large_nodes);
-
-        // V3 is now the default protocol
-        assert_eq!(encoded[0], PROTOCOL_V3);
+        assert_eq!(encoded[0], PROTOCOL_V5);
 
         let decoded = decode_node_data(&encoded).unwrap();
         assert_eq!(large_nodes.len(), decoded.len());
@@ -1698,11 +1506,17 @@ mod tests {
         let individual_ids = vec![2u32];
         let property_ids = vec![3u32];
 
-        let encoded =
-            encode_node_data_extended(&nodes, &[], &[], &class_ids, &individual_ids, &property_ids);
+        let encoded = encode(
+            &nodes,
+            NodeClassIds {
+                ontology_class: &class_ids,
+                ontology_individual: &individual_ids,
+                ontology_property: &property_ids,
+                ..Default::default()
+            },
+        );
 
-        // V3 format: 1 header + nodes * 48 bytes
-        assert_eq!(encoded.len(), 1 + nodes.len() * WIRE_V3_ITEM_SIZE);
+        assert_eq!(encoded.len(), HEADER + nodes.len() * WIRE_V3_ITEM_SIZE);
 
         let decoded = decode_node_data(&encoded).unwrap();
         assert_eq!(nodes.len(), decoded.len());
@@ -1732,13 +1546,17 @@ mod tests {
         )];
 
         let class_ids = vec![100u32];
-        let encoded = encode_node_data_extended(&nodes, &[], &[], &class_ids, &[], &[]);
+        let encoded = encode(
+            &nodes,
+            NodeClassIds {
+                ontology_class: &class_ids,
+                ..Default::default()
+            },
+        );
 
-        // V3 is now the default protocol
-        assert_eq!(encoded[0], PROTOCOL_V3);
+        assert_eq!(encoded[0], PROTOCOL_V5);
 
-        // Wire ID is at offset 1
-        let wire_id = u32::from_le_bytes([encoded[1], encoded[2], encoded[3], encoded[4]]);
+        let wire_id = u32::from_le_bytes(encoded[HEADER..HEADER + 4].try_into().unwrap());
 
         // Verify ontology flag is set in the wire format
         assert_eq!(wire_id & ONTOLOGY_TYPE_MASK, ONTOLOGY_CLASS_FLAG);
@@ -1941,79 +1759,9 @@ pub fn decode_agent_actions(data: &[u8]) -> Result<Vec<AgentActionEvent>, String
     Ok(events)
 }
 
-// Control frame structures for constraint and parameter updates
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum ControlFrame {
-    #[serde(rename = "constraints_update")]
-    ConstraintsUpdate {
-        version: u32,
-        constraints: Vec<Constraint>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        advanced_params: Option<AdvancedParams>,
-    },
-
-    #[serde(rename = "lens_request")]
-    LensRequest {
-        lens_type: String,
-        parameters: serde_json::Value,
-    },
-
-    #[serde(rename = "control_ack")]
-    ControlAck {
-        frame_type: String,
-        success: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        message: Option<String>,
-    },
-
-    #[serde(rename = "physics_params")]
-    PhysicsParams { advanced_params: AdvancedParams },
-
-    #[serde(rename = "preset_request")]
-    PresetRequest { preset_name: String },
-}
-
-impl ControlFrame {
-    pub fn to_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
-        serde_json::to_vec(self)
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, serde_json::Error> {
-        serde_json::from_slice(bytes)
-    }
-
-    pub fn constraints_update(
-        constraints: Vec<Constraint>,
-        params: Option<AdvancedParams>,
-    ) -> Self {
-        ControlFrame::ConstraintsUpdate {
-            version: 1,
-            constraints,
-            advanced_params: params,
-        }
-    }
-
-    pub fn ack(frame_type: &str, success: bool, message: Option<String>) -> Self {
-        ControlFrame::ControlAck {
-            frame_type: frame_type.to_string(),
-            success,
-            message,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MessageType {
-    /// Binary position updates using Protocol V3 (52 bytes/node — see
-    /// `WIRE_V3_ITEM_SIZE`, locked by ADR-2057). The 48-byte figure this comment
-    /// previously carried was an interim analytics count retired by ADR-2018.
-    BinaryPositions = 0,
-
     VoiceData = 0x02,
-
-    ControlFrame = 0x03,
 
     /// Client acknowledgement of position broadcast (Protocol V3 backpressure)
     /// Enables true end-to-end flow control vs queue-only confirmation
@@ -2122,130 +1870,18 @@ impl BinaryProtocol {
             timestamp,
         })
     }
-
-    pub fn encode_voice_data(audio: &[u8]) -> Vec<u8> {
-        let mut buffer = Vec::with_capacity(1 + audio.len());
-        buffer.push(MessageType::VoiceData as u8);
-        buffer.extend_from_slice(audio);
-        buffer
-    }
-}
-
-pub struct MultiplexedMessage {
-    pub msg_type: MessageType,
-    pub data: Vec<u8>,
-}
-
-impl MultiplexedMessage {
-    pub fn positions(node_data: &[(u32, BinaryNodeData)]) -> Self {
-        Self {
-            msg_type: MessageType::BinaryPositions,
-            data: encode_node_data(node_data),
-        }
-    }
-
-    pub fn control(frame: &ControlFrame) -> Result<Self, serde_json::Error> {
-        Ok(Self {
-            msg_type: MessageType::ControlFrame,
-            data: frame.to_bytes()?,
-        })
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let mut result = Vec::with_capacity(1 + self.data.len());
-        result.push(self.msg_type as u8);
-        result.extend_from_slice(&self.data);
-        result
-    }
-
-    /// Decode multiplexed message from wire format
-    pub fn decode(data: &[u8]) -> Result<Self, String> {
-        if data.is_empty() {
-            return Err("Empty message".to_string());
-        }
-
-        let msg_type = match data[0] {
-            0 => MessageType::BinaryPositions,
-            0x02 => MessageType::VoiceData,
-            0x03 => MessageType::ControlFrame,
-            0x23 => MessageType::AgentAction,
-            0x34 => MessageType::BroadcastAck,
-            t => return Err(format!("Unknown message type: {}", t)),
-        };
-
-        Ok(Self {
-            msg_type,
-            data: data[1..].to_vec(),
-        })
-    }
 }
 
 #[cfg(test)]
-mod control_frame_tests {
+mod message_tests {
     use super::*;
-    use visionclaw_domain::models::constraints::ConstraintKind;
-
-    #[test]
-    fn test_control_frame_serialization() {
-        let constraint = Constraint {
-            kind: ConstraintKind::Separation,
-            node_indices: vec![1, 2],
-            params: vec![100.0],
-            weight: 0.8,
-            active: true,
-        };
-
-        let frame = ControlFrame::constraints_update(vec![constraint], None);
-        let bytes = frame.to_bytes().expect("Serialization failed");
-        let decoded = ControlFrame::from_bytes(&bytes).expect("Deserialization failed");
-
-        match decoded {
-            ControlFrame::ConstraintsUpdate {
-                version,
-                constraints,
-                ..
-            } => {
-                assert_eq!(version, 1);
-                assert_eq!(constraints.len(), 1);
-                assert_eq!(constraints[0].kind, ConstraintKind::Separation);
-            }
-            _ => panic!("Wrong frame type"),
-        }
-    }
-
-    #[test]
-    fn test_multiplexed_message() {
-        let nodes = vec![(
-            1u32,
-            BinaryNodeData {
-                node_id: 1,
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-                vx: 0.1,
-                vy: 0.2,
-                vz: 0.3,
-            },
-        )];
-
-        let msg = MultiplexedMessage::positions(&nodes);
-        let encoded = msg.encode();
-
-        assert_eq!(encoded[0], 0);
-
-        let decoded = MultiplexedMessage::decode(&encoded).expect("Decode failed");
-        assert_eq!(decoded.msg_type, MessageType::BinaryPositions);
-    }
 
     #[test]
     fn test_simplified_protocol_voice_data() {
         let audio = vec![0x12, 0x34, 0x56, 0x78];
 
-        let encoded = BinaryProtocol::encode_voice_data(&audio);
-        assert_eq!(encoded[0], 0x02);
-        assert_eq!(encoded.len(), 1 + audio.len());
-
-        let decoded = BinaryProtocol::decode_message(&encoded).expect("Message decode failed");
+        let frame = [&[0x02], audio.as_slice()].concat();
+        let decoded = BinaryProtocol::decode_message(&frame).expect("Message decode failed");
         match decoded {
             Message::VoiceData {
                 audio: decoded_audio,
@@ -2360,20 +1996,9 @@ mod control_frame_tests {
     }
 
     #[test]
-    fn test_multiplexed_agent_action() {
-        let event = AgentActionEvent::new(5, 50, AgentActionType::Link, 750);
-        let encoded = event.encode();
-
-        let msg = MultiplexedMessage::decode(&encoded).expect("Decode failed");
-        assert_eq!(msg.msg_type, MessageType::AgentAction);
-    }
-
-    #[test]
     fn test_message_type_values() {
         // Verify message type constants match spec
-        assert_eq!(MessageType::BinaryPositions as u8, 0x00);
         assert_eq!(MessageType::VoiceData as u8, 0x02);
-        assert_eq!(MessageType::ControlFrame as u8, 0x03);
         assert_eq!(MessageType::AgentAction as u8, 0x23);
         assert_eq!(MessageType::BroadcastAck as u8, 0x34);
     }

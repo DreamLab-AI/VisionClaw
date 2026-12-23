@@ -24,12 +24,12 @@ pub use graph_messages::{
     AddEdge, AddNode, AddNodesFromMetadata, ArchiveWorkspace, AutoBalanceNotification,
     BuildGraphFromMetadata, CreateWorkspace, DeleteWorkspace, GetAutoBalanceNotifications,
     GetGraphData, GetGraphStateActor, GetMetadata, GetNodeIdMapping, GetNodeMap, GetNodePositions,
-    GetNodeTypeArrays, GetPositionFrameSnapshot, GetWorkspace, GetWorkspaceCount, GetWorkspaces,
-    InitializeActor, LoadWorkspaces, NodeIdMapping, NodeTypeArrays, PositionFrameSnapshot,
-    PositionRow, ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata,
-    RequestGraphUpdate, SaveWorkspaces, ToggleFavoriteWorkspace, UpdateGraphData, UpdateMetadata,
-    UpdateNodeFromMetadata, UpdateNodePosition, UpdateNodePositions, UpdateNodeTypeArrays,
-    UpdateWorkspace, WorkspaceChangeType, WorkspaceStateChanged,
+    GetNodeTypeArrays, GetWorkspace, GetWorkspaceCount, GetWorkspaces, InitializeActor,
+    LoadWorkspaces, NodeIdMapping, NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode,
+    RemoveNodeByMetadata, RequestGraphUpdate, SaveWorkspaces, ToggleFavoriteWorkspace,
+    UpdateGraphData, UpdateMetadata, UpdateNodeFromMetadata, UpdateNodePosition,
+    UpdateNodePositions, UpdateNodeTypeArrays, UpdateWorkspace, WorkspaceChangeType,
+    WorkspaceStateChanged,
 };
 
 // --- physics_messages ---

@@ -9,20 +9,20 @@
 //!   each client's own round trip, and stops when every client holds the latest positions.
 //! - Per-session entitlement (private nodes are never in a session's candidate set, and nothing
 //!   is sent until the visibility policy has loaded)
-//! - Telemetry, voice relay and reconnect buffering for text messages
+//! - Telemetry
 
 use actix::prelude::*;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 // Import required types and messages
 use crate::actors::messages::*;
 use crate::actors::position_stream::{AnalyticsKey, ClientStream, StreamSettings};
-use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId, Position3D};
+use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId};
 use crate::utils::binary_protocol::{encode_position_frame, NodeClassFlags, NodeClassIds};
 use crate::utils::socket_flow_messages::BinaryNodeDataClient;
 use visionclaw_domain::models::graph::GraphData;
@@ -356,99 +356,6 @@ impl std::str::FromStr for FilterMode {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ADR-031 gap 3b: Per-client reconnect message queue.
-// Buffers messages for recently disconnected clients so they can be replayed
-// on reconnect, closing the gap between disconnect and reconnect.
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-struct DisconnectedClientQueue {
-    /// Maps client_id to buffered binary messages since disconnect.
-    buffers: HashMap<usize, VecDeque<Vec<u8>>>,
-    /// When the client disconnected (for TTL eviction).
-    disconnected_at: HashMap<usize, Instant>,
-    /// Maximum number of messages buffered per client.
-    max_buffer_per_client: usize,
-    /// How long to keep buffers before eviction.
-    ttl: Duration,
-}
-
-impl DisconnectedClientQueue {
-    fn new(max_buffer_per_client: usize, ttl: Duration) -> Self {
-        Self {
-            buffers: HashMap::new(),
-            disconnected_at: HashMap::new(),
-            max_buffer_per_client,
-            ttl,
-        }
-    }
-
-    /// Start buffering for a newly disconnected client.
-    fn track_disconnect(&mut self, client_id: usize) {
-        self.buffers.entry(client_id).or_default();
-        self.disconnected_at.insert(client_id, Instant::now());
-    }
-
-    /// Buffer a message for a disconnected client. Drops oldest if at capacity.
-    fn push_message(&mut self, client_id: usize, data: Vec<u8>) {
-        if let Some(buf) = self.buffers.get_mut(&client_id) {
-            if buf.len() >= self.max_buffer_per_client {
-                buf.pop_front(); // drop oldest
-            }
-            buf.push_back(data);
-        }
-    }
-
-    /// Drain buffered messages for a reconnecting client, if any exist and TTL hasn't expired.
-    /// Called by `replay_buffered_messages` when a client reconnects with its old ID.
-    fn drain_for_reconnect(&mut self, client_id: usize) -> Vec<Vec<u8>> {
-        // Check TTL
-        if let Some(&disconnected) = self.disconnected_at.get(&client_id) {
-            if disconnected.elapsed() > self.ttl {
-                // Expired — discard.
-                self.buffers.remove(&client_id);
-                self.disconnected_at.remove(&client_id);
-                return Vec::new();
-            }
-        }
-
-        self.disconnected_at.remove(&client_id);
-        self.buffers
-            .remove(&client_id)
-            .map(|q| q.into_iter().collect())
-            .unwrap_or_default()
-    }
-
-    /// Evict stale entries past TTL. Called periodically.
-    fn evict_stale(&mut self) {
-        let now = Instant::now();
-        let stale_ids: Vec<usize> = self
-            .disconnected_at
-            .iter()
-            .filter(|(_, &t)| now.duration_since(t) > self.ttl)
-            .map(|(&id, _)| id)
-            .collect();
-
-        for id in &stale_ids {
-            self.buffers.remove(id);
-            self.disconnected_at.remove(id);
-        }
-
-        if !stale_ids.is_empty() {
-            debug!(
-                "[DisconnectedClientQueue] Evicted {} stale client buffers",
-                stale_ids.len()
-            );
-        }
-    }
-
-    /// Returns the set of currently tracked disconnected client IDs.
-    fn tracked_client_ids(&self) -> Vec<usize> {
-        self.buffers.keys().copied().collect()
-    }
-}
-
 /// ADR-031 item 5: Result returned by broadcast methods.
 ///
 /// `sent` is the number of clients that accepted the message.
@@ -657,12 +564,9 @@ impl ClientManager {
         }
     }
 
-    /// Broadcast raw bytes to every connected client.
-    ///
-    /// Uses `try_send` (ADR-031 item 5) to detect full or closed mailboxes.
-    /// Returns a `BroadcastResult`; the caller evicts its `closed_clients`
-    /// under a write lock after releasing any read lock.
-    pub fn broadcast_to_all(&self, data: Vec<u8>) -> BroadcastResult {
+    /// Hand raw bytes to every client: how the tests fill a mailbox.
+    #[cfg(test)]
+    fn broadcast_to_all(&self, data: Vec<u8>) -> BroadcastResult {
         let mut result = BroadcastResult::default();
         for (&client_id, client_state) in &self.clients {
             result.deliver_binary(client_id, client_state, data.clone());
@@ -951,9 +855,6 @@ pub struct ClientCoordinatorActor {
 
     connection_stats: ConnectionStats,
 
-    pending_voice_data: Vec<Vec<u8>>,
-    voice_data_queued_bytes: usize,
-
     /// Cached node type arrays from GraphStateActor for binary protocol flags
     node_type_arrays: crate::actors::messages::NodeTypeArrays,
 
@@ -963,9 +864,6 @@ pub struct ClientCoordinatorActor {
             std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
         >,
     >,
-
-    /// ADR-031 gap 3b: Per-client reconnect message queue.
-    disconnected_queue: DisconnectedClientQueue,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1026,39 +924,8 @@ impl ClientCoordinatorActor {
             broadcast_count: 0,
             bytes_sent: 0,
             connection_stats: ConnectionStats::default(),
-            pending_voice_data: Vec::new(),
-            voice_data_queued_bytes: 0,
             node_type_arrays: crate::actors::messages::NodeTypeArrays::default(),
             node_analytics: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-            disconnected_queue: DisconnectedClientQueue::new(
-                64,                      // max 64 messages buffered per client
-                Duration::from_secs(30), // 30-second TTL
-            ),
-        }
-    }
-
-    /// ADR-031 gap 3b: Buffer a binary message to all currently tracked disconnected clients.
-    fn buffer_to_disconnected(&mut self, data: &[u8]) {
-        let ids = self.disconnected_queue.tracked_client_ids();
-        for id in ids {
-            self.disconnected_queue.push_message(id, data.to_vec());
-        }
-    }
-
-    /// ADR-031 gap 3b: Replay buffered messages to a specific client address.
-    /// Called during RegisterClient when the new client_id matches a tracked
-    /// disconnected client, draining any buffered binary messages.
-    fn replay_buffered_messages(&mut self, old_client_id: usize, addr: &ClientRecipients) {
-        let messages = self.disconnected_queue.drain_for_reconnect(old_client_id);
-        if !messages.is_empty() {
-            info!(
-                "Replayed {} buffered messages to reconnected client {}",
-                messages.len(),
-                old_client_id
-            );
-            for msg in messages {
-                addr.binary.do_send(SendToClientBinary(msg));
-            }
         }
     }
 
@@ -1082,53 +949,6 @@ impl ClientCoordinatorActor {
     ) {
         self.settings_repository = Some(repo);
         info!("SQLite settings repository configured for ClientCoordinatorActor");
-    }
-
-    pub fn queue_voice_data(&mut self, audio: Vec<u8>) {
-        let audio_len = audio.len();
-        self.voice_data_queued_bytes += audio_len;
-        self.pending_voice_data.push(audio);
-        debug!(
-            "Queued voice data: {} bytes, total queued: {} bytes",
-            audio_len, self.voice_data_queued_bytes
-        );
-    }
-
-    /// Relay queued voice data to every client.
-    fn flush_voice(&mut self) -> Result<usize, String> {
-        use crate::utils::binary_protocol::BinaryProtocol;
-
-        let mut total_sent = 0;
-        while !self.pending_voice_data.is_empty() {
-            let voice_data_len = self.pending_voice_data[0].len();
-            let encoded = BinaryProtocol::encode_voice_data(&self.pending_voice_data[0]);
-
-            let broadcast_result = {
-                let manager = match handle_rwlock_error(self.client_manager.read()) {
-                    Ok(manager) => manager,
-                    Err(e) => {
-                        error!("RwLock error: {}", e);
-                        return Err(format!("Failed to acquire client manager lock: {}", e));
-                    }
-                };
-                manager.broadcast_to_all(encoded.clone())
-            };
-            self.settle_broadcast_result(&broadcast_result, "voice broadcast");
-            // Bytes actually handed to clients, the same unit the position
-            // pump counts (estate register ER-25d).
-            self.bytes_sent += broadcast_result.bytes as u64;
-            total_sent += broadcast_result.sent;
-
-            self.voice_data_queued_bytes -= voice_data_len;
-            self.pending_voice_data.remove(0);
-
-            debug!(
-                "Sent voice data: {} bytes to {} clients",
-                encoded.len(),
-                broadcast_result.sent
-            );
-        }
-        Ok(total_sent)
     }
 
     /// Set where the current graph is read from.
@@ -1388,36 +1208,6 @@ impl ClientCoordinatorActor {
         self.settle_broadcast_result(&result, "position stream");
     }
 
-    fn generate_initial_position(&self, client_id: usize) -> Position3D {
-        use rand::prelude::*;
-
-        let mut rng = thread_rng();
-
-        let radius = rng.gen_range(50.0..200.0);
-        let theta = rng.gen_range(0.0..std::f32::consts::PI * 2.0);
-        let phi = rng.gen_range(0.0..std::f32::consts::PI);
-
-        let x = radius * phi.sin() * theta.cos();
-        let y = radius * phi.sin() * theta.sin();
-        let z = radius * phi.cos();
-
-        let position = Position3D::new(x, y, z);
-
-        info!(
-            "Generated position for client {}: ({:.2}, {:.2}, {:.2}), magnitude: {:.2}",
-            client_id, position.x, position.y, position.z, position.magnitude
-        );
-
-        if position.is_origin() {
-            warn!(
-                "ORIGIN POSITION BUG DETECTED: Client {} generated at origin despite parameters",
-                client_id
-            );
-        }
-
-        position
-    }
-
     fn update_connection_stats(&mut self) {
         let manager = match handle_rwlock_error(self.client_manager.read()) {
             Ok(manager) => manager,
@@ -1519,11 +1309,6 @@ impl Actor for ClientCoordinatorActor {
             act.pump(None);
         });
 
-        // ADR-031 gap 3b: Periodic cleanup of stale disconnected client buffers (every 60s).
-        ctx.run_interval(Duration::from_secs(60), |act, _ctx| {
-            act.disconnected_queue.evict_stale();
-        });
-
         if let Some(logger) = get_telemetry_logger() {
             let correlation_id = CorrelationId::new();
             logger.log_event(
@@ -1594,28 +1379,25 @@ impl Handler<RegisterClient> for ClientCoordinatorActor {
             manager.register_client(msg.recipients)
         };
 
-        let initial_position = self.generate_initial_position(client_id);
-
         self.connection_stats.total_registrations += 1;
         self.update_connection_stats();
 
         if let Some(logger) = get_telemetry_logger() {
-            let mut metadata = std::collections::HashMap::new();
-            metadata.insert("client_id".to_string(), serde_json::json!(client_id));
-            metadata.insert(
-                "total_clients".to_string(),
-                serde_json::json!(self.connection_stats.current_clients),
-            );
-            metadata.insert(
-                "position_generation_method".to_string(),
-                serde_json::json!("random_spherical"),
-            );
-
-            logger.log_agent_spawn(
-                &format!("client_{}", client_id),
-                None,
-                initial_position,
-                metadata,
+            let agent_id = format!("client_{}", client_id);
+            logger.log_event(
+                crate::telemetry::agent_telemetry::TelemetryEvent::new(
+                    CorrelationId::from_agent_id(&agent_id),
+                    crate::telemetry::agent_telemetry::LogLevel::INFO,
+                    "client_management",
+                    "client_connect",
+                    &format!("Client {} connected", client_id),
+                    "client_coordinator_actor",
+                )
+                .with_agent_id(&agent_id)
+                .with_metadata(
+                    "total_clients",
+                    serde_json::json!(self.connection_stats.current_clients),
+                ),
             );
         }
 
@@ -1623,28 +1405,6 @@ impl Handler<RegisterClient> for ClientCoordinatorActor {
         // node set is computed the stream delivers its initial sync, in chunks, through the same
         // path as everything else.
         self.refresh_client_scope(client_id, ctx);
-
-        // ADR-031 gap 3b: Replay buffered messages to reconnected client.
-        // If this client_id was previously tracked in the disconnected queue
-        // (e.g. from a rapid disconnect/reconnect cycle that reuses the same
-        // slot, or from pubkey-matched reconnection), drain and replay.
-        if self
-            .disconnected_queue
-            .tracked_client_ids()
-            .contains(&client_id)
-        {
-            // Extract the addr under a short-lived read lock, then replay
-            // outside the lock so the &mut self borrow doesn't conflict.
-            let reconnected_addr = {
-                match handle_rwlock_error(self.client_manager.read()) {
-                    Ok(manager) => manager.clients.get(&client_id).map(|c| c.addr.clone()),
-                    Err(_) => None,
-                }
-            };
-            if let Some(addr) = reconnected_addr {
-                self.replay_buffered_messages(client_id, &addr);
-            }
-        }
 
         info!(
             "Client {} registered successfully. Total clients: {}",
@@ -1670,14 +1430,6 @@ impl Handler<UnregisterClient> for ClientCoordinatorActor {
         };
 
         if success {
-            // ADR-031 gap 3b: Start buffering for the disconnected client so
-            // messages can be replayed if they reconnect within the TTL window.
-            self.disconnected_queue.track_disconnect(msg.client_id);
-            debug!(
-                "[ClientCoordinator] Client {} moved to disconnected queue (TTL: {:?})",
-                msg.client_id, self.disconnected_queue.ttl
-            );
-
             self.connection_stats.total_unregistrations += 1;
             self.update_connection_stats();
 
@@ -1755,13 +1507,6 @@ impl Handler<BroadcastMessage> for ClientCoordinatorActor {
     type Result = Result<(), String>;
 
     fn handle(&mut self, msg: BroadcastMessage, _ctx: &mut Self::Context) -> Self::Result {
-        // ADR-031 gap 3b: buffer text messages for disconnected clients. A
-        // restricted message is not buffered: whoever takes the slot next has
-        // not authenticated yet when the buffer is replayed.
-        if msg.audience == BroadcastAudience::Everyone {
-            self.buffer_to_disconnected(msg.message.as_bytes());
-        }
-
         let client_count = {
             let manager = match handle_rwlock_error(self.client_manager.read()) {
                 Ok(manager) => manager,
@@ -1920,34 +1665,6 @@ impl Handler<GetClientCoordinatorStats> for ClientCoordinatorActor {
         _ctx: &mut Self::Context,
     ) -> Self::Result {
         Ok(self.get_stats())
-    }
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct QueueVoiceData {
-    pub audio: Vec<u8>,
-}
-
-impl Handler<QueueVoiceData> for ClientCoordinatorActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: QueueVoiceData, _ctx: &mut Self::Context) -> Self::Result {
-        self.queue_voice_data(msg.audio);
-
-        match self.flush_voice() {
-            Ok(count) => {
-                debug!("Voice data queued and {} broadcasts sent", count);
-                Ok(())
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to send prioritized broadcasts after queuing voice: {}",
-                    e
-                );
-                Ok(())
-            }
-        }
     }
 }
 
@@ -2340,36 +2057,44 @@ mod tests {
         }
     }
 
-    /// A restricted message is not kept for a disconnected session: the buffer
-    /// is replayed to whoever takes the slot, before it authenticates.
+    /// A client that comes back is a new client: it is sent every node again, whatever its earlier
+    /// connection acknowledged, and nothing that was broadcast while it was away.
     #[actix::test]
-    async fn only_a_message_for_everyone_is_buffered_for_a_disconnected_session() {
-        let mut actor = ClientCoordinatorActor::new();
-        actor.disconnected_queue.track_disconnect(1);
-        let coordinator = actor.start();
-        for (message, audience) in [
-            ("memory", BroadcastAudience::MemoryReaders),
-            ("broker", BroadcastAudience::BrokerReaders),
-            ("graph", BroadcastAudience::Everyone),
-        ] {
-            coordinator
-                .send(BroadcastMessage {
-                    message: message.into(),
-                    audience,
-                })
-                .await
-                .unwrap()
-                .unwrap();
-        }
-        let (recipients, frames) = capture_client();
-        let id = coordinator
-            .send(RegisterClient { recipients })
+    async fn a_client_that_reconnects_is_brought_fully_up_to_date() {
+        let (coordinator, _) = coordinator_over(pages(1..=5, &[]), Duration::ZERO);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(1..=5, &[]),
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (1..=5).map(node).collect(),
+        });
+        let (first, frames) = register(&coordinator).await;
+        actix::clock::sleep(Duration::from_millis(50)).await;
+        let sequence_id = frame_seq(&frames.lock().unwrap()[0]);
+        coordinator.do_send(ClientBroadcastAck {
+            sequence_id,
+            nodes_received: 5,
+            timestamp: 0,
+            client_id: Some(first),
+        });
+        coordinator
+            .send(UnregisterClient { client_id: first })
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(id, 1, "the tracked slot");
-        actix::clock::sleep(std::time::Duration::from_millis(50)).await;
-        assert_eq!(frames.lock().unwrap().as_slice(), [b"graph".to_vec()]);
+        coordinator
+            .send(BroadcastMessage {
+                message: "while away".into(),
+                audience: BroadcastAudience::Everyone,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        let (second, frames) = register(&coordinator).await;
+        assert_ne!(first, second);
+        actix::clock::sleep(Duration::from_millis(50)).await;
+        assert_eq!(frames.lock().unwrap().len(), 1);
+        assert_eq!(ids_of(&frames, 0), vec![1, 2, 3, 4, 5]);
     }
 
     #[actix::test]
