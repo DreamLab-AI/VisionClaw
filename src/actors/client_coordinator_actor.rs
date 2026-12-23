@@ -41,6 +41,9 @@ pub struct ClientState {
     /// every authentication.
     pub read_access: SessionReadAccess,
     pub filter: ClientFilter,
+    /// Counts changes to what decides this client's node set (filter, identity, stored scope), so
+    /// a set computed off the actor from older inputs is recognised and dropped.
+    pub scope_version: u64,
     /// Per-user settings override. When set, the client has customised
     /// settings that differ from the global defaults. For the MVP this is
     /// stored and returned to the client on reconnect; actual per-user
@@ -482,6 +485,7 @@ impl ClientManager {
             is_power_user: false,
             read_access: SessionReadAccess::default(),
             filter: ClientFilter::default(),
+            scope_version: 0,
             settings_override: None,
             ephemeral_session: false,
             congested_since: None,
@@ -1088,6 +1092,10 @@ impl ClientCoordinatorActor {
 
     /// Recompute one client's node set after its filter changed and answer it: with the graph and
     /// the counts, or with the counts alone if it already holds that graph.
+    ///
+    /// Computing the set and hashing the view takes tens of milliseconds on a large graph, so it
+    /// runs on a blocking thread: every other client's chunks and acknowledgements go through this
+    /// actor. If the graph, the filter or the identity changed meanwhile, it is done again.
     fn answer_filter_update(
         &mut self,
         client_id: usize,
@@ -1095,72 +1103,121 @@ impl ClientCoordinatorActor {
         ctx: &mut Context<Self>,
     ) {
         self.with_graph(ctx, move |act, graph, ctx| {
-            let failed = graph.is_err();
-            let epoch = format!("{}-{}", act.run_id, act.graph_generation);
-            if let Ok(mut manager) = act.client_manager.write() {
-                let Some(client) = manager.get_client_mut(client_id) else {
-                    return;
-                };
-                match graph {
-                    Ok(graph) => {
-                        let view = recompute_scope(
-                            &mut client.filter,
-                            &graph,
-                            client.pubkey.as_deref(),
-                            visionclaw_domain::utils::visibility_filter::filter_enabled(),
-                        );
-                        let revision = topology_revision(&epoch, &client.filter, &view);
-                        if held
-                            .is_some_and(|h| holds_graph(client, &h, &revision, view.nodes.len()))
-                        {
-                            info!("Client {} already holds this graph: counts only", client_id);
-                        } else {
-                            let (nodes, edges) = graph_in_scope(&client.filter, &view);
-                            info!(
-                                "Sending filtered graph to client {}: {} nodes, {} edges",
-                                client_id,
-                                nodes.len(),
-                                edges.len()
-                            );
-                            client
-                                .addr
-                                .initial_load
-                                .do_send(SendInitialGraphLoad { nodes, edges });
-                            client.last_graph_sent = Some(revision.clone());
+            let graph = match graph {
+                Ok(graph) => graph,
+                Err(reason) => return act.answer_filter_failure(client_id, &reason, ctx),
+            };
+            let inputs = act.client_manager.read().ok().and_then(|m| {
+                m.get_client(client_id)
+                    .map(|c| (c.filter.clone(), c.pubkey.clone(), c.scope_version))
+            });
+            let Some((mut filter, pubkey, version)) = inputs else {
+                return; // disconnected
+            };
+            let generation = act.graph_generation;
+            let epoch = format!("{}-{}", act.run_id, generation);
+            let computed = tokio::task::spawn_blocking(move || {
+                let view = recompute_scope(
+                    &mut filter,
+                    &graph,
+                    pubkey.as_deref(),
+                    visionclaw_domain::utils::visibility_filter::filter_enabled(),
+                );
+                let revision = topology_revision(&epoch, &filter, &view);
+                (filter, view, revision)
+            });
+            ctx.spawn(
+                computed
+                    .into_actor(act)
+                    .map(move |computed, act, ctx| match computed {
+                        Ok(_) if !act.scope_is_current(client_id, version, generation) => {
+                            act.answer_filter_update(client_id, held, ctx)
                         }
-                        // "Showing N of M" (ADR-2192): the counts the client's node-filter panel
-                        // shows. They come after the graph, so a client that has the revision has
-                        // the graph it names, even if the connection drops in between.
-                        client
-                            .addr
-                            .text
-                            .do_send(SendToClientText(filter_counts_message(
-                                client.filter.visible_nodes(),
-                                client.filter.considered_nodes,
-                                Some(&revision),
-                            )));
-                    }
-                    // Always answer (ADR-2192): the panel shows why, not a stale count.
-                    Err(reason) => {
-                        warn!(
-                            "Filter recompute for client {} failed: {}",
-                            client_id, reason
-                        );
-                        // The set belongs to the previous filter.
-                        client.filter.filtered_node_ids = None;
-                        client
-                            .addr
-                            .text
-                            .do_send(SendToClientText(filter_counts_error_message(&reason)));
-                    }
-                }
-            }
-            if failed {
-                act.retry_refresh_later(ctx);
-            } else {
-                act.pump(Some(client_id));
-            }
+                        Ok((filter, view, revision)) => {
+                            act.send_filter_answer(client_id, held, filter, &view, revision)
+                        }
+                        Err(e) => {
+                            let reason = format!("node set could not be computed: {}", e);
+                            act.answer_filter_failure(client_id, &reason, ctx)
+                        }
+                    }),
+            );
         });
+    }
+
+    /// Whether a node set computed from these versions of the client and the graph still holds. A
+    /// client that has gone counts as current: there is nobody left to answer.
+    fn scope_is_current(&self, client_id: usize, version: u64, generation: u64) -> bool {
+        self.graph_generation == generation
+            && self.client_manager.read().is_ok_and(|m| {
+                m.get_client(client_id)
+                    .is_none_or(|c| c.scope_version == version)
+            })
+    }
+
+    /// Take a client's freshly computed node set, answer its `filter_update` and stream to it.
+    fn send_filter_answer(
+        &mut self,
+        client_id: usize,
+        held: Option<HeldTopology>,
+        filter: ClientFilter,
+        view: &GraphData,
+        revision: String,
+    ) {
+        if let Ok(mut manager) = self.client_manager.write() {
+            let Some(client) = manager.get_client_mut(client_id) else {
+                return;
+            };
+            client.filter = filter;
+            if held.is_some_and(|h| holds_graph(client, &h, &revision, view.nodes.len())) {
+                info!("Client {} already holds this graph: counts only", client_id);
+            } else {
+                let (nodes, edges) = graph_in_scope(&client.filter, view);
+                info!(
+                    "Sending filtered graph to client {}: {} nodes, {} edges",
+                    client_id,
+                    nodes.len(),
+                    edges.len()
+                );
+                client
+                    .addr
+                    .initial_load
+                    .do_send(SendInitialGraphLoad { nodes, edges });
+                client.last_graph_sent = Some(revision.clone());
+            }
+            // "Showing N of M" (ADR-2192): the counts the client's node-filter panel shows. They
+            // come after the graph, so a client that has the revision was sent the graph it names,
+            // even if the connection drops in between. Whether it applied that graph only the
+            // client knows: it keeps the revision only if it did (docs/PROTOCOL-registry.md).
+            client
+                .addr
+                .text
+                .do_send(SendToClientText(filter_counts_message(
+                    client.filter.visible_nodes(),
+                    client.filter.considered_nodes,
+                    Some(&revision),
+                )));
+        }
+        self.pump(Some(client_id));
+    }
+
+    /// Always answer a `filter_update` (ADR-2192): the panel shows why, not a stale count.
+    fn answer_filter_failure(&mut self, client_id: usize, reason: &str, ctx: &mut Context<Self>) {
+        warn!(
+            "Filter recompute for client {} failed: {}",
+            client_id, reason
+        );
+        if let Ok(mut manager) = self.client_manager.write() {
+            if let Some(client) = manager.get_client_mut(client_id) {
+                // The set belongs to the previous filter.
+                client.filter.filtered_node_ids = None;
+                client
+                    .addr
+                    .text
+                    .do_send(SendToClientText(filter_counts_error_message(reason)));
+            }
+        }
+        self.retry_refresh_later(ctx);
     }
 
     /// Compute every client's node set, send each its counts and resume the streams.
@@ -1685,6 +1742,7 @@ impl Handler<StoredLinkedPageScope> for ClientCoordinatorActor {
                     && filter.include_linked_pages != msg.include_linked_pages
                 {
                     filter.include_linked_pages = msg.include_linked_pages;
+                    client.scope_version += 1;
                     rescoped.push(id);
                 }
             }
@@ -1803,6 +1861,7 @@ impl Handler<AuthenticateClient> for ClientCoordinatorActor {
 
         if let Some(client) = manager.get_client_mut(msg.client_id) {
             client.pubkey = Some(msg.pubkey.clone());
+            client.scope_version += 1;
             client.is_power_user = msg.is_power_user;
             client.read_access = msg.read_access;
             client.ephemeral_session = msg.ephemeral;
@@ -1855,6 +1914,7 @@ impl Handler<UpdateClientFilter> for ClientCoordinatorActor {
 
         if let Some(client) = manager.get_client_mut(msg.client_id) {
             crate::actors::client_filter::apply_filter_update(&mut client.filter, &msg)?;
+            client.scope_version += 1;
 
             info!(
                 "Updated filter for client {}: enabled={}, quality_threshold={}",
@@ -3438,6 +3498,59 @@ mod tests {
         let (sent, r2) = fifth.update(Some(&r1), unchanged).await;
         assert!(sent);
         assert_ne!(r2, r1);
+    }
+
+    /// The node set is computed off the actor. A sign-in that lands during that must not be undone
+    /// by the set computed for the identity before it.
+    #[actix::test]
+    async fn a_sign_in_while_a_filter_is_being_answered_is_not_undone() {
+        use visionclaw_domain::utils::visibility_filter::NodeVisibility;
+        let mut graph = (*pages(1..=3000, &[])).clone();
+        graph.nodes[2].metadata.remove("public");
+        graph.nodes[2]
+            .metadata
+            .insert("owner_pubkey".into(), "owner-key".into());
+        let (coordinator, _) = coordinator_over(Arc::new(graph), Duration::ZERO);
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: crate::actors::messages::NodeTypeArrays {
+                private_nodes: vec![NodeVisibility::private_owned_by(3, "owner-key")],
+                ..graph_of(1..=3000, &[])
+            },
+        });
+        coordinator.do_send(ConfigureStream {
+            chunk_nodes: 5000,
+            move_threshold: 0.25,
+            ack_timeout_ms: 20,
+        });
+        coordinator.do_send(PublishPositions {
+            positions: (1..=3000).map(node).collect(),
+        });
+        for ms in 0..12 {
+            let (client_id, frames) = register(&coordinator).await;
+            actix::clock::sleep(Duration::from_millis(20)).await;
+            coordinator.do_send(filter_update(client_id));
+            actix::clock::sleep(Duration::from_millis(ms)).await;
+            coordinator.do_send(AuthenticateClient {
+                client_id,
+                pubkey: "owner-key".into(),
+                is_power_user: false,
+                read_access: SessionReadAccess::General,
+                ephemeral: false,
+            });
+            // Long enough for the answer to be computed, twice if need be.
+            actix::clock::sleep(Duration::from_millis(400)).await;
+            frames.lock().unwrap().clear();
+            actix::clock::sleep(Duration::from_millis(400)).await;
+            assert!(
+                all_ids(&frames).contains(&3),
+                "signed in {ms} ms after the filter update"
+            );
+            coordinator
+                .send(UnregisterClient { client_id })
+                .await
+                .unwrap()
+                .unwrap();
+        }
     }
 
     /// Counts sent because the graph changed come without a graph, so they name none: a client
