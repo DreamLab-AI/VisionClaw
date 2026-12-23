@@ -397,13 +397,14 @@ shapes:
   direction, each marked asserted, inferred, derived or not recorded. It is built
   from the loaded graph and contacts no other site; "Open full page" is a click.
   Choosing a neighbour re-fires the focus event, so the panel doubles as a navigator.
-  `visionclaw:node-selected` (another node was chosen) opens the drawer's Node tab;
+  `visionclaw:node-selected` (a node was chosen, or chosen again) opens the drawer's Node tab;
   `visionclaw:node-updated` (new data for the same node) only refreshes it.
 - **Results table.** `ResultsTable.tsx` in the Explore tab lists the nodes that pass
   the filters, whatever node is selected. Arrow keys move the row, Enter opens it,
   and "Export CSV" saves the rows.
 - **Pins.** `pins/pinStore.ts` sends `nodePin` and `nodeUnpin` from the panel and the
-  node menu, and changes state only on the server's acknowledgement.
+  node menu, and changes state only on the server's acknowledgement. After a lost
+  connection the page no longer claims its earlier pins are held.
 - **Additive predicate expansion.** `NodeContextMenu.tsx` follows the Graph2VR
   "predicate-count-first" model: it first `GET`s `/api/graph/node/{id}/relations`
   to ask *what relations this node has and how many of each*, then a chosen

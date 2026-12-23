@@ -22,13 +22,19 @@ export const ACK_TIMEOUT_MS = 8_000;
 interface PinState {
   /** Wire ids this page has had acknowledged as pinned. */
   pinned: ReadonlySet<number>;
+  /**
+   * The pinned ids whose acknowledgement predates a lost connection. The server keeps
+   * pins in memory, so a restart drops them without a word. They stay in `pinned` so
+   * that Unpin all still releases them if they did survive.
+   */
+  unconfirmed: ReadonlySet<number>;
   /** Requests waiting for an answer, by wire id. */
   pending: ReadonlyMap<number, PinAction>;
   /** Why the last request failed, by wire id. */
   problems: ReadonlyMap<number, string>;
 }
 
-export const usePinStore = create<PinState>(() => ({ pinned: new Set(), pending: new Map(), problems: new Map() }));
+export const usePinStore = create<PinState>(() => ({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() }));
 
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 let listening = false;
@@ -54,7 +60,9 @@ function onMessage(message: { type: string; data?: unknown }): void {
     settle(id, (s) => {
       const pinned = new Set(s.pinned);
       if (message.type === 'nodePinAck') pinned.add(id); else pinned.delete(id);
-      return { pinned };
+      const unconfirmed = new Set(s.unconfirmed);
+      unconfirmed.delete(id);
+      return { pinned, unconfirmed };
     });
   } else if (message.type === 'layoutWriteRefused') {
     const { action, nodeId, message: why } = message.data as LayoutWriteRefusedMessage['data'];
@@ -73,6 +81,9 @@ function request(action: PinAction, id: number, data: object): void {
   if (!listening) {
     listening = true;
     webSocketService.onMessage((m) => onMessage(m as { type: string; data?: unknown }));
+    webSocketService.onConnectionStatusChange((connected) => {
+      if (!connected) usePinStore.setState((s) => ({ unconfirmed: s.pinned }));
+    });
   }
   settle(id, (s) => ({ pending: new Map(s.pending).set(id, action) }));
   timers.set(id, setTimeout(() => fail(id, 'The server did not answer. The node may not have changed.'), ACK_TIMEOUT_MS));
@@ -112,16 +123,21 @@ export function unpinAll(): void {
   for (const id of pinned) if (!pending.has(id)) request('nodeUnpin', id, { nodeId: id });
 }
 
-export interface NodePin { known: boolean; pinned: boolean; pending: PinAction | null; problem: string | null; pinnedCount: number }
+export interface NodePin { known: boolean; status: string; pending: PinAction | null; problem: string | null; pinnedCount: number }
 
 /** One node's pin state. `known` is false for selections the server has no node for (agent markers). */
 export function useNodePin(nodeId: string | null): NodePin {
-  const { pinned, pending, problems } = usePinStore();
+  const { pinned, unconfirmed, pending, problems } = usePinStore();
   const id = nodeId === null ? null : wireIdOf(nodeId);
+  const waiting = (id !== null && pending.get(id)) || null;
+  const status = waiting === 'nodePin' ? 'Pinning…'
+    : waiting === 'nodeUnpin' ? 'Unpinning…'
+      : id === null || !pinned.has(id) ? ''
+        : unconfirmed.has(id) ? 'Pinned before the connection dropped; it may no longer be held' : 'Pinned here';
   return {
     known: id !== null,
-    pinned: id !== null && pinned.has(id),
-    pending: (id !== null && pending.get(id)) || null,
+    status,
+    pending: waiting,
     problem: (id !== null && problems.get(id)) || null,
     pinnedCount: pinned.size,
   };

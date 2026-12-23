@@ -7,12 +7,14 @@ const ws = vi.hoisted(() => ({
   ready: true,
   sent: [] as Array<[string, unknown]>,
   handlers: [] as Array<(m: unknown) => void>,
+  status: [] as Array<(connected: boolean) => void>,
 }));
 vi.mock('../../../../store/websocketStore', () => ({
   webSocketService: {
     isReady: () => ws.ready,
     sendMessage: (type: string, data: unknown) => { ws.sent.push([type, data]); },
     onMessage: (h: (m: unknown) => void) => { ws.handlers.push(h); return () => {}; },
+    onConnectionStatusChange: (h: (c: boolean) => void) => { ws.status.push(h); h(true); return () => {}; },
   },
 }));
 vi.mock('../../managers/graphDataManager', () => ({
@@ -33,7 +35,7 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 beforeEach(() => {
   ws.ready = true;
   ws.sent = [];
-  usePinStore.setState({ pinned: new Set(), pending: new Map(), problems: new Map() });
+  usePinStore.setState({ pinned: new Set(), unconfirmed: new Set(), pending: new Map(), problems: new Map() });
   setSharedNodeIdToIndexMap(new Map([['7', 1], ['8', 0]]));
   setSharedNodePositions(new Float32Array([0, 0, 0, 1.5, -2, 3]));
   api.relations.mockReset().mockResolvedValue({ outgoing: [{ edgeType: 'relatedTo', label: 'related to', count: 3 }], incoming: [] });
@@ -93,6 +95,19 @@ describe('pin controls', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     act(() => { vi.advanceTimersByTime(ACK_TIMEOUT_MS); });
     expect(screen.getByRole('alert')).toHaveTextContent('did not answer');
+  });
+
+  it('stops claiming a pin after the connection drops, but can still release it', () => {
+    render(<PinControls nodeId="7" />);
+    click('Pin');
+    answer('nodePinAck', { nodeId: 7 });
+    act(() => { ws.status.forEach((h) => h(false)); });
+    act(() => { ws.status.forEach((h) => h(true)); });
+    expect(screen.getByRole('status')).toHaveTextContent('it may no longer be held');
+    expect(screen.getByRole('button', { name: 'Unpin all (1)' })).toBeInTheDocument();
+    click('Pin');
+    answer('nodePinAck', { nodeId: 7 });
+    expect(screen.getByRole('status')).toHaveTextContent('Pinned here');
   });
 
   it('offers nothing for a selection the server has no node for', () => {

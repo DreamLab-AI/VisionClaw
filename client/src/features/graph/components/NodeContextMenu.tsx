@@ -257,7 +257,7 @@ export const NodeContextMenu: React.FC = () => {
               onClick={() => { unpinAll(); menuItems()[0]?.focus(); }}>Unpin all ({pin.pinnedCount})</button>
           )}
           <div role="status" style={{ padding: '2px 12px', fontSize: 11, color: '#6fdca0' }}>
-            {pin.pending === 'nodePin' ? 'Pinning…' : pin.pending === 'nodeUnpin' ? 'Unpinning…' : pin.pinned ? 'Pinned here' : ''}
+            {pin.status}
           </div>
           {pin.problem && <div role="alert" style={{ padding: '2px 12px', fontSize: 11.5, color: '#e6a24a' }}>{pin.problem}</div>}
           <div style={{ padding: '2px 12px', fontSize: 11, color: '#b4b4b4' }}>{SHARED_LAYOUT_NOTE}</div>
