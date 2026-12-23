@@ -15,7 +15,7 @@ review_trigger: node positions being saved across restarts (the seed would then 
 repo: visionclaw
 domain: PROTOCOL-registry
 evidence_class: source+test
-acceptance_boundary: unit tests of both actors and one boot of both on a real GPU with a 300-node graph; the 9,909-node graph was measured on the build before this change, and neither a browser nor a headset has shown it
+acceptance_boundary: unit tests of both actors, one boot of both on a real GPU with a 300-node graph, and the force actor alone stepped over the 9,909-node graph; no server has started with it, and neither a browser nor a headset has shown it
 ---
 
 # ADR-2241 — Physics off means stop moving, not never lay out
@@ -47,7 +47,7 @@ positions for ever: a tangle that looks like a fault.
    stored ones, so an "off" in them is not such an action.
 5. **Nothing else ends or extends it.** Settings writes, holds, resumes and settle modes act as they do
    with physics on, within the same bound. Repeated failed steps stop it through the degraded state,
-   as they stop a normal run.
+   as they stop a normal run; clients are then told it is off, and a later resume carries it on.
 6. **Graph changes.** A frozen layout keeps every node it had and seeds the new ones, as before. If it
    keeps none, the new graph gets an initial layout. A change during an initial layout keeps the places
    reached so far and starts the bound again only if more than half of the nodes are new.
@@ -75,5 +75,11 @@ positions for ever: a tangle that looks like a fault.
   boots both actors as the server does, graph last. Before the change it failed with 0 steps run. With
   it, 2,400 steps took about 44 s, and energy per node fell from about 800 (2 s after
   the start) to 0.09.
+- The same test then resets the layout, sees it arranged again, and ends that by switching physics
+  on and off.
+- The 9,909-node graph (179,996 links) from random seeds, stored physics settings, force actor only,
+  two seeds (RTX A6000, about 17 s for 2,400 steps): kinetic energy per node was 50, 5.3, 2.0, 1.2
+  and 0.6 at steps 600, 1,200, 1,800, 2,400 and 4,800. Mean link length over mean node distance, lower
+  being tighter, was 0.60, 0.59, 0.57, 0.57 and 0.54. The second 2,400 steps gain little.
 - The same boot with the first GPU initialisation made to fail was run once by hand: the retry came
   after 30 s and the layout then ran to its end.
