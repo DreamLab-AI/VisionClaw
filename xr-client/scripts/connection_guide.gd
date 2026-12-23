@@ -34,7 +34,7 @@ func setup(scene: Node3D, hud: Node3D) -> void:
 	hud.add_overlay(panel)
 	panel.address_chosen.connect(_on_address_chosen)
 	panel.trusted.connect(_on_trusted)
-	panel.forgotten.connect(_on_forgotten)
+	panel.replaced.connect(_on_replaced)
 	panel.retry_pressed.connect(retry)
 	panel.closed.connect(_close)
 	for conn: Node in scene._conns.values():
@@ -80,6 +80,11 @@ func _physics_process(_delta: float) -> void:
 func focus_lost() -> void:
 	if panel != null:
 		panel.disarm()
+
+
+## The wearer asked for another try: a question already put may be put again.
+func asked_again() -> void:
+	_asked = ""
 
 
 ## Dial again now, after the wearer asked for it.
@@ -269,9 +274,14 @@ func _on_trusted(problem: Dictionary) -> void:
 	retry()
 
 
-# The old certificate no longer counts; the new one is then a first use, with its own question.
-func _on_forgotten(problem: Dictionary) -> void:
-	NetTrust.forget(str(problem["authority"]))
+# The wearer confirmed the certificate that came in the old one's place.
+func _on_replaced(problem: Dictionary) -> void:
+	if str(problem.get("replacement", "")) != "public":
+		_on_trusted(problem)
+		return
+	# Verified as any public server is from now on, and a self-signed one is asked about.
+	ServerTrust.mark_public(str(problem["authority"]))
+	NetTrust.store(str(problem["authority"]))
 	trust_requests()
 	retry()
 

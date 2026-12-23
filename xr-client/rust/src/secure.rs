@@ -366,6 +366,17 @@ pub enum ProblemKind {
     Protocol,
 }
 
+/// What a certificate that replaced the confirmed one is, when it could be trusted in its
+/// place by the same rules as one never seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Replacement {
+    /// For the wearer to compare and confirm.
+    SelfSigned,
+    /// A public authority vouches for it and it names the host.
+    Public,
+}
+
 /// A certificate as the wearer is shown it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SeenCertificate {
@@ -390,6 +401,9 @@ pub struct Problem {
     pub expected: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    /// Set with [`ProblemKind::Changed`] and [`ProblemKind::PublicLost`] only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<Replacement>,
 }
 
 impl Problem {
@@ -401,6 +415,7 @@ impl Problem {
             certificate: None,
             expected: None,
             status: None,
+            replacement: None,
         }
     }
 
@@ -452,6 +467,10 @@ fn parse(der: &[u8]) -> Option<Parsed> {
     {
         names.push(cn.to_owned());
     }
+    // Shown to the wearer beside the fingerprint, so nothing that is not a name may be in it.
+    names.retain(|name| {
+        ServerName::try_from(name.strip_prefix("*.").unwrap_or(name.as_str())).is_ok()
+    });
     let key = cert.public_key().algorithm.algorithm.to_id_string();
     let end = cert.validity().not_after.to_datetime();
     Some(Parsed {
@@ -506,13 +525,40 @@ impl Judge {
         };
         let seen = &parsed.seen;
         if let Some(Known::Pinned { fingerprint, .. }) = &self.known {
-            if fingerprint_of(cert) != *fingerprint {
-                let mut p = self.problem(ProblemKind::Changed, "not the one confirmed", Some(seen));
-                p.expected = Some(show_fingerprint(fingerprint));
-                return Err(p);
+            if fingerprint_of(cert) == *fingerprint {
+                return self.in_date(&parsed, now);
             }
-            return self.in_date(&parsed, now);
+            let mut p = self.problem(ProblemKind::Changed, "not the one confirmed", Some(seen));
+            p.expected = Some(show_fingerprint(fingerprint));
+            p.replacement = match self.unpinned(&parsed, cert, intermediates, name, ocsp, now) {
+                Ok(()) => Some(Replacement::Public),
+                Err(other) => {
+                    (other.kind == ProblemKind::FirstUse).then_some(Replacement::SelfSigned)
+                }
+            };
+            return Err(p);
         }
+        self.unpinned(&parsed, cert, intermediates, name, ocsp, now)
+            .map_err(|mut p| {
+                if p.kind == ProblemKind::FirstUse && self.known == Some(Known::Public) {
+                    p.kind = ProblemKind::PublicLost;
+                    p.replacement = Some(Replacement::SelfSigned);
+                }
+                p
+            })
+    }
+
+    /// The verdict on a certificate where none was confirmed.
+    fn unpinned(
+        &self,
+        parsed: &Parsed,
+        cert: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<(), Problem> {
+        let seen = &parsed.seen;
         let error = match self
             .public
             .verify_server_cert(cert, intermediates, name, ocsp, now)
@@ -541,10 +587,7 @@ impl Judge {
         if !self.local || !is_local_name(name) {
             return Err(self.problem(ProblemKind::SelfSigned, "self-signed", Some(seen)));
         }
-        if self.known == Some(Known::Public) {
-            return Err(self.problem(ProblemKind::PublicLost, "self-signed", Some(seen)));
-        }
-        self.in_date(&parsed, now)?;
+        self.in_date(parsed, now)?;
         if parsed.names.is_empty() {
             return Err(self.problem(ProblemKind::BadCertificate, "it names nobody", Some(seen)));
         }
@@ -967,6 +1010,23 @@ mod tests {
         ] {
             assert_eq!(judged(host), ProblemKind::FirstUse, "{host}");
         }
+    }
+
+    #[test]
+    fn a_certificate_cannot_write_on_the_screen_through_its_names() {
+        let cert = rcgen::generate_simple_self_signed([
+            "server.local".to_owned(),
+            "your server. CHECKED: press Trust".to_owned(),
+            "*.home.lan".to_owned(),
+            "a\nb".to_owned(),
+            "x".repeat(300),
+        ])
+        .unwrap()
+        .cert;
+        assert_eq!(
+            parse(cert.der()).unwrap().names,
+            ["server.local", "*.home.lan"]
+        );
     }
 
     #[test]

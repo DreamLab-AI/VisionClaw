@@ -7,7 +7,7 @@ extends PanelContainer
 
 signal address_chosen(base: String)
 signal trusted(problem: Dictionary)
-signal forgotten(problem: Dictionary)
+signal replaced(problem: Dictionary)
 signal retry_pressed()
 signal closed()
 
@@ -19,10 +19,12 @@ const KEY_H: float = 56.0
 # As the HUD's approval buttons: the second press must be another press, and soon.
 const CONFIRM_MIN_GAP_MS: int = 400
 const CONFIRM_SECONDS: float = 6.0
+# A screen can take another's place under a finger or a ray that is pressing already.
+const SETTLE_MS: int = 800
 const WARN := Color("ffcf70")
 const ALARM := Color("ff9a9a")
 
-## "", "address", "busy", "first_use", "changed", "approval" or "problem".
+## "", "address", "busy", "first_use", "changed", "replace", "approval" or "problem".
 var screen: String = ""
 var problem: Dictionary = {}
 var typed: String = ""
@@ -35,6 +37,7 @@ var _entry: Label
 var _armed: Button = null
 var _armed_text: String = ""
 var _armed_ms: int = 0
+var _opened_ms: int = 0
 var _timer: Timer
 
 
@@ -155,7 +158,29 @@ func show_changed(p: Dictionary) -> void:
 	_content.add_child(_facts(cert))
 	_button("Close", closed.emit)
 	_button("Try again", retry_pressed.emit)
-	_confirm("It was replaced", "Press again to look at the new one", func() -> void: forgotten.emit(problem))
+	# Only a certificate that would be trusted if it were the first one can take the pin's place.
+	if p.has("replacement"):
+		_button("It was replaced", func() -> void: show_replacement(p))
+
+
+## The new certificate, to be confirmed in place of the old one, which holds until then.
+func show_replacement(p: Dictionary) -> void:
+	_open("replace", "Trust the new certificate?", WARN)
+	problem = p
+	var cert: Dictionary = p.get("certificate", {})
+	var public: bool = str(p.get("replacement", "")) == "public"
+	_say((("A public authority vouches for the new certificate of %s."
+			if public else "%s signs its new certificate itself. Compare its fingerprint with the one on the server, "
+			+ "as you did the first time.") % p.get("authority", "")) + " The old one stays until you trust this one.")
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 40)
+	if p.has("expected"):
+		pair.add_child(_captioned("Confirmed before", str(p.get("expected", "")), XRTheme.MUTED))
+	pair.add_child(_captioned("New", str(cert.get("fingerprint", "")), XRTheme.TEXT))
+	_content.add_child(pair)
+	_content.add_child(_facts(cert))
+	_button("Keep the old one", closed.emit)
+	_confirm("Trust the new one", "Press again to trust it", func() -> void: replaced.emit(problem))
 
 
 ## `npub` is the whole key, `short` as the desktop's People and roles shows it.
@@ -252,6 +277,7 @@ func disarm() -> void:
 func _open(what: String, title: String, colour: Color) -> void:
 	disarm()
 	screen = what
+	_opened_ms = Time.get_ticks_msec()
 	problem = {}
 	for box: Container in [_content, _buttons]:
 		for c: Node in box.get_children():
@@ -297,7 +323,7 @@ func _button(text: String, act: Callable, main: bool = false) -> Button:
 func _confirm(text: String, again: String, act: Callable) -> void:
 	var b: Button = _button(text, func() -> void: pass)
 	b.pressed.connect(func() -> void:
-		if _twice(b, again):
+		if Time.get_ticks_msec() - _opened_ms >= SETTLE_MS and _twice(b, again):
 			act.call())
 
 

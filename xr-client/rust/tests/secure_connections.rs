@@ -22,7 +22,8 @@ use visionclaw_xr_gdext::liveness::LivenessConfig;
 use visionclaw_xr_gdext::presence::PresenceInbound;
 use visionclaw_xr_gdext::runtime::runtime;
 use visionclaw_xr_gdext::secure::{
-    fingerprint_of, show_fingerprint, Dialler, Known, Problem, ProblemKind, TrustStore,
+    fingerprint_of, show_fingerprint, Dialler, Known, Problem, ProblemKind, Replacement,
+    TrustStore,
 };
 use visionclaw_xr_gdext::transport::{spawn_graph_stream_via, spawn_presence_via};
 
@@ -267,6 +268,39 @@ fn a_changed_certificate_is_refused_whoever_signed_it() {
     dial(&d, &format!("wss://{at}/wss")).unwrap();
 }
 
+/// The old pin stays until the wearer confirms the new certificate, so the refusal itself has
+/// to say whether the new one could be confirmed, by the rules of a first use.
+#[test]
+fn a_changed_certificate_says_whether_it_may_replace_the_pin() {
+    let ca = authority();
+    let (d, trust) = dialler(&ca);
+    let id = self_signed(params(&["localhost"]));
+    let server = serve(&id);
+    let at = format!("localhost:{}", server.at.port());
+    trust.pin(&at, &id.fingerprint(), &id.pem()).unwrap();
+    let mut old = params(&["localhost"]);
+    old.not_before = rcgen::date_time_ymd(2020, 1, 1);
+    old.not_after = rcgen::date_time_ymd(2021, 1, 1);
+    for (shown, want) in [
+        (
+            self_signed(params(&["localhost"])),
+            Some(Replacement::SelfSigned),
+        ),
+        (issued(&ca, params(&["localhost"])), Some(Replacement::Public)),
+        (self_signed(old), None),
+        (
+            issued(&authority_named("stranger"), params(&["localhost"])),
+            None,
+        ),
+    ] {
+        *server.shown.lock().unwrap() = acceptor(&shown);
+        let p = refused(&d, &server, "localhost");
+        assert_eq!(p.kind, ProblemKind::Changed);
+        assert_eq!(p.replacement, want);
+    }
+    assert!(matches!(trust.get(&at), Some(Known::Pinned { .. })));
+}
+
 #[test]
 fn a_copied_certificate_without_its_key_is_refused() {
     let (d, trust) = dialler(&authority());
@@ -314,10 +348,9 @@ fn a_host_that_had_a_public_certificate_is_not_asked_about() {
     let server = serve(&issued(&ca, params(&["localhost"])));
     dial(&d, &format!("wss://localhost:{}/wss", server.at.port())).unwrap();
     *server.shown.lock().unwrap() = acceptor(&self_signed(params(&["localhost"])));
-    assert_eq!(
-        refused(&d, &server, "localhost").kind,
-        ProblemKind::PublicLost
-    );
+    let lost = refused(&d, &server, "localhost");
+    assert_eq!(lost.kind, ProblemKind::PublicLost);
+    assert_eq!(lost.replacement, Some(Replacement::SelfSigned));
 }
 
 #[test]

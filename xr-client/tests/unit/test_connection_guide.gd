@@ -112,6 +112,7 @@ func _press(text: String) -> void:
 
 
 func _press_twice(text: String, again: String) -> void:
+	await _settle(0.9)
 	_press(text)
 	_press(again)
 	assert_not_null(_button(again), "a bounce is not a second press")
@@ -145,7 +146,6 @@ func test_a_self_signed_server_is_confirmed_once_and_a_change_is_refused() -> vo
 	assert_false(_up())
 
 	_scene._on_hud_reconnect()
-	_scene._guide.retry()
 	assert_true(await _screen("first_use"))
 	await _press_twice("Trust this server", "Press again to trust it")
 	assert_true(await _until(_up), "connected after two presses")
@@ -161,9 +161,18 @@ func test_a_self_signed_server_is_confirmed_once_and_a_change_is_refused() -> vo
 	assert_eq(_panel().problem["expected"], shown)
 	assert_ne(_panel().problem["certificate"]["fingerprint"], shown)
 	assert_false(_up())
-	await _press_twice("It was replaced", "Press again to look at the new one")
-	assert_true(await _screen("first_use"), "a new certificate needs its own confirmation")
-	assert_false(_saved().has_section_key("servers", "127.0.0.1:%d" % server.port()))
+	var at: String = "127.0.0.1:%d" % server.port()
+	_press("It was replaced")
+	assert_eq(_panel().screen, "replace")
+	_press("Keep the old one")
+	assert_eq(ServerTrust.known(at)["fingerprint"], shown, "backing out changes nothing")
+	assert_eq(_saved().get_value("servers", at)["fingerprint"], shown)
+	_scene._on_hud_reconnect()
+	assert_true(await _screen("changed"), "and it is refused as before")
+	_press("It was replaced")
+	await _press_twice("Trust the new one", "Press again to trust it")
+	assert_true(await _until(_up), "connected with the new certificate")
+	assert_ne(_saved().get_value("servers", at)["fingerprint"], shown)
 
 
 func test_a_pin_outlives_the_app_and_old_settings_are_kept() -> void:
@@ -319,8 +328,7 @@ func test_bare_hands_press_the_panel_only_while_the_app_has_the_headset() -> voi
 		_scene._physics_process(0.011)
 	_panel().show_first_use({"kind": "first_use", "authority": "h:1", "certificate": {"fingerprint": "AB:".repeat(31) + "CD"}})
 	_scene.summon_hud()
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await get_tree().create_timer(0.9).timeout
 	var button: Button = _button("Trust this server")
 	var uv: Vector2 = button.get_global_rect().get_center() / Vector2(1280.0, 800.0)
 	var quad: Node3D = _scene.hud.get_node("HudPanel")
@@ -407,3 +415,33 @@ func test_the_panel_fits_and_has_only_glyphs_of_its_font() -> void:
 			if c is Label or c is Button:
 				for ch: String in str(c.text).replace("\n", ""):
 					assert_true(font.has_char(ch.unicode_at(0)), "'%s' on %s" % [ch, p.screen])
+
+
+const CERT := {"fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:CD"}
+
+
+func _question(authority: String = "h:1") -> Dictionary:
+	return {"kind": "first_use", "authority": authority, "certificate": CERT}
+
+
+func test_a_press_meant_for_the_screen_before_does_not_confirm() -> void:
+	await _start("ws://127.0.0.1:9")
+	_panel().show_first_use(_question())
+	_press("Trust this server")
+	assert_not_null(_button("Trust this server"), "it has only just appeared")
+	await _settle(0.9)
+	_press("Trust this server")
+	assert_not_null(_button("Press again to trust it"))
+
+
+func test_only_a_certificate_that_could_be_trusted_is_offered_in_the_old_ones_place() -> void:
+	await _start("ws://127.0.0.1:9")
+	var changed := {"kind": "changed", "authority": "h:1", "certificate": CERT, "expected": CERT["fingerprint"]}
+	_panel().show_changed(changed)
+	assert_null(_button("It was replaced"))
+	changed["replacement"] = "public"
+	_panel().show_changed(changed)
+	_press("It was replaced")
+	await _press_twice("Trust the new one", "Press again to trust it")
+	assert_eq(ServerTrust.known("h:1"), {"public": true})
+	ServerTrust.forget("h:1")

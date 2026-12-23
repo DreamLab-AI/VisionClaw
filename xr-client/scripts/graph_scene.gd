@@ -2516,6 +2516,8 @@ func _on_conn_refused(conn_id: StringName, _cap: String, label: String) -> void:
 
 # Operator pressed Reconnect on the Session tab: force-reconnect both sockets now.
 func _on_hud_reconnect() -> void:
+	if _guide != null:
+		_guide.asked_again()
 	_reset_reconnect_state()
 	_attempt_connect()
 
