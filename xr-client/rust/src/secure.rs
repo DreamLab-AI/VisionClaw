@@ -7,7 +7,8 @@
 //! - it chains to a public authority (the Mozilla set in `webpki-roots`) and names the host; or
 //! - it is self-signed, and its SHA-256 fingerprint is the one the wearer confirmed for this
 //!   host and port. The first time, the connection is refused with [`ProblemKind::FirstUse`]
-//!   and the fingerprint, so that the headset can show it and ask.
+//!   and the fingerprint, so that the headset can show it and ask. Only a server reached on a
+//!   local address by a local name or number is asked about.
 //!
 //! A pin is for one host and port, holds until the wearer forgets it, and is not replaced by
 //! anything a server presents, not even a certificate from a public authority. A host that once
@@ -209,6 +210,30 @@ pub fn is_local_network(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether a host is named in a way that only means something at home: a number, a single
+/// word, or a name under a suffix kept for private networks. A DNS answer on the local network
+/// can put any public name on a local address, so the address alone does not show that a
+/// server is one's own.
+fn is_local_name(name: &ServerName<'_>) -> bool {
+    const HOME: [&str; 6] = [
+        ".local",
+        ".lan",
+        ".home",
+        ".home.arpa",
+        ".internal",
+        // Tailscale's names, which resolve only inside a tailnet.
+        ".ts.net",
+    ];
+    match name {
+        ServerName::DnsName(dns) => {
+            let name = dns.as_ref().to_ascii_lowercase();
+            !name.contains('.') || HOME.iter().any(|suffix| name.ends_with(suffix))
+        }
+        ServerName::IpAddress(_) => true,
+        _ => false,
+    }
+}
+
 // --- what is known of a server --------------------------------------------------
 
 /// What this headset remembers of one server.
@@ -326,7 +351,7 @@ pub enum ProblemKind {
     Changed,
     /// Self-signed, where there used to be a public certificate.
     PublicLost,
-    /// Self-signed, and not on the local network.
+    /// Self-signed, and not reached on the local network by a local name or number.
     SelfSigned,
     Expired,
     NotYetValid,
@@ -513,11 +538,11 @@ impl Judge {
             };
             return Err(self.problem(kind, &error.to_string(), Some(seen)));
         }
+        if !self.local || !is_local_name(name) {
+            return Err(self.problem(ProblemKind::SelfSigned, "self-signed", Some(seen)));
+        }
         if self.known == Some(Known::Public) {
             return Err(self.problem(ProblemKind::PublicLost, "self-signed", Some(seen)));
-        }
-        if !self.local {
-            return Err(self.problem(ProblemKind::SelfSigned, "self-signed", Some(seen)));
         }
         self.in_date(&parsed, now)?;
         if parsed.names.is_empty() {
@@ -893,6 +918,54 @@ mod tests {
             "::ffff:8.8.8.8",
         ] {
             assert!(!is_local_network(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    /// A DNS answer on the home network can put any public name on a local address, so the
+    /// name has to be a local one as well.
+    #[test]
+    fn a_public_name_answered_with_a_local_address_is_not_asked_about() {
+        let judged = |host: &str| {
+            let cert = rcgen::generate_simple_self_signed([host.to_owned()])
+                .unwrap()
+                .cert;
+            let public = WebPkiServerVerifier::builder_with_provider(
+                Arc::new(RootCertStore {
+                    roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+                }),
+                Arc::new(provider()),
+            )
+            .build()
+            .unwrap();
+            let judge = Judge {
+                public,
+                authority: format!("{host}:443"),
+                known: None,
+                local: true, // the address it was answered with
+                verdict: Arc::default(),
+            };
+            let name = ServerName::try_from(host.to_owned()).unwrap();
+            judge
+                .judge(cert.der(), &[], &name, &[], UnixTime::now())
+                .unwrap_err()
+                .kind
+        };
+        for host in ["visionclaw.example.org", "example.com", "a.local.example.net"] {
+            assert_eq!(judged(host), ProblemKind::SelfSigned, "{host}");
+        }
+        for host in [
+            "server",
+            "localhost",
+            "server.local",
+            "nas.lan",
+            "pc.home.arpa",
+            "box.home",
+            "gpu.internal",
+            "desk.tail1234.ts.net",
+            "192.168.0.2",
+            "fd00::1",
+        ] {
+            assert_eq!(judged(host), ProblemKind::FirstUse, "{host}");
         }
     }
 

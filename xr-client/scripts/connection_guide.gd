@@ -206,7 +206,7 @@ static func words(problem: Dictionary) -> PackedStringArray:
 		"changed", "public_lost":
 			return ["Certificate changed", ""]
 		"self_signed":
-			return ["Wrong certificate", "%s signs its own certificate. That can be confirmed only for a server on your own network." % at]
+			return ["Wrong certificate", "%s signs its own certificate. That can be confirmed only for a server on your own network, reached by its number there or by a local name such as server.local." % at]
 		"expired":
 			return ["Certificate expired", "The certificate of %s ran out on %s. It must be renewed on the server. Check this headset's date as well." % [at, cert.get("not_after", "")]]
 		"not_yet_valid":
