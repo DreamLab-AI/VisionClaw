@@ -82,16 +82,19 @@ def http(method, url, body=None, headers=None, timeout=30):
         return status, raw[:500]
 
 
-# Signs one NIP-98 event with the client's nostr-tools: {key, url, method} in, header out.
+# Signs one NIP-98 event with the client's nostr-tools: {key, url, method, nonce} in, header out.
+# The server takes each event id once, and the id covers only the URL, the method and the time in
+# whole seconds, so a nonce tag keeps two requests to one URL in one second apart.
 SIGN_JS = """
 import { finalizeEvent } from 'nostr-tools/pure';
 import { hexToBytes } from 'nostr-tools/utils';
 import { getToken } from 'nostr-tools/nip98';
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
-const { key, url, method } = JSON.parse(input);
+const { key, url, method, nonce } = JSON.parse(input);
 const secret = hexToBytes(key);
-process.stdout.write(await getToken(url, method, (event) => finalizeEvent(event, secret), true));
+const sign = (event) => finalizeEvent({ ...event, tags: [...event.tags, ['nonce', nonce]] }, secret);
+process.stdout.write(await getToken(url, method, sign, true));
 """
 
 
@@ -103,7 +106,8 @@ def signed_http(method, url, body=None):
     try:
         signed = subprocess.run(
             ["node", "--input-type=module", "-e", SIGN_JS], cwd=os.path.join(APP_ROOT, "client"),
-            input=json.dumps({"key": key, "url": url, "method": method}),
+            input=json.dumps({"key": key, "url": url, "method": method,
+                              "nonce": secrets.token_hex(8)}),
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, f"could not sign the request: {type(e).__name__}"
