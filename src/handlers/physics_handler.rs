@@ -510,14 +510,8 @@ mod tests {
         ] {
             let (anon, _) = physics_status(None, "POST", uri, body.clone()).await;
             assert_eq!(anon, StatusCode::UNAUTHORIZED, "{uri} without an identity");
-            // `require_power_user` refuses with 401 and its own message, so the
-            // message is what tells this apart from a missing identity.
             let (editor, text) = physics_status(Some(EDITOR), "POST", uri, body.clone()).await;
-            assert_eq!(
-                editor,
-                StatusCode::UNAUTHORIZED,
-                "{uri} as a non-power user"
-            );
+            assert_eq!(editor, StatusCode::FORBIDDEN, "{uri} as a non-power user");
             assert!(text.contains("Power user access required"), "{uri}: {text}");
             let (power, text) = physics_status(Some(POWER), "POST", uri, body).await;
             assert!(

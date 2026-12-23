@@ -259,7 +259,9 @@ impl EnhancedRagFlowHandler {
         };
 
         let has_ragflow_access = state.has_feature_access(&pubkey, "ragflow");
-        let is_power_user = state.is_power_user(&pubkey);
+        let is_power_user = crate::utils::auth::effective_access_level(&pubkey, nostr_service)
+            .await
+            .has_permission(&crate::utils::auth::AccessLevel::PowerUser);
 
         if !is_power_user && !has_ragflow_access {
             warn!(
