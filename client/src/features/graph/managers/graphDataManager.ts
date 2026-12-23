@@ -19,7 +19,6 @@ import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
 import { fetchGraphData, scheduleEmptyDataRetry, type GraphTypeFilter } from './dataManager/restClient';
 import { handleBinaryFrame, sendNodePositions as _sendNodePositions, enableBinaryUpdates as _enableBinaryUpdates } from './dataManager/wsClient';
-import { parseBinaryNodeData, getActualNodeId } from '../../../types/binaryProtocol';
 
 // Re-export types for backward compat
 export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
@@ -29,6 +28,10 @@ const logger = createLogger('GraphDataManager');
 
 /** The server's Retry-After while its stored graph is loading. */
 const SERVER_LOADING_POLL_MS = 5000;
+
+/** Shortest and longest time between topology refetches for unknown nodes in the stream. */
+const UNKNOWN_NODES_COOLDOWN_MS = 30_000;
+const UNKNOWN_NODES_MAX_WAIT_MS = 600_000;
 
 class GraphDataManager {
   private static instance: GraphDataManager;
@@ -76,9 +79,10 @@ class GraphDataManager {
 
   private updateCount: number = 0;
 
-  // ── Live-linkage self-heal state (see maybeSelfHealUnknownNodes) ───────
-  private selfHealFrameCounter: number = 0;
-  private lastSelfHealRefetch: number = 0;
+  // ── Unknown-node refetch state (see refetchForUnknownNodes) ────────────
+  private unknownNodesWait: number = UNKNOWN_NODES_COOLDOWN_MS;
+  private lastUnknownNodesRefetch: number = -Infinity;
+  private unknownNodesTimer: number | null = null;
 
   private constructor() {
     this.waitForWorker();
@@ -551,47 +555,55 @@ class GraphDataManager {
 
   public async updateNodePositions(positionData: ArrayBuffer): Promise<void> {
     this.updateCount = (this.updateCount || 0) + 1;
-    this.maybeSelfHealUnknownNodes(positionData);
-    await handleBinaryFrame(
+    const unknown = await handleBinaryFrame(
       positionData,
       this.lastBinaryUpdateTime,
       t => { this.lastBinaryUpdateTime = t; },
     );
+    if (unknown > 0) this.refetchForUnknownNodes();
   }
 
   /**
-   * Live-linkage self-heal: if the position stream references node ids this
-   * client has never learned, the server's topology is ahead of ours (a
-   * graphUpdated signal was missed, or binary frames raced the refetch).
-   * Sample-check roughly every 2s of frames; on detection, refetch topology —
-   * the topology hash makes a false-positive refetch a no-op. Backstops the
-   * signal path rather than replacing it.
+   * The stream named nodes this client has never learned, so the server's topology is ahead of
+   * ours (a graphUpdated signal was missed): fetch it. The worker holds the positions meanwhile.
+   *
+   * The server names a still node only once (ADR-2141), so a chunk that arrives during the
+   * cooldown is remembered with a timer. A refetch that changes nothing doubles the wait: an
+   * older server streams linked-page stubs that this client drops on purpose.
    */
-  private maybeSelfHealUnknownNodes(positionData: ArrayBuffer): void {
-    this.selfHealFrameCounter = (this.selfHealFrameCounter + 1) % 120;
-    if (this.selfHealFrameCounter !== 0) return;
+  private refetchForUnknownNodes(): void {
     if (this.nodeIdMap.size === 0) return; // topology not loaded yet
     // Opted-in server-side removal makes the local graph an intentional SUBSET:
     // binary frames may legitimately reference ids we dropped, and a refetch
     // here would fight the filter — re-expanding the view the user just
-    // narrowed. Self-heal only applies to the unfiltered view.
+    // narrowed. This only applies to the unfiltered view.
     const nf = useSettingsStore.getState().settings?.nodeFilter;
     if (nf?.enabled && nf.serverRemove && (nf.filterByQuality || nf.filterByAuthority)) return;
-    const now = Date.now();
-    if (now - this.lastSelfHealRefetch < 30_000) return; // refetch cooldown
-    try {
-      const nodes = parseBinaryNodeData(positionData);
-      const unknown = nodes.some(n => !this.reverseNodeIdMap.has(getActualNodeId(n.nodeId)));
-      if (unknown) {
-        this.lastSelfHealRefetch = now;
-        logger.info('[LiveLinkage] binary stream references unknown node ids — refetching topology');
-        this.fetchInitialData().catch(err =>
-          logger.error('[LiveLinkage] self-heal refetch failed:', createErrorMetadata(err)),
-        );
-      }
-    } catch {
-      // Frame parse issues are the binary pipeline's concern, not self-heal's.
+    if (this.unknownNodesTimer !== null) return;
+
+    const remaining = this.lastUnknownNodesRefetch + this.unknownNodesWait - Date.now();
+    if (remaining > 0) {
+      this.unknownNodesTimer = window.setTimeout(() => {
+        this.unknownNodesTimer = null;
+        this.refetchForUnknownNodes();
+      }, remaining);
+      return;
     }
+
+    this.lastUnknownNodesRefetch = Date.now();
+    const before = this.lastGraphDataHash;
+    logger.info('The position stream names nodes missing from the topology: fetching it again');
+    this.fetchInitialData().then(
+      () => {
+        this.unknownNodesWait = this.lastGraphDataHash === before
+          ? Math.min(this.unknownNodesWait * 2, UNKNOWN_NODES_MAX_WAIT_MS)
+          : UNKNOWN_NODES_COOLDOWN_MS;
+      },
+      err => {
+        logger.error('Topology refetch for unknown nodes failed:', createErrorMetadata(err));
+        this.refetchForUnknownNodes(); // after the cooldown: the nodes may not be named again
+      },
+    );
   }
 
   public async sendNodePositions(): Promise<void> {
@@ -683,6 +695,10 @@ class GraphDataManager {
     this.heldServerLoad = null;
     this.restLoadsInFlight = 0;
     this.stopServerLoadingPoll();
+    if (this.unknownNodesTimer !== null) window.clearTimeout(this.unknownNodesTimer);
+    this.unknownNodesTimer = null;
+    this.lastUnknownNodesRefetch = -Infinity;
+    this.unknownNodesWait = UNKNOWN_NODES_COOLDOWN_MS;
     if (this.retryTimeout !== null) {
       window.clearTimeout(this.retryTimeout);
       this.retryTimeout = null;

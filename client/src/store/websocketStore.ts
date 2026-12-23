@@ -27,7 +27,6 @@ export type {
   WebSocketInternals,
   FilterSnapshot,
   LegacyMessageHandler,
-  BinaryMessageHandler,
   ConnectionStatusHandler,
   ConnectionStateHandler,
   EventHandler,

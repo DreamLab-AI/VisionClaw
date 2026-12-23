@@ -279,7 +279,6 @@ describe('WebSocketStore', () => {
       const internals = useWebSocketStore.getState()._getInternals();
 
       expect(internals).toHaveProperty('messageHandlers');
-      expect(internals).toHaveProperty('binaryMessageHandlers');
       expect(internals).toHaveProperty('connectionStatusHandlers');
       expect(internals).toHaveProperty('eventHandlers');
     });

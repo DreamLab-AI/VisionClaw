@@ -44,7 +44,6 @@ class WebSocketServiceCompat {
   flushPositionUpdates = () => useWebSocketStore.getState().flushPositionUpdates();
   getPositionQueueMetrics = () => useWebSocketStore.getState().getPositionQueueMetrics();
   onMessage = (handler: Parameters<WebSocketState['onMessage']>[0]) => useWebSocketStore.getState().onMessage(handler);
-  onBinaryMessage = (handler: Parameters<WebSocketState['onBinaryMessage']>[0]) => useWebSocketStore.getState().onBinaryMessage(handler);
   onConnectionStatusChange = (handler: Parameters<WebSocketState['onConnectionStatusChange']>[0]) => useWebSocketStore.getState().onConnectionStatusChange(handler);
   onConnectionStateChange = (handler: Parameters<WebSocketState['onConnectionStateChange']>[0]) => useWebSocketStore.getState().onConnectionStateChange(handler);
   on = (eventName: string, handler: Parameters<WebSocketState['on']>[1]) => useWebSocketStore.getState().on(eventName, handler);

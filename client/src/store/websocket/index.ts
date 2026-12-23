@@ -28,7 +28,6 @@ import {
   stopHeartbeat,
   sendAuthOnConnect,
   registerMessageHandler,
-  registerBinaryMessageHandler,
   registerConnectionStatusHandler,
   registerConnectionStateHandler,
   registerEventHandler,
@@ -96,7 +95,6 @@ export type {
   WebSocketInternals,
   FilterSnapshot,
   LegacyMessageHandler,
-  BinaryMessageHandler,
   ConnectionStatusHandler,
   ConnectionStateHandler,
   EventHandler,
@@ -453,7 +451,6 @@ export const useWebSocketStore = create<WebSocketState>()(
       getPositionQueueMetrics: () => getPositionQueueMetricsFn(),
 
       onMessage: (handler) => registerMessageHandler(handler),
-      onBinaryMessage: (handler) => registerBinaryMessageHandler(handler),
       onConnectionStatusChange: (handler) => registerConnectionStatusHandler(handler, get().isConnected),
       onConnectionStateChange: (handler) => registerConnectionStateHandler(handler, get().connectionState),
       on: (eventName, handler) => registerEventHandler(eventName, handler),

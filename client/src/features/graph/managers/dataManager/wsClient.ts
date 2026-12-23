@@ -1,7 +1,6 @@
 import { createLogger, createErrorMetadata } from '../../../../utils/loggerConfig';
 import { debugState } from '../../../../utils/clientDebugState';
-import { useSettingsStore } from '../../../../store/settingsStore';
-import { BinaryNodeData, createBinaryNodeData, Vec3, BINARY_NODE_SIZE } from '../../../../types/binaryProtocol';
+import { BinaryNodeData, createBinaryNodeData, Vec3 } from '../../../../types/binaryProtocol';
 import { binaryProtocol } from '../../../../services/BinaryWebSocketProtocol';
 import { graphWorkerProxy } from '../graphWorkerProxy';
 import { useWorkerErrorStore } from '../../../../store/workerErrorStore';
@@ -14,14 +13,15 @@ const logger = createLogger('GraphDataManager.wsClient');
  * Process a raw binary WebSocket frame that carries physics positions.
  *
  * Every ack-paced chunk is applied. Delegates zero-copy to the worker via
- * `graphWorkerProxy.processBinaryFrame` (ADR-03 D7).
+ * `graphWorkerProxy.processBinaryFrame` (ADR-03 D7), which empties `positionData`.
+ * Returns how many records named a node missing from the topology.
  */
 export async function handleBinaryFrame(
   positionData: ArrayBuffer,
   _lastUpdateTime: number,
   onUpdateTime: (t: number) => void,
-): Promise<void> {
-  if (!positionData || positionData.byteLength === 0) return;
+): Promise<number> {
+  if (!positionData || positionData.byteLength === 0) return 0;
 
   const now = Date.now();
   onUpdateTime(now);
@@ -29,52 +29,21 @@ export async function handleBinaryFrame(
   try {
     if (debugState.isDataDebugEnabled()) {
       logger.debug(`Received binary data: ${positionData.byteLength} bytes`);
-
-      const remainder = (positionData.byteLength - 1) % BINARY_NODE_SIZE;
-      if (remainder !== 0) {
-        logger.warn(`Binary data size (${positionData.byteLength} bytes) is not a multiple of ${BINARY_NODE_SIZE}. Remainder: ${remainder}`);
-      }
     }
 
     // Single binary entry point. The caller's ordered queue and the server's
     // per-chunk acknowledgement pace application; no frame may be throttled here.
     const frame = new Uint8Array(positionData);
-    await graphWorkerProxy.processBinaryFrame(frame);
+    const unknown = await graphWorkerProxy.processBinaryFrame(frame);
     useWorkerErrorStore.getState().resetTransientErrors();
-
-    const settings = useSettingsStore.getState().settings;
-    if (settings?.system?.debug?.enabled && (settings.system.debug.enablePhysicsDebug || settings.system.debug.enableNodeDebug)) {
-      const view = new DataView(positionData);
-      const nodeCount = Math.min(3, positionData.byteLength / BINARY_NODE_SIZE);
-      for (let i = 0; i < nodeCount; i++) {
-        const offset = i * BINARY_NODE_SIZE;
-        const x = view.getFloat32(offset + 4, true);
-        const y = view.getFloat32(offset + 8, true);
-        const z = view.getFloat32(offset + 12, true);
-        logger.info(`[Physics Debug] Node ${i}: position(${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`);
-      }
-    }
 
     if (debugState.isDataDebugEnabled()) {
       logger.debug('Processed binary data through worker');
     }
+    return unknown;
   } catch (error) {
     logger.error('Error processing binary position data:', createErrorMetadata(error));
     useWorkerErrorStore.getState().recordTransientError('updateNodePositions');
-
-    if (debugState.isEnabled()) {
-      try {
-        const view = new DataView(positionData);
-        const maxBytes = Math.min(64, positionData.byteLength);
-        const hex: string[] = [];
-        for (let i = 0; i < maxBytes; i++) {
-          hex.push(view.getUint8(i).toString(16).padStart(2, '0'));
-        }
-        logger.debug(`First ${maxBytes} bytes: ${hex.join(' ')}${positionData.byteLength > maxBytes ? '...' : ''}`);
-      } catch (_e) {
-        logger.debug('Could not display binary data preview');
-      }
-    }
     throw error;
   }
 }

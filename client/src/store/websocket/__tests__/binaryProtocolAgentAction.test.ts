@@ -54,7 +54,6 @@ vi.mock('../../transientBeamStore', () => ({
 
 vi.mock('../connectionManager', () => ({
   emit: vi.fn(),
-  notifyBinaryMessageHandlers: vi.fn(),
 }));
 
 vi.mock('../../../utils/BatchQueue', () => ({

@@ -13,7 +13,6 @@ import type {
   ConnectionState,
   QueuedMessage,
   LegacyMessageHandler,
-  BinaryMessageHandler,
   ConnectionStatusHandler,
   ConnectionStateHandler,
   EventHandler,
@@ -28,7 +27,6 @@ const MAX_QUEUE_SIZE = 100;
 
 // ── Encapsulated module-level state ────────────────────────────────────
 let messageHandlers: LegacyMessageHandler[] = [];
-let binaryMessageHandlers: BinaryMessageHandler[] = [];
 let connectionStatusHandlers: ConnectionStatusHandler[] = [];
 let connectionStateHandlers: ConnectionStateHandler[] = [];
 let eventHandlers: Map<string, EventHandler[]> = new Map();
@@ -40,7 +38,6 @@ let heartbeatTimeout: number | null = null;
 export function getHandlerState() {
   return {
     messageHandlers,
-    binaryMessageHandlers,
     connectionStatusHandlers,
     connectionStateHandlers,
     eventHandlers,
@@ -50,7 +47,6 @@ export function getHandlerState() {
 
 export function resetHandlerState() {
   messageHandlers = [];
-  binaryMessageHandlers = [];
   connectionStatusHandlers = [];
   connectionStateHandlers = [];
   eventHandlers = new Map();
@@ -304,13 +300,6 @@ export function registerMessageHandler(handler: LegacyMessageHandler): () => voi
   };
 }
 
-export function registerBinaryMessageHandler(handler: BinaryMessageHandler): () => void {
-  binaryMessageHandlers.push(handler);
-  return () => {
-    binaryMessageHandlers = binaryMessageHandlers.filter(h => h !== handler);
-  };
-}
-
 export function registerConnectionStatusHandler(handler: ConnectionStatusHandler, currentConnected: boolean): () => void {
   connectionStatusHandlers.push(handler);
   handler(currentConnected);
@@ -342,16 +331,6 @@ export function registerEventHandler(eventName: string, handler: EventHandler): 
       }
     }
   };
-}
-
-export function notifyBinaryMessageHandlers(data: ArrayBuffer) {
-  binaryMessageHandlers.forEach(handler => {
-    try {
-      handler(data);
-    } catch (error) {
-      logger.error('Error in binary message handler:', createErrorMetadata(error));
-    }
-  });
 }
 
 export function notifyMessageHandlers(message: Parameters<LegacyMessageHandler>[0]) {

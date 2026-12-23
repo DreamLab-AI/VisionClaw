@@ -11,7 +11,7 @@ import { useSettingsStore } from '../settingsStore';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
 import {
   parseBinaryNodeData,
-  parseBinaryFrameData,
+  openPositionFrame,
   isAgentNode,
   type BinaryNodeData,
   getNodeType,
@@ -26,7 +26,6 @@ import { binaryProtocol, MessageType, GraphTypeFlag } from '../../services/Binar
 import type { WebSocketErrorFrame, NodePositionUpdate } from './types';
 import {
   emit,
-  notifyBinaryMessageHandlers,
 } from './connectionManager';
 import { markStreamLive } from './reconnect';
 import { pushTransientBeams } from '../transientBeamStore';
@@ -149,14 +148,17 @@ function sendPositionAck(
 
 // ── Node type map ──────────────────────────────────────────────────────
 
+/** Learn node types from the id flags of a frame's records; returns how many records it read. */
 function updateNodeTypeMapFromParsed(
-  parsedNodes: BinaryNodeData[],
+  records: Iterable<{ nodeId: number }>,
   set: (partial: { nodeTypeMap: Map<number, NodeType> }) => void,
-) {
+): number {
+  let count = 0;
   // Whether this chunk changed what the map SAYS (an id gained, lost or changed
   // its type). Re-ordering for eviction is not a change.
   let changed = false;
-  for (const node of parsedNodes) {
+  for (const node of records) {
+    count++;
     const nodeType = getNodeType(node.nodeId);
     if (nodeType !== NodeType.Unknown) {
       const actualId = getActualNodeId(node.nodeId);
@@ -181,6 +183,7 @@ function updateNodeTypeMapFromParsed(
   // per-node visual-mode map and, through it, the edge plan (a pass over every edge):
   // a fresh Map on every position chunk rebuilt that plan about twice a second.
   if (changed) set({ nodeTypeMap: new Map(currentNodeTypeMap) });
+  return count;
 }
 
 export function getCurrentNodeTypeMap(): Map<number, NodeType> {
@@ -363,34 +366,13 @@ async function handleLegacyBinaryData(
   get: () => { socket: WebSocket | null },
   set: (partial: { nodeTypeMap: Map<number, NodeType> }) => void,
 ) {
-  let frame: ReturnType<typeof parseBinaryFrameData>;
-  try {
-    frame = parseBinaryFrameData(data);
-  } catch (error) {
-    logger.error('Error parsing legacy binary data:', createErrorMetadata(error));
-    return;
-  }
+  const frame = openPositionFrame(data);
+  if (!frame) return;
 
-  const parsedNodes = frame.nodes;
-
-  // ADR-03 D7 "Phase 5": ingest per-node analytics on the main thread.
-  // Only V3/V5 frames carry cluster_id/anomaly/community (offsets 36/40/44);
-  // V2 omits them and must NOT overwrite live analytics.
-  const protoByte = new DataView(data).getUint8(0);
-  if (protoByte === PROTOCOL_V3 || protoByte === PROTOCOL_V5) {
-    nodeAnalyticsStore.ingest(parsedNodes);
-  }
-
-  updateNodeTypeMapFromParsed(parsedNodes, set);
-
-  const hasBotsData = parsedNodes.some(node => isAgentNode(node.nodeId));
-
-  if (hasBotsData) {
-    emit('bots-position-update', data);
-    if (debugState.isDataDebugEnabled()) {
-      logger.debug('Emitted bots-position-update event (legacy)');
-    }
-  }
+  // Read everything the main thread needs before the buffer goes to the worker: the transfer
+  // empties it here.
+  nodeAnalyticsStore.ingest(frame); // ADR-03 D7: analytics live on the main thread.
+  const nodesReceived = updateNodeTypeMapFromParsed(frame, set);
 
   const graphType = graphDataManager.getGraphType();
   binaryMessageCount = (binaryMessageCount || 0) + 1;
@@ -416,7 +398,7 @@ async function handleLegacyBinaryData(
   // nodes as held by this client and builds the next chunk. A frame with no sequence (V3) has
   // nothing to name.
   if (frame.broadcastSequence !== undefined) {
-    sendPositionAck(get, frame.broadcastSequence, parsedNodes.length);
+    sendPositionAck(get, frame.broadcastSequence, nodesReceived);
   }
 }
 
@@ -479,7 +461,6 @@ export async function processBinaryData(
       // ADR-2057: V2 is not accepted — the server rejects it outright.
       if (firstByte === PROTOCOL_V3 || firstByte === PROTOCOL_V5) {
         await handleLegacyBinaryData(data, get, set);
-        notifyBinaryMessageHandlers(data);
         return;
       }
       // Total for 0x23: parseHeader reads its type from offset 0 too, so no
@@ -514,8 +495,6 @@ export async function processBinaryData(
         await handleLegacyBinaryData(data, get, set);
         break;
     }
-
-    notifyBinaryMessageHandlers(data);
   } catch (error) {
     logger.error('Error processing binary data:', createErrorMetadata(error));
   }

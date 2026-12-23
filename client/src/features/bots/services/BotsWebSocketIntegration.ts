@@ -98,15 +98,6 @@ export class BotsWebSocketIntegration {
       }
     });
 
-    
-    webSocketService.onBinaryMessage((data) => {
-      logger.debug(`Received Knowledge binary update: ${data.byteLength} bytes`);
-
-      
-      agentTelemetry.logWebSocketMessage('binary_position_update', 'incoming', undefined, data.byteLength);
-
-      this.emit('knowledge-binary-update', data);
-    });
   }
 
   private processBotsUpdate(data: any) {

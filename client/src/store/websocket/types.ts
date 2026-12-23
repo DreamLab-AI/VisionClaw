@@ -57,7 +57,6 @@ export interface SettingsUpdatedMessage {
 }
 
 export type LegacyMessageHandler = (message: WebSocketMessage) => void;
-export type BinaryMessageHandler = (data: ArrayBuffer) => void;
 export type ConnectionStatusHandler = (connected: boolean) => void;
 export type ConnectionStateHandler = (state: ConnectionState) => void;
 export type EventHandler = (data: unknown) => void;
@@ -84,7 +83,6 @@ export interface NodePositionUpdate {
 
 export interface WebSocketInternals {
   messageHandlers: LegacyMessageHandler[];
-  binaryMessageHandlers: BinaryMessageHandler[];
   connectionStatusHandlers: ConnectionStatusHandler[];
   connectionStateHandlers: ConnectionStateHandler[];
   eventHandlers: Map<string, EventHandler[]>;
@@ -149,7 +147,6 @@ export interface WebSocketState {
 
   // Event handling
   onMessage: (handler: LegacyMessageHandler) => () => void;
-  onBinaryMessage: (handler: BinaryMessageHandler) => () => void;
   onConnectionStatusChange: (handler: ConnectionStatusHandler) => () => void;
   onConnectionStateChange: (handler: ConnectionStateHandler) => () => void;
   on: (eventName: string, handler: EventHandler) => () => void;

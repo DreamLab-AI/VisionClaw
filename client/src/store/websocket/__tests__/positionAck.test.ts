@@ -39,7 +39,7 @@ vi.mock('../../../features/analytics/store/nodeAnalyticsStore', () => ({
   nodeAnalyticsStore: { ingest: vi.fn() },
 }));
 vi.mock('../../transientBeamStore', () => ({ pushTransientBeams: vi.fn() }));
-vi.mock('../connectionManager', () => ({ emit: vi.fn(), notifyBinaryMessageHandlers: vi.fn() }));
+vi.mock('../connectionManager', () => ({ emit: vi.fn() }));
 vi.mock('../../../utils/BatchQueue', () => ({
   NodePositionBatchQueue: class {},
   createWebSocketBatchProcessor: vi.fn(),
