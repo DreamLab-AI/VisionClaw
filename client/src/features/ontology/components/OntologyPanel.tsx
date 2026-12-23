@@ -16,7 +16,7 @@ import { fetchLoadedOntologies } from '../services/validationService';
  * through its API, and has no route that lists their ids, so the id is typed.
  */
 function ValidateControl() {
-  const { phase, ontologyId: lastId, validate } = useOntologyStore();
+  const { phase, requestedId: lastId, validate } = useOntologyStore();
   const [typed, setTyped] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<number | null | undefined>(undefined);
   const id = (typed ?? lastId ?? '').trim();

@@ -8,6 +8,8 @@ interface OntologyValidationState {
   /** `none`: nothing validated in this session, which is not the same as valid. */
   phase: 'none' | 'running' | 'done' | 'failed';
   ontologyId: string | null;
+  /** The id this session last asked for. The server announces other users' jobs too. */
+  requestedId: string | null;
   jobId: string | null;
   violations: Violation[];
   error: string | null;
@@ -43,6 +45,7 @@ export const useOntologyStore = create<OntologyValidationState>((set, get) => {
   return {
     phase: 'none',
     ontologyId: null,
+    requestedId: null,
     jobId: null,
     violations: [],
     error: null,
@@ -50,7 +53,7 @@ export const useOntologyStore = create<OntologyValidationState>((set, get) => {
 
     validate: async (ontologyId, mode = 'full') => {
       if (get().phase === 'running') return;
-      set({ phase: 'running', ontologyId, jobId: null, violations: [], error: null });
+      set({ phase: 'running', ontologyId, requestedId: ontologyId, jobId: null, violations: [], error: null });
       try {
         const jobId = await requestValidation(ontologyId, mode);
         set({ jobId });
@@ -67,13 +70,21 @@ export const useOntologyStore = create<OntologyValidationState>((set, get) => {
     },
 
     jobCompleted: async (jobId, ontologyId) => {
-      if (get().phase === 'running' && get().jobId !== jobId) return;
-      if (get().phase !== 'running') set({ jobId, ontologyId });
-      try {
-        await settle(jobId);
-      } catch (e) {
-        if (get().jobId === jobId) set({ phase: 'failed', error: messageOf(e), finishedAt: Date.now() });
+      if (get().jobId === jobId) {
+        try {
+          await settle(jobId);
+        } catch (e) {
+          if (get().jobId === jobId) set({ phase: 'failed', error: messageOf(e), finishedAt: Date.now() });
+        }
+        return;
       }
+      if (get().phase === 'running') return;
+      // Another client's job. Its name and its violations replace the shown ones
+      // together, and a report that cannot be read leaves the shown result alone.
+      const before = get();
+      const report = await fetchReport(jobId).catch(() => null);
+      if (!report || get() !== before) return;
+      set({ phase: 'done', jobId, ontologyId, violations: report.violations, error: null, finishedAt: Date.now() });
     },
   };
 });
