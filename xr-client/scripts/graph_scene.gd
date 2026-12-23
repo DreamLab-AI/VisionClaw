@@ -5038,7 +5038,9 @@ func _update_selection(delta: float) -> void:
 		radii.append(AGENT_SELECT_RADIUS)
 	_selection.set_candidates(ids, positions, radii)
 
-	_selection.tick(not any_controller, Time.get_ticks_usec(), int(delta * 1_000_000.0))
+	# Bare hands out of the cameras' sight are still in use: a stare then selects nothing.
+	var hands_free: bool = not any_controller and not (_hands != null and _hands.any_hand())
+	_selection.tick(hands_free, Time.get_ticks_usec(), int(delta * 1_000_000.0))
 
 	if hud != null and hud.has_method("set_dwell_charge") and _selection.has_method("charge_ratio"):
 		hud.set_dwell_charge(_selection.charge_ratio())

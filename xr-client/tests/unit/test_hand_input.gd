@@ -20,6 +20,29 @@ class SentPose:
 		right = r
 
 
+class Arbiter:
+	extends RefCounted
+	var hands_free: Array = []
+
+	func begin_frame() -> void:
+		pass
+
+	func push_controller(_a, _b, _c, _d, _e, _f) -> void:
+		pass
+
+	func set_gaze(_a, _b) -> void:
+		pass
+
+	func set_candidates(_a, _b, _c) -> void:
+		pass
+
+	func consume_press(_a) -> void:
+		pass
+
+	func tick(free: bool, _t, _d) -> void:
+		hands_free.append(free)
+
+
 const FAR := Vector3(0.0, 9.0, -20.0)  # above everything
 
 var _hands: Array = []
@@ -471,6 +494,19 @@ func test_moving_by_hand_ends_a_glide_that_would_overwrite_it() -> void:
 	for i: int in 120:
 		scene._tick_portals(DT)
 	assert_false(scene._teleport_active, "teleport")
+	await _free(scene)
+
+
+func test_bare_hands_lowered_out_of_sight_do_not_start_gaze_selection() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.spawn_agent("agent_1", "Planner", "did:nostr:" + "a".repeat(64), false)
+	var arbiter := Arbiter.new()
+	scene._selection = arbiter
+	_point(scene, RIGHT, "open", FAR)
+	_hands[RIGHT].lose()
+	_step(scene, 40)
+	assert_false(arbiter.hands_free.is_empty())
+	assert_false(arbiter.hands_free.has(true))
 	await _free(scene)
 
 
