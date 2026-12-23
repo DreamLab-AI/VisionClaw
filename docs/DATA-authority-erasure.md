@@ -115,7 +115,7 @@ distributed transaction and no compensating-action framework in code.
   directory) complete the set (`crates/visionclaw-backup/src/main.rs:19-40`). The server
   writes its own periodic Oxigraph checkpoint from the open writer, first at start and then
   every `ONTOLOGY_CHECKPOINT_INTERVAL_SECS` (default 6 hours; `0` disables), into
-  `ONTOLOGY_CHECKPOINT_DIR` (`src/main.rs:750-759`, `src/services/ontology_checkpoint.rs:23,80-95`);
+  `ONTOLOGY_CHECKPOINT_DIR` (`src/main.rs:717-721`, `src/services/ontology_checkpoint.rs:23,80-95`);
   this is the live-writer-safe source the tool backs up. Compose turns it on by default
   (`docker-compose.unified.yml:26-28`, volume `visionclaw-checkpoints` at `:184,327,713`).
   The repository schedules nothing itself: `scripts/systemd/visionclaw-backup.{service,timer}.example`
@@ -135,7 +135,7 @@ distributed transaction and no compensating-action framework in code.
   actix worker and vanished on restart, leaving the file orphaned under `data/shared/`;
   share creation also always failed (the export file was looked up under the wrong
   name). The record now lives in `data/shares.sqlite3`, one store for every worker,
-  built once (`src/app_state.rs:475-482`, `src/main.rs:980-1002`). Retention: a share
+  built once (`src/app_state.rs:542-548`, `src/main.rs:926-946`). Retention: a share
   with `expires_in_hours` is answered 410 after expiry and its row and file are removed
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
@@ -154,7 +154,7 @@ distributed transaction and no compensating-action framework in code.
 - **Open-by-default posture is a compose choice, not a code default.** The code
   fails closed: `public_reads_enabled()` ends `.unwrap_or(false)`
   (`rbac_gate.rs:122-129`), whose doc comment states that "the absence of a
-  security flag must never widen access", and `main.rs:727-732` refuses to start
+  security flag must never widen access", and `main.rs:758-768` refuses to start
   on an owner-less store unless `RBAC_ALLOW_OWNERLESS` is set explicitly
   (env const `role_store.rs:33`). The shipped compose inverts both:
   `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"`
@@ -257,7 +257,7 @@ of immutable history or off-volume durability must be read with these limits.
   "missing databases are skipped" sentence: a missing `REQUIRED_DBS` member aborts the run and
   publishes no manifest. Oxigraph point-in-time backup remains open.
 - **ADR-2070** — corrects the "Open-by-default posture" bullet: the code fails closed
-  (`rbac_gate.rs:122-129`, `main.rs:727-732`); the open posture comes from compose
+  (`rbac_gate.rs:122-129`, `main.rs:758-768`); the open posture comes from compose
   (`docker-compose.unified.yml:93,94`) and is ADR-2027's deliberate choice. Raised by estate ADR-2087,
   which found this document contradicting `docs/SECURITY-profiles.md`.
 - **ADR-2066** — the unwired `/api/inference/*` stack was removed; it is no longer a store consumer.

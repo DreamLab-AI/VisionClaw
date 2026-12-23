@@ -261,15 +261,15 @@ layout comes from the `visionclaw-wire` crate, which `visionclaw-protocol` re-ex
 
 ### REST + WebSocket endpoints and auth
 
-Routes registered in `src/main.rs:1093-1123`:
+Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 
 | Path | Method | Auth | Notes |
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
-| `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`main.rs:1097`) |
-| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`main.rs:1103` route → handler `ws_presence`; state built at `:870-875`) | `0x43`/`0x44` traffic |
+| `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
-| `/healthz`, `/readyz` | GET | none (probes) | `main.rs:1093-1094` |
+| `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
 | `/api/memory-cloud` | GET | `PowerUser` in handler (`require_power_user`, `memory_cloud_handler.rs:65`), regardless of `RBAC_PUBLIC_READS`; `VISIONCLAW_DEV_MODE=1` admits every caller as a power user in debug and `dev-auth` builds only (a release build refuses to boot with it set) | live stratified snapshot JSON (ADR-2133); 503 without `RUVECTOR_PG_CONNINFO`; rows past `metadata.expires_at` are never counted, sampled or searched |
 | `/api/memory-cloud/vectors?snapshot=<id>` | GET | as above | `application/octet-stream`, LE f32 `count*dim`, unit rows, snapshot row order; 409 on a stale id |
@@ -283,7 +283,7 @@ Routes registered in `src/main.rs:1093-1123`:
 Owner>Admin>Editor>Viewer on NIP-98 pubkeys. The enforcement code **fails closed**:
 `public_reads_enabled()` returns `false` when `RBAC_PUBLIC_READS` is unset
 (`src/middleware/rbac_gate.rs:116-128`, `unwrap_or(false)` — its own doc-comment states this), and
-startup **aborts** with no Owner assigned unless `RBAC_ALLOW_OWNERLESS=1` (`main.rs:717-737`,
+startup **aborts** with no Owner assigned unless `RBAC_ALLOW_OWNERLESS=1` (`main.rs:746-768`,
 `RBAC_ALLOW_OWNERLESS_ENV` at `src/services/role_store.rs:33`). The permissive posture is therefore
 a *deployment* choice, not a structural code default: the shipped compose sets reads default-on via
 `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"` (`docker-compose.unified.yml:78`), and an unassigned
