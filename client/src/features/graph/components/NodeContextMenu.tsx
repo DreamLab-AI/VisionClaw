@@ -260,18 +260,18 @@ export const NodeContextMenu: React.FC = () => {
             {pin.pending === 'nodePin' ? 'Pinning…' : pin.pending === 'nodeUnpin' ? 'Unpinning…' : pin.pinned ? 'Pinned here' : ''}
           </div>
           {pin.problem && <div role="alert" style={{ padding: '2px 12px', fontSize: 11.5, color: '#e6a24a' }}>{pin.problem}</div>}
-          <div style={{ padding: '2px 12px', fontSize: 11, color: '#999' }}>{SHARED_LAYOUT_NOTE}</div>
+          <div style={{ padding: '2px 12px', fontSize: 11, color: '#b4b4b4' }}>{SHARED_LAYOUT_NOTE}</div>
         </div>
       )}
 
       {status === 'loading' && (
-        <div style={{ padding: '10px 12px', color: '#888' }}>Loading relations…</div>
+        <div style={{ padding: '10px 12px', color: '#b4b4b4' }}>Loading relations…</div>
       )}
       {status === 'error' && (
         <div style={{ padding: '10px 12px', color: '#e6a24a' }}>Failed to load relations</div>
       )}
       {status === 'ready' && items.length === 0 && (
-        <div style={{ padding: '10px 12px', color: '#888' }}>No relations to expand</div>
+        <div style={{ padding: '10px 12px', color: '#b4b4b4' }}>No relations to expand</div>
       )}
 
       {status === 'ready' && items.map(item => {
@@ -305,7 +305,7 @@ export const NodeContextMenu: React.FC = () => {
               <span style={{ color: '#6fdca0', marginRight: 6 }}>{arrow}</span>
               Expand: {item.label}
             </span>
-            <span style={{ color: '#777', flexShrink: 0 }}>
+            <span style={{ color: '#b4b4b4', flexShrink: 0 }}>
               {busy ? '…' : `(${item.count})`}
             </span>
           </button>

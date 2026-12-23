@@ -218,7 +218,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
               fontWeight: 600,
               textTransform: 'uppercase',
               letterSpacing: 0.5,
-              color: '#888',
+              color: '#b4b4b4',
             }}>
               Attribution
             </h3>
@@ -310,7 +310,7 @@ const sectionHeadingStyle: React.CSSProperties = {
   fontWeight: 600,
   textTransform: 'uppercase',
   letterSpacing: 0.5,
-  color: '#888',
+  color: '#b4b4b4',
 };
 
 /** The keyboard route to the canvas's right-click menu. */
@@ -338,8 +338,8 @@ const Facts: React.FC<{ title: string; rows: Array<[name: string, value: string 
     <dl style={{ display: 'grid', gridTemplateColumns: '92px minmax(0, 1fr)', gap: '4px 10px', margin: 0, fontSize: 12 }}>
       {rows.map(([name, value]) => (
         <React.Fragment key={name}>
-          <dt style={{ color: '#999' }}>{name}</dt>
-          <dd style={{ margin: 0, color: value ? '#ddd' : '#999', overflowWrap: 'anywhere' }}>{value ?? NOT_RECORDED}</dd>
+          <dt style={{ color: '#b4b4b4' }}>{name}</dt>
+          <dd style={{ margin: 0, color: value ? '#ddd' : '#b4b4b4', overflowWrap: 'anywhere' }}>{value ?? NOT_RECORDED}</dd>
         </React.Fragment>
       ))}
     </dl>
@@ -361,7 +361,7 @@ const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
       <Facts title="About this node" rows={[
         ['Type', text(m.type)?.replace(/_/g, ' ') ?? null],
         file ? ['Source file', file] : ['Page', text(m.slug) ?? text(detail.metadataId)],
-        ['Last change', changed && `${formatTimestamp(changed)}${changes > 0 ? ` (${changes} ${changes === 1 ? 'change' : 'changes'})` : ''}`],
+        ['Last change', changed && `${formatDay(changed)}${changes > 0 ? ` (${changes} ${changes === 1 ? 'change' : 'changes'})` : ''}`],
       ]} />
       <Facts title="Page quality" rows={[
         ['Maturity', text(m.maturity)],
@@ -372,6 +372,12 @@ const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
     </>
   );
 };
+
+/** A date as a day, in the form the Explore timeline uses; the raw text if it is not a date. */
+function formatDay(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
+}
 
 /** A metadata value as text; null when it is missing or blank. */
 function text(v: unknown): string | null {
@@ -398,7 +404,7 @@ const Badge: React.FC<{ label: string; value: string }> = ({ label, value }) => 
     fontSize: 11,
     color: '#bbb',
   }}>
-    <span style={{ color: '#777' }}>{label}:</span>
+    <span style={{ color: '#b4b4b4' }}>{label}:</span>
     <span style={{ color: '#ddd' }}>{value}</span>
   </span>
 );

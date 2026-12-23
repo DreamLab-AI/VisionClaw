@@ -92,6 +92,12 @@ function extractAttribution(
   }
 }
 
+/** The server's page identifier; both spellings are on the wire (restClient.ts). */
+function pageSlugFrom(node: GraphNode): string | undefined {
+  const n = node as { metadataId?: string; metadata_id?: string }
+  return n.metadataId ?? n.metadata_id
+}
+
 export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionReturn {
   const { graphData, nodeIdToIndexMap, nodePositionsRef, connectionCountMap, camera } = opts
   const mask = opts.mask ?? sharedMask
@@ -162,7 +168,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
         nodeId: selectedNodeId,
         label: node.label,
         // The page slug, when the server sent one (pageLinks.ts prefers it).
-        metadataId: (node as { metadataId?: string }).metadataId,
+        metadataId: pageSlugFrom(node),
         metadata: node.metadata || {},
         connectionCount: connectionCountMap.get(selectedNodeId) || connections.length,
         connections,

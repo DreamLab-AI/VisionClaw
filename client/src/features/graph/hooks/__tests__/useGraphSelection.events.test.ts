@@ -80,6 +80,16 @@ describe('useGraphSelection events', () => {
     ]);
   });
 
+  it('passes on the page identifier under either spelling', () => {
+    const seen = record();
+    const nodes = [{ ...mk('1', 'A'), metadataId: 'a-page' }, { ...mk('2', 'B'), metadata_id: 'b-page' }];
+    const hook = setup({ nodes, edges: [] } as unknown as GraphData);
+    act(() => { hook.result.current.setSelectedNodeId('1'); });
+    expect(seen.at(-1)!.detail.metadataId).toBe('a-page');
+    act(() => { hook.result.current.setSelectedNodeId('2'); });
+    expect(seen.at(-1)!.detail.metadataId).toBe('b-page');
+  });
+
   it('times the selection of an 800-link node in a 10,000-node graph', () => {
     const nodes = Array.from({ length: 10_000 }, (_, i) => mk(String(i), `Node ${i}`));
     // Neighbours sit at the end of the list: the worst case for a linear search.

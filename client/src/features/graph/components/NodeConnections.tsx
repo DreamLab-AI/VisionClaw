@@ -14,7 +14,7 @@ const PROVENANCE: Record<NonNullable<ConnectionProvenance> | 'none', { label: st
   asserted: { label: 'asserted', title: 'Written by an author', color: '#6fdca0' },
   inferred: { label: 'inferred', title: 'Worked out by the reasoner', color: '#e6c24a' },
   derived: { label: 'derived', title: 'Made by the import, not by an author', color: '#b9a7f0' },
-  none: { label: 'not recorded', title: 'The server did not say where this link came from', color: '#999' },
+  none: { label: 'not recorded', title: 'The server did not say where this link came from', color: '#b4b4b4' },
 };
 
 export interface ConnectionGroup {
@@ -52,7 +52,7 @@ const Group: React.FC<{ group: ConnectionGroup; onOpen: (id: string) => void }> 
     <section aria-label={`${words}, ${group.direction}`} data-testid="connection-group" style={{ marginBottom: 12 }}>
       <h4 style={{ margin: '0 0 2px', fontSize: 12, fontWeight: 600, color: '#cfd8dc' }}>
         <span aria-hidden="true" style={{ color: '#8ecfff', marginRight: 6 }}>{outgoing ? '→' : '←'}</span>
-        {words} <span style={{ color: '#999', fontWeight: 400 }}>{group.direction}, {nf.format(group.items.length)}</span>
+        {words} <span style={{ color: '#b4b4b4', fontWeight: 400 }}>{group.direction}, {nf.format(group.items.length)}</span>
       </h4>
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {shown.map((c, i) => {

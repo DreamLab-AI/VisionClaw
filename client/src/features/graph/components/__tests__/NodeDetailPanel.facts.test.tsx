@@ -41,7 +41,7 @@ describe('NodeDetailPanel facts', () => {
     expect(screen.getByText('A plan nobody outside may see.')).toBeInTheDocument();
     expect(screen.queryByText('body text')).toBeNull();
     expect(rowsOf('About this node')).toEqual({
-      Type: 'owl class', 'Source file': 'plan.md', 'Last change': expect.stringMatching(/2026.*\(7 changes\)$/),
+      Type: 'owl class', 'Source file': 'plan.md', 'Last change': '2 Oct 2026 (7 changes)',
     });
     expect(rowsOf('Page quality')).toEqual({ Maturity: 'growing', Quality: '0.92' });
   });

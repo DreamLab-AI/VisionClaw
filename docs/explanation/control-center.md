@@ -392,11 +392,18 @@ shapes:
   is the shared SAB position lookup GraphManager also uses for beam targets), so
   HTML panels outside the R3F canvas can fly the camera without importing any
   Three.js internals.
-- **Node page-card panel.** `NodeDetailPanel.tsx` is the near-opaque detail card
-  (`rgba(10,10,30,0.92)`, deliberately outside the `cc-glass` system) that shows a
-  node's definition, ontology parents (`subClassOf`), typed relationships, source
-  page-card (`SourcePageCard`, fetched lazily), and up to 30 connected nodes;
-  clicking a neighbour re-fires the focus event so the panel doubles as a navigator.
+- **Node panel.** `NodeDetailPanel.tsx` shows a node's definition, type, source
+  and last change, its page quality, and its connections grouped by relation and
+  direction, each marked asserted, inferred, derived or not recorded. It is built
+  from the loaded graph and contacts no other site; "Open full page" is a click.
+  Choosing a neighbour re-fires the focus event, so the panel doubles as a navigator.
+  `visionclaw:node-selected` (another node was chosen) opens the drawer's Node tab;
+  `visionclaw:node-updated` (new data for the same node) only refreshes it.
+- **Results table.** `ResultsTable.tsx` in the Explore tab lists the nodes that pass
+  the filters, whatever node is selected. Arrow keys move the row, Enter opens it,
+  and "Export CSV" saves the rows.
+- **Pins.** `pins/pinStore.ts` sends `nodePin` and `nodeUnpin` from the panel and the
+  node menu, and changes state only on the server's acknowledgement.
 - **Additive predicate expansion.** `NodeContextMenu.tsx` follows the Graph2VR
   "predicate-count-first" model: it first `GET`s `/api/graph/node/{id}/relations`
   to ask *what relations this node has and how many of each*, then a chosen

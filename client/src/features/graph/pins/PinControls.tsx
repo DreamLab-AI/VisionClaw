@@ -28,7 +28,7 @@ export const PinControls: React.FC<{ nodeId: string }> = ({ nodeId }) => {
         )}
         <span role="status" style={{ color: '#6fdca0' }}>{status}</span>
       </div>
-      <p style={{ margin: '6px 0 0', color: '#999', fontSize: 11 }}>{SHARED_LAYOUT_NOTE}</p>
+      <p style={{ margin: '6px 0 0', color: '#b4b4b4', fontSize: 11 }}>{SHARED_LAYOUT_NOTE}</p>
       {pin.problem && <p role="alert" style={{ margin: '6px 0 0', color: '#e6a24a' }}>{pin.problem}</p>}
     </section>
   );
