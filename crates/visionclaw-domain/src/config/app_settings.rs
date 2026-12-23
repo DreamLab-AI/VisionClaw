@@ -2,7 +2,7 @@ use log::{debug, error, info};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
-use validator::{Validate, ValidationError};
+use validator::Validate;
 
 use super::field_mappings::{
     convert_empty_strings_to_null, merge_json_values, normalize_field_names_to_camel_case,

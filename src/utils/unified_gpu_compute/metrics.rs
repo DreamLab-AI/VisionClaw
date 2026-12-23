@@ -6,7 +6,6 @@ use crate::utils::advanced_logging::{log_gpu_error, log_gpu_kernel, log_memory_e
 use crate::utils::result_helpers::safe_json_number;
 use anyhow::Result;
 use cust::event::{Event, EventFlags};
-use cust::launch;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::info;
 use std::collections::HashMap;

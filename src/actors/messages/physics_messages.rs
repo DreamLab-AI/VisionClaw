@@ -12,7 +12,7 @@ use crate::gpu::visual_analytics::{IsolationLayer, VisualAnalyticsParams};
 use crate::models::simulation_params::SimulationParams;
 use crate::utils::socket_flow_messages::BinaryNodeData;
 use crate::utils::unified_gpu_compute::ComputeMode;
-use visionclaw_domain::models::constraints::{AdvancedParams, ConstraintSet};
+use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::graph::GraphData as ModelsGraphData;
 
 // ---------------------------------------------------------------------------

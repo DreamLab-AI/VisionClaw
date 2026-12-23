@@ -1,9 +1,7 @@
 //! Shared data structures and utilities for GPU actors
 
 use super::cuda_stream_wrapper::SafeCudaStream;
-use actix::Addr;
 use cudarc::driver::CudaDevice;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
