@@ -26,8 +26,8 @@ vi.mock('../../../../rendering/text/createTextMaterial', () => ({
 // jsdom has no 2D canvas: every glyph half an em wide, its char code as the u coordinate.
 vi.mock('../../../../rendering/text/GlyphAtlas', () => ({
   createGlyphAtlas: () => ({
-    texture: null, lineHeight: 1.1, atlasSize: 1024, fontSize: 48,
-    metrics: { get: (c: string) => ({ u: c.codePointAt(0), v: 0, w: 0.02, h: 0.05, advance: 0.5, xOffset: 0, yOffset: 0 }) },
+    texture: null, lineHeight: 1.1,
+    metrics: { get: (c: string) => ({ u: c.codePointAt(0), v: 0, w: 0.02, h: 0.05, emW: 0.4, emH: 1.1, advance: 0.5, xOffset: 0, yOffset: 0 }) },
   }),
 }));
 
