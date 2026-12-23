@@ -675,7 +675,9 @@ mod resolution_gpu_tests {
         };
         let groups: Vec<i32> = (0..n).map(|i| (i / SIZE) as i32).collect();
         let regions: Vec<i32> = (0..n).map(|i| (i / (SIZE * GROUPS)) as i32).collect();
-        let _cuda = cust::quick_init().expect("CUDA device");
+        // Kept for the life of the process: releasing it would pull the primary context from
+        // under the tests that follow.
+        std::mem::forget(cust::quick_init().expect("CUDA device"));
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
