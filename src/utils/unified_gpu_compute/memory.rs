@@ -76,6 +76,8 @@ impl UnifiedGPUCompute {
                 z.len()
             ));
         }
+        // The grid, if there is one, was built over the positions this replaces.
+        self.spatial_grid_current = false;
 
         if x.len() < self.allocated_nodes {
             let mut padded_x = x.to_vec();
@@ -457,15 +459,15 @@ impl UnifiedGPUCompute {
         );
 
         // cell_start/cell_end are per-frame scratch: every physics step zeroes
-        // them from zero_buffer and refills them with compute_cell_bounds_kernel,
+        // them and refills them with compute_cell_bounds_kernel,
         // so there is nothing to carry across a resize. Allocate fresh zeroed
         // buffers into temporaries first, then commit all bookkeeping together.
         //
         // The previous implementation copied the old contents back with a
         // length-checked copy that REQUIRES src.len() == dest.len(); on a real
         // growth (e.g. 32768 → 2097152) that check failed and the `?` aborted
-        // mid-resize, leaving cell_start/cell_end grown but max_grid_cells and
-        // zero_buffer stale at the old size. The next grid kernel then indexed
+        // mid-resize, leaving cell_start/cell_end grown but max_grid_cells
+        // stale at the old size. The next grid kernel then indexed
         // the grown buffer with the stale dimension → out-of-bounds write → a
         // sticky CUDA illegal-memory-access that poisoned the context and froze
         // the whole physics pipeline.
@@ -488,7 +490,6 @@ impl UnifiedGPUCompute {
 
         let old_memory = self.total_memory_allocated;
         self.max_grid_cells = new_size;
-        self.zero_buffer = vec![0i32; new_size];
         self.resize_count += 1;
         self.total_memory_allocated = Self::calculate_memory_usage(
             self.allocated_nodes,
@@ -527,6 +528,7 @@ impl UnifiedGPUCompute {
     pub fn resize_buffers(&mut self, new_num_nodes: usize, new_num_edges: usize) -> Result<()> {
         self.invalidate_node_indexed_state();
         self.graph_fingerprint = None;
+        self.spatial_grid_current = false;
 
         if new_num_nodes <= self.num_nodes && new_num_edges <= self.num_edges {
             self.num_nodes = new_num_nodes;
@@ -747,6 +749,34 @@ impl UnifiedGPUCompute {
         }
         self.write_module_global(c"g_edge_rest_snapshot", &raw)?;
         self.edge_rest_bound.store(raw, Relaxed);
+        Ok(())
+    }
+
+    /// Point the force kernels' `g_force_extras` at `extras`. Like [`Self::bind_edge_rest`], it
+    /// writes only on change, so a steady layout costs nothing and a re-allocated buffer is
+    /// picked up by the next launch. Every launch binds first, so a stale address is never read.
+    pub(crate) fn bind_force_extras(&mut self, extras: super::types::ForceExtras) -> Result<()> {
+        if self.force_extras_bound != extras {
+            self.write_module_global(c"g_force_extras", &extras)?;
+            self.force_extras_bound = extras;
+        }
+        Ok(())
+    }
+
+    /// Take the temperature back to its full setting at the next integrated step (a reheat).
+    pub fn restart_annealing(&mut self) {
+        self.annealing = None;
+    }
+
+    /// Count the temperature decay from this step if the temperature or cooling rate changed, or
+    /// a restart was asked for. `params.iteration` stays the lifetime step counter, which
+    /// constraint ramps and the noise sequence depend on.
+    pub(crate) fn sync_anneal_start(&mut self, temperature: f32, cooling_rate: f32) -> Result<()> {
+        let wanted = Some((temperature, cooling_rate));
+        if self.annealing != wanted {
+            self.write_module_global(c"g_anneal_start", &self.iteration)?;
+            self.annealing = wanted;
+        }
         Ok(())
     }
 

@@ -42,7 +42,6 @@ How to use specific client and graph capabilities.
 | [Hierarchy Integration](features/hierarchy-integration.md) | Wire the class-hierarchy tree visualisation into the graph canvas. |
 | [Intelligent Pathfinding](features/intelligent-pathfinding.md) | Run semantic pathfinding that weights traversal by query relevance and graph semantics, not just hop count. |
 | [Local File Sync Strategy](features/local-file-sync-strategy.md) | Apply the two-pass parser, visibility classification, and Pod-first graph-commit saga. |
-| [System Health Monitoring](features/monitoring.md) | Use the HealthDashboard to track component health, physics status, and the MCP relay. |
 | [Natural Language Queries](features/natural-language-queries.md) | Translate plain-English questions into graph queries via LLM-powered semantic understanding. |
 | [Nostr Authentication](features/nostr-auth.md) | Enforce NIP-07/NIP-98 browser-extension authentication before application access. |
 | [Onboarding](features/onboarding.md) | Start, skip, and restart the welcome tour, and understand how tour state persists. |
@@ -50,7 +49,6 @@ How to use specific client and graph capabilities.
 | [Stress Majorisation](features/stress-majorization-guide.md) | Configure and wire the stress-majorisation layout optimisation. |
 | [Voice Integration](features/voice-integration.md) | Configure the STT/TTS voice pipeline. |
 | [Voice Routing](features/voice-routing.md) | Route multi-user voice through the LiveKit SFU with push-to-talk and spatial audio for agents. |
-| [Workspace Management](features/workspace.md) | Create, organise, and restore named graph configurations with the Workspace Manager. |
 
 ---
 

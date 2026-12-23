@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.8
+version: 0.4.9
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.9 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.4.8 (2026-12-21): Workspace count is 19 members (visionclaw-backup added); query-string token note corrected; Agentbox item removed."
   - "0.4.7 (2026-11-23): Jev note corrected: VISIONCLAW_JEV_ALLOW_CLOUD defaults to 0 since the 2026-11-16 owner ruling (local-only items fall back unless the backend is declared local), not 1. Known divergences: Oxigraph backup tool and periodic checkpoint are on main (ADR-2103). No invariant changed. Verified at 4900ec60b."
   - "0.4.6 (2026-11-07): crate census corrected: eighteen workspace members (Cargo.toml:2-21), visionclaw-splat (ADR-2170, a leaf) added to the list and to layer_direction.rs ALLOWED, where its absence had failed the rust-cpu gate. Citation refresh; no invariant changed."
@@ -54,7 +55,7 @@ shared agentbox proxy (`agentbox:8094`, the selected backend; amended 2026-10-30
 local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
-authenticated edge suggestions without reviving the unused enrichment writer.
+authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.
 Automatic outcome thresholds remain unset pending calibration. Activation is
 live since the 2026-10-30 host recreate (ADR-2148 close-out; dev profile). Since the
 2026-11-16 owner ruling (ADR-2148 amendment, `9450923f9`) the cloud path is off by
@@ -69,21 +70,21 @@ Persistence is embedded, not networked. Neo4j is fully removed — no `neo4rs` o
 `neo4j` dependency exists in `Cargo.toml` (grep returns nothing; legacy ADR-132).
 
 - **Oxigraph** (RocksDB-backed SPARQL 1.1 quad store) is the canonical knowledge
-  graph + ontology store. `oxigraph = { version = "0.4" }`, `Cargo.toml:80`;
-  default features include `persistence-oxigraph`, `Cargo.toml:249,268`. Opened
+  graph + ontology store. `oxigraph = { version = "0.4" }`, `Cargo.toml:97`;
+  default features include `persistence-oxigraph`, `Cargo.toml:260,278`. Opened
   once at `data/oxigraph` and shared by both repositories:
   `OxigraphOntologyRepository::open(...)` then
-  `OxigraphGraphRepository::from_store(store.clone())` — `src/app_state.rs:449-456`.
+  `OxigraphGraphRepository::from_store(store.clone())` — `src/app_state.rs:440-463`.
 - **SQLite** carries all non-triple state, one DB file per single-writer domain
   under `data/`:
-  - `settings.sqlite3` — settings + RBAC role store, `src/app_state.rs:459-465`.
+  - `settings.sqlite3` — settings + RBAC role store, `src/app_state.rs:466-471`.
   - `enrichment.sqlite3` — durable `EnrichmentProposal` lifecycle, isolated writer,
-    `src/app_state.rs:472-481`.
-  - `liveness.sqlite3` — liveness/canary rows, `src/app_state.rs:487-491`.
-  - `kpi.sqlite3` — KPI snapshot + lineage, `src/app_state.rs:517-522`.
+    `src/app_state.rs:479-484`.
+  - `liveness.sqlite3` — liveness/canary rows, `src/app_state.rs:505-510`.
+  - `kpi.sqlite3` — KPI snapshot + lineage, `src/app_state.rs:535-540`.
   - `shares.sqlite3` — graph shares (`/api/graph-export/share`), one store for every
-    actix worker, `src/app_state.rs:503-510`; the handler is built once before
-    `HttpServer::new` (`src/main.rs:999-1002`).
+    actix worker, `src/app_state.rs:542-548`; the handler is built once before
+    `HttpServer::new` (`src/main.rs:943-948`).
 - **Storage root**: `DATA_DIR` (default `./data`), mounted from the Docker named
   volume `visionclaw-data:/app/data` (`docker-compose.unified.yml:95,190,303`);
   `DATA_ROOT=/app/data` in production, `docker-compose.unified.yml:172`.
@@ -97,7 +98,7 @@ server behind nginx:
 - **actix backend** — `SYSTEM_NETWORK_PORT` default `4000`
   (`docker-compose.unified.yml:8`); health `GET /api/health`
   (`docker-compose.unified.yml:26,215`). Started via `HttpServer::new`,
-  `src/main.rs:959`.
+  `src/main.rs:948`.
 - **nginx** — dev `3001` (`DEV_NGINX_PORT`, `docker-compose.unified.yml:204`);
   production readiness `GET /readyz` on `3001` (`:304`).
 - **Vite** — dev server `5173` (`VITE_DEV_SERVER_PORT`,
@@ -153,15 +154,11 @@ declared layer. One exception stands, as an open item of ADR-2005: `vault` may u
 server crate behind its `apply` feature, which must stay optional and off by default.
 `visionclaw-domain` may use the leaf `vault-core` (ADR-2221).
 
-**Actor extraction is unfinished**: `src/actors/*.rs` holds **25** actor
-source files while `crates/visionclaw-actors/src` holds **10** counted
-recursively (3 at the top level — `lib.rs`, `supervisor.rs`, `voice_commands.rs` —
-plus 7 under `messages/`). The live supervisor
-tree still runs from `src/actors/`, not the crate (64 `.rs` files recursively, counted 2026-11-06). The count
-was 25, fell to 23 when `ADR-2045` deleted the two dead supervision files, and is 25 again
-(new files include `position_stream.rs`, ADR-2141, and `agent_demo_director.rs`, ADR-2142, both
-in the root), so the extraction gap has widened, not narrowed. The crate still carries its own copy
-of `supervisor.rs`, which the root crate no longer has, and `voice_commands.rs` exists in
+**Actor extraction is unfinished**: `src/actors/*.rs` holds **24** actor
+source files while `crates/visionclaw-actors/src` holds **9** counted
+recursively (2 at the top level — `lib.rs`, `voice_commands.rs` —
+plus 7 under `messages/`), counted 2026-12-23. The live supervisor
+tree runs from `src/actors/`, not the crate. `voice_commands.rs` exists in
 both trees. `protected_settings_actor.rs`, formerly in both, was deleted from both on
 2026-11-06 (dead: started, never addressed).
 
@@ -171,24 +168,22 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:422`, `impl Actor` at `:1281`), started
-at `src/app_state.rs:807-809` over the Oxigraph-backed repository. It self-wires
-its children in `initialize_actors` and owns the position-broadcast path:
-`GraphStateActor` (`graph_state_actor.rs:834`) →
-`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1084`) →
-`ClientCoordinatorActor` (`client_coordinator_actor.rs:1151`) for WebSocket push
-(`graph_service_supervisor.rs:2010,2025`). The live `ClientCoordinatorActor` is
-started directly in `AppState` (`src/app_state.rs:709`) and rebound into the
-supervisor via `SetClientCoordinatorAddr` (`src/app_state.rs:944` region) because
-the supervisor's own child has an empty client registry. Peer actors started in
-`AppState`: `MetadataActor` (`:802`), `AgentBeamActor` (`:719`, fans 0x23 agent
-frames), plus `OntologyActor`, `SemanticProcessorActor`, `MetadataActor`,
+(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:653`), started
+at `src/app_state.rs:864-871` over the Oxigraph-backed repository. It starts
+its children in `start_children` and owns the position-broadcast path:
+`GraphStateActor` (`graph_state_actor.rs:689`) →
+`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1063`) →
+`ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
+(`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
+register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
+`AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
+frames), plus `OntologyActor`, `MetadataActor`,
 `OptimizedSettingsActor`, `WorkspaceActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
 `DecisionElevationActor`, `VoiceInterfaceActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).
-`SemanticProcessorActor` is started by `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:719`), not by `AppState`; `MultiMcpVisualizationActor` is declared in `src/actors/mod.rs` but started nowhere in `src/` (2026-09-06 grep) — a removal candidate for the next dead-code pass.
+`/api/semantic/*` has no actor: `semantic_handler.rs` runs the CPU analytics over the
+caller's view on a blocking thread, and answers 501 for an algorithm with no implementation.
 
 `GraphServiceSupervisor` is now the **only** supervision mechanism. Two others existed and both
 were dead; `ADR-2045` removed them. A generic restart supervisor (`SupervisorActor`, formerly
@@ -198,15 +193,18 @@ drain/`InitiateGracefulShutdown` path, but `SupervisorActor::new` was called onl
 `Escalate` arm only logged because the type carried no parent field. Its one non-test coupling was
 `GraphServiceSupervisor`'s `parent_supervisor` field, settable only by `SetParentSupervisor` —
 which nothing ever sent, so the field was permanently `None` and the escalation branch always took
-the stop path; field, message, handler and branch were removed with the file, and `Escalate` now
-states that it is the top of the tree. A second, fully independent mechanism,
+the stop path; field, message, handler and branch were removed with the file. A second, fully independent mechanism,
 `ActorLifecycleManager` (formerly `src/actors/lifecycle.rs`) with its own
 `PhysicsOrchestratorActor`/`SemanticProcessorActor` pair,
 `initialize_actor_system`/`shutdown_actor_system` and a health monitor, was never called from
 anywhere and was removed entirely.
 
+`GraphServiceSupervisor` reports, it does not restart (ADR-2045 amendment, 2026-12-23). Every 30 s
+it checks that each child's address is still connected. A child that has stopped is logged once and
+added to `AppState::degraded_reason`, so `/readyz` answers 503 until the server is restarted.
+
 **GPU tree** — root `GPUManagerActor` (`src/actors/gpu/gpu_manager_actor.rs:57`,
-`impl Actor` at `:146`), started at `src/app_state.rs:943` when GPU is enabled.
+`impl Actor` at `:146`), started at `src/app_state.rs:988` when GPU is enabled.
 Refactored from a "God Actor" into a coordinator that spawns four subsystem
 supervisors (`gpu_manager_actor.rs:88-123`), documented in `gpu/mod.rs:1-33`:
 
@@ -248,7 +246,7 @@ in a final pass (`:341-352`), rebuilds the OWL assert graph
 `urn:ngm:graph:ontology:assert` (`:917`), and runs reasoning + persists inference
 via `store_inference_results()` (`:1147`). The service is wired to
 `GPUManagerActor` so `POST /api/admin/sync` can dispatch semantic constraints to
-the GPU (`src/main.rs:449-457`; registered `src/app_state.rs:990-996`). Positions
+the GPU (`src/main.rs:518-519`; registered `src/app_state.rs:997-1003`). Positions
 then flow GPU → `ForceComputeActor` broadcast → `PhysicsOrchestratorActor` →
 `ClientCoordinatorActor` → WebSocket binary.
 
@@ -269,7 +267,7 @@ kernels are Partial — see divergences.
 The canonical node-data encoder is `src/utils/binary_protocol.rs` in the webxr
 crate. One **52-byte** `WireNodeDataItemV3` frame, version byte `0x03`,
 `centrality@48`, stride 52 (`struct WireNodeDataItemV3` at
-`src/utils/binary_protocol.rs:41-51`, `WIRE_V3_ITEM_SIZE == 52` at `:72-82`).
+`src/utils/binary_protocol.rs:40-50`, `WIRE_V3_ITEM_SIZE == 52` at `:69-90`).
 The `visionclaw-protocol` crate's own `binary_protocol` module was removed as a
 stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
@@ -395,7 +393,7 @@ default via compose**: the structural code default for `RBAC_PUBLIC_READS` is
 sets `RBAC_PUBLIC_READS=1`, `:94` sets `RBAC_ALLOW_OWNERLESS=1`, and an unassigned
 authenticated pubkey resolves to `Editor` — the resolution is
 `UserRole::default_authenticated()` (`src/models/rbac.rs:70`), reached from
-`parse_default_role` for both unset and empty (`role_store.rs:197-198`).
+`parse_default_role` for both unset and empty (`role_store.rs:296-297`).
 `PUBKEY_VISIBILITY_FILTER` defaults `1` in compose (`:107`); the code-level demo
 read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
 
@@ -431,7 +429,7 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   has no reverse tombstone to RuVector — deletion does not revoke agent memory.
 - **No estate-wide erasure/backup design**: `scripts/backup-sqlite.sh` covers
   SQLite only. Oxigraph now has a point-in-time backup (corrected 2026-11-23): the
-  server checkpoints the store every 6 hours (`src/main.rs:750-759`, on by default in
+  server checkpoints the store every 6 hours (`src/main.rs:717-721`, on by default in
   `docker-compose.unified.yml:26-28`) and `crates/visionclaw-backup` (ADR-2103, on main
   since `4f02b817c`) dumps and restores it; the repository schedules nothing, the host
   runs a nightly timer. Still missing: cross-store consistent restore and a ratified
@@ -495,7 +493,7 @@ ADR-2008 is partial: normal development startup uses a timestamp-gated superviso
 
 ## Remediation — 2026-09-05
 
-- ADR-2045 — removed both dead supervision mechanisms. `src/actors/lifecycle.rs` (`ActorLifecycleManager`, `initialize_actor_system`, `shutdown_actor_system`) had no coupling and went first. `src/actors/supervisor.rs` (the generic `SupervisorActor`, `ActorFactory`, `SupervisedActorTrait`, `SupervisionStrategy`, `ActorFailed`, `InitiateGracefulShutdown`) followed once its one non-test coupling was resolved: `GraphServiceSupervisor` held a `parent_supervisor: Option<Addr<SupervisorActor>>` field settable only by `SetParentSupervisor`, which nothing ever sent — so the field was permanently `None` and the `Escalate` branch always took the stop path. The field, the message, its handler and the unreachable escalation branch were removed with it, and `Escalate` now states plainly that it is the top of the tree. `GraphServiceSupervisor` is the sole supervision path.
+- ADR-2045 — removed both dead supervision mechanisms. `src/actors/lifecycle.rs` (`ActorLifecycleManager`, `initialize_actor_system`, `shutdown_actor_system`) had no coupling and went first. `src/actors/supervisor.rs` (the generic `SupervisorActor`, `ActorFactory`, `SupervisedActorTrait`, `SupervisionStrategy`, `ActorFailed`, `InitiateGracefulShutdown`) followed once its one non-test coupling was resolved: `GraphServiceSupervisor` held a `parent_supervisor: Option<Addr<SupervisorActor>>` field settable only by `SetParentSupervisor`, which nothing ever sent — so the field was permanently `None` and the `Escalate` branch always took the stop path. The field, the message, its handler and the unreachable escalation branch were removed with it, which left `Escalate` as the top of the tree. `GraphServiceSupervisor` remained the only supervisor of the graph services; its own restart and `Escalate` code, which nothing reached, was removed on 2026-12-23 (see the ADR-2045 amendment under "Graph/service tree" above).
 - ADR-2046 — removed the dead `SettingsActor` (`src/settings/settings_actor.rs`, never started outside its own disabled test), the already-disabled `src/handlers/tests/settings_tests.rs`, and six orphaned `src/config/*.rs` copies (`field_mappings.rs`, `physics.rs`, `services.rs`, `system.rs`, `validation.rs`, `xr.rs`) not declared in `src/config/mod.rs`; `OptimizedSettingsActor` and `crates/visionclaw-domain/src/config/*` remain the sole live definitions.
 - ADR-2043 — the ADR-2003 full-disclosure flag pair (`RBAC_PUBLIC_READS=1` with `PUBKEY_VISIBILITY_FILTER=0`) is now rejected at boot on its own terms, unconditionally, rather than only as drift from a *declared* profile. The shipped `demo-open` compose posture is unaffected and a test asserts that for all three ratified profiles.
 - ADR-2044 — session credentials fail closed and expire identically on every transport. `NostrService::get_session` enforced no expiry at all while `validate_session` did, so a WebSocket token outlived its REST equivalent indefinitely; both now share one `session_is_fresh` rule. `/ws/client-messages` resolves its token through the session realm instead of checking non-emptiness. Partial: the same defect in `mcp_relay_handler` and `multi_mcp_websocket_handler` is routed to the estate lead.
@@ -506,5 +504,10 @@ ADR-2008 is partial: normal development startup uses a timestamp-gated superviso
 - ADR-2098 — `SOLID_POD_URL` names an endpoint that exists. Both defaults pointed at the JSS sidecar removed by ADR-032 M3 (`.github/workflows/ontology-publish.yml` had `http://jss:3030`, `env.example` had `http://visionclaw-jss:3030`); neither host resolves, so the ontology-publish deploy step could only fail DNS unless a repository variable overrode it. Both now default to `http://localhost:4000/solid` — the `/solid` scope the embedded `solid-pod-rs` actually serves on the server's own listener. The workflow's POST to `/.notifications` is annotated as a best-effort no-op on the embedded pod, where that path is a GET WebSocket upgrade, not a POST broadcast trigger.
 - ADR-2101 — decision-elevation cases have a named durable case-state authority. `DecisionElevationActor` kept every open case in two in-process `HashMap`s with no repository field at all, so a crash between the kind-31404 publish and its bookkeeping silently lost an open governance decision (the ADR-2006 `partial` gap, and the VC-24.6 diagram divergence). Cases and decisions now persist through `DecisionElevationStore` (`src/adapters/decision_elevation_store.rs`) into the same `data/enrichment.sqlite3` the `ElevationActor` uses — case rows tagged `category="decision-elevation"`, decision rows carrying the ADR-2006 signed-event correlation — written durable-first on open and durable-before-in-memory on the PR stamp; at boot a pure `plan_reconciliation` reloads every non-terminal case and re-arms the merge poll, re-opens a PR whose approval crashed before it landed, re-arms a case still awaiting a human, or expires it past a 14-day TTL with a kind-31404 receipt. A case tracking an open PR is never expired. Resuming an approval can open a duplicate PR if the previous process died between creation and the durable stamp — recorded as follow-on 1 in ADR-2101, not closed.
 - ADR-2110 — the VisionClaw judgment surfaces are instrumented against the augmentation conditions (PRD-augmentation-conditions, EXP-AC-002/004/005/006). `ElevationActor` gained the recovery posture ADR-2101 gave its sibling: `OPEN_CASE_TTL` of 14 days, boot reconciliation of durable `pending` rows through a pure `plan_elevation_reconciliation` before the first cycle, and an `elevation_expired` kind-31404 receipt with a terminal durable status that does not depend on the receipt publishing (`src/actors/elevation_actor.rs`). Before this a kind-31403 arriving after a restart hit an empty in-memory `pending` map and returned early — the human's signed decision was dropped and the row sat `pending` for ever. The EL++ consistency gate's synthetic rejection carried the *human responder's* pubkey, so a reasoner outcome counted as a human override; it now carries the reserved non-DID actor `system:whelk-gate`, which `kpi_compute` excludes from the Trust Variance human-outcome series and from both terms of HITL Precision. HITL Precision itself is computed rather than stubbed: warranted ÷ decided over human-decided cases with the denominator always reported and no value at a zero denominator. Declared `intent` is persisted verbatim on `kpi_agent_events` (`migrations/sqlite/0006_kpi_agent_event_intent.sql`) and compared with the act at `/api/trace` (`src/services/intent_match.rs`). `AgentContext.confidence` became `Option<f32>` so the elevation paths' hardcoded `0.5` no longer reaches a reviewer as the agent's own confidence. The 20-character rationale gate is enforced server-side on `apply_decision` (`src/handlers/enrichment_proposals_handler.rs`), the single core both decide routes funnel through: a `high`/`critical` case decided with an absent or too-short rationale is refused with a structured HTTP 422 before anything is minted or persisted, and is never completed for the caller. Follow-ons open, not closed: that gate reads the case's *declared* `risk_tier` rather than the forum's not-yet-landed `effective_tier`, and the approve path still trusts relay-side admission with no in-process admin allowlist (the same deepsec `acl-check` MEDIUM that stands against `DecisionElevationActor`).
-- ADR-2106 amendment (2026-10-19) — the embedded pod's ontology pull no longer writes resources sequentially. `services::ontology_pull` is generic over `OntologyPublication` (`src/services/ontology_pull.rs:30`, `:302`): container and ACL probes propagate errors and abort the pull (`:354-363`), and the resources plus manifest are published in one `publish_ontology` call (`:380`) to `PublishedStorage` (`src/services/ontology_generation.rs:33`), which stages an immutable generation and atomically switches an active pointer; the pod handler uses it as its filesystem backend (`src/handlers/solid_proxy_handler.rs:48`) and the client pins JSON-LD and Turtle reads to one generation (`schemaParser.ts:73`). Boot spawn is `src/main.rs:915`. Post-rename directory-fsync durability and old-generation garbage collection remain open (ADR-2106).
+- ADR-2106 amendment (2026-10-19) — the embedded pod's ontology pull no longer writes resources sequentially. `services::ontology_pull` is generic over `OntologyPublication` (`src/services/ontology_pull.rs:30`, `:302`): container and ACL probes propagate errors and abort the pull (`:354-363`), and the resources plus manifest are published in one `publish_ontology` call (`:380`) to `PublishedStorage` (`src/services/ontology_generation.rs:33`), which stages an immutable generation and atomically switches an active pointer; the pod handler uses it as its filesystem backend (`src/handlers/solid_proxy_handler.rs:48`) and the client pins JSON-LD and Turtle reads to one generation (`schemaParser.ts:73`). Boot spawn is `src/main.rs:864-870`. Post-rename directory-fsync durability and old-generation garbage collection remain open (ADR-2106).
 - ADR-2156 (2026-10-29) — amends ADR-2008. The dev loop's cost was the profile, not the diff detection. `[profile.dev-runtime]` (`Cargo.toml`) now overrides release's fat LTO and single codegen unit with `lto = "off"`, `codegen-units = 256` and `incremental = true`, and keeps `opt-level = 3`. `scripts/rust-backend-wrapper.sh` retries a failed build after cleaning only the root package, never with a full `cargo clean`. The root `build.rs` declares `.git/HEAD` only when it exists. Release builds are unchanged.
+
+## Retired code (ADR-2238)
+
+Deleted code in this area (server modules, client features, tests and scripts) is indexed by feature,
+with the commit to mine, in [ADR-2238](adr/ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md).

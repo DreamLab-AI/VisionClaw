@@ -1,10 +1,13 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.28
+version: 0.1.31
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.31 (2026-12-23): node holds while physics is switched off (ADR-2169 item 12); no frame changes."
+  - "0.1.30 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
+  - "0.1.29 (2026-12-23): optional `topologyRevision` on `/wss` `filter_update` and `filter_update_success`, additive; the graph is now sent before the counts; a `filter_update` that leaves out the linked-page scope keeps the session's, which starts as the stored `nodeFilter` setting; optional `lastRun` on `GET /api/analytics/communities/labels`, additive. Corrections: `0x44` is staged and not accepted by the handler; slots 28 and 32 carry no path data on the live stream; the settings protocol lives in `crates/visionclaw-protocol`. No frame layout changes."
   - "0.1.28 (2026-12-22): every socket route passes the shared check in `ws_upgrade`; `/ws/mcp-relay` has no default target; `/api/client-logs` needs a signed-in user."
   - "0.1.26 (2026-12-21): four text frames on `/wss` go only to sessions that may read their source over REST (ADR-2136): `memory_flash` to power users; `enrichment_decision`, `broker:new_case` and `broker:case_decided` to sessions the broker routes accept. Every other session received them before. No wire format changes."
   - "0.1.27 (2026-12-21): `/ws/presence` row: room admission and member cap, close codes 4403 and 4409 (ADR-2157, first step)."
@@ -37,7 +40,9 @@ sources:
   - src/utils/binary_protocol.rs
   - src/handlers/socket_flow_handler/http_handler.rs
   - src/handlers/socket_flow_handler/position_updates.rs
-  - src/protocols/binary_settings_protocol.rs
+  - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
+  - src/actors/client_coordinator_actor.rs
+  - src/handlers/socket_flow_handler/filter_auth.rs
   - src/actors/presence_actor.rs
   - src/utils/nip98.rs
   - src/main.rs
@@ -69,14 +74,14 @@ is safe. The registry below is the source of truth for tag allocation.
 
 | Tag | Name | Socket / path | Direction | Owning module (file:line) |
 |-----|------|---------------|-----------|---------------------------|
-| `0x03` | Graph position frame **V3** | `/wss` | server→client | `src/utils/binary_protocol.rs:11,43` |
+| `0x03` | Graph position frame **V3** | `/wss` | server→client | `src/utils/binary_protocol.rs` `PROTOCOL_V3`, `WireNodeDataItemV3`; decoded only, the server sends V5 |
 | `0x04` | **RETIRED — V4 delta position frame** (reserved, never reuse) | `/wss` | none | no encoder exists; decoders refuse it (ADR-2139): web `types/binaryProtocol.ts` `PROTOCOL_V4` branch, XR `DecodeError::BadVersion` |
-| `0x05` | Graph position frame **V5 envelope** (wraps V3) | `/wss` | server→client | `src/utils/binary_protocol.rs:612` (`PROTOCOL_V5` branch); `xr-client/rust/src/binary_protocol.rs:29` |
+| `0x05` | Graph position frame **V5 envelope** (wraps V3) | `/wss` | server→client | `src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data` (`PROTOCOL_V5` branch); `xr-client/rust/src/binary_protocol.rs:29` |
 | `0x34` | `BROADCAST_ACK` position acknowledgement (ADR-2141) | `/wss` | client→server | `src/utils/binary_protocol.rs` `decode_broadcast_ack`; fixture `wire_fixtures::broadcast_ack_frame` | `[0x34][u64 sequence][u32 nodes][u64 timestamp_ms]` LE, 21 bytes, **no generic header**; sent after a chunk is applied; asserted against one golden frame by the server, web and XR tests |
-| `0x23` | `AGENT_ACTION` beam event | `/wss` (fanned by ClientCoordinator) | server→client | `src/utils/binary_protocol.rs:1721` (`MessageType::AgentAction`) |
+| `0x23` | `AGENT_ACTION` beam event | `/wss` (fanned by ClientCoordinator) | server→client | `src/utils/binary_protocol.rs` (`MessageType::AgentAction`) |
 | `0x43` | Avatar pose (`OPCODE_AVATAR_POSE`) | `/ws/presence` | bidirectional | `crates/visionclaw-xr-presence/src/wire.rs:9` |
-| `0x44` | Agent co-presence (`OPCODE_AGENT_PRESENCE`) | `/ws/presence` (sibling channel) | bidirectional | `crates/visionclaw-xr-presence/src/agent_presence.rs:40` |
-| `0x05` | Settings-protocol batch message | settings binary socket (distinct) | bidirectional | `src/protocols/binary_settings_protocol.rs:211,311` |
+| `0x44` | Agent co-presence (`OPCODE_AGENT_PRESENCE`) | `/ws/presence` (sibling channel) | **staged, not accepted by the handler** | `crates/visionclaw-xr-presence/src/agent_presence.rs:40` (codec); fan-out in `presence_actor.rs` |
+| `0x05` | Settings-protocol batch message | settings binary socket (distinct) | bidirectional | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:255,383` |
 
 The trailing `0x05` row is a **separate tag space** on the settings socket and is unrelated to
 the V5 graph envelope; both are recorded here so no future allocation reuses either byte on its
@@ -84,10 +89,10 @@ own socket.
 
 ### `0x03` — Graph position frame V3 (52 bytes/node)
 
-Canonical struct `WireNodeDataItemV3` (`src/utils/binary_protocol.rs:43`). One header byte
+Canonical struct `WireNodeDataItemV3` (`src/utils/binary_protocol.rs`). One header byte
 `0x03` then N fixed **52-byte** records, little-endian throughout. Field-by-field
 (the layout comment block immediately below the `WIRE_*_SIZE` constants, cross-checked
-against `encode_node_data_with_types` and the client decoder at
+against `encode_position_frame` and the client decoder at
 `xr-client/rust/src/binary_protocol.rs`):
 
 > Citations in this section were re-derived against the working tree by ADR-2060 and then
@@ -99,32 +104,37 @@ against `encode_node_data_with_types` and the client decoder at
 | `@0`  | 4  | u32 | `id` | bits 0-25 node id; bits 26-31 type flags (below) |
 | `@4`  | 12 | f32×3 | `position` | x,y,z metres |
 | `@16` | 12 | f32×3 | `velocity` | vx,vy,vz |
-| `@28` | 4  | f32 | `sssp_distance` | defaults `f32::INFINITY` when absent (`:431`) |
-| `@32` | 4  | i32 | `sssp_parent` | defaults `-1` |
+| `@28` | 4  | f32 | `sssp_distance` | `f32::INFINITY` when absent, which is **always** on the live stream (below) |
+| `@32` | 4  | i32 | `sssp_parent` | `-1` when absent, so always on the live stream |
 | `@36` | 4  | u32 | `cluster_id` | K-means/DBSCAN, 1-based, 0=unclustered |
 | `@40` | 4  | f32 | `anomaly_score` | LOF, 0.0–1.0 |
 | `@44` | 4  | u32 | `community_id` | Louvain assignment |
 | `@48` | 4  | f32 | `centrality` | PageRank score |
 
-Total **52 bytes**. `WIRE_V3_ITEM_SIZE == 52` is locked at **compile time** by
-`const _: () = assert!(...)` (`binary_protocol.rs:90`), so changing any `WIRE_*_SIZE`
-constant fails the build rather than a test run (ADR-2057). The original unit-test
-`assert_eq!`s remain as a redundant second check (`binary_protocol.rs:1095,1191`); they are
-no longer the primary guard. The V5 sequence-prefix width is locked the same way
-(`WIRE_V5_SEQ_SIZE == 8`, `binary_protocol.rs:99`).
+**Slot 28 carries no distance.** The live `/wss` stream does not feed path results into the
+record (`client_coordinator_actor.rs`, `pump_one` passes none), so clients read `INFINITY` and
+`-1` in the two `sssp` slots. The slots stay reserved for this meaning. Path results come from
+`POST /api/analytics/pathfinding/sssp`.
 
-**Type flag bits** in the `@0` id (`binary_protocol.rs:15-26`, mirrored client-side at
+Total **52 bytes**. `WIRE_V3_ITEM_SIZE == 52` is locked at **compile time** by
+`const _: () = assert!(...)` (`binary_protocol.rs:87`), so changing any `WIRE_*_SIZE`
+constant fails the build rather than a test run (ADR-2057). The original unit-test
+`assert_eq!`s remain as a redundant second check (`binary_protocol.rs`, tests); they are
+no longer the primary guard. The V5 sequence-prefix width is locked the same way
+(`WIRE_V5_SEQ_SIZE == 8`, `binary_protocol.rs:96`).
+
+**Type flag bits** in the `@0` id (`binary_protocol.rs:14-25`, mirrored client-side at
 `xr-client/rust/src/binary_protocol.rs:37-43`): `NODE_ID_MASK = 0x03FF_FFFF` (26-bit id, max
 67,108,863); `AGENT = 0x8000_0000`; `KNOWLEDGE = 0x4000_0000`; ontology sub-types in bits 26-28
 (`CLASS 0x0400_0000`, `INDIVIDUAL 0x0800_0000`, `PROPERTY 0x1000_0000`, mask `0x1C00_0000`).
 
-The encoder strips flag bits before SSSP/analytics map lookups (`:425`) — a real bug class if
+The encoder strips flag bits before SSSP/analytics map lookups (`encode_position_frame`) — a real bug class if
 skipped, since the maps are keyed by compact id.
 
 ### `0x05` — V5 broadcast envelope
 
 Layout: `[0x05][u64 broadcast_seq LE][ V3 body ]` where the V3 body is the exact 52-byte-per-node
-stream above (no inner `0x03` header byte). Server decode at `binary_protocol.rs:612` (the `PROTOCOL_V5` match arm) skips
+stream above (no inner `0x03` header byte). Server decode in `decode_node_data` (the `PROTOCOL_V5` match arm) skips
 the 8-byte sequence then delegates to `decode_node_data_v3`. Client constants at
 `xr-client/rust/src/binary_protocol.rs:29-32` (`PROTOCOL_V5 = 0x05`, `V5_SEQ_BYTES = 8`,
 `NODE_RECORD_BYTES = 52`). The envelope is **optional** and additive: a receiver distinguishes
@@ -133,11 +143,11 @@ monotonic ordering/drop-detection handle. **This document is the owner of the V5
 legacy ADR defines it.
 
 **Client parity (ADR-2078, 2026-09-05).** All three decoders are at parity. The web client's live
-path is `client/src/types/binaryProtocol.ts:198-201,410-424` — it reads the u64 LE sequence,
+path is `openPositionFrame` (`client/src/types/binaryProtocol.ts:220-240`) — it reads the u64 LE sequence,
 rejects a frame shorter than 9 bytes (the client-side equivalent of the server's
-`payload.len() < WIRE_V5_SEQ_SIZE` reject at `binary_protocol.rs:614`), decodes the body from
+`payload.len() < WIRE_V5_SEQ_SIZE` reject in `decode_node_data`), decodes the body from
 offset 9, and surfaces the sequence as the broadcast-ack sequence at
-`client/src/store/websocket/binaryProtocol.ts:416`. The web decoder now also **declines** V2 and
+`client/src/store/websocket/binaryProtocol.ts:231`. The web decoder now also **declines** V2 and
 any unrecognised version instead of decoding them: it previously parsed 36-byte V2 records and,
 in its `default` arm, re-read an unknown frame from offset 0 as 36-byte records whenever the
 length divided by 36 — **fabricating nodes at arbitrary positions from arbitrary payloads. That
@@ -148,11 +158,11 @@ only one of the three decoders with no fixture-backed cross-check.
 
 ### `0x23` — AGENT_ACTION beam event
 
-`MessageType::AgentAction = 0x23` (`binary_protocol.rs:1792`). Frame =
+`MessageType::AgentAction = 0x23` (`binary_protocol.rs`). Frame =
 `[0x23][u16 count LE]( [u16 event_len LE][event_len bytes] )*`, each event a 15-byte header plus
 optional variable payload (`encode_agent_actions` `:1652`, `decode_agent_actions` `:1675-1697`;
 fixture `crates/visionclaw-protocol/src/wire_fixtures.rs:52`). Header
-(`AgentActionEvent`, `binary_protocol.rs:1561`, `AGENT_ACTION_HEADER_SIZE = 15` at `:1571`):
+(`AgentActionEvent` and `AGENT_ACTION_HEADER_SIZE = 15`, `binary_protocol.rs`):
 `source_agent_id u32 @0`, `target_node_id u32 @4`, `action_type u8 @8`
 (`AgentActionType` Query/Update/Create/Delete/Link/Transform, `:1534-1541`), `timestamp u32 @9` (ms),
 `duration_ms u16 @13`, then variable `payload`. Multiple actions coalesce into one frame
@@ -171,6 +181,11 @@ user_count LE]` (`src/actors/presence_actor.rs:49`, client parse
 `xr-client/rust/src/presence.rs:144`).
 
 ### `0x44` — Agent co-presence
+
+**Staged, not accepted by the handler.** The codec below and the room actor's fan-out
+(`presence_actor.rs`, `IngestAgentPresence`) are built and tested, but only tests send that message.
+`/ws/presence` decodes every binary frame as a `0x43` pose, so an inbound `0x44` is refused as a
+decode violation, and repeated ones close the session.
 
 `OPCODE_AGENT_PRESENCE = 0x44` (`agent_presence.rs:40`). Additive sibling of `0x43` carrying
 social state, not skeleton. Layout (`agent_presence.rs:19-32`): `[0x44][u16 body_len LE][u64 seq
@@ -203,6 +218,22 @@ Relay rules:
 
 A session authenticated at the upgrade now reports its pubkey to the coordinator on `SetClientId`, so pubkey scoping covers it.
 
+### `/wss` JSON text frames — node filter and `topologyRevision`
+
+| `type` | Direction | Fields | Notes |
+|--------|-----------|--------|-------|
+| `filter_update` | client → server | the filter fields, in one place: the `filter` object if there is one, else the `data` object (desktop), else the frame itself (headset). Beside them, optional **`topologyRevision`** (string) | the revision from the last `filter_update_success` whose graph the client still holds; absent, empty or not a string means none (`filter_auth.rs` `claimed_revision`). It is read only from the place the filter fields are read from: a desktop frame carries it as `data.topologyRevision`, not `data.filter.topologyRevision` |
+| `filter_update_success` | server → client | `data: {visible_nodes, total_nodes, topologyRevision?}` | ADR-2192 counts. `topologyRevision` names the graph this filter and identity yield; it is present only in the answer to a `filter_update` |
+
+Rules (`client_coordinator_actor.rs`, `answer_filter_update` and `holds_graph`):
+- The answer is `initialGraphLoad`, then the counts. If the client's revision certainly still names its graph, the answer is the counts alone. A client that sends no revision always gets the graph, as before.
+- The string is opaque. It changes when the server restarts, on every graph change, and when what this caller may see or has filtered in changes. Positions are not part of it.
+- The graph is also sent when this connection was sent a different graph since; when `enabled` and `server_remove` are both on; and when the capped load that starts each connection may have replaced the held graph.
+- Counts sent because the graph changed carry no revision, since no graph comes with them.
+- A client stores a revision only once it holds the graph it names: it applied the `initialGraphLoad` that came just before, or no graph came and the revision equals the one it sent. If it skipped that load (the desktop skips one smaller than its own graph unless removal is on), it drops its revision; otherwise every later answer would be counts alone and it would keep the old graph.
+- A client drops its revision when it clears its graph or replaces it from another source.
+- `include_linked_pages` (or `includeLinkedPages`) left out keeps the session's scope. That starts as the stored `nodeFilter.includeLinkedPages` and follows it until the client states its own. The scope decides which nodes are streamed even when `enabled` is false. The other fields left out take their shipped defaults.
+
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)
 
 Client→server frames from an **authenticated** session (an unauthenticated one is ignored with a warning).
@@ -221,7 +252,8 @@ Rules:
 - a connection holds at most **2** nodes at once (one per hand); a third `nodeDragStart` is refused with a warning;
 - any number of connections may hold different nodes at once; if two hold the **same** node the last write wins, and a release counts only from the node's current owner;
 - a hold ends on `nodeDragEnd`, after 2 s without an update (drag timeout), or when the connection closes; the node then rejoins the simulation. An explicit pin on it is untouched;
-- while any node is held, by any connection, the GPU steps every tick (no stability skip, no equilibrium pause) and the stored `globalSpeed` is floored at 2.0 (ADR-2169 decision 6, owner-accepted 2026-11-01); the same holds for 2 s after the last release. While held, an elastic spring term runs with `spring_k` and `max_force` multiplied by 20 and the Verlet integrator; at release the springs end (the node is placed, nothing pulls it back to its pre-grab shape) and Verlet runs on for the 2 s (ADR-2169 items 8 and 9). Damping is always the stored value. Every client receives the result in the ordinary position stream (V3/V5, paced per client by the ack protocol, ADR-2141); the drag path broadcasts nothing itself.
+- while physics is switched off no step runs: a held node follows the hand, every other node keeps still, and the released node stays where it was put (ADR-2169 item 12, owner-accepted 2026-12-23);
+- while physics is on and any node is held, by any connection, the GPU steps every tick (no stability skip, no equilibrium pause) and the stored `globalSpeed` is floored at 2.0 (ADR-2169 decision 6, owner-accepted 2026-11-01); the same holds for 2 s after the last release. While held, an elastic spring term runs with `spring_k` and `max_force` multiplied by 20 and the Verlet integrator; at release the springs end (the node is placed, nothing pulls it back to its pre-grab shape) and Verlet runs on for the 2 s (ADR-2169 items 8 and 9). Damping is always the stored value. Every client receives the result in the ordinary position stream (V3/V5, paced per client by the ack protocol, ADR-2141); the drag path broadcasts nothing itself.
 
 ### Second producer: Codescape (`:4100`, ADR-2143)
 
@@ -261,15 +293,15 @@ layout comes from the `visionclaw-wire` crate, which `visionclaw-protocol` re-ex
 
 ### REST + WebSocket endpoints and auth
 
-Routes registered in `src/main.rs:1093-1123`:
+Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 
 | Path | Method | Auth | Notes |
 |------|--------|------|-------|
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
-| `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`main.rs:1097`) |
-| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`main.rs:1103` route → handler `ws_presence`; state built at `:870-875`) | `0x43`/`0x44` traffic |
+| `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
+| `/ws/presence` | WS | `NostrIdentityVerifier` proves the key, then `RoomAdmission` decides on private rooms (close 4403) and the room's member cap applies (close 4409) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
 | `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
-| `/healthz`, `/readyz` | GET | none (probes) | `main.rs:1093-1094` |
+| `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
 | `/api/memory-cloud` | GET | `PowerUser` in handler (`require_power_user`, `memory_cloud_handler.rs:65`), regardless of `RBAC_PUBLIC_READS`; `VISIONCLAW_DEV_MODE=1` admits every caller as a power user in debug and `dev-auth` builds only (a release build refuses to boot with it set) | live stratified snapshot JSON (ADR-2133); 503 without `RUVECTOR_PG_CONNINFO`; rows past `metadata.expires_at` are never counted, sampled or searched |
 | `/api/memory-cloud/vectors?snapshot=<id>` | GET | as above | `application/octet-stream`, LE f32 `count*dim`, unit rows, snapshot row order; 409 on a stale id |
@@ -277,13 +309,13 @@ Routes registered in `src/main.rs:1093-1123`:
 | `/api/memory-cloud/health` | GET | `PowerUser` in handler (as above), not the central read policy | always 200; aggregates only, excluded namespaces omitted, cached recall probe |
 | `/api/memory-flash`, `/api/memory-flash/batch` | POST | central `/api` policy | `{key, namespace?, action?, agentId?}` (batch: `{events: [...]}`) → `memory_flash` text frame `{type, data: {key, namespace, action, timestamp, agentId?}}` to the sessions that may read the memory cloud (power users; the frame carries the memory key, ADR-2136); `agentId` (an agent wire id, flag bits allowed) is relayed only when given and names the agent the clients drift towards the memory cloud (ADR-2135) |
 | `/api/analytics/cycles[?edgeType=<type>\|all]` | GET | public read inside the `/analytics` scope (`mutations_only`) | `{nodeCount, edgeCount, edgeFilter, cyclicNodeIds, components}`; default = edges asserting subClassOf (`Edge::asserts_subsumption`, the DAG ranker's predicate); `layout::scc` shared with the CPU layout engine (ADR-2138) |
-| `/api/analytics/communities/labels` | GET | public read inside the `/analytics` scope (`mutations_only`); `OptionalAuth`, computed over `caller_view` | `{generation, communities:[{communityId, stableId, size, coreSize, coreIds[], label, terms[], domainMix[{domain,share}], crossDomain, exemplars[{id,label}], hasHull}]}`. `communityId` is the wire `community_id` (offset 44) of the run the client holds; `generation` counts detection runs since start and `size` is the caller's own member count, so a client applies an entry only when `size` equals its local count for that id and ignores a response older than the one applied. `coreIds` are the members whose 15 nearest layout neighbours are >=50% the same community (topology fallback when positions are unusable); `hasHull` is `coreSize > 5`. Labels: c-TF-IDF over member label+definition (English plural stemming, uni+bigrams, top 3). 20 s per-(generation, caller) cache (ADR-2206) |
+| `/api/analytics/communities/labels` | GET | public read inside the `/analytics` scope (`mutations_only`); `OptionalAuth`, computed over `caller_view` | `{generation, communities:[{communityId, stableId, size, coreSize, coreIds[], label, terms[], domainMix[{domain,share}], crossDomain, exemplars[{id,label}], hasHull}], lastRun?}`. Optional `lastRun` `{algorithm, resolution, modularity, accepted, communityCount, unassignedCount, computedAt, executionPath}` describes the detection run; it is absent from servers that do not record one, so a client must not require it. `communityId` is the wire `community_id` (offset 44) of the run the client holds; `generation` counts detection runs since start and `size` is the caller's own member count, so a client applies an entry only when `size` equals its local count for that id and ignores a response older than the one applied. `coreIds` are the members whose 15 nearest layout neighbours are >=50% the same community (topology fallback when positions are unusable); `hasHull` is `coreSize > 5`. Labels: c-TF-IDF over member label+definition (English plural stemming, uni+bigrams, top 3). 20 s per-(generation, caller) cache (ADR-2206) |
 
 **RBAC posture (open by *deployment*, fail-closed in code).** `RbacGate` middleware enforces
 Owner>Admin>Editor>Viewer on NIP-98 pubkeys. The enforcement code **fails closed**:
 `public_reads_enabled()` returns `false` when `RBAC_PUBLIC_READS` is unset
 (`src/middleware/rbac_gate.rs:116-128`, `unwrap_or(false)` — its own doc-comment states this), and
-startup **aborts** with no Owner assigned unless `RBAC_ALLOW_OWNERLESS=1` (`main.rs:717-737`,
+startup **aborts** with no Owner assigned unless `RBAC_ALLOW_OWNERLESS=1` (`main.rs:746-768`,
 `RBAC_ALLOW_OWNERLESS_ENV` at `src/services/role_store.rs:33`). The permissive posture is therefore
 a *deployment* choice, not a structural code default: the shipped compose sets reads default-on via
 `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"` (`docker-compose.unified.yml:78`), and an unassigned
@@ -324,17 +356,17 @@ ignore `provenance`; nothing is removed.
 
 Legacy ADR-061 mandated "one binary protocol, no versioning". That doctrine is retired: the wire
 already versions itself via the leading tag byte, and the decoder branches on it
-(`binary_protocol.rs:608-622`). The live, enforced policy is:
+(`binary_protocol.rs`, `decode_node_data`). The live, enforced policy is:
 
 1. **Tag byte is the version.** Every graph frame's first byte selects the codec: `0x03` (bare
    V3) or `0x05` (V5 envelope + V3 body). Receivers MUST branch on byte 0 and MUST reject unknown
-   tags with an explicit error, never a silent reinterpret (`:621`, client `BadVersion` at
+   tags with an explicit error, never a silent reinterpret (`decode_node_data`, client `BadVersion` at
    `xr-client/rust/src/binary_protocol.rs:54`).
 2. **Additive envelopes only.** A new envelope (like V5) wraps an existing body rather than
    re-laying fields. The inner body layout is frozen once shipped; new per-node analytics extend
    the record only by a new tag with a new documented length.
 3. **Fixed record length is a hard invariant.** Payload length not divisible by the record size
-   is a decode error (`:631`, client `Misaligned` at `xr-client/.../binary_protocol.rs:56`), so a
+   is a decode error (`decode_node_data_v3`, client `Misaligned` at `xr-client/.../binary_protocol.rs:56`), so a
    length change cannot be silently absorbed.
 4. **Removed versions fail loud.** V1 and V2 return explicit "upgrade client" errors
    (`:610-611`); they are not silently accepted.
@@ -369,7 +401,7 @@ already versions itself via the leading tag byte, and the decoder branches on it
   **Caution (ADR-2060):** this hazard has already caused one documentation error —
   `BASELINE-architecture.md` cited the *settings* `0x05` as the graph V5 envelope. When citing
   `0x05`, always name the socket.
-- **Settings binary protocol** (`src/protocols/binary_settings_protocol.rs`) is a separate framed
+- **Settings binary protocol** (`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs`) is a separate framed
   protocol not yet fully enumerated here; fold it into this registry in a future revision.
   **Open** — unchanged by the 2026-09-05 remediation.
 - **TypeScript client wire parity.** The web client (`client/src/services/binaryProtocol/`) has no
@@ -422,7 +454,7 @@ This registry tabulates binary tags, not Nostr kinds. Kinds used by the estate a
 - **Visibility parity (precondition of ADR-2184, verified 2026-11-06).** REST graph reads and `/wss` `initialGraphLoad` apply one policy, `visionclaw_domain::utils::visibility_filter::visible_subgraph` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:184`), built on `node_is_visible` (`:173`) and `NodeVisibility::of_node` (`:101`), the only reader of the `public` and `owner_pubkey` keys. With `PUBKEY_VISIBILITY_FILTER` on (the default), a caller sees the public nodes and their own private nodes, nothing else. Edges survive only when both endpoints do, and a `metadata` row survives only when a visible node names it. A bad or absent credential reads as anonymous (`OptionalAuth`). The `/wss` side is `initial_graph_load_projection` (`src/handlers/socket_flow_handler/types.rs:488`). On the REST side, `/data` applies it in `graph_data_projection` (`src/handlers/api_handler/graph/mod.rs:306`), and `caller_view` (`src/handlers/graph_access.rs:23`, imported into `graph/mod.rs`) applies it for `/data/paginated` (whose counts are computed after the gate), `/refresh`, `/positions`, `/fold` (a gated view never enters the shared plan memo), `/node/{id}/relations` (a node the caller cannot see is a 404), `/node/{id}/expand` and `/query/pattern`. Outside `/api/graph`, the same `caller_view` (`src/handlers/graph_access.rs`) gates graph export and share, semantic pathfinding (path, query and chunk traversal), analytics cycles and point-to-point pathfinding. Evidence: `handlers::api_handler::graph::visibility_parity_tests`, three callers over one fixture, red before the fix and green after.
 - **Gated analytics shapes (0.1.18).** For a caller whose view hides nodes (`PUBKEY_VISIBILITY_FILTER` on, at least one node hidden), `POST /api/analytics/pathfinding/sssp` returns `result.distances` as an object keyed by node id holding only visible nodes reachable within `maxDistance` (unreachable and capped nodes are absent, never `INFINITY`/`f32::MAX`), and `POST /api/analytics/pathfinding/connected-components` returns `result.labels` as an object keyed by visible node id with component labels numbered densely from 0 in order of each component's smallest member. Every other field keeps its name. A caller who sees every node gets the actor's per-index arrays unchanged (`SsspPayload`/`ComponentsPayload`, `src/handlers/api_handler/analytics/pathfinding.rs`; tests `gated_sssp_json_names_only_visible_reachable_ids`, `gated_components_json_labels_only_visible_ids_densely`). Graph-view node ids are still compact `0..N-1` with gaps where nodes are hidden; that residual (a count of hidden nodes) is documented, not renumbered. **Wire slot 28 (SSSP distance).** No viewer receives per-node SSSP: the live `/wss` broadcaster encodes slot 28 with no SSSP map (`sssp_data = None` in `client_coordinator_actor.rs`), so every viewer gets `(INFINITY, -1)`. The shared `node_sssp` map that `ShortestPathActor` used to fill, and `SetNodeSSSP` that delivered it, were removed on 2026-11-06 with their only reader, the never-constructed `FastWebSocketServer`. Every SSSP run, GPU or CPU, is returned to its caller only. The slot itself is frozen wire and is unchanged; filling it again would need a per-viewer gate.
 - **Gated analytics shapes (0.1.20).** For a caller whose view hides nodes, every per-node analytics answer is computed on the CPU over that view (`src/handlers/api_handler/analytics/visible_analytics.rs`) and names visible node ids only; ungated callers keep the actor's shapes byte for byte. `POST /api/analytics/community/detect` returns communities from modularity local moving over the view, `label` `Community 0..k-1` numbered densely, `modularity` and each `modularityContribution` over the view, `algorithm: "louvain_local_moving"` and `executionPath: "CpuVisibleSubgraph"` (test `communities_and_modularity_are_computed_over_the_view`). `POST /api/analytics/pagerank/compute` returns `result.pagerank_values` as an object keyed by visible node id (no `null` slot for a hidden node) with `top_nodes`, `stats` and `execution_path` over the view; `GET /pagerank/result` answers a gated caller `cached: false` (test `pagerank_is_computed_over_the_view_and_keyed_by_visible_id`). `POST /api/analytics/pathfinding/apsp` returns `node_ids` (visible, ascending), `landmarks` (visible ids, at most 256) and `landmark_distances`, a row-major `landmarks x node_ids` matrix of exact distances over the view (`null` when unreachable); the pair bound `min_l d(l,i) + d(l,j)` is left to the client, so a gated call is linear in the view, never `n x n` (test `apsp_rows_are_visible_ids_and_never_route_through_a_hidden_node`). `POST /api/semantic/communities` and `/semantic/shortest-path` answer over the view: modularity is the view's, and a visible target reachable over visible edges keeps its visible distance and path (tests `gated_communities_and_modularity_are_the_views`, `a_visible_target_behind_a_hidden_shortcut_keeps_its_visible_distance`). `GET /api/semantic-forces/hierarchy-levels` returns `nodeLevels` keyed by visible node id with `maxLevel`/`levelCounts` recounted. Parity tests pairing a hidden node with an absent one: `a_hidden_page_is_listed_exactly_as_a_page_that_does_not_exist` (`/api/pages`), `a_hidden_node_reads_in_insights_exactly_as_an_absent_one`, `a_hidden_node_reads_in_hierarchy_levels_exactly_as_an_absent_one`, `a_constraint_on_a_hidden_node_reads_exactly_as_one_that_does_not_exist`, `a_hidden_node_counts_exactly_as_one_that_does_not_exist` (`refresh_graph`, `state_sync`), `a_hidden_node_shapes_no_positions_aggregate`, `agent_actions_on_a_private_node_reach_only_sessions_that_may_see_it` (`0x23`), `a_definition_never_names_a_hidden_page`.
-- **Temporal columns (landed).** A node built from the `Metadata` store (`metadata.json`) carries `last_modified` and `last_commit` in its `metadata` map, as RFC 3339 UTC strings (whole seconds, `Z`, for example `2026-11-06T09:30:00Z`), and `change_count` as a base-10 integer string. The keys appear on both `/api/graph/data` and `initialGraphLoad`. A key whose `Metadata` field is absent is omitted. One writer serves every source: `TemporalKeys::write` (`crates/visionclaw-domain/src/models/metadata.rs`), with one rule, a present value writes its key and an absent one removes it; `Metadata::temporal_keys` and `PageHistory::temporal_keys` only build its input (2026-11-06; before that the corpus sync had a second writer, `PageHistory::write_keys`). It is called from the start-up load (`FileService::load_graph_from_files`, whose node metadata round-trips through Oxigraph) and from the `GraphStateActor` Metadata builders (`src/actors/graph_state_actor.rs:593`, `:693`, `:717`). **Corpus sync nodes.** A page synced from the local vault (`CORPUS_SOURCE=local`, the default) carries all three keys from its real git history: one `git log` over the vault per sync gives the newest commit time (`last_commit`, and `last_modified` set to it) and the number of commits that touched the page (`change_count`, renames not followed). A page synced from GitHub (`CORPUS_SOURCE=github`, the production default) gets the same keys from batched GraphQL `history(path:)` queries (100 paths per query, 1 rate-limit point, four in flight). Both run once per sync, for the pages that sync builds only. This is `CorpusSource::page_history` (`src/services/corpus_source/history.rs`, `EnhancedContentAPI::commit_history`), and both page builders in `github_sync_service` stamp it. A local vault with no git binary (the production images ship none) or no repository, or a failed GraphQL batch (transport error, non-200, or a 200 reply carrying only GraphQL `errors`, such as a rate limit; each logs a warning, and a partial reply keeps the aliases it answered), stamps nothing for the pages concerned, and their keys are omitted. Neither the sync time nor a file mtime is ever used. An incremental sync does not rewrite unchanged pages, so existing nodes gain the keys at the next full sync. Evidence: `tests/corpus_local_sync.rs` `synced_pages_carry_their_commit_history`, `without_history_synced_pages_omit_the_temporal_keys`. Nodes persisted before this change keep the earlier `last_modified` form (`2026-11-06 09:30:00 UTC`, chrono `Display`) until they are rebuilt. `Metadata::last_modified` is optional: a `metadata.json` row without one gets no `last_modified` key (until 2026-11-06 it deserialised to its load time, which the wire then carried as if it were a modification time).
+- **Temporal columns (landed).** A node built from the `Metadata` store (`metadata.json`) carries `last_modified` and `last_commit` in its `metadata` map, as RFC 3339 UTC strings (whole seconds, `Z`, for example `2026-11-06T09:30:00Z`), and `change_count` as a base-10 integer string. The keys appear on both `/api/graph/data` and `initialGraphLoad`. A key whose `Metadata` field is absent is omitted. One writer serves every source: `TemporalKeys::write` (`crates/visionclaw-domain/src/models/metadata.rs`), with one rule, a present value writes its key and an absent one removes it; `Metadata::temporal_keys` and `PageHistory::temporal_keys` only build its input (2026-11-06; before that the corpus sync had a second writer, `PageHistory::write_keys`). It is called from the start-up load (`FileService::load_graph_from_files`, whose node metadata round-trips through Oxigraph) and from the `GraphStateActor` Metadata builders (`src/actors/graph_state_actor.rs:525`, `:625`, `:649`). **Corpus sync nodes.** A page synced from the local vault (`CORPUS_SOURCE=local`, the default) carries all three keys from its real git history: one `git log` over the vault per sync gives the newest commit time (`last_commit`, and `last_modified` set to it) and the number of commits that touched the page (`change_count`, renames not followed). A page synced from GitHub (`CORPUS_SOURCE=github`, the production default) gets the same keys from batched GraphQL `history(path:)` queries (100 paths per query, 1 rate-limit point, four in flight). Both run once per sync, for the pages that sync builds only. This is `CorpusSource::page_history` (`src/services/corpus_source/history.rs`, `EnhancedContentAPI::commit_history`), and both page builders in `github_sync_service` stamp it. A local vault with no git binary (the production images ship none) or no repository, or a failed GraphQL batch (transport error, non-200, or a 200 reply carrying only GraphQL `errors`, such as a rate limit; each logs a warning, and a partial reply keeps the aliases it answered), stamps nothing for the pages concerned, and their keys are omitted. Neither the sync time nor a file mtime is ever used. An incremental sync does not rewrite unchanged pages, so existing nodes gain the keys at the next full sync. Evidence: `tests/corpus_local_sync.rs` `synced_pages_carry_their_commit_history`, `without_history_synced_pages_omit_the_temporal_keys`. Nodes persisted before this change keep the earlier `last_modified` form (`2026-11-06 09:30:00 UTC`, chrono `Display`) until they are rebuilt. `Metadata::last_modified` is optional: a `metadata.json` row without one gets no `last_modified` key (until 2026-11-06 it deserialised to its load time, which the wire then carried as if it were a modification time).
 - **The rejected alternative.** A dedicated `/api/graph/table` Arrow endpoint was considered and rejected. It would be a second read path that must re-apply every gate.
 - **Adding columns.** A column the table needs that the load does not carry (for example a page's `last_commit`) is added as a **new key in the existing node object**, following the `ontology_refs` precedent (ADR-2164 D3), and is listed here when it lands. Landed so far: the temporal columns above.
 
@@ -443,9 +475,9 @@ Current-state tables and Invariants are untouched.
 
 - Byte 0 of every binary frame is the tag/version; unknown tags are rejected, not reinterpreted.
 - V3 record is exactly 52 bytes with the field offsets above; `WIRE_V3_ITEM_SIZE == 52` is
-  enforced by a compile-time `const _: () = assert!(...)` (`binary_protocol.rs:90`), so a width
+  enforced by a compile-time `const _: () = assert!(...)` (`binary_protocol.rs:87`), so a width
   change fails the build (ADR-2057). The V5 envelope's 8-byte `broadcast_seq` prefix is locked
-  the same way (`binary_protocol.rs:99`).
+  the same way (`binary_protocol.rs:96`).
 - `NODE_ID_MASK = 0x03FF_FFFF`; flag bits 26-31 are stripped before analytics/SSSP map lookups.
 - All multi-byte fields are little-endian.
 - Tag allocation happens only in this registry, scoped per socket.

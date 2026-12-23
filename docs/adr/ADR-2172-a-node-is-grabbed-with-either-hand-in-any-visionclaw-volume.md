@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -174,3 +174,36 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/rust/src/binary_protocol.rs`, `xr-client/rust/src/render_store.rs`: masked nearest-node query, drawn node scale, grey for community 0. `hunt_grabs` is untouched.
+- `xr-client/scripts/connection_volume_source.gd`: a node radius per volume. The exclusion of held nodes from the fit is unchanged.
+- `xr-client/scripts/graph_scene.gd`: see below.
+- `xr-client/scripts/spatial_environment.gd`: the size of the focus bracket.
+
+**The decision holds, with these details changed:**
+
+- Item 3: a grab starts only on the rising edge of a press. A press on empty space, a panel or an agent that later sweeps over a node grabs nothing.
+- Item 3: the grab tube is the volume's node radius plus 2 cm, instead of a fixed 5 cm. At the largest radius the two are equal.
+- Item 3: an agent nearer than the node keeps the press, also when only the tube catches the node.
+- Item 5: a node is hovered with the trigger untouched, in any drawn volume including Codescape, and without a haptic tick. The tick under a squeezed trigger is as before.
+- Item 7, F2: the volume comes from the index of the hit (`XrInteraction.hit_index`), not from a search by id, because two connections may use one id for different nodes (GUT `test_hover_on_codescape_is_not_credited_to_a_visionclaw_node_with_the_same_id`).
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `xr-client/scripts/backend_connection.gd`: the quality toggle's `filter_update` leaves out `include_linked_pages`. The drag senders are untouched, and `send_drag_end` still records no pin.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `xr-client/scripts/backend_connection.gd`: only the quality toggle's `filter_update`, described above. The hold and release senders are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

@@ -168,7 +168,9 @@ func is_watching(object, signal_name):
 	return _watched_signals.has(object) and _watched_signals[object].has(signal_name)
 
 func clear():
-	for obj in _watched_signals:
+	# VisionClaw patch (addons/README.md): iterate a copy of the keys. On Godot
+	# 4.8-beta2 iterating the live dictionary never ends once it holds two freed keys.
+	for obj in _watched_signals.keys():
 		if(GutUtils.is_not_freed(obj)):
 			for signal_name in _watched_signals[obj]:
 				obj.disconnect(signal_name, Callable(self,'_on_watched_signal'))

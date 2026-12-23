@@ -96,8 +96,7 @@ valid/
 invalid/          Each file must be REJECTED by the validator;
                   README.md inside lists the expected error per file.
 
-seed/             seed-oxigraph.rs (loader script) +
-                  expected-triples.nq (N-Quads ground truth)
+seed/             expected-triples.nq (N-Quads ground truth)
 ```
 
 ## How to use
@@ -114,19 +113,6 @@ exercises them. To use these fixtures end-to-end:
    resulting domain events through the `OntologyRepository` /
    `GraphRepository` adapters, then ask the same adapters for their
    triple counts and compare against `corpus-manifest.json`.
-
-### From a fresh dev iteration
-
-```bash
-# Compile the seed loader.
-cargo build --bin seed-oxigraph --features persistence-oxigraph
-
-# Load fixtures into a scratch Oxigraph store.
-./target/debug/seed-oxigraph --store /tmp/fx --nquads tests/fixtures/data-model/seed/expected-triples.nq
-
-# Inspect.
-./target/debug/seed-oxigraph --store /tmp/fx --report
-```
 
 The seed script reports node/edge/axiom counts and class-bit
 distribution; compare against `valid/metadata/corpus-manifest.json`.

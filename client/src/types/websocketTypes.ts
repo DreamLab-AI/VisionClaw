@@ -458,6 +458,8 @@ export interface FilterConfirmedMessage extends BaseWebSocketMessage {
   data: {
     visible_nodes: number;
     total_nodes: number;
+    /** Names the graph this answer leaves the client with; only in the answer to a filter_update. */
+    topologyRevision?: string;
   };
 }
 
@@ -465,6 +467,11 @@ export interface FilterConfirmedMessage extends BaseWebSocketMessage {
 export interface FilterErrorMessage extends BaseWebSocketMessage {
   type: 'filter_update_error';
   data: { error: string };
+}
+
+/** Sent on connect while the server has no stored graph to push: still loading, or failed. */
+export interface GraphNotReadyMessage extends BaseWebSocketMessage {
+  type: 'graph_loading' | 'graph_load_failed';
 }
 
 export interface InitialGraphLoadMessage extends BaseWebSocketMessage {
@@ -574,6 +581,7 @@ export type WebSocketMessage =
   | ErrorMessage
   | FilterConfirmedMessage
   | FilterErrorMessage
+  | GraphNotReadyMessage
   | InitialGraphLoadMessage
   | MemoryFlashMessage;
 

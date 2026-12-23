@@ -30,47 +30,21 @@ fn insight_scope(
     }
 }
 
-pub async fn get_ai_insights(
-    app_state: web::Data<AppState>,
-    caller: crate::settings::OptionalAuth,
-) -> Result<HttpResponse> {
-    info!("Generating AI insights for graph analysis");
-
-    let graph = crate::handlers::graph_access::current_graph(&app_state.graph_service_addr)
-        .await
-        .ok();
-    // ADR-060: no graph means no visibility decision, so nothing graph-derived is said.
-    let gate = graph.as_ref().and_then(|g| {
-        crate::handlers::graph_access::gate_for_graph(
-            g,
-            crate::handlers::graph_access::caller_pubkey(&caller),
-        )
-    });
-
-    let clustering_tasks = CLUSTERING_TASKS.lock().await;
-    let anomaly_state = ANOMALY_STATE.lock().await;
-    let latest = clustering_tasks
-        .values()
-        .filter(|t| t.status == "completed")
-        .max_by_key(|t| t.started_at)
-        .and_then(|t| t.clusters.as_deref());
-    let (graph_data, latest_clusters) = if graph.is_some() {
-        insight_scope(graph.as_ref(), latest, gate.as_ref())
-    } else {
-        (None, None)
-    };
-
-    let mut insights = vec![
-        "Graph structure analysis shows balanced connectivity patterns".to_string(),
-        "Node distribution follows expected semantic clustering".to_string(),
-    ];
-
+/// What can be said from the caller's part of the graph, the latest clusters and the agent-health
+/// anomalies: `(insights, patterns, recommendations)`. Every sentence states a figure that was
+/// computed; with nothing computed there is nothing to say.
+fn compose_insights(
+    graph_data: Option<&GraphData>,
+    latest_clusters: Option<&[super::Cluster]>,
+    anomaly_state: &super::types::AnomalyState,
+) -> (Vec<String>, Vec<GraphPattern>, Vec<String>) {
+    let mut insights = vec![];
     let mut patterns = vec![];
     let mut recommendations = vec![];
 
-    if let Some(latest_clusters) = latest_clusters.as_ref() {
+    if let Some(latest_clusters) = latest_clusters {
         insights.push(format!(
-            "Identified {} distinct semantic clusters",
+            "The latest run found {} clusters",
             latest_clusters.len()
         ));
 
@@ -89,7 +63,7 @@ pub async fn get_ai_insights(
                 id: Uuid::new_v4().to_string(),
                 r#type: "dominant_cluster".to_string(),
                 description: format!(
-                    "Large semantic cluster '{}' with {} nodes",
+                    "Largest cluster is '{}' with {} nodes",
                     largest_cluster.label, largest_cluster.node_count
                 ),
                 confidence: largest_cluster.coherence,
@@ -156,6 +130,45 @@ pub async fn get_ai_insights(
                 .push("Low graph density suggests potential for force-directed layout".to_string());
         }
     }
+
+    (insights, patterns, recommendations)
+}
+
+pub async fn get_ai_insights(
+    app_state: web::Data<AppState>,
+    caller: crate::settings::OptionalAuth,
+) -> Result<HttpResponse> {
+    info!("Generating AI insights for graph analysis");
+
+    let graph = crate::handlers::graph_access::current_graph(&app_state.graph_service_addr)
+        .await
+        .ok();
+    // ADR-060: no graph means no visibility decision, so nothing graph-derived is said.
+    let gate = graph.as_ref().and_then(|g| {
+        crate::handlers::graph_access::gate_for_graph(
+            g,
+            crate::handlers::graph_access::caller_pubkey(&caller),
+        )
+    });
+
+    let clustering_tasks = CLUSTERING_TASKS.lock().await;
+    let anomaly_state = ANOMALY_STATE.lock().await;
+    let latest = clustering_tasks
+        .values()
+        .filter(|t| t.status == "completed")
+        .max_by_key(|t| t.started_at)
+        .and_then(|t| t.clusters.as_deref());
+    let (graph_data, latest_clusters) = if graph.is_some() {
+        insight_scope(graph.as_ref(), latest, gate.as_ref())
+    } else {
+        (None, None)
+    };
+
+    let (insights, patterns, recommendations) = compose_insights(
+        graph_data.as_deref(),
+        latest_clusters.as_deref(),
+        &anomaly_state,
+    );
 
     ok_json!(InsightsResponse {
         success: true,
@@ -404,6 +417,28 @@ mod tests {
             view.edges.len(),
             serde_json::to_string(&clusters).unwrap()
         )
+    }
+
+    #[test]
+    fn nothing_computed_means_nothing_said() {
+        let (insights, patterns, recommendations) =
+            compose_insights(None, None, &Default::default());
+        assert!(insights.is_empty(), "{insights:?}");
+        assert!(patterns.is_empty() && recommendations.is_empty());
+    }
+
+    #[test]
+    fn insights_state_only_computed_figures() {
+        let clusters = [cluster("a", vec![0, 1]), cluster("b", vec![2])];
+        let (insights, _, _) =
+            compose_insights(Some(&graph(true)), Some(&clusters), &Default::default());
+        assert_eq!(
+            insights,
+            vec![
+                "The latest run found 2 clusters".to_string(),
+                "Graph contains 3 nodes and 3 edges with density 1.000".to_string(),
+            ]
+        );
     }
 
     #[test]

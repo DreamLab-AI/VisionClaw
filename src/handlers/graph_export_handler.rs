@@ -25,12 +25,26 @@ pub struct RateLimitState {
 
 type RateLimitStorage = Arc<RwLock<HashMap<String, RateLimitState>>>;
 
+/// An export file waiting to be downloaded.
+#[derive(Debug, Clone)]
+struct ExportedFile {
+    /// Pubkey of the caller who made it, the only one who may fetch it.
+    owner: String,
+    path: std::path::PathBuf,
+    format: ExportFormat,
+    compressed: bool,
+    expires_at: DateTime<Utc>,
+}
+
 /// The `/api/graph-export` state. Built once in `main` and shared by every actix worker, so a
 /// share and a rate-limit count are the same on every worker.
 pub struct GraphExportHandler {
     serialization_service: GraphSerializationService,
     shares: Arc<SqliteShareRepository>,
     rate_limits: RateLimitStorage,
+    /// Export files by the id in their download link. Kept in memory: after a
+    /// restart an old link answers 404 and the caller exports again.
+    exports: RwLock<HashMap<Uuid, ExportedFile>>,
     daily_export_limit: u32,
     hourly_export_limit: u32,
 }
@@ -42,17 +56,46 @@ impl GraphExportHandler {
             serialization_service: GraphSerializationService::new(storage_path),
             shares,
             rate_limits: Arc::new(RwLock::new(HashMap::new())),
+            exports: RwLock::new(HashMap::new()),
             daily_export_limit: 100,
             hourly_export_limit: 20,
         }
     }
 
-    async fn check_rate_limit(&self, client_ip: &str) -> Result<RateLimitInfo> {
+    /// Write an export of `graph` that `owner`, and nobody else, may download
+    /// until it expires.
+    async fn export_for(
+        &self,
+        owner: &str,
+        graph: &GraphData,
+        request: &ExportRequest,
+    ) -> Result<ExportResponse> {
+        let (response, path) = self.serialization_service.write_export(graph, request)?;
+        let file = ExportedFile {
+            owner: owner.to_string(),
+            path,
+            format: response.format.clone(),
+            compressed: response.compressed,
+            expires_at: response.expires_at,
+        };
+        let mut exports = self.exports.write().await;
+        exports.retain(|_, file| file.expires_at > Utc::now());
+        exports.insert(Uuid::parse_str(&response.export_id)?, file);
+        drop(exports);
+        if let Err(e) = self.serialization_service.cleanup_expired_files().await {
+            log::warn!("Failed to remove expired exports: {}", e);
+        }
+        Ok(response)
+    }
+
+    /// Count a request by `caller` (its pubkey) against the export limits. Not
+    /// by address: behind the proxy every caller has the same one.
+    async fn check_rate_limit(&self, caller: &str) -> Result<RateLimitInfo> {
         let mut rate_limits = self.rate_limits.write().await;
         let now = Utc::now();
 
         let state = rate_limits
-            .entry(client_ip.to_string())
+            .entry(caller.to_string())
             .or_insert_with(RateLimitState::default);
 
         state
@@ -120,16 +163,12 @@ pub async fn export_graph(
     app_state: web::Data<AppState>,
     handler: web::Data<GraphExportHandler>,
     request: web::Json<ExportRequest>,
-    req: HttpRequest,
     caller: crate::settings::OptionalAuth,
 ) -> ActixResult<HttpResponse> {
-    let client_ip = req
-        .connection_info()
-        .peer_addr()
-        .unwrap_or("unknown")
-        .to_string();
-
-    match handler.check_rate_limit(&client_ip).await {
+    let Some(owner) = caller.0.as_ref().map(|u| u.pubkey.clone()) else {
+        return unauthorized!("Exporting a graph requires a signed-in caller");
+    };
+    match handler.check_rate_limit(&owner).await {
         Ok(rate_info) if rate_info.remaining_exports == 0 => {
             return too_many_requests!("Rate limit exceeded");
         }
@@ -139,12 +178,6 @@ pub async fn export_graph(
         _ => {}
     }
 
-    // Every share has a creator, so someone can always delete it (VC-19); an anonymous caller
-    // cannot create one.
-    if caller.0.is_none() {
-        return unauthorized!("Sharing a graph requires a signed-in caller");
-    }
-
     let graph = match handler.get_current_graph(&app_state, &caller).await {
         Ok(graph) => graph,
         Err(e) => {
@@ -152,13 +185,54 @@ pub async fn export_graph(
         }
     };
 
-    match handler
-        .serialization_service
-        .export_graph(&graph, &request)
-        .await
-    {
+    match handler.export_for(&owner, &graph, &request).await {
         Ok(export_response) => ok_json!(export_response),
         Err(e) => error_json!("Export failed: {}", e),
+    }
+}
+
+/// `GET /api/graph/download/{id}`: the file behind an export's `download_url`,
+/// for the caller who made it. An unknown, expired or someone else's export
+/// all answer the same 404, so the reply does not say which ids exist.
+pub async fn download_export(
+    handler: web::Data<GraphExportHandler>,
+    id: web::Path<String>,
+    caller: crate::settings::auth_extractor::AuthenticatedUser,
+) -> ActixResult<HttpResponse> {
+    // The id only selects a record; the path is the one the server wrote to.
+    let file = match Uuid::parse_str(&id) {
+        Ok(id) => handler.exports.read().await.get(&id).cloned(),
+        Err(_) => None,
+    };
+    let Some(file) = file.filter(|f| f.owner == caller.pubkey && f.expires_at > Utc::now()) else {
+        return not_found!("Export not found");
+    };
+    match tokio::fs::read(&file.path).await {
+        Ok(bytes) => {
+            let mut response = HttpResponse::Ok();
+            response
+                .content_type(content_type(&file.format))
+                .insert_header(("Cache-Control", "private, no-store"))
+                .insert_header((
+                    "Content-Disposition",
+                    format!("attachment; filename=\"graph.{}\"", file.format),
+                ));
+            if file.compressed {
+                response.insert_header(("Content-Encoding", "gzip"));
+            }
+            Ok(response.body(bytes))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => not_found!("Export not found"),
+        Err(e) => error_json!("Failed to read export file: {}", e),
+    }
+}
+
+fn content_type(format: &ExportFormat) -> &'static str {
+    match format {
+        ExportFormat::Json => "application/json",
+        ExportFormat::Gexf | ExportFormat::Graphml => "application/xml",
+        ExportFormat::Csv => "text/csv",
+        ExportFormat::Dot => "text/plain",
     }
 }
 
@@ -166,16 +240,14 @@ pub async fn share_graph(
     app_state: web::Data<AppState>,
     handler: web::Data<GraphExportHandler>,
     request: web::Json<ShareRequest>,
-    req: HttpRequest,
     caller: crate::settings::OptionalAuth,
 ) -> ActixResult<HttpResponse> {
-    let client_ip = req
-        .connection_info()
-        .peer_addr()
-        .unwrap_or("unknown")
-        .to_string();
-
-    match handler.check_rate_limit(&client_ip).await {
+    // Every share has a creator, so someone can always delete it (VC-19); an anonymous caller
+    // cannot create one.
+    let Some(creator) = caller.0.as_ref().map(|u| u.pubkey.clone()) else {
+        return unauthorized!("Sharing a graph requires a signed-in caller");
+    };
+    match handler.check_rate_limit(&creator).await {
         Ok(rate_info) if rate_info.remaining_exports == 0 => {
             return too_many_requests!("Rate limit exceeded");
         }
@@ -194,11 +266,7 @@ pub async fn share_graph(
 
     match handler
         .serialization_service
-        .create_shared_graph(
-            &graph,
-            &request,
-            caller.0.as_ref().map(|u| u.pubkey.clone()),
-        )
+        .create_shared_graph(&graph, &request, Some(creator))
         .await
     {
         Ok((shared_graph, share_response)) => match handler.shares.insert(&shared_graph).await {
@@ -261,15 +329,8 @@ pub async fn get_shared_graph(
 
     match std::fs::read(&shared_graph.file_path) {
         Ok(file_data) => {
-            let content_type = match shared_graph.original_format {
-                ExportFormat::Json => "application/json",
-                ExportFormat::Gexf | ExportFormat::Graphml => "application/xml",
-                ExportFormat::Csv => "text/csv",
-                ExportFormat::Dot => "text/plain",
-            };
-
             let mut response = HttpResponse::Ok()
-                .content_type(content_type)
+                .content_type(content_type(&shared_graph.original_format))
                 .body(file_data);
 
             if shared_graph.compressed {
@@ -346,6 +407,18 @@ pub async fn get_export_stats() -> ActixResult<HttpResponse> {
     })))
 }
 
+/// Mount `GET /graph/download/{id}`, the link an export returns. Register it
+/// before the `/graph` scope: a scope that matches the prefix does not fall
+/// through to a later route.
+pub fn configure_download(cfg: &mut web::ServiceConfig, handler: web::Data<GraphExportHandler>) {
+    cfg.service(
+        web::resource("/graph/download/{id}")
+            .app_data(handler)
+            .wrap(RequireAuth::authenticated())
+            .route(web::get().to(download_export)),
+    );
+}
+
 /// Mount `/graph-export`. `handler` is built once, before `HttpServer::new`, and cloned into
 /// every worker: a handler built here would be per worker (the share-loss bug).
 pub fn configure_routes(cfg: &mut web::ServiceConfig, handler: web::Data<GraphExportHandler>) {
@@ -385,13 +458,26 @@ mod tests {
         let handler =
             GraphExportHandler::new(temp_dir.path().to_path_buf(), store(temp_dir.path()).await);
 
-        let client_ip = "127.0.0.1";
-
-        let rate_info = handler.check_rate_limit(client_ip).await?;
+        let rate_info = handler.check_rate_limit("caller-a").await?;
         assert!(rate_info.remaining_exports > 0);
 
-        let rate_info2 = handler.check_rate_limit(client_ip).await?;
+        let rate_info2 = handler.check_rate_limit("caller-a").await?;
         assert!(rate_info2.remaining_exports < rate_info.remaining_exports);
+
+        // One caller's limit is not another's.
+        while handler
+            .check_rate_limit("caller-a")
+            .await?
+            .remaining_exports
+            > 0
+        {}
+        assert!(
+            handler
+                .check_rate_limit("caller-b")
+                .await?
+                .remaining_exports
+                > 0
+        );
 
         Ok(())
     }
@@ -478,5 +564,95 @@ mod tests {
         assert_eq!(fetch(&handler, share.id).await.status(), 200);
         assert_eq!(fetch(&handler, share.id).await.status(), 403);
         assert_eq!(fetch(&handler, Uuid::new_v4()).await.status(), 404);
+    }
+
+    /// The link an export returns is a route that serves the file: to the
+    /// caller who made it, until it expires, and to nobody else.
+    #[actix_web::test]
+    async fn an_export_is_downloaded_by_its_maker_alone_until_it_expires() {
+        use crate::services::nostr_service::NostrService;
+        use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
+        use actix_web::{test, App};
+        use nostr_sdk::prelude::Keys;
+
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(NostrService::new()))
+                .service(
+                    web::scope("/api")
+                        .configure(|cfg| configure_download(cfg, handler.clone()))
+                        .configure(crate::handlers::api_handler::graph::config),
+                ),
+        )
+        .await;
+        let (maker, other) = (Keys::generate(), Keys::generate());
+        let get = |path: &str, keys: Option<&Keys>| {
+            // A signature is single-use, so each request has its own URI.
+            let uri = format!("{path}?n={}", Uuid::new_v4());
+            let mut req = test::TestRequest::get().uri(&uri);
+            if let Some(keys) = keys {
+                let probe = test::TestRequest::default().uri(&uri).to_http_request();
+                let config = Nip98Config {
+                    url: crate::utils::auth::nip98_request_url(&probe),
+                    method: "GET".into(),
+                    body: None,
+                };
+                let token = generate_nip98_token(keys, &config).unwrap();
+                req = req.insert_header(("Authorization", build_auth_header(&token)));
+            }
+            test::call_service(&app, req.to_request())
+        };
+
+        let mut graph = GraphData::new();
+        let mut node = visionclaw_domain::models::node::Node::new("a".into());
+        node.id = 7;
+        graph.nodes.push(node);
+        let owner = maker.public_key().to_hex();
+        for (compress, format) in [(false, ExportFormat::Graphml), (true, ExportFormat::Json)] {
+            let request = ExportRequest {
+                format,
+                compress,
+                ..Default::default()
+            };
+            let export = handler.export_for(&owner, &graph, &request).await.unwrap();
+            let id = Uuid::parse_str(&export.export_id).unwrap();
+            let on_disk = std::fs::read(&handler.exports.read().await[&id].path).unwrap();
+            let link = export.download_url.as_str();
+
+            let res = get(link, Some(&maker)).await;
+            assert_eq!(res.status(), 200);
+            let headers = res.headers().clone();
+            assert_eq!(
+                *headers.get("content-disposition").unwrap(),
+                format!("attachment; filename=\"graph.{}\"", request.format)
+            );
+            assert_eq!(headers.contains_key("content-encoding"), compress);
+            let body = test::read_body(res).await;
+            assert_eq!(body, on_disk);
+            assert_eq!(body.len() as u64, export.file_size);
+
+            assert_eq!(get(link, None).await.status(), 401);
+            assert_eq!(get(link, Some(&other)).await.status(), 404);
+
+            handler
+                .exports
+                .write()
+                .await
+                .get_mut(&id)
+                .unwrap()
+                .expires_at = Utc::now();
+            assert_eq!(get(link, Some(&maker)).await.status(), 404, "expired");
+        }
+        for unknown in [Uuid::new_v4().to_string(), "..%2Fshares.sqlite3".into()] {
+            let link = format!("/api/graph/download/{unknown}");
+            assert_eq!(get(&link, Some(&maker)).await.status(), 404, "{unknown}");
+        }
+        // The `/graph` scope behind it still answers (500: no state here).
+        assert_ne!(get("/api/graph/settlement", None).await.status(), 404);
     }
 }

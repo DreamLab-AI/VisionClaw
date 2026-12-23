@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 94ec690d8ad9ba776782236708900548142ca3dd
+verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -382,3 +382,12 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
 
 **The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
+
+- `Cargo.toml`: unused dependencies go, among them `ordered-float`, `notify` and three pod crates. `oxigraph = "0.4"` stays and `neo4rs` is still absent.
+- `src/app_state.rs`: the degraded reason becomes a shared type, and the graph supervisor is given it and the client coordinator. The store is still opened once and `from_store` still shares the handle.
+
+**The decision holds.** Checked by reading the change.

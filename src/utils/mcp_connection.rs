@@ -119,7 +119,8 @@ impl PersistentMCPConnection {
         });
 
         let msg = format!("{}\n", request);
-        debug!("Sending MCP command: {}", msg.trim());
+        // The method and size only: the parameters may be what somebody said.
+        debug!("Sending MCP command {} of {} bytes", method, msg.len());
 
         let mut stream = self.stream.lock().await;
         stream.write_all(msg.as_bytes()).await?;
@@ -159,7 +160,8 @@ impl PersistentMCPConnection {
                 continue;
             }
 
-            debug!("MCP response: {}", trimmed);
+            // A reply may quote the request, so it is not logged either.
+            debug!("MCP response of {} bytes", trimmed.len());
 
             if trimmed.contains("server.initialized") {
                 continue;
@@ -171,7 +173,11 @@ impl PersistentMCPConnection {
                         info!("MCP command '{}' executed successfully", method);
                         return Ok(result.clone());
                     } else if let Some(error) = response.get("error") {
-                        error!("MCP command error: {:?}", error);
+                        error!(
+                            "MCP command '{}' failed with code {}",
+                            method,
+                            error.get("code").unwrap_or(&Value::Null)
+                        );
                         return Err(format!("MCP error: {:?}", error).into());
                     }
                 } else if response.get("method").is_some() {
@@ -329,10 +335,7 @@ pub async fn call_agent_spawn(
 ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
     let pool = MCPConnectionPool::new(host.to_string(), port.to_string());
 
-    info!(
-        "Spawning agent of type: {} in swarm: {}",
-        agent_type, swarm_id
-    );
+    info!("Calling agent_spawn for swarm {}", swarm_id);
 
     let params = json!({
         "name": "agent_spawn",
@@ -355,7 +358,10 @@ pub async fn call_task_orchestrate(
 ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
     let pool = MCPConnectionPool::new(host.to_string(), port.to_string());
 
-    info!("Orchestrating task: {}", task);
+    info!(
+        "Calling task_orchestrate with a task of {} characters",
+        task.chars().count()
+    );
 
     let mut args = json!({
         "task": task

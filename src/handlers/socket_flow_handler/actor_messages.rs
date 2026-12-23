@@ -39,6 +39,10 @@ impl Handler<SendToClientBinary> for SocketFlowServer {
     type Result = ();
 
     fn handle(&mut self, msg: SendToClientBinary, ctx: &mut Self::Context) {
+        // Empty: the coordinator checking that this mailbox drains. Nothing goes on the wire.
+        if msg.0.is_empty() {
+            return;
+        }
         ctx.binary(msg.0);
     }
 }

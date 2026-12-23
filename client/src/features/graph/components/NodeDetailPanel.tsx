@@ -1,30 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { graphDataManager, type GraphData, type Node } from '../managers/graphDataManager';
 import { useSettingsStore } from '../../../store/settingsStore';
-import { nodePageUrl, nodePageSlug } from '../utils/pageLinks';
-import { createLogger } from '../../../utils/loggerConfig';
-
-const logger = createLogger('NodeDetailPanel');
-
-/** Reference to a related page: shared shape across subClassOf / relationships. */
-interface PageRef { id?: string; label?: string; slug?: string }
-
-/**
- * Subset of the narrativegoldmine `api/pages/<slug>.json` card the panel renders.
- * The site is the source-of-truth page store; this mirrors the fields we surface.
- */
-interface SourcePageCard {
-  title?: string;
-  definition?: string;
-  domain?: string;
-  maturity?: string;
-  subClassOf?: PageRef[];
-  relationships?: Record<string, PageRef[]>;
-  backlinks?: PageRef[];
-  wikilinks?: PageRef[];
-}
-
-const NGM_PAGES_BASE = 'https://narrativegoldmine.com/api/pages/';
+import { nodePageUrl } from '../utils/pageLinks';
+import type { NodeConnection } from '../utils/graphIndex';
+import { NodeConnections } from './NodeConnections';
+import { PinControls } from '../pins/PinControls';
+import { drawnPosition } from '../pins/pinStore';
 
 /**
  * Assertion-version attribution (ADR-049) threaded into the node-selected event
@@ -43,9 +23,12 @@ export interface NodeAttribution {
 export interface NodeSelectionDetail {
   nodeId: string;
   label: string;
+  /** The page slug, when the server sent one. */
+  metadataId?: string;
   metadata?: Record<string, any>;
   connectionCount: number;
-  neighbors: Array<{ id: string; label: string }>;
+  /** One entry per edge; absent for selections that are not graph nodes (agent markers). */
+  connections?: NodeConnection[];
   attribution?: NodeAttribution;
 }
 
@@ -71,19 +54,15 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
     s => s.settings?.provenance?.showAttribution ?? false
   );
 
-  // Graph↔source panel: the narrativegoldmine page card for the selected node.
-  const [sourceCard, setSourceCard] = useState<SourcePageCard | null>(null);
-  const [sourceStatus, setSourceStatus] = useState<'idle' | 'loading' | 'error' | 'missing' | 'ready'>('idle');
-
   const handleNodeSelected = useCallback((event: Event) => {
     const customEvent = event as CustomEvent<NodeSelectionDetail | null>;
     const payload = customEvent.detail;
     if (payload) {
       // Not every producer sends the full shape: an agent-marker selection
-      // (bots/agentSelection.ts) has no neighbors or connectionCount.
+      // (bots/agentSelection.ts) has no connections or connectionCount.
       setDetail({
         ...payload,
-        neighbors: Array.isArray(payload.neighbors) ? payload.neighbors : [],
+        connections: Array.isArray(payload.connections) ? payload.connections : [],
         connectionCount: typeof payload.connectionCount === 'number' ? payload.connectionCount : 0,
       });
       setVisible(true);
@@ -92,44 +71,22 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
     }
   }, []);
 
-  // Fetch the source page card whenever the selection changes. Keyed on nodeId so
-  // it refetches per selection. Fail-open: any error → 'error'/'missing', never
-  // throws into the panel. An in-flight guard drops stale responses.
-  useEffect(() => {
-    if (!detail) { setSourceCard(null); setSourceStatus('idle'); return; }
-    const slug = nodePageSlug(detail as Parameters<typeof nodePageSlug>[0]);
-    if (!slug) { setSourceCard(null); setSourceStatus('missing'); return; }
-
-    let cancelled = false;
-    setSourceCard(null);
-    setSourceStatus('loading');
-    const url = `${NGM_PAGES_BASE}${encodeURIComponent(slug)}.json`;
-    fetch(url, { headers: { Accept: 'application/json' } })
-      .then(res => {
-        if (res.status === 404) { if (!cancelled) setSourceStatus('missing'); return null; }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((json: SourcePageCard | null) => {
-        if (cancelled || json === null) return;
-        setSourceCard(json);
-        setSourceStatus('ready');
-      })
-      .catch(err => {
-        if (cancelled) return;
-        logger.warn(`Source page fetch failed for "${slug}":`, err);
-        setSourceStatus('error');
-      });
-
-    return () => { cancelled = true; };
-  }, [detail]);
+  // Fresh data for the node already shown. It never makes the panel visible, and an
+  // update for another node (an agent marker is showing) is ignored.
+  const handleNodeUpdated = useCallback((event: Event) => {
+    const payload = (event as CustomEvent<NodeSelectionDetail | null>).detail;
+    if (!payload) return;
+    setDetail(cur => (cur && cur.nodeId === payload.nodeId ? { ...payload, connections: payload.connections ?? [] } : cur));
+  }, []);
 
   useEffect(() => {
     window.addEventListener('visionclaw:node-selected', handleNodeSelected);
+    window.addEventListener('visionclaw:node-updated', handleNodeUpdated);
     return () => {
       window.removeEventListener('visionclaw:node-selected', handleNodeSelected);
+      window.removeEventListener('visionclaw:node-updated', handleNodeUpdated);
     };
-  }, [handleNodeSelected]);
+  }, [handleNodeSelected, handleNodeUpdated]);
 
   const handleClose = useCallback(() => {
     setVisible(false);
@@ -144,6 +101,8 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
     }));
   }, []);
 
+  // The only thing here that leaves this origin, and only on a click: the address
+  // carries the node's name to a public site.
   const handleOpenFullPage = useCallback(() => {
     if (!detail) return;
     // Slug-first resolution against the path-routed site (see pageLinks.ts);
@@ -156,7 +115,10 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
 
   if (!detail) return null;
 
+  const connections = detail.connections ?? [];
   const contentPreview = extractContentPreview(detail.metadata);
+  // Agent markers are not graph nodes and have no page behind them.
+  const isAgent = detail.metadata?.node_type === 'agent' || detail.metadata?.type === 'agent';
 
   return (
     <div
@@ -242,9 +204,6 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         {/* Metadata badges */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           <Badge label="Connections" value={String(detail.connectionCount)} />
-          {detail.metadata?.type && (
-            <Badge label="Type" value={detail.metadata.type} />
-          )}
           {detail.metadata?.domain && (
             <Badge label="Domain" value={detail.metadata.domain} />
           )}
@@ -259,7 +218,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
               fontWeight: 600,
               textTransform: 'uppercase',
               letterSpacing: 0.5,
-              color: '#888',
+              color: '#b4b4b4',
             }}>
               Attribution
             </h3>
@@ -304,55 +263,17 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
           </div>
         )}
 
-        {/* Graph↔source panel — narrativegoldmine page card for this node */}
-        <SourceSection status={sourceStatus} card={sourceCard} />
+        {!isAgent && <PageFacts detail={detail} />}
+        {!isAgent && <PinControls nodeId={detail.nodeId} />}
 
-        {/* Neighbors */}
-        {detail.neighbors.length > 0 && (
-          <div>
-            <h3 style={{
-              margin: '0 0 8px',
-              fontSize: 12,
-              fontWeight: 600,
-              textTransform: 'uppercase',
-              letterSpacing: 0.5,
-              color: '#888',
-            }}>
-              Connected Nodes ({detail.neighbors.length})
-            </h3>
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {detail.neighbors.slice(0, 30).map(n => (
-                <li key={n.id}>
-                  <button
-                    onClick={() => handleNeighborClick(n.id)}
-                    style={{
-                      display: 'block',
-                      width: '100%',
-                      textAlign: 'left',
-                      background: 'transparent',
-                      border: 'none',
-                      borderBottom: '1px solid rgba(255, 255, 255, 0.04)',
-                      color: '#8ecfff',
-                      cursor: 'pointer',
-                      padding: '6px 4px',
-                      fontSize: 12,
-                      fontFamily: 'inherit',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {n.label}
-                  </button>
-                </li>
-              ))}
-              {detail.neighbors.length > 30 && (
-                <li style={{ padding: '6px 4px', color: '#666', fontSize: 11 }}>
-                  ...and {detail.neighbors.length - 30} more
-                </li>
-              )}
-            </ul>
-          </div>
+        {connections.length > 0 && (
+          <section aria-label="Connections">
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <h3 style={sectionHeadingStyle}>Connections ({connections.length})</h3>
+              {!isAgent && <ExpandRelationsButton nodeId={detail.nodeId} label={detail.label} />}
+            </div>
+            <NodeConnections nodeId={detail.nodeId} connections={connections} onOpen={handleNeighborClick} />
+          </section>
         )}
       </div>
 
@@ -389,126 +310,87 @@ const sectionHeadingStyle: React.CSSProperties = {
   fontWeight: 600,
   textTransform: 'uppercase',
   letterSpacing: 0.5,
-  color: '#888',
+  color: '#b4b4b4',
 };
 
-/** Fly to a related page's node by label (reuses the search focus contract). */
-function focusByLabel(label?: string) {
-  if (!label) return;
-  window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { query: label } }));
-}
+/** The keyboard route to the canvas's right-click menu. */
+const ExpandRelationsButton: React.FC<{ nodeId: string; label: string }> = ({ nodeId, label }) => (
+  <button
+    type="button"
+    aria-haspopup="menu"
+    onClick={(e) => {
+      const at = e.currentTarget.getBoundingClientRect();
+      window.dispatchEvent(new CustomEvent('visionclaw:node-contextmenu', {
+        detail: { nodeId, label, x: at.left, y: at.bottom + 4, position: drawnPosition(nodeId) },
+      }));
+    }}
+    style={{ background: 'transparent', border: 'none', color: '#8ecfff', cursor: 'pointer', fontSize: 11, fontFamily: 'inherit', textDecoration: 'underline' }}
+  >
+    Expand relations
+  </button>
+);
+
+const NOT_RECORDED = 'not recorded';
+
+const Facts: React.FC<{ title: string; rows: Array<[name: string, value: string | null]> }> = ({ title, rows }) => (
+  <section aria-label={title} style={{ marginBottom: 14 }}>
+    <h3 style={sectionHeadingStyle}>{title}</h3>
+    <dl style={{ display: 'grid', gridTemplateColumns: '92px minmax(0, 1fr)', gap: '4px 10px', margin: 0, fontSize: 12 }}>
+      {rows.map(([name, value]) => (
+        <React.Fragment key={name}>
+          <dt style={{ color: '#b4b4b4' }}>{name}</dt>
+          <dd style={{ margin: 0, color: value ? '#ddd' : '#b4b4b4', overflowWrap: 'anywhere' }}>{value ?? NOT_RECORDED}</dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  </section>
+);
 
 /**
- * Renders the narrativegoldmine source card synced to the current selection:
- * definition, ontology parents (subClassOf), typed relationships, and links.
- * Related entities are clickable — they refocus the graph on the matching node.
+ * What the node is and where it comes from, then how good its page is. Quality and
+ * maturity describe the page, not how sure a relation is: that is on each link.
  */
-const SourceSection: React.FC<{ status: string; card: SourcePageCard | null }> = ({ status, card }) => {
-  if (status === 'loading') {
-    return <div style={{ marginBottom: 14, color: '#888', fontSize: 12 }}>Loading source page…</div>;
-  }
-  if (status === 'missing') {
-    return <div style={{ marginBottom: 14, color: '#777', fontSize: 12 }}>No source page for this node.</div>;
-  }
-  if (status === 'error') {
-    return <div style={{ marginBottom: 14, color: '#e6a24a', fontSize: 12 }}>Source page unavailable.</div>;
-  }
-  if (status !== 'ready' || !card) return null;
-
-  const relationships = card.relationships || {};
-  const relEntries = Object.entries(relationships).filter(([, v]) => Array.isArray(v) && v.length > 0);
-  const links = (card.backlinks || []).concat(card.wikilinks || []);
-
+const PageFacts: React.FC<{ detail: NodeSelectionDetail }> = ({ detail }) => {
+  const m = detail.metadata ?? {};
+  const changed = text(m.last_commit) ?? text(m.last_modified);
+  const changes = Number(text(m.change_count) ?? NaN);
+  const file = text(m.source_file);
+  const authority = score(m.authority_score);
   return (
-    <div style={{ marginBottom: 14 }}>
-      <h3 style={sectionHeadingStyle}>Source Page</h3>
-
-      {(card.domain || card.maturity) && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-          {card.domain && <Badge label="Domain" value={card.domain} />}
-          {card.maturity && <Badge label="Maturity" value={card.maturity} />}
-        </div>
-      )}
-
-      {card.definition && (
-        <div style={{
-          backgroundColor: 'rgba(78, 205, 196, 0.06)',
-          borderLeft: '2px solid rgba(78, 205, 196, 0.4)',
-          borderRadius: 4,
-          padding: '8px 10px',
-          marginBottom: 12,
-          lineHeight: 1.5,
-          fontSize: 12,
-          color: '#cfe6e3',
-        }}>
-          {card.definition}
-        </div>
-      )}
-
-      {card.subClassOf && card.subClassOf.length > 0 && (
-        <div style={{ marginBottom: 10 }}>
-          <div style={{ color: '#777', fontSize: 11, marginBottom: 4 }}>Subclass of</div>
-          <RefChips refs={card.subClassOf} />
-        </div>
-      )}
-
-      {relEntries.length > 0 && (
-        <div style={{ marginBottom: 10 }}>
-          <div style={{ color: '#777', fontSize: 11, marginBottom: 6 }}>Relationships</div>
-          {relEntries.map(([predicate, refs]) => (
-            <div key={predicate} style={{ marginBottom: 6 }}>
-              <span style={{ color: '#6fdca0', fontSize: 11, marginRight: 6 }}>{prettifyPredicate(predicate)}</span>
-              <RefChips refs={refs} />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {links.length > 0 && (
-        <div>
-          <div style={{ color: '#777', fontSize: 11, marginBottom: 4 }}>Links ({links.length})</div>
-          <RefChips refs={links.slice(0, 24)} />
-          {links.length > 24 && (
-            <span style={{ color: '#666', fontSize: 11 }}> …and {links.length - 24} more</span>
-          )}
-        </div>
-      )}
-    </div>
+    <>
+      <Facts title="About this node" rows={[
+        ['Type', text(m.type)?.replace(/_/g, ' ') ?? null],
+        file ? ['Source file', file] : ['Page', text(m.slug) ?? text(detail.metadataId)],
+        ['Last change', changed && `${formatDay(changed)}${changes > 0 ? ` (${changes} ${changes === 1 ? 'change' : 'changes'})` : ''}`],
+      ]} />
+      <Facts title="Page quality" rows={[
+        ['Maturity', text(m.maturity)],
+        ['Quality', score(m.quality_score)],
+        // Nothing in the corpus import writes this, so an empty row would be on every node.
+        ...(authority ? [['Authority', authority] as [string, string]] : []),
+      ]} />
+    </>
   );
 };
 
-/** Clickable chips for related page refs; clicking refocuses the graph. */
-const RefChips: React.FC<{ refs: PageRef[] }> = ({ refs }) => (
-  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-    {refs.map((r, i) => (
-      <button
-        key={`${r.id ?? r.slug ?? r.label ?? i}`}
-        onClick={() => focusByLabel(r.label)}
-        title={`Focus "${r.label ?? ''}"`}
-        style={{
-          background: 'rgba(142, 207, 255, 0.08)',
-          border: '1px solid rgba(142, 207, 255, 0.2)',
-          borderRadius: 4,
-          color: '#8ecfff',
-          cursor: 'pointer',
-          padding: '3px 8px',
-          fontSize: 11,
-          fontFamily: 'inherit',
-          maxWidth: 160,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {r.label ?? r.slug ?? r.id}
-      </button>
-    ))}
-  </div>
-);
+/** A date as a day, in the form the Explore timeline uses; the raw text if it is not a date. */
+function formatDay(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
+}
 
-/** camelCase predicate → spaced words ("dependsOn" → "depends on"). */
-function prettifyPredicate(p: string): string {
-  return p.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+/** A metadata value as text; null when it is missing or blank. */
+function text(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s === '' ? null : s;
+}
+
+/** A 0 to 1 score to two places; null when it is missing or not a number. */
+function score(v: unknown): string | null {
+  const s = text(v);
+  const n = s === null ? NaN : Number(s);
+  return Number.isFinite(n) ? n.toFixed(2) : null;
 }
 
 const Badge: React.FC<{ label: string; value: string }> = ({ label, value }) => (
@@ -522,7 +404,7 @@ const Badge: React.FC<{ label: string; value: string }> = ({ label, value }) => 
     fontSize: 11,
     color: '#bbb',
   }}>
-    <span style={{ color: '#777' }}>{label}:</span>
+    <span style={{ color: '#b4b4b4' }}>{label}:</span>
     <span style={{ color: '#ddd' }}>{value}</span>
   </span>
 );
@@ -542,6 +424,9 @@ function formatTimestamp(iso: string): string {
 
 function extractContentPreview(metadata?: Record<string, any>): string | null {
   if (!metadata) return null;
+  // The page's own leading paragraph (github_sync_service.rs): shown whole.
+  const definition = text(metadata.definition);
+  if (definition) return definition;
   const content = metadata.content || metadata.description || metadata.summary
     || metadata.body || metadata.text || metadata.excerpt;
   if (!content || typeof content !== 'string') return null;

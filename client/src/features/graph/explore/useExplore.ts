@@ -18,6 +18,7 @@ import { nodeEncoding as sharedEncoding, type NodeEncoding } from '../state/node
 import { exploreStore, type ExploreStore } from './exploreStore';
 import { createColumnEncoding, createSchemeLegend, type LegendModel } from './columnEncoder';
 import { isSchemeColorBy } from '../state/nodeEncoding';
+import { clusterColours, communityColours } from '../state/groupColours';
 import { createTableBuilder, type TableBuilder } from './tableBuilder';
 
 /** How often the live analytics columns (centrality, community, …) are re-read while mounted. */
@@ -32,10 +33,12 @@ interface SourceState {
   nodes: GraphData['nodes'] | null;
   indexMap: Map<string, number>;
   analytics: Float32Array | null;
+  /** Links per render slot, counted as GraphManager's connectionCountMap counts them. */
+  degree: Uint32Array;
 }
 
 const source: SourceState = {
-  refs: 0, unsubscribe: null, timer: null, nodes: null, indexMap: new Map(), analytics: null,
+  refs: 0, unsubscribe: null, timer: null, nodes: null, indexMap: new Map(), analytics: null, degree: new Uint32Array(0),
 };
 
 function sameFloats(a: Float32Array | null, b: Float32Array | null): boolean {
@@ -43,6 +46,17 @@ function sameFloats(a: Float32Array | null, b: Float32Array | null): boolean {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(Number.isNaN(a[i]) && Number.isNaN(b[i]))) return false;
   return true;
+}
+
+export function countLinks(edges: GraphData['edges'], indexMap: ReadonlyMap<string, number>): Uint32Array {
+  const out = new Uint32Array(indexMap.size);
+  for (const e of edges) {
+    const s = indexMap.get(String(e.source));
+    const t = indexMap.get(String(e.target));
+    if (s !== undefined) out[s]++;
+    if (t !== undefined) out[t]++;
+  }
+  return out;
 }
 
 let builder: TableBuilder | null = null;
@@ -59,13 +73,14 @@ function rebuild(store: ExploreStore): void {
   source.analytics = a ? a.slice() : null;
   builder ??= createTableBuilder();
   const seq = ++buildSeq;
+  const degree = source.degree;
   void builder.build({
     nodes: source.nodes,
     indexMap: source.indexMap,
     analytics: source.analytics,
     nodeFilter: useSettingsStore.getState().settings?.nodeFilter,
   }).then((built) => {
-    if (seq === buildSeq) store.setColumns(built.table, built.eligible);
+    if (seq === buildSeq) store.setColumns({ ...built.table, degree }, built.eligible);
   });
 }
 
@@ -91,6 +106,7 @@ function readAnalytics(): Float32Array | null {
 function onGraphData(data: GraphData, store: ExploreStore): void {
   source.nodes = data.nodes;
   source.indexMap = new Map(data.nodes.map((n, i) => [String(n.id), i]));
+  source.degree = countLinks(data.edges, source.indexMap);
   rebuild(store);
 }
 
@@ -144,6 +160,16 @@ export function useActiveFilterCount(store: ExploreStore = exploreStore): number
 
 // --- encoding --------------------------------------------------------------------
 
+function useGroupColourVersion(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      const offs = [communityColours.subscribe(cb), clusterColours.subscribe(cb)];
+      return () => offs.forEach((off) => off());
+    },
+    () => communityColours.version + clusterColours.version,
+  );
+}
+
 /**
  * Install the column encoder for the colorBy / sizeBy settings and return the
  * legend. Restores the default encoder on unmount or when both are default.
@@ -158,11 +184,13 @@ export function useExploreEncoding(
   const sizeBy = useSettingsStore((s) => s.settings?.visualisation?.graphView?.explore?.sizeBy ?? 'none');
   const colorScheme = useSettingsStore((s) => String(s.settings?.visualisation?.graphs?.knowledge?.nodes?.colorScheme ?? 'type'));
   const { table } = useExploreState(store);
-  const result = useMemo(() => createColumnEncoding(table, colorBy, sizeBy), [table, colorBy, sizeBy]);
+  // Community and cluster colours can change under the same table.
+  const groups = useGroupColourVersion();
+  const result = useMemo(() => createColumnEncoding(table, colorBy, sizeBy), [table, colorBy, sizeBy, groups]);
   // colorBy 'scheme': the legend describes today's look under nodes.colorScheme.
   const legend = useMemo<LegendModel>(() => (isSchemeColorBy(colorBy)
     ? { entries: [...createSchemeLegend(table, colorScheme), ...result.legend.entries] }
-    : result.legend), [colorBy, colorScheme, table, result]);
+    : result.legend), [colorBy, colorScheme, table, result, groups]);
   useEffect(() => {
     encoding.setEncoder(result.encoder);
     return () => { encoding.setEncoder(null); };

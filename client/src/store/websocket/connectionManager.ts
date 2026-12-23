@@ -1,8 +1,8 @@
 /**
  * connectionManager.ts — WebSocket connection lifecycle
  *
- * Handles: connect, disconnect, reconnect with exponential backoff,
- * heartbeat, message queuing, and connection state management.
+ * Handles: heartbeat, message queuing, handler registration and connection
+ * state management. Retries live in reconnect.ts.
  */
 
 import { createLogger, createErrorMetadata } from '../../utils/loggerConfig';
@@ -13,7 +13,6 @@ import type {
   ConnectionState,
   QueuedMessage,
   LegacyMessageHandler,
-  BinaryMessageHandler,
   ConnectionStatusHandler,
   ConnectionStateHandler,
   EventHandler,
@@ -25,41 +24,34 @@ const logger = createLogger('WebSocketStore');
 const HEARTBEAT_INTERVAL_MS = 30000;
 const HEARTBEAT_TIMEOUT_MS = 45000;
 const MAX_QUEUE_SIZE = 100;
-const MAX_RECONNECT_DELAY = 30000;
 
 // ── Encapsulated module-level state ────────────────────────────────────
 let messageHandlers: LegacyMessageHandler[] = [];
-let binaryMessageHandlers: BinaryMessageHandler[] = [];
 let connectionStatusHandlers: ConnectionStatusHandler[] = [];
 let connectionStateHandlers: ConnectionStateHandler[] = [];
 let eventHandlers: Map<string, EventHandler[]> = new Map();
 let heartbeatInterval: number | null = null;
 let heartbeatTimeout: number | null = null;
-let reconnectTimeout: number | null = null;
 
 // ── Handler state accessors (used by index.ts for _getInternals / _reset) ──
 
 export function getHandlerState() {
   return {
     messageHandlers,
-    binaryMessageHandlers,
     connectionStatusHandlers,
     connectionStateHandlers,
     eventHandlers,
     heartbeatInterval,
-    reconnectTimeout,
   };
 }
 
 export function resetHandlerState() {
   messageHandlers = [];
-  binaryMessageHandlers = [];
   connectionStatusHandlers = [];
   connectionStateHandlers = [];
   eventHandlers = new Map();
   heartbeatInterval = null;
   heartbeatTimeout = null;
-  reconnectTimeout = null;
 }
 
 // ── URL helpers ────────────────────────────────────────────────────────
@@ -226,18 +218,6 @@ export function stopHeartbeat() {
   }
 }
 
-/**
- * Cancel any pending reconnect timer. Must be called on explicit
- * disconnect/teardown — otherwise a scheduled reconnect fires after
- * close() and revives the socket (leak + correctness bug).
- */
-export function clearReconnectTimeout() {
-  if (reconnectTimeout) {
-    window.clearTimeout(reconnectTimeout);
-    reconnectTimeout = null;
-  }
-}
-
 function sendHeartbeat(
   get: () => { isConnected: boolean; socket: WebSocket | null },
 ) {
@@ -284,44 +264,6 @@ function handleHeartbeatTimeout(
   }
 }
 
-// ── Reconnect with exponential backoff ─────────────────────────────────
-
-export function attemptReconnect(
-  get: () => { reconnectAttempts: number; maxReconnectAttempts: number; connect: () => Promise<void> },
-  set: (partial: Record<string, unknown> | ((s: { reconnectAttempts: number }) => { reconnectAttempts: number })) => void,
-  updateConnectionState: (status: ConnectionState['status'], lastError?: string) => void,
-) {
-  if (reconnectTimeout) {
-    window.clearTimeout(reconnectTimeout);
-    reconnectTimeout = null;
-  }
-
-  const state = get();
-  if (state.reconnectAttempts < state.maxReconnectAttempts) {
-    set((s: { reconnectAttempts: number }) => ({ reconnectAttempts: s.reconnectAttempts + 1 }));
-
-    const baseDelay = 1000;
-    const jitter = Math.random() * 500;
-    const delay = Math.min(baseDelay * Math.pow(2, state.reconnectAttempts) + jitter, MAX_RECONNECT_DELAY);
-
-    updateConnectionState('reconnecting', `Reconnecting in ${delay}ms`);
-
-    if (debugState.isEnabled()) {
-      logger.info(`Attempting to reconnect in ${delay}ms (attempt ${state.reconnectAttempts + 1}/${state.maxReconnectAttempts})`);
-    }
-
-    reconnectTimeout = window.setTimeout(() => {
-      get().connect().catch(error => {
-        logger.error('Reconnect attempt failed:', createErrorMetadata(error));
-        attemptReconnect(get, set, updateConnectionState);
-      });
-    }, delay);
-  } else {
-    logger.error(`Maximum reconnect attempts (${state.maxReconnectAttempts}) reached. Giving up.`);
-    updateConnectionState('failed', 'Maximum reconnect attempts reached');
-  }
-}
-
 // ── Auth helper ────────────────────────────────────────────────────────
 
 export function sendAuthOnConnect(socket: WebSocket, url: string) {
@@ -358,13 +300,6 @@ export function registerMessageHandler(handler: LegacyMessageHandler): () => voi
   };
 }
 
-export function registerBinaryMessageHandler(handler: BinaryMessageHandler): () => void {
-  binaryMessageHandlers.push(handler);
-  return () => {
-    binaryMessageHandlers = binaryMessageHandlers.filter(h => h !== handler);
-  };
-}
-
 export function registerConnectionStatusHandler(handler: ConnectionStatusHandler, currentConnected: boolean): () => void {
   connectionStatusHandlers.push(handler);
   handler(currentConnected);
@@ -396,16 +331,6 @@ export function registerEventHandler(eventName: string, handler: EventHandler): 
       }
     }
   };
-}
-
-export function notifyBinaryMessageHandlers(data: ArrayBuffer) {
-  binaryMessageHandlers.forEach(handler => {
-    try {
-      handler(data);
-    } catch (error) {
-      logger.error('Error in binary message handler:', createErrorMetadata(error));
-    }
-  });
 }
 
 export function notifyMessageHandlers(message: Parameters<LegacyMessageHandler>[0]) {

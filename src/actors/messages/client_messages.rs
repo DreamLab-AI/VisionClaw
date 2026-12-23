@@ -10,8 +10,8 @@
 
 pub use visionclaw_actors::messages::client_messages::{
     AuthenticateClient, BroadcastAudience, BroadcastMessage, ClientBroadcastAck, GetClientCount,
-    RelayToUserSessions, SendToClientBinary, SendToClientText, SessionReadAccess, UnregisterClient,
-    UpdateClientFilter,
+    HeldTopology, RelayToUserSessions, SendToClientBinary, SendToClientText, SessionReadAccess,
+    StoredLinkedPageScope, UnregisterClient, UpdateClientFilter,
 };
 
 // ---------------------------------------------------------------------------

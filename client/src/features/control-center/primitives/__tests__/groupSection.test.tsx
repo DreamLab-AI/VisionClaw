@@ -164,4 +164,20 @@ describe('SettingAction run_clustering POST body reflects localValues (defect-1)
       params: { resolution: 2.5 },
     });
   });
+
+  it('shows how the run ended under the button', async () => {
+    const axios = (await import('axios')).default as unknown as Record<'post' | 'get', ReturnType<typeof vi.fn>>;
+    axios.post.mockResolvedValueOnce({ data: { data: { taskId: 't1' } } });
+    axios.get.mockResolvedValueOnce({ data: { data: { status: 'failed', error: 'GPU out of memory' } } });
+    render(
+      <SettingAction
+        field={{ key: 'runGrouping', label: 'Run Grouping', type: 'action-button', action: 'run_clustering' }}
+        testId="setting-quality.runGrouping"
+        localValues={{ method: 'communities', resolution: 1 }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('setting-quality.runGrouping'));
+    expect(await screen.findByText('Grouping running (communities)…')).toBeInTheDocument();
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Grouping failed: GPU out of memory');
+  });
 });

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -354,3 +354,9 @@ Other governed changes: `xr-client/scripts/spatial_volume.gd` gains `refit()` (`
 Governed change in `7bd25427e..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `memory_flash_handler.rs`: `memory_flash` goes only to sessions that may read the memory cloud (ADR-2136). `agentId` is still relayed.
 
 The triangle and the drift are unchanged for those sessions. **For any other session the drift by `memory_flash` no longer happens,** because the frame that drives it carries a memory key. The decision holds.
+
+## Amendment — 2026-12-23: a frozen layout is placed about fixed centres (re-verified at `79ce9dde5`)
+
+`src/actors/gpu/display_projection.rs`: the projection can now be given the centres to place each population about (`project_display_about`). While `physics.enabled` is off, `ForceComputeActor` passes the centres it found when the layout froze, so moving a held node does not shift its whole graph. While physics runs, each population is still re-centred on its live median, as the Triangle clause says. The geometry, the yaws and the drift are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

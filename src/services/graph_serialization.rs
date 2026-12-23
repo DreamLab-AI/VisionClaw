@@ -11,6 +11,9 @@ use uuid::Uuid;
 use visionclaw_domain::models::graph::GraphData;
 use xml::writer::{EmitterConfig, XmlEvent};
 
+/// How long an export can be downloaded before its file is removed.
+const EXPORT_LIFETIME_HOURS: i64 = 24;
+
 pub struct GraphSerializationService {
     pub storage_path: PathBuf,
     pub max_file_size: u64,
@@ -26,19 +29,10 @@ impl GraphSerializationService {
         }
     }
 
-    pub async fn export_graph(
-        &self,
-        graph: &GraphData,
-        request: &ExportRequest,
-    ) -> Result<ExportResponse> {
-        self.write_export(graph, request)
-            .map(|(response, _)| response)
-    }
-
     /// Write one export file and return its response with the path it was written to.
     /// `create_shared_graph` moves that file, so it must not rebuild the name: it did, from
     /// `expires_at` instead of the write time, and every share failed with "not found".
-    fn write_export(
+    pub(crate) fn write_export(
         &self,
         graph: &GraphData,
         request: &ExportRequest,
@@ -83,7 +77,7 @@ impl GraphSerializationService {
         fs::write(&file_path, &final_data)?;
 
         let download_url = format!("/api/graph/download/{}", export_id);
-        let expires_at = time::now() + chrono::Duration::hours(24);
+        let expires_at = time::now() + chrono::Duration::hours(EXPORT_LIFETIME_HOURS);
 
         Ok((
             ExportResponse {
@@ -330,12 +324,16 @@ impl GraphSerializationService {
         Ok(dot_data)
     }
 
+    /// Remove export files past their lifetime, including those left by an
+    /// earlier run of the server.
     pub async fn cleanup_expired_files(&self) -> Result<u64> {
         let mut cleaned_count = 0;
 
         let exports_dir = self.storage_path.join("exports");
         if exports_dir.exists() {
-            cleaned_count += self.cleanup_directory(&exports_dir, 24 * 60 * 60).await?;
+            cleaned_count += self
+                .cleanup_directory(&exports_dir, EXPORT_LIFETIME_HOURS as u64 * 60 * 60)
+                .await?;
         }
 
         Ok(cleaned_count)
@@ -400,7 +398,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = service.export_graph(&graph, &request).await;
+        let result = service.write_export(&graph, &request);
         assert!(result.is_ok());
     }
 }

@@ -66,8 +66,8 @@ describe('single-flight binary frame discipline (ADR-03 D2)', () => {
       initialize: vi.fn().mockResolvedValue(undefined),
       setupSharedPositions: vi.fn().mockResolvedValue(undefined),
       processBinaryFrame: vi.fn((_buf: ArrayBuffer) => {
-        return new Promise<ArrayBuffer | void>(resolve => {
-          resolvers.push(() => resolve(new ArrayBuffer(0)));
+        return new Promise<{ unknown: number; positions?: ArrayBuffer }>(resolve => {
+          resolvers.push(() => resolve({ unknown: 0, positions: new ArrayBuffer(0) }));
         });
       }),
       setGraphData: vi.fn().mockResolvedValue(undefined),
@@ -123,7 +123,7 @@ describe('single-flight binary frame discipline (ADR-03 D2)', () => {
     await expect(bad).rejects.toThrow('worker error');
     await settle();
     resolvers[0]();
-    await expect(good).resolves.toBeUndefined();
+    await expect(good).resolves.toBe(0);
     expect(fakeApi.processBinaryFrame).toHaveBeenCalledTimes(2);
   });
 

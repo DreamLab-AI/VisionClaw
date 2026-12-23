@@ -141,7 +141,7 @@ class GraphWorkerProxy {
   private lastTransferredView: Float32Array | null = null;
 
   // Ordered single-flight binary-frame discipline (ADR-03 D2, ADR-2141).
-  private _frameQueue: Array<{ frame: Uint8Array; resolve: () => void; reject: (e: unknown) => void }> = [];
+  private _frameQueue: Array<{ frame: Uint8Array; resolve: (unknown: number) => void; reject: (e: unknown) => void }> = [];
   private _draining = false;
   private _framesProcessed = 0;
   private _framesDropped = 0;
@@ -224,16 +224,17 @@ class GraphWorkerProxy {
   /**
    * Process a binary position frame. At most one frame is in flight; the rest queue in arrival
    * order and none is dropped (see the module comment). The returned promise resolves once THIS
-   * frame has been applied by the worker.
+   * frame has been applied by the worker, with the number of its records that named a node
+   * missing from the topology.
    *
    * The caller transfers ownership of `frame.buffer` — the underlying ArrayBuffer is neutered
    * after the frame is dispatched (zero-copy).
    */
-  public processBinaryFrame(frame: Uint8Array): Promise<void> {
+  public processBinaryFrame(frame: Uint8Array): Promise<number> {
     if (!this.workerApi) {
       return Promise.reject(new Error('Worker not initialized; call initialize() first'));
     }
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<number>((resolve, reject) => {
       if (this._frameQueue.length >= MAX_QUEUED_FRAMES) {
         // Backstop against a misbehaving sender; the acknowledged stream keeps the real depth tiny.
         const dropped = this._frameQueue.shift()!;
@@ -252,9 +253,9 @@ class GraphWorkerProxy {
       while (this._frameQueue.length > 0) {
         const job = this._frameQueue.shift()!;
         try {
-          await this._dispatchFrame(job.frame);
+          const unknown = await this._dispatchFrame(job.frame);
           this._framesProcessed++;
-          job.resolve();
+          job.resolve(unknown);
         } catch (err) {
           logger.error('processBinaryFrame failed:', err);
           job.reject(err);
@@ -267,29 +268,17 @@ class GraphWorkerProxy {
     }
   }
 
-  private async _dispatchFrame(frame: Uint8Array): Promise<void> {
-    if (!this.workerApi) return;
+  private async _dispatchFrame(frame: Uint8Array): Promise<number> {
+    if (!this.workerApi) return 0;
 
     // Comlink.transfer marks the ArrayBuffer as transferable. After the call,
     // `frame.buffer` is neutered — the WebSocket's internal copy is gone.
-    const transferable = transfer(frame.buffer, [frame.buffer]);
-
-    if (WORKER_USES_SAB && this.sharedBuffer) {
-      // SAB mode: worker writes into the SAB view we shared at startup.
-      // Return value is `void` — the renderer reads SAB directly.
-      await this.workerApi.processBinaryFrame(
-        transferable as unknown as ArrayBuffer,
-      );
-    } else {
-      // Comlink mode: worker returns a transferred ArrayBuffer with the
-      // parsed positions; we re-wrap it as Float32Array.
-      const returned = (await this.workerApi.processBinaryFrame(
-        transferable as unknown as ArrayBuffer,
-      )) as ArrayBuffer | void;
-      if (returned instanceof ArrayBuffer) {
-        this.lastTransferredView = new Float32Array(returned);
-      }
-    }
+    const result = await this.workerApi.processBinaryFrame(
+      transfer(frame.buffer, [frame.buffer]) as unknown as ArrayBuffer,
+    );
+    // Comlink mode only; in SAB mode the renderer reads the shared view directly.
+    if (result.positions) this.lastTransferredView = new Float32Array(result.positions);
+    return result.unknown;
   }
 
   // ── D7 method 2: getPositions (zero-copy) ─────────────────────────────
@@ -432,12 +421,6 @@ class GraphWorkerProxy {
       'graphDataManager.getLastGraphData() (cached on main thread)',
     );
   }
-  public hasUnknownNodes(): Promise<boolean> {
-    return GraphWorkerProxy._deprecated(
-      'hasUnknownNodes',
-      'topology re-fetch on user action',
-    );
-  }
   public updateNode(_node: Node): Promise<void> {
     return GraphWorkerProxy._deprecated(
       'updateNode',
@@ -493,18 +476,6 @@ class GraphWorkerProxy {
     return GraphWorkerProxy._deprecated(
       'getConsecutiveErrors',
       'getStats().framesDropped',
-    );
-  }
-  public getAnalyticsBuffer(): Promise<Float32Array> {
-    return GraphWorkerProxy._deprecated(
-      'getAnalyticsBuffer',
-      'main-thread analytics store (worker no longer owns analytics)',
-    );
-  }
-  public recomputeAnalytics(): Promise<void> {
-    return GraphWorkerProxy._deprecated(
-      'recomputeAnalytics',
-      'main-thread analytics store',
     );
   }
   public reheatSimulation(_alpha?: number): Promise<void> {

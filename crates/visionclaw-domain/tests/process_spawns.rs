@@ -42,11 +42,6 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         1,
         "the converter the operator names with --tool",
     ),
-    (
-        "src/bin/test_tcp_connection_fixed.rs",
-        1,
-        "lsof, in a developer's connection probe",
-    ),
     // Builds.
     ("build.rs", 1, "git revision stamped into the binary"),
     (
@@ -64,6 +59,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         "src/services/role_store.rs",
         1,
         "the test binary itself, as the second process in the role-change race tests",
+    ),
+    (
+        "src/services/speech_service.rs",
+        1,
+        "the test binary itself, to read the log of a spoken task in the test that it stays out",
     ),
 ];
 

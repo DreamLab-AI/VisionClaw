@@ -37,3 +37,6 @@ build).
 The [historical closeout routing note](../adr-history-closeout.md) points each frozen archive record at the estate section-level review and the complete VisionClaw historical map; a lineage mention there does not supersede every section of a predecessor.
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
+
+**Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
+lists retired code by feature, for every domain, with what replaced it and the commit to mine.

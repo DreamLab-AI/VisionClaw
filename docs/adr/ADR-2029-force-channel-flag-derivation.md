@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -277,3 +277,13 @@ Re-read against `execution.rs` at `e2afd65d6`: the change is test-only (the live
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/models/simulation_params.rs src/utils/unified_gpu_compute/execution.rs`. `simulation_params.rs` changes only the host-side `From<SimParams>` defaults, so the flag derivation is untouched. `execution.rs` gains (a) the FA2 repulsion buffer rename and pointer choice (`self.repulsion_uploaded`, `repulsion_strength`; ADR-2204 S4a, the kernel signature is unchanged) and (b) about 700 lines of GPU tests; no `ENABLE_*` flag is derived or set differently. Decision holds. GPU tests not run.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`src/models/simulation_params.rs`: one comment now names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. No field, conversion or assertion changed. The flag derivation is unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/utils/unified_gpu_compute/execution.rs`: the step chooses between the grid and all-pairs repulsion, binds the class buffers through `g_force_extras`, and restarts the anneal when its settings change. The all-pairs kernel runs only when `ENABLE_REPULSION` is set, so the flags still decide which forces act, and they are derived as before.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

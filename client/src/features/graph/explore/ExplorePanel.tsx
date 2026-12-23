@@ -1,11 +1,12 @@
 /**
- * <ExplorePanel/> — linked timeline, histogram, category and search widgets
- * (ADR-2185).
+ * <ExplorePanel/> — search with a results table, and linked timeline, histogram
+ * and category widgets (ADR-2185).
  *
  * Every widget is a crossfilter clause and a highlight-mask filter source
  * (`filter:explore:<widget>`): brushing greys the rest of the graph and never
  * removes nodes. Each widget's bars count the rows passing every OTHER widget's
- * clause, so its own distribution stays whole while the others narrow.
+ * clause, so its own distribution stays whole while the others narrow. The results
+ * table ignores the graph selection, so opening a result keeps the list.
  *
  * The timeline reads `last_commit`, else `last_modified`; until the server lane
  * puts either on the node metadata it shows an explicit "no time data" state.
@@ -13,13 +14,16 @@
  * The panel is a scene occluder (ADR-2180 fit keeps the graph out from under it);
  * the menus lane positions it through `className` / `style`.
  */
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
 import { useExploreState, useExploreTableSource, useActiveFilterCount } from './useExplore';
 import { clearAllFilters, type ExploreStore } from './exploreStore';
 import type { Crossfilter, Clause } from './crossfilter';
 import { NODE_TABLE_SCHEMA } from './tableSchema';
 import { columnLabel, formatValue } from './GraphLegend';
+import { ResultsTable } from './ResultsTable';
+import { useCommunityLabels } from '../utils/useCommunityLabels';
+import { partitionSignature, planCommunityLayers } from '../utils/communityLabels';
 
 export const WIDGET = Object.freeze({
   TIMELINE: 'timeline',
@@ -32,6 +36,8 @@ export const TIMELINE_COLUMNS = ['last_commit', 'last_modified'] as const;
 export const TIMELINE_BINS = 36;
 export const HISTOGRAM_BINS = 20;
 export const MAX_CATEGORY_BARS = 12;
+/** Rows added by each press of "+N more"; a detection run can hold thousands of communities. */
+export const MORE_CATEGORY_BARS = 50;
 const SEARCH_DEBOUNCE_MS = 200;
 
 const NUMERIC_COLUMNS = NODE_TABLE_SCHEMA.filter((c) => c.type === 'numeric').map((c) => c.name);
@@ -238,11 +244,40 @@ export const HistogramWidget: React.FC<WidgetProps> = ({ xf, store }) => {
   );
 };
 
+/**
+ * Server names for the community ids in the table. A name is used only while the
+ * nodes held here still agree with it, so a re-run never mislabels an id.
+ */
+function useCommunityNames(xf: Crossfilter, active: boolean): ReadonlyMap<string, string> {
+  const local = useMemo(() => {
+    const byNode = new Map<number, number>();
+    const counts = new Map<number, number>();
+    const community = active ? xf.columns.columns.community : undefined;
+    const ids = xf.columns.columns.id;
+    if (community?.type === 'categorical' && ids?.type === 'text') {
+      for (let i = 0; i < xf.rowCount; i++) {
+        if (ids.values[i] === null) continue;
+        const c = community.codes[i] < 0 ? 0 : Number(community.dictionary[community.codes[i]]);
+        byNode.set(Number(ids.values[i]), c);
+        if (c > 0) counts.set(c, (counts.get(c) ?? 0) + 1);
+      }
+    }
+    return { byNode, counts, signature: partitionSignature(counts) };
+  }, [xf, active]);
+  const labels = useCommunityLabels(active, local.signature);
+  return useMemo(() => {
+    const plan = planCommunityLayers(labels, { communityOf: (id) => local.byNode.get(id), counts: local.counts });
+    return new Map([...plan.hulls, ...plan.chips].filter((e) => e.label).map((e) => [String(e.communityId), e.label]));
+  }, [labels, local]);
+}
+
 export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
   const available = CATEGORY_COLUMNS.filter((c) => xf.hasValues(c));
   const [chosen, setChosen] = useState<string | null>(null);
   const column = chosen && available.includes(chosen) ? chosen : available.includes('domain') ? 'domain' : available[0];
   const selectId = useId();
+  const [limit, setLimit] = useState(MAX_CATEGORY_BARS);
+  const names = useCommunityNames(xf, column === 'community');
   if (!column) return null;
   const cats = xf.categories(column, WIDGET.CATEGORIES);
   const clause = store.getClause(WIDGET.CATEGORIES);
@@ -253,7 +288,8 @@ export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
     if (next.has(v)) next.delete(v); else next.add(v);
     store.setClause(WIDGET.CATEGORIES, next.size ? { kind: 'values', column, values: [...next] } : null);
   };
-  const shown = cats.values.slice(0, MAX_CATEGORY_BARS);
+  const nameOf = (v: string) => (column === 'community' ? names.get(v) ?? `Community ${v}` : v);
+  const shown = cats.values.slice(0, limit);
   return (
     <section aria-label="Category bars" data-testid="explore-categories">
       <div style={css.widgetHead}>
@@ -261,7 +297,7 @@ export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
         <span style={{ display: 'flex', gap: 6 }}>
           {clause && <button type="button" style={css.button} onClick={() => store.setClause(WIDGET.CATEGORIES, null)}>Clear</button>}
           <select id={selectId} style={css.select} value={column}
-            onChange={(e) => { store.setClause(WIDGET.CATEGORIES, null); setChosen(e.target.value); }}>
+            onChange={(e) => { store.setClause(WIDGET.CATEGORIES, null); setChosen(e.target.value); setLimit(MAX_CATEGORY_BARS); }}>
             {available.map((c) => <option key={c} value={c}>{columnLabel(c)}</option>)}
           </select>
         </span>
@@ -269,8 +305,8 @@ export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
       <div role="group" aria-label={`${columnLabel(column)} categories`}>
         {shown.map((v, k) => (
           <button key={v} type="button" aria-pressed={picked.has(v)} style={css.catRow(picked.has(v))}
-            aria-label={`${v}: ${nf.format(cats.counts[k])} of ${nf.format(cats.totals[k])} nodes`} onClick={() => toggle(v)}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v}</span>
+            title={nameOf(v)} aria-label={`${nameOf(v)}: ${nf.format(cats.counts[k])} of ${nf.format(cats.totals[k])} nodes`} onClick={() => toggle(v)}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(v)}</span>
             <span style={css.catTrack} aria-hidden="true">
               <span style={{ ...css.fill(cats.totals[k] / max, '#90A4AE', 0.35), borderRadius: 2, right: 'auto', width: `${(cats.totals[k] / max) * 100}%`, height: '100%' }} />
               <span style={{ ...css.fill(cats.counts[k] / max, ACCENT, 0.9), borderRadius: 2, right: 'auto', width: `${(cats.counts[k] / max) * 100}%`, height: '100%' }} />
@@ -278,32 +314,52 @@ export const CategoryWidget: React.FC<WidgetProps> = ({ xf, store }) => {
             <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{nf.format(cats.counts[k])}</span>
           </button>
         ))}
-        {cats.values.length > shown.length && <div style={css.muted}>+{cats.values.length - shown.length} more</div>}
       </div>
+      {cats.values.length > MAX_CATEGORY_BARS && (
+        <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+          {cats.values.length > shown.length && (
+            <button type="button" style={css.button} aria-label={`Show more ${columnLabel(column).toLowerCase()} values, ${nf.format(cats.values.length - shown.length)} hidden`}
+              onClick={() => setLimit((n) => n + MORE_CATEGORY_BARS)}>
+              +{nf.format(cats.values.length - shown.length)} more
+            </button>
+          )}
+          {limit > MAX_CATEGORY_BARS && (
+            <button type="button" style={css.button} onClick={() => setLimit(MAX_CATEGORY_BARS)}>Show fewer</button>
+          )}
+        </div>
+      )}
     </section>
   );
 };
 
-export const SearchWidget: React.FC<WidgetProps> = ({ xf, store }) => {
+export const SearchWidget: React.FC<WidgetProps & { onLeaveToResults?: () => void }> = ({ store, onLeaveToResults }) => {
   const clause = store.getClause(WIDGET.SEARCH);
   const [text, setText] = useState(clause?.kind === 'search' ? clause.query : '');
   const inputId = useId();
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const current = store.getClause(WIDGET.SEARCH);
-      const q = text.trim();
-      if ((current?.kind === 'search' ? current.query : '') === q) return;
-      store.setClause(WIDGET.SEARCH, q ? { kind: 'search', query: q } : null);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(t);
+  const apply = useCallback(() => {
+    const current = store.getClause(WIDGET.SEARCH);
+    const q = text.trim();
+    if ((current?.kind === 'search' ? current.query : '') === q) return;
+    store.setClause(WIDGET.SEARCH, q ? { kind: 'search', query: q } : null);
   }, [text, store]);
+  useEffect(() => {
+    const t = setTimeout(apply, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [apply]);
   const matches = clause ? store.litCount() : null;
   return (
     <section data-testid="explore-search">
       <label htmlFor={inputId} style={{ display: 'block', marginBottom: 4 }}><strong>Search</strong></label>
       <input id={inputId} type="search" style={css.input} value={text} placeholder="Label, tags, definition…"
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Escape') setText(''); }} />
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setText('');
+          if (e.key === 'ArrowDown' && onLeaveToResults) {
+            e.preventDefault();
+            apply(); // the list must already be this query's, not the one before the debounce
+            onLeaveToResults();
+          }
+        }} />
       {matches !== null && <div role="status" style={{ ...css.muted, marginTop: 2 }}>{nf.format(matches)} nodes match</div>}
     </section>
   );
@@ -319,6 +375,7 @@ export const ExplorePanel: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ s
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [xf, store.version]);
   const selected = store.graphSelectionSize();
+  const gridRef = useRef<HTMLDivElement>(null);
 
   return (
     <GlassPanel elevation="overlay" role="region" aria-label="Explore graph" data-testid="explore-panel"
@@ -337,7 +394,7 @@ export const ExplorePanel: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ s
       </div>
       {selected > 0 && (
         <div role="status" data-testid="explore-selection" style={{ ...css.header, background: 'rgba(79,195,247,0.12)', borderRadius: 4, padding: '4px 6px' }}>
-          <span>Widgets show the graph selection ({nf.format(selected)} nodes: the selected node and its neighbours)</span>
+          <span>The bars show the graph selection ({nf.format(selected)} nodes: the selected node and its neighbours)</span>
           <button type="button" style={css.button}
             onClick={() => window.dispatchEvent(new CustomEvent('visionclaw:node-deselect'))}>Clear selection</button>
         </div>
@@ -346,7 +403,8 @@ export const ExplorePanel: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ s
         <div role="status" style={css.muted}>Waiting for the graph to load…</div>
       ) : (
         <>
-          <SearchWidget xf={xf} store={store} />
+          <SearchWidget xf={xf} store={store} onLeaveToResults={() => gridRef.current?.focus()} />
+          <ResultsTable store={store} table={xf.columns} gridRef={gridRef} />
           <TimelineWidget xf={xf} store={store} />
           <HistogramWidget xf={xf} store={store} />
           <CategoryWidget xf={xf} store={store} />

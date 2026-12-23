@@ -61,15 +61,8 @@ function freshData(): WebSocketDataFields {
 }
 
 /** Data fields the store carries at creation; spread into the factory return. */
-export function createInitialState(): WebSocketDataFields & {
-  reconnectInterval: number;
-  maxReconnectAttempts: number;
-} {
-  return {
-    ...freshData(),
-    reconnectInterval: 1000,
-    maxReconnectAttempts: 10,
-  };
+export function createInitialState(): WebSocketDataFields {
+  return freshData();
 }
 
 /** Data-only patch applied by `_reset` to return the store to a clean slate. */

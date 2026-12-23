@@ -28,9 +28,13 @@ pub struct GPUPhysicsStats {
     pub has_dual_graph_features: bool,
     pub has_visual_analytics_features: bool,
     pub stress_safety_stats: StressMajorizationStats,
+    /// Fields above that the force actor does not report. They read zero, false or empty, and
+    /// that is not a measurement.
+    #[serde(default)]
+    pub unavailable: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StressMajorizationStats {
     pub total_runs: u32,
     pub successful_runs: u32,
@@ -46,6 +50,9 @@ pub struct StressMajorizationStats {
     pub avg_stress: f32,
     pub avg_displacement: f32,
     pub is_converging: bool,
+    /// True when nothing here was measured and every figure is a placeholder zero.
+    #[serde(default)]
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

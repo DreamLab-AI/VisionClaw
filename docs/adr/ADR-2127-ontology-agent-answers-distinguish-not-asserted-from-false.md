@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ed35652a5e504542ae144176a33f78690c42772e
+verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -125,3 +125,12 @@ The React component and tests live under
 Governed change in `7a6adcc83..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
 
 The three-valued answers are untouched. The decision holds.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
+
+- `crates/visionclaw-ontology/src/lib.rs`: the uncalled `inference`, `reasoning`, `ontology` and `utils` modules go (ADR-2065). `types::ontology_tools`, which carries the three-valued answers, is unchanged.
+- `tests/ontology_agent_integration_test.rs`: the graph supervisor's constructor takes one more argument.
+
+**The decision holds.**

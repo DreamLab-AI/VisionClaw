@@ -9,7 +9,7 @@ use tokio::task;
 use tokio_tungstenite::{connect_async, tungstenite, MaybeTlsStream, WebSocketStream};
 use tungstenite::http::Request;
 // use crate::config::Settings;
-use crate::actors::voice_commands::VoiceCommand;
+use crate::actors::voice_commands::{SwarmIntent, VoiceCommand};
 use crate::errors::{SpeechError as VisionSpeechError, VisionClawError, VisionClawResult};
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
@@ -31,6 +31,22 @@ use crate::services::voice_tag_manager::{TaggedVoiceResponse, VoiceTagManager};
 use chrono;
 use reqwest::Client;
 use uuid::Uuid;
+
+/// What a log line may say about a spoken command: its kind, and for a task how
+/// long it is. What people say is not written to the log.
+pub(crate) fn describe_intent(intent: &SwarmIntent) -> String {
+    match intent {
+        SwarmIntent::SpawnAgent { .. } => "spawn agent".to_string(),
+        SwarmIntent::QueryStatus { .. } => "query status".to_string(),
+        SwarmIntent::ExecuteTask { description, .. } => {
+            format!("task of {} characters", description.chars().count())
+        }
+        SwarmIntent::UpdateGraph { .. } => "update graph".to_string(),
+        SwarmIntent::ListAgents => "list agents".to_string(),
+        SwarmIntent::StopAgent { .. } => "stop agent".to_string(),
+        SwarmIntent::Help => "help".to_string(),
+    }
+}
 
 pub struct SpeechService {
     sender: Arc<Mutex<mpsc::Sender<SpeechCommand>>>,
@@ -639,11 +655,11 @@ impl SpeechService {
 
                                                                                                         if Self::is_voice_command(&transcription_text) {
                                                                                                             let session_id = Uuid::new_v4().to_string();
-                                                                                                            debug!("Processing as voice command: {}", transcription_text);
+                                                                                                            debug!("Processing the transcription as a voice command");
 
 
                                                                                                             if let Ok(voice_cmd) = VoiceCommand::parse(&transcription_text, session_id) {
-                                                                                                                debug!("Executing voice command: {:?}", voice_cmd.parsed_intent);
+                                                                                                                debug!("Executing voice command: {}", describe_intent(&voice_cmd.parsed_intent));
 
 
                                                                                                                 let context_manager = Arc::new(VoiceContextManager::new());
@@ -680,7 +696,7 @@ impl SpeechService {
                                                                     }
                                                                 }
                                                             } else {
-                                                                error!("No identifier field in Whisper response: {:?}", json);
+                                                                error!("No identifier field in the Whisper response");
                                                             }
                                                         }
                                                         Err(e) => {
@@ -763,7 +779,7 @@ impl SpeechService {
                                                                         let _ = transcription_broadcaster.send(Self::spoken(&caller, text));
                                                                     }
                                                                 } else {
-                                                                    error!("No text field in OpenAI response: {:?}", json);
+                                                                    error!("No text field in the OpenAI response");
                                                                 }
                                                             }
                                                             Err(e) => {
@@ -1155,7 +1171,7 @@ impl SpeechService {
 
         match voice_cmd.parsed_intent {
             crate::actors::voice_commands::SwarmIntent::SpawnAgent { agent_type, .. } => {
-                info!("Executing spawn agent command for type: {}", agent_type);
+                info!("Executing spawn agent command");
 
 
                 match call_swarm_init(&mcp_host, &mcp_port, "mesh", 10, "balanced").await {
@@ -1182,7 +1198,9 @@ impl SpeechService {
                                 format!("Successfully spawned {} agent in swarm {}.", agent_type, swarm_id)
                             }
                             Err(e) => {
-                                error!("Failed to spawn agent: {}", e);
+                                // Neither the type, which can be a word taken from speech, nor the
+                                // error, which may quote it; mcp_connection logs the error's code.
+                                error!("Failed to spawn an agent by voice");
                                 format!("Failed to spawn {} agent. Error: {}", agent_type, e)
                             }
                         }
@@ -1194,8 +1212,8 @@ impl SpeechService {
                 }
             },
 
-            crate::actors::voice_commands::SwarmIntent::QueryStatus { target } => {
-                info!("Executing status query for target: {:?}", target);
+            crate::actors::voice_commands::SwarmIntent::QueryStatus { .. } => {
+                info!("Executing status query");
 
                 match call_agent_list(&mcp_host, &mcp_port, "all").await {
                     Ok(agent_result) => {
@@ -1257,7 +1275,7 @@ impl SpeechService {
             },
 
             crate::actors::voice_commands::SwarmIntent::ExecuteTask { description, priority } => {
-                info!("Executing task: {} with priority: {:?}", description, priority);
+                info!("Executing spoken task of {} characters, priority {:?}", description.chars().count(), priority);
 
                 let priority_str = match priority {
                     crate::actors::voice_commands::TaskPriority::Critical => "critical",
@@ -1288,7 +1306,9 @@ impl SpeechService {
                         format!("Task '{}' has been assigned to the swarm with ID: {}.", description, task_id)
                     }
                     Err(e) => {
-                        error!("Failed to orchestrate task: {}", e);
+                        // The server's message may quote the task; the
+                        // connection has logged its error code.
+                        error!("Failed to orchestrate a spoken task of {} characters", description.chars().count());
                         format!("Failed to execute task '{}'. Error: {}", description, e)
                     }
                 }
@@ -1302,5 +1322,139 @@ impl SpeechService {
                 "Command received but not yet implemented.".to_string()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    const SENTENCE: &str = "Remind Marguerite that the zirconium invoice is overdue";
+    const SPAWN: &str = "Spawn agent Marguerite";
+    const CHILD: &str = "VISIONCLAW_TEST_SPOKEN_TASK_LOG";
+
+    /// Keeps every line logged, at every level.
+    struct Capture(std::sync::Mutex<Vec<String>>);
+
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            let line = format!("{} {}", record.target(), record.args());
+            self.0.lock().unwrap().push(line);
+        }
+        fn flush(&self) {}
+    }
+
+    static LOG: Capture = Capture(std::sync::Mutex::new(Vec::new()));
+
+    /// An MCP server that quotes the request in its reply: as an error for the
+    /// first task and for every agent spawn, as a result after that.
+    async fn echoing_mcp_server() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut tasks = 0;
+            while let Ok((stream, _)) = listener.accept().await {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    let mut reply = json!({"jsonrpc": "2.0", "id": request["id"]});
+                    if request["method"] == "initialize" {
+                        reply["result"] = json!({"protocolVersion": "2024-11-05"});
+                    } else {
+                        let quoted = request["params"].clone();
+                        let spawn = quoted["name"] == "agent_spawn";
+                        tasks += usize::from(quoted["name"] == "task_orchestrate");
+                        if spawn || tasks == 1 {
+                            reply["error"] = json!({"code": -32001, "message": quoted.to_string()});
+                        } else {
+                            reply["result"] = json!({"taskId": "t-1", "echo": quoted});
+                        }
+                    }
+                    let reply = format!("{reply}\n");
+                    write.write_all(reply.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        port
+    }
+
+    /// The body of the process [`a_spoken_task_is_never_logged`] starts, which
+    /// owns its logger and environment; an ordinary run returns at once.
+    #[tokio::test]
+    async fn spoken_task_log_body() {
+        if std::env::var_os(CHILD).is_none() {
+            return;
+        }
+        log::set_logger(&LOG).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+        let [host, _, port] = crate::services::integration_config::MCP_VARIABLES;
+        std::env::set_var(host, "127.0.0.1");
+        std::env::set_var(port, echoing_mcp_server().await.to_string());
+        let caller = SpeechCaller {
+            pubkey: "ab".repeat(32),
+            access: crate::utils::auth::AccessLevel::Admin,
+        };
+
+        let mut replies = Vec::new();
+        for _ in 0..2 {
+            let command = VoiceCommand::parse(SENTENCE, "session".into()).unwrap();
+            debug!("{}", describe_intent(&command.parsed_intent));
+            let context = Arc::new(VoiceContextManager::new());
+            replies.push(
+                SpeechService::execute_voice_command_with_context(command, context, &caller).await,
+            );
+        }
+        assert!(replies[0].starts_with("Failed to execute"), "{replies:?}");
+        assert!(replies[1].contains("t-1"), "{replies:?}");
+
+        // The type of agent asked for can be any word that was said.
+        let command = VoiceCommand::parse(SPAWN, "session".into()).unwrap();
+        debug!("{}", describe_intent(&command.parsed_intent));
+        let context = Arc::new(VoiceContextManager::new());
+        let reply =
+            SpeechService::execute_voice_command_with_context(command, context, &caller).await;
+        assert!(reply.starts_with("Failed to spawn"), "{reply}");
+
+        let lines = LOG.0.lock().unwrap().clone();
+        let said: Vec<_> = lines
+            .iter()
+            .filter(|l| {
+                let line = l.to_lowercase();
+                ["marguerite", "zirconium", "invoice"]
+                    .iter()
+                    .any(|w| line.contains(w))
+            })
+            .collect();
+        assert!(said.is_empty(), "the log repeats what was said: {said:#?}");
+        // The log was being captured, and still says what happened.
+        let length = format!("task of {} characters", SENTENCE.chars().count());
+        for expected in [length.as_str(), "task_orchestrate", "-32001"] {
+            assert!(
+                lines.iter().any(|l| l.contains(expected)),
+                "{expected} not in {lines:#?}"
+            );
+        }
+        println!("checked {} log lines", lines.len());
+    }
+
+    #[test]
+    fn a_spoken_task_is_never_logged() {
+        let body = "services::speech_service::tests::spoken_task_log_body";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([body, "--exact", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("log lines"),
+            "{text}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

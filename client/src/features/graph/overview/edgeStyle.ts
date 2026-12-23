@@ -185,15 +185,3 @@ export function edgeOverdrawCoverage(s: EdgeOverdrawScene & { alpha: number }): 
   const exposure = (s.edgeCount * s.meanLengthPx * s.widthPx * s.alpha) / s.areaPx;
   return exposure > 0 ? 1 - Math.exp(-exposure) : 0;
 }
-
-/** Largest per-edge alpha that keeps `edgeOverdrawCoverage` at or below `coverage` (0..1). */
-export function maxEdgeAlphaForCoverage(coverage: number, s: EdgeOverdrawScene): number {
-  const load = s.edgeCount * s.meanLengthPx * s.widthPx;
-  return load > 0 ? (-Math.log(1 - coverage) * s.areaPx) / load : Infinity;
-}
-
-/** Most edges at `alpha` that keep `edgeOverdrawCoverage` at or below `coverage` (0..1). */
-export function maxEdgesForCoverage(coverage: number, s: Omit<EdgeOverdrawScene, 'edgeCount'> & { alpha: number }): number {
-  const perEdge = s.meanLengthPx * s.widthPx * s.alpha;
-  return perEdge > 0 ? (-Math.log(1 - coverage) * s.areaPx) / perEdge : Infinity;
-}

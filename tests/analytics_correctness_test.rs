@@ -146,23 +146,45 @@ mod dbscan_tests {
 }
 
 mod lof_tests {
-    /// The LOF kernel itself is FIXED: `compute_lof_kernel` computes the real
-    /// Breunig ratio ( mean(lrd(neighbours)) / lrd(self) ) at
-    /// `crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu:489-493`,
-    /// replacing the earlier `1/local_density` placeholder. What is still
-    /// outstanding is only the GPU test-hook harness that gathers the point set,
-    /// invokes the kernel through the FFI, reads the scores back, and asserts them
-    /// within tolerance of the CPU oracle `lof(&pts, k)` — the same blocker as the
-    /// sibling `gpu_pagerank`/`gpu_dbscan` stubs. Runs on the GPU host via
-    /// `--ignored`; the CPU-reference LOF assertions already gate in
-    /// `visionclaw-analytics-oracle`.
+    use visionclaw_analytics_oracle::lof;
+    use visionclaw_server::utils::ptx::{load_ptx_module_sync, PTXModule};
+    use visionclaw_server::utils::unified_gpu_compute::UnifiedGPUCompute;
+
+    /// The server's LOF pass against the CPU oracle, on a golden-angle spiral (close to uniform
+    /// over a disc of radius 150) and one point far outside it.
     #[test]
-    #[ignore = "needs GPU: bind the (already-fixed) LOF ratio kernel to the oracle harness"]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn gpu_lof_matches_cpu_reference() {
-        panic!(
-            "LOF kernel is fixed (real ratio at gpu_clustering_kernels.cu:489-493); \
-             bind it to the GPU oracle harness to assert against lof(&pts, k)"
-        );
+        let mut points: Vec<[f64; 2]> = (0..400)
+            .map(|i| {
+                let r = 150.0 * ((i as f64 + 0.5) / 400.0).sqrt();
+                let a = i as f64 * 2.399_963;
+                [r * a.cos(), r * a.sin()]
+            })
+            .collect();
+        points.push([380.0, -380.0]);
+        let n = points.len();
+
+        // Kept for the life of the process: releasing it would pull the primary context from
+        // under the tests that follow.
+        std::mem::forget(cust::quick_init().expect("CUDA device"));
+        let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
+        let clustering =
+            load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");
+        let mut gpu = UnifiedGPUCompute::new_with_modules(n, n, &unified, Some(&clustering), None)
+            .expect("engine");
+        let axis = |a: usize| -> Vec<f32> { points.iter().map(|p| p[a] as f32).collect() };
+        gpu.upload_positions(&axis(0), &axis(1), &vec![0.0; n])
+            .expect("positions");
+
+        let run = gpu.detect_lof_outliers(20, None, 1.5).expect("LOF");
+        for (i, (&got, want)) in run.scores.iter().zip(lof(&points, 20)).enumerate() {
+            assert!(
+                (f64::from(got) - want).abs() < 1e-3,
+                "point {i}: GPU {got}, oracle {want}"
+            );
+        }
+        assert_eq!(run.outliers, vec![n - 1]);
     }
 }
 

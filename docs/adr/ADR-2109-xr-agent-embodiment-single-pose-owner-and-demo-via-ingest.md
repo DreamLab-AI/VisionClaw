@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -309,3 +309,15 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/rust/src/binary_protocol.rs`, `xr-client/rust/src/render_store.rs`: masked nearest-node query, drawn node scale, grey for community 0. The agent registry, anchors and beam builder are untouched.
+- `xr-client/scenes/GraphScene.tscn`: the empty `OntologyMulti` node is gone; `AgentsRoot` and `AgentEffectsRoot` are as they were.
+- `xr-client/scripts/graph_scene.gd`: presses, picking, hover, labels and teleport. An agent nearer than a node now keeps the trigger press.
+
+**The decision holds.** `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is still no demo branch in the scene.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.

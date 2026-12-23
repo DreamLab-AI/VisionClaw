@@ -8,6 +8,7 @@ import {
 } from '../../state/highlightMask';
 import { useGraphSelection, searchHitIds } from '../useGraphSelection';
 import { ExploreStore } from '../../explore/exploreStore';
+import { heldCamera, holdView, trackCamera } from '../../state/heldView';
 
 const mk = (id: string, label: string): GraphNode =>
   ({ id, label, position: { x: Number(id), y: 0, z: 0 }, metadata: {} } as unknown as GraphNode);
@@ -60,5 +61,24 @@ describe('useGraphSelection → highlight mask', () => {
     const nodes = [mk('1', 'Robot arm'), mk('2', 'Arm robot'), mk('3', 'Ledger')];
     expect(searchHitIds(nodes, 'arm robot')).toEqual(['1', '2']);
     expect(searchHitIds(nodes, '  ')).toEqual([]);
+  });
+
+  it('starts from a held selection once: a later mount does not bring it back', () => {
+    const first = setup();
+    act(() => { first.hook.result.current.setSelectedNodeId('1'); });
+    const stop = trackCamera(() => ({ position: [1, 2, 3], target: [0, 0, 0] }));
+    holdView();
+    stop();
+    first.hook.unmount();
+
+    const rebuilt = setup();
+    expect(rebuilt.hook.result.current.selectedNodeId).toBe('1');
+    expect(heldCamera()).toBeNull();
+    act(() => { rebuilt.hook.result.current.setSelectedNodeId(null); });
+    rebuilt.hook.unmount();
+
+    const later = setup();
+    expect(later.hook.result.current.selectedNodeId).toBeNull();
+    later.hook.unmount();
   });
 });

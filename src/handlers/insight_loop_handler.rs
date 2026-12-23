@@ -17,6 +17,7 @@ use actix_web::{web, HttpResponse};
 use log::debug;
 use serde::Deserialize;
 
+use crate::middleware::RequireAuth;
 use crate::services::insight_loop::{self, InsightLoopTrace};
 use crate::services::liveness_harness::CANARY_REC10_LOOP;
 use crate::AppState;
@@ -86,9 +87,12 @@ pub async fn trace_by_case(state: web::Data<AppState>, path: web::Path<String>) 
     }
 }
 
+/// Power user, like the broker's case history these traces are read from, also
+/// when `RBAC_PUBLIC_READS` is on.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/insight-loop")
+            .wrap(RequireAuth::power_user())
             .route("/trace", web::get().to(traces))
             .route("/trace/{case_id}", web::get().to(trace_by_case)),
     );

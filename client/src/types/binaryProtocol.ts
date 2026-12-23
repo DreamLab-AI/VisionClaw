@@ -8,9 +8,10 @@ const logger = createLogger('binaryProtocol');
  * Aligns with server-side src/utils/binary_protocol.rs
  *
  * Protocol Versions:
- * - V2: 36 bytes per node (basic pathfinding)
+ * - V2: RETIRED 36-byte stride; declined.
  * - V3: 52 bytes per node (adds cluster_id, anomaly_score, community_id, centrality)
- * - V4: RETIRED delta encoding. Position frames are always full snapshots; a V4 frame is declined.
+ * - V4: RETIRED delta encoding. Positions are always absolute; a V4 frame is declined.
+ * - V5: V3 records behind an 8-byte broadcast sequence (the live stream)
  *
  * V3 wire layout (ADR-031 D2): id@0, position@4 (12B), velocity@16 (12B),
  * sssp_distance@28 (f32), sssp_parent@32 (i32), cluster_id@36 (u32),
@@ -37,16 +38,22 @@ export interface BinaryNodeData {
   centrality?: number;
 }
 
-/**
- * Result of parsing a binary position frame. Every position frame is a FULL snapshot of the
- * nodes this client is entitled to: nodes carry absolute positions that replace the previous
- * ones. There is no delta encoding anywhere in the protocol.
- */
-export interface ParsedBinaryFrame {
-  /** Parsed node data: absolute positions and velocities. */
-  nodes: BinaryNodeData[];
-  /** V5 only: authoritative server broadcast sequence for backpressure ack correlation */
-  broadcastSequence?: number;
+/** One 52-byte position record, with an absolute position that replaces the previous one. */
+export interface PositionRecord {
+  /** Wire id: the type flags are still in its high bits. */
+  nodeId: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  ssspDistance: number;
+  ssspParent: number;
+  clusterId: number;
+  anomalyScore: number;
+  communityId: number;
+  centrality: number;
 }
 
 // Protocol version constants (must match server)
@@ -54,9 +61,6 @@ export const PROTOCOL_V2 = 2;
 export const PROTOCOL_V3 = 3;
 export const PROTOCOL_V4 = 4;
 export const PROTOCOL_V5 = 5;
-
-/** Last broadcast sequence received from server (V5 frames). Undefined until first V5 frame. */
-export let lastBroadcastSequence: number | undefined;
 
 /**
  * Opcodes that ride the same binary socket as position frames but belong to a
@@ -147,280 +151,106 @@ export function isOntologyNode(nodeId: number): boolean {
 }
 
 /**
- * Parse binary node data from server
- * Supports Protocol V2 (36 bytes) and V3 (52 bytes)
- */
-export function parseBinaryNodeData(buffer: ArrayBuffer): BinaryNodeData[] {
-  if (!buffer || buffer.byteLength === 0) {
-    return [];
-  }
-
-  // Create a copy to avoid issues with detached buffers
-  const safeBuffer = buffer.slice(0);
-  const view = new DataView(safeBuffer);
-  const nodes: BinaryNodeData[] = [];
-
-  try {
-    if (safeBuffer.byteLength < 1) {
-      return [];
-    }
-
-    // Read protocol version byte
-    const protocolVersion = view.getUint8(0);
-    let offset = 1; // Skip version byte
-    let nodeSize: number;
-    let hasAnalytics: boolean;
-
-    switch (protocolVersion) {
-      case PROTOCOL_V2:
-        // ADR-2057: the server rejects V2 outright
-        // (`src/utils/binary_protocol.rs:565` — "V2 protocol no longer supported.
-        // Please upgrade client to V3+."), so a V2 frame can only be a stale
-        // sender or a mis-routed payload. Decline rather than decode 36-byte
-        // records the live wire never carries.
-        logger.warn(
-          'Declining V2 position frame — the server no longer emits or accepts V2. ' +
-          'Expected V3 (0x03) or the V5 envelope (0x05).'
-        );
-        return [];
-      case PROTOCOL_V3:
-        nodeSize = BINARY_NODE_SIZE_V3;
-        hasAnalytics = true;
-        break;
-      case PROTOCOL_V4:
-        // Hard rule: position updates are never deltas. The server has no V4 encoder, so a
-        // V4 frame is a stale or foreign sender. Decline it; applying one would add offsets to
-        // positions that were never established.
-        logger.warn(
-          'Declining V4 frame: delta position encoding is not part of the protocol. ' +
-          'Expected V3 (0x03) or the V5 envelope (0x05).'
-        );
-        return [];
-      case PROTOCOL_V5:
-        // V5 = V3 node data with 8-byte broadcast sequence prefix
-        // Extract sequence, then parse remainder as V3
-        return parseV5Nodes(safeBuffer);
-      default:
-        // ADR-2019 unknown-tag handling at the demultiplexer.
-        //
-        // A frame whose first byte is a KNOWN SIBLING OPCODE is not an unknown
-        // position version — it is another codec's frame that reached this
-        // decoder by mistake. Falling through to size auto-detection would
-        // reinterpret its bytes as V2 node records whenever its length happened
-        // to be a multiple of 36, fabricating nodes at arbitrary positions from
-        // an agent-action or presence payload. Decline it instead.
-        if (SIBLING_OPCODES.has(protocolVersion)) {
-          logger.warn(
-            `Declining frame for sibling opcode 0x${protocolVersion.toString(16)} — ` +
-            `not a position frame; route it to its own decoder.`
-          );
-          return [];
-        }
-        // ADR-2057: fail closed. The previous behaviour re-read the buffer from
-        // offset 0 as 36-byte V2 records whenever the length happened to divide
-        // by 36 — fabricating nodes at arbitrary positions from a frame whose
-        // version we do not recognise. The live wire is V3 and V5 only, so an
-        // unknown version has no plausible auto-detection.
-        logger.warn(
-          `Declining frame with unknown protocol version ${protocolVersion} — ` +
-          `expected V3 (0x03) or the V5 envelope (0x05).`
-        );
-        return [];
-    }
-
-    const dataLength = safeBuffer.byteLength - offset;
-
-    // Validate data length. ADR-2057: the V2 size-swap heuristic is gone with V2
-    // itself — every frame reaching here is V3 or a V5 body, both 52-byte stride.
-    if (dataLength % nodeSize !== 0) {
-      {
-        logger.warn(
-          `Binary data length (${dataLength} bytes) is not a multiple of node size (${nodeSize}). ` +
-          `Expected ${Math.floor(dataLength / nodeSize)} complete nodes.`
-        );
-      }
-    }
-
-    const completeNodes = Math.floor(dataLength / nodeSize);
-
-    if (completeNodes === 0) {
-      return [];
-    }
-
-    // Parse each node
-    for (let i = 0; i < completeNodes; i++) {
-      const nodeOffset = offset + (i * nodeSize);
-
-      if (nodeOffset + nodeSize > safeBuffer.byteLength) {
-        break;
-      }
-
-      // Node ID (4 bytes) - includes type flags in high bits
-      const nodeId = view.getUint32(nodeOffset + BINARY_NODE_ID_OFFSET, true);
-
-      // Position (12 bytes)
-      const position: Vec3 = {
-        x: view.getFloat32(nodeOffset + BINARY_POSITION_OFFSET, true),
-        y: view.getFloat32(nodeOffset + BINARY_POSITION_OFFSET + 4, true),
-        z: view.getFloat32(nodeOffset + BINARY_POSITION_OFFSET + 8, true)
-      };
-
-      // Velocity (12 bytes)
-      const velocity: Vec3 = {
-        x: view.getFloat32(nodeOffset + BINARY_VELOCITY_OFFSET, true),
-        y: view.getFloat32(nodeOffset + BINARY_VELOCITY_OFFSET + 4, true),
-        z: view.getFloat32(nodeOffset + BINARY_VELOCITY_OFFSET + 8, true)
-      };
-
-      // SSSP data (8 bytes)
-      const ssspDistance = view.getFloat32(nodeOffset + BINARY_SSSP_DISTANCE_OFFSET, true);
-      const ssspParent = view.getInt32(nodeOffset + BINARY_SSSP_PARENT_OFFSET, true);
-
-      // Validate position and velocity (reject NaN/Inf)
-      const isValid =
-        !isNaN(position.x) && isFinite(position.x) &&
-        !isNaN(position.y) && isFinite(position.y) &&
-        !isNaN(position.z) && isFinite(position.z) &&
-        !isNaN(velocity.x) && isFinite(velocity.x) &&
-        !isNaN(velocity.y) && isFinite(velocity.y) &&
-        !isNaN(velocity.z) && isFinite(velocity.z);
-
-      if (isValid) {
-        const node: BinaryNodeData = {
-          nodeId,
-          position,
-          velocity,
-          ssspDistance,
-          ssspParent
-        };
-
-        // Parse V3 analytics fields if present
-        if (hasAnalytics) {
-          node.clusterId = view.getUint32(nodeOffset + BINARY_CLUSTER_ID_OFFSET, true);
-          node.anomalyScore = view.getFloat32(nodeOffset + BINARY_ANOMALY_SCORE_OFFSET, true);
-          node.communityId = view.getUint32(nodeOffset + BINARY_COMMUNITY_ID_OFFSET, true);
-          node.centrality = view.getFloat32(nodeOffset + BINARY_CENTRALITY_OFFSET, true);
-        }
-
-        nodes.push(node);
-      } else {
-        // Only log first few corrupted nodes to avoid spam
-        if (i < 3) {
-          logger.warn(
-            `Skipping corrupted node at index ${i}: id=${nodeId}, ` +
-            `pos=[${position.x}, ${position.y}, ${position.z}]`
-          );
-        }
-      }
-    }
-  } catch (error) {
-    logger.error('Error parsing binary data:', error);
-  }
-
-  return nodes;
-}
-
-/**
- * Parse V5 frame: [1 byte: version=5][8 bytes: broadcast_sequence LE][V3 node data without version byte]
- * Extracts broadcast sequence, reconstructs a V3 buffer, and delegates to V3 parsing.
- * Updates the module-level `lastBroadcastSequence` export.
- */
-function parseV5Nodes(buffer: ArrayBuffer): BinaryNodeData[] {
-  // Minimum: 1 (version) + 8 (sequence) = 9 bytes
-  if (buffer.byteLength < 9) {
-    return [];
-  }
-  const view = new DataView(buffer);
-  // Read 8-byte LE u64 as Number (safe up to 2^53)
-  const seqLow = view.getUint32(1, true);
-  const seqHigh = view.getUint32(5, true);
-  lastBroadcastSequence = seqLow + seqHigh * 0x100000000;
-
-  // Reconstruct a V3 buffer: [version=3][node data from offset 9 onward]
-  const nodeDataLen = buffer.byteLength - 9;
-  if (nodeDataLen <= 0) {
-    return [];
-  }
-  const v3Buffer = new ArrayBuffer(1 + nodeDataLen);
-  const v3View = new Uint8Array(v3Buffer);
-  v3View[0] = PROTOCOL_V3;
-  v3View.set(new Uint8Array(buffer, 9), 1);
-  return parseBinaryNodeData(v3Buffer);
-}
-
-/**
- * Parse binary data and return a typed frame that distinguishes full vs delta updates.
- * This is the preferred entry point for callers that need to handle delta encoding.
+ * The records of one V3 or V5 frame, read in place. Iterating yields the SAME object each time,
+ * refilled: read what you need and do not keep it. Records whose position or velocity is not
+ * finite are left out, and a torn last record is ignored.
  *
- * Every frame is a full snapshot: nodes contain absolute positions.
+ * Every live chunk passes through here twice (the worker for positions, the main thread for
+ * analytics and node types), so it copies nothing and allocates nothing per record.
  */
-export function parseBinaryFrameData(buffer: ArrayBuffer): ParsedBinaryFrame {
-  if (!buffer || buffer.byteLength === 0) {
-    return { nodes: [] };
+export class PositionFrame implements Iterable<PositionRecord> {
+  private readonly view: DataView;
+
+  constructor(
+    buffer: ArrayBuffer,
+    private readonly start: number,
+    /** V5 only: the server's sequence for this chunk, which the acknowledgement names. */
+    readonly broadcastSequence?: number,
+  ) {
+    this.view = new DataView(buffer);
   }
 
-  const safeBuffer = buffer.slice(0);
-  const protocolVersion = new DataView(safeBuffer).getUint8(0);
-
-  if (protocolVersion === PROTOCOL_V5) {
-    // V5: extract broadcast sequence, parse node data as V3
-    const v5Nodes = parseV5Nodes(safeBuffer);
-    return { nodes: v5Nodes, broadcastSequence: lastBroadcastSequence };
+  [Symbol.iterator](): Iterator<PositionRecord> {
+    const { view } = this;
+    const end = view.byteLength - BINARY_NODE_SIZE_V3;
+    const record: PositionRecord = {
+      nodeId: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ssspDistance: 0, ssspParent: 0,
+      clusterId: 0, anomalyScore: 0, communityId: 0, centrality: 0,
+    };
+    const result = { done: false as boolean, value: record };
+    let offset = this.start;
+    return {
+      next: () => {
+        while (offset <= end) {
+          const at = offset;
+          offset += BINARY_NODE_SIZE_V3;
+          record.x = view.getFloat32(at + BINARY_POSITION_OFFSET, true);
+          record.y = view.getFloat32(at + BINARY_POSITION_OFFSET + 4, true);
+          record.z = view.getFloat32(at + BINARY_POSITION_OFFSET + 8, true);
+          record.vx = view.getFloat32(at + BINARY_VELOCITY_OFFSET, true);
+          record.vy = view.getFloat32(at + BINARY_VELOCITY_OFFSET + 4, true);
+          record.vz = view.getFloat32(at + BINARY_VELOCITY_OFFSET + 8, true);
+          // Zero times NaN or infinity is NaN, so the sum is 0 only when all six are finite.
+          if (record.x * 0 + record.y * 0 + record.z * 0 + record.vx * 0 + record.vy * 0 + record.vz * 0 !== 0) continue;
+          record.nodeId = view.getUint32(at + BINARY_NODE_ID_OFFSET, true);
+          record.ssspDistance = view.getFloat32(at + BINARY_SSSP_DISTANCE_OFFSET, true);
+          record.ssspParent = view.getInt32(at + BINARY_SSSP_PARENT_OFFSET, true);
+          record.clusterId = view.getUint32(at + BINARY_CLUSTER_ID_OFFSET, true);
+          record.anomalyScore = view.getFloat32(at + BINARY_ANOMALY_SCORE_OFFSET, true);
+          record.communityId = view.getUint32(at + BINARY_COMMUNITY_ID_OFFSET, true);
+          record.centrality = view.getFloat32(at + BINARY_CENTRALITY_OFFSET, true);
+          return result;
+        }
+        result.done = true;
+        return result;
+      },
+    };
   }
-
-  // V2/V3 (and a declined V4): the legacy parser, which also declines what it must.
-  return { nodes: parseBinaryNodeData(buffer) };
 }
 
+/** V3: [3][records]. V5: [5][u64 LE sequence][records]. */
+const V3_HEADER_SIZE = 1;
+const V5_HEADER_SIZE = 9;
+
 /**
- * Create binary node data for sending to server
- * Uses Protocol V3 format (52 bytes per node)
+ * Open a position frame, or null when the buffer is not one. Fails closed (ADR-2057): the server
+ * sends V3 and V5 only, and guessing at anything else would place nodes from bytes that are not
+ * positions. That covers the retired V2 stride and V4 deltas, and the sibling opcodes, which
+ * have their own decoders (ADR-2019).
  */
-export function createBinaryNodeData(nodes: BinaryNodeData[]): ArrayBuffer {
-  // 1 byte version header + nodes * 52 bytes
-  const buffer = new ArrayBuffer(1 + nodes.length * BINARY_NODE_SIZE_V3);
+export function openPositionFrame(buffer: ArrayBuffer): PositionFrame | null {
+  // A transferred (detached) buffer also reports no bytes.
+  if (!buffer || buffer.byteLength === 0) return null;
   const view = new DataView(buffer);
-
-  // Write version header
-  view.setUint8(0, PROTOCOL_V3);
-
-  nodes.forEach((node, i) => {
-    const offset = 1 + (i * BINARY_NODE_SIZE_V3);
-
-    // Node ID
-    view.setUint32(offset + BINARY_NODE_ID_OFFSET, node.nodeId, true);
-
-    // Position
-    view.setFloat32(offset + BINARY_POSITION_OFFSET, node.position.x, true);
-    view.setFloat32(offset + BINARY_POSITION_OFFSET + 4, node.position.y, true);
-    view.setFloat32(offset + BINARY_POSITION_OFFSET + 8, node.position.z, true);
-
-    // Velocity
-    view.setFloat32(offset + BINARY_VELOCITY_OFFSET, node.velocity.x, true);
-    view.setFloat32(offset + BINARY_VELOCITY_OFFSET + 4, node.velocity.y, true);
-    view.setFloat32(offset + BINARY_VELOCITY_OFFSET + 8, node.velocity.z, true);
-
-    // SSSP data
-    view.setFloat32(offset + BINARY_SSSP_DISTANCE_OFFSET, node.ssspDistance ?? Infinity, true);
-    view.setInt32(offset + BINARY_SSSP_PARENT_OFFSET, node.ssspParent ?? -1, true);
-
-    // V3 analytics data
-    view.setUint32(offset + BINARY_CLUSTER_ID_OFFSET, node.clusterId ?? 0, true);
-    view.setFloat32(offset + BINARY_ANOMALY_SCORE_OFFSET, node.anomalyScore ?? 0, true);
-    view.setUint32(offset + BINARY_COMMUNITY_ID_OFFSET, node.communityId ?? 0, true);
-    view.setFloat32(offset + BINARY_CENTRALITY_OFFSET, node.centrality ?? 0, true);
-  });
-
-  return buffer;
+  const version = view.getUint8(0);
+  if (version === PROTOCOL_V3) return new PositionFrame(buffer, V3_HEADER_SIZE);
+  if (version === PROTOCOL_V5) {
+    if (buffer.byteLength < V5_HEADER_SIZE) return null;
+    // Exact up to 2^53, which no session reaches.
+    const sequence = view.getUint32(1, true) + view.getUint32(5, true) * 0x100000000;
+    return new PositionFrame(buffer, V5_HEADER_SIZE, sequence);
+  }
+  logger.warn(
+    SIBLING_OPCODES.has(version)
+      ? `Declining frame for sibling opcode 0x${version.toString(16)}: route it to its own decoder.`
+      : `Declining frame with protocol version ${version}: expected V3 (0x03) or the V5 envelope (0x05).`,
+  );
+  return null;
 }
 
-/**
- * Message type constants (must match server)
- */
-export enum MessageType {
-  BinaryPositions = 0x00,
-  VoiceData = 0x02,
-  ControlFrame = 0x03,
-  PositionDelta = 0x04,
-  BroadcastAck = 0x34,
+/** Every record as its own object. The wire-format tests compare whole records with this. */
+export function parseBinaryNodeData(buffer: ArrayBuffer): BinaryNodeData[] {
+  const frame = openPositionFrame(buffer);
+  if (!frame) return [];
+  return Array.from(frame, (r) => ({
+    nodeId: r.nodeId,
+    position: { x: r.x, y: r.y, z: r.z },
+    velocity: { x: r.vx, y: r.vy, z: r.vz },
+    ssspDistance: r.ssspDistance,
+    ssspParent: r.ssspParent,
+    clusterId: r.clusterId,
+    anomalyScore: r.anomalyScore,
+    communityId: r.communityId,
+    centrality: r.centrality,
+  }));
 }

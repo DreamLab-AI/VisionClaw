@@ -2362,7 +2362,6 @@ name = "visionclaw-xr-presence"
 version = "0.2.1"
 dependencies = [
  "bytes",
- "nalgebra",
  "serde",
  "thiserror 2.0.18",
  "tracing",

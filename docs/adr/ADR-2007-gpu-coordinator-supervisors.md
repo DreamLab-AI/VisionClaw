@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b188b0397756517fda22fb67d17222d4cec46579
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -208,3 +208,17 @@ Governed-path change: `src/actors/gpu/gpu_manager_actor.rs` routes `SetOntologyC
 ## Re-verification — 2026-11-20
 
 Re-verified 2026-11-20 at b188b0397: `git diff 01196ca74..b188b0397 -- src/actors/gpu/mod.rs` is one line, `pub mod edge_csr;` (`:48`), a pure CSR-builder module with no actor. The four supervisors, the context bus and the coordinator wiring this record describes are untouched, and the line anchors it cites (`:3`, `:8-11`) sit above the insertion. Decision holds.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/GPU-wire-abi.md` no longer names embedded PTX copies, because there are none. The coordinator and its supervisors are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The coordinator and its supervisors are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12: one force body behind both kernels, the `g_force_extras` and `g_anneal_start` globals, the all-pairs repulsion path, and the staged outlier kernels. The coordinator and its supervisors are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

@@ -743,6 +743,100 @@ fn adr_2061_lof_matches_oracle() {
     );
 }
 
+/// The staged LOF kernels (`lof_knn`, `lof_density`, `lof_score`), which the server runs, on the
+/// fixture above and on a planted outlier among 300 points at the default k of 20.
+#[test]
+#[ignore = "needs GPU: real CUDA device + compiled clustering PTX (run with --ignored)"]
+fn adr_2061_staged_lof_matches_oracle() {
+    const TEST: &str = "adr_2061_staged_lof_matches_oracle";
+    const ROW: usize = 64;
+    let Some(gpu) = setup(PTXModule::GpuClusteringKernels, TEST) else {
+        return;
+    };
+
+    // A golden-angle spiral: deterministic and close to uniform over a disc of radius 100.
+    let mut disc: Vec<oracle::Pt> = (0..300)
+        .map(|i| {
+            let r = 100.0 * ((i as f64 + 0.5) / 300.0).sqrt();
+            let a = i as f64 * 2.399_963;
+            [r * a.cos(), r * a.sin()]
+        })
+        .collect();
+    disc.push([260.0, 260.0]);
+
+    for (name, (pts, k)) in [("general", lof_fixture()), ("planted", (disc, 20))] {
+        let n = pts.len();
+        let cpu = oracle::lof(&pts, k);
+        let axis = |a: usize| -> Vec<f32> { pts.iter().map(|p| p[a] as f32).collect() };
+        let d_x = DeviceBuffer::from_slice(&axis(0)).unwrap();
+        let d_y = DeviceBuffer::from_slice(&axis(1)).unwrap();
+        let d_z = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let d_nbr = DeviceBuffer::<i32>::zeroed(n * ROW).unwrap();
+        let d_dist = DeviceBuffer::<f32>::zeroed(n * ROW).unwrap();
+        let d_count = DeviceBuffer::<i32>::zeroed(n).unwrap();
+        let d_lrd = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let d_lof = DeviceBuffer::<f32>::zeroed(n).unwrap();
+        let knn = gpu.kernel("lof_knn_kernel").expect("lof_knn_kernel");
+        let density = gpu
+            .kernel("lof_density_kernel")
+            .expect("lof_density_kernel");
+        let score = gpu.kernel("lof_score_kernel").expect("lof_score_kernel");
+        let block = 64u32;
+        let grid = grid_for(n, block);
+        let stream = &gpu.stream;
+        // SAFETY: every buffer is sized to `n`, or to `n` rows of the kernels' LOF_ROW, and each
+        // kernel bounds-checks its index against `n`.
+        unsafe {
+            launch!(knn<<<grid, block, 0, stream>>>(
+                d_x.as_device_ptr(),
+                d_y.as_device_ptr(),
+                d_z.as_device_ptr(),
+                d_nbr.as_device_ptr(),
+                d_dist.as_device_ptr(),
+                d_count.as_device_ptr(),
+                n as i32,
+                k as i32,
+                f32::INFINITY
+            ))
+            .unwrap();
+            launch!(density<<<grid, block, 0, stream>>>(
+                d_nbr.as_device_ptr(),
+                d_dist.as_device_ptr(),
+                d_count.as_device_ptr(),
+                d_lrd.as_device_ptr(),
+                n as i32
+            ))
+            .unwrap();
+            launch!(score<<<grid, block, 0, stream>>>(
+                d_nbr.as_device_ptr(),
+                d_count.as_device_ptr(),
+                d_lrd.as_device_ptr(),
+                d_lof.as_device_ptr(),
+                n as i32
+            ))
+            .unwrap();
+        }
+        gpu.stream.synchronize().unwrap();
+
+        let got: Vec<f64> = download(&d_lof, n).iter().map(|&v| v as f64).collect();
+        let worst = cpu
+            .iter()
+            .zip(&got)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        println!(
+            "  staged lof/{name} n={n} k={k}: max|Δ|={worst:.3e}, last point gpu={:.4} oracle={:.4}",
+            got[n - 1],
+            cpu[n - 1]
+        );
+        assert!(
+            worst < 1e-3,
+            "{name}: LOF max|Δ|={worst:.6e} exceeds the ADR-2061 bar"
+        );
+        assert_eq!(ranking(&got)[0], n - 1, "{name}: the outlier ranks first");
+    }
+}
+
 // ===========================================================================
 // Louvain — gpu_clustering_kernels.cu
 // ===========================================================================

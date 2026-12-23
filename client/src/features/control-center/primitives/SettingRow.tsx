@@ -76,6 +76,10 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field, groupId, localVal
   // power-user-only fields are read-only until an authenticated power user
   // is present; local settings are otherwise always writable.
   const isPowerUser = useSettingsStore((s) => s.isPowerUser);
+  const [gate] = useSettingField<unknown>(field.actsWhen?.path ?? '');
+  // Both layout flags ship on, so a value that has not loaded yet counts as on.
+  const inactiveReason =
+    field.actsWhen && (gate !== false) !== field.actsWhen.equals ? field.actsWhen.otherwise : null;
 
   if (field.showWhen) {
     const current = localValues?.[field.showWhen.localKey];
@@ -184,6 +188,9 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field, groupId, localVal
     >
       {header}
       {renderControl()}
+      {inactiveReason && (
+        <p className="cc-helper-text" data-testid={`inactive-${testId}`}>{inactiveReason}</p>
+      )}
     </div>
   );
 };

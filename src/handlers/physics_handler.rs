@@ -296,7 +296,7 @@ pub async fn pin_nodes(
     physics_service: web::Data<Arc<PhysicsService>>,
     req: web::Json<PinNodesRequest>,
 ) -> ActixResult<HttpResponse> {
-    user.require_power_user()?;
+    user.require_may_pin()?;
     let nodes: Vec<_> = req
         .nodes
         .iter()
@@ -316,8 +316,8 @@ pub async fn unpin_nodes(
     physics_service: web::Data<Arc<PhysicsService>>,
     req: web::Json<Vec<u32>>,
 ) -> ActixResult<HttpResponse> {
-    // pin_nodes needs a power user; so does undoing it.
-    user.require_power_user()?;
+    // The rule for pinning holds for undoing it.
+    user.require_may_pin()?;
     match physics_service.unpin_nodes(req.into_inner()).await {
         Ok(_) => ok_json!(serde_json::json!({
             "status": "unpinned"
@@ -510,14 +510,8 @@ mod tests {
         ] {
             let (anon, _) = physics_status(None, "POST", uri, body.clone()).await;
             assert_eq!(anon, StatusCode::UNAUTHORIZED, "{uri} without an identity");
-            // `require_power_user` refuses with 401 and its own message, so the
-            // message is what tells this apart from a missing identity.
             let (editor, text) = physics_status(Some(EDITOR), "POST", uri, body.clone()).await;
-            assert_eq!(
-                editor,
-                StatusCode::UNAUTHORIZED,
-                "{uri} as a non-power user"
-            );
+            assert_eq!(editor, StatusCode::FORBIDDEN, "{uri} as a non-power user");
             assert!(text.contains("Power user access required"), "{uri}: {text}");
             let (power, text) = physics_status(Some(POWER), "POST", uri, body).await;
             assert!(

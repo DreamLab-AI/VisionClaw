@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reportStart, watchDeviceLoss, type DeviceLossInfo } from './deviceLoss';
 import { installPipelineErrorWatch, installShaderErrorWatch, notifyRenderFault } from './renderFaults';
 import type { RendererCapabilities } from '../features/settings/config/settings';
 import { createLogger } from '../utils/loggerConfig';
@@ -21,6 +22,7 @@ interface WebGPURendererInstance extends THREE.WebGLRenderer {
   };
   init: () => Promise<void>;
   renderObject: (object: THREE.Object3D, ...rest: unknown[]) => void;
+  onDeviceLost?: (info: DeviceLossInfo) => void;
   __resizeObserver?: ResizeObserver;
 }
 
@@ -101,9 +103,14 @@ const INIT_TIMEOUT_MS = 5000;
  * it runs on its own WebGL2 backend (WebGPURenderer.getFallback →
  * WebGLBackend); every material is TSL, so both backends draw the same
  * scene. `forceWebGLOverride` asks for the WebGL2 backend outright, and a
- * WebGPU init that hangs past INIT_TIMEOUT_MS is retried on it.
+ * WebGPU init that hangs past INIT_TIMEOUT_MS is retried on it. DeviceLossGuard
+ * hears the outcome through reportStart.
  */
-export async function createGemRenderer(defaultProps: Record<string, unknown>) {
+export function createGemRenderer(defaultProps: Record<string, unknown>) {
+  return reportStart(defaultProps.canvas as HTMLCanvasElement, () => buildGemRenderer(defaultProps));
+}
+
+async function buildGemRenderer(defaultProps: Record<string, unknown>) {
   const canvas = defaultProps.canvas as HTMLCanvasElement;
   const maxDPR = getMaxPixelRatio();
   const { WebGPURenderer } = await import('three/webgpu') as unknown as {
@@ -132,6 +139,8 @@ export async function createGemRenderer(defaultProps: Record<string, unknown>) {
     renderer = make(true);
     await renderer.init();
   }
+
+  watchDeviceLoss(renderer);
 
   const webgpu = backendIsWebGPU(renderer.backend);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

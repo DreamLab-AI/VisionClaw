@@ -58,9 +58,13 @@ export interface WasmSceneEffectsProps {
   atmosphereResolution?: number;
   /** Whether atmosphere/fog is enabled (default true). */
   atmosphereEnabled?: boolean;
-  /** Overall intensity 0-1 (maps to opacity). */
+  /** Particle brightness 0-1. */
   intensity?: number;
-  /** Particle drift speed multiplier (0-2, default 0.5). Reserved for future WASM bridge support. */
+  /** Wisp brightness 0-1 (default 0.4). */
+  wispOpacity?: number;
+  /** Opacity of the atmosphere (fog) plane, used as is (default 0.05). */
+  fogOpacity?: number;
+  /** Particle drift speed (0-2, default 0.5 = the simulation's own pace; 0 holds them still). */
   particleDrift?: number;
   /** Particle base color as CSS hex/rgb string (default '#6680E6'). */
   particleColor?: string;
@@ -76,6 +80,8 @@ export interface WasmSceneEffectsProps {
 const FALLBACK_COUNT = 128;
 const FALLBACK_RADIUS = 120;
 const FALLBACK_DRIFT = 0.15;
+/** The particleDrift setting at which particles move at the simulation's own pace. */
+const NOMINAL_DRIFT = 0.5;
 // Wisp radius matches the spatial scale of WASM wisp placement
 const WISP_RADIUS = 80;
 // Default colors used when no settings override is provided
@@ -99,6 +105,8 @@ interface WasmParticleInstancesProps {
   particles: NonNullable<ReturnType<typeof useWasmSceneEffects>['particles']>;
   update: ReturnType<typeof useWasmSceneEffects>['update'];
   opacity: number;
+  /** 1 = the simulation's own pace. */
+  drift: number;
   count: number;
   /** Base particle color as CSS string (default from settings). */
   color?: string;
@@ -108,6 +116,7 @@ const WasmParticleInstances: React.FC<WasmParticleInstancesProps> = ({
   particles,
   update,
   opacity,
+  drift,
   count,
   color,
 }) => {
@@ -154,7 +163,7 @@ const WasmParticleInstances: React.FC<WasmParticleInstancesProps> = ({
 
     const dt = Math.min(delta, 0.05);
     const cam = camera.position;
-    update(dt, cam.x, cam.y, cam.z);
+    update(dt, cam.x, cam.y, cam.z, drift);
 
     const wasmPositions = particles.getPositions();
     const wasmOpacities = particles.getOpacities();
@@ -344,7 +353,7 @@ const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
       <meshBasicMaterial
         map={texture}
         transparent
-        opacity={opacity * 0.6}
+        opacity={opacity}
         depthWrite={false}
         side={THREE.FrontSide}
         blending={THREE.AdditiveBlending}
@@ -356,7 +365,9 @@ const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
 // ---------------------------------------------------------------------------
 // JS Fallback: particles (InstancedMesh — no WASM needed)
 // ---------------------------------------------------------------------------
-const FallbackParticles: React.FC<{ opacity: number }> = React.memo(({ opacity }) => {
+const FallbackParticles: React.FC<{ opacity: number; drift: number }> = React.memo(({ opacity, drift }) => {
+  // Accumulated, so changing the speed does not make the particles jump.
+  const phaseRef = useRef(0);
   const meshRef = useRef<THREE.InstancedMesh | null>(null);
 
   const { mesh, basePositions, baseSpeeds } = useMemo(() => {
@@ -423,10 +434,10 @@ const FallbackParticles: React.FC<{ opacity: number }> = React.memo(({ opacity }
     mat.needsUpdate = true;
   }, [opacity, mesh]);
 
-  useFrame(({ clock }) => {
+  useFrame((_state, delta) => {
     const m = meshRef.current;
     if (!m) return;
-    const t = clock.elapsedTime * FALLBACK_DRIFT;
+    const t = (phaseRef.current += Math.min(delta, 0.05) * FALLBACK_DRIFT * drift);
 
     for (let i = 0; i < FALLBACK_COUNT; i++) {
       const i3 = i * 3;
@@ -544,7 +555,9 @@ const WasmSceneEffects: React.FC<WasmSceneEffectsProps> = ({
   atmosphereResolution = 128,
   atmosphereEnabled = true,
   intensity = 0.6,
-  particleDrift: _particleDrift = 0.5,
+  wispOpacity = 0.4,
+  fogOpacity = 0.05,
+  particleDrift = NOMINAL_DRIFT,
   particleColor: particleColorProp,
   wispColor: wispColorProp,
 }) => {
@@ -570,7 +583,9 @@ const WasmSceneEffects: React.FC<WasmSceneEffectsProps> = ({
 
   if (!enabled) return null;
 
-  const clamped = Math.max(0, Math.min(1, intensity));
+  const particleLevel = THREE.MathUtils.clamp(intensity, 0, 1);
+  const wispLevel = THREE.MathUtils.clamp(wispOpacity, 0, 1);
+  const drift = Math.max(0, particleDrift) / NOMINAL_DRIFT;
 
   // WASM path: Rust noise simulation -> InstancedMesh rendering
   if (ready && particles) {
@@ -579,20 +594,21 @@ const WasmSceneEffects: React.FC<WasmSceneEffectsProps> = ({
         <WasmParticleInstances
           particles={particles}
           update={update}
-          opacity={clamped}
+          opacity={particleLevel}
+          drift={drift}
           count={particleCount}
           color={resolvedParticleColor}
         />
         {atmosphereEnabled && atmosphere && (
           <WasmAtmosphereBackground
             atmosphere={atmosphere}
-            opacity={clamped}
+            opacity={THREE.MathUtils.clamp(fogOpacity, 0, 1)}
           />
         )}
         {wispsEnabled && wisps && (
           <WasmWispInstances
             wisps={wisps}
-            opacity={clamped}
+            opacity={wispLevel}
             count={wispCount}
             color={resolvedWispColor}
           />
@@ -603,13 +619,10 @@ const WasmSceneEffects: React.FC<WasmSceneEffectsProps> = ({
 
   // JS fallback: only when WASM fails to load (not renderer-dependent)
   if (failed || !ready) {
-    const particleOpacity = 0.15 + clamped * 0.35;
-    const wispOpacity = 0.2 + clamped * 0.4;
-
     return (
       <group name="wasm-scene-effects-fallback" renderOrder={-1}>
-        <FallbackParticles opacity={particleOpacity} />
-        {wispsEnabled && <FallbackWisps opacity={wispOpacity} count={wispCount} />}
+        <FallbackParticles opacity={0.15 + particleLevel * 0.35} drift={drift} />
+        {wispsEnabled && <FallbackWisps opacity={0.2 + wispLevel * 0.4} count={wispCount} />}
       </group>
     );
   }

@@ -5,7 +5,7 @@ extends "res://addons/gut/test.gd"
 # Each test loads one of the four canonical scenes and verifies it
 # instantiates without errors and contains the expected child structure.
 # These run headless under CI via GUT 9.3's `addons/gut/gut_cmdln.gd`
-# (see `xr-client/.gutconfig.json` / `xr-client/tests/run_gut.gd`).
+# (see `xr-client/.gutconfig.json`).
 
 func test_xr_boot_scene_loads():
 	var packed: PackedScene = load("res://scenes/XRBoot.tscn")

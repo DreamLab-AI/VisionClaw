@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -449,3 +449,27 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `docs/PROTOCOL-registry.md`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/PROTOCOL-registry.md`: line citations into `src/` point at the current lines. The Codescape rows are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `docs/PROTOCOL-registry.md` 0.1.29: `topologyRevision`, `lastRun`, the linked-page scope, and corrections to `0x44` and slots 28 and 32. The Codescape rows are unchanged, and no frame layout or tag changes.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line citations only, on top of 0.1.29 noted above. The Codescape rows are unchanged. The kernel arities it depends on are too (30 and 29).
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`docs/PROTOCOL-registry.md` gains one rule on node holds while physics is off. The frozen position wire and everything said of Codescape are unchanged.
+
+**The decision holds.** Checked by reading the diff.

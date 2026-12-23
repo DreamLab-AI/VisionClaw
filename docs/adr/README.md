@@ -42,7 +42,10 @@ The [historical closeout routing note](../adr-history-closeout.md) points each f
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
 
-_163 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+**Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
+lists retired code by feature, for every domain, with what replaced it and the commit to mine.
+
+_164 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -209,3 +212,4 @@ _163 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2232](ADR-2232-the-nostr-social-graph-is-a-third-graph-section.md) | The Nostr social graph is a third graph section, served as its own process on the frozen wire | BASELINE-architecture | 2026-12-08 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2233](ADR-2233-custodial-approvers-and-headset-signing-through-nip-46.md) | Approver keys are labelled human or custodial, and the headset signs through the human's own remote signer (NIP-46) | IDENTITY-authority-chain | 2026-12-20 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2234](ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md) | A vault case is applied by `vault apply`, which writes the page only after the decision is admitted and confirmed with the forum, and cites both signed events | IDENTITY-authority-chain | 2026-12-21 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md) | Delete retired code and index it by the commit to mine | BASELINE-architecture | 2026-12-23 | accepted | complete | inactive | — | — | jjohare | visionclaw |

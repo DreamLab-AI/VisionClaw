@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
 import {
   HighlightMask,
   HIGHLIGHT_SELECTED,
@@ -9,7 +8,6 @@ import {
   HIGHLIGHT_FOCUS_NEIGHBOUR,
   highlightLevel,
 } from '../highlightMask';
-import { useHighlightMaskVersion } from '../useHighlightMaskVersion';
 
 const mapOf = (ids: string[]) => new Map(ids.map((id, i) => [id, i]));
 
@@ -94,14 +92,5 @@ describe('HighlightMask (ADR-2183)', () => {
     mask.getMask();
     mask.resize(4);
     expect(mask.size).toBe(4);
-  });
-
-  it('useHighlightMaskVersion re-renders on recomposition', () => {
-    const { mask } = maskWith(['a']);
-    mask.getMask();
-    const { result } = renderHook(() => useHighlightMaskVersion(mask));
-    const before = result.current;
-    act(() => mask.setEmphasis('sel', HIGHLIGHT_SELECTED, ['a']));
-    expect(result.current).toBe(before + 1);
   });
 });

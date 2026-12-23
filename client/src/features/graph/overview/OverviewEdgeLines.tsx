@@ -2,13 +2,13 @@
  * One batch of screen-space overview edges (ADR-2181 D1/D2): an instanced
  * quad per edge, endpoints fetched on the GPU from the node position texture.
  * The instance attributes (endpoint indices, colour, width) are written only
- * when `data` or the width settings change, never per frame; per frame only a
+ * when `data`, the width settings or the dimmed relations change, never per frame; per frame only a
  * handful of uniforms (resolution, near plane) are refreshed.
  *
  * Used for the asserted overview edges (OverviewLayer) and, dashed and tinted,
  * for the inferred edges (InferredEdges).
  */
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -16,6 +16,7 @@ import {
   createOverviewEdgeUniforms,
   createTslOverviewEdgeMaterial,
 } from '../../../rendering/materials/OverviewEdgeMaterial';
+import { relationVisibility } from '../state/relationVisibility';
 import { edgeWidthPx } from './edgeStyle';
 import { useOverviewMaterial } from './useOverviewMaterial';
 import { buildFault, isOverviewFaulted, overviewPositionsReady, setOverviewLive } from './overviewLive';
@@ -34,6 +35,16 @@ export interface OverviewEdgeData {
   weights?: ArrayLike<number> | null;
   /** Optional subset of indices into src/tgt (ADR-2181 D4 truncation); omitted → 0..count−1. */
   pick?: ArrayLike<number> | null;
+  /** Relation type per edge (index into `types`); omitted → never dimmed. */
+  typeIdx?: ArrayLike<number> | null;
+  types?: readonly string[];
+}
+
+/** 1 per drawn edge whose relation type is dimmed in the legend, else 0. */
+export function fillDimmed(data: OverviewEdgeData, n: number, out: Float32Array): void {
+  if (!data.typeIdx || !data.types) { out.fill(0, 0, n); return; }
+  const mask = relationVisibility.mask(data.types);
+  for (let k = 0; k < n; k++) out[k] = mask[data.typeIdx[data.pick ? data.pick[k] : k]];
 }
 
 export interface OverviewEdgeStyle {
@@ -142,6 +153,15 @@ export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVer
     aWidth.needsUpdate = true;
     geometry.instanceCount = n;
   }, [dataVersion, geometry, style.widthPx, style.maxWidthPx]);
+
+  // A relation toggle rewrites one float per edge: same edges, same colours.
+  const relationVersion = useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.version);
+  useEffect(() => {
+    if (!data) return;
+    const aDimmed = geometry.getAttribute('aDimmed') as THREE.InstancedBufferAttribute;
+    fillDimmed(data, Math.min(data.count, aDimmed.count), aDimmed.array as Float32Array);
+    aDimmed.needsUpdate = true;
+  }, [dataVersion, geometry, relationVersion]);
 
   useFrame(({ camera, clock }) => {
     uniforms.uTime.value = clock.elapsedTime;

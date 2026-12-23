@@ -357,6 +357,7 @@ impl UnifiedGPUCompute {
             self.pos_in_x.copy_from(&d_new_pos_x)?;
             self.pos_in_y.copy_from(&d_new_pos_y)?;
             self.pos_in_z.copy_from(&d_new_pos_z)?;
+            self.spatial_grid_current = false;
 
             // --- Convergence: compute stress via compute_stress_kernel ---
             let d_partial_stress = DeviceBuffer::<f32>::zeroed(stress_grid_size as usize)?;

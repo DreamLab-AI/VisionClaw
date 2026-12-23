@@ -1,88 +1,42 @@
 import type { GlyphAtlasResult } from './GlyphAtlas';
 
-export interface GlyphInstance {
-  localX: number;   // offset from label center
-  localY: number;   // offset from label center (line stacking)
-  scaleX: number;   // glyph quad width
-  scaleY: number;   // glyph quad height
-  u: number;        // atlas UV rect origin x
-  v: number;        // atlas UV rect origin y
-  uw: number;       // atlas UV rect width
-  vh: number;       // atlas UV rect height
-}
-
 // Fallback metrics for characters not in the atlas
 const FALLBACK_ADVANCE = 0.5;
 
-/**
- * Convert multi-line label text into positioned glyph instances.
- * Each glyph gets a local offset from the label's anchor point (center-top).
- * The caller combines these offsets with the node's world position.
- */
-export function layoutText(
-  lines: ReadonlyArray<{ text: string; fontSize: number }>,
-  atlas: GlyphAtlasResult,
-  maxWidth: number,
-): GlyphInstance[] {
-  const result: GlyphInstance[] = [];
-  let lineOffsetY = 0;
+/** Distance between line tops, in glyph heights. */
+export const LINE_SPACING = 1.1;
 
-  for (const line of lines) {
-    const scale = line.fontSize;
-    const glyphHeight = atlas.lineHeight * scale;
+/** Advance width of `text` in ems, as the layouts below step it. */
+export function measureEm(text: string, atlas: GlyphAtlasResult): number {
+  let w = 0;
+  for (const char of text) w += atlas.metrics.get(char)?.advance ?? FALLBACK_ADVANCE;
+  return w;
+}
 
-    // First pass: compute total line width for centering
-    let lineWidth = 0;
-    for (const char of line.text) {
-      const m = atlas.metrics.get(char);
-      lineWidth += m ? m.advance * scale : FALLBACK_ADVANCE * scale;
-    }
+const ELLIPSIS = '...';
+/** Longest title drawn whatever the width allows. */
+const MAX_TITLE_CHARS = 40;
 
-    // Truncate at maxWidth
-    const effectiveWidth = Math.min(lineWidth, maxWidth);
-    let cursorX = -effectiveWidth * 0.5;
-    let accumulated = 0;
-
-    for (const char of line.text) {
-      const m = atlas.metrics.get(char);
-      if (!m) {
-        // Skip characters not in the atlas
-        accumulated += FALLBACK_ADVANCE * scale;
-        cursorX += FALLBACK_ADVANCE * scale;
-        if (accumulated > effectiveWidth) break;
-        continue;
-      }
-
-      const glyphW = m.w * 1024 / 48 * scale;  // atlas pixel width → world scale
-      const glyphH = m.h * 1024 / 48 * scale;
-
-      if (accumulated + m.advance * scale > effectiveWidth + 0.01) break;
-
-      result.push({
-        localX: cursorX + m.xOffset * scale,
-        localY: -lineOffsetY - m.yOffset * scale,
-        scaleX: glyphW,
-        scaleY: glyphH,
-        u: m.u,
-        v: m.v,
-        uw: m.w,
-        vh: m.h,
-      });
-
-      cursorX += m.advance * scale;
-      accumulated += m.advance * scale;
-    }
-
-    lineOffsetY += glyphHeight * 1.3;
+/** Shorten a title to `maxEm`, ending in an ellipsis rather than mid-word. */
+export function fitTitle(text: string, atlas: GlyphAtlasResult, maxEm: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= MAX_TITLE_CHARS && measureEm(text, atlas) <= maxEm) return text;
+  const room = maxEm - measureEm(ELLIPSIS, atlas);
+  let kept = '';
+  let w = 0;
+  for (const char of chars.slice(0, MAX_TITLE_CHARS - ELLIPSIS.length)) {
+    w += atlas.metrics.get(char)?.advance ?? FALLBACK_ADVANCE;
+    if (w > room) break;
+    kept += char;
   }
-
-  return result;
+  return kept.trimEnd() + ELLIPSIS;
 }
 
 /**
- * Zero-allocation version: writes glyph data directly into pre-allocated
- * InstancedBufferAttribute arrays. Returns the number of glyphs written.
- * Used by InstancedLabels useFrame to avoid GC pressure from per-node allocations.
+ * Lay out multi-line label text, writing glyphs directly into pre-allocated
+ * InstancedBufferAttribute arrays (no per-label allocation). Lines are centred
+ * on the anchor; the first one's lower edge sits on it and the rest go down.
+ * Returns the number of glyphs written.
  */
 export function layoutTextInline(
   lines: ReadonlyArray<{ text: string; fontSize: number; color: string }>,
@@ -138,8 +92,8 @@ export function layoutTextInline(
         continue;
       }
 
-      const glyphW = m.w * 1024 / 48 * scale;
-      const glyphH = m.h * 1024 / 48 * scale;
+      const glyphW = m.emW * scale;
+      const glyphH = m.emH * scale;
 
       if (accumulated + m.advance * scale > effectiveWidth + 0.01) break;
 
@@ -173,7 +127,7 @@ export function layoutTextInline(
       glyphIdx++;
     }
 
-    lineOffsetY += glyphHeight * 1.3;
+    lineOffsetY += glyphHeight * LINE_SPACING;
   }
 
   return glyphIdx - offset;

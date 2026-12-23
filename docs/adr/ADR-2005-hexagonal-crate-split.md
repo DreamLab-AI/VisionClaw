@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -605,3 +605,50 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/voice_interface_actor.rs`: as in `elevation_actor.rs`, for spoken settings changes; no module moved between crates.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Note — 2026-12-23: the uncalled application modules are gone
+
+`src/application` no longer has `knowledge_graph`, `physics`, `settings` or `events`, and the second physics port
+(`src/ports/physics_simulator.rs`) and its adapter are deleted. No handler constructed any of their query or directive
+types except one settings load, which now awaits `SettingsRepository::load_all_settings` directly. The live physics port
+is `GpuPhysicsAdapter`. The layer rule is unchanged: `application/graph`, `application/ontology` and `physics_service`
+still reach storage and actors through ports.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
+
+- `src/application`: the uncalled command and query layers are deleted (amendment above).
+- `src/actors`: two actors nothing used are deleted, and the graph supervisor reports a lost child (ADR-2045).
+- `crates/visionclaw-actors/src`: `supervisor.rs`, used only by its own tests, is deleted.
+- `Cargo.toml`: unused dependencies go. The workspace members and exclusions are unchanged.
+
+**The decision holds.** No crate gained a dependency on another layer; the workspace's `layer_direction` test passes.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `client_coordinator_actor.rs`, `client_filter.rs`, `graph_state_actor.rs`, `graph_service_supervisor.rs`: what each socket is streamed, when a stalled one is closed, and an unread position snapshot removed. All stay in the root crate.
+- `crates/visionclaw-actors/src/messages/`: `HeldTopology` and `StoredLinkedPageScope` added, the unread snapshot's messages removed. They are plain data, so they belong in this crate; `src/actors/messages/` re-exports them.
+
+No crate, dependency or module moved.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. Governed changes since `2a820b9ce`:
+
+- `src/actors/`: the physics freeze and the single `wake`, the per-client node sets described above, the clustering and anomaly actors translating GPU slots to node ids once, and the supervisor announcing a graph only after it is replaced.
+- `crates/visionclaw-actors/src/messages/`: the position snapshot's messages are gone; `AnomalyParams.radius`, `PerformGPUClustering.automatic`, `HeldTopology` and `StoredLinkedPageScope` are new or changed. All are plain data.
+
+No crate, workspace member or dependency between crates moved.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
