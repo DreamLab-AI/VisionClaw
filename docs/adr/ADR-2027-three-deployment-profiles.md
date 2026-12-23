@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -510,3 +510,17 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/services/role_store.rs`: every committed change of a role signals open sockets to check their caller again. The transactions, the last-Owner guard and the audit records are unchanged.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. No profile, flag or check changed. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/services/role_store.rs`: the unsigned-write record is read by page, newest first, and serialises. Role lookup, role writes and their defaults are unchanged. The three profiles and their flags are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. The profiles and their flags are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

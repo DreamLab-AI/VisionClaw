@@ -6,6 +6,7 @@
 //! is computed only over nodes the caller may see (ADR-050/ADR-2003): the IDF
 //! background corpus, `size`, `coreSize` and `hasHull` included.
 
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
 /// Thresholds, defaulted to the values measured offline on the live layout
@@ -423,6 +424,30 @@ pub fn build_labels(
 /// Minimum Jaccard overlap for a community to keep its predecessor's identity.
 const JACCARD_MIN: f64 = 0.5;
 
+/// What the latest community detection run was, for a reader who needs to know how the grouping
+/// on screen came about. The shape is fixed: a figure that does not apply is `null`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityRun {
+    /// `leiden`, `louvain` or `label_propagation`: what ran, not what was asked for.
+    pub algorithm: &'static str,
+    /// The requested resolution; `null` for label propagation, which has none.
+    pub resolution: Option<f32>,
+    /// Newman's modularity of the partition, at resolution 1 whatever was requested.
+    pub modularity: Option<f32>,
+    /// Whether the partition passed the modularity gate and was applied. When false the
+    /// communities on the wire are those of an earlier run.
+    pub accepted: bool,
+    /// Communities this run found.
+    pub community_count: Option<usize>,
+    /// Nodes this run put in no community.
+    pub unassigned_count: Option<usize>,
+    /// RFC 3339, UTC.
+    pub computed_at: String,
+    /// `gpu`, or the CPU path that stood in for it.
+    pub execution_path: crate::actors::gpu::analytics_telemetry::ExecutionPath,
+}
+
 /// Keeps a stable identity for each community across detection runs.
 #[derive(Debug, Default)]
 pub struct StableRegistry {
@@ -430,6 +455,8 @@ pub struct StableRegistry {
     next_stable: u64,
     prev: Vec<(u64, HashSet<u32>)>,
     by_community: HashMap<u32, u64>,
+    runs: u64,
+    last_run: Option<CommunityRun>,
 }
 
 /// The process-wide registry: written once per detection run by the clustering
@@ -491,6 +518,16 @@ impl StableRegistry {
         self.by_community = by_community;
         self.generation += 1;
         self.generation
+    }
+    /// Remember what the latest detection run was. Kept beside the generation so a reader sees
+    /// a run and the communities it left behind in one critical section.
+    pub fn record_run(&mut self, run: CommunityRun) {
+        self.runs += 1;
+        self.last_run = Some(run);
+    }
+    /// The latest detection run, accepted or not, and how many have been recorded.
+    pub fn last_run(&self) -> (u64, Option<CommunityRun>) {
+        (self.runs, self.last_run.clone())
     }
     pub fn generation(&self) -> u64 {
         self.generation

@@ -25,8 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseBinaryNodeData,
-  parseBinaryFrameData,
-  lastBroadcastSequence,
+  openPositionFrame,
   SIBLING_OPCODES,
   PROTOCOL_V3,
   PROTOCOL_V5,
@@ -118,10 +117,9 @@ describe('ADR-2019 position frame policy (0x03 / 0x05)', () => {
   });
 
   it('decodes a V5 frame and exposes its broadcast sequence', () => {
-    const parsed = parseBinaryFrameData(v5Frame(9000, 2));
-    expect(parsed.nodes).toHaveLength(2);
-    expect(parsed.broadcastSequence).toBe(9000);
-    expect(lastBroadcastSequence).toBe(9000);
+    const frame = v5Frame(9000, 2);
+    expect(parseBinaryNodeData(frame)).toHaveLength(2);
+    expect(openPositionFrame(frame)?.broadcastSequence).toBe(9000);
   });
 
   it('never decodes a delta frame: a V4 frame yields no nodes, and no frame carries a delta flavour', () => {
@@ -133,10 +131,7 @@ describe('ADR-2019 position frame policy (0x03 / 0x05)', () => {
     new DataView(v4.buffer).setUint8(8, 0x01);
     new DataView(v4.buffer).setInt16(12, 500, true); // would be dx = +5.0 under the old decoder
     expect(parseBinaryNodeData(v4.buffer)).toEqual([]);
-    const parsed = parseBinaryFrameData(v4.buffer);
-    expect(parsed.nodes).toEqual([]);
-    expect('type' in parsed).toBe(false);
-    expect('frameNumber' in parsed).toBe(false);
+    expect(openPositionFrame(v4.buffer)).toBeNull();
   });
 
   it('treats the V5 envelope as purely additive over the V3 body', () => {
@@ -155,13 +150,25 @@ describe('ADR-2019 position frame policy (0x03 / 0x05)', () => {
     expect(nodes.map((n) => n.nodeId)).toEqual([1, 2]);
   });
 
+  it('reads records in place: one reused object, and a record with a non-finite value left out', () => {
+    const frame = concat([new Uint8Array([PROTOCOL_V3]), nodeRecord(1, 5), nodeRecord(2, NaN), nodeRecord(3, 0, Infinity), nodeRecord(4, 6)]);
+    const seen = new Set<object>();
+    const read: number[][] = [];
+    for (const record of openPositionFrame(frame)!) {
+      seen.add(record);
+      read.push([record.nodeId, record.x]);
+    }
+    expect(read).toEqual([[1, 5], [4, 6]]);
+    expect(seen.size).toBe(1);
+  });
+
   it('returns nothing for a frame with no complete record', () => {
     expect(parseBinaryNodeData(truncate(v3Frame(1), 30))).toHaveLength(0);
   });
 
   it('returns nothing for an empty buffer', () => {
     expect(parseBinaryNodeData(new ArrayBuffer(0))).toHaveLength(0);
-    expect(parseBinaryFrameData(new ArrayBuffer(0)).nodes).toHaveLength(0);
+    expect(openPositionFrame(new ArrayBuffer(0))).toBeNull();
   });
 
   it('does not read a V5 frame cut inside its sequence as sequence zero', () => {
@@ -200,7 +207,7 @@ describe('ADR-2019 unknown-tag handling', () => {
 
   it('declines a real agent-action batch', () => {
     expect(parseBinaryNodeData(agentActionFrame(3))).toHaveLength(0);
-    expect(parseBinaryFrameData(agentActionFrame(3)).nodes).toHaveLength(0);
+    expect(openPositionFrame(agentActionFrame(3))).toBeNull();
   });
 
   it('lists exactly the sibling opcodes the registry reserves', () => {
@@ -222,14 +229,14 @@ describe('ADR-2019 decoder robustness', () => {
   it('never throws on any truncation of a valid position frame', () => {
     const full = v5Frame(1, 3);
     for (let cut = 0; cut <= full.byteLength; cut++) {
-      expect(() => parseBinaryFrameData(full.slice(0, cut))).not.toThrow();
+      expect(() => parseBinaryNodeData(full.slice(0, cut))).not.toThrow();
     }
   });
 
   it('never throws on any truncation of an agent-action batch', () => {
     const full = agentActionFrame(3);
     for (let cut = 0; cut <= full.byteLength; cut++) {
-      expect(() => parseBinaryFrameData(full.slice(0, cut))).not.toThrow();
+      expect(() => parseBinaryNodeData(full.slice(0, cut))).not.toThrow();
     }
   });
 

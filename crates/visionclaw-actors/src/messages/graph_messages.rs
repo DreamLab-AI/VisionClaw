@@ -1,5 +1,5 @@
 //! Graph-domain messages: node/edge CRUD, graph data queries, metadata operations,
-//! workspace management, and position snapshots.
+//! and workspace management.
 //!
 //! Domain-safe subset extracted from `visionclaw_server::actors::messages::graph_messages`.
 //! Webxr-internal messages (`GetGraphStateActor`, `RequestGraphUpdate`) remain in
@@ -123,35 +123,6 @@ pub struct UpdateNodePositions {
 #[derive(Message)]
 #[rtype(result = "Result<Vec<(u32, Vec3Data)>, String>")]
 pub struct GetNodePositions;
-
-// ---------------------------------------------------------------------------
-// Phase 3 (ADR-02 D4): Single-source-of-truth position snapshot.
-// ---------------------------------------------------------------------------
-
-/// Snapshot of all node positions held by `GraphStateActor`.
-#[derive(Debug, Clone, Default)]
-pub struct PositionFrameSnapshot {
-    /// Monotonic source epoch — incremented every time `UpdateNodePositions`
-    /// is applied.
-    pub epoch: u64,
-    pub node_count: u32,
-    pub rows: Vec<PositionRow>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct PositionRow {
-    pub node_id: u32,
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-    pub vx: f32,
-    pub vy: f32,
-    pub vz: f32,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<std::sync::Arc<PositionFrameSnapshot>, String>")]
-pub struct GetPositionFrameSnapshot;
 
 // ---------------------------------------------------------------------------
 // Edge CRUD

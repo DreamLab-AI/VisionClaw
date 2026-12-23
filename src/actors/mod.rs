@@ -42,9 +42,7 @@ pub mod voice_commands;
 pub mod graph_service_supervisor;
 pub mod messages;
 pub mod messaging;
-pub mod multi_mcp_visualization_actor;
 pub mod ontology_actor;
-pub mod semantic_processor_actor;
 pub mod task_orchestrator_actor;
 pub mod workspace_actor;
 // PRD-008 §5.3 — per-room XR presence broadcast actor
@@ -57,27 +55,19 @@ pub use client_coordinator_actor::{
     ClientCoordinatorActor, ClientCoordinatorStats, ClientManager, ClientState,
 };
 pub use gpu::GPUManagerActor;
-pub use graph_service_supervisor::{
-    ActorHealth, ActorHeartbeat, ActorType, BackoffStrategy, GetSupervisorStatus,
-    GraphServiceSupervisor, GraphSupervisionStrategy, RestartActor, RestartAllActors,
-    RestartPolicy, SupervisorMessage, SupervisorStatus,
-};
+pub use graph_service_supervisor::GraphServiceSupervisor;
 pub use graph_state_actor::GraphStateActor;
 pub use messages::*;
 pub use messaging::{
     AckStatus, MessageAck, MessageId, MessageKind, MessageMetrics, MessageTracker,
 };
 pub use metadata_actor::MetadataActor;
-pub use multi_mcp_visualization_actor::MultiMcpVisualizationActor;
 pub use ontology_actor::{
     ActorStatistics as OntologyActorStatistics, JobPriority, JobStatus, OntologyActor,
     OntologyActorConfig, ValidationJob,
 };
 pub use optimized_settings_actor::OptimizedSettingsActor;
 pub use physics_orchestrator_actor::PhysicsOrchestratorActor;
-pub use semantic_processor_actor::{
-    AISemanticFeatures, SemanticProcessorActor, SemanticProcessorConfig, SemanticStats,
-};
 pub use task_orchestrator_actor::{
     CreateTask, GetSystemStatus, GetTaskStatus, InterruptAgentTask, InterruptError,
     ListActiveTasks, StopTask, SystemStatusInfo, TaskOrchestratorActor, TaskState,
@@ -102,7 +92,5 @@ pub use workspace_actor::WorkspaceActor;
 // `SupervisorActor::new` was called only from its own `#[cfg(test)]` module
 // and `InitiateGracefulShutdown` was never sent. Its one non-test coupling was
 // `GraphServiceSupervisor`'s `parent_supervisor` field and the
-// `SetParentSupervisor` message — but that message was never SENT by anything,
-// so the field was permanently `None` and the `Escalate` branch always took
-// the stop path. Both were removed with it, and `Escalate` now says plainly
-// that it is the top of the tree.
+// `SetParentSupervisor` message, which nothing sent. Both were removed with it,
+// and the supervisor's own unreachable restart and escalation code later followed.

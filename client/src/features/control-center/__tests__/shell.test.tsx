@@ -18,6 +18,8 @@ import { ControlCenter } from '../ControlCenter';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { REGISTRY } from '../registry/settingsRegistry';
+import { exploreStore } from '../../graph/explore/exploreStore';
+import { exploreNodes } from '../../graph/explore/__tests__/fixtures';
 
 // settingsApi.getSettingsByPaths is the only network surface the ensure/hydration
 // path can reach; stub it so nothing hits the wire even if a spy is bypassed.
@@ -68,7 +70,7 @@ afterEach(() => {
 
 describe('ControlCenter shell', () => {
   it('renders the dock at rest with no settings surfaced', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     expect(screen.getByTestId('control-center-dock')).toBeInTheDocument();
     expect(screen.getByTestId('macro-bar')).toBeInTheDocument();
     // The status surface is no longer part of ControlCenter's composition — it
@@ -78,7 +80,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('hotkey "4" opens Layout and renders its 82 controls, ensureLoaded fired for its paths', async () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
 
     act(() => {
       fireEvent.keyDown(window, { key: '4' });
@@ -91,7 +93,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('Esc closes the open panel', async () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
 
     act(() => {
       fireEvent.keyDown(window, { key: '4' });
@@ -106,7 +108,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('reveal event opens the target group and focuses the control', async () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
 
     act(() => {
       window.dispatchEvent(
@@ -127,7 +129,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('every advertised hotkey opens its section (ADR-2189: no dead key)', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     const advertised = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="dock-group-"]'));
     expect(advertised).toHaveLength(7);
     for (const btn of advertised) {
@@ -141,7 +143,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('"?" opens the shortcut sheet, which lists the seven section keys', async () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     act(() => {
       fireEvent.keyDown(window, { key: '?' });
     });
@@ -150,7 +152,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('the palette command "show-keyboard-shortcuts" also opens the sheet', async () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     act(() => {
       window.dispatchEvent(new CustomEvent('show-keyboard-shortcuts'));
     });
@@ -158,7 +160,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('"/" opens the explore panel drawer, and Esc closes it', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     act(() => {
       fireEvent.keyDown(window, { key: '/' });
     });
@@ -171,15 +173,48 @@ describe('ControlCenter shell', () => {
     expect(useControlCenterUI.getState().drawerTab).toBeNull();
   });
 
+  it('"/" focuses the search box, also when it appears only after the graph has loaded', async () => {
+    render(<ControlCenter />);
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' });
+    });
+    expect(screen.queryByRole('searchbox')).toBeNull(); // no graph yet: "Waiting for the graph to load…"
+    const nodes = exploreNodes();
+    act(() => {
+      exploreStore.setTable({
+        nodes,
+        indexMap: new Map(nodes.map((n, i) => [String(n.id), i])),
+        nodeFilter: { includeLinkedPages: false },
+      });
+    });
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  });
+
+  it('a pending "/" does not take focus from a field the user moved to', async () => {
+    render(
+      <>
+        <input aria-label="elsewhere" />
+        <ControlCenter />
+      </>,
+    );
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' });
+    });
+    screen.getByLabelText('elsewhere').focus();
+    await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
+    expect(document.activeElement).toBe(screen.getByLabelText('elsewhere'));
+  });
+
   it('a collapsed dock is inert (out of the tab order), not only aria-hidden', () => {
     useControlCenterUI.setState({ dockCollapsed: true });
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     const body = document.getElementById('control-center-dock')!;
     expect(body.hasAttribute('inert')).toBe(true);
   });
 
   it('dials announce what they set (aria-valuetext) and mark the shared ones', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     const spread = screen.getByTestId('macro-density');
     expect(spread.getAttribute('aria-label')).toBe('Spread');
     expect(spread.getAttribute('aria-valuetext')).toMatch(/repulsion .*Changes the layout for everyone/);
@@ -192,7 +227,7 @@ describe('ControlCenter shell', () => {
   });
 
   it('Fit asks the camera for the stored scope; Legend and Explore are wired to the lane components', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     const onFit = vi.fn();
     window.addEventListener('visionclaw:camera-fit', onFit);
     fireEvent.click(screen.getByTestId('dock-fit'));
@@ -211,7 +246,7 @@ describe('ControlCenter shell', () => {
 
 
   it('Esc inside the drawer closes only the drawer tab, once, and leaves the settings panel open', () => {
-    render(<ControlCenter showStats={false} enableBloom={false} />);
+    render(<ControlCenter />);
     act(() => {
       useControlCenterUI.getState().openGroup('encode');
       useControlCenterUI.getState().openDrawer('explore');

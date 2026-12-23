@@ -3,10 +3,12 @@ import { debugState } from '../../../utils/clientDebugState';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { restNodeFilterSnapshot } from '../../../store/websocket/filterSync';
 import type { WebSocketAdapter } from '../../../store/websocketStore';
-import { binaryProtocol } from '../../../services/BinaryWebSocketProtocol';
 import { graphWorkerProxy } from './graphWorkerProxy';
 import type { GraphData, Node, Edge } from './graphWorkerProxy';
 import { useWorkerErrorStore } from '../../../store/workerErrorStore';
+import {
+  describeLoadFailure, graphNotReadyCode, setGraphLoadStatus, STORED_GRAPH_FAILED, type GraphNotReady,
+} from './graphLoadStatus';
 import { waitForWorkerReady } from './dataManager/workerWait';
 
 // Sub-modules
@@ -15,8 +17,7 @@ import { buildNodeIdMaps, upsertNodeIdEntry, setDataAndNotify, topologyHash } fr
 import { ListenerRegistry } from './dataManager/listeners';
 import type { GraphType } from '../types/graphTypes';
 import { fetchGraphData, scheduleEmptyDataRetry, type GraphTypeFilter } from './dataManager/restClient';
-import { handleBinaryFrame, sendNodePositions as _sendNodePositions, enableBinaryUpdates as _enableBinaryUpdates } from './dataManager/wsClient';
-import { parseBinaryNodeData, getActualNodeId } from '../../../types/binaryProtocol';
+import { handleBinaryFrame } from './dataManager/wsClient';
 
 // Re-export types for backward compat
 export type { Node, Edge, GraphData, NodeMetadata } from './graphWorkerProxy';
@@ -24,11 +25,17 @@ export type GraphNode = Node;
 
 const logger = createLogger('GraphDataManager');
 
+/** The server's Retry-After while its stored graph is loading. */
+const SERVER_LOADING_POLL_MS = 5000;
+
+/** Shortest and longest time between topology refetches for unknown nodes in the stream. */
+const UNKNOWN_NODES_COOLDOWN_MS = 30_000;
+const UNKNOWN_NODES_MAX_WAIT_MS = 600_000;
+
 class GraphDataManager {
   private static instance: GraphDataManager;
 
   // ── WebSocket / binary ──────────────────────────────────────────────────
-  private binaryUpdatesEnabled: boolean = false;
   public webSocketService: WebSocketAdapter | null = null;
   private lastBinaryUpdateTime: number = 0;
 
@@ -38,6 +45,7 @@ class GraphDataManager {
   // ── Topology cache (ADR-03 D5) ─────────────────────────────────────────
   private lastGraphData:     GraphData | null = null;
   private lastGraphDataHash: string | null    = null;
+  private graphVersion:      number           = 0;
 
   // ── Node ID maps ────────────────────────────────────────────────────────
   public  nodeIdMap:        Map<string, number> = new Map();
@@ -50,11 +58,7 @@ class GraphDataManager {
   private graphTypeFilter: GraphTypeFilter = null;
   private workerUnsubscribers: Array<() => void> = [];
 
-  // ── User interaction state ──────────────────────────────────────────────
-  private isUserInteracting: boolean = false;
-  private interactionTimeoutRef: number | null = null;
-
-  // ── Shared retry timer (T6 + WS back-off share this slot) ──────────────
+  // ── Empty-graph retry timer (T6) ────────────────────────────────────────
   private retryTimeout: number | null = null;
 
   // REST topology authority (startup race). While a REST `/graph/data` load
@@ -65,11 +69,15 @@ class GraphDataManager {
   private restLoadsInFlight: number = 0;
   private heldServerLoad: { data: GraphData; isFilterResponse: boolean } | null = null;
 
+  /** Next look at a server that was still loading its stored graph. */
+  private serverLoadingPoll: number | null = null;
+
   private updateCount: number = 0;
 
-  // ── Live-linkage self-heal state (see maybeSelfHealUnknownNodes) ───────
-  private selfHealFrameCounter: number = 0;
-  private lastSelfHealRefetch: number = 0;
+  // ── Unknown-node refetch state (see refetchForUnknownNodes) ────────────
+  private unknownNodesWait: number = UNKNOWN_NODES_COOLDOWN_MS;
+  private lastUnknownNodesRefetch: number = -Infinity;
+  private unknownNodesTimer: number | null = null;
 
   private constructor() {
     this.waitForWorker();
@@ -199,17 +207,61 @@ class GraphDataManager {
 
   public async fetchInitialData(): Promise<GraphData> {
     this.restLoadsInFlight++;
-    let restSucceeded = false;
+    this.stopServerLoadingPoll();
+    if (this.nodeIdMap.size === 0) setGraphLoadStatus({ phase: 'loading' });
+    let failure: { error: unknown } | null = null;
     try {
-      const data = await this._fetchInitialDataInner();
-      restSucceeded = true;
-      return data;
+      return await this._fetchInitialDataInner();
+    } catch (error) {
+      failure = { error };
+      throw error;
     } finally {
       this.restLoadsInFlight--;
       if (this.restLoadsInFlight === 0) {
-        await this.resolveHeldServerLoad(restSucceeded);
+        await this.resolveHeldServerLoad(failure === null);
+        this.settleLoadStatus(failure);
       }
     }
+  }
+
+  /** A failure is reported only when it leaves nothing on screen. */
+  private settleLoadStatus(failure: { error: unknown } | null): void {
+    const serverLoading = failure !== null && graphNotReadyCode(failure.error) === 'graph_loading';
+    if (serverLoading) this.pollLoadingServer();
+    if (this.nodeIdMap.size > 0) setGraphLoadStatus({ phase: 'ready' });
+    else if (serverLoading) setGraphLoadStatus({ phase: 'server-loading' });
+    else if (failure) setGraphLoadStatus({ phase: 'failed', reason: describeLoadFailure(failure.error) });
+    else setGraphLoadStatus({ phase: 'empty' });
+  }
+
+  private pollLoadingServer(): void {
+    this.stopServerLoadingPoll();
+    this.serverLoadingPoll = window.setTimeout(() => {
+      this.serverLoadingPoll = null;
+      this.fetchInitialData().catch(err => logger.warn('Graph load after waiting failed:', createErrorMetadata(err)));
+    }, SERVER_LOADING_POLL_MS);
+  }
+
+  private stopServerLoadingPoll(): void {
+    if (this.serverLoadingPoll !== null) window.clearTimeout(this.serverLoadingPoll);
+    this.serverLoadingPoll = null;
+  }
+
+  /** The socket's word on the stored graph. A REST load in flight brings its own answer. */
+  public noteServerLoadState(state: GraphNotReady): void {
+    if (this.nodeIdMap.size > 0 || this.isRestLoadInFlight()) return;
+    if (state === 'graph_loading') {
+      setGraphLoadStatus({ phase: 'server-loading' });
+      this.pollLoadingServer();
+    } else {
+      this.noteServerLoadError(STORED_GRAPH_FAILED);
+    }
+  }
+
+  /** The server could not answer a request for the graph. Matters only when none is held. */
+  public noteServerLoadError(reason: string): void {
+    if (this.nodeIdMap.size > 0 || this.isRestLoadInFlight()) return;
+    setGraphLoadStatus({ phase: 'failed', reason });
   }
 
   private async _fetchInitialDataInner(): Promise<GraphData> {
@@ -288,6 +340,7 @@ class GraphDataManager {
   // ── Topology management ───────────────────────────────────────────────
 
   public async setGraphData(data: GraphData): Promise<void> {
+    this.graphVersion++;
     if (debugState.isEnabled()) {
       logger.info(`Setting ${this.graphType} graph data: ${data.nodes.length} nodes, ${data.edges.length} edges`);
     }
@@ -317,6 +370,9 @@ class GraphDataManager {
     }
 
     buildNodeIdMaps(validatedData.nodes, this.nodeIdMap, this.reverseNodeIdMap);
+    // While a REST load is in flight an empty graph is not yet the answer.
+    if (validatedData.nodes.length > 0) setGraphLoadStatus({ phase: 'ready' });
+    else if (!this.isRestLoadInFlight()) setGraphLoadStatus({ phase: 'empty' });
 
     // ADR-03 D5: single cached delivery path
     setDataAndNotify(
@@ -341,6 +397,11 @@ class GraphDataManager {
     if (debugState.isDataDebugEnabled()) {
       logger.debug(`Graph data updated: ${validatedData.nodes.length} nodes, ${validatedData.edges.length} edges`);
     }
+  }
+
+  /** Changes on every load, edit or clearing of the graph, even one that turns out identical. */
+  public getGraphVersion(): number {
+    return this.graphVersion;
   }
 
   // ── Graph queries ─────────────────────────────────────────────────────
@@ -495,72 +556,55 @@ class GraphDataManager {
 
   public async updateNodePositions(positionData: ArrayBuffer): Promise<void> {
     this.updateCount = (this.updateCount || 0) + 1;
-    this.maybeSelfHealUnknownNodes(positionData);
-    await handleBinaryFrame(
+    const unknown = await handleBinaryFrame(
       positionData,
       this.lastBinaryUpdateTime,
       t => { this.lastBinaryUpdateTime = t; },
     );
+    if (unknown > 0) this.refetchForUnknownNodes();
   }
 
   /**
-   * Live-linkage self-heal: if the position stream references node ids this
-   * client has never learned, the server's topology is ahead of ours (a
-   * graphUpdated signal was missed, or binary frames raced the refetch).
-   * Sample-check roughly every 2s of frames; on detection, refetch topology —
-   * the topology hash makes a false-positive refetch a no-op. Backstops the
-   * signal path rather than replacing it.
+   * The stream named nodes this client has never learned, so the server's topology is ahead of
+   * ours (a graphUpdated signal was missed): fetch it. The worker holds the positions meanwhile.
+   *
+   * The server names a still node only once (ADR-2141), so a chunk that arrives during the
+   * cooldown is remembered with a timer. A refetch that changes nothing doubles the wait: an
+   * older server streams linked-page stubs that this client drops on purpose.
    */
-  private maybeSelfHealUnknownNodes(positionData: ArrayBuffer): void {
-    this.selfHealFrameCounter = (this.selfHealFrameCounter + 1) % 120;
-    if (this.selfHealFrameCounter !== 0) return;
+  private refetchForUnknownNodes(): void {
     if (this.nodeIdMap.size === 0) return; // topology not loaded yet
     // Opted-in server-side removal makes the local graph an intentional SUBSET:
     // binary frames may legitimately reference ids we dropped, and a refetch
     // here would fight the filter — re-expanding the view the user just
-    // narrowed. Self-heal only applies to the unfiltered view.
+    // narrowed. This only applies to the unfiltered view.
     const nf = useSettingsStore.getState().settings?.nodeFilter;
     if (nf?.enabled && nf.serverRemove && (nf.filterByQuality || nf.filterByAuthority)) return;
-    const now = Date.now();
-    if (now - this.lastSelfHealRefetch < 30_000) return; // refetch cooldown
-    try {
-      const nodes = parseBinaryNodeData(positionData);
-      const unknown = nodes.some(n => !this.reverseNodeIdMap.has(getActualNodeId(n.nodeId)));
-      if (unknown) {
-        this.lastSelfHealRefetch = now;
-        logger.info('[LiveLinkage] binary stream references unknown node ids — refetching topology');
-        this.fetchInitialData().catch(err =>
-          logger.error('[LiveLinkage] self-heal refetch failed:', createErrorMetadata(err)),
-        );
-      }
-    } catch {
-      // Frame parse issues are the binary pipeline's concern, not self-heal's.
+    if (this.unknownNodesTimer !== null) return;
+
+    const remaining = this.lastUnknownNodesRefetch + this.unknownNodesWait - Date.now();
+    if (remaining > 0) {
+      this.unknownNodesTimer = window.setTimeout(() => {
+        this.unknownNodesTimer = null;
+        this.refetchForUnknownNodes();
+      }, remaining);
+      return;
     }
-  }
 
-  public async sendNodePositions(): Promise<void> {
-    await _sendNodePositions(
-      this.binaryUpdatesEnabled,
-      this.webSocketService,
-      this.isUserInteracting,
-      this.lastGraphData,
-      this.nodeIdMap,
-      ensureNodeHasValidPosition,
+    this.lastUnknownNodesRefetch = Date.now();
+    const before = this.lastGraphDataHash;
+    logger.info('The position stream names nodes missing from the topology: fetching it again');
+    this.fetchInitialData().then(
+      () => {
+        this.unknownNodesWait = this.lastGraphDataHash === before
+          ? Math.min(this.unknownNodesWait * 2, UNKNOWN_NODES_MAX_WAIT_MS)
+          : UNKNOWN_NODES_COOLDOWN_MS;
+      },
+      err => {
+        logger.error('Topology refetch for unknown nodes failed:', createErrorMetadata(err));
+        this.refetchForUnknownNodes(); // after the cooldown: the nodes may not be named again
+      },
     );
-  }
-
-  public enableBinaryUpdates(): void {
-    _enableBinaryUpdates(
-      this.webSocketService,
-      enabled => this.setBinaryUpdatesEnabled(enabled),
-      this.retryTimeout,
-      handle => { this.retryTimeout = handle; },
-    );
-  }
-
-  public setBinaryUpdatesEnabled(enabled: boolean): void {
-    this.binaryUpdatesEnabled = enabled;
-    if (debugState.isEnabled()) logger.info(`Binary updates ${enabled ? 'enabled' : 'disabled'}`);
   }
 
   // ── Listeners ─────────────────────────────────────────────────────────
@@ -589,50 +633,19 @@ class GraphDataManager {
     return ensureNodeHasValidPosition(node);
   }
 
-  // ── User interaction ──────────────────────────────────────────────────
-
-  public setUserInteracting(isInteracting: boolean): void {
-    if (this.isUserInteracting === isInteracting) return;
-    this.isUserInteracting = isInteracting;
-
-    if (isInteracting) {
-      if (this.interactionTimeoutRef) {
-        window.clearTimeout(this.interactionTimeoutRef);
-        this.interactionTimeoutRef = null;
-      }
-      binaryProtocol.setUserInteracting(true);
-      if (debugState.isEnabled()) logger.debug('User interaction started - WebSocket position updates enabled');
-    } else {
-      this.interactionTimeoutRef = window.setTimeout(() => {
-        this.isUserInteracting = false;
-        this.interactionTimeoutRef = null;
-
-        const flushedBuffer = binaryProtocol.setUserInteracting(false);
-        if (flushedBuffer && this.webSocketService && this.webSocketService.isReady()) {
-          this.webSocketService.send(flushedBuffer);
-        }
-
-        if (debugState.isEnabled()) logger.debug('User interaction ended - WebSocket position updates disabled');
-      }, 200);
-    }
-  }
-
-  public isUserCurrentlyInteracting(): boolean {
-    return this.isUserInteracting;
-  }
-
   // ── Dispose ───────────────────────────────────────────────────────────
 
   public dispose(): void {
     this.heldServerLoad = null;
     this.restLoadsInFlight = 0;
+    this.stopServerLoadingPoll();
+    if (this.unknownNodesTimer !== null) window.clearTimeout(this.unknownNodesTimer);
+    this.unknownNodesTimer = null;
+    this.lastUnknownNodesRefetch = -Infinity;
+    this.unknownNodesWait = UNKNOWN_NODES_COOLDOWN_MS;
     if (this.retryTimeout !== null) {
       window.clearTimeout(this.retryTimeout);
       this.retryTimeout = null;
-    }
-    if (this.interactionTimeoutRef !== null) {
-      window.clearTimeout(this.interactionTimeoutRef);
-      this.interactionTimeoutRef = null;
     }
 
     this.workerUnsubscribers.forEach(unsub => unsub());
@@ -644,7 +657,6 @@ class GraphDataManager {
     this.webSocketService  = null;
     this.nodeIdMap.clear();
     this.reverseNodeIdMap.clear();
-    this.isUserInteracting = false;
 
     if (debugState.isEnabled()) logger.info('GraphDataManager disposed');
   }

@@ -70,6 +70,18 @@ describe('RightDrawer', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('new data for the selected node refreshes its label and leaves the Explore tab open', () => {
+    render(<RightDrawer />);
+    selectNode('A');
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    const update = (detail: object) => act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-updated', { detail })); });
+    update({ nodeId: '1', label: 'A renamed' });
+    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
+    expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A renamed');
+    update({ nodeId: '2', label: 'Other' });
+    expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A renamed');
+  });
+
   it('closing the Node tab deselects the node and returns to the tab shown before it', () => {
     const deselect = vi.fn();
     window.addEventListener('visionclaw:node-deselect', deselect);

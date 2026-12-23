@@ -60,4 +60,15 @@ describe('useCommunityLabels', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('two callers with different signatures share one fetch and one response', async () => {
+    fetchMock.mockResolvedValue(body(7));
+    const hulls = renderHook(() => useCommunityLabels(true, 'hulls'));
+    const legend = renderHook(() => useCommunityLabels(true, 'legend'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(legend.result.current).toBe(hulls.result.current);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(2); // one heartbeat, not two
+  });
 });

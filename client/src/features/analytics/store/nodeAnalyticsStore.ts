@@ -19,8 +19,7 @@ import {
  * on the main thread in the websocket receive path. This singleton ingests them
  * keyed by masked node id, and exposes a render-index-aligned Float32Array
  * (layout: `../analyticsLayout`)
- * that GemNodes and ClusterHulls consume — exactly the contract the removed
- * graphWorkerProxy.getAnalyticsBuffer() used to satisfy.
+ * that GemNodes and ClusterHulls consume.
  */
 
 
@@ -32,6 +31,12 @@ interface AnalyticsRecord {
   /** SSSP distance from the active source; Infinity = unreachable / no run. */
   ssspDistance: number;
 }
+
+/** What a wire record says about analytics. */
+type AnalyticsFields = Pick<
+  BinaryNodeData,
+  'nodeId' | 'ssspDistance' | 'clusterId' | 'anomalyScore' | 'communityId' | 'centrality'
+>;
 
 class NodeAnalyticsStore {
   private byMaskedId = new Map<number, AnalyticsRecord>();
@@ -45,11 +50,11 @@ class NodeAnalyticsStore {
   private cachedSize = -1;
 
   /**
-   * Ingest a decoded V3 frame. No-op (cheap) when no analytics consumer is
+   * Ingest a position frame. Values are copied out, so the records may be one reused object. No-op (cheap) when no analytics consumer is
    * active and no analytics have ever been seen, so the common case (no
    * clustering run) costs only a settings read, not a full node scan.
    */
-  ingest(nodes: BinaryNodeData[]): void {
+  ingest(nodes: Iterable<AnalyticsFields>): void {
     if (!this.hasAnalytics && !NodeAnalyticsStore.anyConsumerEnabled()) return;
 
     let sawAnalytics = false;

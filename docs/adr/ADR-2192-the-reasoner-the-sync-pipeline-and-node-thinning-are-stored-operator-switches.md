@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -128,3 +128,47 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`e428d8610`)
+
+One governed file changed in `fc5075037..e428d8610`:
+
+- `client/src/features/control-center/registry/groups/motion.ts`: seven layout rows (spring strength, repulsion, spacing, scaling ratio, SSSP alpha, global speed, damping) gained a note shown when the current mode ignores them, and four descriptions were reworded. Keys, paths and ranges are unchanged, and so are the `ontologyConstraintsEnabled` and `ontologyConstraintStrength` rows this record decides.
+
+**The decision holds.** Read from the diff. The client's tests pass; the server was not changed or run.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `client_coordinator_actor.rs`, `client_filter.rs`: the set the counts describe is now the set that is streamed, whether or not the filter is enabled. The answer to a `filter_update` is the graph, then the counts; if the client names the graph it already holds (`topologyRevision`), it is the counts alone. An unreadable graph still gives `filter_update_error`. `maxNodes`, its ranking and its opt-in are untouched.
+- `settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the coordinator, which applies it to sessions that have not stated their own (the headset).
+- `graph/mod.rs`: `ClientFilter::admits` in place of a set lookup.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/services/github_sync_service.rs`: the sync statistics also list the pages stored (`processed_pages`), so the older reload routes can keep their reply shapes. Otherwise `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` runs that same sync, so it now follows the stored quality gates too. The switches are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` reports sync errors. The switches are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. Governed changes since `e428d8610`, beyond the notes above:
+
+- `client_coordinator_actor.rs`, `client_filter.rs`: the filter answer is computed off the actor's thread, and the graph is sent before its counts. `filter_update_success` and `filter_update_error` are still sent, and the counts are sent again on a graph change.
+- `force_compute_actor.rs`, `settings_routes.rs`: the freeze switch; a physics reset keeps `enabled`. The two ontology constraint keys are applied as before.
+- `quality.ts`, `motion.ts`: descriptions and settings of other features.
+
+The stored switches and their defaults are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+`force_compute_actor.rs` changes in one comment only. No behaviour changes.
+
+**The decision holds.** Checked by reading the diff.

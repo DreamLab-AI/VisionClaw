@@ -1238,6 +1238,13 @@ pub async fn update_node_filter_settings(
         });
     }
 
+    // The scope of what each socket is streamed, for sessions that sent no filter of their own.
+    state
+        .client_manager_addr
+        .do_send(crate::actors::messages::StoredLinkedPageScope {
+            include_linked_pages: settings.include_linked_pages,
+        });
+
     // Propagate node filter changes to all connected clients via broadcast.
     // Clients receiving this message recompute which nodes pass the filter
     // and re-render the visible graph accordingly.

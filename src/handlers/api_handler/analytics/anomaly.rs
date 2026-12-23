@@ -1,10 +1,11 @@
 use chrono::Utc;
 use log::{debug, error, info};
-use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::{Anomaly, AnomalyStats, ANOMALY_STATE};
-use crate::actors::messages::{AnomalyMethod, AnomalyParams, RunAnomalyDetection};
+use crate::actors::messages::{
+    AnomalyDetectionMethod, AnomalyMethod, AnomalyParams, RunAnomalyDetection,
+};
 use crate::utils::result_helpers::safe_json_number;
 use crate::AppState;
 
@@ -12,6 +13,9 @@ use crate::AppState;
 /// anomaly detection (LOF / Z-score) and writes node_analytics.anomaly via the
 /// single-writer AnomalyDetectionActor. Distinct from the agent-health heuristic
 /// at `/anomaly/toggle`, which scores agent telemetry, not graph topology.
+///
+/// Without `radius` LOF takes the exact `kNeighbors` (default 20, at most 32 used) nearest nodes
+/// at any distance, so the request need not know the layout's scale.
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnomalyDetectRequest {
@@ -48,7 +52,7 @@ pub async fn run_gpu_anomaly_detection(
     let params = AnomalyParams {
         method: anomaly_method.clone(),
         k_neighbors: k_neighbors.unwrap_or(20),
-        radius: radius.unwrap_or(1.0),
+        radius,
         feature_data: feature_data.clone(),
         threshold: threshold.unwrap_or(match anomaly_method {
             AnomalyMethod::LocalOutlierFactor => 1.5,
@@ -71,10 +75,7 @@ pub async fn run_gpu_anomaly_detection(
             // reset) while it runs the GPU kernels. The previous write here keyed by
             // the raw enumerate index (unmasked GPU buffer position) and so never
             // matched the V3 encoder's masked lookup — a silent no-op, now removed.
-            Ok(convert_gpu_anomaly_result_to_anomalies(
-                result,
-                &anomaly_method,
-            ))
+            Ok(anomalies_from(&result))
         }
         Ok(Err(e)) => {
             error!("GPU anomaly detection failed: {}", e);
@@ -123,7 +124,7 @@ fn validate_anomaly_params(params: &AnomalyParams) -> Result<(), String> {
             if params.k_neighbors < 1 || params.k_neighbors > 1000 {
                 return Err("k_neighbors must be between 1 and 1000".to_string());
             }
-            if params.radius <= 0.0 || params.radius > 1000.0 {
+            if params.radius.is_some_and(|r| !(r > 0.0 && r <= 1000.0)) {
                 return Err("radius must be between 0.0 and 1000.0".to_string());
             }
             if params.threshold <= 0.0 || params.threshold > 10.0 {
@@ -147,93 +148,55 @@ fn validate_anomaly_params(params: &AnomalyParams) -> Result<(), String> {
     Ok(())
 }
 
-fn convert_gpu_anomaly_result_to_anomalies(
-    result: crate::actors::messages::AnomalyResult,
-    method: &AnomalyMethod,
-) -> Vec<Anomaly> {
-    let mut anomalies = Vec::new();
-    let current_time = Utc::now().timestamp() as u64;
-
-    match method {
-        AnomalyMethod::LocalOutlierFactor => {
-            if let Some(lof_scores) = result.lof_scores {
-                for (i, &score) in lof_scores.iter().enumerate() {
-                    if score > result.anomaly_threshold {
-                        let severity = determine_severity_from_lof_score(score);
-                        let mut metadata = HashMap::new();
-                        metadata.insert(
-                            "lof_score".to_string(),
-                            serde_json::Value::Number(safe_json_number(score as f64)),
-                        );
-
-                        if let Some(ref densities) = result.local_densities {
-                            if i < densities.len() {
-                                metadata.insert(
-                                    "local_density".to_string(),
-                                    serde_json::Value::Number(safe_json_number(
-                                        densities[i] as f64,
-                                    )),
-                                );
-                            }
-                        }
-
-                        anomalies.push(Anomaly {
-                            id: Uuid::new_v4().to_string(),
-                            node_id: format!("node_{}", i),
-                            r#type: "local_outlier".to_string(),
-                            severity: severity.to_string(),
-                            score,
-                            description: format!(
-                                "Node has abnormally {} local density (LOF score: {:.3})",
-                                severity, score
-                            ),
-                            timestamp: current_time,
-                            metadata: Some(serde_json::Value::Object(
-                                metadata.into_iter().collect(),
-                            )),
-                        });
-                    }
+/// The reply's anomalies. `node_id` is the graph node id as a plain string.
+fn anomalies_from(result: &crate::actors::messages::AnomalyResult) -> Vec<Anomaly> {
+    let timestamp = Utc::now().timestamp() as u64;
+    let number = |v: f32| serde_json::Value::Number(safe_json_number(f64::from(v)));
+    result
+        .anomalies
+        .iter()
+        .map(|found| {
+            let score = found.anomaly_score;
+            let (r#type, severity, description, metadata) = match result.method {
+                AnomalyDetectionMethod::ZScore => {
+                    let severity = determine_severity_from_zscore(score.abs());
+                    (
+                        "statistical_outlier",
+                        severity,
+                        format!(
+                            "Statistical outlier with {severity} significance (Z-score: {score:.3})"
+                        ),
+                        serde_json::json!({
+                            "zscore": number(score),
+                            "abs_zscore": number(score.abs()),
+                        }),
+                    )
                 }
-            }
-        }
-        AnomalyMethod::ZScore => {
-            if let Some(zscore_values) = result.zscore_values {
-                for (i, &score) in zscore_values.iter().enumerate() {
-                    let abs_score = score.abs();
-                    if abs_score > result.anomaly_threshold {
-                        let severity = determine_severity_from_zscore(abs_score);
-                        let mut metadata = HashMap::new();
-                        metadata.insert(
-                            "zscore".to_string(),
-                            serde_json::Value::Number(safe_json_number(score as f64)),
-                        );
-                        metadata.insert(
-                            "abs_zscore".to_string(),
-                            serde_json::Value::Number(safe_json_number(abs_score as f64)),
-                        );
-
-                        anomalies.push(Anomaly {
-                            id: Uuid::new_v4().to_string(),
-                            node_id: format!("node_{}", i),
-                            r#type: "statistical_outlier".to_string(),
-                            severity: severity.to_string(),
-                            score: abs_score,
-                            description: format!(
-                                "Statistical outlier with {} significance (Z-score: {:.3})",
-                                severity, score
-                            ),
-                            timestamp: current_time,
-                            metadata: Some(serde_json::Value::Object(
-                                metadata.into_iter().collect(),
-                            )),
-                        });
-                    }
+                _ => {
+                    let severity = determine_severity_from_lof_score(score);
+                    (
+                        "local_outlier",
+                        severity,
+                        format!(
+                            "Node lies in a sparser part of the layout than its neighbours \
+                             (LOF score: {score:.3})"
+                        ),
+                        serde_json::json!({ "lof_score": number(score) }),
+                    )
                 }
+            };
+            Anomaly {
+                id: Uuid::new_v4().to_string(),
+                node_id: found.node_id.to_string(),
+                r#type: r#type.to_string(),
+                severity: severity.to_string(),
+                score: score.abs(),
+                description,
+                timestamp,
+                metadata: Some(metadata),
             }
-        }
-    }
-
-    anomalies
+        })
+        .collect()
 }
 
 fn determine_severity_from_lof_score(score: f32) -> &'static str {
@@ -257,5 +220,69 @@ fn determine_severity_from_zscore(abs_score: f32) -> &'static str {
         "medium"
     } else {
         "low"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::gpu::anomaly_detection_actor::AnomalyNode;
+    use crate::actors::messages::{AnomalyDetectionStats, AnomalyResult};
+
+    #[test]
+    fn a_request_without_a_radius_is_valid_and_a_bad_one_is_refused() {
+        let with = |radius| AnomalyParams {
+            method: AnomalyMethod::LocalOutlierFactor,
+            k_neighbors: 20,
+            radius,
+            feature_data: None,
+            threshold: 1.5,
+        };
+        assert!(validate_anomaly_params(&with(None)).is_ok());
+        assert!(validate_anomaly_params(&with(Some(50.0))).is_ok());
+        for bad in [0.0, -1.0, 1000.1, f32::NAN] {
+            assert!(validate_anomaly_params(&with(Some(bad))).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_reply_carries_plain_graph_node_ids() {
+        for (method, score) in [
+            (AnomalyDetectionMethod::LOF, 2.6),
+            (AnomalyDetectionMethod::ZScore, -2.6),
+        ] {
+            let result = AnomalyResult {
+                lof_scores: None,
+                local_densities: None,
+                zscore_values: None,
+                anomaly_threshold: 1.5,
+                num_anomalies: 1,
+                anomalies: vec![AnomalyNode {
+                    node_id: 20,
+                    anomaly_score: score,
+                    reason: String::new(),
+                    anomaly_type: String::new(),
+                    severity: String::new(),
+                    explanation: String::new(),
+                    features: vec![],
+                }],
+                stats: AnomalyDetectionStats {
+                    total_nodes_analyzed: 4,
+                    anomalies_found: 1,
+                    detection_threshold: 1.5,
+                    computation_time_ms: 0,
+                    method: method.clone(),
+                    average_anomaly_score: 2.6,
+                    max_anomaly_score: 2.6,
+                    min_anomaly_score: 2.6,
+                },
+                method,
+                threshold: 1.5,
+            };
+            let reply = anomalies_from(&result);
+            assert_eq!(reply.len(), 1);
+            assert_eq!(reply[0].node_id, "20");
+            assert_eq!(reply[0].score, 2.6);
+        }
     }
 }

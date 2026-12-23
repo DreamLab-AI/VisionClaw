@@ -1,10 +1,11 @@
 ---
 title: GPU & Wire ABI
 doc_id: VC-GPU-ABI
-version: 0.1.11
+version: 0.1.12
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.12 (2026-12-23): the outlier analysis (LOF) runs three staged kernels over every pair, not the grid; its row in the trust table names their oracle test, and nothing the server runs on demand reads the grid outside a step. Line citations refreshed on the merged tree. No ABI change"
   - "0.1.11 (2026-12-23): layout engine — both force kernels are launchers around one inlined body, `write_node_force`, so gravity and class repulsion no longer stop when the stability bypass ends; a third optional-input global, `g_force_extras`, carries the class buffers to `force_pass_with_stability_kernel`; new `repulsion_all_pairs_kernel`, chosen per step when the grid is small on every axis or the graph has few nodes, hands its sums to the force body through the same global; the temperature decay counts from the new global `g_anneal_start`, not from engine start. Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
   - "0.1.10 (2026-11-10): ADR-2191 review round 1 — SSSP `delta` validated (HTTP 400; engine minimum 1/4096 of the largest edge weight) and the bucket loop bounded (64 buckets, then plain relaxation); invariant 9 widened to all node-indexed state on any graph change; a failed growth leaves the engine intact; stored `ssspEnabled: true` migrated once to false with the row archived"
   - "0.1.9 (2026-11-10): ADR-2191 (physics rework stage S1a) — every graph-sized device buffer is declared once in `buffers.rs` and replaced together on resize (eight were never resized before); SSSP distances are discarded on every graph change and reach the force kernels only when current and at least `num_nodes` long; SSSP delta-stepping corrected and output-verified against CPU Dijkstra; `relabel_communities_kernel` bounds its label; `ENABLE_SSSP_SPRING_ADJUST` is off by default (`ssspEnabled` defaults to false). Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
@@ -59,7 +60,7 @@ The GPU sees one flat `#[repr(C)]` record. It is declared twice and both declara
 are size-locked to **212 bytes**:
 
 - Rust: `src/models/simulation_params.rs:26-115` (`struct SimParams`), asserted at
-  `src/models/simulation_params.rs:231` — `assert!(size_of::<SimParams>() == 212)`.
+  `src/models/simulation_params.rs:239` — `assert!(size_of::<SimParams>() == 212)`.
 - CUDA: `crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu:22` (`struct SimParams`),
   asserted at `:118` — `static_assert(sizeof(SimParams) == 212, "SimParams size mismatch with Rust")`.
 
@@ -158,8 +159,8 @@ no parameter for; null means absent. The host mirror is `types.rs::ForceExtras`,
 `repulsion_all_pairs_kernel`, whichever `types.rs::RepulsionPath::choose` measured as cheaper. Both
 use the same cutoff and the same pair law (`add_pair_repulsion`), so they differ only in summation
 order. An all-pairs step skips the grid build and sort, and a position or graph upload marks an
-existing grid stale. A reader of the grid outside the step (local outlier factor) calls
-`ensure_spatial_grid` first.
+existing grid stale. A reader of the grid outside a step must call `ensure_spatial_grid` first. No
+analysis needs to: local outlier factor compares every pair (see the trust table).
 
 ### Temperature anneal (`g_anneal_start`)
 
@@ -200,7 +201,7 @@ their flag words are dead.
    `derive_dispatch_feature_flags` and **overwrites** `sim_params.feature_flags` with the
    returned word. This is where the residency-driven `ENABLE_CONSTRAINTS` bit and the
    runtime `sssp_spring_adjust_enabled` toggle enter. The live actor call site (the
-   `execute_physics_step_with_bypass` invocation) is `force_compute_actor.rs:2057`.
+   `execute_physics_step_with_bypass` invocation) is `force_compute_actor.rs:2463`.
 
 Because path 3 assigns the shared helper's word over whatever paths 1 and 2 produced,
 the historical failure mode — a setting change reaching the GPU on one path and not
@@ -222,8 +223,8 @@ fallback to pre-compiled PTX bundled in the crate / `/app` image
 `ptx_loader::load_ptx_module_sync` reads the build-baked artefact (when the file exists) and
 compares its tag (`verify_build_identity`); a mismatch returns an `Err` naming module, path
 and both tags instead of falling through to another source. The tag detects staleness or
-alteration, not forgery, and does not cover source-tree or runtime-nvcc PTX or the
-`include_str!` copies in `gpu_semantic_analyzer.rs`. Neither runtime image ships the build
+alteration, not forgery, and does not cover source-tree or runtime-nvcc PTX. No PTX is
+embedded in the binary: every caller loads through `ptx_loader`. Neither runtime image ships the build
 tree (`Dockerfile.production:230-232`, `Dockerfile.unified:406`), so there the baked file is
 absent and the check is skipped: the PTX loaded in production (`/app/src/utils/ptx`, from the
 `cuda-ptx` stage) is unverified. The check is effective only beside its own `target/`.
@@ -241,18 +242,19 @@ against that crate's CPU reference at fixed tolerances. Results below were measu
 | **PageRank** | **TRUSTED** | `adr_2061_pagerank_matches_oracle` | max per-node \|Δ\| **3.4e-11** vs `pagerank(g, 0.85, 100)` (bar: 1e-4); top-decile ranking order matches on all five fixtures incl. `canonical_live_scale` (n=10,676) |
 | **DBSCAN** | **TRUSTED** | `adr_2061_dbscan_matches_oracle` | labelling matches `dbscan` **exactly** up to cluster-id permutation, noise set included; the border point joins its core's cluster (the ADR-031 D7 contract) |
 | **Louvain / community detection** | **TRUSTED** | `adr_2061_louvain_matches_oracle` | `two_clique` → 2 communities, exactly `two_clique_optimal_partition` up to permutation, Q **0.4524** = optimal; `triangle`/`star` → 1; `canonical_live_scale` → **16** communities (the planted count), Q **0.8960** vs reference 0.9146, deficit **0.0186** (bar: 0.05) |
-| **LOF / anomaly** | **TRUSTED on the ADR-2061 fixture (2026-09-07)** | `adr_2061_lof_matches_oracle` | A6000, compiled CUDA 12.9 PTX: max per-point \|Δ\| **4.759e-7** vs `lof(points, 3)`, original **1e-3** bar and exact >95th-percentile set pass. Neighbour k-distance and kth-distance ties corrected. |
+| **LOF / anomaly** | **TRUSTED on the ADR-2061 fixture (2026-09-07)** | `adr_2061_lof_matches_oracle` | A6000, compiled CUDA 12.9 PTX: max per-point \|Δ\| **4.759e-7** vs `lof(points, 3)`, original **1e-3** bar and exact >95th-percentile set pass. Neighbour k-distance and kth-distance ties corrected. This kernel (`compute_lof_kernel`) is kept for this test only; the server runs the staged kernels below. |
+| **LOF, staged** (`lof_knn_kernel`, `lof_density_kernel`, `lof_score_kernel`; what the server runs since 2026-12-23) | **oracle test in the ADR-2061 suite (2026-12-23)** | `adr_2061_staged_lof_matches_oracle` | commit `21ee03815` reports agreement with the CPU reference to **4e-7** on 601 points. Neighbours are exact over all pairs; `k` is at most 32, and 64 are stored per point, so more ties than that at the k-th distance are cut. Not re-run for this document. |
 | **SSSP** (`relaxation_step_kernel` + the host loop in `sssp.rs`) | **output-checked, not yet in the ADR-2061 suite (2026-11-10)** | `lifecycle_gpu_tests::f1_sssp_matches_dijkstra` (ADR-2191), against a Dijkstra written in that test module, not the `visionclaw-analytics-oracle` crate | RTX 6000 Ada, sm_89: agreement (relative 1e-4) with an f64 Dijkstra on light, heavy (empty buckets) and three/four-component graphs at 64 and 1500 nodes, plain and delta-stepping, three repeats each. Before the fix delta-stepping returned infinity for every node at distance >= delta (974 of 1500 wrong). Negative weights are refused with an error. `delta` must be finite, positive and at least 1/4096 of the largest edge weight (HTTP 400 otherwise); at most 64 buckets, then plain relaxation (`sssp_delta_edge_cases_match_dijkstra`, `sssp_tiny_delta_terminates`) |
 | **Landmark APSP** | not covered — no live output | — | compile-quarantined (`gpu_landmark_apsp.cu:25` `#if 0`, `#endif` at `:65`), refused at `shortest_path_actor.rs:353-360` under NFR-7 |
 | **Node embeddings** (legacy ADR-072) | not applicable | — | no embedding kernels exist in the tree; the "random noise" hash bag-of-characters path is gone as a GPU concern |
 | **Ontology constraints** (legacy ADR-098) | not covered by this suite | — | fixed and live (keystone wiring above); the oracle crate carries no constraint reference to compare against |
 
 The three in-source fix markers are now output-confirmed, not merely code-reviewed:
-the Louvain "D1 fix" (`gpu_clustering_kernels.cu:581`), the PageRank "D8 fix"
-(`pagerank.cu:263`), and DBSCAN's border handling (`gpu_clustering_kernels.cu:1079-1080`)
+the Louvain "D1 fix" (`gpu_clustering_kernels.cu:728`), the PageRank "D8 fix"
+(`pagerank.cu:263`), and DBSCAN's border handling (`gpu_clustering_kernels.cu:1201-1212`)
 each hold up against an independent CPU implementation.
 
-**2026-09-07 LOF correction:** the old kernel used the query's k-distance;
+**2026-09-07 LOF correction** (`compute_lof_kernel`)**:** the old kernel used the query's k-distance;
 that failure was reproduced before editing. The kernel now recomputes each
 neighbour's k-distance using the same spatial grid and includes ties at the kth
 distance. All four actual GPU oracle tests pass, with no ignored or skipped
@@ -262,7 +264,9 @@ cases. The launch ABI is unchanged. Evidence and exact commands are in
 The neighbour buffer remains bounded at 32 and search remains grid/radius scoped;
 this fixture does not certify arbitrarily large tied neighbourhoods or performance
 at production scale. Recomputing neighbourhoods trades additional work for a
-race-free single launch. A three-pass implementation remains a performance option.
+race-free single launch. The three-pass version now exists and is what the server runs
+(`detect_lof_outliers`, `src/utils/unified_gpu_compute/clustering.rs`); the limits in this
+paragraph are those of the older kernel.
 
 ## Known divergences & open items
 
@@ -283,8 +287,8 @@ race-free single launch. A three-pass implementation remains a performance optio
 - **`ENABLE_TEMPORAL_COHERENCE` (bit 3) and `ENABLE_STRESS_MAJORIZATION` (bit 5)** are
   **reserved bits, not a divergence** (ADR-2060). They are declared but are not live GPU
   force channels — `derive_dispatch_feature_flags` never sets either, and stress
-  majorization is CPU-side (`simulation_params.rs:77`, "Stress majorization params live on
-  CPU (SemanticProcessorActor); not in GPU SimParams"). The bit positions are part of the
+  majorization is CPU-side (`simulation_params.rs:77`, "Stress majorization params live in
+  StressMajorizationActor; not in GPU SimParams"). The bit positions are part of the
   frozen 212-byte ABI and are deliberately not reclaimed: doing so would be a wire-visible
   change for no benefit.
 - **Analytics outputs are code-fixed but not output-validated** — *Partially resolved —

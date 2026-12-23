@@ -45,6 +45,11 @@ export interface RegistryField {
   subgroup?: string;
   showWhen?: { localKey: string; equals: string };
   isPowerUserOnly?: boolean;
+  /**
+   * The setting that must hold for this value to act, and the short reason the row
+   * shows when it does not. The control stays usable: the value is still stored.
+   */
+  actsWhen?: { path: string; equals: boolean; otherwise: string };
   /** id of a macro that co-drives this path (dims the row while macro active) */
   macro?: string;
   /**
@@ -94,8 +99,9 @@ export interface MacroDef {
   id: string;
   label: string;
   icon: LucideIcon;
-  /** forward write: t in [0..1] → concrete path writes */
-  apply: (t: number) => Array<{ path: string; value: number | boolean }>;
+  /** forward write: t in [0..1] → path writes. `get` reads the settings, because which
+   *  layout value acts depends on two of them (layoutModes.ts). */
+  apply: (t: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
   /** read-back: derive dial position [0..1] from current settings */
   derive: (get: (path: string) => unknown) => number;
   /** strongest scope over the paths `apply` writes (derived in macros.ts, never hand-set) */

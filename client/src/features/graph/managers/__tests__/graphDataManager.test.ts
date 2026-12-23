@@ -41,7 +41,6 @@ const mockOnPositionUpdate = vi.fn(() => vi.fn());
 const mockUpdateNode = vi.fn().mockResolvedValue(undefined);
 const mockRemoveNode = vi.fn().mockResolvedValue(undefined);
 const mockProcessBinaryData = vi.fn().mockResolvedValue(undefined);
-const mockHasUnknownNodes = vi.fn().mockResolvedValue(false);
 const mockUpdateSettings = vi.fn().mockResolvedValue(undefined);
 const mockSetTweeningSettings = vi.fn().mockResolvedValue(undefined);
 // ADR-03 D7 / ADR-090: the worker surface the manager actually drives now.
@@ -62,7 +61,6 @@ vi.mock('../graphWorkerProxy', () => ({
     updateNode: (...args: unknown[]) => mockUpdateNode(...args),
     removeNode: (...args: unknown[]) => mockRemoveNode(...args),
     processBinaryData: (...args: unknown[]) => mockProcessBinaryData(...args),
-    hasUnknownNodes: (...args: unknown[]) => mockHasUnknownNodes(...args),
     updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
     setTweeningSettings: (...args: unknown[]) => mockSetTweeningSettings(...args),
   },
@@ -83,19 +81,6 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({
 
 vi.mock('../../../../store/websocketStore', () => ({
   WebSocketAdapter: vi.fn(),
-}));
-
-vi.mock('../../../../types/binaryProtocol', () => ({
-  parseBinaryNodeData: vi.fn(() => []),
-  createBinaryNodeData: vi.fn(() => new ArrayBuffer(0)),
-  BINARY_NODE_SIZE: 28,
-  PROTOCOL_V4: 4,
-}));
-
-vi.mock('../../../../services/BinaryWebSocketProtocol', () => ({
-  binaryProtocol: {
-    setUserInteracting: vi.fn(),
-  },
 }));
 
 vi.mock('../../../../types/idMapping', () => ({

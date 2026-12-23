@@ -1,47 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import GraphCanvasWrapper from '../features/graph/components/GraphCanvasWrapper';
 import { ControlCenter, StatusSurface } from '../features/control-center';
-import { useSettingsStore } from '../store/settingsStore';
-import { useBotsData } from '../features/bots/contexts/BotsDataContext';
-import { graphDataManager, type GraphData } from '../features/graph/managers/graphDataManager';
 import { NodeContextMenu } from '../features/graph/components/NodeContextMenu';
 import { AgentOpsSurface } from '../features/control-center/agents/AgentOpsSurface';
 import { AcspCaseQueue } from '../features/control-center/governance/AcspCaseQueue';
 import { HeadsetSignerPairing } from '../features/control-center/governance/HeadsetSignerPairing';
 import { KpiPanel } from '../features/control-center/kpi/KpiPanel';
-import { createLogger } from '../utils/loggerConfig';
 
-const logger = createLogger('MainLayout');
-
-const MainLayoutContent: React.FC = () => {
-  
-  const { settings } = useSettingsStore();
-  const { botsData } = useBotsData();
-  const showStats = settings?.system?.debug?.enablePerformanceDebug ?? false;
-  const enableBloom = settings?.visualisation?.glow?.enabled ?? false;
-  
-  
-  const [graphData, setGraphData] = useState<GraphData>({ nodes: [], edges: [] });
-  const [otherGraphData, setOtherGraphData] = useState<GraphData | undefined>();
-
-  
-  
-  useEffect(() => {
-    const unsubscribe = graphDataManager.onGraphDataChange((data: GraphData) => {
-      setGraphData(data);
-      
-      
-      if (data.nodes.length > 0) {
-        setOtherGraphData({
-          nodes: data.nodes.slice(0, Math.floor(data.nodes.length / 2)),
-          edges: data.edges.slice(0, Math.floor(data.edges.length / 2))
-        });
-      }
-    });
-    
-    return unsubscribe;
-  }, []);
-
+/**
+ * Places the canvas and the surfaces over it. It subscribes to nothing, so a slider
+ * drag or a graph load never re-renders the page: each surface reads its own stores.
+ */
+const MainLayout: React.FC = () => {
   return (
     <main
       role="main"
@@ -68,14 +38,7 @@ const MainLayoutContent: React.FC = () => {
       </section>
 
       <nav id="control-panel" aria-label="Visualization controls">
-        <ControlCenter
-          showStats={showStats}
-          enableBloom={enableBloom}
-          onOrbitControlsToggle={() => {}}
-          botsData={botsData ?? undefined}
-          graphData={graphData}
-          otherGraphData={otherGraphData}
-        />
+        <ControlCenter />
       </nav>
 
       {/* Node detail lives in the control centre's right-hand drawer (ADR-2189 §3). */}
@@ -119,11 +82,6 @@ const MainLayoutContent: React.FC = () => {
           the Status chip), not as a fixed warning over the dock. */}
     </main>
   );
-};
-
-const MainLayout: React.FC = () => {
-  // BotsDataProvider is mounted in App.tsx — no duplicate here
-  return <MainLayoutContent />;
 };
 
 export default MainLayout;

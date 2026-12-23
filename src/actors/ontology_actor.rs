@@ -5,9 +5,8 @@
 //! - Job queuing with priority scheduling
 //! - Report caching with TTL and eviction policies
 //! - Integration with PhysicsOrchestratorActor for constraint propagation
-//! - Integration with SemanticProcessorActor for inference propagation
 //!
-//! Note: CustomReasoner inference is handled by ReasoningActor, not this actor.
+//! Note: inference is the Whelk engine's work (`visionclaw-adapters`), not this actor's.
 //! This actor focuses on validation and coordination.
 
 use actix::prelude::*;
@@ -110,9 +109,9 @@ pub struct ActorStatistics {
 /// - Priority job queue management
 /// - Report caching and eviction
 /// - Health monitoring and stuck job detection
-/// - Integration with physics and semantic actors
+/// - Integration with the physics actors
 ///
-/// For CustomReasoner inference, use ReasoningActor instead.
+/// Inference is the Whelk engine's work, not this actor's.
 pub struct OntologyActor {
     /// OWL validator service for ontology validation
     validator_service: Arc<OwlValidatorService>,
@@ -148,10 +147,6 @@ pub struct OntologyActor {
     /// Optional physics orchestrator for constraint propagation
     physics_orchestrator_addr:
         Option<Addr<crate::actors::physics_orchestrator_actor::PhysicsOrchestratorActor>>,
-
-    /// Optional semantic processor for inference propagation
-    semantic_processor_addr:
-        Option<Addr<crate::actors::semantic_processor_actor::SemanticProcessorActor>>,
 
     /// Optional GPU manager for sending ontology constraints to the physics pipeline
     gpu_manager_addr: Option<Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>>,
@@ -211,7 +206,6 @@ impl OntologyActor {
             last_health_check: time::now(),
             graph_service_addr: None,
             physics_orchestrator_addr: None,
-            semantic_processor_addr: None,
             gpu_manager_addr: None,
             client_manager_addr: None,
         }
@@ -226,13 +220,6 @@ impl OntologyActor {
         addr: Addr<crate::actors::physics_orchestrator_actor::PhysicsOrchestratorActor>,
     ) {
         self.physics_orchestrator_addr = Some(addr);
-    }
-
-    pub fn set_semantic_processor_addr(
-        &mut self,
-        addr: Addr<crate::actors::semantic_processor_actor::SemanticProcessorActor>,
-    ) {
-        self.semantic_processor_addr = Some(addr);
     }
 
     pub fn set_gpu_manager_addr(
@@ -356,10 +343,6 @@ impl OntologyActor {
 
                     if !report.violations.is_empty() {
                         self.send_constraints_to_physics(&report);
-                    }
-
-                    if !report.inferred_triples.is_empty() {
-                        self.send_inferences_to_semantic(&report.inferred_triples);
                     }
 
                     // Broadcast validation result to connected WebSocket clients
@@ -535,15 +518,6 @@ impl OntologyActor {
             warn!(
                 "No GPU pipeline available - {} violation constraints dropped",
                 report.violations.len()
-            );
-        }
-    }
-
-    fn send_inferences_to_semantic(&self, inferred_triples: &[RdfTriple]) {
-        if let Some(_addr) = &self.semantic_processor_addr {
-            debug!(
-                "Would send {} inferred triples to semantic processor",
-                inferred_triples.len()
             );
         }
     }

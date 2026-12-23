@@ -320,6 +320,10 @@ fn term_lexical(t: &Term) -> String {
     }
 }
 
+/// A quad for the derived graphs: `(graph, s, p, o)`, terms without angle
+/// brackets. `o` is written as an IRI when it looks like one, else a literal.
+pub type DerivedQuad = (String, String, String, String);
+
 fn db_err<E: std::fmt::Display>(e: E) -> OntologyRepositoryError {
     OntologyRepositoryError::DatabaseError(e.to_string())
 }
@@ -596,6 +600,8 @@ const APSP_IRI: &str = "urn:ngm:pathcache:apsp";
 /// RocksDB column families.
 pub struct OxigraphOntologyRepository {
     store: Arc<Store>,
+    /// See [`Self::lock_derived`].
+    derived: tokio::sync::Mutex<()>,
 }
 
 impl OxigraphOntologyRepository {
@@ -639,13 +645,16 @@ impl OxigraphOntologyRepository {
             .map_err(|e| db_err(format!("join error: {e}")))??;
         tracing::info!("loaded {shape_count} SHACL NodeShape(s) into {GRAPH_SHAPES}");
 
-        Ok(Self { store })
+        Ok(Self::from_store(store))
     }
 
     /// Construct over an already-opened store (used by tests + the migration
     /// tool which opens once and writes via several adapters).
     pub fn from_store(store: Arc<Store>) -> Self {
-        Self { store }
+        Self {
+            store,
+            derived: tokio::sync::Mutex::new(()),
+        }
     }
 
     /// Convenience accessor for tests / migration tooling.
@@ -735,26 +744,75 @@ impl OxigraphOntologyRepository {
 
     /// Append quads to the derived graphs. Each tuple is `(graph, s, p, o)`.
     ///
+    /// Every quad is checked by [`Self::derived_bodies`] before anything is
+    /// written, and both graphs commit in one update.
+    pub async fn append_derived_quads(&self, quads: Vec<DerivedQuad>) -> RepoResult<usize> {
+        if quads.is_empty() {
+            return Ok(0);
+        }
+        let (summary_body, observed_body) = Self::derived_bodies(&quads)?;
+
+        // Combine into ONE update so both graphs commit atomically (store
+        // `;`-separated statements per ADR-11 §D9 / store_inference_results).
+        let mut stmts: Vec<String> = Vec::new();
+        if !summary_body.is_empty() {
+            stmts.push(format!(
+                "INSERT DATA {{ GRAPH <{GRAPH_ONTOLOGY_SUMMARY}> {{\n{summary_body}}} }}"
+            ));
+        }
+        if !observed_body.is_empty() {
+            stmts.push(format!(
+                "INSERT DATA {{ GRAPH <{GRAPH_ONTOLOGY_OBSERVED}> {{\n{observed_body}}} }}"
+            ));
+        }
+        let combined = stmts.join(" ;\n");
+        self.run_update(format!("{PROLOGUE}{combined}\n")).await?;
+        Ok(quads.len())
+    }
+
+    /// Hold the derived graphs while a write to them spans several steps, some
+    /// of them in another store. A write-back holds this from its append until
+    /// its decision is marked committed, and a regeneration from reading the
+    /// committed decisions until it has replaced `:summary`, so neither erases
+    /// the other's work. The single writes below do not take it themselves.
+    pub async fn lock_derived(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.derived.lock().await
+    }
+
+    /// Replace the whole of `:summary` with `quads`, all of which must target it.
+    ///
+    /// Every quad is checked first, and the clear and the insert are one
+    /// update, so a bad quad, a failure or a restart leaves the graph as it
+    /// was. `:observed` is not touched.
+    pub async fn replace_derived_summary(&self, quads: Vec<DerivedQuad>) -> RepoResult<usize> {
+        let (summary_body, observed_body) = Self::derived_bodies(&quads)?;
+        if !observed_body.is_empty() {
+            return Err(db_err("only :summary can be replaced"));
+        }
+        // SILENT: the graph does not exist until its first write.
+        self.run_update(format!(
+            "{PROLOGUE}CLEAR SILENT GRAPH <{GRAPH_ONTOLOGY_SUMMARY}> ;\n\
+             INSERT DATA {{ GRAPH <{GRAPH_ONTOLOGY_SUMMARY}> {{\n{summary_body}}} }}\n"
+        ))
+        .await?;
+        Ok(quads.len())
+    }
+
+    /// Check `quads` and render them as the triples of `:summary` and of
+    /// `:observed`, for an `INSERT DATA` block each.
+    ///
     /// FENCE (defence-in-depth): every quad whose graph is `:assert` or
     /// `:inferred` is REJECTED ([`DERIVED_FENCE`]); only `:summary`/`:observed`
     /// are accepted. Subjects/predicates and IRI objects are validated by
     /// [`iri_is_safe`] before interpolation; literal objects are escaped via
     /// [`escape_literal`] — so a hostile `o` cannot break out of the
-    /// `INSERT DATA` block (SPARQL-injection guard). Mirrors
-    /// `store_inference_results`' single-`run_update` atomic INSERT DATA pattern.
-    pub async fn append_derived_quads(
-        &self,
-        quads: Vec<(String, String, String, String)>,
-    ) -> RepoResult<usize> {
-        if quads.is_empty() {
-            return Ok(0);
-        }
-
+    /// `INSERT DATA` block (SPARQL-injection guard).
+    fn derived_bodies(quads: &[DerivedQuad]) -> RepoResult<(String, String)> {
         // Group bodies per graph so each named graph gets one INSERT DATA block.
         let mut summary_body = String::new();
         let mut observed_body = String::new();
 
-        for (g, s, p, o) in &quads {
+        for (g, s, p, o) in quads {
             // Server-side fence — reject assert/inferred outright.
             if DERIVED_FENCE.contains(&g.as_str()) {
                 return Err(db_err(format!(
@@ -790,41 +848,37 @@ impl OxigraphOntologyRepository {
                 observed_body.push_str(&triple);
             }
         }
-
-        // Combine into ONE update so both graphs commit atomically (store
-        // `;`-separated statements per ADR-11 §D9 / store_inference_results).
-        let mut stmts: Vec<String> = Vec::new();
-        if !summary_body.is_empty() {
-            stmts.push(format!(
-                "INSERT DATA {{ GRAPH <{GRAPH_ONTOLOGY_SUMMARY}> {{\n{summary_body}}} }}"
-            ));
-        }
-        if !observed_body.is_empty() {
-            stmts.push(format!(
-                "INSERT DATA {{ GRAPH <{GRAPH_ONTOLOGY_OBSERVED}> {{\n{observed_body}}} }}"
-            ));
-        }
-        let combined = stmts.join(" ;\n");
-        self.run_update(format!("{PROLOGUE}{combined}\n")).await?;
-        Ok(quads.len())
+        Ok((summary_body, observed_body))
     }
 
     /// Convenience used by the WS-9 approve path: write `summary_triples`
-    /// `(s, p, o)` into `:summary`, plus a `prov:wasGeneratedBy <activity_urn>`
-    /// marker on each subject. Routes through [`append_derived_quads`] so it
-    /// INHERITS the fence + injection guards (never call `run_update` directly).
+    /// `(s, p, o)` into `:summary` with their provenance
+    /// ([`Self::derived_summary_quads`]). Routes through
+    /// [`Self::append_derived_quads`] so it INHERITS the fence + injection
+    /// guards (never call `run_update` directly).
     pub async fn append_derived_summary(
         &self,
         owner_did: Option<&str>,
         activity_urn: &str,
         summary_triples: Vec<(String, String, String)>,
     ) -> RepoResult<()> {
+        let quads = Self::derived_summary_quads(owner_did, activity_urn, summary_triples)?;
+        self.append_derived_quads(quads).await.map(|_| ())
+    }
+
+    /// The `:summary` quads of one write-back: each triple, plus a
+    /// `prov:wasGeneratedBy <activity_urn>` marker, and its owner when there is
+    /// one, on its subject.
+    pub fn derived_summary_quads(
+        owner_did: Option<&str>,
+        activity_urn: &str,
+        summary_triples: Vec<(String, String, String)>,
+    ) -> RepoResult<Vec<DerivedQuad>> {
         if !iri_is_safe(activity_urn) {
             return Err(db_err(format!("unsafe activity URN: {activity_urn}")));
         }
 
-        let mut quads: Vec<(String, String, String, String)> =
-            Vec::with_capacity(summary_triples.len() * 2 + 1);
+        let mut quads: Vec<DerivedQuad> = Vec::with_capacity(summary_triples.len() * 2 + 1);
 
         for (s, p, o) in summary_triples {
             // Provenance marker linking the subject to the generating activity.
@@ -846,18 +900,7 @@ impl OxigraphOntologyRepository {
             // The summary triple itself.
             quads.push((GRAPH_ONTOLOGY_SUMMARY.to_string(), s, p, o));
         }
-
-        self.append_derived_quads(quads).await.map(|_| ())
-    }
-
-    /// Idempotent single-graph `CLEAR` of a derived graph (`summary`|`observed`).
-    /// Mirrors [`clear_inferred_graph`]. Never touches `:assert`/`:inferred`.
-    pub async fn clear_derived_graph(&self, which: &str) -> RepoResult<()> {
-        let graph = Self::derived_graph_iri(which)?;
-        // SILENT: clearing a derived graph that was never written is a no-op,
-        // not an error (a fresh store has neither graph until the first write).
-        self.run_update(format!("{PROLOGUE}CLEAR SILENT GRAPH <{graph}>\n"))
-            .await
+        Ok(quads)
     }
 
     /// Read a derived graph as `{ namedGraph, triples: [{s,p,o}] }`. Mirrors
@@ -3990,6 +4033,44 @@ mod tests {
         let repo = in_memory_repo();
         assert_eq!(repo.append_derived_quads(vec![]).await.unwrap(), 0);
         assert_eq!(derived_quads_total(&repo), 0);
+    }
+
+    /// Replacing `:summary` is all or nothing, and leaves `:observed` alone.
+    #[tokio::test]
+    async fn replacing_the_summary_is_atomic_and_spares_observed() {
+        let repo = in_memory_repo();
+        repo.append_derived_quads(vec![
+            quad(GRAPH_ONTOLOGY_SUMMARY, S, P, "old"),
+            quad(GRAPH_ONTOLOGY_OBSERVED, S, P, "observed"),
+        ])
+        .await
+        .unwrap();
+        let before = repo.read_derived_graph("summary").await.unwrap();
+
+        let good = || quad(GRAPH_ONTOLOGY_SUMMARY, S, P, "new");
+        for bad in [
+            quad(GRAPH_ONTOLOGY_SUMMARY, "urn:x> <urn:evil", P, "x"),
+            quad(GRAPH_ONTOLOGY_OBSERVED, S, P, "not the summary"),
+            quad(GRAPH_ONTOLOGY, S, P, "fenced"),
+        ] {
+            let result = repo.replace_derived_summary(vec![good(), bad]).await;
+            assert!(result.is_err());
+            assert_eq!(repo.read_derived_graph("summary").await.unwrap(), before);
+        }
+
+        repo.replace_derived_summary(vec![good()]).await.unwrap();
+        let after = repo
+            .read_derived_graph("summary")
+            .await
+            .unwrap()
+            .to_string();
+        assert!(after.contains("new") && !after.contains("old"), "{after}");
+        assert_eq!(graph_len(&repo, GRAPH_ONTOLOGY_OBSERVED), 1);
+        // An empty replacement clears it, also when there is nothing to clear.
+        for _ in 0..2 {
+            repo.replace_derived_summary(vec![]).await.unwrap();
+            assert_eq!(graph_len(&repo, GRAPH_ONTOLOGY_SUMMARY), 0);
+        }
     }
 
     /// The fence constant covers exactly the two graphs the ADR names, so a new

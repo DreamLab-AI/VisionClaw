@@ -1,10 +1,12 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.4
+version: 0.2.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.6 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
+  - "0.2.5 (2026-12-23): What becomes of audio and transcripts is stated, Codescape's timeline file included. Regenerating the derived graphs keeps `:observed` (ADR-2015)."
   - "0.2.4 (2026-12-21): Oxigraph recovery: measured RPO and RTO figures with their limits, and the per-graph restore policy (ADR-2103 Decision items 2 and 4). No invariant changed; the figures are measured, not ratified."
   - "0.2.3 (2026-11-23): Backup-coverage bullet corrected: the visionclaw-backup tool and the periodic Oxigraph checkpoint are on main since 4f02b817c (2026-11-16), checkpointing is on by default in compose, and the host runs a nightly backup timer; the earlier text said both were unmerged. No invariant changed. Verified at 4900ec60b."
   - "0.2.2 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the NIP-29 membership cache and its persisted per-kind (rev, created_at, event id, content digest) group-state watermark (distinct from the catalogue watermark (rev, event id)), remote data spaces as render-only, and cross-space link records as 7-day leases with tombstones (audit round 2). The ownership matrix and Invariants are untouched. Drafted against e74bcddc7."
@@ -76,7 +78,27 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   (`visibility_filter.rs:11-14,74`).
 - **Audit/RBAC.** Role store resolves the effective role with precedence
   explicit-assignment → power-user-Admin → default `Editor`, failing closed to
-  `Viewer` on any error (`role_store.rs:188-199`).
+  `Viewer` on any error (`role_store.rs:512-527`, `effective_role`).
+
+### Speech: what is kept, logged and sent out
+
+- **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
+  session are held in memory until the session expires (`voice_context_manager.rs`).
+- **Logged.** The kind of a spoken command and its length, never its words
+  (`describe_intent`, `src/services/speech_service.rs`;
+  `src/utils/mcp_connection.rs`).
+- **Sent out.** Audio goes to the configured recogniser: the Whisper service by
+  default, or OpenAI when that provider is selected. A spoken task goes in full
+  to the agent runtime over MCP, which keeps its own records. Two optional
+  services also receive the words when configured: the governed voice loop posts
+  the full transcript, with a signed kind-31402 action, to the voice-intent
+  producer (`src/services/voice_intent_client.rs`), and Jev is asked about the
+  transcript, up to 400 characters of it (`src/services/jev_voice.rs`). An
+  erasure request has to be passed on to each of them.
+- **Codescape** does keep words: a spoken utterance is a `Say` entry with its text
+  in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
+  files are kept, so an entry goes only when about 40 MB newer has been written;
+  no age limit applies. To erase one sooner, delete the files.
 
 ### Linearisation of dual-writes
 
@@ -115,7 +137,7 @@ distributed transaction and no compensating-action framework in code.
   directory) complete the set (`crates/visionclaw-backup/src/main.rs:19-40`). The server
   writes its own periodic Oxigraph checkpoint from the open writer, first at start and then
   every `ONTOLOGY_CHECKPOINT_INTERVAL_SECS` (default 6 hours; `0` disables), into
-  `ONTOLOGY_CHECKPOINT_DIR` (`src/main.rs:750-759`, `src/services/ontology_checkpoint.rs:23,80-95`);
+  `ONTOLOGY_CHECKPOINT_DIR` (`src/main.rs:717-721`, `src/services/ontology_checkpoint.rs:23,80-95`);
   this is the live-writer-safe source the tool backs up. Compose turns it on by default
   (`docker-compose.unified.yml:26-28`, volume `visionclaw-checkpoints` at `:184,327,713`).
   The repository schedules nothing itself: `scripts/systemd/visionclaw-backup.{service,timer}.example`
@@ -135,12 +157,12 @@ distributed transaction and no compensating-action framework in code.
   actix worker and vanished on restart, leaving the file orphaned under `data/shared/`;
   share creation also always failed (the export file was looked up under the wrong
   name). The record now lives in `data/shares.sqlite3`, one store for every worker,
-  built once (`src/app_state.rs:475-482`, `src/main.rs:980-1002`). Retention: a share
+  built once (`src/app_state.rs:542-548`, `src/main.rs:926-946`). Retention: a share
   with `expires_in_hours` is answered 410 after expiry and its row and file are removed
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
   Only the recorded creator may delete (`delete_owned`). **Accepted (2026-11-06):** a
-  share is the creator's own view, frozen (`caller_view` at `src/handlers/graph_export_handler.rs:111`),
+  share is the creator's own view, frozen (`caller_view` at `src/handlers/graph_export_handler.rs:154`),
   so it carries every node the creator could see, private ones included, and any
   authenticated holder of the link reads them (`get_shared_graph`, `:217-260`). That is the
   sharer's choice, the same as mailing an export, not a visibility leak; the register row is
@@ -154,14 +176,14 @@ distributed transaction and no compensating-action framework in code.
 - **Open-by-default posture is a compose choice, not a code default.** The code
   fails closed: `public_reads_enabled()` ends `.unwrap_or(false)`
   (`rbac_gate.rs:122-129`), whose doc comment states that "the absence of a
-  security flag must never widen access", and `main.rs:727-732` refuses to start
+  security flag must never widen access", and `main.rs:758-768` refuses to start
   on an owner-less store unless `RBAC_ALLOW_OWNERLESS` is set explicitly
   (env const `role_store.rs:33`). The shipped compose inverts both:
   `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"`
   (`docker-compose.unified.yml:93`) and
   `RBAC_ALLOW_OWNERLESS: "${RBAC_ALLOW_OWNERLESS:-1}"` (`:94`). An unassigned
   authenticated pubkey then resolves to `Editor` via `effective_role`
-  (`role_store.rs:359`). The open posture is ADR-2027's deliberate demo default
+  (`role_store.rs:512`). The open posture is ADR-2027's deliberate demo default
   and stays; corrected here (ADR-2069, ADR-2070 pass; raised by estate ADR-2087)
   because this document previously described the *code* default as open, which
   contradicted `docs/SECURITY-profiles.md`.
@@ -257,7 +279,7 @@ of immutable history or off-volume durability must be read with these limits.
   "missing databases are skipped" sentence: a missing `REQUIRED_DBS` member aborts the run and
   publishes no manifest. Oxigraph point-in-time backup remains open.
 - **ADR-2070** — corrects the "Open-by-default posture" bullet: the code fails closed
-  (`rbac_gate.rs:122-129`, `main.rs:727-732`); the open posture comes from compose
+  (`rbac_gate.rs:122-129`, `main.rs:758-768`); the open posture comes from compose
   (`docker-compose.unified.yml:93,94`) and is ADR-2027's deliberate choice. Raised by estate ADR-2087,
   which found this document contradicting `docs/SECURITY-profiles.md`.
 - **ADR-2066** — the unwired `/api/inference/*` stack was removed; it is no longer a store consumer.

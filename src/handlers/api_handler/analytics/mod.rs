@@ -5,7 +5,6 @@ use crate::middleware::{RateLimit, RequireAuth};
 use crate::ok_json;
 
 // Existing submodules
-mod real_gpu_functions;
 
 // WebSocket integration module
 pub mod websocket_integration;
@@ -129,7 +128,7 @@ pub async fn run_anomaly_detection(
         )
         .await
         .map(|anomalies| match gate {
-            Some(gate) => visible_results::gate_anomalies(anomalies, gate.slots()),
+            Some(gate) => visible_results::gate_anomalies(anomalies, gate.ids()),
             None => anomalies,
         }),
         Err(e) => Err(e),
@@ -164,7 +163,7 @@ pub async fn get_community_statistics(
     ok_json!(serde_json::json!({
         "success": true,
         "message": "Use /community/detect to run community detection first",
-        "available_algorithms": ["label_propagation"],
+        "available_algorithms": ["leiden", "louvain", "label_propagation"],
         "performance_hints": {
             "label_propagation": "Fast, good for large networks",
             "recommended_max_iterations": 100,

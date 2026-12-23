@@ -8,12 +8,14 @@
  * × analytics combination, recorded while the oracle still ran in the same
  * suite and matched the encoder exactly (render lane, feat/gv-render). Never
  * update these snapshots to make a change pass: a diff here is a change of
- * today's look.
+ * today's look. The community and cluster rows with analytics were re-recorded
+ * when those schemes moved to the checked palette (ADR-2206 D6, groupColours.ts).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as THREE from 'three';
 import { NodeEncoding, DEFAULT_NODE_ENCODER, COLOR_BY_SCHEME, isSchemeColorBy, type EncodingContext } from '../nodeEncoding';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_NODES_SETTINGS } from '../../../../api/settings/defaults';
+import { clusterColours, communityColours, countGroups } from '../groupColours';
 import { getTypeColor, getDomainColor } from '../../hooks/useGraphNodeColors';
 import { computeNodeScale } from '../../utils/nodeScaling';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
@@ -52,6 +54,12 @@ function encode(ctx: EncodingContext) {
 }
 
 describe('default node encoder (ADR-2184 D4) reproduces GemNodes', () => {
+  beforeAll(() => {
+    communityColours.setCounts(countGroups(ANALYTICS, 5, 2));
+    clusterColours.setCounts(countGroups(ANALYTICS, 5, 0));
+  });
+  afterAll(() => { communityColours.clear(); clusterColours.clear(); });
+
   it('size: computeNodeScale(...) * nodeSize, as GemNodes.tsx:863', () => {
     const enc = encode({ connectionCountMap: CC, nodeSize: 0.4 });
     NODES.forEach((n, i) => {
@@ -78,7 +86,7 @@ describe('default node encoder (ADR-2184 D4) reproduces GemNodes', () => {
         for (const withAnalytics of [false, true]) {
           const enc = encode({
             connectionCountMap: CC, colorScheme: scheme, baseNodeColor,
-            analytics: withAnalytics ? ANALYTICS : null, maxCentrality: 0.04, showAnomalies: true,
+            analytics: withAnalytics ? ANALYTICS : null, showAnomalies: true,
           });
           expect(Array.from(enc.colors, (v) => Number(v.toFixed(6))), `${scheme}/${baseNodeColor ?? 'none'}/${withAnalytics}`)
             .toMatchSnapshot();
@@ -126,7 +134,7 @@ describe('explore.colorBy default (ADR-2184 D4)', () => {
   it('under the shipped settings defaults, reproduces GemNodes (today\'s look)', () => {
     const scheme = DEFAULT_NODES_SETTINGS.colorScheme;
     const base = DEFAULT_NODES_SETTINGS.baseColor;
-    const enc = encode({ connectionCountMap: CC, colorScheme: scheme, baseNodeColor: base, analytics: ANALYTICS, maxCentrality: 0.04, showAnomalies: true });
+    const enc = encode({ connectionCountMap: CC, colorScheme: scheme, baseNodeColor: base, analytics: ANALYTICS, showAnomalies: true });
     // The shipped defaults are a pinned GOLDEN combination ('community/#4a6fa5/true').
     expect([scheme, base]).toEqual(['community', '#4a6fa5']);
     expect(SCHEMES).toContain(scheme);

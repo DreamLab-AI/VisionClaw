@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: eba81532aced55cd53edc37655571a49e3846c04
+verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -82,3 +82,13 @@ HUD toggles persist the choice (`:192-198`). Decision 4 still holds: `XR_VISUAL_
 ## Re-verification — 2026-11-10 (`eba81532a`)
 
 Governed-path change since `7bd25427e`: `xr-client/rust/src/frame_budget.rs` changed by `cargo fmt` only (`05a057268`): rustfmt applied to the file at `7bd25427e` reproduces it byte for byte. No budget, layer or allocator logic changed. **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/scripts/spatial_environment.gd`: only the size of the focus bracket, which is not one of the extras.
+
+**The decision holds.** The tiers, the allowance and the motes are untouched. The extras' cost does not depend on the new node radius, which changes no triangle count.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.

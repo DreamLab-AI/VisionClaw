@@ -87,7 +87,8 @@ describe('CommandInput Jev option', () => {
     // a store write through the Spread dial's transfer function, not a raw physics PUT
     await waitFor(() => expect(applyWrites).toHaveBeenCalled());
     const writes = applyWrites.mock.calls[0][0] as Array<{ path: string }>;
-    expect(writes.map((w) => w.path)).toContain('visualisation.graphs.knowledge.physics.repelK');
+    // LinLog mode is the default, and scalingRatio is the repulsion it reads.
+    expect(writes.map((w) => w.path)).toContain('visualisation.graphs.knowledge.physics.scalingRatio');
     expect(request).not.toHaveBeenCalled();
     expect(get).not.toHaveBeenCalled();
     expect(post.mock.calls.some(([u]) => u === '/jev/command')).toBe(false);

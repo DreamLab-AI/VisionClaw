@@ -1,0 +1,149 @@
+---
+id: ADR-2238
+title: Delete retired code and index it by the commit to mine
+date: 2026-12-23
+decision_status: accepted
+implementation_status: complete
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 661fb960617f8df668c5007e6ac3875c5bd2794a
+verified_paths: []
+owner: jjohare
+review_trigger: a proposal to bring back a feature listed here, or a further batch of deletions
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class: source+test
+acceptance_boundary: import walks, a full Rust workspace test run and the client suite show nothing built or loaded used these files; no claim is made that a listed feature worked well when it was last live
+---
+
+# ADR-2238 — Delete retired code and index it by the commit to mine
+
+## Context
+
+The tree carried commented-out tests, uncompiled folders, client features no page loaded and
+second copies of live modules. They read as coverage and capability that did not exist. The
+owner asked on 2026-12-23 for the code to be culled, with enough of a trail to find each
+feature again.
+
+## Decision
+
+Retired code is deleted, not commented out, stubbed or parked in an archive folder. Each
+deletion gets a row below: what it did, what does the job now, and the commit to mine. The
+ledger's front page and the baseline and XR documents point here and do not repeat the rows. A feature that returns is
+designed against current code, using the old source as reference; it is not restored wholesale.
+
+### How to retrieve
+
+`BASE` is `c108c4b97`, the last commit on main that holds everything below.
+
+    git show <commit>:<path>                     # read one file
+    git ls-tree -r --name-only <commit> -- <dir> # see what sat beside it
+    git log --follow <commit> -- <path>          # how it got that way
+
+"Last live" is the newest commit on main's first-parent history where an import walk from the
+app's entry point reached the file. Mine that commit for a feature that worked with its
+neighbours, and `BASE` for its newest text. "Never" means the walk found no such commit.
+
+### Client features (under `client/src/`)
+
+| Feature | Path at the commit | Last live | Also mine | Now |
+|---|---|---|---|---|
+| Saved workspaces: create, archive, favourite, live sync | `api/workspaceApi.ts`, `hooks/useWorkspaces.ts` at BASE | never | `src/handlers/workspace_handler.rs`, still on main | nothing in the client; the server's `/api/workspace` routes remain |
+| Constraint definitions API | `api/constraintsApi.ts` at BASE | never | | the settings and physics routes |
+| LiveKit spatial voice rooms | `services/LiveKitVoiceService.ts` at BASE | never | `dac27e30b:client/src/services/VoiceOrchestrator.ts` | ADR-2160 (proposed) |
+| SpaceMouse navigation, first version | `features/visualisation/controls/SpacePilotController.ts`, `features/visualisation/hooks/useSpacePilot.ts` | `7a558f810` | `dac27e30b` for its connect button | `features/control-center/status/useSpacePilot.ts` |
+| Shortest-path controls | `features/analytics/components/ShortestPathControls.tsx` | `48c080b65` | BASE | the server's `/shortest-path` and `/sssp/compute` routes |
+| Semantic analysis hook | `features/analytics/hooks/useSemanticService.ts` | `9ad8c5ee8` | BASE | the server's analytics routes |
+| Client graph metrics | `features/graph/services/aiInsights/graphMetrics.ts` | `7bd728bf8` | BASE, as `features/graph/services/graphMetrics.ts` | server analytics |
+| Client graph computations | `features/graph/utils/graphComputations.ts` at BASE | never | | `features/graph/utils/domainColors.ts` and server analytics |
+| Health dashboard | `features/monitoring/components/HealthDashboard.tsx`, `features/monitoring/hooks/useHealthService.ts` at BASE | never | `docs/how-to/features/monitoring.md` at BASE | no page; the server's `/health` routes remain |
+| Telemetry debug overlay | `telemetry/DebugOverlay.tsx` at BASE | never | | nothing |
+| Remote console logging | `services/remoteLogger.ts` | `23e76e2e5` | BASE | nothing in the client; the server's `/client-logs` route remains |
+| Browser and headset capability probe | `services/platformManager.ts` | `619b439be` | BASE | the Godot client (ADR-2081) |
+| Browser support warning | `components/BrowserSupportWarning.tsx` | `59da71a4b` | | the Status chip and flyout note |
+| Error notification and handlers | `hooks/useErrorHandler.tsx` | `72eb457e1` | BASE for `components/ErrorNotification.tsx` and `hooks/useWebSocketErrorHandler.ts` | the design system's `Toast.tsx` |
+| Markdown renderer with code highlighting | `features/design-system/patterns/MarkdownRenderer.tsx` | `72eb457e1` | BASE | nothing |
+| Alert box, toast hook, selective settings hook | `features/design-system/components/Alert.tsx`, `hooks/useToast.ts`, `hooks/useSelectiveSettingsStore.ts` at BASE | `1b73c33c8` for the settings hook | | design system components and the settings store |
+| Collaboration, exploration, time-travel and VR modes | `features/graph/services/interactionModes/`, `features/graph/services/advancedInteractionModes.ts` | BASE, loaded but with no control that opened them | `ac24719d9:client/src/features/graph/components/GraphFeatures.tsx` had the controls | the XR client and server presence |
+| Graph comparison, synchronised views, animations | `features/graph/services/graphComparison.ts`, `graphSynchronization.ts`, `graphAnimations.ts` (same folder), `features/graph/innovations/index.ts` | as above | `ac24719d9` | nothing |
+| Ontology contribution form and pod sync | `features/ontology/components/OntologyContribution.tsx`, `features/ontology/services/JssOntologyService.ts` | `dc786e494` | BASE | the governed proposal route |
+| Ontology inference panel and constraint groups | `features/ontology/hooks/useInferenceService.ts`, `features/ontology/components/ConstraintGroupControl.tsx` | BASE, calling removed routes | `dac27e30b` for the panel | signed validation in the ontology panel |
+| Class hierarchy renderer | `features/ontology/hooks/useHierarchyData.ts` at BASE | never | `dac27e30b:client/src/features/visualisation/components/HierarchyRenderer.tsx` | server-side layout modes |
+| Batched binary position upload | `utils/BatchQueue.ts`, `utils/validation.ts`, `services/binaryProtocol/ssspVoice.ts` | BASE, never fed | | `nodeDrag*` text frames |
+
+`dac27e30b` is the parent of `7ae0393df`, the July sweep that removed 69 companion modules.
+
+### Server features (all at BASE)
+
+| Feature | Path | Now |
+|---|---|---|
+| Semantic analysis actor and adapters | `src/actors/semantic_processor_actor.rs`, `src/adapters/actix_semantic_adapter.rs`, `src/adapters/gpu_semantic_analyzer.rs`, `src/application/semantic_service.rs` | CPU functions behind the semantic routes |
+| Query and directive layer | `src/application/knowledge_graph/`, `src/application/physics/`, `src/application/settings/`, `src/application/events.rs` | handlers and actors calling the repositories |
+| Physics orchestrator port | `src/adapters/physics_orchestrator_adapter.rs`, `src/ports/physics_simulator.rs` | the physics actors |
+| Ontology enrichment and edge classification | `src/services/ontology_enrichment_service.rs`, `src/services/ontology_reasoner.rs`, `src/services/edge_classifier.rs`, `src/services/ontology_converter.rs` | the Whelk engine |
+| Second reasoner, validator and OWL parser | `crates/visionclaw-ontology/src/inference/`, `crates/visionclaw-ontology/src/reasoning/`, `crates/visionclaw-ontology/src/ontology/` | the Whelk engine and the live `OwlValidatorService` |
+| Multi-server agent visualisation | `src/actors/multi_mcp_visualization_actor.rs` | the agent routes and `agent_visualization_protocol.rs` |
+| MCP client library and telemetry client | `src/utils/mcp_client_utils.rs`, `src/client/mcp_tcp_client.rs` | `src/utils/mcp_tcp_client.rs`, `mcp_connection.rs` |
+| Server-side settings cache client | `src/client/settings_cache_client.ts` | the client's settings store |
+| Audio processing | `src/utils/audio_processor.rs` | the speech service |
+| CUDA error recovery | `src/utils/cuda_error_handling.rs` | errors returned by the GPU actors |
+| Generic restart supervisor | `crates/visionclaw-actors/src/supervisor.rs` | ADR-2045 |
+| Duplicate GPU clustering wrappers | `src/handlers/api_handler/analytics/real_gpu_functions.rs` | `analytics/clustering.rs` |
+| Settings wire protocol, stale copy | `src/protocols/binary_settings_protocol.rs` | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` |
+| MCP socket probes | `src/bin/test_mcp_connection.rs`, `src/bin/test_tcp_connection_fixed.rs` | nothing; the port 9500 producer is gone |
+
+### Tests
+
+At BASE the 42 root test files were commented out. The commit given is the last with running code.
+
+| Behaviour once covered | File under `tests/` | Commit |
+|---|---|---|
+| GitHub sync regressions | `CRITICAL_github_sync_regression_test.rs`, `github_sync_fix_test.rs` | `5af3f2b4a` |
+| CQRS API | `cqrs_api_integration_tests.rs` | `9dc8395f9` |
+| GPU memory, stress majorisation | `gpu_memory_manager_tests.rs`, `stress_majorization_benchmark.rs` | `ec3eccbb2` |
+| GPU semantic forces | `gpu_semantic_forces_test.rs` | `c69c62c83` |
+| Reasoning, settings integration, module root | `reasoning_tests.rs`, `settings_integration_test.rs`, `mod.rs` | `7ac825e14` |
+| Ontology schema | `test_ontology_schema_fixes.rs` | `fea250994` |
+| API | `api_validation_tests.rs`, `granular_api_tests.rs` | `3eaf3ffc7` |
+| Physics and GPU | `auto_pause_functionality_test.rs`, `boundary_detection_tests.rs`, `buffer_resize_integration.rs`, `gpu_safety_validation.rs`, `ontology_constraints_gpu_test.rs`, `physics_parameter_flow_test.rs`, `ptx_validation_comprehensive.rs` | `3eaf3ffc7` |
+| Resilience and telemetry | `core_runtime_test.rs`, `deadlock_recovery_test.rs`, `error_handling_tests.rs`, `network_resilience_tests.rs`, `telemetry_error_recovery_tests.rs`, `telemetry_integration_tests.rs`, `telemetry_performance_tests.rs`, `test_websocket_rate_limit.rs` | `3eaf3ffc7` |
+| Ontology | `ontology_actor_integration_test.rs`, `ontology_smoke_test.rs`, `ontology_validation_test.rs` | `3eaf3ffc7` |
+| Settings | `settings_path_fix_test.rs`, `settings_sync_test.rs`, `settings_validation_tests.rs`, `test_settings_save_simple.rs`, `test_duplicate_field_fix.rs` | `3eaf3ffc7` |
+| Agents, voice, identifiers, suites | `mcp-integration-tests.rs`, `voice_agent_integration_test.rs`, `uuid_mapping_integration_test.rs`, `test_node_id_truncation_fix.rs`, `production_validation_suite.rs`, `run_validation_suite.rs`, `test_utils.rs` | `3eaf3ffc7` |
+| Uncompiled ports, adapters, inference, pipeline, benchmark and demo code | `ports/`, `adapters/`, `inference/`, `integration/`, `benchmarks/`, `performance/`, `examples/` | BASE |
+| Oxigraph fixture loader, ontology fixtures | `fixtures/data-model/seed/seed-oxigraph.rs`, `fixtures/ontology/test_ontologies.rs` | BASE |
+| Checks of no product code | `test_wire_format.rs`, `constraints_validation.rs`, `qe_t5_shadow_modularity.rs`, `test_validation_fixes.rs`, `validation_fixes_test.rs`, `basic_ontology_test.rs`, `test_hostname_resolution.rs`, `ontology_api_test.rs` | BASE |
+
+Worth writing afresh first: sync regression, ontology actor and physics parameter flow.
+
+### Scripts (all at BASE)
+
+| Job | Path under `scripts/` | Now |
+|---|---|---|
+| PTX and GPU checks | `build_ptx.sh`, `verify_ptx.sh`, `verify_ptx_compilation.sh`, `check_ptx_compilation.sh`, `compile_cuda.sh`, `run_gpu_tests.sh`, `run-gpu-test-suite.sh`, `check_physics_settings.sh` | `build.rs`, `scripts/gpu-physics-gate.sh` |
+| Document front matter and links | `add-frontmatter.js`, `update-existing-frontmatter.js`, `validate-frontmatter.js`, `validate-markdown-links.js`, `validate_doc_links.sh` | `scripts/adr-index-gen.js`, `scripts/docs-linkcheck.sh` |
+| Embedding batches | `batch-embed.js`, `batch-embed.mjs`, `batch-embed-targeted.mjs` | none in this repository |
+| Benchmarks and charts | `benchmark.js`, `visualize-results.js`; `client/scripts/run-benchmarks.ts` | none |
+| Task hooks, agent setup | `hooks/`, `aqe-setup.sh` | none |
+| One-off migrations and packaging | `migrations/001_fix_ontology_schema.sql`, `init-vircadia-db.sql`, `assemble-blobs.sh`, `concatenate-pipeline.sh`, `generate_pipeline_context.sh`, `production-entrypoint.sh`, `verify-no-legacy.sh`, `verify-phase3-optimizations.sh`, `take-screenshot.js` | `scripts/production-startup.sh` for the entry point |
+
+Caches, reports, test accounts, two unused images and `scripts/https-bridge/` were also
+removed; nothing in them is worth mining. The localhost TLS key in that folder stays in
+history and must not be reused.
+
+## Consequences
+
+- The tree is smaller and a test file or feature folder means what its name says.
+- Kept although nothing loads them: push-to-talk and browser voice (unfinished), and
+  `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
+- Some server and client rows are deleted by the revamp branches that replaced them, not by
+  the branch that adds this record. Until those merge, their files are still in the tree.
+- History is not rewritten, so clones do not shrink.
+
+## Verification
+
+At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none failing; the
+client's type check, 2,160 tests and production build passed. An import walk from
+`app/main.tsx` on main and on every open revamp branch reached none of the deleted client
+files. Every commit and path above was resolved with `git cat-file -e`.

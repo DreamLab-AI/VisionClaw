@@ -1,5 +1,4 @@
 import { OnboardingFlow } from '../types';
-import { commandRegistry } from '../../command-palette/CommandRegistry';
 
 export const welcomeFlow: OnboardingFlow = {
   id: 'welcome',
@@ -132,55 +131,3 @@ export const advancedFlow: OnboardingFlow = {
     }
   ]
 };
-
-// Register onboarding commands
-export function registerOnboardingCommands() {
-  commandRegistry.registerCommands([
-    {
-      id: 'onboarding.welcome',
-      title: 'Start Welcome Tour',
-      description: 'Begin the interactive welcome tour',
-      category: 'help',
-      keywords: ['tutorial', 'getting started', 'intro'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('start-onboarding', { 
-          detail: { flowId: 'welcome' } 
-        }));
-      }
-    },
-    {
-      id: 'onboarding.settings',
-      title: 'Start Settings Tour',
-      description: 'Learn about the settings system',
-      category: 'help',
-      keywords: ['tutorial', 'configuration', 'preferences'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('start-onboarding', { 
-          detail: { flowId: 'settings-tour' } 
-        }));
-      }
-    },
-    {
-      id: 'onboarding.advanced',
-      title: 'Advanced Features Tour',
-      description: 'Discover power user features',
-      category: 'help',
-      keywords: ['tutorial', 'power user', 'advanced'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('start-onboarding', { 
-          detail: { flowId: 'advanced-features' } 
-        }));
-      }
-    },
-    {
-      id: 'onboarding.reset',
-      title: 'Reset All Tours',
-      description: 'Mark all tours as not completed',
-      category: 'help',
-      keywords: ['restart', 'clear'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('reset-onboarding'));
-      }
-    }
-  ]);
-}

@@ -34,9 +34,10 @@ pub const DESKTOP_CLOUD_SCALE: f32 = 5.0;
 pub const DESKTOP_POINT_SIZE: f32 = 7.5;
 /// Desktop camera vertical field of view (GraphCanvas `fov: 75`).
 pub const DESKTOP_FOV_DEG: f32 = 75.0;
-/// `opacity` default.
+/// `opacity` default. The headset draws brighter (`XR_OPACITY`, memory_cloud_layer.gd).
 pub const DESKTOP_OPACITY: f32 = 0.12;
-/// `dimOffRoute` default: focus-pull dimming applied to rows off the route.
+/// `dimOffRoute` default: focus-pull dimming applied to rows off the route. The headset
+/// dims less (`XR_DIM_OFF_ROUTE`, memory_cloud_layer.gd).
 pub const DESKTOP_DIM_OFF_ROUTE: f32 = 0.75;
 /// `rotationSpeed` default, radians per rendered frame at the desktop's 60 Hz.
 pub const DESKTOP_ROTATION_PER_FRAME: f32 = 0.0005;

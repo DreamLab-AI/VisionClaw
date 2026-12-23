@@ -8,9 +8,11 @@
 /* Tailwind CSS v4 - must come first for @apply to work */
 @import "tailwindcss";
 
-/* External styles */
-@import '@radix-ui/themes/styles.css';
-
 /* Custom styles (after Tailwind so @apply works) */
 @import './base.css';
 @import './tailwind-utilities.css';
+
+/* Tailwind v4 reads a JavaScript config only when a stylesheet names it. Without this line every
+   theme colour class (bg-primary, border-input, text-muted-foreground...) compiles to nothing.
+   It stays below the imports: CSS drops an @import that follows any other rule. */
+@config "../../tailwind.config.js";

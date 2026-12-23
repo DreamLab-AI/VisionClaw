@@ -28,20 +28,29 @@ func test_a_pinned_node_is_not_counted_twice_and_pins_are_capped() -> void:
 	assert_eq(out, PackedInt32Array([5, 6, 7, 8, 1, 2]))
 
 
-func test_collisions_skip_a_lower_ranked_label_in_a_taken_cell() -> void:
-	var cells := {10: Vector2i(0, 0), 11: Vector2i(0, 0), 12: Vector2i(1, 0), 99: Vector2i(1, 0)}
-	var out: PackedInt32Array = LabelBudget.select(PackedInt32Array([99]), PackedInt32Array([10, 11, 12, 13]), 3, cells)
-	# 11 shares 10's cell; 12 shares the pinned 99's cell; 13 has no cell (never collides).
-	assert_eq(out, PackedInt32Array([99, 10, 13]))
-
-
-func test_cells_are_angular_and_behind_the_eye_is_not_labelled() -> void:
+func test_a_title_that_would_print_over_an_earlier_one_is_skipped() -> void:
 	var cam := Transform3D.IDENTITY   # looking down -Z
-	assert_eq(LabelBudget.cell_of(cam, Vector3(0, 0, -2)), Vector2i(0, 0))
-	assert_null(LabelBudget.cell_of(cam, Vector3(0, 0, 2)), "behind")
-	assert_null(LabelBudget.cell_of(cam, Vector3(5, 0, -1)), "outside the view cone")
-	# Same direction, different distance → same cell (an angular grid).
-	assert_eq(LabelBudget.cell_of(cam, Vector3(0.2, 0, -1)), LabelBudget.cell_of(cam, Vector3(0.4, 0, -2)))
+	var at := func(x: float, y: float) -> Rect2: return LabelBudget.rect_of(cam, Vector3(x, y, -1.0), 12)
+	# A 12-character title is about 12.6 cm wide and 2.5 cm tall at 1 m.
+	var rects := {99: at.call(0.5, 0.0), 10: at.call(0.0, 0.0), 11: at.call(0.1, 0.0), 12: at.call(0.4, 0.01), 14: at.call(0.1, 0.03)}
+	var asked: Array[int] = []
+	var rect_for := func(id: int) -> Variant:
+		asked.append(id)
+		return rects.get(id)
+	var out: PackedInt32Array = LabelBudget.select(PackedInt32Array([99]), PackedInt32Array([10, 11, 12, 13, 14, 15]), 2, rect_for)
+	# 11 overlaps 10; 12 overlaps the pinned 99; 13 is out of view; 14 is a line above.
+	assert_eq(out, PackedInt32Array([99, 10, 14]))
+	assert_does_not_have(asked, 15, "nothing is measured once the budget is full")
+
+
+func test_title_rectangles_are_angular_and_behind_the_eye_is_not_labelled() -> void:
+	var cam := Transform3D.IDENTITY
+	assert_null(LabelBudget.rect_of(cam, Vector3(0, 0, 2), 8), "behind")
+	assert_null(LabelBudget.rect_of(cam, Vector3(5, 0, -1), 8), "outside the view cone")
+	var near: Rect2 = LabelBudget.rect_of(cam, Vector3(0.2, 0, -1), 8)
+	var far: Rect2 = LabelBudget.rect_of(cam, Vector3(0.4, 0, -2), 8)
+	assert_true(near.get_center().is_equal_approx(far.get_center()), "same direction")
+	assert_gt(near.size.x, far.size.x, "a nearer title covers more of the view")
 
 
 func test_fade_is_full_inside_and_zero_at_the_reach() -> void:
@@ -175,3 +184,64 @@ func test_the_client_finds_selection_neighbours_in_rust() -> void:
 	assert_eq(client.neighbours_of(1, 64), PackedInt32Array([2, 5]))
 	assert_eq(client.neighbours_of(1, 1), PackedInt32Array([2]), "capped")
 	assert_eq(HighlightWriter.neighbours_for(client, 5), PackedInt32Array([1, 3]), "the writer uses the Rust path")
+
+
+# --- standing clear of the sphere, and every volume labelled ----------------------
+
+func test_a_title_stands_outside_its_own_sphere() -> void:
+	var cam := Transform3D(Basis.looking_at(Vector3(0.3, -0.4, -1.0)), Vector3(0.0, 1.5, 0.5))
+	var node := cam.origin + cam.basis * Vector3(0.1, -0.1, -1.0)
+	for r: float in [0.004, 0.03, 0.057]:
+		var at: Vector3 = LabelBudget.stand_off(node, r, cam)
+		var up: float = (at - node).dot(cam.basis.y)
+		assert_gt(up - LabelBudget.TITLE_HALF_M, r, "radius %.3f: the text's lower edge clears the sphere" % r)
+		assert_lt(cam.origin.distance_to(at), cam.origin.distance_to(node), "and it is nearer the eye")
+	var with_detail: Vector3 = LabelBudget.stand_off(node, 0.03, cam, 1.0, 0.028)
+	assert_almost_eq((with_detail - LabelBudget.stand_off(node, 0.03, cam)).dot(cam.basis.y), 0.028, 1e-5, "a detail line gets its own room")
+
+
+func test_volumes_take_turns_after_the_focused_one() -> void:
+	assert_eq(LabelBudget.interleave([PackedInt32Array([1, 2, 3]), PackedInt32Array([7])]), PackedInt32Array([1, 7, 2, 3]))
+	assert_eq(LabelBudget.interleave([]), PackedInt32Array())
+
+
+# 200 ontology nodes crowd the eye in graph space; both volumes must still be labelled.
+func test_every_visible_volume_gets_labels() -> void:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	var nodes: Array = []
+	var frame: Array = []
+	for i: int in 220:
+		var ont: bool = i < 200
+		var rad: float = 1.0 if ont else 3.0
+		nodes.append({"id": i + 1, "label": "N%d" % (i + 1)})
+		frame.append({"id": (i + 1) | (0x04000000 if ont else 0x40000000), "cen": 0.5,
+			"pos": Vector3(cos(i * 2.4), sin(i * 1.7), sin(i * 2.4)) * rad})
+	var client: RefCounted = scene._vc_conn.client
+	client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": nodes, "edges": [], "timestamp": 1}))
+	client.ingest(_v3(frame))
+	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
+	cam.current = true
+	var step := func() -> void:
+		for i: int in 40:
+			scene._vc_conn._open = false
+			scene._vc_conn._connected = true
+			scene._physics_process(0.016)
+	step.call()
+	for vid: StringName in [&"ontology", &"knowledge"]:
+		var at: Vector3 = scene._volumes[vid].global_position
+		cam.global_transform = Transform3D(Basis.looking_at(at - Vector3(0.0, 1.5, 0.0)), at + (Vector3(0.0, 1.5, 0.0) - at).normalized() * 0.9)
+		scene._update_proximity_labels()
+		var in_box: int = 0
+		var shown: int = 0
+		for a: Node3D in scene._label_pool:
+			if a.visible:
+				shown += 1
+				if a.global_position.distance_to(at) < 0.8:
+					in_box += 1
+		assert_gt(in_box, 0, "%s is labelled in its own box" % vid)
+		assert_lte(shown, LabelBudget.POOL_SIZE, "one budget for all volumes")
+	scene.queue_free()
+	await get_tree().process_frame

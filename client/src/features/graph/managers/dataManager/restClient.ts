@@ -2,6 +2,7 @@ import { createLogger, createErrorMetadata } from '../../../../utils/loggerConfi
 import { debugState } from '../../../../utils/clientDebugState';
 import { unifiedApiClient } from '../../../../services/api/UnifiedApiClient';
 import { ensureNodeHasValidPosition } from './nodeUtils';
+import { graphNotReadyCode } from '../graphLoadStatus';
 import type { GraphData, Node, Edge } from '../graphWorkerProxy';
 
 const logger = createLogger('GraphDataManager.restClient');
@@ -69,7 +70,8 @@ export async function fetchGraphData(
         );
       }
 
-      const response = await unifiedApiClient.get(requestUrl, { timeout: 10000 });
+      // This loop is the retry; the client's own would multiply it.
+      const response = await unifiedApiClient.get(requestUrl, { timeout: 10000, retries: 0 });
 
       const responseData: RawGraphResponse = response.data.data || response.data;
 
@@ -154,6 +156,8 @@ export async function fetchGraphData(
 
     } catch (error) {
       logger.error(`Attempt ${attempt} failed:`, createErrorMetadata(error));
+      // The server said what state its graph is in; asking again at once changes nothing.
+      if (graphNotReadyCode(error)) throw error;
       if (attempt === maxRetries) {
         logger.error('All attempts to fetch initial graph data failed.');
         throw error;

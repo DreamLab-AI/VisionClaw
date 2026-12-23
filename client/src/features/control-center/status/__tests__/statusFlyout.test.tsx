@@ -14,9 +14,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 const bots = {
-  current: { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 500, mcpConnected: true, dataSource: 'live', multiAgentMetrics: { activeAgents: 2 } }, updateBotsData: vi.fn() } as {
+  current: { botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 500, mcpConnected: true, dataSource: 'live', multiAgentMetrics: { activeAgents: 2 } } } as {
     botsData: Record<string, unknown> | null;
-    updateBotsData: (d: unknown) => void;
   },
 };
 
@@ -25,12 +24,6 @@ vi.mock('../../../bots/contexts/BotsDataContext', () => ({
 }));
 vi.mock('../../../bots/components', () => ({
   MultiAgentInitializationPrompt: () => <div data-testid="mock-init-prompt" />,
-}));
-vi.mock('../../../bots/services/BotsWebSocketIntegration', () => ({
-  botsWebSocketIntegration: { clearAgents: vi.fn() },
-}));
-vi.mock('../../../../services/api/UnifiedApiClient', () => ({
-  unifiedApiClient: { post: vi.fn(async () => ({ status: 200 })) },
 }));
 vi.mock('../../../ontology/hooks/useConstraintStats', () => ({
   useConstraintStats: () => ({
@@ -81,7 +74,6 @@ afterEach(() => {
   cleanup();
   bots.current = {
     botsData: { nodeCount: 3, edgeCount: 2, tokenCount: 500, mcpConnected: true, dataSource: 'live', multiAgentMetrics: { activeAgents: 2 } },
-    updateBotsData: vi.fn(),
   };
 });
 
@@ -144,8 +136,14 @@ describe('StatusFlyout', () => {
     expect(screen.queryByTestId('status-spacepilot-connect')).not.toBeInTheDocument();
   });
 
+  it('has no Disconnect: the server has no route for it', () => {
+    render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
+    expect(screen.getByTestId('status-agents')).toHaveTextContent('Agents');
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+  });
+
   it('offers Initialize when there are no active agents', () => {
-    bots.current = { botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' }, updateBotsData: vi.fn() };
+    bots.current = { botsData: { nodeCount: 0, edgeCount: 0, tokenCount: 0, mcpConnected: false, dataSource: 'live' } };
     render(<StatusFlyout websocketStatus="connected" spacePilot={makeSpacePilot()} onClose={() => {}} />);
 
     const initBtn = screen.getByTestId('status-agents-initialize');

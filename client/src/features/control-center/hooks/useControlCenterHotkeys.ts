@@ -18,14 +18,25 @@
 import { useEffect } from 'react';
 import { REGISTRY } from '../registry/settingsRegistry';
 import { useControlCenterUI } from '../state/useControlCenterUI';
-/** Focus the explore panel's search box (ADR-2185). */
-function focusExploreSearch(): void {
-  const run = () => {
-    const el = document.querySelector<HTMLInputElement>('[data-testid="explore-drawer"] input[type="search"]');
-    el?.focus();
-  };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(run));
-  else run();
+
+const SEARCH_RETRY_MS = 100;
+/** Long enough for a large graph to load. After it the panel stays open without focus. */
+const SEARCH_GIVE_UP_MS = 10_000;
+let searchRetry: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Focus the explore panel's search box (ADR-2185). The box appears only once the
+ * panel has the graph's table, so retry until then. Stop if the user closes the
+ * panel or starts typing elsewhere, so focus is never taken from them.
+ */
+function focusExploreSearch(waited = 0): void {
+  clearTimeout(searchRetry);
+  searchRetry = setTimeout(() => {
+    if (useControlCenterUI.getState().drawerTab !== 'explore' || isTextEntry(document.activeElement)) return;
+    const input = document.querySelector<HTMLInputElement>('[data-testid="explore-panel"] input[type="search"]');
+    if (input) input.focus();
+    else if (waited < SEARCH_GIVE_UP_MS) focusExploreSearch(waited + SEARCH_RETRY_MS);
+  }, waited === 0 ? 0 : SEARCH_RETRY_MS);
 }
 
 function isTextEntry(target: EventTarget | null): boolean {
@@ -123,6 +134,9 @@ export function useControlCenterHotkeys(): void {
     // the dropdown and the panel. Capturing first sees the popper while it is
     // still mounted and bails, leaving the dropdown dismissal to Radix.
     window.addEventListener('keydown', handler, true);
-    return () => window.removeEventListener('keydown', handler, true);
+    return () => {
+      window.removeEventListener('keydown', handler, true);
+      clearTimeout(searchRetry);
+    };
   }, []);
 }

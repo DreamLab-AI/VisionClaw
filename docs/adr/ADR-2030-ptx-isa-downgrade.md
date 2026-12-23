@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ae0aed893f34e17b89db0562f0770f4ad677bf25
+verified_commit: 01347f499aee2c650543db66c14e44edea6ae507
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -257,3 +257,18 @@ match passes; altered bytes fail naming both tags; a post-build ISA edit fails; 
 
 **Status stays `partial`.** Still outstanding from the acceptance condition: exercising representative kernels
 on the intended (older-ISA) driver with rollback, and the loader's modification-time scan for non-baked paths.
+
+## Note — 2026-12-23 (one embedded copy removed)
+
+The close-out above lists `gpu_semantic_analyzer.rs` as a load that bypasses the identity check, because it
+`include_str!`d git-ignored files from `src/utils/ptx/`. That also stopped a clean clone compiling. It now loads
+through `ptx_loader`, so no PTX is embedded in the binary. The other bypasses are unchanged.
+
+## Note — 2026-12-23 (a stale copy is refused by its settings size)
+
+A trial server ran from an image whose `/app/src/utils/ptx` held an August PTX with a 172-byte `c_params`. The
+loader accepted it, because outside the build tree nothing but well-formedness was checked. `validate_module_ptx`
+in `ptx_loader.rs` now requires the force kernels' `c_params` to be `SIM_PARAMS_BYTES` (212), wherever the file came
+from, including a path the operator names. A refused file is logged and named in the error. The content tag is still
+checked only for the baked file: the production `cuda-ptx` stage compiles with other flags, so its tag differs by
+design. A stale copy with the right settings size but older kernels is therefore still not detected.

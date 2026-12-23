@@ -8,6 +8,7 @@
 import { createLogger } from '../../utils/loggerConfig';
 import { useSettingsStore } from '../settingsStore';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
+import { setGraphLoadStatus } from '../../features/graph/managers/graphLoadStatus';
 import type { FilterUpdateParams, FilterSnapshot } from './types';
 
 const logger = createLogger('WebSocketStore');
@@ -193,6 +194,8 @@ export async function forceRefreshFilter(get: FilterSyncGet) {
     logger.info('[Refresh] Clearing local graph and requesting fresh filtered data', nodeFilter);
 
     await graphDataManager.setGraphData({ nodes: [], edges: [] });
+    // Cleared to be replaced, so not an empty graph.
+    setGraphLoadStatus({ phase: 'loading' });
     logger.info('[Refresh] Local graph cleared, awaiting server response...');
 
     syncFilterToServer(get, { force: true });

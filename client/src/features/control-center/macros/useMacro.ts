@@ -5,7 +5,7 @@
  * - READ: `value` derives the dial's 0..1 position from the current settings via
  *   `macro.derive`, subscribed fine-grained (the selector returns a number, so
  *   the dial re-renders only when its derived position actually changes).
- * - WRITE: `onChange(t)` runs `macro.apply(t)` and pushes every resulting path
+ * - WRITE: `onChange(t)` runs `macro.apply` and pushes every resulting path
  *   through the SAME write path as useSettingField — one immer batch into the
  *   settings store, then an explicit per-path `autoSaveManager.queueChange`
  *   (mirroring useSettingField's deliberate redundancy). No new persistence.
@@ -36,6 +36,8 @@ function applyMacroWrites(writes: MacroWrites): void {
   applySettingWrites(writes);
 }
 
+const readSetting = (path: string): unknown => getByPath(useSettingsStore.getState().settings, path);
+
 export interface MacroControl {
   value: number;
   /** plain-language readout of what the dial sets (aria-valuetext) */
@@ -63,7 +65,7 @@ export function useMacro(macro: MacroDef): MacroControl {
     const t = pendingRef.current;
     if (t == null) return;
     pendingRef.current = null;
-    applyMacroWrites(macro.apply(t));
+    applyMacroWrites(macro.apply(t, readSetting));
   }, [macro]);
 
   const cancelPending = useCallback(() => {
@@ -78,7 +80,7 @@ export function useMacro(macro: MacroDef): MacroControl {
     (t: number) => {
       if (!hasRaf) {
         // No rAF (SSR / test env): apply synchronously, matching legacy behaviour.
-        applyMacroWrites(macro.apply(t));
+        applyMacroWrites(macro.apply(t, readSetting));
         return;
       }
       pendingRef.current = t;
@@ -92,7 +94,7 @@ export function useMacro(macro: MacroDef): MacroControl {
       // The commit value is authoritative — drop any frame still queued so the
       // final write is exactly `t`, never a stale coalesced tick landing after.
       cancelPending();
-      applyMacroWrites(macro.apply(t));
+      applyMacroWrites(macro.apply(t, readSetting));
       if (echoEnabled) emitEchoPulse({ origin: 'camera-center', strength: 0.6 });
     },
     [macro, echoEnabled, cancelPending],

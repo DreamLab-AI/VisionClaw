@@ -32,7 +32,8 @@ import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type 
 import { selectGemLod, createGemLodScratch, cameraMoved, GEM_BUDGET } from '../overview/gemLod';
 import { PositionSnapshot } from '../hooks/edgeBufferPlan';
 import { isOverviewLive } from '../overview/overviewLive';
-import { anomalyRgb, centralityHsl, clusterHsl, communityHsl } from '../state/analyticColours';
+import { anomalyRgb, centralityRank, rampColor } from '../state/analyticColours';
+import { clusterColours, communityColours } from '../state/groupColours';
 import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
@@ -113,6 +114,9 @@ export interface GemOverviewSource {
   colors: Float32Array;
   count: number;
   colorVersion: number;
+  /** Gem LOD per instance (1 = gem drawn), null while every gem is drawn; `gemVersion` bumps when it changes. */
+  gems: Uint8Array | null;
+  gemVersion: number;
 }
 
 /** Round up to next power of 2 (minimum 1). */
@@ -297,7 +301,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   const encodingCtxRef = useRef<EncodingContext>({ connectionCountMap });
   const analyticsFrameRef = useRef(0);
   // Per-refresh maxima for normalising the centrality / SSSP colour ramps.
-  const maxCentralityRef = useRef(0);
   const maxSsspRef = useRef(0);
 
   // Dirty-gated scale + colour caches. computeNodeScale (sqrt/log/parseInt) and
@@ -486,7 +489,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       const ri = posIdxCacheRef.current;
       const cols = m?.instanceColor?.array as Float32Array | undefined;
       if (!m || !ri || !cols) return null;
-      return { renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current };
+      return {
+        renderIndex: ri, colors: cols, count: Math.min(nodesRef.current.length, ri.length), colorVersion: colorVersionRef.current,
+        gems: lodActiveRef.current ? lodFlagsRef.current : null, gemVersion: lodVersionRef.current,
+      };
     },
   }), [mesh]);
 
@@ -528,16 +534,18 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (isKnowledge && anomalous) return knowledgeBaseColour(node, nodeIndex, encodingCtxRef.current);
       if (anomalous) return _col.setRGB(...anomalyRgb(anomalyScore));
 
-      // Community (Louvain, wire offset 44): deterministic hue per community.
-      if (!isKnowledge && colorScheme === 'community' && communityId > 0) return _col.setHSL(...communityHsl(communityId));
+      // Community (wire offset 44) and cluster (wire offset 36): the shared group
+      // rule. An agent in no group keeps its status colour.
+      if (!isKnowledge && colorScheme === 'community' && communityColours.active && (communityId > 0 || mode === 'ontology')) {
+        return communityColours.paint(communityId, _col);
+      }
+      if (!isKnowledge && colorScheme === 'cluster' && clusterColours.active && (clusterId > 0 || mode === 'ontology')) {
+        return clusterColours.paint(clusterId, _col);
+      }
 
-      // Cluster (DBSCAN/k-means, wire offset 36): golden-angle hue per cluster.
-      if (!isKnowledge && colorScheme === 'cluster' && clusterId > 0) return _col.setHSL(...clusterHsl(clusterId));
-
-      // Centrality (PageRank, normalised, wire offset 48). Scaled by the live
-      // maximum so the (tiny, sum-to-1) PageRank values span the full ramp.
-      if (!isKnowledge && colorScheme === 'centrality' && centrality > 0) {
-        return _col.setHSL(...centralityHsl(centrality / (maxCentralityRef.current || 1)));
+      // Centrality (PageRank, wire offset 48), coloured by rank.
+      if (!isKnowledge && colorScheme === 'centrality' && centrality > 0 && analyticsRef.current) {
+        return rampColor(centralityRank(analyticsRef.current, centrality), _col);
       }
 
       // SSSP distance from the active source (wire offset 28). Only paints once a
@@ -657,15 +665,12 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       const buf = nodeAnalyticsStore.getIndexedBuffer(props.nodeIdToIndexMap);
       if (buf) {
         analyticsRef.current = buf;
-        // Compute maxima for the centrality / SSSP colour ramps (cheap stride scan).
-        let maxC = 0, maxS = 0;
+        // Maximum for the SSSP colour ramp (cheap stride scan).
+        let maxS = 0;
         for (let b = 0; b < buf.length; b += ANALYTICS_STRIDE) {
-          const c = buf[b + ANALYTICS_CENTRALITY_OFFSET];
-          if (c > maxC) maxC = c;
           const s = buf[b + ANALYTICS_SSSP_OFFSET];
           if (Number.isFinite(s) && s > maxS) maxS = s;
         }
-        maxCentralityRef.current = maxC;
         maxSsspRef.current = maxS;
         analyticsVersionRef.current++; // invalidate colour cache on fresh analytics
       }
@@ -894,7 +899,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       ectx.colorScheme = colorScheme;
       ectx.baseNodeColor = baseNodeColor ?? null;
       ectx.analytics = analyticsRef.current;
-      ectx.maxCentrality = maxCentralityRef.current;
       ectx.showAnomalies = qualityGates?.showAnomalies === true;
       ectx.nodeSize = baseScale;
       ectx.graphTypeVisuals = graphTypeVisuals;

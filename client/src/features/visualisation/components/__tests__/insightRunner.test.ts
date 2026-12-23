@@ -34,8 +34,14 @@ describe('runInsightFollowUp', () => {
   });
   it('anomalies answer from a zero-result response, wrapped or not', async () => {
     const plan = planInsightIntent('find the outliers')!;
-    expect(await runInsightFollowUp(plan, { anomalies: [], total: 0 })).toMatch(/no outliers/i);
-    expect(await runInsightFollowUp(plan, { data: { anomalies: [], total: 0 } })).toMatch(/no outliers/i);
+    expect(await runInsightFollowUp(plan, { anomalies: [], total: 0 })).toMatchObject({ text: expect.stringMatching(/no outliers/i) });
+    expect(await runInsightFollowUp(plan, { data: { anomalies: [], total: 0 } })).toMatchObject({ text: expect.stringMatching(/no outliers/i) });
+  });
+  it('anomalies are found in the reply the API client really returns, and an unreadable reply is not "none"', async () => {
+    const plan = planInsightIntent('find the outliers')!;
+    const reply = { status: 200, data: { success: true, data: { anomalies: [{ nodeId: 'node_9999', score: 3 }], total: 1 } } };
+    expect(await runInsightFollowUp(plan, reply)).toMatchObject({ text: expect.stringMatching(/1 concept is isolated/) });
+    expect(await runInsightFollowUp(plan, { data: { success: false } })).toMatch(/no outlier result/);
   });
   it('hierarchy without a concept writes no emphasis and returns no extra line', async () => {
     const plan = planInsightIntent('show the backbone of the ontology')!;

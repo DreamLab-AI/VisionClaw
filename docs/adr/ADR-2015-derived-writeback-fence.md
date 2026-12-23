@@ -100,3 +100,22 @@ empty batch a no-op; and the fence constant covering exactly `:assert` and
 **Remains open.** The other governed runtime writers that can update asserted
 ontology are still not individually documented, and preserving the fence when
 adding routes is a review obligation, not a test.
+
+## Amendment — 2026-12-23: regeneration
+
+`POST /api/ontology/derived/regenerate` used to clear `:summary` and `:observed`
+and then replay the approved write-backs one by one, so a failure part-way lost
+the rest, and `:observed` was lost every time. Now:
+
+- all replay quads are built and checked first, then replace `:summary` in one
+  update (`replace_derived_summary`), inside the same fence;
+- `:observed` is not cleared. Only `POST /api/ontology/derived` writes it and
+  nothing stored could rebuild it;
+- the reply's `cleared` is `["summary"]`, and `dropped_without_decision` counts
+  the `:summary` triples removed that no stored decision accounts for;
+- a regeneration and a write-back do not overlap (`lock_derived`): a write-back
+  holds the lock from its append until its decision is marked committed, so an
+  approval made during a regeneration is not erased.
+
+"Disposable" above therefore holds for replayed write-backs only: what
+`POST /api/ontology/derived` wrote to `:summary` is still lost on regeneration.

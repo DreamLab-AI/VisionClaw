@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -338,3 +338,17 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `docs/SECURITY-profiles.md`: what the locks cannot see, as the two notes above describe. `src/utils/nip98.rs` is unchanged since the last check.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/SECURITY-profiles.md`: line citations into `src/` point at the current lines. The replay rules are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`docs/SECURITY-profiles.md`: the boot-time profile check is described as built, and the routes that need a power user under public reads are listed. The replay cache is untouched. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line citations into `src/` point at the current lines. The replay rules are unchanged.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

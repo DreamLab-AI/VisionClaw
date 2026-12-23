@@ -127,6 +127,9 @@ pub fn configure(
         // canon DriftCounter's GET /api/ontology/class-count is reachable.
         // (Guarded by tests/resd_class_count_route.rs.)
         .configure(handlers::configure_ontology_class_count_routes)
+        // The link an export returns. Before api_handler::config for the same
+        // reason: the `/graph` scope there would answer 404.
+        .configure(|cfg| graph_export_handler::configure_download(cfg, graph_export.clone()))
         .configure(api_handler::config)
         .configure(workspace_handler::config)
         .configure(admin_sync_handler::configure_routes)

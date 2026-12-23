@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   selectLabels, rankByPriority, labelPriorities, createLabelSelection, CollisionGrid, glyphCapacityFor,
-  TIER_SELECTION, TIER_OVERVIEW, TIER_DYNAMIC, type LabelFrame,
+  TIER_SELECTION, TIER_OVERVIEW, TIER_DYNAMIC, type LabelBox, type LabelFrame,
 } from '../labelBudget';
 import { HIGHLIGHT_SELECTED, HIGHLIGHT_SEARCH_HIT, HIGHLIGHT_FILTERED_OUT, HIGHLIGHT_FOCUS_NEIGHBOUR } from '../../state/highlightMask';
 import { DEFAULT_GRAPH_VIEW } from '../../../../api/settings/defaults';
@@ -87,5 +87,47 @@ describe('label budget (ADR-2186)', () => {
     analytics[1 * 5 + 3] = 0.5;
     expect(labelPriorities(ri, 3, deg, analytics, out)).toBe('centrality');
     expect(Array.from(out)).toEqual([0, 0.5, 0]);
+  });
+
+  it('no two non-forced labels have intersecting boxes, whatever their width', () => {
+    const n = 400;
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const sx = Array.from({ length: n }, () => rnd() * 1600);
+    const sy = Array.from({ length: n }, () => rnd() * 900);
+    const half = Array.from({ length: n }, () => 10 + rnd() * 90);
+    const boxOf = (i: number, out: LabelBox) => {
+      out.x0 = sx[i] - half[i]; out.x1 = sx[i] + half[i]; out.y0 = sy[i] - 16; out.y1 = sy[i];
+    };
+    const bits = new Uint8Array(n);
+    for (let i = 0; i < 40; i++) bits[i * 3] = HIGHLIGHT_SEARCH_HIT; // hits are not forced
+    bits[1] = HIGHLIGHT_SELECTED;
+    const f = { ...frame(n, { priority: Array.from({ length: n }, rnd), sx, sy, bits }), boxOf, cellW: 13, cellH: 6.5 };
+    const sel = run(f, { budget: 60, dynamicBudget: 60, selectedBudget: 60 });
+    expect(sel.length).toBeGreaterThan(40);
+    const boxes = sel.map(([i]) => { const b = { x0: 0, y0: 0, x1: 0, y1: 0 }; boxOf(i, b); return b; });
+    for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {
+      const p = boxes[a], q = boxes[b];
+      expect(p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1, `labels ${sel[a][0]} and ${sel[b][0]}`).toBe(false);
+    }
+  });
+
+  it('community names come before node titles, and move a line rather than overlap or vanish', () => {
+    const at = [[300, 300], [310, 305], [900, 300]];
+    const nameBox = (j: number, shift: number, out: LabelBox) => {
+      out.x0 = at[j][0] - 60; out.x1 = at[j][0] + 60; out.y1 = at[j][1] - shift * 13; out.y0 = out.y1 - 18;
+    };
+    const f: LabelFrame = {
+      ...frame(3, { priority: [3, 2, 1], sx: [300, 900, 1500], sy: [295, 296, 300] }), cellW: 13, cellH: 6.5,
+      boxOf: (i, out) => { out.x0 = [260, 860, 1460][i]; out.x1 = out.x0 + 80; out.y1 = 296; out.y0 = 282; },
+      names: { count: 3, boxOf: nameBox },
+    };
+    const out = createLabelSelection(8);
+    selectLabels(f, { budget: 3, dynamicBudget: 0, selectedBudget: 0 }, new CollisionGrid(), new Uint8Array(3), out);
+    expect(Array.from(out.names.subarray(0, out.nameCount))).toEqual([0, 1, 2]);
+    expect(out.nameShiftEm[0]).toBe(0);
+    expect(out.nameShiftEm[1]).not.toBe(0);
+    // titles under a name give way
+    expect(Array.from(out.nodes.subarray(0, out.count))).toEqual([2]);
   });
 });

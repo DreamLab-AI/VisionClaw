@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: eba81532aced55cd53edc37655571a49e3846c04
+verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -312,3 +312,29 @@ Governed-path change since `81e711267`: `xr-client/rust/src/binary_protocol.rs` 
 ## Re-verification — 2026-11-10 (`eba81532a`)
 
 Governed-path change since `7bd25427e`: `xr-client/rust/src/binary_protocol.rs` (slice 1 of the XR upgrade). `cargo fmt` (`05a057268`, layout only) and the clippy clean-up (`f3d5acc43`), a `stream_live` signal emitted once per connection when the first position frame is applied (`:1315`, emitted from `emit_frame` `:2807`), and the headset quality toggle's `set_local_quality_filter` (`:1749`). No `PROTOCOL_*`, `OPCODE_*`, record-width or tag literal is added or edited (grep of the diff: 0 hits) and the decoder is untouched: `PROTOCOL_V5` is `:29`, `NODE_RECORD_BYTES = 52` is `:32`, `decode_position_frame_with_sequence` is `:671`, `graph_robust_bounds` is `:2376`. The freshness gate still decides what is applied, and `stream_live` fires only after it admits a frame. **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
+
+## Re-verification — 2026-12-23 (`3cfb03d1c`)
+
+The XR branch `revamp/xr-legible-hands` changes governed files:
+
+- `xr-client/rust/src/binary_protocol.rs`: three additions for GDScript (`nodes_near_masked`, `drawn_scale_of`, `has_communities`) and the shared class-mask test behind them. No decoder, encoder, tag or record field is touched.
+
+**The decision holds.** The 52-byte record and the V5 envelope are read exactly as before.
+
+Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `eba81532a`:
+
+- `src/utils/binary_protocol.rs`: `encode_position_frame` replaces `encode_node_data_extended_with_sssp` and its unused wrappers. It writes the V5 header and the records into one buffer and finds each class flag in a map instead of by scanning lists. `MultiplexedMessage` and `ControlFrame` are deleted; neither was sent.
+
+The record is still 52 bytes with the same fields in the same places. `the_map_encoder_gives_the_scanning_encoders_bytes` compares it with the previous encoder, kept in the tests, over every overlap of classes; `the_v5_envelope_is_purely_additive_over_the_real_v3_body` and the shared V3 fixture pass. The server has no other position encoder, so it sends only V5 frames; the decoder still accepts a bare V3 one.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`79ce9dde5`)
+
+The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were.
+
+**The decision holds.** Checked by reading the diff; no test was run for this stamp.

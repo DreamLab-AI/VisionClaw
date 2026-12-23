@@ -6,7 +6,8 @@
  *  - Memory (Memory explorer): available while the embedding cloud is on, and
  *    shown when the cloud is switched on and the drawer is closed.
  *  - Node (NodeDetailPanel): shown when a node is selected; closing it
- *    deselects the node and returns to the tab shown before it.
+ *    deselects the node and returns to the tab shown before it. New data for the
+ *    selected node (`node-updated`) refreshes the label and never changes tab.
  *
  * Keyboard and focus:
  *  - The tab list is a WAI-ARIA tablist: Left/Right/Home/End move between tabs.
@@ -22,8 +23,8 @@
  * Panels stay mounted across tab switches (the explore panel's search text,
  * the node detail's source card), so switching tabs loses nothing.
  */
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, X } from 'lucide-react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { useControlCenterUI, type DrawerTab } from '../state/useControlCenterUI';
 import { ExplorePanel } from '../integrationSlots';
@@ -88,6 +89,7 @@ export const RightDrawer: React.FC = () => {
   const openDrawer = useControlCenterUI((s) => s.openDrawer);
   const closeDrawer = useControlCenterUI((s) => s.closeDrawer);
   const dismissDrawerTab = useControlCenterUI((s) => s.dismissDrawerTab);
+  const cameFromExplore = useControlCenterUI((s) => s.previousDrawerTab === 'explore');
   const cloudOn = useSettingsStore((s) => s.settings?.visualisation?.embeddingCloud?.enabled ?? false);
 
   const baseId = useId();
@@ -96,6 +98,7 @@ export const RightDrawer: React.FC = () => {
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const prevTabRef = useRef<DrawerTab | null>(null);
   const [nodeLabel, setNodeLabel] = useState<string | null>(null);
+  const nodeIdRef = useRef<string | null>(null);
   const [announce, setAnnounce] = useState('');
   // Mount the explore panel on first use, then keep it (it holds search state).
   const [exploreMounted, setExploreMounted] = useState(false);
@@ -106,22 +109,31 @@ export const RightDrawer: React.FC = () => {
       const detail = (e as CustomEvent<NodeSelected | null>).detail;
       if (detail) {
         const label = detail.label ? String(detail.label) : 'Selected node';
+        nodeIdRef.current = detail.nodeId === undefined ? null : String(detail.nodeId);
         setNodeLabel(label);
         setAnnounce(`Node details: ${label}`);
         openDrawer('node');
       } else {
-        setNodeLabel(null);
-        dismissDrawerTab('node');
+        onDeselect();
       }
     };
     const onDeselect = () => {
+      nodeIdRef.current = null;
       setNodeLabel(null);
       dismissDrawerTab('node');
     };
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<NodeSelected | null>).detail;
+      if (detail?.label && nodeIdRef.current !== null && String(detail.nodeId) === nodeIdRef.current) {
+        setNodeLabel(String(detail.label));
+      }
+    };
     window.addEventListener('visionclaw:node-selected', onSelected);
+    window.addEventListener('visionclaw:node-updated', onUpdated);
     window.addEventListener('visionclaw:node-deselect', onDeselect);
     return () => {
       window.removeEventListener('visionclaw:node-selected', onSelected);
+      window.removeEventListener('visionclaw:node-updated', onUpdated);
       window.removeEventListener('visionclaw:node-deselect', onDeselect);
     };
   }, [openDrawer, dismissDrawerTab]);
@@ -140,6 +152,24 @@ export const RightDrawer: React.FC = () => {
   useEffect(() => {
     if (tab === 'explore') setExploreMounted(true);
   }, [tab]);
+
+  // A hidden element may lose its scroll offset, so the explore tab's offsets are
+  // recorded while it shows and put back when it shows again.
+  const exploreScroll = useRef(new Map<Element, number>());
+  const onExploreScroll = useCallback((e: React.UIEvent) => {
+    const el = e.target as Element;
+    if (useControlCenterUI.getState().drawerTab === 'explore') exploreScroll.current.set(el, el.scrollTop);
+  }, []);
+  useLayoutEffect(() => {
+    if (tab !== 'explore') return;
+    for (const [el, top] of exploreScroll.current) if (el.isConnected) el.scrollTop = top;
+  }, [tab]);
+
+  const backToResultsRef = useRef(false);
+  const backToResults = useCallback(() => {
+    backToResultsRef.current = true;
+    openDrawer('explore');
+  }, [openDrawer]);
 
   // Focus: into the drawer when a control opened it; back out when it closes.
   useEffect(() => {
@@ -166,8 +196,13 @@ export const RightDrawer: React.FC = () => {
     } else if (prev !== null && tab !== null && prev !== tab && rootRef.current?.contains(active)) {
       // Switching tabs from inside the drawer (e.g. closing the node tab back to
       // explore) keeps focus inside, on the new tab.
-      requestAnimationFrame(() => tabRefs.current[tab]?.focus());
+      const toResults = backToResultsRef.current;
+      requestAnimationFrame(() => {
+        const results = toResults ? rootRef.current?.querySelector<HTMLElement>('[data-explore-results]') : null;
+        (results ?? tabRefs.current[tab])?.focus({ preventScroll: true });
+      });
     }
+    backToResultsRef.current = false;
   }, [tab]);
 
   const available: Record<DrawerTab, boolean> = {
@@ -271,6 +306,16 @@ export const RightDrawer: React.FC = () => {
             );
           })}
         </div>
+        {tab === 'node' && cameFromExplore && exploreMounted && (
+          <button
+            type="button"
+            data-testid="drawer-back-to-results"
+            onClick={backToResults}
+            className="cc-glass flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft size={12} aria-hidden="true" /> Back to results
+          </button>
+        )}
       </div>
 
       <span className="sr-only" aria-live="polite" data-testid="right-drawer-announce">{announce}</span>
@@ -281,6 +326,8 @@ export const RightDrawer: React.FC = () => {
         aria-labelledby={tabId('explore')}
         hidden={tab !== 'explore'}
         data-testid="drawer-panel-explore"
+        // Scroll does not bubble; capture also hears the results grid inside.
+        onScrollCapture={onExploreScroll}
         className="flex-1 min-h-0 overflow-y-auto"
       >
         <PanelBoundary name="explore" resetKey={String(tab === 'explore')}>

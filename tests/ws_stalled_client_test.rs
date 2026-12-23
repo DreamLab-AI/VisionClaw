@@ -1,6 +1,6 @@
 //! A `/wss`-style client that stays connected but never reads is closed by
 //! the server once it has been congested for its stall timeout, and the
-//! coordinator's client count drops.
+//! coordinator's client count drops, while a session that reads is still served.
 //!
 //! Real actix-web server, real `ClientCoordinatorActor`, real
 //! `transport::capture_transport` on-connect hook; the session actor mirrors
@@ -13,15 +13,16 @@ use actix::prelude::*;
 use actix_web::{web, App, HttpRequest, HttpServer};
 use actix_web_actors::ws;
 use std::io::{ErrorKind, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use visionclaw_domain::models::{graph::GraphData, node::Node};
 use visionclaw_server::actors::client_coordinator_actor::ClientCoordinatorActor;
 use visionclaw_server::actors::messages::{
-    ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount, NodeTypeArrays,
-    PublishPositions, RegisterClient, SendInitialGraphLoad, SendToClientBinary, SendToClientText,
-    UpdateClientFilter, UpdateNodeTypeArrays,
+    ClientBroadcastAck, ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount,
+    GetGraphData, NodeTypeArrays, PublishPositions, RegisterClient, SendInitialGraphLoad,
+    SendToClientBinary, SendToClientText, UpdateNodeTypeArrays,
 };
 use visionclaw_server::handlers::socket_flow_handler::transport::{
     capture_transport, ConnTransport,
@@ -65,7 +66,10 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for Session {
 impl Handler<SendToClientBinary> for Session {
     type Result = ();
     fn handle(&mut self, m: SendToClientBinary, ctx: &mut Self::Context) {
-        ctx.binary(m.0);
+        // As `SocketFlowServer`: an empty frame only checks that the mailbox drains.
+        if !m.0.is_empty() {
+            ctx.binary(m.0);
+        }
     }
 }
 impl Handler<SendToClientText> for Session {
@@ -86,13 +90,92 @@ impl Handler<CloseClientSession> for Session {
     }
 }
 
+/// Stands in for the graph supervisor. A session is streamed only the nodes of the graph.
+struct Graph(Arc<GraphData>);
+impl Actor for Graph {
+    type Context = Context<Self>;
+}
+impl Handler<GetGraphData> for Graph {
+    type Result = Result<Arc<GraphData>, String>;
+    fn handle(&mut self, _: GetGraphData, _: &mut Self::Context) -> Self::Result {
+        Ok(self.0.clone())
+    }
+}
+
+const NODES: u32 = 9478;
+
+fn public_graph() -> Arc<GraphData> {
+    let mut graph = GraphData::new();
+    for id in 1..=NODES {
+        let mut node = Node::new_with_id(format!("n{id}"), Some(id));
+        node.metadata.insert("public".into(), "true".into());
+        graph.nodes.push(node);
+    }
+    Arc::new(graph)
+}
+
+/// A second session that reads and acknowledges every chunk at once.
+struct Reader {
+    coordinator: Addr<ClientCoordinatorActor>,
+    client_id: Option<usize>,
+    acknowledged: Arc<AtomicUsize>,
+}
+impl Actor for Reader {
+    type Context = Context<Self>;
+    fn started(&mut self, ctx: &mut Self::Context) {
+        let me = ctx.address();
+        let recipients = ClientRecipients::new(
+            me.clone().recipient(),
+            me.clone().recipient(),
+            me.clone().recipient(),
+            me.recipient(),
+        );
+        self.coordinator
+            .send(RegisterClient { recipients })
+            .into_actor(self)
+            .map(|id, act, _| act.client_id = Some(id.unwrap().unwrap()))
+            .wait(ctx);
+    }
+}
+impl Handler<SendToClientBinary> for Reader {
+    type Result = ();
+    fn handle(&mut self, m: SendToClientBinary, _: &mut Self::Context) {
+        if m.0.is_empty() {
+            return;
+        }
+        self.acknowledged.fetch_add(1, Ordering::SeqCst);
+        self.coordinator.do_send(ClientBroadcastAck {
+            sequence_id: u64::from_le_bytes(m.0[1..9].try_into().unwrap()),
+            nodes_received: 0,
+            timestamp: 0,
+            client_id: self.client_id,
+        });
+    }
+}
+impl Handler<SendToClientText> for Reader {
+    type Result = ();
+    fn handle(&mut self, _: SendToClientText, _: &mut Self::Context) {}
+}
+impl Handler<SendInitialGraphLoad> for Reader {
+    type Result = ();
+    fn handle(&mut self, _: SendInitialGraphLoad, _: &mut Self::Context) {}
+}
+impl Handler<CloseClientSession> for Reader {
+    type Result = ();
+    fn handle(&mut self, _: CloseClientSession, ctx: &mut Self::Context) {
+        ctx.stop();
+    }
+}
+
 async fn client_count(c: &Addr<ClientCoordinatorActor>) -> usize {
     c.send(GetClientCount).await.unwrap().unwrap()
 }
 
 #[actix_rt::test]
 async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
-    let coordinator = ClientCoordinatorActor::new().start();
+    let mut actor = ClientCoordinatorActor::new();
+    actor.set_graph_source(Graph(public_graph()).start().recipient());
+    let coordinator = actor.start();
     let stopped = Arc::new(AtomicBool::new(false));
 
     let (coord, stop_flag) = (coordinator.clone(), stopped.clone());
@@ -147,25 +230,15 @@ async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
         actix_rt::time::sleep(Duration::from_millis(20)).await;
     }
 
-    // A fresh session starts with the quality filter on and nothing yet selected (its node set is
-    // computed from the graph, which this test does not have): turn it off so the session is
-    // entitled to every node and there is something to stream. (The first session is id 1.)
-    coordinator
-        .send(UpdateClientFilter {
-            client_id: 1,
-            enabled: false,
-            quality_threshold: 0.0,
-            authority_threshold: 0.0,
-            filter_by_quality: false,
-            filter_by_authority: false,
-            filter_mode: "or".to_string(),
-            max_nodes: None,
-            include_linked_pages: false,
-            server_remove: false,
-        })
-        .await
-        .unwrap()
-        .unwrap();
+    // Its acknowledgements must not keep the stalled session alive.
+    let acknowledged = Arc::new(AtomicUsize::new(0));
+    let _reader = Reader {
+        coordinator: coordinator.clone(),
+        client_id: None,
+        acknowledged: acknowledged.clone(),
+    }
+    .start();
+
     // The classification (visibility policy) must have arrived before anything is streamed.
     coordinator.do_send(UpdateNodeTypeArrays {
         arrays: NodeTypeArrays {
@@ -193,7 +266,7 @@ async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
         );
         tick += 1.0;
         coordinator.do_send(PublishPositions {
-            positions: (1..=9478u32)
+            positions: (1..=NODES)
                 .map(|id| BinaryNodeDataClient {
                     node_id: id,
                     x: id as f32 + tick,
@@ -211,8 +284,13 @@ async fn a_client_that_never_reads_is_closed_after_the_stall_timeout() {
     eprintln!("never-reading client closed {closed_after:?} after streaming began");
     assert_eq!(
         client_count(&coordinator).await,
-        0,
-        "coordinator dropped it"
+        1,
+        "coordinator dropped it and kept the session that reads"
+    );
+    let acks = acknowledged.load(Ordering::SeqCst);
+    assert!(
+        acks > 20,
+        "the reading session was served throughout: {acks}"
     );
 
     // The peer sees the connection gone: draining what was buffered ends in

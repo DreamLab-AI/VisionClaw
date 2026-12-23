@@ -22,6 +22,9 @@
 # Exit 0 only when every probe PASSes. Any FAIL, any probe that could not run, or
 # an unreachable container exits non-zero. Nothing passes on an empty result.
 #
+# When the dev bypass is off, export ADR2110_PROBE_NOSTR_PRIVKEY (a power user's
+# 64-hex key) first: the governance reads need a signature.
+#
 # Usage: scripts/activation/adr-2110-check.sh [--container NAME] [--receipt-dir DIR]
 # Needs: bash, docker (exec on the container), git, python3 on the caller for the receipt.
 # Never runs launch.sh, builds, or restarts anything.
@@ -36,7 +39,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --container) CONTAINER="$2"; shift 2 ;;
         --receipt-dir) RECEIPT_DIR="$2"; shift 2 ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -65,7 +68,7 @@ grep -rnE 'via governance UI|via control centre' "$ROOT/src" "$ROOT/client/src" 
 # (comment lines are dropped: AcspCaseQueue.tsx records the deleted template in prose)
 
 # --- live probes, inside the container ---
-docker exec -i "$CONTAINER" python3 - <"$ROOT/scripts/activation/adr-2110-check.py" >"$tmp/live.json" \
+docker exec -e ADR2110_PROBE_NOSTR_PRIVKEY -i "$CONTAINER" python3 - <"$ROOT/scripts/activation/adr-2110-check.py" >"$tmp/live.json" \
     2>"$tmp/live.err" || die "in-container probe run crashed: $(tail -5 "$tmp/live.err")"
 
 image_id="$(docker inspect -f '{{.Image}}' "$CONTAINER")"

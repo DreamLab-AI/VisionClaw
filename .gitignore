@@ -306,3 +306,10 @@ archive/attic/
 # ADR-2170: splat assets are never committed; only data/splats/manifest.json is.
 data/splat-cache/
 data/splat-work/
+
+# Regenerated output and local credentials
+.npm-cache/
+client/playwright-report/
+client/test-results/
+test-data-idp-accounts/
+*.key

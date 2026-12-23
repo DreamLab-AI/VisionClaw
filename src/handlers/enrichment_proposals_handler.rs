@@ -1368,6 +1368,9 @@ pub(crate) async fn commit_decision(
 
     let mut writeback_committed = false;
     if should_write_back(record) {
+        // Until the commit mark is in, a regeneration would not know of this
+        // write-back and would erase it.
+        let _derived = ontology.lock_derived().await;
         match ontology
             .append_derived_summary(
                 record.owner_did.as_deref(),
@@ -3640,6 +3643,23 @@ mod signed_decision_tests {
             .unwrap();
         assert!(outcome.inserted && outcome.writeback_committed);
         Ok(record)
+    }
+
+    /// The write-back takes the lock a regeneration of `:summary` holds, so it
+    /// cannot land where the regeneration would erase it.
+    #[tokio::test]
+    async fn a_write_back_waits_for_a_regeneration_under_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let auth = authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
+        let regenerating = onto.lock_derived().await;
+        let decide = decide_signed(&enrich, &onto, "vc-elev-w1", &agent, &human, auth);
+        tokio::pin!(decide);
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut decide).await;
+        assert!(early.is_err(), "the write-back did not wait");
+        drop(regenerating);
+        decide.await.unwrap();
     }
 
     /// What the API shows: a signed decision the

@@ -1,5 +1,4 @@
 import type { WebSocketMessage, WebSocketStatistics } from '../../types/websocketTypes';
-import type { NodePositionBatchQueue } from '../../utils/BatchQueue';
 import type { NodeType } from '../../types/binaryProtocol';
 
 // WebSocketAdapter interface for components that need to send binary data
@@ -57,7 +56,6 @@ export interface SettingsUpdatedMessage {
 }
 
 export type LegacyMessageHandler = (message: WebSocketMessage) => void;
-export type BinaryMessageHandler = (data: ArrayBuffer) => void;
 export type ConnectionStatusHandler = (connected: boolean) => void;
 export type ConnectionStateHandler = (state: ConnectionState) => void;
 export type EventHandler = (data: unknown) => void;
@@ -76,19 +74,11 @@ export interface FilterUpdateParams {
   maxNodes?: number;
 }
 
-export interface NodePositionUpdate {
-  nodeId: number;
-  position: { x: number; y: number; z: number };
-  velocity?: { x: number; y: number; z: number };
-}
-
 export interface WebSocketInternals {
   messageHandlers: LegacyMessageHandler[];
-  binaryMessageHandlers: BinaryMessageHandler[];
   connectionStatusHandlers: ConnectionStatusHandler[];
   connectionStateHandlers: ConnectionStateHandler[];
   eventHandlers: Map<string, EventHandler[]>;
-  positionBatchQueue: NodePositionBatchQueue | null;
   heartbeatInterval: number | null;
   reconnectTimeout: number | null;
 }
@@ -127,9 +117,7 @@ export interface WebSocketState {
   // Statistics
   statistics: WebSocketStatistics;
 
-  // Configuration
-  reconnectInterval: number;
-  maxReconnectAttempts: number;
+  /** Failures since the stream last delivered a position frame; there is no limit. */
   reconnectAttempts: number;
 
   // Actions
@@ -144,14 +132,8 @@ export interface WebSocketState {
   clearMessageQueue: () => void;
   setCustomBackendUrl: (backendUrl: string | null) => void;
 
-  // Node position updates
-  sendNodePositionUpdates: (updates: NodePositionUpdate[]) => void;
-  flushPositionUpdates: () => Promise<void>;
-  getPositionQueueMetrics: () => ReturnType<NodePositionBatchQueue['getMetrics']> | null;
-
   // Event handling
   onMessage: (handler: LegacyMessageHandler) => () => void;
-  onBinaryMessage: (handler: BinaryMessageHandler) => () => void;
   onConnectionStatusChange: (handler: ConnectionStatusHandler) => () => void;
   onConnectionStateChange: (handler: ConnectionStateHandler) => () => void;
   on: (eventName: string, handler: EventHandler) => () => void;

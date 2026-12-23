@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 21dcc6ad33bced4c117b6dc2b1b58f7074377fb7
+verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -334,3 +334,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-22 (`21dcc6ad3`)
 
 One governed file changed, `src/services/ontology_generation.rs`: the store now says whether a folder is at an address, which the pods' access rules ask. The pull, the publication steps and the rule that opens the published ontology for reading are unchanged. **The decision holds.** Checked by reading the change; the server library's tests fail only by the 35 names that fail before this work.
+
+## Re-verification — 2026-12-23 (`2a820b9ce`)
+
+Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. `spawn_boot_pull` still starts once the pod state is ready. **The decision holds.**

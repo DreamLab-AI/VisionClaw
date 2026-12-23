@@ -6,7 +6,7 @@
 //! (`graph_access::caller_view`), so a node the caller cannot see contributes
 //! nothing: no term, no count, no exemplar, no IDF weight.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -18,8 +18,9 @@ use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::utils::visibility_filter::visible_subgraph;
 
 use crate::actors::messages::GetGraphData;
+use crate::handlers::graph_access::{gate_for_graph_with, CallerGate};
 use crate::services::community_labels::{
-    build_labels, registry, CommunityLabel, EdgeInput, LabelParams, MemberInput,
+    build_labels, registry, CommunityLabel, CommunityRun, EdgeInput, LabelParams, MemberInput,
 };
 use crate::utils::binary_protocol::NODE_ID_MASK;
 use crate::{error_json, ok_json, AppState};
@@ -61,6 +62,43 @@ pub struct CommunityLabelsResponse {
     /// an older run must not apply labels of a newer one (it compares `size`).
     pub generation: u64,
     pub communities: Vec<CommunityLabelDto>,
+    /// The latest detection run since start, absent before the first one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<CommunityRun>,
+}
+
+/// `run` as one caller may see it. `gate` is set when something is hidden from them: the counts
+/// and modularity are then taken over their view of the applied communities, and are `null` for
+/// a rejected run, whose whole-graph figures are all there is.
+fn run_for_caller(
+    run: CommunityRun,
+    gate: Option<&CallerGate>,
+    community_of: &dyn Fn(u32) -> u32,
+) -> CommunityRun {
+    let Some(gate) = gate else {
+        return run;
+    };
+    if !run.accepted {
+        return CommunityRun {
+            modularity: None,
+            community_count: None,
+            unassigned_count: None,
+            ..run
+        };
+    }
+    let view = gate.view();
+    let assigned: BTreeMap<u32, u32> = view
+        .nodes
+        .iter()
+        .map(|n| (n.id, community_of(n.id)))
+        .filter(|&(_, community)| community != 0)
+        .collect();
+    CommunityRun {
+        modularity: Some(super::visible_analytics::modularity(view, &assigned)),
+        community_count: Some(assigned.values().collect::<HashSet<_>>().len()),
+        unassigned_count: Some(view.nodes.len() - assigned.len()),
+        ..run
+    }
 }
 
 impl CommunityLabelDto {
@@ -159,12 +197,14 @@ pub fn labels_for_view(
     CommunityLabelsResponse {
         generation,
         communities,
+        last_run: None,
     }
 }
 
 const CACHE_TTL: Duration = Duration::from_secs(20);
 const CACHE_MAX: usize = 16;
-type CacheKey = (u64, Option<String>);
+/// Generation, runs recorded (a rejected run changes `lastRun` but not the generation), caller.
+type CacheKey = (u64, u64, Option<String>);
 
 fn cache() -> &'static Mutex<HashMap<CacheKey, (Instant, Arc<CommunityLabelsResponse>)>> {
     static C: OnceLock<Mutex<HashMap<CacheKey, (Instant, Arc<CommunityLabelsResponse>)>>> =
@@ -189,11 +229,11 @@ pub async fn get_community_labels(
     };
     let pubkey = crate::handlers::graph_access::caller_pubkey(&caller).map(str::to_owned);
     // One short critical section: copy the run's identities, then compute lock-free.
-    let (generation, stable) = registry()
+    let (generation, stable, (runs, last_run)) = registry()
         .lock()
-        .map(|r| (r.generation(), r.stable_ids()))
+        .map(|r| (r.generation(), r.stable_ids(), r.last_run()))
         .unwrap_or_default();
-    let key: CacheKey = (generation, pubkey.clone());
+    let key: CacheKey = (generation, runs, pubkey.clone());
     if let Ok(c) = cache().lock() {
         if let Some((at, hit)) = c.get(&key) {
             if at.elapsed() < CACHE_TTL {
@@ -207,15 +247,22 @@ pub async fn get_community_labels(
             .read()
             .map(|m| m.iter().map(|(&id, a)| (id, a.community_id)).collect())
             .unwrap_or_default();
-        Ok::<_, String>(labels_for_view(
+        let community_of = |id: u32| ids.get(&(id & NODE_ID_MASK)).copied().unwrap_or(0);
+        let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
+        let mut response = labels_for_view(
             &graph,
             pubkey.as_deref(),
-            visionclaw_domain::utils::visibility_filter::filter_enabled(),
-            &|id| ids.get(&(id & NODE_ID_MASK)).copied().unwrap_or(0),
+            filter_on,
+            &community_of,
             generation,
             &stable,
             &LabelParams::default(),
-        ))
+        );
+        response.last_run = last_run.map(|run| {
+            let gate = gate_for_graph_with(&graph, pubkey.as_deref(), filter_on);
+            run_for_caller(run, gate.as_ref(), &community_of)
+        });
+        Ok::<_, String>(response)
     })
     .await;
     match computed {
@@ -293,6 +340,82 @@ mod tests {
         let a: Vec<(u32, u32)> = g.nodes.iter().map(|n| (n.id, 1)).collect();
         let generation = r.observe(&a);
         (generation, r.stable_ids())
+    }
+
+    fn accepted_run() -> CommunityRun {
+        CommunityRun {
+            algorithm: "leiden",
+            resolution: Some(1.0),
+            modularity: Some(0.62),
+            accepted: true,
+            community_count: Some(9),
+            unassigned_count: Some(4),
+            computed_at: "2026-12-23T12:00:00Z".into(),
+            execution_path: crate::actors::gpu::analytics_telemetry::ExecutionPath::Gpu,
+        }
+    }
+
+    #[test]
+    fn the_last_run_has_a_fixed_shape_and_is_absent_before_the_first_run() {
+        let g = fixture();
+        let (gen, reg) = registry_for(&g);
+        let mut resp = labels_for_view(&g, None, false, &|_| 1, gen, &reg, &params());
+        assert!(!serde_json::to_string(&resp).unwrap().contains("lastRun"));
+
+        resp.last_run = Some(CommunityRun {
+            algorithm: "label_propagation",
+            resolution: None,
+            ..accepted_run()
+        });
+        assert_eq!(
+            serde_json::to_value(&resp).unwrap()["lastRun"],
+            serde_json::json!({
+                "algorithm": "label_propagation",
+                "resolution": null,
+                "modularity": 0.62f32,
+                "accepted": true,
+                "communityCount": 9,
+                "unassignedCount": 4,
+                "computedAt": "2026-12-23T12:00:00Z",
+                "executionPath": "gpu"
+            })
+        );
+    }
+
+    #[test]
+    fn a_caller_with_hidden_nodes_gets_the_runs_figures_over_their_own_view() {
+        let g = fixture();
+        // Visible nodes 1..=6 fall in communities 1 and 2, node 6 in none; hidden ones in 3.
+        let community = |id: u32| match id {
+            1 | 2 => 1,
+            3..=5 => 2,
+            6 => 0,
+            _ => 3,
+        };
+        let all = gate_for_graph_with(&g, None, false);
+        assert!(all.is_none());
+        assert_eq!(
+            run_for_caller(accepted_run(), all.as_ref(), &community),
+            accepted_run()
+        );
+
+        let gate = gate_for_graph_with(&g, None, true).expect("something is hidden");
+        let seen = run_for_caller(accepted_run(), Some(&gate), &community);
+        assert_eq!(
+            (seen.community_count, seen.unassigned_count),
+            (Some(2), Some(1))
+        );
+        assert_ne!(seen.modularity, accepted_run().modularity);
+
+        let rejected = CommunityRun {
+            accepted: false,
+            ..accepted_run()
+        };
+        let seen = run_for_caller(rejected, Some(&gate), &community);
+        assert_eq!(
+            (seen.modularity, seen.community_count, seen.unassigned_count),
+            (None, None, None)
+        );
     }
 
     #[test]

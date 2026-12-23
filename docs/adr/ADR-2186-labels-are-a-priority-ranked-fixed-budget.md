@@ -54,6 +54,12 @@ acceptance_boundary: "Label path read in client/src/features/graph/components/In
   - the DOM `<Html>` stays only for the node tooltip, as D4 says.
 
   The atlas is still a stroked bitmap raster, not SDF or MSDF, so the D4 atlas clause remains open.
+- **Overview labels are titles (2026-12-23).**
+  - A node label is its title in one near-white colour. The metadata lines draw only for selected and hovered nodes; the camera-distance gate on them is gone.
+  - D2's collision test covers the whole drawn box: every grid cell under a label is tested and marked, so no two labels overlap except the forced ones (selected, hovered). Search hits are now tested too.
+  - Titles that do not fit end in an ellipsis.
+  - D5: while the camera moves, the glyphs already laid out stay drawn and follow their nodes. Only re-selection waits for it to rest.
+  - The atlas holds Latin-1 and Latin Extended-A as well as ASCII, and the material reads red as fill and alpha as coverage, so the black outline is drawn. It is still a raster atlas with a fixed character set: **an on-demand SDF atlas (D4) remains open**, and characters outside the set are skipped.
 
 ## Verification
 None yet. Each decision has its own check:

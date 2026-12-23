@@ -2,11 +2,11 @@
  * OntologyTabContent — the control-panel "Ontology" tab body. This is the JSX
  * render site that mounts the previously-orphaned ontology panels (PRD-018
  * WS-2/WS-4, ADR-099 D4):
- *   - OntologyPanel              (already wired — management/validation)
- *   - OntologyBrowser            (class/property tree — was orphaned)
- *   - InferencePanel             (reasoning report — was orphaned)
+ *   - OntologyPanel              (ontology counts and validation)
+ *   - OntologyBrowser            (class/property tree)
+ *   - InferencePanel             (reasoning report)
  *   - SparqlConsole              (read-only server-side SELECT — new)
- *   - OntologyExplorationControls (TBox/ABox, focus/isolate, graph_type, inferred toggle)
+ *   - OntologyExplorationControls (class tree, focus, population, inferred edges)
  *
  * Reuse-first: the panels are imported and mounted as-is; no rewrites. The
  * reasoning report is fetched once on mount (empty-safe) and passed to both the
@@ -24,12 +24,12 @@ import { OntologyBrowser } from './OntologyBrowser';
 import { InferencePanel } from './InferencePanel';
 import { SparqlConsole } from './SparqlConsole';
 import { TaskInspector } from './TaskInspector';
-import { OntologyExplorationControls, type OntologyScope } from './OntologyExplorationControls';
+import { OntologyExplorationControls } from './OntologyExplorationControls';
 import { OntologyForcesPanel } from './OntologyForcesPanel';
 import { useInferredEdgesStore } from '../store/useInferredEdgesStore';
 
 export function OntologyTabContent() {
-  const [scope, setScope] = useState<OntologyScope>('both');
+  const [showClassTree, setShowClassTree] = useState(true);
 
   const report = useInferredEdgesStore((s) => s.report);
   const reportLoading = useInferredEdgesStore((s) => s.loading);
@@ -60,9 +60,8 @@ export function OntologyTabContent() {
         </TabsList>
 
         <TabsContent value="browse" className="space-y-4" role="tabpanel" aria-label="Browse ontology">
-          <OntologyExplorationControls scope={scope} onScopeChange={setScope} />
-          {/* ABox-only scope hides the class/property schema tree. */}
-          {scope !== 'abox' && <OntologyBrowser />}
+          <OntologyExplorationControls showClassTree={showClassTree} onShowClassTreeChange={setShowClassTree} />
+          {showClassTree && <OntologyBrowser />}
         </TabsContent>
 
         <TabsContent value="reason" className="space-y-4" role="tabpanel" aria-label="Reasoning">

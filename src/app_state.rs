@@ -46,6 +46,28 @@ use visionclaw_domain::models::metadata::MetadataStore;
 // Repository trait imports for hexagonal architecture
 use crate::ports::settings_repository::SettingsRepository;
 
+/// Why the server is degraded, if it is. Clones share one value, so any part of the server can
+/// report a loss that `/readyz` then answers with. The lock is `std`'s, not tokio's, so health
+/// checks read it synchronously.
+#[derive(Debug, Clone, Default)]
+pub struct DegradedReason(Arc<std::sync::RwLock<Option<String>>>);
+
+impl DegradedReason {
+    /// Record a reason beside any already recorded: one loss must not hide another.
+    pub fn add(&self, reason: String) {
+        let mut current = self.0.write().unwrap_or_else(|e| e.into_inner());
+        *current = Some(match current.take() {
+            Some(earlier) => format!("{earlier}; {reason}"),
+            None => reason,
+        });
+    }
+
+    /// Every reason recorded so far, or `None` while healthy.
+    pub fn get(&self) -> Option<String> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// SECURITY: List of known insecure default values that must be rejected
 /// Note: Do NOT include empty string - use separate length check instead
 const INSECURE_DEFAULT_KEYS: &[&str] = &[
@@ -362,8 +384,8 @@ pub struct AppState {
     pub client_message_tx: mpsc::UnboundedSender<ClientMessage>,
     pub client_message_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<ClientMessage>>>,
     /// Health degradation reason. `None` means healthy; `Some(reason)` means degraded.
-    /// Uses `std::sync::RwLock` (not tokio) so it can be read synchronously in health checks.
-    pub degraded_reason: Arc<std::sync::RwLock<Option<String>>>,
+    /// Also held by `GraphServiceSupervisor`, which reports a child that has stopped.
+    pub degraded_reason: DegradedReason,
 
     /// Shared per-node analytics data populated by GPU analytics actors.
     /// Maps node_id -> NodeAnalytics{cluster_id, community_id, anomaly, centrality}.
@@ -838,22 +860,16 @@ impl AppState {
 
         // GraphServiceSupervisor uses the Oxigraph-backed graph repository (ADR-11)
         let graph_readiness = Arc::new(crate::actors::graph_readiness::GraphReadiness::new());
-        let graph_service_addr = GraphServiceSupervisor::new(graph_adapter.clone()
-            as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>)
+        let degraded_reason = DegradedReason::default();
+        let graph_service_addr = GraphServiceSupervisor::new(
+            graph_adapter.clone()
+                as Arc<dyn crate::ports::knowledge_graph_repository::KnowledgeGraphRepository>,
+            client_manager_addr.clone(),
+        )
         .with_readiness(graph_readiness.clone())
+        .with_degraded_reason(degraded_reason.clone())
         .start();
 
-        // Live linkage: rebind the supervisor's client coordinator to THIS
-        // AppState's canonical instance (the one SocketFlowServer registers
-        // clients with). The supervisor's own ClientCoordinator child has an
-        // empty registry — broadcasts through it (graphUpdated, forwarded
-        // BroadcastMessage) would reach nobody. Mailbox ordering guarantees
-        // this lands after the supervisor's initialize_actors self-wiring.
-        graph_service_addr.do_send(
-            crate::actors::graph_service_supervisor::SetClientCoordinatorAddr {
-                addr: client_manager_addr.clone(),
-            },
-        );
         graph_service_addr.do_send(crate::actors::graph_service_supervisor::SetAgentBeamAddr {
             addr: agent_beam_addr,
         });
@@ -1428,7 +1444,7 @@ impl AppState {
             debug_enabled,
             client_message_tx,
             client_message_rx: Arc::new(tokio::sync::Mutex::new(client_message_rx)),
-            degraded_reason: Arc::new(std::sync::RwLock::new(None)),
+            degraded_reason,
             node_analytics,
         };
 
@@ -1684,22 +1700,17 @@ impl AppState {
     /// Mark the application as degraded with a reason string.
     /// This is checked by the health endpoint to report degraded state.
     pub fn set_degraded(&self, reason: String) {
-        if let Ok(mut guard) = self.degraded_reason.write() {
-            *guard = Some(reason);
-        }
+        self.degraded_reason.add(reason);
     }
 
     /// Returns `true` if no degradation reason has been set.
     pub fn is_healthy(&self) -> bool {
-        self.degraded_reason
-            .read()
-            .map(|g| g.is_none())
-            .unwrap_or(false)
+        self.degraded_reason.get().is_none()
     }
 
     /// Returns the current degradation reason, if any.
     pub fn get_degraded_reason(&self) -> Option<String> {
-        self.degraded_reason.read().ok().and_then(|g| g.clone())
+        self.degraded_reason.get()
     }
 
     /// Try to get the ForceComputeActor address synchronously (non-blocking).

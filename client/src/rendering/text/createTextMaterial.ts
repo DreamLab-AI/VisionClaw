@@ -51,16 +51,20 @@ export async function createTslTextMaterial(
   })();
 
   const fragment = Fn(() => {
-    const s = atlas.sample(vUV).r;
-    const alpha = s.mul(vOpacity);
+    // White fill over a black outline: red says how much of the texel is fill,
+    // alpha how much is covered at all. Taking alpha from red drops the outline.
+    const texel = atlas.sample(vUV);
+    const alpha = texel.a.mul(vOpacity);
     If(alpha.lessThan(0.01), () => { Discard(); });
-    return vec4(vColor.mul(s), alpha);
+    return vec4(vColor.mul(texel.r), alpha);
   })();
 
   const material = new W.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    depthTest: true,
+    // The budget and the collision grid already decide what is shown; a title
+    // half covered by the next gem is neither read nor out of the way.
+    depthTest: false,
     side: THREE.DoubleSide,
     blending: THREE.NormalBlending,
   });
