@@ -4,6 +4,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { nip19 } from 'nostr-tools';
+import { getPublicKey } from 'nostr-tools/pure';
+import { hexToBytes } from 'nostr-tools/utils';
 import {
   ROLES,
   ROLE_SUMMARY,
@@ -27,7 +29,7 @@ describe('parsePublicKey', () => {
     ['did:nostr', `did:nostr:${HEX}`],
     ['surrounding space', `  ${NPUB}\n`],
   ])('accepts %s', (_name, input) => {
-    expect(parsePublicKey(input)).toEqual({ ok: true, hex: HEX });
+    expect(parsePublicKey(input)).toMatchObject({ ok: true, hex: HEX });
   });
 
   it.each([
@@ -55,6 +57,35 @@ describe('parsePublicKey', () => {
       expect(JSON.stringify(result)).not.toContain(input);
     },
   );
+});
+
+describe('private keys that do not look like one at first', () => {
+  const NSEC = nip19.nsecEncode(hexToBytes(HEX));
+  it.each([
+    ['in quotation marks', `"${NSEC}"`],
+    ['after a label', `nsec: ${NSEC}`],
+    ['with a hidden character inside', `ns\u200bec1${NSEC.slice(5)}`],
+    ['with a hidden character in front', `\ufeff${NSEC}`],
+    ['broken over lines', `${NSEC.slice(0, 3)}\n${NSEC.slice(3)}`],
+    ['inside a link', `https://example.org/?k=${NSEC}&x=1`],
+    ['in full-width letters', `ｎｓｅｃ1${NSEC.slice(5)}`],
+    ['without its prefix', NSEC.slice(5)],
+  ])('recognises one %s', (_name, input) => {
+    expect(parsePublicKey(input)).toMatchObject({ ok: false, reason: 'secret' });
+  });
+
+  it('recognises raw hex that is the private key of somebody it knows', () => {
+    const owner = getPublicKey(hexToBytes(HEX));
+    expect(parsePublicKey(HEX, [owner])).toMatchObject({ ok: false, reason: 'secret' });
+    expect(parsePublicKey(`did:nostr:${HEX.toUpperCase()}`, [owner])).toMatchObject({ ok: false, reason: 'secret' });
+    expect(parsePublicKey(owner, [owner])).toMatchObject({ ok: true, hex: owner });
+  });
+
+  it('says when nothing in the text shows that it is a public key', () => {
+    expect(parsePublicKey(HEX)).toEqual({ ok: true, hex: HEX, unproven: true });
+    expect(parsePublicKey(NPUB)).toEqual({ ok: true, hex: HEX, unproven: false });
+    expect(parsePublicKey(`did:nostr:${HEX}`)).toEqual({ ok: true, hex: HEX, unproven: false });
+  });
 });
 
 describe('shortNpub', () => {

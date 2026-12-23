@@ -6,6 +6,8 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testing-library/react';
 import { nip19 } from 'nostr-tools';
+import { getPublicKey } from 'nostr-tools/pure';
+import { hexToBytes } from 'nostr-tools/utils';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn(), getData: vi.fn() }));
 const auth = vi.hoisted(() => {
@@ -43,6 +45,7 @@ const OWNER = '11'.repeat(32);
 const ADMIN = '22'.repeat(32);
 const EDITOR = '33'.repeat(32);
 const NEWCOMER = '44'.repeat(32);
+const NEWCOMER_NPUB = nip19.npubEncode(NEWCOMER);
 const HEADSET = '55'.repeat(32);
 
 const row = (pubkey: string, role: string, assigned_by: string | null = OWNER) => ({
@@ -251,6 +254,46 @@ describe('giving a role', () => {
     expect(api.put).not.toHaveBeenCalled();
   });
 
+  it.each(['paste', 'drop'] as const)('stops a private key before a %s puts it in the box', async (how) => {
+    await open();
+    const data = { getData: () => `my key: "nsec1${'q'.repeat(58)}"` };
+    const went = how === 'paste'
+      ? fireEvent.paste(keyBox(), { clipboardData: data })
+      : fireEvent.drop(keyBox(), { dataTransfer: data });
+    expect(went).toBe(false); // the browser's own insertion was prevented, so there is nothing to undo
+    expect(screen.getByRole('alert').textContent).toContain('private key');
+  });
+
+  it('refuses the private key of the signed-in person given as plain hex', async () => {
+    const secret = '66'.repeat(32);
+    const me = getPublicKey(hexToBytes(secret));
+    users = [row(me, 'owner'), row(EDITOR, 'editor')];
+    await open('owner', me);
+    fireEvent.change(keyBox(), { target: { value: secret } });
+    expect((keyBox() as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('alert').textContent).toContain('private key');
+    fireEvent.click(grant());
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('asks before using plain hex, which a private key or an event id also looks like', async () => {
+    await open();
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.click(grant());
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain('private key');
+    expect(confirm.textContent).toContain(NEWCOMER_NPUB);
+    expect(api.put).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole('button', { name: /^Yes/ }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows the whole key before it is used, not only its ends', async () => {
+    const dialog = await open();
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    expect(within(dialog).getByText(/^Read as/).textContent).toContain(NEWCOMER_NPUB);
+  });
+
   it('shows the server refusal when an admin attempts an owner-only change', async () => {
     await open('admin');
     api.put.mockRejectedValue(apiError(403, 'admin may not modify a user currently holding owner'));
@@ -282,7 +325,7 @@ describe('while a change is waiting to be signed', () => {
     await open();
     let finish!: (v: unknown) => void;
     api.put.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
     fireEvent.click(grant());
     expect(screen.getByRole('status').textContent).toContain('Waiting for your signer');
     expect(screen.getByRole('status').closest('.sr-only')).toBeNull();
@@ -375,13 +418,13 @@ describe('when things go wrong', () => {
   it('does not claim to know the outcome of a write when the connection is lost', async () => {
     await open();
     api.put.mockRejectedValue(apiError(0));
-    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
     fireEvent.click(grant());
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('could not be reached');
     expect(alert.textContent).toContain('not known whether');
     // The key is still there to try again.
-    expect((keyBox() as HTMLInputElement).value).toBe(NEWCOMER);
+    expect((keyBox() as HTMLInputElement).value).toBe(NEWCOMER_NPUB);
   });
 
   it('offers to try again when the list cannot be read', async () => {
@@ -407,7 +450,7 @@ describe('when things go wrong', () => {
       listFailure = apiError(401);
       throw apiError(401);
     });
-    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
     fireEvent.click(grant());
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull());
     expect(screen.getByRole('alert').textContent).toContain('Sign in again');

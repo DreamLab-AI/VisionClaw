@@ -44,6 +44,8 @@ interface Change {
   /** Null removes the stored role. */
   next: Role | null;
   fromForm?: boolean;
+  /** Given as plain hex for somebody who is not on the list yet. */
+  unproven?: boolean;
 }
 
 function when(seconds: number): string {
@@ -179,7 +181,13 @@ const Confirm: React.FC<{
   const short = shortNpub(change.pubkey);
   const who = change.pubkey === me.pubkey ? `your own account (${short})` : short;
   const removing = change.next === null;
-  const title = removing ? 'Remove this role?' : 'Change an owner?';
+  const title = removing
+    ? 'Remove this role?'
+    : change.next === 'owner'
+      ? 'Make this person an owner?'
+      : change.current === 'owner'
+        ? 'Change an owner?'
+        : 'Is this their public key?';
   const what = removing
     ? `Remove the ${ROLE_NAME[change.current!]} role from ${who}. Without a role they cannot enter shared headset rooms that ask for one.`
     : `Make ${who} ${ROLE_NAME[change.next!]}${change.current ? ` instead of ${ROLE_NAME[change.current]}` : ''}.`;
@@ -201,6 +209,13 @@ const Confirm: React.FC<{
       >
         <DialogTitle className="text-base">{title}</DialogTitle>
         <DialogDescription>{what + own}</DialogDescription>
+        {change.unproven && (
+          <p className="text-sm text-amber-400">
+            You gave the key as plain hexadecimal. A private key and an event id look just the same, and the key is
+            sent to the server and listed. Go on only if you know that it is their public key.
+          </p>
+        )}
+        <p className="break-all font-mono text-xs">{npubOf(change.pubkey)}</p>
         <div className="flex justify-end gap-2">
           <button ref={cancel} type="button" className={BUTTON} onClick={() => onAnswer(false)}>
             Cancel
@@ -282,25 +297,37 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
   };
 
   const request = (change: Change) => {
-    if (changeNeedsConfirm(change.current, change.next)) {
+    if (change.unproven || changeNeedsConfirm(change.current, change.next)) {
       asker.current = document.activeElement as HTMLElement | null;
       setPending(change);
     } else void apply(change);
   };
 
+  const known = [me.pubkey, ...headsets, ...(rows ?? []).map((r) => r.pubkey)];
+
+  /** Clears the box and says why, if the text holds a private key. */
+  const refusedAsSecret = (value: string): boolean => {
+    const parsed = parsePublicKey(value, known);
+    if (parsed.ok || parsed.reason !== 'secret') return false;
+    setKeyText('');
+    setKeyError(parsed.message);
+    return true;
+  };
+
   const onKeyText = (value: string) => {
-    const parsed = parsePublicKey(value);
-    if (!parsed.ok && parsed.reason === 'secret') {
-      setKeyText('');
-      setKeyError(parsed.message);
-      return;
-    }
+    if (refusedAsSecret(value)) return;
     setKeyText(value);
     setKeyError(null);
   };
 
+  /** Stops a private key before the browser inserts it, so that undo cannot bring it back. */
+  const guardInsert = (e: React.SyntheticEvent, data: DataTransfer | null) => {
+    if (data && refusedAsSecret(data.getData('text'))) e.preventDefault();
+  };
+
   const onGrant = (e: React.FormEvent) => {
     e.preventDefault();
+    if (refusedAsSecret(keyText)) return;
     const parsed = parsePublicKey(keyText);
     if (!parsed.ok) {
       setKeyError(parsed.message);
@@ -311,7 +338,7 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
       setKeyError(`They already have the ${ROLE_NAME[newRole]} role.`);
       return;
     }
-    request({ pubkey: parsed.hex, current, next: newRole, fromForm: true });
+    request({ pubkey: parsed.hex, current, next: newRole, fromForm: true, unproven: parsed.unproven && !current });
   };
 
   const parsed = parsePublicKey(keyText);
@@ -360,6 +387,8 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
                   className={`${FIELD} font-mono`}
                   value={keyText}
                   onChange={(e) => onKeyText(e.target.value)}
+                  onPaste={(e) => guardInsert(e, e.clipboardData)}
+                  onDrop={(e) => guardInsert(e, e.dataTransfer)}
                   placeholder="npub1…"
                   autoComplete="off"
                   spellCheck={false}
@@ -392,7 +421,9 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
                   {shortNpub(existing.pubkey)} already has the {ROLE_NAME[existing.role]} role. This changes it.
                 </p>
               ) : parsed.ok ? (
-                <p className="text-muted-foreground">Read as {shortNpub(parsed.hex)}.</p>
+                <p className="text-muted-foreground">
+                  Read as <span className="break-all font-mono">{npubOf(parsed.hex)}</span>
+                </p>
               ) : (
                 <p className="text-muted-foreground">
                   Ask them for their npub. For a headset, use the public key of the key it was started with.
