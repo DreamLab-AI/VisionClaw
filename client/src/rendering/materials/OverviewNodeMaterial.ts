@@ -60,6 +60,10 @@ export function createOverviewNodeGeometry(capacity: number): THREE.InstancedBuf
   return geo;
 }
 
+/** Sprite sizes (CSS px) between which the dark rim fades in. */
+export const SPRITE_RIM_FROM_PX = 5;
+export const SPRITE_RIM_FULL_PX = 10;
+
 /** Halo size multiple (the bloom source is wider than the sprite). */
 export const HALO_SCALE = 2.5;
 
@@ -93,6 +97,7 @@ export async function createTslOverviewNodeMaterial(
   const vColor = varyingProperty('vec3', 'vOnColor');
   const vAlpha = varyingProperty('float', 'vOnAlpha');
   const vCorner = varyingProperty('vec2', 'vOnCorner');
+  const vSize = varyingProperty('float', 'vOnSize');
 
   const vertex = Fn(() => {
     const i = int(aIndex.add(0.5));
@@ -119,6 +124,7 @@ export async function createTslOverviewNodeMaterial(
     vColor.assign(col);
     vAlpha.assign(alpha);
     vCorner.assign(positionGeometry.xy);
+    vSize.assign(size);
     return select(alpha.greaterThan(0), clip, vec4(2, 2, 2, 1));
   })();
 
@@ -133,7 +139,10 @@ export async function createTslOverviewNodeMaterial(
       return vec4(vColor.mul(ha), ha);
     }
     const a = vAlpha.mul(float(1).sub(smoothstep(0.85, 1, r)));
-    const col = mix(vColor, vColor.mul(0.45), smoothstep(0.62, 0.78, r));
+    // A sprite of a few pixels is mostly rim, so the dark rim would hide its
+    // colour: it fades in only once the disc is big enough to keep a centre.
+    const rim = smoothstep(0.62, 0.78, r).mul(smoothstep(SPRITE_RIM_FROM_PX, SPRITE_RIM_FULL_PX, vSize));
+    const col = mix(vColor, vColor.mul(0.45), rim);
     return vec4(col, a);
   })();
 

@@ -72,9 +72,11 @@ interface Props {
   name?: string;
   /** Publish this batch as the live overview edges (the asserted batch only). */
   publishLive?: boolean;
+  /** Density factor on `style.opacity` for this camera (edgeDensity.ts); omitted → 1. */
+  alphaScale?: (camera: THREE.Camera, viewHeightPx: number) => number;
 }
 
-export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVersion, style, visible, renderOrder = 1, name = 'overview-edges', publishLive = false }) => {
+export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVersion, style, visible, renderOrder = 1, name = 'overview-edges', publishLive = false, alphaScale }) => {
   const { size, gl } = useThree();
   const data = dataRef.current;
   const capacity = data ? Math.max(1, 2 ** Math.ceil(Math.log2(Math.max(1, data.count)))) : 1;
@@ -174,7 +176,7 @@ export const OverviewEdgeLines: React.FC<Props> = ({ positions, dataRef, dataVer
     uniforms.uFadeNear.value = style.fadeNearPx;
     uniforms.uFadeFar.value = style.fadeFarPx;
     uniforms.uMinOpacity.value = style.minOpacity;
-    uniforms.uOpacity.value = style.opacity;
+    uniforms.uOpacity.value = style.opacity * (alphaScale?.(camera, size.height || 1) ?? 1);
     uniforms.uGreyOpacity.value = style.greyoutOpacity;
     uniforms.uDashed.value = style.dashed ? 1 : 0;
     uniforms.uUseTint.value = style.tint && !data?.colors ? 1 : 0;

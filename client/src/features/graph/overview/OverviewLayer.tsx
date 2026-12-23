@@ -15,7 +15,8 @@
  * Exposes the position texture through OverviewTextureContext so the inferred
  * edges draw on the same path.
  */
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import type * as THREE from 'three';
 import { clearOverviewFaults, setOverviewPositions } from './overviewLive';
 import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
@@ -26,11 +27,15 @@ import { resolveOverviewEdgeCapacity } from '../state/overviewEdgeCapacity';
 import type { EdgePlan } from '../hooks/edgeBufferPlan';
 import type { GemNodesHandle } from '../components/GemNodes';
 import { NodePositionTexture } from './nodePositionTexture';
-import { selectDrawnEdges, overviewEdgeOpacity } from './edgeStyle';
+import { selectDrawnEdges, overviewEdgeOpacity, EDGE_OPACITY_SLIDER_MAX } from './edgeStyle';
+import { densityUserBlend, edgeDensityScale, edgeGeometryStats, type EdgeGeometryStats } from './edgeDensity';
 import { publishOverviewEdgeReport, resetOverviewEdgeReport } from './overviewEdgeStore';
 import { OverviewEdgeLines, type OverviewEdgeData, type OverviewEdgeStyle } from './OverviewEdgeLines';
 import { OverviewNodes } from './OverviewNodes';
 import { useRefVersion } from '../hooks/useEdgePointsHolder';
+
+/** Shortest time between two measurements of the edge geometry while positions move. */
+const DENSITY_REMEASURE_MS = 1000;
 
 export const OverviewTextureContext = createContext<NodePositionTexture | null>(null);
 export const useOverviewPositionTexture = () => useContext(OverviewTextureContext);
@@ -67,13 +72,28 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
   const positions = useMemo(() => new NodePositionTexture(), []);
   useEffect(() => () => positions.dispose(), [positions]);
 
+  // Edge geometry for the density-aware alpha: re-measured when the drawn set
+  // changes, and at most once a second while positions move.
+  const densityRef = useRef<EdgeGeometryStats | null>(null);
+  const densityAge = useRef({ at: 0, data: null as OverviewEdgeData | null, stale: true });
+  const edgeDataForDensity = useRef<OverviewEdgeData | null>(null);
+
   useFrame(() => {
     const p = nodePositionsRef.current;
     if (!p || nodeCount === 0) return;
-    positions.update(p, nodeCount, highlightMask.getMask(), highlightMask.version);
+    const age = densityAge.current;
+    if (positions.update(p, nodeCount, highlightMask.getMask(), highlightMask.version)) age.stale = true;
     // GraphManager publishes nodePositionsRef only once the stream has delivered
     // non-zero positions, so from here the texture holds the real layout.
     setOverviewPositions(true);
+    const data = edgeDataForDensity.current;
+    const now = performance.now();
+    if (data !== age.data || (age.stale && now - age.at >= DENSITY_REMEASURE_MS)) {
+      densityRef.current = data ? edgeGeometryStats(p, nodeCount, data) : null;
+      age.at = now;
+      age.data = data;
+      age.stale = false;
+    }
   }, -0.4);
   useEffect(() => () => setOverviewPositions(false), []);
 
@@ -87,6 +107,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     return { count: cap.drawn, src: plan.srcIdx, tgt: plan.tgtIdx, colors: plan.colors, weights: plan.weights, pick, typeIdx: plan.typeIdx, types: plan.types };
   }, [planVersion, oe.enabled, oe.capacity]);
 
+  edgeDataForDensity.current = edgeData;
   const { ref: edgeDataRef, version: edgeDataVersion } = useRefVersion(edgeData);
 
   useEffect(() => {
@@ -113,6 +134,19 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     greyoutOpacity: greyOpacity,
   }), [oe.widthPx, oe.maxWidthPx, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity, edgeOpacity, greyOpacity]);
 
+  const alphaScale = useCallback((camera: THREE.Camera, viewHeightPx: number) => {
+    const stats = densityRef.current;
+    if (!stats) return 1;
+    const [x, y, z] = stats.centre;
+    const scale = edgeDensityScale(stats, {
+      distance: Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z),
+      fovDeg: (camera as THREE.PerspectiveCamera).fov ?? 75,
+      viewHeightPx,
+      widthPx: oe.widthPx,
+    });
+    return densityUserBlend(scale, edgeOpacitySetting, DEFAULT_EDGES_SETTINGS.opacity, EDGE_OPACITY_SLIDER_MAX);
+  }, [edgeOpacitySetting, oe.widthPx]);
+
   const nodeStyle = useMemo(() => ({
     spriteSizePx: gv.nodes.spriteSizePx,
     nodeSize,
@@ -123,7 +157,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
 
   return (
     <OverviewTextureContext.Provider value={positions}>
-      <OverviewEdgeLines positions={positions} dataRef={edgeDataRef} dataVersion={edgeDataVersion} style={edgeStyle} visible={oe.enabled} publishLive />
+      <OverviewEdgeLines positions={positions} dataRef={edgeDataRef} dataVersion={edgeDataVersion} style={edgeStyle} visible={oe.enabled} publishLive alphaScale={alphaScale} />
       <OverviewNodes positions={positions} sourceRef={spriteGemRef} style={nodeStyle} />
       {children}
     </OverviewTextureContext.Provider>
