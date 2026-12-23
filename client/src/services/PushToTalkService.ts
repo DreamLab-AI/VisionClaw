@@ -3,10 +3,10 @@
  *
  * Two modes driven by a single PTT key (default: Space):
  *   PTT held:    Mic audio → VisionClaw /ws/speech → Turbo Whisper STT → agent commands
- *   PTT released: Mic audio → LiveKit SFU → spatial voice chat with other users
+ *   PTT released: no agent routing. Voice chat between users is not built (ADR-2160)
  *
- * The service doesn't capture audio itself — it coordinates AudioInputService,
- * VoiceWebSocketService, and LiveKitVoiceService by toggling routing.
+ * The service doesn't capture audio itself — it coordinates AudioInputService
+ * and VoiceWebSocketService by toggling routing.
  */
 
 import { createLogger } from '../utils/loggerConfig';
