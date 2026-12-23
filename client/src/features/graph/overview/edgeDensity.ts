@@ -15,9 +15,9 @@
 import { robustBounds } from '../../../utils/robustBounds';
 import { OVERVIEW_EDGE_BASE_OPACITY } from './edgeStyle';
 
-export const DENSITY_TARGET_COVERAGE = 0.25;
+export const DENSITY_TARGET_COVERAGE = 0.35;
 /** Faintest line the scale may produce: still visible against the dark backdrop. */
-export const DENSITY_MIN_ALPHA = 0.035;
+export const DENSITY_MIN_ALPHA = 0.05;
 /** Edges sampled for the mean length. */
 const SAMPLE = 2000;
 

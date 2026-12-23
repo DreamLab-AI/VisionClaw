@@ -24,7 +24,7 @@ acceptance_boundary: "Vitest unit tests and software-rendered captures of the li
 On the live corpus the fixed overview alpha covered about nine pixels in ten and hid node colour. Every node was in the ontology body, so ADR-2180's knowledge-body fit framed an empty vertex.
 
 ## Decision
-1. **Edge alpha follows density.** The overview alpha is scaled so drawn edges cover at most a quarter of the area the graph occupies on screen, with a floor. It strengthens with zoom. Emphasised edges stay at alpha 1. Edge Opacity keeps its meaning: at or below the default it scales this; raised to the top of the slider it draws as before. No new setting.
+1. **Edge alpha follows density.** The overview alpha is scaled so drawn edges cover at most about a third of the area the graph occupies on screen, with a floor. It strengthens with zoom. Emphasised edges stay at alpha 1. Edge Opacity keeps its meaning: at or below the default it scales this; raised to the top of the slider it draws as before. No new setting.
 2. **The focus body is the one that holds the graph.** The knowledge body keeps the frame while it holds at least a tenth of the rows; otherwise the ontology body does (amends ADR-2180 D1).
 3. **The focus fit frames the points.** It uses the outline of the body's rows (1st to 99th percentile), not their bounding sphere, and reframes once when an overlay arrives, only while the camera is untouched.
 4. **Panels and colour.** A visitor who cannot use the memory cloud is shown Explore rather than Memory (amends ADR-2189 §3). Every corpus domain has its own colour on desktop and XR, and its own legend row.
