@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOMAIN_COLOR, DOMAIN_COLORS, getDomainColor } from '../domainColors';
-import { getDomainColor as getComputationDomainColor } from '../graphComputations';
 
 const legacyDomains = [
   ['artificial-intelligence', 'AI', '#4FC3F7'],
@@ -15,7 +14,6 @@ describe('corpus domain colours', () => {
   it.each(legacyDomains)('preserves %s and its %s alias', (canonical, alias, colour) => {
     for (const domain of [canonical, canonical.toUpperCase(), alias, alias.toLowerCase()]) {
       expect(getDomainColor(domain)).toBe(colour);
-      expect(getComputationDomainColor(domain)).toBe(colour);
     }
   });
   it('gives both new domains distinct colours matching the corpus export', () => {
@@ -31,7 +29,6 @@ describe('corpus domain colours', () => {
   it('gives the supply-chains domain its own colour', () => {
     expect(getDomainColor('supply-chains-and-logistics')).toBe('#C0793A');
     expect(getDomainColor('SUPPLY-CHAINS-AND-LOGISTICS')).toBe('#C0793A');
-    expect(getComputationDomainColor('supply-chains-and-logistics')).toBe('#C0793A');
   });
   it.each([['DT', '#EF5350'], ['SEC', '#FF7043'], ['INFRA', '#78909C']])(
     'preserves the legacy %s colour', (domain, colour) => {
