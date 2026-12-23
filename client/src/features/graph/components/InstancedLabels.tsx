@@ -15,6 +15,7 @@ import { getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
+import { occluderRects } from '../utils/sceneOccluders';
 import { LabelBudgetRunner, worldPerPx, labelMaxWidth, type LabelMeasure } from '../overview/labelRunner';
 import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
 import { fitTitle, measureEm } from '../../../rendering/text/textLayout';
@@ -316,7 +317,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
   hierarchyMap, graphTypeVisuals, ssspResult,
 }) => {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const meshRef = useRef<THREE.Mesh>(null);
   const budgets = useLabelBudgets();
   const runnerRef = useRef(new LabelBudgetRunner());
@@ -614,7 +615,8 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         out.downEm += atlas.lineHeight * LINE_SPACING * META_SCALE;
       },
     };
-    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
+    const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names,
+      occluderRects(gl.domElement).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })));
     const mask = highlightMask.getMask();
 
     for (let k = 0; k < sel.count; k++) {

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 const subs = new Set<React.MutableRefObject<() => void>>();
 const camera = new THREE.PerspectiveCamera(50, 1600 / 900, 0.1, 1e5);
 vi.mock('@react-three/fiber', () => ({
-  useThree: () => ({ camera, size: { width: 1600, height: 900 } }),
+  useThree: () => ({ camera, size: { width: 1600, height: 900 }, gl: { domElement: document.createElement('canvas') } }),
   useFrame: (cb: () => void) => {
     const ref = useRef(cb);
     ref.current = cb;

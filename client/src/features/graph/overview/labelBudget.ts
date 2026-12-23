@@ -114,6 +114,8 @@ export interface LabelFrame {
   viewHeight: number;
   /** Box of a node's label; omitted: the point (sx, sy). */
   boxOf?: LabelBoxOf;
+  /** Overlays that cover part of the view (view px): only the selected or hovered node is labelled there. */
+  covered?: readonly LabelBox[] | null;
   /** Collision cell size, CSS px. */
   cellW: number;
   cellH: number;
@@ -199,6 +201,14 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   const n = Math.min(f.count, mark.length);
   mark.fill(0, 0, n);
   grid.reset(f.viewWidth, f.viewHeight, f.cellW, f.cellH);
+  if (f.covered) {
+    for (const r of f.covered) {
+      if (r.x1 > 0 && r.y1 > 0 && r.x0 < f.viewWidth && r.y0 < f.viewHeight) grid.take(r);
+    }
+  }
+  // A label cut by the edge of the view cannot be read, so it does not take a place in the budget.
+  const cut = (b: LabelBox) => b.x0 < 0 || b.y0 < 0 || b.x1 > f.viewWidth || b.y1 > f.viewHeight;
+  const blocked = (b: LabelBox) => cut(b) || grid.taken(b);
   const nodeBox = (i: number): LabelBox => {
     if (f.boxOf) f.boxOf(i, _box);
     else { _box.x0 = _box.x1 = f.sx[i]; _box.y0 = _box.y1 = f.sy[i]; }
@@ -225,13 +235,13 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   }
   for (let r = 0; r < n && sel < selCap; r++) {
     const i = f.order[r];
-    if (mark[i] || !eligible(i) || !(f.bits[i] & HIGHLIGHT_SEARCH_HIT) || grid.taken(nodeBox(i))) continue;
+    if (mark[i] || !eligible(i) || !(f.bits[i] & HIGHLIGHT_SEARCH_HIT) || blocked(nodeBox(i))) continue;
     push(i, TIER_SELECTION); sel++;
   }
   for (let r = 0; r < n && sel < selCap; r++) {
     const i = f.order[r];
     if (mark[i] || !eligible(i) || !(f.bits[i] & HIGHLIGHT_FOCUS_NEIGHBOUR)) continue;
-    if (grid.taken(nodeBox(i))) continue;
+    if (blocked(nodeBox(i))) continue;
     push(i, TIER_SELECTION); sel++;
   }
 
@@ -243,7 +253,7 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
       for (const shift of NAME_SHIFTS_EM) {
         names.boxOf(j, shift, _box);
         if (_box.x1 < 0 || _box.y1 < 0 || _box.x0 > f.viewWidth || _box.y0 > f.viewHeight) break; // off screen
-        if (grid.taken(_box)) continue;
+        if (blocked(_box)) continue;
         grid.take(_box);
         out.names[nn] = j;
         out.nameShiftEm[nn++] = shift;
@@ -261,7 +271,7 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
     for (let j = 0; j < c.count && nc < cCap; j++) {
       if (c.boxOf) c.boxOf(j, _box);
       else { _box.x0 = _box.x1 = c.sx[j]; _box.y0 = _box.y1 = c.sy[j]; }
-      if (grid.taken(_box)) continue;
+      if (blocked(_box)) continue;
       grid.take(_box);
       out.clusters[nc++] = j;
     }
@@ -274,7 +284,7 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   const top = Math.min(n, Math.max(0, b.budget));
   for (let r = 0; r < top && ov < overviewSlots; r++) {
     const i = f.order[r];
-    if (mark[i] || !eligible(i) || grid.taken(nodeBox(i))) continue;
+    if (mark[i] || !eligible(i) || blocked(nodeBox(i))) continue;
     push(i, TIER_OVERVIEW); ov++;
   }
 
@@ -283,7 +293,7 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   const dynCap = Math.max(0, b.dynamicBudget);
   for (let r = 0; r < n && dyn < dynCap; r++) {
     const i = f.order[r];
-    if (mark[i] || !eligible(i) || grid.taken(nodeBox(i))) continue;
+    if (mark[i] || !eligible(i) || blocked(nodeBox(i))) continue;
     push(i, TIER_DYNAMIC); dyn++;
   }
   out.count = k;
