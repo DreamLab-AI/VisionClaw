@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { watchDeviceLoss, type DeviceLossInfo } from './deviceLoss';
 import { installPipelineErrorWatch, installShaderErrorWatch, notifyRenderFault } from './renderFaults';
 import type { RendererCapabilities } from '../features/settings/config/settings';
 import { createLogger } from '../utils/loggerConfig';
@@ -21,6 +22,7 @@ interface WebGPURendererInstance extends THREE.WebGLRenderer {
   };
   init: () => Promise<void>;
   renderObject: (object: THREE.Object3D, ...rest: unknown[]) => void;
+  onDeviceLost?: (info: DeviceLossInfo) => void;
   __resizeObserver?: ResizeObserver;
 }
 
@@ -132,6 +134,8 @@ export async function createGemRenderer(defaultProps: Record<string, unknown>) {
     renderer = make(true);
     await renderer.init();
   }
+
+  watchDeviceLoss(renderer);
 
   const webgpu = backendIsWebGPU(renderer.backend);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import GraphCanvas from './GraphCanvas';
+import { DeviceLossGuard } from './DeviceLossGuard';
 import { GraphLoadOverlay } from './GraphLoadOverlay';
+import { releaseView } from '../state/heldView';
 import { createLogger } from '../../../utils/loggerConfig';
 
 class CanvasErrorBoundary extends React.Component<
@@ -21,7 +23,11 @@ class CanvasErrorBoundary extends React.Component<
           <p>The graph visualization encountered an error.</p>
           <button
             style={{ padding: '6px 16px', marginBottom: 8, cursor: 'pointer', borderRadius: 4, border: '1px solid #444', background: '#2a2a3e', color: '#c9d1d9' }}
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={() => {
+              // The held selection may be what the failed render tripped over.
+              releaseView();
+              this.setState({ hasError: false, error: null });
+            }}
           >
             Retry
           </button>
@@ -135,9 +141,11 @@ const detectTestMode = (): boolean => {
 const GraphCanvasWrapper: React.FC = () => {
     return (
         <>
-            <CanvasErrorBoundary>
-                <GraphCanvas />
-            </CanvasErrorBoundary>
+            <DeviceLossGuard>
+                <CanvasErrorBoundary>
+                    <GraphCanvas />
+                </CanvasErrorBoundary>
+            </DeviceLossGuard>
             <GraphLoadOverlay />
         </>
     );

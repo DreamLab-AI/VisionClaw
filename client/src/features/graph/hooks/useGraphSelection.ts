@@ -11,6 +11,7 @@ import {
   HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_SEARCH_HIT,
 } from '../state/highlightMask'
 import { SOURCE, writeEmphasis } from '../explore/filterRegistry'
+import { heldSelection, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
 
 export interface GraphSelectionOptions {
@@ -96,13 +97,16 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   const mask = opts.mask ?? sharedMask
   const explore = opts.explore ?? sharedExploreStore
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(heldSelection)
   const flyToTargetRef  = useRef<THREE.Vector3 | null>(null)
   const flyToLookAtRef  = useRef<THREE.Vector3 | null>(null)
   const flyToProgressRef = useRef(0)
   // Guards the click-to-focus effect so it fires once per selection CHANGE, not
   // on every graphData tick (the position stream churns graphData constantly).
-  const lastFocusedIdRef = useRef<string | null>(null)
+  // A selection carried over a canvas rebuild keeps the held camera: it does not fly.
+  const lastFocusedIdRef = useRef<string | null>(heldSelection())
+
+  useEffect(() => { trackSelection(selectedNodeId) }, [selectedNodeId])
 
   /** Resolve a node's current world position: live SAB first, static fallback. */
   const resolveNodePos = (node: GraphNode): THREE.Vector3 | null => {
