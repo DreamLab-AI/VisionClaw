@@ -62,7 +62,7 @@ window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true
 
 ### Via Command Palette
 
-Open the command palette (Ctrl+K / Cmd+K), search for the tour name:
+The palette lists no tour while the overlay is disabled. If the tour returns, register its commands again (`registerOnboardingCommands`, removed from `defaultFlows.ts`). They worked like this: open the command palette (Ctrl+K / Cmd+K), search for the tour name:
 
 - `Start Welcome Tour` — runs `welcome` flow
 - `Start Settings Tour` — runs `settings-tour` flow
