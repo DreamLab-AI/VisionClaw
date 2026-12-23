@@ -935,3 +935,60 @@ fn graph_changes_discard_node_indexed_state() {
     load(&mut engine, &graph(400, 1, 1.0, 0.5, 3.0, 92));
     assert_eq!(armed(&engine), [false; 4], "shrink");
 }
+
+/// The automatic grouping pass was switched off because Louvain read past its buffers and
+/// poisoned the context that physics shares; the notes name a node count that disagreed with
+/// the edge buffers (16,014 against 10,676). Drive the engine through those sizes and the live
+/// graph's (9,909 nodes, about 236,000 directed links), growing and shrinking, and step physics
+/// after every run. The gate runs this under memcheck, which sees reads an ordinary run hides.
+#[test]
+#[ignore = "needs GPU: run with --ignored --test-threads=1"]
+fn community_runs_leave_physics_running_as_the_graph_changes_size() {
+    let Some(g) = gpu("community_runs_leave_physics_running_as_the_graph_changes_size") else {
+        return;
+    };
+    let clustering = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+        visionclaw_gpu::ptx_loader::PTXModule::GpuClusteringKernels,
+    )
+    .expect("clustering PTX");
+    let mut engine = UnifiedGPUCompute::new_with_modules(
+        PRODUCTION_CAPACITY,
+        PRODUCTION_CAPACITY,
+        &g.ptx,
+        Some(&clustering),
+        None,
+    )
+    .expect("engine");
+    let mut params = SimulationParams::from(&PhysicsSettings::default());
+    params.warmup_iterations = 0;
+    for (n, extra, seed) in [
+        (10_676, 1.5, 61),
+        (16_014, 1.5, 62),
+        (10_676, 1.5, 63),
+        (9_909, 10.9, 64),
+    ] {
+        // Forty planted groups, so a run has something to find.
+        let graph = graph(n, 40, extra, 0.5, 3.0, seed);
+        load(&mut engine, &graph);
+        for method in ["leiden", "louvain"] {
+            let (labels, count, modularity, _, sizes, _) = match method {
+                "leiden" => engine.run_leiden_community_detection(100, 1.0, 0),
+                _ => engine.run_louvain_community_detection(100, 1.0, 0),
+            }
+            .unwrap_or_else(|e| panic!("{method} on {n} nodes: {e}"));
+            println!(
+                "{method}: {n} nodes, {} links, {count} groups, modularity {modularity:.3}",
+                graph.cols.len()
+            );
+            assert_eq!(labels.len(), n);
+            assert!(labels.iter().all(|&l| l >= 0 && (l as usize) < count));
+            assert_eq!(sizes.iter().sum::<i32>() as usize, n);
+            assert!(modularity > 0.3, "{method} on {n} nodes: {modularity}");
+            engine
+                .execute_physics_step_with_bypass(&params, true)
+                .unwrap_or_else(|e| panic!("physics after {method} on {n} nodes: {e}"));
+            let (x, y, z) = engine.get_node_positions().expect("positions");
+            assert!(x.iter().chain(&y).chain(&z).all(|v| v.is_finite()));
+        }
+    }
+}
