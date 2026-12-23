@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: ba2996527096aaa4aa8f5623881268a929069284
+verified_commit: 589d9af98ca241097bbe4c36b586f17d6c83c4a7
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -113,3 +113,9 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -
 `force_compute_actor.rs`: an initial layout when physics is stored off (ADR-2241). The constraint path is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. The constraint index and the force pass are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

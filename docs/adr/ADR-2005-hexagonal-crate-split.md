@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ba2996527096aaa4aa8f5623881268a929069284
+verified_commit: 589d9af98ca241097bbe4c36b586f17d6c83c4a7
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -658,3 +658,9 @@ No crate, workspace member or dependency between crates moved.
 `src/actors` gains one internal message, `InitialLayout`, from the GPU actor to the orchestrator (ADR-2241). No crate boundary or dependency changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

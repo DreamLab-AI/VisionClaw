@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: ba2996527096aaa4aa8f5623881268a929069284
+verified_commit: 589d9af98ca241097bbe4c36b586f17d6c83c4a7
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -308,3 +308,9 @@ An identical write no longer keeps the engine awake. The new repulsion path comp
 The amendment above says that `physics.enabled` off means no step runs, at boot included. ADR-2241 (proposed) narrows that: a graph that was never laid out first gets one initial layout, then freezes. The stored value is not changed, and no scale factor, clamp or floor was added. `docs/reference/physics-parameters.md` says the same.
 
 **The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+`force_compute_actor.rs` changes in tests only since `ba2996527`. No force, parameter or stored key changes.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: ba2996527096aaa4aa8f5623881268a929069284
+verified_commit: 589d9af98ca241097bbe4c36b586f17d6c83c4a7
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -191,3 +191,9 @@ ADR-2241 (proposed): with physics off, a graph that was never laid out first get
 - `hold_registry.rs`, `step_overrides` and the hold handlers are untouched.
 
 **The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+
+## Re-verified 2026-12-23 (review of the initial layout)
+
+Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. `hold_registry.rs`, `step_overrides`, the hold handlers and item 12 are untouched.
+
+**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
