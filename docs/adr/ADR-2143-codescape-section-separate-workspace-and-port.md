@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: ba2996527096aaa4aa8f5623881268a929069284
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -471,5 +471,11 @@ The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `docs/PROTOCOL-registry.md` gains one rule on node holds while physics is off. The frozen position wire and everything said of Codescape are unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`docs/PROTOCOL-registry.md` 0.1.32: one clause on the initial layout when physics is off (ADR-2241). The frozen position wire and everything said of Codescape are unchanged.
 
 **The decision holds.** Checked by reading the diff.

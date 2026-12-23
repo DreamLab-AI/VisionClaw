@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: ba2996527096aaa4aa8f5623881268a929069284
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -465,5 +465,11 @@ The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`:
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No behaviour changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (initial layout while physics is off)
+
+`force_compute_actor.rs`: an initial layout when physics is stored off (ADR-2241). How a hierarchical edge is recognised and ranked is unchanged.
 
 **The decision holds.** Checked by reading the diff.
