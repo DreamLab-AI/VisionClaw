@@ -31,7 +31,6 @@ pub const COHESION_REFRESH_INTERVAL: u32 = 3600;
 
 pub struct UnifiedGPUCompute {
     pub(crate) device: Device,
-    pub(crate) _context: Context,
     pub(crate) _module: Module,
     pub(crate) clustering_module: Option<Module>,
     pub(crate) stream: Stream,
@@ -302,6 +301,11 @@ pub struct UnifiedGPUCompute {
     pub(crate) compute_mask: DeviceBuffer<i32>,
     /// Number of valid entries in `compute_mask`; 0 = mask inactive (evaluate all).
     pub(crate) compute_mask_len: usize,
+
+    /// This engine's reference to the device's primary context. **Keep it the last field**: fields
+    /// drop in declaration order, and when this is the last reference its release destroys the
+    /// context, after which freeing a module or a stream of the engine faults.
+    pub(crate) _context: Context,
 }
 
 impl UnifiedGPUCompute {

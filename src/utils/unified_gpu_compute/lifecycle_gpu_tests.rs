@@ -935,3 +935,43 @@ fn graph_changes_discard_node_indexed_state() {
     load(&mut engine, &graph(400, 1, 1.0, 0.5, 3.0, 92));
     assert_eq!(armed(&engine), [false; 4], "shrink");
 }
+
+// ---------------------------------------------------------------------------
+// Teardown
+// ---------------------------------------------------------------------------
+
+/// Set in the child process of the test below.
+const LAST_HOLDER_CHILD: &str = "VISIONCLAW_TEST_LAST_HOLDER";
+
+/// An engine that is the last holder of the device's primary context frees itself cleanly: the
+/// server's last engine is one at shutdown, and a stopping compute actor's can be. A fault there
+/// kills the process, so the drop runs in a child.
+#[test]
+#[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+fn an_engine_that_holds_the_last_context_reference_drops_cleanly() {
+    if std::env::var_os(LAST_HOLDER_CHILD).is_some() {
+        cust::init(cust::CudaFlags::empty()).expect("cuInit");
+        let module = visionclaw_gpu::ptx_loader::PTXModule::VisionflowUnified;
+        let ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(module).expect("PTX");
+        let engine =
+            UnifiedGPUCompute::new_with_all_modules(1000, 1000, &ptx, None, None).expect("engine");
+        drop(engine);
+        return;
+    }
+    let name = concat!(
+        module_path!(),
+        "::an_engine_that_holds_the_last_context_reference_drops_cleanly"
+    );
+    let (_crate, name) = name.split_once("::").expect("a crate path");
+    let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([name, "--exact", "--ignored", "--test-threads=1"])
+        .env(LAST_HOLDER_CHILD, "1")
+        .output()
+        .expect("child test process");
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && stdout.contains("1 passed"),
+        "{}: {stdout}",
+        child.status
+    );
+}
