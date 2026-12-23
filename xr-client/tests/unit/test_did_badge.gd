@@ -59,6 +59,19 @@ func test_what_the_server_checked_is_said_to_be_the_servers_check():
 	await get_tree().process_frame
 
 
+# The scene once gave these labels a LabelSettings, which a Label3D does not have, so they were
+# drawn at its default size: a name across a metre of the room.
+func test_the_labels_fit_above_a_head():
+	var avatar: Node3D = await _make_avatar()
+	avatar.set_avatar_identity("Alexandra", "did:nostr:" + "a".repeat(64), AvatarScript.Proof.SERVER)
+	await get_tree().process_frame
+	for path: String in ["Head/DidBadge", "Head/Nameplate"]:
+		var label: Label3D = avatar.get_node(path)
+		assert_between(label.get_aabb().size.x, 0.1, 0.6, "%s is no wider than a person" % path)
+	avatar.queue_free()
+	await get_tree().process_frame
+
+
 func test_people_without_a_name_are_told_apart():
 	var did := "did:nostr:" + "a".repeat(60) + "1234"
 	assert_eq(AvatarScript.shown_name("XR User", did), "XR User 1234")

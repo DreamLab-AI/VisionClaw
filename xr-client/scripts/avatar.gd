@@ -125,7 +125,7 @@ func _refresh_did_badge() -> void:
 			did_badge.text = "✓ %s" % _short_did(_did)
 			did_badge.modulate = COLOR_VERIFIED
 		Proof.SERVER:
-			did_badge.text = "%s, key checked by server" % _short_did(_did)
+			did_badge.text = "%s\nkey checked by server" % _short_did(_did)
 			did_badge.modulate = COLOR_SERVER_CHECKED
 		_:
 			did_badge.text = "? %s" % _short_did(_did)
