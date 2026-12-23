@@ -19,3 +19,13 @@
    theme colour class (bg-primary, border-input, text-muted-foreground...) compiles to nothing.
    It stays below the imports: CSS drops an @import that follows any other rule. */
 @config "../../tailwind.config.js";
+
+
+/* Tailwind v4 draws a border with no colour class in the text colour (near white here); v3 used the theme's
+   border colour, which every bare `border` in the client was written for. Same layer as Tailwind's reset and
+   after it, so any border-colour utility still wins. */
+@layer base {
+  *, ::before, ::after, ::backdrop, ::file-selector-button {
+    border-color: hsl(var(--border));
+  }
+}
