@@ -76,6 +76,8 @@ impl UnifiedGPUCompute {
                 z.len()
             ));
         }
+        // The grid, if there is one, was built over the positions this replaces.
+        self.spatial_grid_current = false;
 
         if x.len() < self.allocated_nodes {
             let mut padded_x = x.to_vec();
@@ -526,6 +528,7 @@ impl UnifiedGPUCompute {
     pub fn resize_buffers(&mut self, new_num_nodes: usize, new_num_edges: usize) -> Result<()> {
         self.invalidate_node_indexed_state();
         self.graph_fingerprint = None;
+        self.spatial_grid_current = false;
 
         if new_num_nodes <= self.num_nodes && new_num_edges <= self.num_edges {
             self.num_nodes = new_num_nodes;

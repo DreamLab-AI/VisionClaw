@@ -1870,6 +1870,31 @@ mod grid_gpu_tests {
         assert!(g.spatial_grid_current, "a grid step leaves a current grid");
     }
 
+    /// While the layout is frozen no step refreshes the grid, so an upload after a grid step has to
+    /// mark it stale or a reader gets the cells of the old positions.
+    #[test]
+    fn moved_nodes_make_a_reader_rebuild_the_grid() {
+        let Some((_ctx, mut g)) = gpu() else { return };
+        g.repulsion_path_override = Some(RepulsionPath::Grid);
+        g.execute(params()).expect("execute");
+        assert!(g.spatial_grid_current);
+
+        // Every node in one place: every node in one cell.
+        let same = vec![5.0f32; N];
+        g.update_positions_only(&same, &same, &same)
+            .expect("positions");
+        g.ensure_spatial_grid().expect("grid");
+        let cells = g.max_grid_cells;
+        let (start, end) = (read(&g.cell_start, cells), read(&g.cell_end, cells));
+        let occupied: Vec<i32> = start
+            .iter()
+            .zip(&end)
+            .map(|(s, e)| e - s)
+            .filter(|&n| n > 0)
+            .collect();
+        assert_eq!(occupied, [N as i32], "the grid still holds the old cells");
+    }
+
     /// The temperature setting works however long the server has been up, and each change, reheat
     /// or new graph starts the anneal again. The decay used to run over the lifetime step counter,
     /// so after 15,000 steps at the default cooling rate it had multiplied the noise by 3e-7.

@@ -157,8 +157,9 @@ no parameter for; null means absent. The host mirror is `types.rs::ForceExtras`,
 **Repulsion path.** Each step sums the pair repulsion either through the 3x3x3 grid stencil or with
 `repulsion_all_pairs_kernel`, whichever `types.rs::RepulsionPath::choose` measured as cheaper. Both
 use the same cutoff and the same pair law (`add_pair_repulsion`), so they differ only in summation
-order. An all-pairs step skips the grid build and sort. A reader of the grid outside the step (local
-outlier factor) calls `ensure_spatial_grid` first.
+order. An all-pairs step skips the grid build and sort, and a position or graph upload marks an
+existing grid stale. A reader of the grid outside the step (local outlier factor) calls
+`ensure_spatial_grid` first.
 
 ### Temperature anneal (`g_anneal_start`)
 
