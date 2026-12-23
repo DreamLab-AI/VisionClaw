@@ -15,7 +15,7 @@ use actix::prelude::*;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -797,7 +797,12 @@ pub struct ClientCoordinatorActor {
     // Settings repository for loading/saving user filters (Oxigraph migration: ADR-11)
     settings_repository: Option<Arc<crate::adapters::SqliteSettingsRepository>>,
 
+    /// The latest display position of every node in the graph.
     position_cache: HashMap<u32, BinaryNodeDataClient>,
+
+    /// Every node id in the current graph, from the last classification snapshot. A node the
+    /// physics leaves out keeps its last position only while it is listed here.
+    graph_ids: HashSet<u32>,
 
     /// Chunks delivered to clients' mailboxes, and their bytes.
     broadcast_count: u64,
@@ -873,6 +878,7 @@ impl ClientCoordinatorActor {
             },
             settings_repository: None,
             position_cache: HashMap::new(),
+            graph_ids: HashSet::new(),
             broadcast_count: 0,
             bytes_sent: 0,
             connection_stats: ConnectionStats::default(),
@@ -992,15 +998,40 @@ impl ClientCoordinatorActor {
             arrays.knowledge_ids.len(), arrays.agent_ids.len(), arrays.ontology_class_ids.len(),
             arrays.ontology_individual_ids.len(), arrays.ontology_property_ids.len()
         );
+        // The graph state actor puts every node in exactly one class, so together they are the graph.
+        self.graph_ids.clear();
+        self.graph_ids.extend(
+            [
+                &arrays.agent_ids,
+                &arrays.knowledge_ids,
+                &arrays.ontology_class_ids,
+                &arrays.ontology_individual_ids,
+                &arrays.ontology_property_ids,
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        if arrays.loaded {
+            self.forget_removed_nodes();
+        }
         self.node_type_arrays = arrays;
     }
 
-    pub fn update_position_cache(&mut self, positions: Vec<(u32, BinaryNodeDataClient)>) {
-        for (node_id, node_data) in positions {
-            self.position_cache.insert(node_id, node_data);
-        }
+    /// Drop cached positions of nodes that have left the graph.
+    fn forget_removed_nodes(&mut self) {
+        let graph_ids = &self.graph_ids;
+        self.position_cache.retain(|id, _| graph_ids.contains(id));
+    }
+
+    /// Replace the cache with one step's positions. The physics omits a node whose position is not
+    /// finite; it keeps its last value here, but only while it is still in the graph, so a removed
+    /// node is never streamed to anyone again.
+    pub fn replace_position_cache(&mut self, positions: Vec<BinaryNodeDataClient>) {
+        self.forget_removed_nodes();
+        self.position_cache
+            .extend(positions.into_iter().map(|p| (p.node_id, p)));
         debug!(
-            "Position cache updated with {} nodes",
+            "Position cache replaced: {} nodes",
             self.position_cache.len()
         );
     }
@@ -1477,13 +1508,12 @@ impl Handler<GetClientCount> for ClientCoordinatorActor {
     }
 }
 
-/// New display positions from the physics (one full set per step, every entitled node). They
-/// replace the cache; each client then gets its own next chunk where one is due (ADR-2141).
+/// New display positions from the physics (one full set per step). They replace the cache; each client then gets its own next chunk where one is due (ADR-2141).
 impl Handler<PublishPositions> for ClientCoordinatorActor {
     type Result = ();
 
     fn handle(&mut self, msg: PublishPositions, _ctx: &mut Self::Context) -> Self::Result {
-        self.update_position_cache(msg.positions.into_iter().map(|p| (p.node_id, p)).collect());
+        self.replace_position_cache(msg.positions);
         self.pump(None);
     }
 }
@@ -2712,6 +2742,76 @@ mod tests {
     fn test_client_manager_registration() {
         let manager = ClientManager::new();
         assert_eq!(manager.get_client_count(), 0);
+    }
+
+    /// The classification of a graph whose nodes are all knowledge nodes, `private` ones unowned.
+    fn graph_of(
+        ids: std::ops::RangeInclusive<u32>,
+        private: &[u32],
+    ) -> crate::actors::messages::NodeTypeArrays {
+        use visionclaw_domain::utils::visibility_filter::NodeVisibility;
+        crate::actors::messages::NodeTypeArrays {
+            knowledge_ids: ids.collect(),
+            private_nodes: private
+                .iter()
+                .map(|&id| NodeVisibility::private_unowned(id))
+                .collect(),
+            loaded: true,
+            ..Default::default()
+        }
+    }
+
+    fn cached_ids(actor: &ClientCoordinatorActor) -> Vec<u32> {
+        let mut ids: Vec<u32> = actor.position_cache.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The cache only ever grew, so when a sync shrank the graph the old tail ids went on being
+    /// streamed to every new client, a formerly private one included.
+    #[actix::test]
+    async fn a_new_client_is_not_sent_nodes_that_have_left_the_graph() {
+        for private in [&[][..], &[9][..]] {
+            let coordinator = ClientCoordinatorActor::new().start();
+            for (ids, private) in [(0..=9, private), (0..=4, &[][..])] {
+                coordinator.do_send(UpdateNodeTypeArrays {
+                    arrays: graph_of(ids.clone(), private),
+                });
+                coordinator.do_send(PublishPositions {
+                    positions: ids.map(node).collect(),
+                });
+            }
+            let (recipients, frames) = capture_client();
+            coordinator
+                .send(RegisterClient { recipients })
+                .await
+                .unwrap()
+                .unwrap();
+            actix::clock::sleep(Duration::from_millis(50)).await;
+            assert_eq!(
+                ids_of(&frames, 0),
+                vec![0, 1, 2, 3, 4],
+                "private before: {private:?}"
+            );
+        }
+    }
+
+    /// The physics leaves out a node whose position is not finite. That node keeps its last value
+    /// while it is in the graph, and loses it when the graph drops it, whichever message is first.
+    #[test]
+    fn an_omitted_node_keeps_its_last_position_only_while_it_is_in_the_graph() {
+        let mut actor = ClientCoordinatorActor::new();
+        actor.update_node_type_arrays(graph_of(0..=4, &[]));
+        actor.replace_position_cache((0..=4).map(node).collect());
+        actor.replace_position_cache((0..=3).map(node).collect());
+        assert_eq!(cached_ids(&actor), vec![0, 1, 2, 3, 4], "node 4 is held");
+        actor.update_node_type_arrays(graph_of(0..=3, &[]));
+        assert_eq!(cached_ids(&actor), vec![0, 1, 2, 3], "node 4 was removed");
+
+        // The physics ran a last step of the old graph before it was handed the new one.
+        actor.replace_position_cache((0..=4).map(node).collect());
+        actor.replace_position_cache((0..=3).map(node).collect());
+        assert_eq!(cached_ids(&actor), vec![0, 1, 2, 3]);
     }
 
     /// Revocation: a node that turns private stops being sent to a session that may not see it AND
