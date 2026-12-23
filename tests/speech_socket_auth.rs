@@ -1360,7 +1360,7 @@ async fn the_graph_socket_moves_and_pins_nodes_only_for_those_who_may() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
     let mut accepted = Vec::new();
-    // Pinning needs a power user as well, as over HTTP.
+    // Moving and pinning both need the Editor role (ADR-2245).
     for (name, keys, kind) in [
         ("viewer", &w.viewer, "nodeDragStart"),
         ("viewer", &w.viewer, "nodePin"),
@@ -1382,7 +1382,10 @@ async fn the_graph_socket_moves_and_pins_nodes_only_for_those_who_may() {
             }
         }
     }
-    assert_eq!(accepted, [("editor", "nodeDragStart")]);
+    assert_eq!(
+        accepted,
+        [("editor", "nodeDragStart"), ("editor", "nodePin")]
+    );
 }
 
 #[actix_web::test]

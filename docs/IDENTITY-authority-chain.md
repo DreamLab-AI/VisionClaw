@@ -142,7 +142,9 @@ lattice and the last-Owner invariant atomically inside one transaction.
 Handlers that need a power user ask the same question: the `AuthenticatedUser`
 extractor (`src/settings/auth_extractor.rs`) and RAGFlow take it from
 `effective_access_level`, so a stored role decides and `POWER_USER_PUBKEYS`
-counts only for a key without one. Pinning nodes still goes by the list.
+counts only for a key without one. Pinning a node needs the Editor role, as
+moving one does; no list is consulted (ADR-2245). A signed-in Viewer may export
+what they can already read (`POST /api/graph-export`), but not share or publish.
 
 ### Who may change a shared fact
 
@@ -154,8 +156,8 @@ decision. The paths that exist, and what each one checks:
 | `POST /api/enrichment-proposals/{id}/decide`, `POST /api/broker/cases/{id}/decide`, headset signer decisions (ADR-2233) | Agent key or power user to call; without a valid signed decision nothing is written back | Verified |
 | Knowledge-elevation pull requests (`case_application.rs`), `vault apply` | A signed decision bound to the proposal | Verified |
 | `POST /api/ingest/writeback`, `POST /api/decisions/record` | Off (403 `unsigned_write_disabled`) unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`; then Admin or Owner, and Editor or above | None |
-| `/api/ontology`: `POST /graph`; `POST`, `PUT`, `DELETE` on classes; `POST`, `PUT` on properties; `POST`, `DELETE` on axioms; `POST /inference` | Admin or Owner | None: whether to refuse these by default is the owner's pending decision |
-| `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | Admin or Owner; `:summary` and `:observed` only (ADR-2015) | None for the first, same pending decision; the second replays stored decisions |
+| `/api/ontology`: `POST /graph`; `POST`, `PUT`, `DELETE` on classes; `POST`, `PUT` on properties; `POST`, `DELETE` on axioms; `POST /inference` | Off (403 `unsigned_write_disabled`) unless the same variable is `1` (ADR-2245); then Admin or Owner | None |
+| `POST /api/ontology/derived`, `POST /api/ontology/derived/regenerate` | Off in the same way (ADR-2245); then Admin or Owner; `:summary` and `:observed` only (ADR-2015) | None for the first; the second replays stored decisions |
 | Corpus sync: at boot, `POST /api/admin/sync`, `/api/files/process`, `/api/files/update_graph`, `/api/graph/update` | Admin or Owner for the routes | Not checked here: the store takes what the corpus says |
 
 Every write in the rows without a verified decision, and every corpus sync asked
@@ -195,10 +197,9 @@ Consequences, by code:
 - **Anonymous reads pass.** `public_reads_enabled` (`rbac_gate.rs:121`) *fails
   closed* structurally (absent flag ⇒ auth required) but the deployment sets it
   explicitly ⇒ every `/api` GET is public; startup logs a `warn!` (`:188`).
-- **Any authenticated pubkey is an Editor where the deployment opts in.** The
-  development compose service sets `RBAC_DEFAULT_ROLE=editor` (demo-open), so an
-  unassigned pubkey that passes NIP-98 can write the graph there. Since
-  2026-12-20 the code default for an unset or empty `RBAC_DEFAULT_ROLE` is
+- **Any authenticated pubkey is an Editor only where the deployment opts in**
+  with `RBAC_DEFAULT_ROLE=editor`. The development compose service stopped doing
+  so on 2026-12-23 (ADR-2245). Since 2026-12-20 the code default for an unset or empty `RBAC_DEFAULT_ROLE` is
   Viewer (`UserRole::default_authenticated()`, `src/models/rbac.rs`), so a
   deployment that does not set it, such as the production service, admits
   unknown signers read-only.
@@ -281,8 +282,7 @@ the socket is rejected in release; the insecure-allow branch is
   `client_messages_handler`, `mcp_relay_handler` and `multi_mcp_websocket_handler`
   resolve the bearer token to a live session. `speech_socket_handler` verifies
   NIP-98.
-- **Open-by-default posture** (RBAC_PUBLIC_READS, RBAC_ALLOW_OWNERLESS,
-  and the dev service's `RBAC_DEFAULT_ROLE=editor`) is intentional but unnamed. Needs a ratified security profile
+- **Open-by-default posture** (RBAC_PUBLIC_READS and RBAC_ALLOW_OWNERLESS) is intentional but unnamed. Needs a ratified security profile
   distinguishing single-operator from multi-tenant.
 - **OIDC parked.** Legacy ADR-040 (OIDC) is superseded-in-part by ADR-142; the
   public-key identity foundation supports both signed requests and legacy session credentials (ADR-2009). Enterprise federation remains deferred for VisionClaw (ADR-2013).

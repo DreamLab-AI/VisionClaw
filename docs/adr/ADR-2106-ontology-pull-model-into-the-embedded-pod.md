@@ -344,3 +344,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. `spawn_boot_pull` still starts once the pod state is ready.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
+
+**The decision holds.**

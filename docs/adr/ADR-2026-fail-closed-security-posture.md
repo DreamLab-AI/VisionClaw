@@ -343,3 +343,15 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+ADR-2245 tightens defaults: unsigned ontology writes are refused unless an operator allows them, and `demo-open` must also declare `PUBLIC_DEMO=read-only`. Nothing is widened by a missing flag.
+
+**The decision holds.**
+
+## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
+
+Only comments, a profile description and tests changed. No server behaviour changed.
+
+**The decision holds.**

@@ -225,3 +225,9 @@ Since `ba2996527` the actors change in one branch of the orchestrator (a failed 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. During an initial layout a held node's neighbours follow it (item 11), because steps run; once it ends, item 12 applies and they do not.
 
 **The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`position_updates.rs`: who may pin changed from the key list to the Editor role, and a read-only demo refuses drags and pins (ADR-2245). What a hold does is unchanged.
+
+**The decision holds.**

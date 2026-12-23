@@ -310,3 +310,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The `dev-auth` feature and the hygiene stub are untouched.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`security_profile.rs` gains one flag and a list of accepted values (ADR-2245). The release build check is untouched.
+
+**The decision holds.**

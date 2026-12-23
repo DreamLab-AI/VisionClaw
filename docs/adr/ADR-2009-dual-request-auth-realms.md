@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ec434f62fc6237ae92b0f56e47e763c5a76c40d1
+verified_commit: 753963027108f0aa665550f6a9f90437151cda57
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -207,3 +207,9 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 ## Re-verification — 2026-12-22 (`ec434f62f`)
 
 `src/services/nostr_service.rs`: a logout now signals the open sockets to look at their caller again (`src/services/standing.rs`). One added line; both realms and their order are unchanged. The decision holds. Checked by reading the diff, and by the socket test that logs a session out.
+
+## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
+
+`rbac_gate.rs`: exporting a graph now needs a signed-in caller rather than an Editor (ADR-2245). Both sign-in realms are unchanged.
+
+**The decision holds.**

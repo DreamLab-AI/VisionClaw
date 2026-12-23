@@ -506,7 +506,7 @@ mod tests {
     async fn revived_physics_mutations_need_a_power_user() {
         for (uri, body) in [
             ("/physics/step", serde_json::json!({})),
-            ("/physics/nodes/unpin", serde_json::json!([1, 2])),
+            ("/physics/reset", serde_json::json!({})),
         ] {
             let (anon, _) = physics_status(None, "POST", uri, body.clone()).await;
             assert_eq!(anon, StatusCode::UNAUTHORIZED, "{uri} without an identity");

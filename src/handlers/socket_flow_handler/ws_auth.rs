@@ -273,70 +273,53 @@ pub(crate) fn frame_credential(msg: &serde_json::Value) -> Option<(WsCarrier, Ws
 pub(crate) struct LayoutRefusal {
     /// `none` (not signed in), `viewer`, `editor` or `admin`.
     pub role: &'static str,
-    /// `editor`, or `power_user` when only that is missing.
+    /// `editor`, or `writable_server` on a read-only public demo, where no role is enough.
     pub requires: &'static str,
     pub message: String,
 }
 
 /// The refusal due to a caller who may not move nodes, or, when `pin`, may not
-/// pin them; `None` when they may.
+/// pin them; `None` when they may. Both need the Editor role, and a server that
+/// is not held read-only (`PUBLIC_DEMO`), as every write under `/api` does.
 pub(crate) fn layout_refusal(
     pubkey: Option<&str>,
     access: &AccessLevel,
-    is_power_user: bool,
     pin: bool,
+    read_only_demo: bool,
 ) -> Option<LayoutRefusal> {
-    let allowed = if pin {
-        may_pin(pubkey, access, is_power_user)
-    } else {
-        may_write_graph(pubkey, access)
-    };
-    if allowed {
+    let allowed = may_write_graph(pubkey, access);
+    if allowed && !read_only_demo {
         return None;
     }
-    let role = match access {
-        _ if pubkey.is_none() => "none",
-        AccessLevel::Admin | AccessLevel::PowerUser => "admin",
-        _ if may_write_graph(pubkey, access) => "editor",
-        _ => "viewer",
+    let (role, have) = if pubkey.is_none() {
+        ("none", "You are not signed in.")
+    } else if allowed {
+        let admin = access.has_permission(&AccessLevel::PowerUser);
+        (if admin { "admin" } else { "editor" }, "")
+    } else {
+        ("viewer", "Your role is Viewer.")
     };
-    if may_write_graph(pubkey, access) {
+    let need = if pin { "Pinning" } else { "Moving" };
+    if read_only_demo {
         return Some(LayoutRefusal {
             role,
-            requires: "power_user",
-            message: "Pinning nodes needs your key on the server's power-user list, and it is \
-                      not there. An administrator can add it."
-                .into(),
+            requires: "writable_server",
+            message: format!("This is a read-only demo. {need} nodes is switched off."),
         });
     }
-    let have = if role == "none" {
-        "You are not signed in."
-    } else {
-        "Your role is Viewer."
-    };
-    let need = if pin {
-        "Pinning nodes needs the Editor role and your key on the server's power-user list."
-    } else {
-        "Moving nodes needs the Editor role."
-    };
     Some(LayoutRefusal {
         role,
         requires: "editor",
-        message: format!("{have} {need} An administrator can grant it."),
+        message: format!(
+            "{have} {need} nodes needs the Editor role. An administrator can grant it."
+        ),
     })
 }
 
-/// May this socket identity change shared layout (drag)? The REST rule for
+/// May this socket identity change shared layout (drag, pin or unpin)? The REST rule for
 /// any mutation under `/api` (`RbacGate`: `WriteGraph`, so Editor or above).
 pub(crate) fn may_write_graph(pubkey: Option<&str>, access: &AccessLevel) -> bool {
     pubkey.is_some() && access.has_permission(&AccessLevel::WriteGraph)
-}
-
-/// May this socket identity pin or unpin nodes? REST's `/api/physics/nodes/pin`
-/// needs `WriteGraph` from the gate and the power-user flag
-/// (`physics_handler::pin_nodes`); the socket now asks for the same.
-pub(crate) fn may_pin(pubkey: Option<&str>, access: &AccessLevel, is_power_user: bool) -> bool {
-    may_write_graph(pubkey, access) && is_power_user
 }
 
 /// What this socket identity may be sent of a restricted broadcast. The rule
@@ -382,7 +365,6 @@ mod tests {
         Admitted {
             power: bool,
             may_write: bool,
-            may_pin: bool,
         },
     }
 
@@ -396,7 +378,6 @@ mod tests {
             Outcome::Admitted {
                 power: false,
                 may_write: false,
-                may_pin: false,
             },
         ),
         (
@@ -404,7 +385,6 @@ mod tests {
             Outcome::Admitted {
                 power: true,
                 may_write: true,
-                may_pin: true,
             },
         ),
     ];
@@ -604,7 +584,6 @@ mod tests {
             Ok(id) => Outcome::Admitted {
                 power: id.is_power_user,
                 may_write: may_write_graph(Some(&id.pubkey), &id.access),
-                may_pin: may_pin(Some(&id.pubkey), &id.access, id.is_power_user),
             },
             Err(_) => Outcome::Refused,
         }
@@ -648,8 +627,8 @@ mod tests {
     }
 
     /// The role store, not the static flag, decides what the socket may do:
-    /// a configured power user demoted to Viewer may no longer write, and an
-    /// Editor with no power-user flag may drag but not pin (as on REST).
+    /// a configured power user demoted to Viewer may no longer drag or pin, and
+    /// an Editor on no list may do both (as on REST).
     #[actix_web::test]
     async fn the_role_store_decides_socket_writes() {
         let w = world().await;
@@ -668,7 +647,6 @@ mod tests {
         .unwrap();
         assert!(id.is_power_user, "the static flag is unchanged");
         assert!(!may_write_graph(Some(&id.pubkey), &id.access));
-        assert!(!may_pin(Some(&id.pubkey), &id.access, id.is_power_user));
 
         let editor = Keys::generate();
         w.nostr
@@ -688,7 +666,6 @@ mod tests {
         .await
         .unwrap();
         assert!(may_write_graph(Some(&id.pubkey), &id.access));
-        assert!(!may_pin(Some(&id.pubkey), &id.access, id.is_power_user));
     }
 
     /// A refusal names the role the caller has and the one thing to ask for.
@@ -696,27 +673,24 @@ mod tests {
     fn a_layout_refusal_names_the_role_and_what_is_missing() {
         use AccessLevel::{Admin, Authenticated, ReadOnly};
         let key = Some("key");
-        for (who, level, power, pin, want) in [
-            (None, ReadOnly, false, false, Some(("none", "editor"))),
+        for (who, level, want) in [
+            (None, ReadOnly, Some(("none", "editor"))),
             // An anonymous socket has no right to a level it may carry.
-            (None, Admin, true, true, Some(("none", "editor"))),
-            (key, ReadOnly, false, false, Some(("viewer", "editor"))),
-            (key, ReadOnly, true, true, Some(("viewer", "editor"))),
-            (key, Authenticated, false, false, None),
-            (
-                key,
-                Authenticated,
-                false,
-                true,
-                Some(("editor", "power_user")),
-            ),
-            (key, Authenticated, true, true, None),
-            (key, Admin, false, true, Some(("admin", "power_user"))),
-            (key, Admin, false, false, None),
+            (None, Admin, Some(("none", "editor"))),
+            (key, ReadOnly, Some(("viewer", "editor"))),
+            (key, Authenticated, None),
+            (key, Admin, None),
         ] {
-            let got = layout_refusal(who, &level, power, pin);
-            let named = got.as_ref().map(|r| (r.role, r.requires));
-            assert_eq!(named, want, "{who:?} {level:?} power={power} pin={pin}");
+            for (pin, verb) in [(false, "Moving nodes"), (true, "Pinning nodes")] {
+                let got = layout_refusal(who, &level, pin, false);
+                let named = got.as_ref().map(|r| (r.role, r.requires));
+                assert_eq!(named, want, "{who:?} {level:?} pin={pin}");
+                assert!(got.is_none_or(|r| r.message.contains(verb)));
+                // A read-only demo refuses every role.
+                let demo = layout_refusal(who, &level, pin, true).expect("refused");
+                assert_eq!(demo.requires, "writable_server", "{who:?} {level:?}");
+                assert!(demo.message.contains(verb), "{}", demo.message);
+            }
         }
     }
 

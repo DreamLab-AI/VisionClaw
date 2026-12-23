@@ -108,7 +108,7 @@ fails fast rather than fall back to an insecure default.
 | `VISIONCLAW_TRUSTED_PROXIES` | string (CSV) | `""` | Addresses or networks (`172.18.0.0/16`) of proxies, besides loopback, that `X-Forwarded-For` is looked through to find the client for rate limits. Behind the Cloudflare tunnel, name `cloudflared` here, or all its visitors share one limit. |
 | `MANAGEMENT_API_KEY` | string | *required in prod* | Bearer key for the management API. |
 | `POWER_USER_PUBKEYS` | string (CSV) | `""` | Nostr pubkeys granted elevated control-surface rights. |
-| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` | `1` or unset | unset (off) | Enables `POST /api/ingest/writeback` and `POST /api/decisions/record`, which change shared knowledge without a human-signed decision. Any value but `1` leaves both refusing with 403 `unsigned_write_disabled`. |
+| `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES` | `1` or unset | unset (off) | Enables `POST /api/ingest/writeback`, `POST /api/decisions/record` and the `/api/ontology` writes to stored facts, which change shared knowledge without a human-signed decision (ADR-2245). Any value but `1` leaves them refusing with 403 `unsigned_write_disabled`. |
 | `MOCK_AGENTS` | boolean | `false` | Dev-only: serve synthetic agents. Never enable in production. |
 
 ---
