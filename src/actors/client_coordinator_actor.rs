@@ -3325,18 +3325,15 @@ mod tests {
     /// sets are read from the new graph. It used to notify before forwarding the change.
     #[actix::test]
     async fn a_replaced_graph_is_the_one_the_coordinator_is_told_about() {
-        use crate::actors::graph_service_supervisor::{
-            GraphServiceSupervisor, SetClientCoordinatorAddr,
-        };
+        use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
         use crate::adapters::oxigraph_graph_repository::OxigraphGraphRepository;
         let store = Arc::new(oxigraph::store::Store::new().unwrap());
-        let supervisor =
-            GraphServiceSupervisor::new(Arc::new(OxigraphGraphRepository::from_store(store)))
-                .start();
         let coordinator = ClientCoordinatorActor::new().start();
-        supervisor.do_send(SetClientCoordinatorAddr {
-            addr: coordinator.clone(),
-        });
+        let supervisor = GraphServiceSupervisor::new(
+            Arc::new(OxigraphGraphRepository::from_store(store)),
+            coordinator.clone(),
+        )
+        .start();
         coordinator.do_send(SetGraphServiceAddress {
             addr: supervisor.clone(),
         });
