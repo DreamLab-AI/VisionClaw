@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.12
+version: 0.1.13
 status: draft-for-ratification
 changelog:
+  - "0.1.13 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.12 (2026-12-23): The boot-time profile assertion (ADR-2038) is described as built throughout; decision traces and KPI lineage need a power user under public reads."
   - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
   - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
@@ -50,7 +51,7 @@ shipped posture — that gap is called out in Known divergences.
 | `ALLOW_INSECURE_DEFAULTS` / `--allow-skip-auth` | Dev auth relaxations | Same release refusal as above | `src/main.rs:105-150` |
 | `APP_ENV` | Production signal; drives strict env validation & CORS lockdown | unset ⇒ non-production (permissive) | `src/main.rs:72-90`, `src/main.rs:957` |
 | `RBAC_OWNER_PUBKEY` | Bootstrap the Owner role at startup | unset ⇒ no owner bootstrapped | `src/main.rs:738`, `src/services/role_store.rs` (`bootstrap_owner_from_env`) |
-| `POWER_USER_PUBKEYS` | Legacy pubkeys mapped to `Admin` when unassigned | unset ⇒ no power users | `src/services/role_store.rs:194-203` |
+| `POWER_USER_PUBKEYS` | Legacy pubkeys mapped to `Admin` when unassigned | unset ⇒ no power users | `src/services/role_store.rs:512-527` (`effective_role`) |
 | `VISIONCLAW_DEV_TOKEN` | Dev session token (`.env:197`) | dev builds only | `.env:197` |
 | `RUVECTOR_PG_CONNINFO` | ADR-2133 memory cloud: libpq conninfo for the RuVector sidecar; use the SELECT-only `ruvector_reader` role. Sessions also force `default_transaction_read_only=on` | unset ⇒ `/api/memory-cloud*` answer 503 (disabled) | `src/services/memory_cloud_service.rs:41,56` |
 | `MEMORY_CLOUD_EXCLUDE_NAMESPACES` | ADR-2133 privacy exclusion: namespaces (globs) never sampled, searched, counted or named on the wire | `personal-context`; an empty value keeps the default (fail-closed) | `crates/visionclaw-memory-cloud/src/config.rs:18,201` |
@@ -73,7 +74,7 @@ optionality are governed structurally, not by these named vars (see divergences)
   single-tenant profiles declare. Unrecognised values (including `admin`/`owner`) fail
   closed to `viewer` — the env var can narrow access, never widen it.
 - Any error in role lookup **fails closed to `Viewer`**, never up
-  (`src/services/role_store.rs:204-208`).
+  (`src/services/role_store.rs:523-526`).
 - `/api` gate policy (`rbac_gate.rs:144-190`): public allowlist
   (`/api/auth/*`, health probes); `/api/client-logs` needs any signed-in user;
   `/api/admin/*` needs `Admin` for every method; safe reads public iff `RBAC_PUBLIC_READS`; mutations need
@@ -158,7 +159,7 @@ public address.
 
 ### Pubkey visibility filter (landing 2026-08-31)
 
-Default **ON**: `parse_visibility_flag` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:34`) is the single reader, consulted through `filter_enabled()` (`:46`) by every position path (the live stream and a client's catch-up chunk, `client_coordinator_actor.rs:513`, `:539`) and by the agent-action fan-out (`:471`). The
+Default **ON**: `parse_visibility_flag` (`crates/visionclaw-domain/src/utils/visibility_filter.rs:34`) is the single reader, consulted through `filter_enabled()` (`:46`) by every position path (the live stream and a client's catch-up chunk, `client_coordinator_actor.rs:657`, `:684`) and by the agent-action fan-out (`:614`). The
 pure drop-set logic (`visibility_filter.rs`) is fail-closed: a missing session
 pubkey drops every private node, yielding a public-only graph. Public nodes are
 unaffected, so default-on is behaviour-neutral for all-public deployments.

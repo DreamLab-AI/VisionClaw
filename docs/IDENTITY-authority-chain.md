@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.7
+version: 0.1.8
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.8 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.7 (2026-12-23): handlers take power-user standing from the stored role; one table lists every path that changes a shared fact and the authority it checks."
   - "0.1.6 (2026-12-22): no header names the caller: `X-Nostr-Pubkey` is not read; `/api/client-logs` needs a signed-in user."
   - "0.1.4 (2026-12-21): WebSocket token items brought to the code (ADR-2044, ADR-2058); Agentbox items closed."
@@ -129,7 +130,7 @@ a Viewer→ReadOnly — this is what actually denies Viewer writes
 (`rbac_gate.rs:372`–`:373` test assertions in
 `writes_are_gated_at_write_graph_not_mere_authenticated`, `:359`).
 
-`effective_role` (`role_store.rs:194`) resolves precedence: explicit row →
+`effective_role` (`role_store.rs:512`) resolves precedence: explicit row →
 `Admin` for a legacy power user (`POWER_USER_PUBKEYS`, `nostr_service.rs:134`) →
 else the configured default, `UserRole::default_authenticated()` = **Viewer**
 when `RBAC_DEFAULT_ROLE` is unset or empty (it was Editor until 2026-12-20). It **fails closed to

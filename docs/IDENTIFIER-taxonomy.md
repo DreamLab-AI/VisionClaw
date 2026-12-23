@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.3
+version: 0.1.4
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.4 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.1.3 (2026-10-30): PROPOSED only, nothing implemented. ADR-2157 and ADR-2161 add a Proposed section: the urn:visionclaw:room:nip29-<32 hex> form, its single mint room_from_group() and room binding registry, and the urn:visionclaw:dataspace:<node-key-hex>:<space-id> grammar (the node key held by agentbox only; audit round 2 recorded). Current state, Invariants and verified_commit are untouched. Drafted against e74bcddc7."
   - "0.1.2 (2026-09-06): Remediation — 2026-09-05 section: Wave 3 ADRs (2094–2101, 2061, 2071, 2085; proposed 2102–2105) and the ledger/diagram re-verification landed in 2cf222406 — re-verified at "
   - "0.1.1 — corrected presence_actor room-URN citation (test, not live emission), Invariant 6 debug_assert/release-truncation caveat, qualityScore CURIE-in-comment framing"
@@ -120,24 +121,24 @@ below — see Known divergences for the ADR-074-D2'/125 reconciliation.
 ### 4. Wire node-ID — sequential `u32` with type flag bits (live protocol)
 
 Live nodes on Protocol V3 (52B/node) carry a compact `u32` ID, not a URN.
-Layout (`src/utils/binary_protocol.rs:14-26`):
+Layout (`src/utils/binary_protocol.rs:14-25`):
 
 | Bits | Mask/flag | Meaning |
 |------|-----------|---------|
 | 31 | `AGENT_NODE_FLAG = 0x80000000` | agent node |
 | 30 | `KNOWLEDGE_NODE_FLAG = 0x40000000` | knowledge node |
-| 26–28 | `ONTOLOGY_TYPE_MASK = 0x1C000000` | ontology subtype (only when `GraphType::Ontology`): `0x04000000` Class, `0x08000000` Individual, `0x10000000` Property (`:20-22`) |
+| 26–28 | `ONTOLOGY_TYPE_MASK = 0x1C000000` | ontology subtype (only when `GraphType::Ontology`): `0x04000000` Class, `0x08000000` Individual, `0x10000000` Property (`:19-21`) |
 | 0–25 | `NODE_ID_MASK = 0x03FFFFFF` | the ID, 0 … 67,108,863 (2²⁶−1) |
 
 IDs are sequential `u32` from a `NEXT_NODE_ID` atomic counter. Every encoder
-branch routes through `enforce_wire_id_bounds` (`:167-188`), which masks the ID
-into wire range via `remap_wire_id` (`:199-201`) and, on overflow, emits an
+branch routes through `enforce_wire_id_bounds` (`:182`), which masks the ID
+into wire range via `remap_wire_id` (`:214-216`) and, on overflow, emits an
 `error!` naming the class and both IDs. This holds in **all** builds, the
-untyped fallback branch included (`:445`); the retained
-`debug_assert!(node_id <= NODE_ID_MASK)` (`:168-175`) is a development aid that
+untyped fallback branch included (`NodeClassFlags::stamp`, `:427`); the retained
+`debug_assert!(node_id <= NODE_ID_MASK)` (`:183-189`) is a development aid that
 fails fast at the offending call site, not the bound itself — ADR-2024,
 ADR-2070. An over-range ID is still masked (and therefore aliases another node),
-but it is never silent. Decode strips via `& NODE_ID_MASK` (`:227-229`). This is
+but it is never silent. Decode strips via `& NODE_ID_MASK` (`get_actual_node_id`, `:242-244`). This is
 an **ephemeral render-plane ID** — it maps to a durable `urn:visionclaw:kg:*` in
 the graph store, not the reverse.
 
@@ -273,7 +274,7 @@ ADR-2021 is partial against universal constructor use: direct provenance formatt
 
 ## Wire capacity closeout — 2026-09-04
 
-ADR-2024's release overflow warning belongs to the typed flag setters. **Resolved since — ADR-2070 (2026-09-05):** the untyped branch no longer debug-asserts and passes the ID through unchanged; it calls the same `enforce_wire_id_bounds` as the five typed branches (`src/utils/binary_protocol.rs:445`), so all six log `error!` and mask in release. **Still open:** shared 26-bit masks do not prove allocator safety or generation consistency, and reconnect mapping evidence per class is still required; see [estate wire review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/rendered-state.md#wire-identifier-overflow-coverage).
+ADR-2024's release overflow warning belongs to the typed flag setters. **Resolved since — ADR-2070 (2026-09-05):** the untyped branch no longer debug-asserts and passes the ID through unchanged; it calls the same `enforce_wire_id_bounds` as the five typed branches (`NodeClassFlags::stamp`, `src/utils/binary_protocol.rs:427`), so all six log `error!` and mask in release. **Still open:** shared 26-bit masks do not prove allocator safety or generation consistency, and reconnect mapping evidence per class is still required; see [estate wire review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/rendered-state.md#wire-identifier-overflow-coverage).
 
 ## Remediation — 2026-09-05
 

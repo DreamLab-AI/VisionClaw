@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.8
+version: 0.4.9
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.9 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.4.8 (2026-12-21): Workspace count is 19 members (visionclaw-backup added); query-string token note corrected; Agentbox item removed."
   - "0.4.7 (2026-11-23): Jev note corrected: VISIONCLAW_JEV_ALLOW_CLOUD defaults to 0 since the 2026-11-16 owner ruling (local-only items fall back unless the backend is declared local), not 1. Known divergences: Oxigraph backup tool and periodic checkpoint are on main (ADR-2103). No invariant changed. Verified at 4900ec60b."
   - "0.4.6 (2026-11-07): crate census corrected: eighteen workspace members (Cargo.toml:2-21), visionclaw-splat (ADR-2170, a leaf) added to the list and to layer_direction.rs ALLOWED, where its absence had failed the rust-cpu gate. Citation refresh; no invariant changed."
@@ -167,12 +168,12 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:265`, `impl Actor` at `:650`), started
+(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:653`), started
 at `src/app_state.rs:864-871` over the Oxigraph-backed repository. It starts
 its children in `start_children` and owns the position-broadcast path:
-`GraphStateActor` (`graph_state_actor.rs:834`) →
-`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1084`) →
-`ClientCoordinatorActor` (`client_coordinator_actor.rs:1151`) for WebSocket push
+`GraphStateActor` (`graph_state_actor.rs:689`) →
+`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1063`) →
+`ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
 (`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
 `AppState`: `MetadataActor` (`:857`), `AgentBeamActor` (`:737`, fans 0x23 agent
@@ -266,7 +267,7 @@ kernels are Partial — see divergences.
 The canonical node-data encoder is `src/utils/binary_protocol.rs` in the webxr
 crate. One **52-byte** `WireNodeDataItemV3` frame, version byte `0x03`,
 `centrality@48`, stride 52 (`struct WireNodeDataItemV3` at
-`src/utils/binary_protocol.rs:41-51`, `WIRE_V3_ITEM_SIZE == 52` at `:72-82`).
+`src/utils/binary_protocol.rs:40-50`, `WIRE_V3_ITEM_SIZE == 52` at `:69-90`).
 The `visionclaw-protocol` crate's own `binary_protocol` module was removed as a
 stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
@@ -392,7 +393,7 @@ default via compose**: the structural code default for `RBAC_PUBLIC_READS` is
 sets `RBAC_PUBLIC_READS=1`, `:94` sets `RBAC_ALLOW_OWNERLESS=1`, and an unassigned
 authenticated pubkey resolves to `Editor` — the resolution is
 `UserRole::default_authenticated()` (`src/models/rbac.rs:70`), reached from
-`parse_default_role` for both unset and empty (`role_store.rs:197-198`).
+`parse_default_role` for both unset and empty (`role_store.rs:296-297`).
 `PUBKEY_VISIBILITY_FILTER` defaults `1` in compose (`:107`); the code-level demo
 read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
 

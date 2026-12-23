@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.38
+version: 0.1.39
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.39 (2026-12-23): line citations refreshed on the merged tree; no rule changed. Only the citations by symbol name were rechecked; other line numbers here may be older."
   - "0.1.38 (2026-12-23): one press state per hand with one owner until release (ADR-2033 note); node size per volume; labels for every visible volume, clear of their nodes; node menu, hover and teleport in every box; HUD summon and arrival cue; no two-hand turn inside a room; reduced-motion teleport cut; brighter memory cloud; grey for community id 0 (none, or the first one found). Headless GUT and software-GL evidence only, no headset."
   - "0.1.37 (2026-12-22): Approve and Deny in the case panel take a second press on the same button within 6 seconds (ADR-2033 note). Headless GUT evidence only, no headset."
   - "0.1.36 (2026-12-21): Invariant 4 holds for every ray-driven button (ADR-2033): the radial menu and the five buttons HUD.tscn declares fire on press; the hand that clicks the menu stays claimed until its trigger is released. Headless GUT evidence only, no headset."
@@ -855,15 +856,15 @@ new MultiMesh was added and the draw-call count is unchanged.
   (unverified on a headset). The near
   cylinders keep their world width.
 - **No silent edge cap (D2, P4).** Each volume asks for its own edge count
-  (`edge_count_for_mask`, `rust/src/binary_protocol.rs:2437`), bounded by
+  (`edge_count_for_mask`, `rust/src/binary_protocol.rs:2547`), bounded by
   `OverviewLod.EDGE_DRAW_CEILING` = 20 000 (`scripts/overview_lod.gd:38`). The
   ceiling is the PRD-008 triangle budget, not a buffer size: ribbons are 2
   triangles each, and `lod::scene_triangle_estimate` pins the scene at ≤ 97k with
   this many. The drawn MultiMesh buffers are sized from what was packed each frame.
-  `ConnectionVolumeSource.dropped_edges` (`scripts/connection_volume_source.gd:179`)
+  `ConnectionVolumeSource.dropped_edges` (`scripts/connection_volume_source.gd:224`)
   counts both causes, the ceiling and edges whose end is not drawn.
-  `GraphScene._update_edge_readout` (`scripts/graph_scene.gd:1782`) shows
-  "Edges N of M drawn" in the HUD header (`EdgeBadge`, `scripts/hud.gd:439`,
+  `GraphScene._update_edge_readout` (`scripts/graph_scene.gd:1918`) shows
+  "Edges N of M drawn" in the HUD header (`EdgeBadge`, `scripts/hud.gd:508`,
   `set_edge_readout` `:2266`) whenever any are dropped, and touches the HUD only
   when a count changes. M counts the edges with both ends inside a shown volume's
   class mask (knowledge↔knowledge, ontology↔ontology, codescape); an edge between
@@ -890,7 +891,7 @@ new MultiMesh was added and the draw-call count is unchanged.
   draw that edge at `grey_alpha` 0.3 of its alpha (`materials/edge_flow.gdshader:23`).
   The stride is still 16 (Invariant 3).
   - **Writers.** The received `nodeFilter` now writes FILTERED_OUT in
-    `refresh_filter` (`rust/src/render_store.rs:2552`) instead of removing nodes. `HighlightWriter` (`scripts/highlight_writer.gd:37`)
+    `refresh_filter` (`rust/src/render_store.rs:2624`) instead of removing nodes. `HighlightWriter` (`scripts/highlight_writer.gd:37`)
     writes the other bits from the scene, deduplicated:
     - selection and its direct neighbours (≤ 64, found in one Rust pass,
       `neighbours_of`) on select and clear (`graph_scene.gd:2009`);
@@ -898,7 +899,7 @@ new MultiMesh was added and the draw-call count is unchanged.
       tested every fourth frame (`GraphScene._update_hover`, about 1.5 ms at 13,000 nodes),
       in any drawn volume, silently;
     - query variables as search hits at the label cadence (`graph_scene.gd:1973`).
-  - **Greyed nodes** get no label (`rank_label_candidates`, `render_store.rs:1549`)
+  - **Greyed nodes** get no label (`rank_label_candidates`, `render_store.rs:1553`)
     and no hull (`render_store.rs:2631`), and are not search hits.
   - **What still removes** (ADR-2183 D4): the fold plan (`fold_hidden`), the server
     visibility filter, the server-side `nodeFilter.enabled` ("Filter on server
@@ -915,7 +916,7 @@ new MultiMesh was added and the draw-call count is unchanged.
   ring, the selection marks and the labels read the same value. Links end at node
   centres and use no radius.
 - **Label budget (D5).** Labels are chosen by priority, not proximity
-  (`GraphScene._update_proximity_labels`, `scripts/graph_scene.gd:1868`;
+  (`GraphScene._update_proximity_labels`, `scripts/graph_scene.gd:2046`;
   `scripts/label_budget.gd`).
   - **Candidates.** For every visible, online volume, up to 192 of its own nodes within
     1.5 m, in that volume's frame. The class filter runs before the cap
@@ -950,7 +951,7 @@ new MultiMesh was added and the draw-call count is unchanged.
     is still drawn.
   - The memory cloud's 8 000 sprites and 32 hulls are already reported ("Memory:
     drawn of sampled") or bounded by design.
-  - `HIGHLIGHT_MAX` 16 selection markers (`graph_scene.gd:238`); `TOP_LABELS_COUNT`
+  - `HIGHLIGHT_MAX` 16 selection markers (`graph_scene.gd:241`); `TOP_LABELS_COUNT`
     10, `EXPAND_LIMIT` 25, `QUERY_PREVIEW_LIMIT` 24 and `PLANE_LIMIT` 24 bound
     menus and results, not the graph draw.
 - **Evidence and what is unverified.** All evidence is headless GUT and Rust tests
@@ -1135,7 +1136,7 @@ equals a fresh build, and it arrives on this branch by merging feat/gv-menus
   (`test_hud_ia.gd`), including Query with the keyboard open. The GL-metrics HUD fit
   gate in CI is the real check of rendered text and was not run here. `_show_tab(<page id>)` still
   opens any page by id, together with its section and rail entry (`hud.gd:1918`). A
-  section remembers the page last shown in it (`_show_section`, `hud.gd:1938`).
+  section remembers the page last shown in it (`_show_section`, `hud.gd:2016`).
 - **XR placement** (`hud_ia.gd:44` `XR_PAGES`). Every page sits in exactly one
   section. Each rail label and group name is either one of that section's
   `ia.json` subsections or listed as headset-only (`XR_ONLY`). A GUT test pins both.
@@ -1164,9 +1165,9 @@ equals a fresh build, and it arrives on this branch by merging feat/gv-menus
   - Label text size: 0.75–2×. It scales `Label3D.pixel_size` and the detail offset,
     and widens the label collision grid with the text.
   - Gaze dwell: 400–800 ms in 100 ms steps, set in the Rust selection arbiter
-    (`rust/src/selection.rs:267` `set_dwell_ms`, clamped to its band).
+    (`rust/src/selection.rs:280` `set_dwell_ms`, clamped to its band).
   - Haptics on or off. It gates every controller pulse, including the beat-tap pulse.
-  - The stored values are re-applied on boot (`graph_scene.gd:2062`).
+  - The stored values are re-applied on boot (`graph_scene.gd:2236`).
   - Reduce motion, Low-cost visuals and the VisionClaw colour mode now persist too.
     An explicit `XR_REDUCED_MOTION` / `XR_VISUAL_QUALITY` launch value still wins.
   - Under GUT these view preferences are inert unless a test sets
@@ -1231,17 +1232,17 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   | Menu or A/X | node in any VisionClaw box | node menu, placed at the node in its own box; relations and expansion follow that box's connection. Empty space opens the top-labels teleport list; a Codescape node says the menu is not available there | `graph_scene.gd` `_open_radial_on_target` |
   | Trigger (on at 0.7, off below 0.4, once per press) | HUD or radial menu | button press; never reaches the boxes | `graph_scene.gd` `_update_presses`, `resolve_trigger` |
   | Trigger | agent body (ray within 5 cm), nearer than any node or link | select the agent; the node behind is neither selected nor grabbed. With no node or link under the ray an agent is picked within 20 cm | `graph_scene.gd` `trigger_pick`, `selection.rs` |
-  | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:350` `apply_trigger` |
-  | Trigger | node in any visible, online box | select it (in the knowledge box the node the Rust drag holds is the selection), focus its box, highlight it, its links and their counterparts; label from that box's own connection on the HUD status line and above the node | `graph_scene.gd:370` `select_volume_node` |
+  | Trigger | drawn link, nearer than any node | follow it: the far end's box (the end farther from the hit, `link_picker.gd` `far_end`) is focused, its node selected, the box brought to the front, the link and both ends highlighted | `graph_scene.gd:530` `apply_trigger` |
+  | Trigger | node in any visible, online box | select it (in the knowledge box the node the Rust drag holds is the selection), focus its box, highlight it, its links and their counterparts; label from that box's own connection on the HUD status line and above the node | `graph_scene.gd:552` `select_volume_node` |
   | Trigger | node in a VisionClaw box (knowledge or ontology) | as above, and the node drag also runs for that hand, to that box's connection and through that box's Content transform (ADR-2172); a Codescape node only selects (E9) | `graph_scene.gd` `claim_blocks_drag`, `_begin_grab` |
   | Trigger | box frame, no node under the ray | focus the box (same as HUD `volume_focus:<id>`); in a VisionClaw box the Rust drag may still catch a node within its 5 cm tube | `graph_scene.gd` `trigger_pick` |
   | Grip squeezed near the HUD panel | HUD | carry the HUD (wins first). A hand already closed when it arrives does not, nor does any hand while a box grip is pending or held | `_update_hud_grab` |
-  | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:566` `begin_box_grip` |
-  | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:604` `drive_box_grip` |
+  | Grip, one hand, held 0.15 s | corner handle (ray within 4 cm) | resize the box, symmetric about its origin | `graph_scene.gd:751` `begin_box_grip` |
+  | Grip, one hand, held 0.15 s | box frame | move that one box with the grabbed ray point; it keeps its rotation and leaves its ring slot | `graph_scene.gd:788` `drive_box_grip` |
   | Both grips | anywhere in the ring view; refused inside an entered or changing room | move, turn and scale the whole arrangement; a held box blocks it, and a second grip inside the 0.15 s grace gives the press to it | `_update_two_hand_manip` |
   | HUD Session **Front** | focused box | eases to the 0° slot over 0.35 s; the box there takes the vacated slot; unit scale always | `volume_arrangement.gd:208` `bring_to_front` |
-  | HUD Graph **Reset Layout** | all boxes | ring slots and default bounds restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:631` `reset_volume_layout` |
-  | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1381` `enter_volume_space`, `space_portals.gd:301` `enter` |
+  | HUD Graph **Reset Layout** | all boxes | ring slots and default bounds restored (local, for any focused volume), then the gated physics reset | `graph_scene.gd:815` `reset_volume_layout` |
+  | HUD Session **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a 6 × 3 × 6 m room centred on the user and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
 
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**
   - **Same nodes.** Knowledge and ontology are two filtered views of one `visionclaw` connection and one render store: a node has one wire id, sits in exactly one volume (class mask `0b0001` or `0b0010`), and is simulated once by the server. A drag therefore maps to the server exactly as before: `nodeDragStart/Update/End` for that id, on the volume's own connection. The server's drag handler takes only the id and a position, with no volume or class parameter.

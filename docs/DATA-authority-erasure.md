@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.5
+version: 0.2.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.6 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
   - "0.2.5 (2026-12-23): What becomes of audio and transcripts is stated, Codescape's timeline file included. Regenerating the derived graphs keeps `:observed` (ADR-2015)."
   - "0.2.4 (2026-12-21): Oxigraph recovery: measured RPO and RTO figures with their limits, and the per-graph restore policy (ADR-2103 Decision items 2 and 4). No invariant changed; the figures are measured, not ratified."
   - "0.2.3 (2026-11-23): Backup-coverage bullet corrected: the visionclaw-backup tool and the periodic Oxigraph checkpoint are on main since 4f02b817c (2026-11-16), checkpointing is on by default in compose, and the host runs a nightly backup timer; the earlier text said both were unmerged. No invariant changed. Verified at 4900ec60b."
@@ -77,7 +78,7 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   (`visibility_filter.rs:11-14,74`).
 - **Audit/RBAC.** Role store resolves the effective role with precedence
   explicit-assignment → power-user-Admin → default `Editor`, failing closed to
-  `Viewer` on any error (`role_store.rs:188-199`).
+  `Viewer` on any error (`role_store.rs:512-527`, `effective_role`).
 
 ### Speech: what is kept, logged and sent out
 
@@ -161,7 +162,7 @@ distributed transaction and no compensating-action framework in code.
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
   Only the recorded creator may delete (`delete_owned`). **Accepted (2026-11-06):** a
-  share is the creator's own view, frozen (`caller_view` at `src/handlers/graph_export_handler.rs:111`),
+  share is the creator's own view, frozen (`caller_view` at `src/handlers/graph_export_handler.rs:154`),
   so it carries every node the creator could see, private ones included, and any
   authenticated holder of the link reads them (`get_shared_graph`, `:217-260`). That is the
   sharer's choice, the same as mailing an export, not a visibility leak; the register row is
@@ -182,7 +183,7 @@ distributed transaction and no compensating-action framework in code.
   (`docker-compose.unified.yml:93`) and
   `RBAC_ALLOW_OWNERLESS: "${RBAC_ALLOW_OWNERLESS:-1}"` (`:94`). An unassigned
   authenticated pubkey then resolves to `Editor` via `effective_role`
-  (`role_store.rs:359`). The open posture is ADR-2027's deliberate demo default
+  (`role_store.rs:512`). The open posture is ADR-2027's deliberate demo default
   and stays; corrected here (ADR-2069, ADR-2070 pass; raised by estate ADR-2087)
   because this document previously described the *code* default as open, which
   contradicted `docs/SECURITY-profiles.md`.
