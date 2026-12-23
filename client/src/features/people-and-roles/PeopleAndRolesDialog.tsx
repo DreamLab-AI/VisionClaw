@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -20,15 +20,17 @@ import { confirmation, OWNER_ONLY, ROLE_SUMMARY, ROOMS, WITHOUT_A_ROLE } from '.
 import { fetchPairedHeadsets, type Assignment, type Me } from './rolesApi';
 import type { Change, RoleAdmin } from './useRoleAdmin';
 
+// The theme's field border, focus ring and primary button are too faint on this background (1.4:1,
+// 3:1 and 3.5:1), so the controls that decide access use stronger ones.
 const FIELD =
-  'rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
+  'rounded-md border border-slate-500 bg-background px-2 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-60';
 const BUTTON =
-  'rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50';
 const PRIMARY =
-  'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+  'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50';
 
 const DANGER =
-  'rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400';
 
 /** A change as asked for on this screen. */
 interface Request extends Change {
@@ -49,11 +51,17 @@ function when(seconds: number): string {
 }
 
 const Person: React.FC<{ pubkey: string; me: Me; headsets: string[] }> = ({ pubkey, me, headsets }) => {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   const short = shortNpub(pubkey);
-  const copy = () => {
-    void navigator.clipboard?.writeText(npubOf(pubkey)).then(() => setCopied(true), () => setCopied(false));
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(npubOf(pubkey)); // Absent on a page that is not secure.
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
   };
+  const copyText = copied === null ? 'Copy' : copied ? 'Copied' : 'Could not copy';
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="whitespace-nowrap font-mono text-xs" title={npubOf(pubkey)}>{short}</span>
@@ -63,11 +71,11 @@ const Person: React.FC<{ pubkey: string; me: Me; headsets: string[] }> = ({ pubk
       )}
       <button
         type="button"
-        onClick={copy}
-        aria-label={`Copy the full key of ${short}`}
-        className="text-[11px] text-muted-foreground underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => void copy()}
+        aria-label={`${copyText} the full key of ${short}`}
+        className="text-[11px] text-muted-foreground underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copyText}
       </button>
     </div>
   );
@@ -78,10 +86,15 @@ const RoleRow: React.FC<{
   me: Me;
   headsets: string[];
   busy: boolean;
+  /** Counts questions answered no. */
+  cancelled: number;
   onChange: (change: Request) => void;
-}> = ({ row, me, headsets, busy, onChange }) => {
+}> = ({ row, me, headsets, busy, cancelled, onChange }) => {
   const [chosen, setChosen] = useState<Role>(row.role);
-  useEffect(() => setChosen(row.role), [row.role]);
+  // A choice that was cancelled or refused must not stay looking like the role the person has.
+  useEffect(() => {
+    if (!busy) setChosen(row.role);
+  }, [row.role, busy, cancelled]);
   const short = shortNpub(row.pubkey);
   const mayChange = canModify(me.role, row.role);
   const by =
@@ -205,6 +218,8 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
   const [keyError, setKeyError] = useState<string | null>(null);
   const [newRole, setNewRole] = useState<Role>('viewer');
   const [pending, setPending] = useState<Request | null>(null);
+  const [cancelled, setCancelled] = useState(0);
+  const keyInput = useRef<HTMLInputElement>(null);
   const roleSelect = useRef<HTMLSelectElement>(null);
   const asker = useRef<HTMLElement | null>(null);
   const messages = useRef<HTMLDivElement>(null);
@@ -215,15 +230,32 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
     return dismiss;
   }, [read, dismiss]);
 
+  /** Back to the control that asked or, if the change has disabled or removed it, near it. */
+  const returnFocus = useCallback(() => {
+    const button = asker.current as HTMLButtonElement | null;
+    const near = button?.closest('tr')?.querySelector('select');
+    const target = [button, near].find((el) => el?.isConnected && !el.disabled);
+    (target ?? messages.current)?.focus();
+  }, []);
+
+  // A control loses the focus when it is disabled, so it waits on the outcome until there is one.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!busy && asker.current && (at === messages.current || at === document.body)) returnFocus();
+  }, [busy, returnFocus]);
+
   const submit = async (change: Request) => {
     if ((await send(change)) && change.fromForm) setKeyText('');
   };
 
   const request = (change: Request) => {
+    asker.current = change.fromForm ? keyInput.current : (document.activeElement as HTMLElement | null);
     if (change.unproven || changeNeedsConfirm(change.current, change.next)) {
-      asker.current = document.activeElement as HTMLElement | null;
       setPending(change);
-    } else void submit(change);
+      return;
+    }
+    messages.current?.focus();
+    void submit(change);
   };
 
   const giveable = assignableRoles(me.role);
@@ -257,6 +289,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
     const parsed = parsePublicKey(keyText);
     if (!parsed.ok) {
       setKeyError(parsed.message);
+      keyInput.current?.focus();
       return;
     }
     const current = rows?.find((r) => r.pubkey === parsed.hex)?.role;
@@ -285,7 +318,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
       <p className="text-xs text-muted-foreground">{ROOMS} {WITHOUT_A_ROLE}</p>
 
       {/* Stays in view: the row that was acted on may be far down a scrolling list. */}
-      <div ref={messages} tabIndex={-1} className={failure || notice || busy ? 'sticky top-0 z-10 rounded-md bg-background' : 'sr-only'}>
+      <div ref={messages} tabIndex={-1} role="group" aria-label="Outcome" className={failure || notice || busy ? 'sticky top-0 z-10 rounded-md bg-background focus:outline-none' : 'sr-only'}>
         {failure && (
           <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
             <span>{failure.message}</span>
@@ -309,6 +342,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
               <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs text-muted-foreground">
                 Their public key (npub or hex)
                 <input
+                  ref={keyInput}
                   className={`${FIELD} font-mono`}
                   value={keyText}
                   onChange={(e) => onKeyText(e.target.value)}
@@ -341,19 +375,23 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
             <div id="people-key-help" className="text-xs">
               {keyError ? (
                 <p role="alert" className="text-red-400">{keyError}</p>
-              ) : existing ? (
-                <p className="text-amber-400">
-                  {shortNpub(existing.pubkey)} already has the {ROLE_NAME[existing.role]} role. This changes it.
-                </p>
-              ) : parsed.ok ? (
-                <p className="text-muted-foreground">
-                  Read as <span className="break-all font-mono">{npubOf(parsed.hex)}</span>
-                </p>
-              ) : (
-                <p className="text-muted-foreground">
-                  Ask them for their npub. For a headset, use the public key of the key it was started with.
-                </p>
-              )}
+              ) : null}
+              <div aria-live="polite">
+                {keyError ? null : existing ? (
+                  <p className="text-amber-400">
+                    {shortNpub(existing.pubkey)} already has the {ROLE_NAME[existing.role]} role. This changes it.
+                  </p>
+                ) : parsed.ok ? (
+                  <p className="text-muted-foreground">
+                    Read as <span className="break-all font-mono">{npubOf(parsed.hex)}</span>
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    Ask them for their npub. For a headset, use the public key that belongs to the secret key it was
+                    started with, never that secret itself.
+                  </p>
+                )}
+              </div>
             </div>
             {unadmitted.map((key) => (
               <p key={key} className="flex flex-wrap items-center gap-2 text-xs">
@@ -361,7 +399,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
                 <button
                   type="button"
                   className={BUTTON}
-                  aria-label={`Use headset ${shortNpub(key)}`}
+                  aria-label={`Use its key: headset ${shortNpub(key)}`}
                   disabled={busy}
                   onClick={() => {
                     onKeyText(npubOf(key));
@@ -392,7 +430,7 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <RoleRow key={row.pubkey} row={row} me={me} headsets={headsets} busy={busy} onChange={request} />
+                    <RoleRow key={row.pubkey} row={row} me={me} headsets={headsets} busy={busy} cancelled={cancelled} onChange={request} />
                   ))}
                 </tbody>
               </table>
@@ -404,16 +442,12 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
       <Confirm
         change={pending}
         me={me}
-        onClosed={() => {
-          // Back to the button that asked; if the change has disabled or removed it, to the outcome.
-          const button = asker.current as HTMLButtonElement | null;
-          if (button?.isConnected && !button.disabled) button.focus();
-          else messages.current?.focus();
-        }}
+        onClosed={returnFocus}
         onAnswer={(yes) => {
           const change = pending;
           setPending(null);
           if (yes && change) void submit(change);
+          else setCancelled((n) => n + 1);
         }}
       />
     </>
@@ -439,7 +473,7 @@ export const PeopleAndRolesDialog: React.FC<PeopleAndRolesDialogProps> = ({
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent
       // Children must not shrink, or the table becomes a second, squashed scroller.
-      className="flex max-h-[88vh] w-[min(56rem,94vw)] max-w-none flex-col gap-3 overflow-y-auto text-foreground [&>*]:shrink-0"
+      className="flex max-h-[88vh] w-[min(56rem,94vw)] max-w-none flex-col gap-3 scroll-pt-20 overflow-y-auto text-foreground [&>*]:shrink-0"
       onCloseAutoFocus={(e) => {
         e.preventDefault();
         returnFocus?.current?.focus();

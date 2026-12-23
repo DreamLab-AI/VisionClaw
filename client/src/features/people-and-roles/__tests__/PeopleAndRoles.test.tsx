@@ -319,7 +319,7 @@ describe('what it shows', () => {
   it('marks your own paired headset and offers one that has no role', async () => {
     pairings = [{ device_pubkey: HEADSET, signer_pubkey: OWNER, relays: [] }];
     await open();
-    fireEvent.click(await screen.findByRole('button', { name: `Use headset ${shortNpub(HEADSET)}` }));
+    fireEvent.click(await screen.findByRole('button', { name: `Use its key: headset ${shortNpub(HEADSET)}` }));
     expect((keyBox() as HTMLInputElement).value).toBe(nip19.npubEncode(HEADSET));
     expect(document.activeElement).toBe(screen.getByLabelText('Role to give'));
   });
@@ -681,6 +681,133 @@ describe('changing and removing', () => {
     await waitFor(() => expect(screen.queryByTestId(`role-row-${OWNER}`)).toBeNull());
     expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain('does not let you manage roles');
+  });
+});
+
+describe('using it without a mouse, or without seeing it', () => {
+  const messages = () => screen.getByRole('group', { name: 'Outcome' });
+
+  it('puts focus back in the key box after giving a role', async () => {
+    await open();
+    api.put.mockResolvedValue({ data: {} });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    grant().focus();
+    fireEvent.click(grant());
+    expect(document.activeElement).toBe(messages()); // not lost on a disabled button
+    await waitFor(() => expect(document.activeElement).toBe(keyBox()));
+  });
+
+  it('puts focus on the outcome when the row that was acted on has gone', async () => {
+    await open();
+    api.delete.mockImplementation(async () => {
+      users = users.filter((u) => u.pubkey !== EDITOR);
+      return { data: { reverted_to: 'viewer', had_explicit_role: true } };
+    });
+    const remove = within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ });
+    remove.focus();
+    fireEvent.click(remove);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
+    await waitFor(() => expect(screen.queryByTestId(`role-row-${EDITOR}`)).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(messages()));
+  });
+
+  it('shows the role a person has, not the one that was refused or cancelled', async () => {
+    await open();
+    const select = () => within(rowOf(ADMIN)).getByRole('combobox') as HTMLSelectElement;
+    const choose = () => {
+      fireEvent.change(select(), { target: { value: 'owner' } });
+      const change = within(rowOf(ADMIN)).getByRole('button', { name: /^Change/ });
+      change.focus();
+      fireEvent.click(change);
+    };
+    choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(select().value).toBe('admin');
+    await waitFor(() => expect(document.activeElement).toBe(select()));
+
+    api.put.mockRejectedValue(apiError(500, 'disk full'));
+    choose();
+    fireEvent.click(await screen.findByRole('button', { name: /^Yes/ }));
+    await screen.findByRole('alert');
+    expect(select().value).toBe('admin');
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
+    ['the close button', () => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Close' }))],
+  ])('takes %s as no', async (_name, leave) => {
+    await open();
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    await screen.findByRole('alertdialog');
+    leave();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(api.delete).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'People and roles' })).toBeTruthy();
+  });
+
+  it('returns focus to the way in when closed', async () => {
+    const dialog = await open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'People and roles' })),
+    );
+  });
+
+  it('copies the whole key, and says when it could not', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    try {
+      await open();
+      const copy = () => within(rowOf(EDITOR)).getByRole('button', { name: /cop/i });
+      fireEvent.click(copy());
+      await waitFor(() => expect(copy().getAttribute('aria-label')).toMatch(/^Copied/));
+      expect(writeText).toHaveBeenCalledWith(nip19.npubEncode(EDITOR));
+      fireEvent.click(copy());
+      await waitFor(() => expect(copy().textContent).toBe('Could not copy'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('announces that the person already has a role', async () => {
+    await open();
+    fireEvent.change(keyBox(), { target: { value: nip19.npubEncode(EDITOR) } });
+    expect(screen.getByText(/already has the Editor role/).closest('[aria-live="polite"]')).toBeTruthy();
+  });
+
+  it('puts nothing but terms and descriptions in the description list', async () => {
+    const dialog = await open();
+    expect(dialog.querySelector('dl p')).toBeNull();
+  });
+});
+
+describe('what the controls allow', () => {
+  it('offers an admin only editor and viewer in a row', async () => {
+    await open('admin');
+    const options = Array.from((within(rowOf(EDITOR)).getByRole('combobox') as HTMLSelectElement).options);
+    expect(options.map((o) => o.value)).toEqual(['editor', 'viewer']);
+  });
+
+  it('holds back a row change already chosen while another is being signed', async () => {
+    await open();
+    fireEvent.change(within(rowOf(EDITOR)).getByRole('combobox'), { target: { value: 'viewer' } });
+    let finish!: (v: unknown) => void;
+    api.put.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    fireEvent.click(grant());
+    const change = within(rowOf(EDITOR)).getByRole('button', { name: /^Change/ }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true);
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    await act(async () => finish({ data: {} }));
+  });
+
+  it('sends a row change for that person and role', async () => {
+    await open();
+    api.put.mockResolvedValue({ data: {} });
+    fireEvent.change(within(rowOf(EDITOR)).getByRole('combobox'), { target: { value: 'viewer' } });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Change/ }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(api.put).toHaveBeenCalledWith(`/admin/rbac/users/${EDITOR}/role`, { role: 'viewer' }, { retries: 0 });
   });
 });
 
