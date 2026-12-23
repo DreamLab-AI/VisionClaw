@@ -8,6 +8,7 @@ import { commandRegistry } from '../../command-palette/CommandRegistry';
 import { planJevCommand, type JevReview } from '../../../services/jev/commandFlow';
 import { applySettingWrites, physicsWrites, type SettingWrite } from '../../control-center/state/settingWrites';
 import { planInsightIntent } from './insightIntents';
+import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
@@ -232,18 +233,9 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     }
   }
 
-  // Physics: repulsion. "separate"/"split" are NOT routed here — those move the
-  // two graphs apart via the dual-graph disc projection below, not the repulsion
-  // force constant.
-  if (lower.includes('repul') || lower.includes('spread')) {
-    const increase = lower.includes('increase') || lower.includes('more') || lower.includes('spread');
-    // The Spread dial owns these numbers: the same transfer function the dock uses.
-    const t = increase ? 0.9 : 0.15;
-    actions.push({
-      description: `Setting Spread to ${Math.round(t * 100)}%`,
-      writes: MACROS_BY_ID.density.apply(t),
-    });
-  }
+  // Spread, tight and damp: written to the values that act in the current mode.
+  const readSetting = (path: string) => useSettingsStore.getState().get(path as never) as unknown;
+  actions.push(...planLayoutCommands(lower, readSetting));
 
   // Disc shape (ADR-2135). The knowledge graph, the ontology and the memory cloud are
   // always apart at a fixed separation (not a setting); axisCompressionZ (1.0 = fully
@@ -272,25 +264,6 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
         writes: physicsWrites(discBody),
       });
     }
-  }
-
-  // Physics: spring / attract / tight / compact
-  if (lower.includes('spring') || lower.includes('attract') || lower.includes('tight') || lower.includes('compact')) {
-    const increase = lower.includes('increase') || lower.includes('more') || lower.includes('tight') || lower.includes('compact');
-    const value = increase ? 5.0 : 1.0;
-    actions.push({
-      description: `Setting spring strength to ${value}`,
-      writes: physicsWrites({ springK: value }),
-    });
-  }
-
-  // Physics: damping
-  if (lower.includes('damp')) {
-    const value = lower.includes('increase') || lower.includes('more') ? 0.8 : 0.3;
-    actions.push({
-      description: `Setting damping to ${value}`,
-      writes: physicsWrites({ damping: value }),
-    });
   }
 
   // Visibility: knowledge
@@ -376,6 +349,10 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
         springK: DEFAULT_PHYSICS_SETTINGS.springK,
         damping: DEFAULT_PHYSICS_SETTINGS.damping,
         restLength: DEFAULT_PHYSICS_SETTINGS.restLength,
+        // What Spread, tight and damp write while LinLog Mode and Adaptive Speed are on.
+        scalingRatio: DEFAULT_PHYSICS_SETTINGS.scalingRatio,
+        centerGravityK: DEFAULT_PHYSICS_SETTINGS.centerGravityK,
+        globalSpeed: DEFAULT_PHYSICS_SETTINGS.globalSpeed,
         maxVelocity: DEFAULT_PHYSICS_SETTINGS.maxVelocity,
       }),
     });
@@ -427,7 +404,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: 'Fewer labels: lowering the overview label budget',
       // The Labels dial owns the number (ADR-2186 budget).
-      writes: [...MACROS_BY_ID.focus.apply(0.15), { path: 'visualisation.graphs.knowledge.labels.showMetadata', value: false }],
+      writes: [...MACROS_BY_ID.focus.apply(0.15, readSetting), { path: 'visualisation.graphs.knowledge.labels.showMetadata', value: false }],
     });
   }
 
@@ -435,7 +412,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
   if ((lower.includes('more') || lower.includes('bigger') || lower.includes('read')) && lower.includes('label')) {
     actions.push({
       description: 'More labels: raising the overview label budget',
-      writes: [...MACROS_BY_ID.focus.apply(0.8), { path: 'visualisation.graphs.knowledge.labels.enableLabels', value: true }],
+      writes: [...MACROS_BY_ID.focus.apply(0.8, readSetting), { path: 'visualisation.graphs.knowledge.labels.enableLabels', value: true }],
     });
   }
 
@@ -496,6 +473,8 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
               springK: settings?.visualisation?.graphs?.knowledge?.physics?.springK,
               restLength: settings?.visualisation?.graphs?.knowledge?.physics?.restLength,
               centerGravityK: settings?.visualisation?.graphs?.knowledge?.physics?.centerGravityK,
+              scalingRatio: settings?.visualisation?.graphs?.knowledge?.physics?.scalingRatio,
+              globalSpeed: settings?.visualisation?.graphs?.knowledge?.physics?.globalSpeed,
               damping: settings?.visualisation?.graphs?.knowledge?.physics?.damping,
             },
             clusters: settings?.qualityGates,

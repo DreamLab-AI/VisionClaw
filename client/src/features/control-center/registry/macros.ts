@@ -10,9 +10,10 @@ import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
 import { scopeFor, strongestScope } from './manifest';
+import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
-const num = (get: (p: string) => unknown, path: string, fallback: number): number => {
+const num = (get: SettingGetter, path: string, fallback: number): number => {
   const v = get(path);
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 };
@@ -27,6 +28,13 @@ const LABEL_BUDGET_MAX = 120;
 const LABEL_BUDGET_STEP = 5;
 
 /**
+ * Spread in LinLog mode: scalingRatio 0.01 → 1 on a log scale, so the shipped 0.1
+ * sits mid-dial. The slider goes to 100, but 10 already scatters the layout.
+ */
+const spreadToScalingRatio = (t: number): number => Number((0.01 * 100 ** t).toFixed(4));
+const scalingRatioToSpread = (v: number): number => clamp01(Math.log10(Math.max(v, 0.01) / 0.01) / 2);
+
+/**
  * The five dock dials (ADR-2189 §3). Ids are stable (`macro-<id>` test ids and the
  * `macro:` field annotations key on them); labels carry the ADR-2189 names.
  * Each dial's `scope` is derived from the paths it writes (see MACROS below).
@@ -37,13 +45,24 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     // Was "Density": turning it up spreads nodes APART, so the old name read backwards.
     label: 'Spread',
     icon: Atom,
-    apply: (t) => [
-      { path: `${P}repelK`, value: 40 + t * 360 },        // 40 → 400
-      { path: `${P}restLength`, value: 20 + t * 100 },     // 20 → 120
+    // Writes the repulsion the current mode reads. centerGravityK acts in both modes.
+    apply: (t, get) => [
+      ...(linLogOn(get)
+        ? [{ path: `${P}scalingRatio`, value: spreadToScalingRatio(t) }]
+        : [
+            { path: `${P}repelK`, value: 40 + t * 360 },    // 40 → 400
+            { path: `${P}restLength`, value: 20 + t * 100 }, // 20 → 120
+          ]),
       { path: `${P}centerGravityK`, value: 0.4 - t * 0.3 }, // 0.40 → 0.10
     ],
-    derive: (get) => clamp01((num(get, `${P}repelK`, 120) - 40) / 360),
-    describe: (get) => `repulsion ${Math.round(num(get, `${P}repelK`, 120))}, spacing ${Math.round(num(get, `${P}restLength`, 50))}`,
+    derive: (get) =>
+      linLogOn(get)
+        ? scalingRatioToSpread(num(get, `${P}scalingRatio`, 0.1))
+        : clamp01((num(get, `${P}repelK`, 120) - 40) / 360),
+    describe: (get) =>
+      linLogOn(get)
+        ? `repulsion ${num(get, `${P}scalingRatio`, 0.1).toFixed(2)}, centre gravity ${num(get, `${P}centerGravityK`, 0.2).toFixed(2)}`
+        : `repulsion ${Math.round(num(get, `${P}repelK`, 120))}, spacing ${Math.round(num(get, `${P}restLength`, 50))}`,
   },
   {
     id: 'luminosity',
@@ -73,8 +92,15 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
       { path: `${P}damping`, value: 0.98 - t * 0.33 },     // 0.98 → 0.65 (inverse)
       { path: `${P}temperature`, value: 0.6 * t },         // 0 → 0.6
     ],
-    derive: (get) => clamp01((num(get, `${P}globalSpeed`, 1.0) - 0.05) / 1.95),
-    describe: (get) => `speed ${num(get, `${P}globalSpeed`, 1.0).toFixed(2)}, damping ${num(get, `${P}damping`, 0.9).toFixed(2)}`,
+    // Read back the value that acts: globalSpeed with adaptive speed on, damping without it.
+    derive: (get) =>
+      adaptiveSpeedOn(get)
+        ? clamp01((num(get, `${P}globalSpeed`, 1.0) - 0.05) / 1.95)
+        : clamp01((0.98 - num(get, `${P}damping`, 0.9)) / 0.33),
+    describe: (get) =>
+      adaptiveSpeedOn(get)
+        ? `speed ${num(get, `${P}globalSpeed`, 1.0).toFixed(2)}`
+        : `damping ${num(get, `${P}damping`, 0.9).toFixed(2)}`,
   },
   {
     id: 'focus',
@@ -105,20 +131,35 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
   },
 ];
 
+/** A dial's writes at `ts`, in every combination of the two layout flags. */
+function writesInEveryMode(m: Pick<MacroDef, 'apply'>, ts: number[]): string[] {
+  const paths = new Set<string>();
+  for (const linLog of [true, false]) {
+    for (const adaptive of [true, false]) {
+      const get: SettingGetter = (p) => (p === LIN_LOG_PATH ? linLog : p === ADAPTIVE_SPEED_PATH ? adaptive : undefined);
+      for (const t of ts) for (const w of m.apply(t, get)) paths.add(w.path);
+    }
+  }
+  return [...paths];
+}
+
 /**
  * Each dial's scope is the strongest scope of the paths it writes, so the dock and
  * the settings rows can never disagree about where a value is stored.
  */
 export const MACROS: MacroDef[] = MACRO_DEFS.map((m) => ({
   ...m,
-  scope: strongestScope([0, 0.5, 1].flatMap((t) => m.apply(t).map((w) => scopeFor(w.path)))),
+  scope: strongestScope(writesInEveryMode(m, [0, 0.5, 1]).map(scopeFor)),
 }));
 
 export const MACROS_BY_ID: Record<string, MacroDef> = Object.fromEntries(
   MACROS.map((m) => [m.id, m]),
 );
 
-/** Every path any macro writes to — used by tests to prove macros never drift off-registry. */
+/**
+ * Every path a macro writes in any mode, and the two flags that pick the mode. The
+ * dock loads these, and a test proves none is off-registry.
+ */
 export const MACRO_PATHS: string[] = Array.from(
-  new Set(MACROS.flatMap((m) => m.apply(0.5).map((w) => w.path))),
+  new Set([...MACROS.flatMap((m) => writesInEveryMode(m, [0.5])), LIN_LOG_PATH, ADAPTIVE_SPEED_PATH]),
 );
