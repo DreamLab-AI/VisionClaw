@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -182,3 +182,9 @@ Item by item against the merged tree, by reading the code and with the library t
 The measured figures above were not taken again.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+
+The hold overlay, the pinned mask and the settle window are untouched; the changes are deleted kernels and the source of the community centres.
+
+**The decision holds.** The 44 force-kernel tests passed on an RTX A6000 with the change.

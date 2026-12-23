@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 /// # Used By
 /// - src/gpu/streaming_pipeline.rs
 /// - src/gpu/visual_analytics.rs
-/// - src/gpu/conversion_utils.rs
 /// # Validation
 /// Use `validate()` before GPU operations to ensure data integrity.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,13 +58,20 @@ impl RenderData {
 
     /// Validate RenderData structure
     pub fn validate(&self) -> Result<(), GPUSafetyError> {
-        use crate::gpu::conversion_utils::validate_render_data;
-
-        validate_render_data(&self.positions, &self.colors, &self.importance)
-            .map(|_node_count| ())
-            .map_err(|e| GPUSafetyError::InvalidKernelParams {
-                reason: format!("RenderData validation failed: {}", e),
-            })?;
+        let (positions, colors, nodes) = (
+            self.positions.len(),
+            self.colors.len(),
+            self.importance.len(),
+        );
+        if positions != nodes * 4 || colors != nodes * 4 {
+            return Err(GPUSafetyError::InvalidKernelParams {
+                reason: format!(
+                    "RenderData validation failed: {nodes} nodes need {} position and colour \
+                     values, got {positions} and {colors}",
+                    nodes * 4
+                ),
+            });
+        }
 
         // Additional validation: check for non-finite values
         for (i, &val) in self.positions.iter().enumerate() {

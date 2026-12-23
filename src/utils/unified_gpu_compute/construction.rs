@@ -7,7 +7,6 @@ pub use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
 use cust::context::Context;
 use cust::device::Device;
-use cust::event::{Event, EventFlags};
 use cust::memory::DeviceBuffer;
 use cust::module::Module;
 use cust::stream::{Stream, StreamFlags};
@@ -235,19 +234,6 @@ pub struct UnifiedGPUCompute {
     pub should_skip_physics: DeviceBuffer<i32>,
     pub system_kinetic_energy: DeviceBuffer<f32>,
 
-    pub(crate) transfer_stream: Stream,
-    pub(crate) transfer_events: [Event; 2],
-
-    pub(crate) host_pos_buffer_a: (Vec<f32>, Vec<f32>, Vec<f32>),
-    pub(crate) host_pos_buffer_b: (Vec<f32>, Vec<f32>, Vec<f32>),
-    pub(crate) host_vel_buffer_a: (Vec<f32>, Vec<f32>, Vec<f32>),
-    pub(crate) host_vel_buffer_b: (Vec<f32>, Vec<f32>, Vec<f32>),
-
-    pub(crate) current_pos_buffer: bool,
-    pub(crate) current_vel_buffer: bool,
-    pub(crate) pos_transfer_pending: bool,
-    pub(crate) vel_transfer_pending: bool,
-
     pub(crate) aabb_block_results: DeviceBuffer<Aabb>,
     pub(crate) aabb_num_blocks: usize,
 
@@ -306,7 +292,7 @@ pub struct UnifiedGPUCompute {
 
 impl UnifiedGPUCompute {
     pub fn new(num_nodes: usize, num_edges: usize, ptx_content: &str) -> Result<Self> {
-        Self::new_with_modules(num_nodes, num_edges, ptx_content, None, None)
+        Self::new_with_modules(num_nodes, num_edges, ptx_content, None)
     }
 
     pub fn new_with_modules(
@@ -314,21 +300,6 @@ impl UnifiedGPUCompute {
         num_edges: usize,
         ptx_content: &str,
         clustering_ptx: Option<&str>,
-        apsp_ptx: Option<&str>,
-    ) -> Result<Self> {
-        Self::new_with_all_modules(num_nodes, num_edges, ptx_content, clustering_ptx, apsp_ptx)
-    }
-
-    // ADR-098 D3: the separate `ontology_ptx` parameter (and the
-    // `ontology_constraints.cu` module it loaded) is retired. Ontology
-    // constraints now flow through the generic live `force_pass_kernel`
-    // constraint loop via the ConstraintData buffer.
-    pub fn new_with_all_modules(
-        num_nodes: usize,
-        num_edges: usize,
-        ptx_content: &str,
-        clustering_ptx: Option<&str>,
-        apsp_ptx: Option<&str>,
     ) -> Result<Self> {
         if let Err(e) = crate::utils::gpu_diagnostics::validate_ptx_content(ptx_content) {
             let diagnosis = crate::utils::gpu_diagnostics::diagnose_ptx_error(&e);
@@ -377,14 +348,6 @@ impl UnifiedGPUCompute {
         } else {
             None
         };
-
-        // REMOVED (ADR-2054): the APSP module load. `apsp_module` had zero read
-        // sites — nothing ever resolved a kernel from it — so the load cost a
-        // startup PTX parse and, worse, logged "GPU DEGRADED: GPU APSP is
-        // DISABLED" about a capability NFR-7 forbids permanently (see
-        // ShortestPathActor::ComputeAPSP). The `apsp_ptx` parameter is retained
-        // in the signature and ignored so callers need not change shape.
-        let _ = apsp_ptx;
 
         let stream = Stream::new(StreamFlags::NON_BLOCKING, None)?;
 
@@ -612,38 +575,6 @@ impl UnifiedGPUCompute {
             active_node_count: DeviceBuffer::zeroed(1)?,
             should_skip_physics: DeviceBuffer::zeroed(1)?,
             system_kinetic_energy: DeviceBuffer::zeroed(1)?,
-
-            transfer_stream: Stream::new(StreamFlags::NON_BLOCKING, None)?,
-            transfer_events: [
-                Event::new(EventFlags::DEFAULT)?,
-                Event::new(EventFlags::DEFAULT)?,
-            ],
-
-            host_pos_buffer_a: (
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-            ),
-            host_pos_buffer_b: (
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-            ),
-            host_vel_buffer_a: (
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-            ),
-            host_vel_buffer_b: (
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-                vec![0.0f32; num_nodes],
-            ),
-
-            current_pos_buffer: false,
-            current_vel_buffer: false,
-            pos_transfer_pending: false,
-            vel_transfer_pending: false,
 
             aabb_num_blocks: Extent::NodeBlocks.capacity(num_nodes, num_edges),
             aabb_block_results,

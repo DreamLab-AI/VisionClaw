@@ -32,11 +32,6 @@ fn main() {
     let cuda_files = [
         "src/cuda_sources/visionclaw_unified.cu",
         "src/cuda_sources/gpu_clustering_kernels.cu",
-        // dynamic_grid.cu contains only __host__ helpers (no launchable kernels).
-        // It must not be emitted/validated as a device PTX module.
-        "src/cuda_sources/gpu_aabb_reduction.cu",
-        "src/cuda_sources/gpu_landmark_apsp.cu",
-        "src/cuda_sources/sssp_compact.cu",
         "src/cuda_sources/semantic_forces.cu",
         "src/cuda_sources/pagerank.cu",
         "src/cuda_sources/gpu_connected_components.cu",

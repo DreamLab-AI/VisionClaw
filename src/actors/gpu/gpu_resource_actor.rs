@@ -117,35 +117,12 @@ impl GPUResourceActor {
         // ADR-098 D3: ontology_constraints.cu PTX retired — OWL axioms now drive
         // the generic live force_pass_kernel constraint loop, not separate kernels.
 
-        // Load the landmark/APSP PTX module (select_landmarks_kernel,
-        // stress_majorization_barneshut_kernel). NOTE (ADR-2054): the module's
-        // dense-matrix `approximate_apsp_kernel` was removed from the .cu
-        // source under NFR-7 — ComputeAPSP refuses explicitly rather than
-        // falling back to a CPU path, so a load failure here has no CPU
-        // fallback to report.
-        let apsp_ptx = match visionclaw_gpu::ptx_loader::load_ptx_module_sync(
-            visionclaw_gpu::ptx_loader::PTXModule::GpuLandmarkApsp,
-        ) {
-            Ok(content) => {
-                info!(
-                    "APSP/landmark PTX loaded successfully, size: {} bytes",
-                    content.len()
-                );
-                Some(content)
-            }
-            Err(e) => {
-                warn!("Failed to load APSP/landmark PTX: {}", e);
-                None
-            }
-        };
-
         debug!("Creating UnifiedGPUCompute with initial capacity: nodes=1000, edges=1000");
         let unified_compute = UnifiedGPUCompute::new_with_modules(
             1000,
             1000,
             &ptx_content,
             clustering_ptx.as_deref(),
-            apsp_ptx.as_deref(),
         )
         .map_err(|e| {
             error!("Failed to create unified compute: {}", e);
@@ -496,26 +473,10 @@ impl Handler<InitializeGPU> for GPUResourceActor {
                             ) {
                                 let safe_stream = super::cuda_stream_wrapper::SafeCudaStream::new(stream);
 
-                                // Initialize GpuMemoryManager with 80% of GPU memory or 6GB default
-                                let mem_limit = cudarc::driver::result::mem_get_info()
-                                    .map(|(_free, total)| (total as f64 * 0.8) as usize)
-                                    .unwrap_or(6 * 1024 * 1024 * 1024);
-                                let memory_manager = crate::gpu::memory_manager::GpuMemoryManager::with_limit(mem_limit)
-                                    .or_else(|_| crate::gpu::memory_manager::GpuMemoryManager::new())
-                                    .map(|mgr| Arc::new(std::sync::Mutex::new(mgr)))
-                                    .unwrap_or_else(|e| {
-                                        warn!("GPUResourceActor: GpuMemoryManager init failed: {} — using dummy", e);
-                                        Arc::new(std::sync::Mutex::new(
-                                            crate::gpu::memory_manager::GpuMemoryManager::with_limit(6 * 1024 * 1024 * 1024)
-                                                .expect("fallback GpuMemoryManager must succeed")
-                                        ))
-                                    });
-
                                 let shared_context = Arc::new(super::shared::SharedGPUContext {
                                     device: device.clone(),
                                     stream: Arc::new(std::sync::Mutex::new(safe_stream)),
                                     unified_compute: Arc::new(std::sync::Mutex::new(compute)),
-                                    memory_manager,
                                     gpu_access_lock: Arc::new(tokio::sync::RwLock::new(())),
                                     resource_metrics: Arc::new(std::sync::Mutex::new(super::shared::GPUResourceMetrics::default())),
                                     operation_batch: Arc::new(std::sync::Mutex::new(Vec::new())),
