@@ -896,11 +896,14 @@ impl PresenceActor {
 
         // Strip outer envelope (opcode + len + room_hash + avatar_id_len +
         // avatar_id) — keep only per-avatar payload (timestamp + mask + transforms).
+        // Exactly that: the decoder lets a message run on past its transforms, and in a
+        // sibling frame those bytes would be read as the next member's pose.
         let body_start = 1 + 2 + 16 + 1 + msg.avatar_id.as_str().len();
-        if body_start >= msg.frame_bytes.len() {
+        let body_len = 8 + 1 + usize::from(decoded.frame.transform_count()) * Transform::WIRE_SIZE;
+        let Some(payload) = msg.frame_bytes.get(body_start..body_start + body_len) else {
             return IngestOutcome::ValidationFailed("truncated body".into());
-        }
-        let payload = msg.frame_bytes[body_start..].to_vec();
+        };
+        let payload = payload.to_vec();
         self.pose_version += 1;
         self.poses.insert(
             msg.avatar_id,
@@ -1919,6 +1922,44 @@ mod tests {
             others.retain(|id| *id != local_id(ack));
             assert_eq!(seen, others, "each other member once, and not itself");
         }
+    }
+
+    /// A receiver reads a sibling frame entry by entry, so bytes a sender adds after its
+    /// transforms would be read as the next member's pose, under any `local_id` it chose.
+    #[actix::test]
+    async fn bytes_after_a_pose_are_not_passed_on() {
+        let actor = PresenceActor::new(sample_room()).start();
+        let (coll_a, _, _) = collector();
+        let (coll_b, _, _) = collector();
+        let (coll_c, frames, _) = collector();
+        let a = enter(&actor, &did(0x10), "a", &coll_a).await;
+        let b = enter(&actor, &did(0x20), "b", &coll_b).await;
+        for (who, extra) in [(&a, 64), (&b, 0)] {
+            let frame = PoseFrame {
+                timestamp_us: 5,
+                head: Transform::identity(),
+                left_hand: None,
+                right_hand: None,
+            };
+            let mut bytes = encode(&frame, &sample_room(), &who.avatar_id)
+                .unwrap()
+                .to_vec();
+            bytes.extend(std::iter::repeat(0xff).take(extra));
+            let outcome = actor
+                .send(IngestPose {
+                    avatar_id: who.avatar_id.clone(),
+                    session: who.session,
+                    frame_bytes: bytes,
+                })
+                .await
+                .unwrap();
+            assert_eq!(outcome, IngestOutcome::Accepted);
+        }
+        enter(&actor, &did(0x30), "c", &coll_c).await;
+        actix::clock::sleep(SETTLE).await;
+        let mut seen: Vec<(u32, u64)> = frames.lock().unwrap().iter().flat_map(poses_in).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, [(local_id(&a), 5), (local_id(&b), 5)]);
     }
 
     #[actix::test]
