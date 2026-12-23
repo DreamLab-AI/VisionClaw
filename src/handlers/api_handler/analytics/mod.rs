@@ -129,7 +129,7 @@ pub async fn run_anomaly_detection(
         )
         .await
         .map(|anomalies| match gate {
-            Some(gate) => visible_results::gate_anomalies(anomalies, gate.slots()),
+            Some(gate) => visible_results::gate_anomalies(anomalies, gate.ids()),
             None => anomalies,
         }),
         Err(e) => Err(e),

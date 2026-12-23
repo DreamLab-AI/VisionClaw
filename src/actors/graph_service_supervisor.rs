@@ -1243,7 +1243,7 @@ impl GraphServiceSupervisor {
             params: msgs::AnomalyParams {
                 method: msgs::AnomalyMethod::LocalOutlierFactor,
                 k_neighbors: AUTO_ANOMALY_K_NEIGHBORS,
-                radius: AUTO_ANOMALY_RADIUS,
+                radius: Some(AUTO_ANOMALY_RADIUS),
                 feature_data: None,
                 threshold: AUTO_ANOMALY_LOF_THRESHOLD,
             },

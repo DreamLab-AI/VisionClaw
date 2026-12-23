@@ -7,18 +7,17 @@
 //! and APSP are computed over the view instead (`visible_analytics`).
 
 use super::Anomaly;
-use crate::handlers::graph_access::VisibleSlots;
+use crate::handlers::graph_access::VisibleIds;
 
-/// Structural anomalies restricted to visible positions. The converter names a node
-/// `node_<position>`; an id that does not parse that way is dropped (fail closed).
-pub(crate) fn gate_anomalies(anomalies: Vec<Anomaly>, visible: &VisibleSlots) -> Vec<Anomaly> {
+/// Structural anomalies restricted to visible nodes. `node_id` is a graph node id; one that is
+/// not a number is dropped (fail closed).
+pub(crate) fn gate_anomalies(anomalies: Vec<Anomaly>, visible: &VisibleIds) -> Vec<Anomaly> {
     anomalies
         .into_iter()
         .filter(|a| {
             a.node_id
-                .strip_prefix("node_")
-                .and_then(|i| i.parse::<u32>().ok())
-                .is_some_and(|i| visible.contains(i))
+                .parse::<u32>()
+                .is_ok_and(|id| visible.contains(id))
         })
         .collect()
 }
@@ -46,11 +45,13 @@ mod tests {
 
     #[test]
     fn anomalies_on_hidden_or_unparsable_nodes_are_dropped() {
-        let nodes = (0..4)
+        // Ids that are not their positions: position 1 holds the hidden node 11.
+        let nodes = [10, 11, 20, 21]
+            .into_iter()
             .map(|id| {
                 let mut n = Node::new_with_id(format!("n{id}"), None);
                 n.id = id;
-                if id != 1 {
+                if id != 11 {
                     n.metadata.insert("public".into(), "true".into());
                 }
                 n
@@ -62,10 +63,15 @@ mod tests {
         });
         let gate = gate_for_graph_with(&g, None, true).unwrap();
         let out = gate_anomalies(
-            vec![anomaly("node_1"), anomaly("node_2"), anomaly("agent-x")],
-            gate.slots(),
+            vec![
+                anomaly("11"),
+                anomaly("20"),
+                anomaly("2"),
+                anomaly("agent-x"),
+            ],
+            gate.ids(),
         );
         let ids: Vec<&str> = out.iter().map(|a| a.node_id.as_str()).collect();
-        assert_eq!(ids, vec!["node_2"]);
+        assert_eq!(ids, vec!["20"]);
     }
 }
