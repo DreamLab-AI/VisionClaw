@@ -99,7 +99,7 @@ neighbours, and `BASE` for its newest text. "Never" means the walk found no such
 
 | Feature | Where | Now |
 |---|---|---|
-| Landmark choice, Barnes-Hut stress layout, approximate all-pairs paths | `cuda/gpu_landmark_apsp.cu` | stress majorisation in `cuda/gpu_clustering_kernels.cu`; all-pairs paths are refused (ADR-2054) |
+| Landmark choice, Barnes-Hut stress layout, approximate all-pairs paths | `cuda/gpu_landmark_apsp.cu` | stress layout is withdrawn too (below); all-pairs paths are refused (ADR-2054) |
 | Shortest-path frontier compaction, atomic and scan | `cuda/sssp_compact.cu` | `compact_frontier_kernel` in `cuda/visionclaw_unified.cu` |
 | Shortest paths by edge relaxation, with a negative-cycle check | `sssp_*_kernel` in `cuda/gpu_clustering_kernels.cu` | `relaxation_step_kernel` and `sssp.rs`; negative weights are refused |
 | Bounding box in one kernel | `cuda/gpu_aabb_reduction.cu` | the two bounding-box kernels in `cuda/visionclaw_unified.cu` |
@@ -121,7 +121,7 @@ caller.
 These worked, or partly worked, and were withdrawn by choice. Paths are from the repository root. Three files
 changed slightly afterwards (role checks and log privacy), so take the newer text from `3ffdfe35c`:
 `physics_handler.rs`, `speech_voice_integration.rs` and `PushToTalkService.ts`. The tests for these features,
-and the older voice guide `docs/how-to/integration/voice-integration.md`, are at the same commit.
+and the older voice guide `docs/how-to/features/voice-integration.md`, are at the same commit.
 
 | Feature | Path | What stopped it being used | Now |
 |---|---|---|---|
@@ -130,7 +130,7 @@ and the older voice guide `docs/how-to/integration/voice-integration.md`, are at
 | Tagged voice commands | `src/services/voice_tag_manager.rs`, `src/services/speech_voice_integration.rs`, `src/tests/voice_tag_integration_test.rs` | the supervisor that acted on them had gone, so each reply was a notice | a typed command that names no agent is refused |
 | Saved workspaces, server side | `src/handlers/workspace_handler.rs`, `src/actors/workspace_actor.rs`, `crates/visionclaw-domain/src/models/workspace.rs`, `src/models/workspace.rs`, the messages in `crates/visionclaw-actors/src/messages/graph_messages.rs` | no screen; any Editor could change anyone's | `/api/workspace` answers 410; `data/workspaces.json` is left alone |
 | Physics control addresses and their stand-in engine | `src/handlers/physics_handler.rs`, `src/application/physics_service.rs`, `src/adapters/actix_physics_adapter.rs`, `crates/visionclaw-adapters/src/messages.rs`, `crates/visionclaw-domain/src/ports/gpu_physics_adapter.rs`, `gpu_semantic_analyzer.rs` (same folder) | they ran a private engine with no GPU and reported success | `/api/physics` answers 410; `/api/settings/physics` and `/wss` do the work |
-| Stress layout, solver and GPU steps | `src/actors/gpu/stress_majorization_actor.rs`, `src/physics/stress_majorization.rs`, `src/handlers/api_handler/analytics/stress_handlers.rs`, `run_stress_majorization` in `src/utils/unified_gpu_compute/metrics.rs`, two kernels in `gpu_clustering_kernels.cu`, `docs/how-to/features/stress-majorization-guide.md` (at `e0eaf0e35`) | the request went to the wrong actor, which always refused it | `/api/analytics/stress-majorization` answers 410; the layout modes under `/api/layout` |
+| Stress layout, solver and GPU steps | `src/actors/gpu/stress_majorization_actor.rs`, `src/physics/stress_majorization.rs`, `src/handlers/api_handler/analytics/stress_handlers.rs`, `run_stress_majorization` in `src/utils/unified_gpu_compute/metrics.rs`, two kernels in `gpu_clustering_kernels.cu`, `docs/how-to/features/stress-majorization-guide.md`, `scripts/tests/test-p1-1.sh` (at `e0eaf0e35`) | the request went to the wrong actor, which always refused it | `/api/analytics/stress-majorization` answers 410; the layout modes under `/api/layout` |
 | Constraints guessed from topics and similarity | `src/physics/semantic_constraints.rs`, `lsh.rs`, `simd_forces.rs`, `integration_tests.rs` (same folder, at `e0eaf0e35`) | only its own tests called it | the `physics.semantic` settings and the ontology's constraints |
 | Head-tracked parallax (webcam) | `client/src/hooks/useHeadTracking.ts`, `client/src/features/visualisation/components/HeadTrackedParallaxController.tsx`, `client/public/models/face_landmarker.task`, package `@mediapipe/tasks-vision` 0.10.21 | the page's own security policy blocked its runtime; no switch | the headset |
 

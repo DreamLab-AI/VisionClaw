@@ -19,6 +19,9 @@ difficulty-level: advanced
 
 ---
 
+> **A proposal from November 2025, not a description of the code.** The constraint generator it builds on
+> (`src/physics/semantic_constraints.rs`) was removed unused; ADR-2238 says which commit holds it.
+
 ## Executive Summary
 
 RuVector provides **150x faster HNSW vector search** with **2-32x memory compression** that can replace VisionClaw's manual cosine similarity calculations (O(N²) → O(log N)) and enhance semantic routing with neural intelligence. Integration is **highly feasible** with minimal code changes and **significant performance gains**.

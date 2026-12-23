@@ -31,7 +31,7 @@ flowchart TB
     end
     subgraph Backend["Actix backend (:4000)"]
         API["HTTP + WebSocket API"]
-        ACT["Actor system<br/>(35 Actix actors)"]
+        ACT["Actor system<br/>(33 Actix actors)"]
         HEX["Hexser handlers<br/>(44: 19 write / 25 read)"]
     end
     subgraph Data["Data layer"]
@@ -93,13 +93,13 @@ JSON: it is the only representation that sustains interactive frame rates at
 The backend is a single Rust binary, `visionclaw-server` — 428 `.rs` files,
 about 178K lines — built on Actix. Two mechanisms carry the work.
 
-**Actors (35).** Long-lived, stateful, message-driven units: 19 service actors
+**Actors (33).** Long-lived, stateful, message-driven units: 18 service actors
 (graph state, settings, metadata, GitHub sync, ontology, semantic processing,
-client coordination, workspace, presence, and supervisors) plus 16 GPU actors
+client coordination, presence, and supervisors) plus 15 GPU actors
 (force compute, clustering, PageRank, shortest-path,
 constraint and ontology-constraint actors under their supervisors). A further
-10 short-lived WebSocket session actors spin up per connection — 45 actor types
-in total, but 35 form the persistent service spine. Actors own all mutable
+10 short-lived WebSocket session actors spin up per connection — 43 actor types
+in total, but 33 form the persistent service spine. Actors own all mutable
 runtime state; nothing else holds an `Arc<RwLock<T>>` over graph or physics
 data.
 
@@ -231,7 +231,7 @@ tiers; the cryptographic primitive is the coordination primitive.
 |---|---|
 | Backend source | 428 `.rs` files, ~178K LOC |
 | Client source | 465 `.ts`/`.tsx` (422 non-test), ~103K LOC, 16 modules |
-| Actor types | 35 service spine (19 service + 16 GPU); 45 incl. WS sessions |
+| Actor types | 33 service spine (18 service + 15 GPU); 43 incl. WS sessions |
 | Hexser handlers | 44 (19 Directive / 25 Query), no CQRS bus (ADR-089) |
 | Ports / adapters | 7 ports, 10 adapters |
 | Workspace members | 19: the root package and 18 crates |

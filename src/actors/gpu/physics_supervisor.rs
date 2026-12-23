@@ -419,7 +419,7 @@ impl PhysicsSupervisor {
             info!("PhysicsSupervisor: AllForOne — re-wired OntologyConstraintActor with new ForceComputeActor address");
         }
 
-        info!("PhysicsSupervisor: AllForOne — all 5 physics actors re-spawned successfully");
+        info!("PhysicsSupervisor: AllForOne — all 3 physics actors re-spawned successfully");
 
         // The new ForceComputeActor starts on defaults: give it the saved settings.
         self.restore_saved_physics(ctx);
