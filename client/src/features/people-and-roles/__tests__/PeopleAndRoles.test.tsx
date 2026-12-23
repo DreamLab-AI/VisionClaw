@@ -24,11 +24,13 @@ const auth = vi.hoisted(() => {
 });
 
 const devMode = vi.hoisted(() => ({ on: false }));
+const signer = vi.hoisted(() => ({ wouldPrompt: false }));
 vi.mock('../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
 vi.mock('../../../services/nostrAuthService', () => ({
   nostrAuth: {
     getCurrentAuthState: () => auth.state.current,
     isDevMode: () => devMode.on,
+    mayPromptToSign: () => signer.wouldPrompt,
     onAuthStateChanged: (l: (s: unknown) => void) => {
       auth.listeners.add(l);
       l(auth.state.current);
@@ -104,6 +106,7 @@ beforeEach(() => {
   pairings = [];
   listFailure = null;
   devMode.on = false;
+  signer.wouldPrompt = false;
 });
 afterEach(() => {
   cleanup();
@@ -180,6 +183,114 @@ describe('who sees it', () => {
     expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
     act(() => void window.dispatchEvent(new Event('online')));
     expect(await screen.findByRole('button', { name: 'People and roles' })).toBeTruthy();
+  });
+});
+
+describe('when the right to it changes while the page is open', () => {
+  const chip = () => screen.queryByRole('button', { name: 'People and roles' });
+  const focusWindow = () => act(async () => void window.dispatchEvent(new Event('focus')));
+  const signInAs = async (role: string, key: string) => {
+    myRole = role;
+    serve(key);
+    auth.state.current = { authenticated: true, user: { pubkey: key } };
+    render(<PeopleAndRoles />);
+    await act(async () => {});
+  };
+
+  it('withdraws the way in on return to the page, once the role was taken away', async () => {
+    await signInAs('admin', ADMIN);
+    expect(chip()).toBeTruthy();
+    myRole = 'viewer';
+    await focusWindow();
+    expect(chip()).toBeNull();
+    expect(commandRegistry.getCommand('people.roles')).toBeUndefined();
+  });
+
+  it('takes the list off an open screen, and says why', async () => {
+    await open('admin');
+    myRole = 'editor';
+    await focusWindow();
+    expect(screen.queryByTestId(`role-row-${OWNER}`)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('does not let you manage roles');
+  });
+
+  it('asks nothing on return when the signer would open its window, which itself returns focus', async () => {
+    await signInAs('owner', OWNER);
+    signer.wouldPrompt = true;
+    const asked = api.get.mock.calls.length;
+    await focusWindow();
+    expect(api.get.mock.calls.length).toBe(asked);
+    expect(chip()).toBeTruthy();
+  });
+
+  it('keeps the way in when the server cannot be asked, or a signature is refused', async () => {
+    await signInAs('owner', OWNER);
+    for (const status of [401, 0, 503]) {
+      api.get.mockRejectedValueOnce(apiError(status));
+      await focusWindow();
+      expect(chip()).toBeTruthy();
+    }
+  });
+
+  it('asks again when the same person signs in again after a failure', async () => {
+    serve(OWNER);
+    myRole = 'owner';
+    api.get.mockRejectedValueOnce(apiError(401));
+    auth.state.current = { authenticated: true, user: { pubkey: OWNER } };
+    render(<PeopleAndRoles />);
+    await act(async () => {});
+    expect(chip()).toBeNull();
+    await act(async () => auth.set({ authenticated: true, user: { pubkey: OWNER } }));
+    expect(chip()).toBeTruthy();
+  });
+
+  it("never shows one person's right to the next while the server is asked", async () => {
+    await signInAs('owner', OWNER);
+    api.get.mockReturnValue(new Promise(() => {}));
+    await act(async () => auth.set({ authenticated: true, user: { pubkey: EDITOR } }));
+    expect(chip()).toBeNull();
+  });
+
+  it('keeps the screen up for somebody who gave up their own role, until they have read so', async () => {
+    users = [row(OWNER, 'owner'), row(ADMIN, 'owner')];
+    const dialog = await open();
+    api.put.mockImplementation(async () => {
+      users = [row(OWNER, 'viewer'), row(ADMIN, 'owner')];
+      myRole = 'viewer';
+      listFailure = apiError(403);
+      return { data: {} };
+    });
+    fireEvent.change(within(rowOf(OWNER)).getByRole('combobox'), { target: { value: 'viewer' } });
+    fireEvent.click(within(rowOf(OWNER)).getByRole('button', { name: /^Change/ }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain('may lose access');
+    fireEvent.click(within(confirm).getByRole('button', { name: /^Yes/ }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now has the Viewer role'));
+    expect(screen.queryByTestId(`role-row-${ADMIN}`)).toBeNull();
+    signer.wouldPrompt = true; // Nothing more need be asked for the way in to go.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(chip()).toBeNull();
+  });
+
+  it('offers an owner who became an admin only what an admin may give', async () => {
+    users = [row(OWNER, 'owner'), row(ADMIN, 'owner')];
+    await open();
+    fireEvent.change(screen.getByLabelText('Role to give'), { target: { value: 'owner' } });
+    api.put.mockImplementation(async () => {
+      users = [row(OWNER, 'admin'), row(ADMIN, 'owner')];
+      return { data: {} };
+    });
+    fireEvent.change(within(rowOf(OWNER)).getByRole('combobox'), { target: { value: 'admin' } });
+    fireEvent.click(within(rowOf(OWNER)).getByRole('button', { name: /^Change/ }));
+    signer.wouldPrompt = true;
+    fireEvent.click(await screen.findByRole('button', { name: /^Yes/ }));
+    await waitFor(() => expect(within(rowOf(ADMIN)).queryByRole('combobox')).toBeNull());
+    api.put.mockClear();
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
+    fireEvent.click(grant());
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(api.put.mock.calls[0][1]).toEqual({ role: 'viewer' });
   });
 });
 

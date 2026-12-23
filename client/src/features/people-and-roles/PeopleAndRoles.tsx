@@ -14,12 +14,10 @@ import { useRoleAdmin } from './useRoleAdmin';
 const COMMAND_ID = 'people.roles';
 
 export const PeopleAndRoles: React.FC = () => {
-  const { me, refresh } = useMyRole();
+  const { me, refresh, adopt } = useMyRole();
   const [open, setOpen] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
-  const admin = useRoleAdmin(me, (role) => {
-    if (role && canManageRoles(role)) refresh();
-  });
+  const admin = useRoleAdmin(me, (role) => (role ? adopt(role) : refresh()));
   const allowed = me !== null && canManageRoles(me.role);
   // Somebody who has just given up the right keeps the open dialog long enough to read the outcome.
   const shown = me !== null && (allowed || open);
@@ -46,7 +44,10 @@ export const PeopleAndRoles: React.FC = () => {
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next) refresh();
+    if (next) return;
+    // Somebody told that they have no right to this has no use for the way in.
+    if (admin.failure?.kind === 'no-right') adopt(null);
+    else refresh();
   };
 
   return (

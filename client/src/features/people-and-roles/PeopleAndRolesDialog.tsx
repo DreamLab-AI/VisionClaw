@@ -238,6 +238,9 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
     } else void submit(change);
   };
 
+  const giveable = assignableRoles(me.role);
+  /** An owner who has become an admin may still have an owner's choice selected. */
+  const roleToGive = giveable.includes(newRole) ? newRole : 'viewer';
   const known = [me.pubkey, ...headsets, ...(rows ?? []).map((r) => r.pubkey)];
 
   /** Clears the box and says why, if the text holds a private key. */
@@ -269,11 +272,11 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
       return;
     }
     const current = rows?.find((r) => r.pubkey === parsed.hex)?.role;
-    if (current === newRole) {
-      setKeyError(`They already have the ${ROLE_NAME[newRole]} role.`);
+    if (current === roleToGive) {
+      setKeyError(`They already have the ${ROLE_NAME[roleToGive]} role.`);
       return;
     }
-    request({ pubkey: parsed.hex, current, next: newRole, fromForm: true, unproven: parsed.unproven && !current });
+    request({ pubkey: parsed.hex, current, next: roleToGive, fromForm: true, unproven: parsed.unproven && !current });
   };
 
 
@@ -338,11 +341,11 @@ const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
                 <select
                   ref={roleSelect}
                   className={`${FIELD} min-w-[6.5rem]`}
-                  value={newRole}
+                  value={roleToGive}
                   disabled={busy}
                   onChange={(e) => setNewRole(e.target.value as Role)}
                 >
-                  {assignableRoles(me.role).map((role) => (
+                  {giveable.map((role) => (
                     <option key={role} value={role}>{ROLE_NAME[role]}</option>
                   ))}
                 </select>

@@ -4,11 +4,12 @@
  * holding, so on opening again the screen must still say so and must not send a second.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ROLE_NAME, shortNpub, type Role } from './roleModel';
+import { canManageRoles, ROLE_NAME, shortNpub, type Role } from './roleModel';
 import {
   assignRole,
   describeFailure,
   fetchAssignments,
+  NO_RIGHT,
   removeRole,
   type Assignment,
   type Failure,
@@ -57,7 +58,7 @@ export interface RoleAdmin {
   read: () => Promise<void>;
   /** Resolves true when the change is known to have been made. */
   send: (change: Change) => Promise<boolean>;
-  /** Forget the last outcome; one still awaited is kept. */
+  /** The screen has closed: forget the list and the last outcome. A change still awaited is kept. */
   dismiss: () => void;
 }
 
@@ -206,9 +207,12 @@ export function useRoleAdmin(me: Me | null, onOwnRole: (role: Role | null) => vo
   }, [account]);
 
   const dismiss = useCallback(() => {
-    if (!writing.current) setState((s) => ({ ...s, refusal: null, notice: '' }));
+    if (!writing.current) setState(EMPTY);
   }, []);
 
   const { unread, refusal, ...rest } = state;
-  return { ...rest, failure: unread && barred(unread) ? unread : (refusal ?? unread), read, send, dismiss };
+  const actions = { read, send, dismiss };
+  // The role was taken away, or given up, while the screen was open.
+  if (me && !canManageRoles(me.role)) return { ...rest, rows: null, outOfDate: false, failure: NO_RIGHT, ...actions };
+  return { ...rest, failure: unread && barred(unread) ? unread : (refusal ?? unread), ...actions };
 }

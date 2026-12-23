@@ -103,6 +103,8 @@ export interface Failure {
   message: string;
 }
 
+export const NO_RIGHT: Failure = { kind: 'no-right', message: 'Your account does not let you manage roles.' };
+
 /** A server or network failure in words a person can act on. */
 export function describeFailure(error: unknown): Failure {
   const e = error as Partial<ApiError> | undefined;
@@ -127,7 +129,7 @@ export function describeFailure(error: unknown): Failure {
     };
   }
   if (status === 403) {
-    if (!reason) return { kind: 'no-right', message: 'The server refused: your account does not let you manage roles.' };
+    if (!reason) return NO_RIGHT;
     const hint = /may not/.test(reason)
       ? ` Only an owner can give, change or remove the ${ROLE_NAME.owner} and ${ROLE_NAME.admin} roles.`
       : '';
