@@ -21,9 +21,10 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::actors::presence_actor::{
-    BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PresenceActor,
-    RoomEventEnvelope, SessionId, SessionReplaced,
+    BroadcastFrame, IngestOutcome, IngestPose, JoinRejection, JoinRoom, LeaveRoom, PosesDelivered,
+    PresenceActor, RoomEventEnvelope, SessionId, SessionReplaced,
 };
+use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
     ports::{IdentityVerifier, RoomAdmission, SignedChallenge},
     AvatarId, AvatarMetadata, Did, RoomError, RoomId,
@@ -173,6 +174,10 @@ pub struct PresenceSession {
     unknown_looks: u32,
     /// A look at whether the member is still admitted is under way.
     looking: bool,
+    /// Broadcast sequence of the last pose frame sent to the client, and of the last it is known
+    /// to have received. See [`PresenceSession::answered`].
+    last_sent: u64,
+    last_answered: u64,
 }
 
 /// Ask whether `did` may be in `room`, giving up after [`ADMISSION_TIMEOUT`].
@@ -209,6 +214,8 @@ impl PresenceSession {
             handshake_started_at: Instant::now(),
             unknown_looks: 0,
             looking: false,
+            last_sent: 0,
+            last_answered: 0,
         }
     }
 
@@ -534,7 +541,34 @@ impl PresenceSession {
             ctx.stop();
             return;
         }
-        ctx.ping(b"");
+        // The client answers only the latest ping, so this one must stand in for any before it.
+        ctx.ping(&self.last_sent.to_le_bytes());
+    }
+
+    /// The client has answered a ping. Each pose frame is followed by a ping that names its
+    /// broadcast sequence, and what comes back tells the room how far this session has got; the
+    /// socket itself would take any number of frames and keep them.
+    fn answered(&mut self, payload: &[u8]) {
+        let Ok(sequence) = payload.try_into().map(u64::from_le_bytes) else {
+            return;
+        };
+        if sequence <= self.last_answered || sequence > self.last_sent {
+            return;
+        }
+        self.last_answered = sequence;
+        if let SessionPhase::Joined {
+            avatar_id,
+            session,
+            room_addr,
+            ..
+        } = &self.phase
+        {
+            room_addr.do_send(PosesDelivered {
+                avatar_id: avatar_id.clone(),
+                session: *session,
+                broadcast_sequence: sequence,
+            });
+        }
     }
 }
 
@@ -596,8 +630,9 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for PresenceSession {
                 self.last_heartbeat = Instant::now();
                 ctx.pong(&p);
             }
-            Ok(ws::Message::Pong(_)) => {
+            Ok(ws::Message::Pong(payload)) => {
                 self.last_heartbeat = Instant::now();
+                self.answered(&payload);
             }
             Ok(ws::Message::Close(reason)) => {
                 info!("client closed: {reason:?}");
@@ -616,7 +651,13 @@ impl Handler<BroadcastFrame> for PresenceSession {
     type Result = ();
 
     fn handle(&mut self, msg: BroadcastFrame, ctx: &mut Self::Context) {
+        let pose = msg.bytes.first() == Some(&OPCODE_AVATAR_POSE);
         ctx.binary(msg.bytes);
+        // Agent presence (0x44) has a sequence of its own and is not counted.
+        if pose {
+            self.last_sent = msg.broadcast_sequence;
+            ctx.ping(&msg.broadcast_sequence.to_le_bytes());
+        }
     }
 }
 
