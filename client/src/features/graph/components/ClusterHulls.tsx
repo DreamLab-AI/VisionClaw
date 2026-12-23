@@ -9,7 +9,7 @@ import { writeEmphasis } from '../explore/filterRegistry';
 import { HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SEARCH_HIT, highlightLevel, highlightMask } from '../state/highlightMask';
 import { DEFAULT_CLUSTER_HULLS } from '../../../api/settings/defaults';
 import {
-  domainMixLine, legendShowsCommunities, localCommunityCounts,
+  leadDomainLine, legendShowsCommunities, localCommunityCounts,
   partitionSignature, planCommunityLayers,
 } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
@@ -466,7 +466,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
 
   // ---- ADR-2206: label anchors (core centroid for hulls, member centroid for chips) ----
   const labelAnchors = useMemo(() => {
-    if (!enabled || !labelsEnabled) return [] as Array<{ id: number; text: string; mix: string; size: number; at: Point3 }>;
+    if (!enabled || !labelsEnabled) return [] as Array<{ id: number; text: string; domain: string; size: number; at: Point3 }>;
     const positions = nodePositionsRef.current;
     if (!positions || layers.stale > 0 && layers.hulls.length + layers.chips.length === 0) return [];
     const members = new Map<number, string[]>();
@@ -481,7 +481,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
       }
     }
     const allGreyed = allGreyedIn(nodeIdToIndexMap);
-    const out: Array<{ id: number; text: string; mix: string; size: number; at: Point3 }> = [];
+    const out: Array<{ id: number; text: string; domain: string; size: number; at: Point3 }> = [];
     for (const e of [...layers.hulls, ...layers.chips]) {
       if (!e.label) continue;
       const ids = e.hasHull && e.coreIds.length > 0 ? e.coreIds.map(String) : (members.get(e.communityId) ?? []);
@@ -494,7 +494,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (b + 2 < positions.length) pts.push([positions[b], positions[b + 1], positions[b + 2]]);
       }
       const at = hullCentre(pts);
-      if (at) out.push({ id: e.communityId, text: e.label, mix: domainMixLine(e), size: e.size, at });
+      if (at) out.push({ id: e.communityId, text: e.label, domain: leadDomainLine(e), size: e.size, at });
     }
     return out.sort((p, q) => q.size - p.size);
     // tick drives periodic recomputation
@@ -531,12 +531,12 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   })), [hullEntries, colorScheme, colourVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Names are drawn by the label pass, inside its collision grid.
-  const mixInLegend = legendShowsCommunities(settings?.visualisation);
+  const domainsInLegend = legendShowsCommunities(settings?.visualisation);
   useEffect(() => {
-    groupNames.set(labelAnchors.map(({ id, text, mix, at }): GroupName => ({
-      id, text, detail: mixInLegend ? undefined : mix || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
+    groupNames.set(labelAnchors.map(({ id, text, domain, at }): GroupName => ({
+      id, text, detail: domainsInLegend ? undefined : domain || undefined, color: communityColours.nameCss(id), x: at[0], y: at[1], z: at[2],
     })));
-  }, [labelAnchors, mixInLegend, colourVersion]);
+  }, [labelAnchors, domainsInLegend, colourVersion]);
   useEffect(() => () => { groupNames.set([]); }, []);
 
   if (!enabled) return null;

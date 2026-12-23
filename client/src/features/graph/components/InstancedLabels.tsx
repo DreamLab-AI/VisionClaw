@@ -610,8 +610,8 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         out.upEm = atlas.lineHeight * NAME_FONT_SCALE;
         const { detail } = names[j];
         if (!detail) return;
-        out.widthEm = Math.max(out.widthEm, measureEm(detail, atlas));
-        out.downEm += atlas.lineHeight * LINE_SPACING;
+        out.widthEm = Math.max(out.widthEm, measureEm(detail, atlas) * META_SCALE);
+        out.downEm += atlas.lineHeight * LINE_SPACING * META_SCALE;
       },
     };
     const sel = runner.run(now, nodes, nodeIdToIndexMap, connectionCountMap, rawPositionsForLayout, camera, size, budgets, budgets.fontPx, budgets.clusterMinDistance, measure, names);
@@ -677,7 +677,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       const glyphCount = layoutTextInline(
         [
           { text: n.text, color: n.color, fontSize: em * NAME_FONT_SCALE },
-          ...(n.detail ? [{ text: n.detail, color: textColor, fontSize: em }] : []),
+          ...(n.detail ? [{ text: n.detail, color: textColor, fontSize: em * META_SCALE }] : []),
         ], atlas, Infinity,
         localOffArr, scaleArr, uvRectArr, colorArr, opacityArr, labelPosArr,
         n.x, n.y, n.z, 1, glyphIdx, glyphCap,

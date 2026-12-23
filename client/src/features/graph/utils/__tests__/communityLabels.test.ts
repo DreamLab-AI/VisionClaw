@@ -5,7 +5,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 
 import {
   fetchCommunityLabels, acceptLabels, planCommunityLayers, centroidOf, domainMixLine, localCommunityCounts,
-  partitionSignature, stableIdsOf, provenanceLine, legendShowsCommunities, type CommunityLabelEntry, type CommunityLabelsResponse,
+  partitionSignature, stableIdsOf, provenanceLine, legendShowsCommunities, leadDomainLine, type CommunityLabelEntry, type CommunityLabelsResponse,
 } from '../communityLabels';
 
 const entry = (over: Partial<CommunityLabelEntry>): CommunityLabelEntry => ({
@@ -124,6 +124,14 @@ describe('centroid, counts, colour, mix line', () => {
     const e = entry({ domainMix: [{ domain: 'spatial-computing', share: 0.4 }, { domain: 'ai', share: 0.3 }], crossDomain: true });
     expect(domainMixLine(e)).toBe('spatial computing 40% · ai 30% · cross-domain');
     expect(domainMixLine(entry({}))).toBe('ai 75%');
+  });
+});
+
+describe('leadDomainLine', () => {
+  it('names the largest domain and keeps the cross-domain marker', () => {
+    expect(leadDomainLine({ domainMix: [{ domain: 'supply-chains', share: 0.44 }, { domain: 'ai', share: 0.3 }], crossDomain: true }))
+      .toBe('supply chains 44% · cross-domain');
+    expect(leadDomainLine({ domainMix: [], crossDomain: false })).toBe('');
   });
 });
 
