@@ -79,8 +79,6 @@ tokio-tungstenite = { version = "0.21.0", features = ["native-tls"] }
 
 # Async runtime
 tokio = { version = "1.47.1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["codec"] }
-tokio-stream = "0.1"
 futures = "0.3"
 futures-util = "0.3"
 async-trait = "0.1"
@@ -103,10 +101,6 @@ tokio-rusqlite = { version = "0.10" }
 # Redis (optional distributed caching)
 redis = { version = "0.27", features = ["aio", "tokio-comp", "connection-manager"], optional = true }
 
-# TypeScript type generation
-specta = { version = "2.0.0-rc.22", features = ["derive", "export"] }
-specta-typescript = "0.0.9"
-
 # Configuration
 config = { version = "0.15.15", features = ["toml"] }
 dotenvy = "0.15.7"
@@ -117,7 +111,6 @@ log = "0.4"
 env_logger = "0.11.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "chrono", "env-filter"] }
-tracing-appender = "0.2"
 
 # Error handling
 thiserror = "2.0.16"
@@ -125,12 +118,10 @@ anyhow = "1.0.99"
 
 # Graph serialization
 xml = "0.8"
-blake3 = "1.5"
 bcrypt = "0.15"
 
 # GPU/Compute (always enabled)
 bytemuck = { version = "1.21", features = ["derive"] }
-pollster = "0.4"
 cudarc = { version = "0.12.1", features = ["driver", "cuda-12040"] }
 cust = { version = "0.3.2" }
 cust_core = { version = "0.1.1" }
@@ -174,7 +165,6 @@ chrono = { version = "0.4.41", features = ["serde"] }
 static_assertions = "1.1"
 base64 = "0.22.1"
 rand = "0.8"
-fastrand = "2.3"
 regex = "1.11.2"
 lazy_static = "1.5"
 once_cell = "1.20"
@@ -200,8 +190,6 @@ dashmap = "6.1"
 # heck = "0.5"  # Unused - removed during cleanup
 lru = "0.16.3"
 # path_abs = "0.5"  # Unused - removed during cleanup
-ordered-float = "4.5.0"
-notify = "6.1"  # File system watching for hot-reload
 
 # Math/Linear Algebra (needed for GPU compute)
 nalgebra = "0.34.0"
@@ -224,10 +212,6 @@ hexser = { version = "0.4.7", features = ["full"] }
 # lands the horned-owl 1.x compat (track via PR from the jjohare fork).
 whelk = { git = "https://github.com/jjohare/whelk-rs", rev = "79a1ee21789add5a66faa0ec1a830c32dba9b539" }
 
-# Ontology dependencies (always enabled)
-# Note: Using 1.2.0 for ArcStr support (thread-safe string type)
-horned-owl = { version = "1.2.0", features = ["remote"] }
-# walkdir = { version = "2.4" }  # Unused - removed during cleanup
 clap = { version = "4.5", features = ["derive"] }
 
 # --- Solid Pod (ADR-032 M3) — embed solid-pod-rs as in-process library ---
@@ -238,24 +222,17 @@ clap = { version = "4.5", features = ["derive"] }
 #
 # Crates pulled in (per ADR-032 §"Dependency surface"):
 #   - solid-pod-rs        (core LDP/WAC/NIP-98/fs-backend/Notifications)
-#   - solid-pod-rs-nostr  (did:nostr resolver, NIP-05 endpoint, Schnorr verify)
-#   - solid-pod-rs-idp    (pod + key provisioning — JSS Phase 1)
-#   - solid-pod-rs-server (AppState + handler patterns for embedded HTTP surface)
 #
 # Deferred (NOT added; tracked separately):
 #   - solid-pod-rs-activitypub — follow-up ADR (only if VisionClaw federates via AP)
 #   - solid-pod-rs-git         — graph-as-git workstream (see ADR-033 proposal — git bead provenance)
 #   - solid-pod-rs-didkey      — not in scope for VisionClaw (Nostr-first)
 #
-# All four deps are `optional = true` and only pulled in when the
 # solid-pod-rs 0.5.0-alpha — embedded Solid Pod (LDP, WAC, NIP-98, fs-backend).
 # `mrc20` brings the Blocktrails walker (`solid_pod_rs::blocktrail`) that
 # `src/web_contract` verifies trails with (rust-bitcoin's libsecp256k1).
 # JSS sidecar fully removed; all storage is in-process via FsBackend.
 solid-pod-rs = { version = "0.5.0-alpha.26", default-features = false, optional = true, features = ["fs-backend", "memory-backend", "nip98-schnorr", "notifications", "legacy-notifications", "config-loader", "did-nostr", "did-nostr-types", "quota", "security-primitives", "rate-limit", "mrc20"] }
-solid-pod-rs-nostr = { version = "0.5.0-alpha.26", default-features = false, optional = true }
-solid-pod-rs-idp = { version = "0.5.0-alpha.26", default-features = false, optional = true }
-solid-pod-rs-server = { version = "0.5.0-alpha.26", default-features = false, optional = true }
 
 
 [dev-dependencies]
@@ -273,13 +250,6 @@ actix-rt = "2.11.0"
 # wire-snapshot / endpoint / sssp tests can share the same fixtures via the
 # `tests/analytics_fixtures.rs` re-export shim. Pure std, no CUDA linkage.
 visionclaw-analytics-oracle = { path = "crates/visionclaw-analytics-oracle" }
-
-# WASM Support for hybrid CPU-WASM/GPU SSSP
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = "0.3"
-js-sys = "0.3"
 
 [build-dependencies]
 tempfile = "3.14"
@@ -322,9 +292,6 @@ dev-auth = []
 # (replaces JSS sidecar). Default-on as of M3.
 solid-pod-embed = [
     "dep:solid-pod-rs",
-    "dep:solid-pod-rs-nostr",
-    "dep:solid-pod-rs-idp",
-    "dep:solid-pod-rs-server",
 ]
 
 [profile.release]
