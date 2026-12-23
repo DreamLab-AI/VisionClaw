@@ -82,7 +82,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, reload } });
   vi.spyOn(useSettingsStore.getState(), 'ensureLoaded').mockResolvedValue(undefined);
   useControlCenterUI.setState({ openPanel: false, activeGroup: null, shortcutSheetOpen: false, drawerTab: null });
-  render(<ControlCenter showStats={false} enableBloom={false} />);
+  render(<ControlCenter />);
 });
 
 afterEach(() => {

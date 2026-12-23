@@ -2,25 +2,21 @@
  * ControlCenter — the root overlay that composes the whole shell.
  * design-spec.md §2, §6, §7.1.
  *
- * Accepts the SAME props as the legacy IntegratedControlPanel (ControlPanelProps)
- * so the MainLayout swap (WP5) is a one-line change. Responsibilities:
+ * Takes no props: every surface reads its own stores. Responsibilities:
  *  - pointer-events routing: the wrapper is transparent to the pointer; each
  *    surface re-enables pointer events (canvas stays the hero at rest).
  *  - mounts the dock (MacroBar + Ask affordance) and the slide-out SettingsPanel.
  *  - wires the keyboard map (useControlCenterHotkeys) and reveal flow
  *    (useRevealSetting).
- *  - owns the camera-control handoff: a SpacePilot connect/disconnect toggles
- *    the orbit controls. The status/telemetry + the SpacePilot connect UI now
- *    live in the unified StatusSurface (mounted by MainLayout), which reads
- *    SpaceDriver/websocket state directly — no status props are threaded here.
+ *
+ * The status chip is a sibling mounted by MainLayout. The SpacePilot's handling of
+ * the camera belongs to SpacePilotSimpleIntegration, inside the canvas.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare, MoreHorizontal, Braces, Keyboard } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { SpaceDriver } from '../../services/SpaceDriverService';
 import { useSettingsStore } from '../../store/settingsStore';
-import type { ControlPanelProps } from '../visualisation/components/ControlPanel/types';
 import { PopulationChip } from '../ontology/components/PopulationChip';
 import { CommandInput } from '../visualisation/components/CommandInput';
 import { GlassDock } from './primitives/GlassDock';
@@ -35,9 +31,7 @@ import { GraphLegend } from './integrationSlots';
 import { RightDrawer } from './drawer/RightDrawer';
 import './styles/control-center.css';
 
-export const ControlCenter: React.FC<ControlPanelProps> = ({
-  onOrbitControlsToggle,
-}) => {
+export const ControlCenter: React.FC = () => {
   const dockCollapsed = useControlCenterUI((s) => s.dockCollapsed);
   const toggleDock = useControlCenterUI((s) => s.toggleDock);
 
@@ -82,21 +76,6 @@ export const ControlCenter: React.FC<ControlPanelProps> = ({
   useControlCenterHotkeys();
   useExclusiveSidePanels();
   useRevealSetting();
-
-  // Camera-control handoff: connecting a SpacePilot hands the camera to the
-  // device (orbit controls off); disconnecting hands it back. The SpacePilot
-  // display + connect button live in the unified StatusSurface, which reads
-  // SpaceDriver directly; this effect owns only the orbit-controls side effect.
-  useEffect(() => {
-    const handleConnect = () => onOrbitControlsToggle?.(false);
-    const handleDisconnect = () => onOrbitControlsToggle?.(true);
-    SpaceDriver.addEventListener('connect', handleConnect);
-    SpaceDriver.addEventListener('disconnect', handleDisconnect);
-    return () => {
-      SpaceDriver.removeEventListener('connect', handleConnect);
-      SpaceDriver.removeEventListener('disconnect', handleDisconnect);
-    };
-  }, [onOrbitControlsToggle]);
 
   // Dev-only test handle required by the browser-automation phase.
   useEffect(() => {
