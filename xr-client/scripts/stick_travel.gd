@@ -54,6 +54,14 @@ func stop() -> void:
 	target = Vector3.INF
 
 
+## The stick is not the wearer's to travel with just now. A push that goes on past this does
+## nothing until the stick has rested.
+func hold(stick: Vector2) -> void:
+	stop()
+	if stick.length() >= REST:
+		_use = "none"
+
+
 static func _floor_point(aim: Transform3D, floor_y: float) -> Vector3:
 	var dir: Vector3 = -aim.basis.z.normalized()
 	if dir.y > -0.05 or aim.origin.y <= floor_y:

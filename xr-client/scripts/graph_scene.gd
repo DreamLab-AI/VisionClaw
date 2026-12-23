@@ -3606,9 +3606,10 @@ func _apply_refresh_rate() -> void:
 # something: that would swing it round the user.
 func _update_stick() -> void:
 	# Losing the headset's focus lets the stick go too, and that must not teleport.
+	# A stick pushed while pointing at the panel or the menu is not travel, as with a pinch.
 	if not right_controller.get_has_tracking_data() or not _xr_focused or _app_paused or _any_grab_id() != -1 or _two_hand_active \
-			or _box_grab_ctrl != null or _hud_grab_controller != null:
-		_stick.stop()
+			or _box_grab_ctrl != null or _hud_grab_controller != null or _meant_for_a_panel(right_controller):
+		_stick.hold(right_controller.get_vector2("primary"))
 		return
 	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
 			right_controller.global_transform, $XROrigin3D.global_position.y)

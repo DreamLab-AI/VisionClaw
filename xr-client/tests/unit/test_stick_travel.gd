@@ -91,6 +91,30 @@ func test_nothing_turns_while_a_hand_holds_something() -> void:
 	assert_almost_eq(_yaw(scene), 0.0, 1e-3)
 
 
+func test_a_stick_held_through_a_grab_does_nothing_on_release() -> void:
+	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
+	scene._two_hand_active = true
+	_tracker.set_input(&"primary", Vector2(0.9, 0.0))
+	scene._update_stick()
+	scene._two_hand_active = false
+	scene._update_stick()
+	assert_almost_eq(_yaw(scene), 0.0, 1e-3)
+	_push(scene, Vector2.ZERO)
+	_push(scene, Vector2(0.9, 0.0))
+	assert_almost_eq(_yaw(scene), -30.0, 0.1)
+
+
+func test_a_stick_pushed_while_pointing_at_the_panel_goes_nowhere() -> void:
+	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
+	var quad: Node3D = scene.hud.get_node("HudPanel")
+	scene.hud.visible = true
+	quad.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.2, 1.2, -1.0))
+	_tracker.set_pose(&"aim", Transform3D(Basis.IDENTITY, Vector3(0.2, 1.2, 0.0)),
+			Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	_push(scene, Vector2(0.9, 0.0))
+	assert_almost_eq(_yaw(scene), 0.0, 1e-3)
+
+
 func test_losing_the_headset_while_aiming_goes_nowhere() -> void:
 	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
 	var origin: Node3D = scene.get_node("XROrigin3D")
