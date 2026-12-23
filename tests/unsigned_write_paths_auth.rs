@@ -222,6 +222,13 @@ async fn who_may_write_through_each_unsigned_surface_today() {
         StatusCode::FORBIDDEN
     );
 
+    // The reloads above are on record; what follows is counted from here.
+    let before = roles
+        .unsigned_writes(None, 500)
+        .await
+        .expect("read audit")
+        .len();
+
     std::env::set_var("VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES", "1");
     use Outcome::{Allowed as A, Forbidden as F};
     // (method, path, [viewer, editor, admin, owner]); anonymous is always 401.
@@ -316,7 +323,9 @@ async fn who_may_write_through_each_unsigned_surface_today() {
     // Each reload that got through is on record, and nobody's refused attempt
     // is. Without the application state each ended in a 500, which counts: a
     // reload may have changed the store before it failed.
-    let records = roles.unsigned_writes(None, 500).await.expect("read audit");
+    // Newest first, so those of the first phase are last.
+    let mut records = roles.unsigned_writes(None, 500).await.expect("read audit");
+    records.truncate(records.len() - before);
     for route in [
         "/api/files/process",
         "/api/files/update_graph",
