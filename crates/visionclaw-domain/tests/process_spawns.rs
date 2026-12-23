@@ -42,11 +42,6 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         1,
         "the converter the operator names with --tool",
     ),
-    (
-        "src/bin/test_tcp_connection_fixed.rs",
-        1,
-        "lsof, in a developer's connection probe",
-    ),
     // Builds.
     ("build.rs", 1, "git revision stamped into the binary"),
     (

@@ -19,14 +19,7 @@
     "types:clean": "rm -rf src/types/generated",
     "prebuild": "npm run types:generate",
     "preinstall": "node scripts/block-test-packages.cjs",
-    "security:check": "node scripts/block-test-packages.cjs && npm audit",
-    "benchmark": "ts-node scripts/run-benchmarks.ts",
-    "benchmark:performance": "ts-node scripts/run-benchmarks.ts --performance",
-    "benchmark:load": "ts-node scripts/run-benchmarks.ts --load",
-    "benchmark:vr": "ts-node scripts/run-benchmarks.ts --vr",
-    "benchmark:network": "ts-node scripts/run-benchmarks.ts --network",
-    "benchmark:integration": "ts-node scripts/run-benchmarks.ts --integration",
-    "benchmark:ci": "ts-node scripts/run-benchmarks.ts --all --output ./ci-results"
+    "security:check": "node scripts/block-test-packages.cjs && npm audit"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "7.1.0",
