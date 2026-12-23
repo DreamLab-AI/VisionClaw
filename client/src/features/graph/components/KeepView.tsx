@@ -8,16 +8,17 @@ export function KeepView(): null {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as { target: Vector3; update: () => void } | null;
   const invalidate = useThree((s) => s.invalidate);
-  const restored = useRef(false);
+  // Read while mounting: the graph, which mounts with or after this, then releases the held view.
+  const view = useRef(heldCamera());
 
   useEffect(() => {
     // Without the controls there is no target, and they would undo a camera set before them.
     if (!controls) return;
-    const view = heldCamera();
-    if (view && !restored.current) {
-      restored.current = true;
-      camera.position.fromArray(view.position);
-      controls.target.fromArray(view.target);
+    const held = view.current;
+    view.current = null;
+    if (held) {
+      camera.position.fromArray(held.position);
+      controls.target.fromArray(held.target);
       controls.update();
       invalidate();
     }

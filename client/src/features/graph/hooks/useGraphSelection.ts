@@ -11,7 +11,7 @@ import {
   HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_SEARCH_HIT,
 } from '../state/highlightMask'
 import { SOURCE, writeEmphasis } from '../explore/filterRegistry'
-import { heldSelection, trackSelection } from '../state/heldView'
+import { heldSelection, releaseView, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
 
 export interface GraphSelectionOptions {
@@ -107,6 +107,9 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   const lastFocusedIdRef = useRef<string | null>(heldSelection())
 
   useEffect(() => { trackSelection(selectedNodeId) }, [selectedNodeId])
+  // KeepView, useCameraAutoFit and the state above read the held view while mounting. It is
+  // spent now: a graph that empties and returns later must not bring an old selection back.
+  useEffect(releaseView, [])
 
   /** Resolve a node's current world position: live SAB first, static fallback. */
   const resolveNodePos = (node: GraphNode): THREE.Vector3 | null => {

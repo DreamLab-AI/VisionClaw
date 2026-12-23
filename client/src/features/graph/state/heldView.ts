@@ -28,6 +28,7 @@ export function holdView(): void {
   held = { camera: readCamera?.() ?? held?.camera ?? null, selectedNodeId };
 }
 
+/** The new graph has mounted from the held view, or nobody will: later mounts start afresh. */
 export function releaseView(): void {
   held = null;
 }
