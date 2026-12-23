@@ -42,7 +42,6 @@ pub mod voice_commands;
 pub mod graph_service_supervisor;
 pub mod messages;
 pub mod messaging;
-pub mod multi_mcp_visualization_actor;
 pub mod ontology_actor;
 pub mod task_orchestrator_actor;
 pub mod workspace_actor;
@@ -63,7 +62,6 @@ pub use messaging::{
     AckStatus, MessageAck, MessageId, MessageKind, MessageMetrics, MessageTracker,
 };
 pub use metadata_actor::MetadataActor;
-pub use multi_mcp_visualization_actor::MultiMcpVisualizationActor;
 pub use ontology_actor::{
     ActorStatistics as OntologyActorStatistics, JobPriority, JobStatus, OntologyActor,
     OntologyActorConfig, ValidationJob,

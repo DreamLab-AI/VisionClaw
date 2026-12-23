@@ -399,10 +399,7 @@ pub struct Bottleneck {
 
 /// Aggregate performance metrics across every discovered MCP swarm.
 ///
-/// ADR-2066: retained when the dead `MultiMcpVisualizationMessage` family around
-/// it was removed — this struct is still imported by
-/// `src/actors/multi_mcp_visualization_actor.rs` and
-/// `src/services/multi_mcp_agent_discovery.rs`.
+/// Reported by `src/services/multi_mcp_agent_discovery.rs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalPerformanceMetrics {
     pub total_throughput: f32,
@@ -412,19 +409,6 @@ pub struct GlobalPerformanceMetrics {
     pub error_rate: f32,
     pub coordination_overhead: f32,
 }
-
-// ADR-2066: a second `MultiMcpVisualizationMessage` enum (and its
-// `DiscoveryMessage`/`SwarmInfo`/`GlobalTopology`/`TopologyUpdateMessage`/
-// `NeuralUpdateMessage`/`PerformanceAnalysisMessage`/`CoordinationEventMessage`
-// companion family, plus the `AgentVisualizationProtocol` methods that built
-// them — `create_discovery_message`, `create_agent_update_message`,
-// `create_topology_update`, `create_performance_analysis`, and their exclusive
-// private helpers) used to live here. It duplicated the name of
-// `src/actors/multi_mcp_visualization_actor.rs`'s own (live, actix `Handler`-backed)
-// `MultiMcpVisualizationMessage` enum, was constructed nowhere in the running
-// server, and was called only from `tests/examples/multi_mcp_integration_demo.rs`
-// — a file cargo never compiles (not under `examples/`, no `[[test]]`/`[[example]]`
-// entry) and which itself references a nonexistent `visionclaw_ext` crate. Removed.
 
 pub struct AgentVisualizationProtocol {
     _update_interval_ms: u64,

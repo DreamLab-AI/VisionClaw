@@ -187,7 +187,6 @@ frames), plus `OntologyActor`, `MetadataActor`,
 `AgentMonitorActor` (each `impl Actor` in the corresponding `src/actors/*.rs`).
 `/api/semantic/*` has no actor: `semantic_handler.rs` runs the CPU analytics over the
 caller's view on a blocking thread, and answers 501 for an algorithm with no implementation.
-`MultiMcpVisualizationActor` is declared in `src/actors/mod.rs` but started nowhere in `src/` (2026-09-06 grep) — a removal candidate for the next dead-code pass.
 
 `GraphServiceSupervisor` is now the **only** supervision mechanism. Two others existed and both
 were dead; `ADR-2045` removed them. A generic restart supervisor (`SupervisorActor`, formerly

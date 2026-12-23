@@ -3,12 +3,10 @@
 pub mod actor_timeout;
 pub mod advanced_logging;
 pub mod agent_key;
-pub mod audio_processor;
 pub mod auth;
 pub mod binary_protocol;
 pub mod cache;
 pub mod client_message_extractor;
-pub mod cuda_error_handling;
 pub mod edge_data;
 pub mod gpu_diagnostics;
 pub mod gpu_safety;
@@ -22,9 +20,8 @@ pub mod json;
 pub mod logging {
     pub use super::advanced_logging::is_debug_enabled;
 }
-pub mod mcp_client_utils; // Consolidated MCP client utilities (Phase 2, Task 2.6)
-pub mod mcp_connection; // Legacy wrapper - to be migrated to mcp_client_utils
-pub mod mcp_tcp_client; // Legacy wrapper - to be migrated to mcp_client_utils
+pub mod mcp_connection;
+pub mod mcp_tcp_client;
 pub mod memory_bounds;
 pub mod network;
 // ADR-090: PTX loader canonical at visionclaw_gpu::ptx_loader. The `ptx`
