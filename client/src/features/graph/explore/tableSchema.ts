@@ -111,6 +111,8 @@ export interface NodeColumns {
   /** 1 where a delivered node occupies the slot. */
   present: Uint8Array;
   columns: Record<string, Column>;
+  /** Links per row, both directions. Attached after the build: it comes from the edges, not the nodes. */
+  degree?: Uint32Array;
 }
 
 export interface BuildColumnsOptions {

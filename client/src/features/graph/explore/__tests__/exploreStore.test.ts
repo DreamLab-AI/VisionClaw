@@ -78,6 +78,15 @@ describe('ExploreStore context clauses', () => {
     expect(xf.count()).toBe(11);
   });
 
+  it('litRows lists what litCount counts, with no clause, with a filter and with a selection', () => {
+    const { store } = setup();
+    expect(store.litRows()).toHaveLength(11);
+    store.setClause('categories', { kind: 'values', column: 'domain', values: ['blockchain'] });
+    store.setGraphSelection(['1', '5']);
+    expect(store.litRows()).toEqual([4, 5, 6]);
+    expect(store.litCount()).toBe(3);
+  });
+
   it('mirrors the settings grey-out so counts agree with the screen', () => {
     const { mask, store } = setup();
     writeFilter(SOURCE.SETTINGS_FILTER, ['1', '2', '5'], 'exclude', mask);

@@ -103,6 +103,14 @@ export class ExploreStore {
     return this._xf?.count(GRAPH_SELECTION_CLAUSE) ?? 0;
   }
 
+  /**
+   * The rows behind `litCount()`: the results list and its export. Without the
+   * graph selection, so opening a result does not shrink the list to its neighbours.
+   */
+  litRows(): number[] {
+    return this._xf?.rowsPassing(GRAPH_SELECTION_CLAUSE) ?? [];
+  }
+
   private setContext(name: string, clause: Clause | null): void {
     if (clause) this.clauses.set(name, clause); else this.clauses.delete(name);
     this._xf?.setClause(name, clause);
