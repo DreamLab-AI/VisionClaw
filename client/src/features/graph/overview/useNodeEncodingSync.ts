@@ -66,7 +66,9 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
     // once GraphManager has published this map, so slots match nodeIdToIndexMap.
     if (sharedNodeIndexResolver() !== nodeIdToIndexMap) return;
 
-    if (frameRef.current++ % ANALYTICS_EVERY === 0) {
+    // The first buffer is taken on the frame it exists, so a slow machine does not
+    // show an uncoloured graph for 30 frames; after that, every ANALYTICS_EVERY.
+    if (frameRef.current++ % ANALYTICS_EVERY === 0 || !analyticsRef.current) {
       const buf = nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap as Map<string, number>);
       if (buf !== analyticsRef.current) {
         analyticsRef.current = buf;

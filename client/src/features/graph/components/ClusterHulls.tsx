@@ -255,9 +255,11 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   // getClusterKey falls back to domain heuristics.
   useFrame(() => {
     frameCounter.current += 1;
-    if (frameCounter.current >= TICK_INTERVAL) {
+    // The first buffer is taken at once, as the node encoding does; then on the tick.
+    const first = analyticsRef.current ? null : nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap);
+    if (first || frameCounter.current >= TICK_INTERVAL) {
       frameCounter.current = 0;
-      const buf = nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap);
+      const buf = first ?? nodeAnalyticsStore.getIndexedBuffer(nodeIdToIndexMap);
       if (buf) analyticsRef.current = buf;
       setTick((t) => t + 1);
     }
