@@ -1,0 +1,376 @@
+// The People and roles screen against a stand-in for the server's RBAC routes:
+// who sees it, what it sends, and how it reports a refusal, a lost connection
+// and an expired sign-in.
+
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testing-library/react';
+import { nip19 } from 'nostr-tools';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn(), getData: vi.fn() }));
+const auth = vi.hoisted(() => {
+  const listeners = new Set<(s: unknown) => void>();
+  const state = { current: { authenticated: false } as { authenticated: boolean; user?: { pubkey: string } } };
+  return {
+    listeners,
+    state,
+    set(next: { authenticated: boolean; user?: { pubkey: string } }) {
+      state.current = next;
+      listeners.forEach((l) => l(next));
+    },
+  };
+});
+
+vi.mock('../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: api }));
+vi.mock('../../../services/nostrAuthService', () => ({
+  nostrAuth: {
+    getCurrentAuthState: () => auth.state.current,
+    isDevMode: () => false,
+    onAuthStateChanged: (l: (s: unknown) => void) => {
+      auth.listeners.add(l);
+      l(auth.state.current);
+      return () => auth.listeners.delete(l);
+    },
+  },
+}));
+
+import { PeopleAndRoles } from '../PeopleAndRoles';
+import { commandRegistry } from '../../command-palette/CommandRegistry';
+import { shortNpub } from '../roleModel';
+
+const OWNER = '11'.repeat(32);
+const ADMIN = '22'.repeat(32);
+const EDITOR = '33'.repeat(32);
+const NEWCOMER = '44'.repeat(32);
+const HEADSET = '55'.repeat(32);
+
+const row = (pubkey: string, role: string, assigned_by: string | null = OWNER) => ({
+  pubkey,
+  role,
+  assigned_by,
+  updated_at: 1_795_000_000,
+});
+
+function apiError(status: number, error?: string, code?: string) {
+  return Object.assign(new Error(error ?? `HTTP ${status}`), {
+    isApiError: true,
+    status,
+    data: error === undefined ? '' : { error, code },
+  });
+}
+
+let myRole = 'owner';
+let users = [row(OWNER, 'owner', 'bootstrap:env'), row(ADMIN, 'admin'), row(EDITOR, 'editor')];
+let pairings: unknown[] = [];
+let listFailure: Error | null = null;
+
+function serve(me: string) {
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/admin/rbac/whoami') return { data: { pubkey: me, role: myRole, is_power_user: false } };
+    if (url === '/admin/rbac/users') {
+      if (listFailure) throw listFailure;
+      return { data: { users } };
+    }
+    throw apiError(404);
+  });
+  api.getData.mockImplementation(async () => ({ pairings }));
+}
+
+/** Renders signed in as `me` and opens the screen. */
+async function open(role = 'owner', me = role === 'owner' ? OWNER : ADMIN) {
+  myRole = role;
+  serve(me);
+  auth.state.current = { authenticated: true, user: { pubkey: me } };
+  render(<PeopleAndRoles />);
+  fireEvent.click(await screen.findByRole('button', { name: 'People and roles' }));
+  const dialog = await screen.findByRole('dialog', { name: 'People and roles' });
+  await waitFor(() => expect(within(dialog).queryByText('Reading roles…')).toBeNull());
+  return dialog;
+}
+
+const rowOf = (pubkey: string) => screen.getByTestId(`role-row-${pubkey}`);
+const keyBox = () => screen.getByLabelText('Their public key (npub or hex)');
+const grant = () => screen.getByRole('button', { name: 'Give access' });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  auth.listeners.clear();
+  auth.state.current = { authenticated: false };
+  users = [row(OWNER, 'owner', 'bootstrap:env'), row(ADMIN, 'admin'), row(EDITOR, 'editor')];
+  pairings = [];
+  listFailure = null;
+});
+afterEach(() => {
+  cleanup();
+  commandRegistry.unregisterCommand('people.roles');
+});
+
+describe('who sees it', () => {
+  it('shows nothing to somebody signed out, and asks the server nothing', () => {
+    serve(OWNER);
+    const { container } = render(<PeopleAndRoles />);
+    expect(container.innerHTML).toBe('');
+    expect(api.get).not.toHaveBeenCalled();
+    expect(commandRegistry.getCommand('people.roles')).toBeUndefined();
+  });
+
+  it.each(['editor', 'viewer'])('shows nothing to a %s', async (role) => {
+    myRole = role;
+    serve(EDITOR);
+    auth.state.current = { authenticated: true, user: { pubkey: EDITOR } };
+    render(<PeopleAndRoles />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
+    expect(commandRegistry.getCommand('people.roles')).toBeUndefined();
+  });
+
+  it('ignores an answer about somebody else', async () => {
+    myRole = 'owner';
+    serve(NEWCOMER);
+    auth.state.current = { authenticated: true, user: { pubkey: EDITOR } };
+    render(<PeopleAndRoles />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
+  });
+
+  it('can be opened from the command palette, and is withdrawn on sign-out', async () => {
+    myRole = 'admin';
+    serve(ADMIN);
+    auth.state.current = { authenticated: true, user: { pubkey: ADMIN } };
+    render(<PeopleAndRoles />);
+    await screen.findByRole('button', { name: 'People and roles' });
+    await act(async () => {
+      await commandRegistry.getCommand('people.roles')!.handler();
+    });
+    expect(screen.getByRole('dialog', { name: 'People and roles' })).toBeTruthy();
+
+    act(() => auth.set({ authenticated: false }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
+    expect(commandRegistry.getCommand('people.roles')).toBeUndefined();
+  });
+
+  it('asks again when the connection returns after the first question failed', async () => {
+    serve(OWNER);
+    api.get.mockRejectedValueOnce(apiError(0));
+    myRole = 'owner';
+    auth.state.current = { authenticated: true, user: { pubkey: OWNER } };
+    render(<PeopleAndRoles />);
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'People and roles' })).toBeNull();
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(await screen.findByRole('button', { name: 'People and roles' })).toBeTruthy();
+  });
+});
+
+describe('what it shows', () => {
+  it('lists who has a role, what it is, who gave it and when', async () => {
+    await open();
+    const admin = rowOf(ADMIN);
+    expect(admin.textContent).toContain(shortNpub(ADMIN));
+    expect(admin.textContent).not.toContain(ADMIN);
+    expect((within(admin).getByRole('combobox') as HTMLSelectElement).value).toBe('admin');
+    expect(admin.textContent).toContain('You');
+    expect(rowOf(EDITOR).textContent).toContain('You');
+    expect(admin.textContent).toMatch(/2026/);
+    expect(rowOf(OWNER).textContent).toContain('Server setup');
+    expect(rowOf(OWNER).textContent).toContain('You');
+  });
+
+  it('says what each role may do and that any role enters shared rooms', async () => {
+    const dialog = await open();
+    for (const name of ['Owner', 'Admin', 'Editor', 'Viewer']) {
+      expect(within(dialog).getAllByText(name, { selector: 'dt' })).toHaveLength(1);
+    }
+    expect(dialog.textContent).toContain('Any role lets a person into shared headset rooms');
+  });
+
+  it('marks your own paired headset and offers one that has no role', async () => {
+    pairings = [{ device_pubkey: HEADSET, signer_pubkey: OWNER, relays: [] }];
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: `Use headset ${shortNpub(HEADSET)}` }));
+    expect((keyBox() as HTMLInputElement).value).toBe(nip19.npubEncode(HEADSET));
+    expect(document.activeElement).toBe(screen.getByLabelText('Role to give'));
+  });
+});
+
+describe('who gave it', () => {
+  it('shows another giver by their short key', async () => {
+    await open('admin');
+    expect(rowOf(EDITOR).textContent).toContain(shortNpub(OWNER));
+    expect(rowOf(EDITOR).textContent).not.toContain(OWNER);
+  });
+});
+
+describe('giving a role', () => {
+  it('sends the hex key and role once, then reads the list again', async () => {
+    await open();
+    api.put.mockImplementation(async () => {
+      users = [row(NEWCOMER, 'viewer'), ...users];
+      return { data: {} };
+    });
+    fireEvent.change(keyBox(), { target: { value: nip19.npubEncode(NEWCOMER) } });
+    fireEvent.click(grant());
+    expect(await screen.findByTestId(`role-row-${NEWCOMER}`)).toBeTruthy();
+    expect(api.put).toHaveBeenCalledTimes(1);
+    expect(api.put).toHaveBeenCalledWith(`/admin/rbac/users/${NEWCOMER}/role`, { role: 'viewer' }, { retries: 0 });
+    expect(screen.getByRole('status').textContent).toContain('Viewer');
+  });
+
+  it('says what is wrong with a malformed key and sends nothing', async () => {
+    await open();
+    fireEvent.change(keyBox(), { target: { value: 'npub1notakey' } });
+    fireEvent.click(grant());
+    expect(screen.getByRole('alert').textContent).toContain('not a public key');
+    expect(keyBox().getAttribute('aria-invalid')).toBe('true');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('clears a pasted private key at once and sends nothing', async () => {
+    await open();
+    fireEvent.change(keyBox(), { target: { value: `nsec1${'q'.repeat(58)}` } });
+    expect((keyBox() as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('alert').textContent).toContain('private key');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('shows the server refusal when an admin attempts an owner-only change', async () => {
+    await open('admin');
+    api.put.mockRejectedValue(apiError(403, 'admin may not modify a user currently holding owner'));
+    fireEvent.change(keyBox(), { target: { value: OWNER } });
+    fireEvent.change(screen.getByLabelText('Role to give'), { target: { value: 'viewer' } });
+    fireEvent.click(grant());
+    // It changes an owner, so it is confirmed first.
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, change role' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The server refused');
+    expect(alert.textContent).toContain('admin may not modify a user currently holding owner');
+    expect(alert.textContent).toContain('Only an owner');
+  });
+
+  it('offers an admin no control over owners and admins, and says why', async () => {
+    await open('admin');
+    for (const key of [OWNER, ADMIN]) {
+      expect(within(rowOf(key)).queryByRole('combobox')).toBeNull();
+      expect(within(rowOf(key)).queryByRole('button', { name: /^Remove/ })).toBeNull();
+      expect(rowOf(key).textContent).toContain('Only an owner can change this');
+    }
+    const options = Array.from((screen.getByLabelText('Role to give') as HTMLSelectElement).options);
+    expect(options.map((o) => o.value)).toEqual(['editor', 'viewer']);
+  });
+});
+
+describe('changing and removing', () => {
+  it('changes an ordinary role without asking', async () => {
+    await open();
+    api.put.mockResolvedValue({ data: {} });
+    fireEvent.change(within(rowOf(EDITOR)).getByRole('combobox'), { target: { value: 'viewer' } });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Change role/ }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+  });
+
+  it('confirms before making an owner, and cancelling sends nothing', async () => {
+    await open();
+    fireEvent.change(within(rowOf(ADMIN)).getByRole('combobox'), { target: { value: 'owner' } });
+    fireEvent.click(within(rowOf(ADMIN)).getByRole('button', { name: /^Change role/ }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain(shortNpub(ADMIN));
+    expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('confirms before removing, then says what the person can no longer do', async () => {
+    await open();
+    api.delete.mockImplementation(async () => {
+      users = users.filter((u) => u.pubkey !== EDITOR);
+      return { data: { reverted_to: 'viewer', had_explicit_role: true } };
+    });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
+    await waitFor(() => expect(screen.queryByTestId(`role-row-${EDITOR}`)).toBeNull());
+    expect(api.delete).toHaveBeenCalledWith(`/admin/rbac/users/${EDITOR}/role`, { retries: 0 });
+    expect(screen.getByRole('status').textContent).toContain('shared headset rooms');
+  });
+
+  it('warns when removal leaves more than reading behind', async () => {
+    await open();
+    api.delete.mockResolvedValue({ data: { reverted_to: 'admin', had_explicit_role: true } });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('still treated as Admin'));
+  });
+
+  it('shows the server refusal to remove the last owner', async () => {
+    await open();
+    api.delete.mockRejectedValue(apiError(409, 'refused: this would remove the last Owner'));
+    fireEvent.click(within(rowOf(OWNER)).getByRole('button', { name: /^Remove/ }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain('your own');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Yes, remove role' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('this would remove the last Owner');
+    expect(rowOf(OWNER)).toBeTruthy();
+  });
+
+  it('withdraws the controls once you have given up the right to use them', async () => {
+    await open('admin');
+    users = [row(OWNER, 'owner'), row(ADMIN, 'editor')];
+    api.delete.mockImplementation(async () => {
+      listFailure = apiError(403);
+      return { data: { reverted_to: 'viewer' } };
+    });
+    // Only an owner can remove an admin, so the server's answer is what takes the right away.
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
+    await waitFor(() => expect(screen.queryByTestId(`role-row-${OWNER}`)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('does not let you manage roles');
+  });
+});
+
+describe('when things go wrong', () => {
+  it('does not claim to know the outcome of a write when the connection is lost', async () => {
+    await open();
+    api.put.mockRejectedValue(apiError(0));
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.click(grant());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('could not be reached');
+    expect(alert.textContent).toContain('not known whether');
+    // The key is still there to try again.
+    expect((keyBox() as HTMLInputElement).value).toBe(NEWCOMER);
+  });
+
+  it('offers to try again when the list cannot be read', async () => {
+    listFailure = apiError(0);
+    await open();
+    expect(screen.getByRole('alert').textContent).toContain('could not be reached');
+    listFailure = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId(`role-row-${EDITOR}`)).toBeTruthy();
+  });
+
+  it('shows no controls when the sign-in has expired', async () => {
+    listFailure = apiError(401);
+    await open();
+    expect(screen.getByRole('alert').textContent).toContain('Sign in again');
+    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('drops the controls when a write finds the sign-in expired', async () => {
+    await open();
+    api.put.mockImplementation(async () => {
+      listFailure = apiError(401);
+      throw apiError(401);
+    });
+    fireEvent.change(keyBox(), { target: { value: NEWCOMER } });
+    fireEvent.click(grant());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull());
+    expect(screen.getByRole('alert').textContent).toContain('Sign in again');
+  });
+});
