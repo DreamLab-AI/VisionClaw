@@ -436,6 +436,31 @@ func test_two_fists_scale_even_with_the_panel_summoned_to_hand() -> void:
 	await _free(scene)
 
 
+func test_a_pinch_that_just_misses_a_panel_or_menu_moves_nobody() -> void:
+	var scene: Node3D = await _make_scene()
+	_head = Transform3D(Basis(Vector3.UP, PI), _head.origin)  # nothing but floor that way
+	(scene.get_node("XROrigin3D/XRCamera3D") as Node3D).transform = _head
+	_point(scene, RIGHT, "open", Vector3(0.0, 1.0, 3.0))
+	scene.summon_hud()
+	var panel: Node3D = scene.hud.get_node("HudPanel")
+	var below: Vector3 = panel.global_transform * Vector3(0.0, -GraphScene.HUD_QUAD_H * 0.5 - 0.06, 0.0)
+	for shape: String in ["open", "pinch"]:
+		_hands[RIGHT].point_at(shape, below, _head, 0.2)  # well short of the panel
+		_step(scene, 40)
+	assert_false(scene._ray_on_panel(scene.right_controller), "precondition: it does miss")
+	assert_true(scene._press[RIGHT].down, "precondition: pinched")
+	assert_false(scene._hands.travelling(RIGHT), "a near miss of the panel")
+	_hands[RIGHT].point_at("open", below, _head, 0.2)
+	_step(scene, 15)
+	scene.hud.global_position = Vector3(5.0, 1.0, 5.0)
+	scene._radial.open([{"label": "One", "action": "noop"}], Vector3(0.0, 1.5, 0.6))
+	var floor_at := Vector3(-0.9, 0.0, 1.2)
+	_point(scene, RIGHT, "open", floor_at)
+	_point(scene, RIGHT, "pinch", floor_at, 40)
+	assert_false(scene._hands.travelling(RIGHT), "the open menu is modal")
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:

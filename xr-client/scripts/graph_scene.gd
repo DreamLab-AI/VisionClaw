@@ -3415,7 +3415,8 @@ func _update_hand_travel(delta: float) -> void:
 				and _hud_grab_controller == null
 		if not _hands.travelling(hand):
 			if free and _hands.is_hand(hand) and _press[hand].edge and _trigger_claim[hand] == "none" \
-					and not _hands.travelling(1 - hand) and not _agent_in_ray(controller):
+					and not _hands.travelling(1 - hand) and not _agent_in_ray(controller) \
+					and not _meant_for_a_panel(controller):
 				_hands.travel_begin(hand)
 			continue
 		if not free or not _press[hand].down or _trigger_claim[hand] != "none":
@@ -3430,6 +3431,17 @@ func _update_hand_travel(delta: float) -> void:
 		if target.is_finite():
 			at = target
 	_show_travel_marker(at)
+
+
+# A pinch near a panel was meant for it: none moves the user while the menu is open (it is
+# modal), nor when the ray passes just off the panel's edge.
+func _meant_for_a_panel(controller: XRController3D) -> bool:
+	if _radial != null and _radial.visible:
+		return true
+	if hud == null or not hud.is_visible_in_tree():
+		return false
+	return _panel_ray_distance(controller, hud.get_node_or_null("HudPanel") as Node3D,
+			HUD_QUAD_W * HUD_MISS_MARGIN, HUD_QUAD_H * HUD_MISS_MARGIN) != INF
 
 
 # Whether a press along this ray could select an agent (the arbiter's wider reach).
@@ -3557,6 +3569,8 @@ const HUD_SUMMON_DROP_M: float = 0.1
 const HUD_TOUCH_SCALE: float = 0.55
 # How near the panel's face a bare fist must close to pick it up.
 const HUD_HAND_GRAB_M: float = 0.1
+# How much wider and taller than itself the panel is to a pinch that would move the user.
+const HUD_MISS_MARGIN: float = 1.4
 # A panel centre within this angle of the view direction counts as seen.
 const HUD_SEEN_DEG: float = 35.0
 const HUD_CUE_SEC: float = 8.0
