@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
-use crate::gpu::memory_manager::GpuMemoryManager;
 use crate::models::simulation_params::SimulationParams;
 use visionclaw_domain::models::constraints::Constraint;
 
@@ -125,10 +124,6 @@ pub struct SharedGPUContext {
     pub stream: Arc<std::sync::Mutex<SafeCudaStream>>,
     /// Unified GPU compute engine. Use spawn_blocking() for access in async contexts.
     pub unified_compute: Arc<std::sync::Mutex<UnifiedGPUCompute>>,
-
-    /// Unified GPU memory manager with pool-based allocation, leak detection,
-    /// and configurable memory limits. Wraps all GPU buffer lifecycle operations.
-    pub memory_manager: Arc<Mutex<GpuMemoryManager>>,
 
     pub gpu_access_lock: Arc<RwLock<()>>,
     pub resource_metrics: Arc<Mutex<GPUResourceMetrics>>,
