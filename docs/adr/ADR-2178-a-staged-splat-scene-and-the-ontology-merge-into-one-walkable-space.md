@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: cab50a10584ce68db77b4a1ae77644fcbbf08397
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -144,3 +144,9 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Placement, the guest volume and the viewer scale are untouched. The scale is not shared: people in the room see each other at life size whatever scale each has chosen.
 
 **The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `hud.gd`: help text for hands. A hand's teleport moves the user's origin and no volume. Placement, the guest volume and the viewer scale are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

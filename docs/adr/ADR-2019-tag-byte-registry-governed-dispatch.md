@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -350,3 +350,9 @@ Branch `revamp/stream-delivery`. Governed changes since `ef618c814`:
 The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were. No tag byte is allocated or changed.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called. No tag byte is allocated, dropped or dispatched differently.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

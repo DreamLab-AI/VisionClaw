@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -338,3 +338,9 @@ The record is still 52 bytes with the same fields in the same places. `the_map_e
 The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
+
+`xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called, among them `ingest_frame`, `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.

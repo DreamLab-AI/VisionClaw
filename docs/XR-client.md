@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.41
+version: 0.1.42
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
   - "0.1.39 (2026-12-23): line citations refreshed on the merged tree; no rule changed. Only the citations by symbol name were rechecked; other line numbers here may be older."
@@ -402,6 +403,15 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **When the server ends it.** Not admitted (4403), full (4409) and joined elsewhere (4410) are told to
   the user once. After 4410 the headset does not go back in by itself, because its other session would then be
   put out; every other loss is retried.
+
+### Bare hands and the standalone Quest (ADR-2242, proposed; no headset evidence)
+- **One path.** `hand_input.gd` feeds the joints of each `XRHandTracker` to `HandGesture` (`rust/src/hand_gesture.rs`) and writes the result to a virtual `XRControllerTracker`, which the controller node listens to while that hand is bare. Presses, claims, picks, grabs, the two-hand gesture, the panel and the radial menu are the controller's code, unchanged.
+- **Gestures.** Thumb and index pinch is the trigger; a fist is the grip; thumb and middle finger is the Menu button, tap or hold; a fingertip through a panel presses it; an open palm held to the face for 0.6 s brings the panel, at 0.55 scale and distance. A pinch at the floor teleports on release, and a pinch at nothing pulled 12 cm sideways turns by 30°.
+- **Guards.** A gesture begins only after the hand has been seen open, uses 0.7/0.4 hysteresis, and none begins while the palm faces the wearer (that pinch is Horizon OS's own). A hand out of sight keeps its hold for 0.15 s and then is untracked, which releases everything.
+- **Change of source.** A tracked controller wins at once; a hand takes over after 0.25 s. The node is untracked for a frame between them, so nothing is carried across. Joints that the runtime infers from a held controller are ignored. Help and cues follow the source.
+- **Android only.** The OpenXR hand extensions are enabled by `.android` project settings; a tethered headset asks for nothing new. On Android the renderer is Compatibility too, the display runs at up to 90 Hz with the physics tick to match, foveation is on, and low-cost visuals are the default.
+- **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
+- **Cost.** 1 656 triangles and one draw call a hand.
 
 ### Rendering offload and edge stride (INVARIANT 16)
 Rust `RenderStore` packs the whole instance buffer; GDScript does a single buffer
@@ -1097,8 +1107,9 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   Parse/Compile Error in the import or GUT logs, or when GUT's `Scripts N` differs
   from the `test_*.gd` files on disk. On HP: 26/26 scripts, 182/182 under GL.
 - **Quest 3 is unmeasured.** Quest 3 is the sole *ship* target
-  (`project.godot:2`, README) but the APK is **unbuilt** and the cross-build is
-  frozen — no Android NDK is provisioned in this environment (README line 6).
+  (`project.godot:2`, README) but the APK is **unbuilt**. The arm64 library builds and the
+  export reaches Gradle, which needs Android SDK packages the build host lacks
+  (`xr-client/android-export-template-config.txt`).
   The 90 fps figure (13,164 nodes / 145,692 edges) was validated only on VIVE Pro
   + dual-RTX-6000 desktop OpenXR (README line 226). No Quest performance number
   exists. Legacy PRD-008 treats Quest as the primary; that is aspirational.
