@@ -235,6 +235,7 @@ impl ClusteringActor {
     async fn perform_community_detection(
         &mut self,
         params: CommunityDetectionParams,
+        cluster_ids: ClusterIds,
     ) -> Result<CommunityDetectionResult, String> {
         info!(
             "ClusteringActor: Starting {:?} community detection",
@@ -363,9 +364,9 @@ impl ClusteringActor {
         // labels and is authoritative.
         //
         // ADR-031 D3: community detection is the single writer of community_id only.
-        // cluster_id is a distinct field (invariant I-6) owned by K-means/DBSCAN; an
-        // accepted community run clears it, because the client colours by cluster_id where
-        // it is set and would keep showing the older grouping.
+        // cluster_id is a distinct field (invariant I-6) owned by K-means/DBSCAN; a community
+        // run that a person asked for clears it when accepted, because the client colours by
+        // cluster_id where it is set and would keep showing the older grouping.
         let mut accepted = false;
         let mut published_run: Option<Vec<(u32, u32)>> = None;
         if let Some(ref analytics_map) = self.node_analytics {
@@ -374,7 +375,8 @@ impl ClusteringActor {
                 .map(|id| id & crate::utils::binary_protocol::NODE_ID_MASK)
                 .collect();
             if let Ok(mut map) = analytics_map.write() {
-                accepted = apply_modularity_gate(&mut map, &node_ids, &ranks, modularity);
+                accepted =
+                    apply_modularity_gate(&mut map, &node_ids, &ranks, modularity, cluster_ids);
                 if accepted {
                     // ADR-2206: record the run as the wire now carries it, so communities keep
                     // a stable identity and clients can tell runs apart. A rejected run leaves
@@ -532,9 +534,12 @@ impl ClusteringActor {
         let cluster_sizes: Vec<usize> = clusters.iter().map(|c| c.nodes.len()).collect();
 
         // Populate shared node_analytics with DBSCAN cluster assignments through
-        // the single writer (ADR-031 D3); noise keeps the default 0.
+        // the single writer (ADR-031 D3); noise keeps the default 0. A run that found
+        // nothing leaves the grouping on screen alone, as a rejected community run does.
         if let Some(ref analytics_map) = self.node_analytics {
-            if let Ok(mut map) = analytics_map.write() {
+            if num_clusters == 0 {
+                info!("ClusteringActor: DBSCAN found no clusters; the previous grouping stays");
+            } else if let Ok(mut map) = analytics_map.write() {
                 self.write_cluster_id_from_assignments(&mut map, &pairs);
                 info!(
                     "ClusteringActor: Populated node_analytics with DBSCAN cluster assignments for {} nodes",
@@ -621,7 +626,11 @@ impl Handler<RunCommunityDetection> for ClusteringActor {
 
         let mut actor_clone = self.clone();
 
-        Box::pin(async move { actor_clone.perform_community_detection(msg.params).await })
+        Box::pin(async move {
+            actor_clone
+                .perform_community_detection(msg.params, ClusterIds::Clear)
+                .await
+        })
     }
 }
 
@@ -719,41 +728,28 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
 
         let mut actor_clone = self.clone();
 
-        // The same mapping the route reports, so the reply cannot name a method that did not run.
-        let method =
-            crate::handlers::api_handler::analytics::clustering::effective_method(&msg.method);
         Box::pin(async move {
-            match method {
-                None => Err(format!("Unsupported clustering method: {}", msg.method)),
-                Some("dbscan") => {
-                    let dbscan_params = DBSCANParams {
-                        epsilon: msg.params.eps.unwrap_or(0.5),
-                        min_points: msg.params.min_samples.unwrap_or(5),
-                    };
-                    let result = actor_clone.perform_dbscan_clustering(dbscan_params).await?;
+            match plan_run(&msg)? {
+                RunPlan::Dbscan(params) => {
+                    let (epsilon, min_points) = (params.epsilon, params.min_points);
+                    let result = actor_clone.perform_dbscan_clustering(params).await?;
+                    if result.clusters.is_empty() {
+                        return Err(format!(
+                            "DBSCAN found no groups among {} nodes with eps {epsilon} and min \
+                             points {min_points}. The previous grouping is unchanged; try a \
+                             larger eps or fewer min points",
+                            result.stats.total_nodes
+                        ));
+                    }
                     Ok(result.clusters)
                 }
-                Some(community @ ("louvain" | "leiden")) => {
-                    // "communities" (and "leiden") select the refined Leiden detector —
-                    // the same partition that drives the Community Cohesion force, so
-                    // analytics coloring matches cohesion grouping. "louvain" keeps the
-                    // un-refined variant for comparison.
-                    let algorithm = if community == "louvain" {
-                        CommunityDetectionAlgorithm::Louvain
-                    } else {
-                        CommunityDetectionAlgorithm::Leiden
-                    };
-                    let community_params = CommunityDetectionParams {
-                        algorithm,
-                        max_iterations: msg.params.max_iterations,
-                        convergence_tolerance: msg.params.convergence_threshold,
-                        synchronous: None,
-                        seed: msg.params.seed.map(|s| s as u32),
-                        resolution: msg.params.resolution,
-                    };
+                RunPlan::Community(params, cluster_ids) => {
                     let result = actor_clone
-                        .perform_community_detection(community_params)
+                        .perform_community_detection(params, cluster_ids)
                         .await?;
+                    if result.modularity < MODULARITY_GATE {
+                        return Err(rejected_run(result.modularity));
+                    }
                     // Convert communities to Cluster format
                     Ok(result
                         .communities
@@ -775,18 +771,69 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                         })
                         .collect())
                 }
-                Some(_) => {
-                    let params = KMeansParams {
-                        num_clusters: msg.params.num_clusters.unwrap_or(8) as usize,
-                        max_iterations: msg.params.max_iterations,
-                        tolerance: msg.params.convergence_threshold,
-                        seed: msg.params.seed.map(|s| s as u32),
-                    };
+                RunPlan::KMeans(params) => {
                     let result = actor_clone.perform_kmeans_clustering(params).await?;
                     Ok(result.clusters)
                 }
             }
         })
+    }
+}
+
+/// Why a finished community run changed nothing on screen.
+fn rejected_run(modularity: f32) -> String {
+    format!(
+        "No clear communities: modularity {modularity:.3} is below {MODULARITY_GATE:.2}. \
+         The previous grouping is unchanged"
+    )
+}
+
+/// The kernel family a request runs, with its parameters.
+#[derive(Debug)]
+enum RunPlan {
+    KMeans(KMeansParams),
+    Dbscan(DBSCANParams),
+    Community(CommunityDetectionParams, ClusterIds),
+}
+
+/// Decide what `msg` runs. Uses the same name mapping the route reports, so the reply cannot
+/// name a method that did not run.
+fn plan_run(msg: &PerformGPUClustering) -> Result<RunPlan, String> {
+    let p = &msg.params;
+    let seed = p.seed.map(|s| s as u32);
+    let community = |algorithm| {
+        RunPlan::Community(
+            CommunityDetectionParams {
+                algorithm,
+                max_iterations: p.max_iterations,
+                convergence_tolerance: p.convergence_threshold,
+                synchronous: None,
+                seed,
+                resolution: p.resolution,
+            },
+            if msg.automatic {
+                ClusterIds::Keep
+            } else {
+                ClusterIds::Clear
+            },
+        )
+    };
+    match crate::handlers::api_handler::analytics::clustering::effective_method(&msg.method) {
+        // Leiden also drives the Community Cohesion force, so at equal settings the colours
+        // match the layout's grouping. Louvain is the unrefined variant, for comparison.
+        Some("leiden") => Ok(community(CommunityDetectionAlgorithm::Leiden)),
+        Some("louvain") => Ok(community(CommunityDetectionAlgorithm::Louvain)),
+        Some("dbscan") => Ok(RunPlan::Dbscan(DBSCANParams {
+            epsilon: p.eps.unwrap_or(0.5),
+            min_points: p.min_samples.unwrap_or(5),
+        })),
+        Some("kmeans") => Ok(RunPlan::KMeans(KMeansParams {
+            num_clusters: p.num_clusters.unwrap_or(8) as usize,
+            max_iterations: p.max_iterations,
+            tolerance: p.convergence_threshold,
+            seed,
+        })),
+        _ => Err(format!("Unsupported clustering method: {}", msg.method)),
     }
 }
 
@@ -1118,10 +1165,20 @@ fn gpu_position_spread(
     (read(&uc.pos_in_x), read(&uc.pos_in_y), read(&uc.pos_in_z))
 }
 
+/// What an accepted community run does to the K-means or DBSCAN grouping already on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClusterIds {
+    /// Someone asked for communities, so they replace what was shown.
+    Clear,
+    /// The timed background pass must not take down a grouping someone chose.
+    Keep,
+}
+
 /// The effect of a finished community run on the analytics map (ADR-031 D1 + D3). A partition
 /// with `modularity < MODULARITY_GATE` is rejected and changes nothing, so the last accepted
 /// grouping stays on screen. An accepted one replaces every `community_id`, with node
-/// `node_ids[i]` getting `labels[i] + 1`, and clears the older grouping in `cluster_id`.
+/// `node_ids[i]` getting `labels[i] + 1`, and treats the older grouping in `cluster_id` as
+/// `cluster_ids` says.
 /// Returns whether the partition was accepted.
 ///
 /// Labels count from 0 and the wire reserves 0 for "in no community", hence the `+ 1`; a
@@ -1132,13 +1189,16 @@ pub(crate) fn apply_modularity_gate(
     node_ids: &[u32],
     labels: &[i32],
     modularity: f32,
+    cluster_ids: ClusterIds,
 ) -> bool {
     if modularity < MODULARITY_GATE {
         return false;
     }
     for entry in map.values_mut() {
         entry.community_id = 0;
-        entry.cluster_id = 0;
+        if cluster_ids == ClusterIds::Clear {
+            entry.cluster_id = 0;
+        }
     }
     for (&node_id, &label) in node_ids.iter().zip(labels.iter()) {
         map.entry(node_id).or_default().community_id = (label + 1).max(0) as u32;
@@ -1148,7 +1208,7 @@ pub(crate) fn apply_modularity_gate(
 
 #[cfg(test)]
 mod gate_tests {
-    use super::{apply_modularity_gate, MODULARITY_GATE};
+    use super::{apply_modularity_gate, ClusterIds, MODULARITY_GATE};
     use crate::utils::binary_protocol::NodeAnalytics;
     use std::collections::HashMap;
 
@@ -1168,7 +1228,13 @@ mod gate_tests {
     #[test]
     fn accepts_at_or_above_gate_and_populates() {
         let mut m = map_with(&[10, 20, 30]);
-        let accepted = apply_modularity_gate(&mut m, &[10, 20, 30], &[1, 1, 2], MODULARITY_GATE);
+        let accepted = apply_modularity_gate(
+            &mut m,
+            &[10, 20, 30],
+            &[1, 1, 2],
+            MODULARITY_GATE,
+            ClusterIds::Clear,
+        );
         assert!(accepted);
         assert_eq!(m[&10].community_id, 2);
         assert_eq!(m[&20].community_id, 2);
@@ -1181,7 +1247,8 @@ mod gate_tests {
         for e in m.values_mut() {
             e.cluster_id = 4;
         }
-        let accepted = apply_modularity_gate(&mut m, &[10, 20, 30], &[1, 1, 2], 0.2999);
+        let accepted =
+            apply_modularity_gate(&mut m, &[10, 20, 30], &[1, 1, 2], 0.2999, ClusterIds::Clear);
         assert!(!accepted);
         assert!(m
             .values()
@@ -1192,14 +1259,26 @@ mod gate_tests {
     fn boundary_exactly_at_gate_accepts() {
         // Strict `<` means Q == 0.30 is accepted, not rejected.
         let mut m = map_with(&[7]);
-        assert!(apply_modularity_gate(&mut m, &[7], &[3], 0.30));
+        assert!(apply_modularity_gate(
+            &mut m,
+            &[7],
+            &[3],
+            0.30,
+            ClusterIds::Clear
+        ));
         assert_eq!(m[&7].community_id, 4);
     }
 
     #[test]
     fn negative_label_maps_to_zero() {
         let mut m = map_with(&[1, 2]);
-        assert!(apply_modularity_gate(&mut m, &[1, 2], &[-1, 4], 0.5));
+        assert!(apply_modularity_gate(
+            &mut m,
+            &[1, 2],
+            &[-1, 4],
+            0.5,
+            ClusterIds::Clear
+        ));
         assert_eq!(m[&1].community_id, 0);
         assert_eq!(m[&2].community_id, 5);
     }
@@ -1208,7 +1287,13 @@ mod gate_tests {
     fn populates_entries_absent_from_prior_map() {
         // node_ids not previously present must be inserted (or_default).
         let mut m: HashMap<u32, NodeAnalytics> = HashMap::new();
-        assert!(apply_modularity_gate(&mut m, &[100, 200], &[5, 6], 0.4));
+        assert!(apply_modularity_gate(
+            &mut m,
+            &[100, 200],
+            &[5, 6],
+            0.4,
+            ClusterIds::Clear
+        ));
         assert_eq!(m[&100].community_id, 6);
         assert_eq!(m[&200].community_id, 7);
     }
@@ -1226,7 +1311,8 @@ mod numbering_tests {
             &mut map,
             &[10, 11, 20, 21],
             &[0, 0, 1, 1],
-            0.5
+            0.5,
+            ClusterIds::Clear
         ));
         let ids: Vec<u32> = [10, 11, 20, 21]
             .iter()
@@ -1244,8 +1330,90 @@ mod numbering_tests {
                 ..Default::default()
             },
         )]);
-        assert!(apply_modularity_gate(&mut map, &[10, 11], &[0, 0], 0.5));
+        assert!(apply_modularity_gate(
+            &mut map,
+            &[10, 11],
+            &[0, 0],
+            0.5,
+            ClusterIds::Clear
+        ));
         assert!(map.values().all(|e| e.cluster_id == 0));
+    }
+
+    #[test]
+    fn the_background_pass_leaves_a_chosen_grouping_on_screen() {
+        let mut map = std::collections::HashMap::from([(
+            10,
+            NodeAnalytics {
+                cluster_id: 7,
+                ..Default::default()
+            },
+        )]);
+        assert!(apply_modularity_gate(
+            &mut map,
+            &[10],
+            &[0],
+            0.5,
+            ClusterIds::Keep
+        ));
+        assert_eq!((map[&10].cluster_id, map[&10].community_id), (7, 1));
+    }
+
+    fn request(method: &str, params: serde_json::Value, automatic: bool) -> PerformGPUClustering {
+        PerformGPUClustering {
+            method: method.into(),
+            params: serde_json::from_value(params).unwrap(),
+            task_id: String::new(),
+            automatic,
+        }
+    }
+
+    #[test]
+    fn each_method_name_runs_its_own_kernels_with_its_own_parameters() {
+        use CommunityDetectionAlgorithm::{Leiden, Louvain};
+        for (name, louvain) in [("communities", false), ("leiden", false), ("louvain", true)] {
+            let msg = request(name, serde_json::json!({"resolution": 2.5}), false);
+            let RunPlan::Community(p, ClusterIds::Clear) = plan_run(&msg).unwrap() else {
+                panic!("{name} must run community detection and replace the grouping");
+            };
+            assert!(
+                matches!((&p.algorithm, louvain), (Leiden, false) | (Louvain, true)),
+                "{name} ran {:?}",
+                p.algorithm
+            );
+            assert_eq!(p.resolution, Some(2.5));
+        }
+
+        let msg = request(
+            "dbscan",
+            serde_json::json!({"eps": 4.5, "minSamples": 7}),
+            false,
+        );
+        let RunPlan::Dbscan(p) = plan_run(&msg).unwrap() else {
+            panic!("dbscan must run DBSCAN");
+        };
+        assert_eq!((p.epsilon, p.min_points), (4.5, 7));
+
+        for name in ["kmeans", "spectral", "hierarchical", "affinity"] {
+            let msg = request(
+                name,
+                serde_json::json!({"numClusters": 12, "seed": 9}),
+                false,
+            );
+            let RunPlan::KMeans(p) = plan_run(&msg).unwrap() else {
+                panic!("{name} must run K-means");
+            };
+            assert_eq!((p.num_clusters, p.seed), (12, Some(9)));
+        }
+        assert!(plan_run(&request("tea-leaves", serde_json::json!({}), false)).is_err());
+    }
+
+    #[test]
+    fn an_automatic_run_is_planned_to_keep_cluster_ids() {
+        assert!(matches!(
+            plan_run(&request("louvain", serde_json::json!({}), true)),
+            Ok(RunPlan::Community(_, ClusterIds::Keep))
+        ));
     }
 
     #[test]
@@ -1491,6 +1659,121 @@ mod gpu_tests {
         ((1..=n as u32).collect(), points, pairs)
     }
 
+    /// Nodes 101 to 120: two rows of ten, one unit between neighbours, 100 between the rows.
+    /// Each row is a clique when `separate`; otherwise all twenty nodes are linked to each other.
+    fn two_blobs(separate: bool) -> Arc<SharedGPUContext> {
+        let ids: Vec<u32> = (101..=120).collect();
+        let points: Vec<[f32; 3]> = (0..20)
+            .map(|i| [(i / 10) as f32 * 100.0 + (i % 10) as f32, 0.0, 0.0])
+            .collect();
+        let mut pairs = Vec::new();
+        for a in 0..20 {
+            for b in a + 1..20 {
+                if !separate || a / 10 == b / 10 {
+                    pairs.push((a, b));
+                }
+            }
+        }
+        context(&ids, &points, &pairs)
+    }
+
+    async fn ask(
+        gpu: Arc<SharedGPUContext>,
+        before: crate::utils::binary_protocol::NodeAnalytics,
+        method: &str,
+        params: serde_json::Value,
+    ) -> (
+        Result<Vec<Cluster>, String>,
+        std::collections::HashMap<u32, crate::utils::binary_protocol::NodeAnalytics>,
+    ) {
+        let map: NodeAnalyticsMap = Arc::new(std::sync::RwLock::new(
+            (101..=120).map(|id| (id, before)).collect(),
+        ));
+        let mut actor = ClusteringActor::new();
+        actor.shared_context = Some(gpu);
+        actor.node_analytics = Some(Arc::clone(&map));
+        let reply = actor
+            .start()
+            .send(PerformGPUClustering {
+                method: method.into(),
+                params: serde_json::from_value(params).unwrap(),
+                task_id: String::new(),
+                automatic: false,
+            })
+            .await
+            .expect("mailbox");
+        let after = map.read().unwrap().clone();
+        (reply, after)
+    }
+
+    fn shown(cluster_id: u32, community_id: u32) -> crate::utils::binary_protocol::NodeAnalytics {
+        crate::utils::binary_protocol::NodeAnalytics {
+            cluster_id,
+            community_id,
+            ..Default::default()
+        }
+    }
+
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn an_all_noise_dbscan_run_says_so_and_keeps_the_grouping() {
+        let gpu = two_blobs(true);
+        let (reply, after) = ask(
+            Arc::clone(&gpu),
+            shown(4, 6),
+            "dbscan",
+            serde_json::json!({"eps": 0.5, "minSamples": 3}),
+        )
+        .await;
+        let why = reply.expect_err("nothing was grouped");
+        assert!(
+            why.contains("found no groups") && why.contains("eps 0.5"),
+            "{why}"
+        );
+        assert!(after.values().all(|a| a.cluster_id == 4));
+
+        // The same graph with a radius that reaches the neighbours does replace it.
+        let (reply, after) = ask(
+            gpu,
+            shown(4, 6),
+            "dbscan",
+            serde_json::json!({"eps": 1.5, "minSamples": 2}),
+        )
+        .await;
+        assert_eq!(reply.unwrap().len(), 2);
+        assert_eq!((after[&101].cluster_id, after[&120].cluster_id), (1, 2));
+    }
+
+    #[actix_rt::test]
+    #[ignore = "needs GPU"]
+    async fn a_rejected_community_run_says_so_and_keeps_the_grouping() {
+        let (reply, after) = ask(
+            two_blobs(false),
+            shown(4, 6),
+            "communities",
+            serde_json::json!({}),
+        )
+        .await;
+        let why = reply.expect_err("a complete graph has no communities");
+        assert!(
+            why.contains("modularity") && why.contains("unchanged"),
+            "{why}"
+        );
+        assert!(after
+            .values()
+            .all(|a| (a.cluster_id, a.community_id) == (4, 6)));
+
+        let (reply, after) = ask(
+            two_blobs(true),
+            shown(4, 6),
+            "communities",
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(reply.unwrap().len(), 2);
+        assert_eq!((after[&101].cluster_id, after[&101].community_id), (0, 1));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs GPU: timing at the live graph size (run with --ignored --nocapture)"]
     async fn kmeans_and_community_runs_are_timed_at_the_live_graph_size() {
@@ -1502,14 +1785,17 @@ mod gpu_tests {
 
         let started = Instant::now();
         let communities = actor
-            .perform_community_detection(CommunityDetectionParams {
-                algorithm: CommunityDetectionAlgorithm::Leiden,
-                max_iterations: Some(100),
-                convergence_tolerance: None,
-                synchronous: None,
-                resolution: Some(1.0),
-                seed: None,
-            })
+            .perform_community_detection(
+                CommunityDetectionParams {
+                    algorithm: CommunityDetectionAlgorithm::Leiden,
+                    max_iterations: Some(100),
+                    convergence_tolerance: None,
+                    synchronous: None,
+                    resolution: Some(1.0),
+                    seed: None,
+                },
+                ClusterIds::Clear,
+            )
             .await
             .expect("leiden");
         println!(

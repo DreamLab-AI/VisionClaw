@@ -120,6 +120,9 @@ pub struct PerformGPUClustering {
     pub method: String,
     pub params: crate::handlers::api_handler::analytics::ClusteringParams,
     pub task_id: String,
+    /// Sent by the timed background pass rather than a person, so it must not clear a K-means or
+    /// DBSCAN grouping.
+    pub automatic: bool,
 }
 
 /// Persist a finished K-means or DBSCAN run's assignment into the shared `node_analytics` store

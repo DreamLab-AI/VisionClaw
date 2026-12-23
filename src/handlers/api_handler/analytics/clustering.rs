@@ -75,6 +75,7 @@ pub(crate) async fn perform_clustering(
         method: request.method.clone(),
         params: request.params.clone(),
         task_id: task_id.to_string(),
+        automatic: false,
     };
     match routes.run.send(msg).await {
         Ok(Ok(clusters)) => Ok(clusters),

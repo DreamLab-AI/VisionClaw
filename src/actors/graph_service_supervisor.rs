@@ -1184,6 +1184,7 @@ impl GraphServiceSupervisor {
                 seed: None,
             },
             task_id: format!("auto-louvain_{}", chrono::Utc::now().timestamp_millis()),
+            automatic: true,
         });
         ctx.spawn(fut.into_actor(self).map(|res, act, _ctx| {
             act.auto_community_in_flight = false;
