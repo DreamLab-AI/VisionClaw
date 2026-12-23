@@ -170,7 +170,7 @@ Server encode: `encode_node_data_extended_with_sssp` (`src/utils/binary_protocol
 
 Server decode errors (`binary_protocol.rs:588-640`): `Unknown protocol version: N` (`:620`), `Data size N is not a multiple of V3 wire item size 52` (`:633`).
 
-Client decode, `parseBinaryNodeData` (`client/src/types/binaryProtocol.ts:163`), reached from `handlePositionUpdate` (`client/src/store/websocket/binaryProtocol.ts:307`, parse at `:320`). Failures degrade silently to "no nodes", which is why this layer hides drops:
+Client decode, `openPositionFrame` (`client/src/types/binaryProtocol.ts`), read once by `handlePositionFrame` (`client/src/store/websocket/binaryProtocol.ts`) for analytics and node types and once by the graph worker for positions. Failures degrade silently to "no nodes", which is why this layer hides drops:
 
 | Console message | Line | Meaning |
 |---|---|---|
