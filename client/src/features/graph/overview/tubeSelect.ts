@@ -125,6 +125,8 @@ export interface TubeSelectInput {
   emphasisCount: number;
   camX: number; camY: number; camZ: number;
   lod: GlassTubeLod;
+  /** Per plan type: 1 = dimmed in the legend, so no tube; the overview line stays, faint. */
+  dimmed?: Uint8Array;
 }
 
 /**
@@ -134,7 +136,7 @@ export interface TubeSelectInput {
 export function selectTubeEdges(
   input: TubeSelectInput, out: { idx: Int32Array; count: number }, scratch: TubeSelectScratch,
 ): void {
-  const { plan, adjacency, positions, mask, emphasis, emphasisCount, lod } = input;
+  const { plan, adjacency, positions, mask, emphasis, emphasisCount, lod, dimmed } = input;
   const budget = Math.max(0, Math.floor(lod.budget));
   if (out.idx.length < budget) out.idx = new Int32Array(budget);
   if (scratch.picked.length < plan.count) scratch.picked = new Uint8Array(plan.count);
@@ -146,6 +148,7 @@ export function selectTubeEdges(
 
   const take = (e: number): boolean => {
     if (picked[e]) return true;
+    if (dimmed && dimmed[plan.typeIdx[e]]) return true;
     const s = plan.srcIdx[e], t = plan.tgtIdx[e];
     // Selected-node edges belong to the highlight tubes.
     if ((bitsOf(s) | bitsOf(t)) & HIGHLIGHT_SELECTED) return true;

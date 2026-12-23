@@ -25,6 +25,7 @@ import { GraphLegend, LegendView } from '../GraphLegend';
 import { exploreStore } from '../exploreStore';
 import { isFilteredOut } from '../filterRegistry';
 import { highlightMask } from '../../state/highlightMask';
+import { relationVisibility } from '../../state/relationVisibility';
 import { communityColours } from '../../state/groupColours';
 import { nodeAnalyticsStore } from '../../../analytics/store/nodeAnalyticsStore';
 import { nodeEncoding, DEFAULT_NODE_ENCODER } from '../../state/nodeEncoding';
@@ -142,5 +143,22 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
       unmount();
       expect(exploreStore.activeCount()).toBe(0);
     });
+  });
+
+  it('lists relations with colour and count; a click dims the type and leaves node filters alone', () => {
+    relationVisibility.publish([{ type: 'hierarchical', count: 1200 }, { type: 'domain_member', count: 3 }]);
+    const { unmount } = render(<GraphLegend />);
+    const row = screen.getByRole('button', { name: /Hierarchical/ });
+    expect(row).toHaveTextContent('1,200');
+    expect(screen.getByRole('button', { name: /Domain member/ })).toBeInTheDocument();
+    const filters = exploreStore.activeCount();
+    fireEvent.click(row);
+    expect(row).toHaveAttribute('aria-pressed', 'false');
+    expect([relationVisibility.isDimmed('hierarchical'), relationVisibility.isDimmed('domain_member')]).toEqual([true, false]);
+    expect(exploreStore.activeCount()).toBe(filters);
+    fireEvent.click(row);
+    expect(relationVisibility.isDimmed('hierarchical')).toBe(false);
+    unmount();
+    relationVisibility.publish([]);
   });
 });

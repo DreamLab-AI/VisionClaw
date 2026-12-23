@@ -19,6 +19,7 @@ function fixture(nodeCount: number, pairs: Array<[number, number]>) {
     tgtIdx: Int32Array.from(pairs.map((p) => p[1])),
     srcR: new Float64Array(n), tgtR: new Float64Array(n),
     colors: new Float32Array(n * 3), weights: new Float32Array(n).fill(1),
+    typeIdx: new Uint16Array(n), types: ['untyped'],
   };
   return { positions, plan, adjacency: buildEdgeAdjacency(plan, nodeCount) };
 }

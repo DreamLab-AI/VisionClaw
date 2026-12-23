@@ -10,10 +10,11 @@
  * rows. Hover or focus highlights a row's nodes; a click greys out the rest
  * (`filter:explore:legend`, so "Clear filters" clears it) and a second click
  * brings them back. Shift-click adds a row. Communities show the server's names
- * and the detection run behind them. Numeric / temporal: the sequential ramp with min and max. Size: a
+ * and the detection run behind them. Relations: the edge types on the graph, each
+ * a button that dims its edges (state/relationVisibility.ts). Numeric / temporal: the sequential ramp with min and max. Size: a
  * small-to-large dot pair with min and max.
  */
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
 import { useExploreEncoding, useExploreState, useExploreTableSource } from './useExplore';
@@ -22,6 +23,8 @@ import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
 import { domainMixLine, partitionSignature, provenanceLine, type CommunityLabelsResponse } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
 import type { NodeColumns } from './tableSchema';
+import { getEdgeTypeColor } from '../hooks/useGraphNodeColors';
+import { relationVisibility, UNTYPED, type RelationCount } from '../state/relationVisibility';
 import { NULL_COLOR, OTHER_COLOR, rampCss, type LegendEntry, type LegendModel } from './columnEncoder';
 
 const nf = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
@@ -52,6 +55,7 @@ const css = {
     boxSizing: 'content-box', border: 0, borderRadius: 4, font: 'inherit', color: 'inherit', textAlign: 'left',
     cursor: 'pointer', background: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
   }),
+  line: (color: string): React.CSSProperties => ({ width: 14, height: 3, borderRadius: 2, background: color, flex: '0 0 auto' }),
   value: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as React.CSSProperties,
   count: { opacity: 0.7, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties,
   ramp: { height: 8, borderRadius: 4, background: rampCss(), margin: '4px 0 2px' } as React.CSSProperties,
@@ -146,13 +150,36 @@ const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ en
   );
 };
 
+/** The relation types on the graph; a click dims a type's edges and nothing else. */
+const Relations: React.FC<{ relations: readonly RelationCount[] }> = ({ relations }) => (
+  <section style={css.section} aria-labelledby="graph-legend-relations" data-testid="legend-relations">
+    <div id="graph-legend-relations" style={css.title}>Relations</div>
+    <ul style={css.list}>
+      {relations.map(({ type, count }) => {
+        const dimmed = relationVisibility.isDimmed(type);
+        return (
+          <li key={type}>
+            <button type="button" aria-pressed={!dimmed} title={dimmed ? 'Show these edges' : 'Dim these edges'}
+              style={{ ...css.button(false), opacity: dimmed ? 0.45 : 1 }} onClick={() => relationVisibility.toggle(type)}>
+              <span style={css.line(`#${getEdgeTypeColor(type === UNTYPED ? undefined : type).getHexString()}`)} aria-hidden="true" />
+              <span style={css.value}>{columnLabel(type)}</span>
+              <span style={css.count}>{nf.format(count)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  </section>
+);
+
 /** Presentational legend for a model (exported for tests and custom hosts). */
-export const LegendView: React.FC<{ legend: LegendModel; actions?: LegendActions } & React.HTMLAttributes<HTMLDivElement>> = ({ legend, actions, style, ...rest }) => {
-  if (legend.entries.length === 0) return null;
+export const LegendView: React.FC<{ legend: LegendModel; actions?: LegendActions; relations?: readonly RelationCount[] } & React.HTMLAttributes<HTMLDivElement>> = ({ legend, actions, relations = [], style, ...rest }) => {
+  if (legend.entries.length === 0 && relations.length === 0) return null;
   return (
     <GlassPanel elevation="overlay" role="group" aria-label="Graph legend" data-testid="graph-legend"
       data-scene-occluder="" style={{ ...css.panel, ...style }} {...rest}>
       {legend.entries.map((e) => <Section key={`${e.channel}:${e.column}`} entry={e} actions={actions} />)}
+      {relations.length > 0 && <Relations relations={relations} />}
     </GlassPanel>
   );
 };
@@ -160,8 +187,8 @@ export const LegendView: React.FC<{ legend: LegendModel; actions?: LegendActions
 /**
  * The live legend. Under colorBy 'scheme' it describes today's look for the
  * active `nodes.colorScheme` (domain, type, community, cluster, centrality).
- * Renders nothing when `explore.showLegend` is off or the scheme has no legend
- * (base, sssp, cycles) and sizeBy is 'none'.
+ * Renders nothing when `explore.showLegend` is off, or when there are no edges,
+ * the scheme has no legend (base, sssp, cycles) and sizeBy is 'none'.
  */
 export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (props) => {
   useExploreTableSource();
@@ -171,8 +198,10 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
   const labels = useCommunityLabels(showLegend && signature !== '', signature);
   const named = useMemo(() => withCommunityNames(legend, labels), [legend, labels]);
   const actions = useLegendActions(legend, showLegend);
+  const relations = useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.present);
+  useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.version);
   if (!showLegend) return null;
-  return <LegendView legend={named} actions={actions} {...props} />;
+  return <LegendView legend={named} actions={actions} relations={relations} {...props} />;
 };
 
 /** The community rows as a partition signature; '' when communities are not in the legend. */
