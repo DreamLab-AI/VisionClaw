@@ -25,6 +25,7 @@
  * camera stop), never per frame.
  */
 import {
+  HIGHLIGHT_PATH,
   HIGHLIGHT_SELECTED,
   HIGHLIGHT_HOVERED,
   HIGHLIGHT_SEARCH_HIT,
@@ -221,7 +222,7 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   const selCap = Math.max(0, b.selectedBudget);
   for (let i = 0; i < n; i++) {
     // selected / hovered: always (highlightLevel never greys them)
-    if ((f.bits[i] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) && f.onScreen[i] !== 0) { push(i, TIER_SELECTION); sel++; }
+    if ((f.bits[i] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED | HIGHLIGHT_PATH)) && f.onScreen[i] !== 0) { push(i, TIER_SELECTION); sel++; }
   }
   for (let r = 0; r < n && sel < selCap; r++) {
     const i = f.order[r];

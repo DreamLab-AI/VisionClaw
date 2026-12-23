@@ -21,13 +21,12 @@ import {
   ANALYTICS_ANOMALY_OFFSET,
   ANALYTICS_COMMUNITY_OFFSET,
   ANALYTICS_CENTRALITY_OFFSET,
-  ANALYTICS_SSSP_OFFSET,
 } from '../../analytics/analyticsLayout';
 
 const logger = createLogger('GemNodes');
 import { computeNodeScale } from '../utils/nodeScaling';
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
-import { highlightMask, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED } from '../state/highlightMask';
+import { highlightMask, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED, HIGHLIGHT_PATH } from '../state/highlightMask';
 import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type GreyoutStyle } from '../overview/highlightVisual';
 import { selectGemLod, createGemLodScratch, cameraMoved, GEM_BUDGET } from '../overview/gemLod';
 import { PositionSnapshot } from '../hooks/edgeBufferPlan';
@@ -41,17 +40,11 @@ import { attentionHeat } from '../../visualisation/attentionHeat';
 import { heatBrightenFactor } from '../../visualisation/heatColor';
 import { useTimelineStore, nodeTimelineStatus } from '../../../store/timelineStore';
 import { applyTimelineTint } from '../utils/timelineTint';
+import { distanceColour, type NodeDistances } from '../paths/pathStore';
 
 /** Minimal hierarchy node shape compatible with HierarchyNode from hierarchyDetector */
 interface HierarchyNodeLike {
   depth?: number;
-}
-
-/** SSSP (Single Source Shortest Path) analysis result */
-interface SSSPResult {
-  sourceNodeId: string;
-  distances?: Record<string, number>;
-  normalizedDistances?: Record<string, number>;
 }
 
 export interface GemNodesProps {
@@ -84,7 +77,8 @@ export interface GemNodesProps {
   hierarchyMap: Map<string, HierarchyNodeLike>;
   nodeIdToIndexMap: Map<string, number>;
   settings: Record<string, unknown> | undefined;
-  ssspResult: SSSPResult | null;
+  /** Colour by links from a node (paths/), over every colour scheme. */
+  distances: NodeDistances | null;
   onPointerDown: (event: ThreeEvent<PointerEvent>) => void;
   onPointerMove: (event: ThreeEvent<PointerEvent>) => void;
   onPointerUp: (event: ThreeEvent<PointerEvent>) => void;
@@ -205,7 +199,7 @@ const computeRecency = (lastModified: string | number | undefined): number => {
 const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProps> = (props, ref) => {
   const {
     nodes, graphMode, perNodeVisualModeMap, nodePositionsRef,
-    connectionCountMap, hierarchyMap, settings, ssspResult,
+    connectionCountMap, hierarchyMap, settings, distances,
     onPointerDown, onPointerMove, onPointerUp, onPointerMissed, onDoubleClick, onContextMenu, onPointerOut,
     selectedNodeId, forceMode, instanceIdBase,
   } = props;
@@ -300,8 +294,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   // Inputs of the inline encoder fallback (knowledgeBaseColour); refreshed before each colour pass.
   const encodingCtxRef = useRef<EncodingContext>({ connectionCountMap });
   const analyticsFrameRef = useRef(0);
-  // Per-refresh maxima for normalising the centrality / SSSP colour ramps.
-  const maxSsspRef = useRef(0);
 
   // Dirty-gated scale + colour caches. computeNodeScale (sqrt/log/parseInt) and
   // computeColor (HSL/hashing) are expensive and their inputs (degree, hierarchy,
@@ -505,9 +497,16 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   // for the committed mesh, so applying there reaches the live one on every
   // recreation (capacity growth / dominant-mode change). Nothing to do here.
 
+  // Another graph load or another source is another object: repaint for each.
+  const distancesSeenRef = useRef({ of: distances, version: 0 });
+  if (distancesSeenRef.current.of !== distances) distancesSeenRef.current = { of: distances, version: distancesSeenRef.current.version + 1 };
+  const distancesVersion = distancesSeenRef.current.version;
+
   const computeColor = useCallback((node: GraphNode, mode: GraphVisualMode, nodeIndex?: number): THREE.Color => {
+    // The user asked for this on one node, so it wins over the standing scheme.
+    if (distances) return distanceColour(distances, String(node.id), _col);
     // ADR-031 D6: `colorScheme` is the single "node colour by" selector. The
-    // analytic modes (community/cluster/centrality/sssp) colour from the live V3
+    // analytic modes (community/cluster/centrality) colour from the live V3
     // analytics buffer; each FALLS THROUGH to the standard type/domain/base
     // scheme below when the node has no value for that signal, so unclustered /
     // no-data nodes stay visible rather than collapsing to one dark colour.
@@ -519,17 +518,16 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     }
     const analytics = analyticsRef.current;
     const isKnowledge = mode !== 'agent' && mode !== 'ontology';
-    if (analytics && nodeIndex !== undefined && nodeIndex * ANALYTICS_STRIDE + ANALYTICS_SSSP_OFFSET < analytics.length) {
+    if (analytics && nodeIndex !== undefined && (nodeIndex + 1) * ANALYTICS_STRIDE <= analytics.length) {
       const a = nodeIndex * ANALYTICS_STRIDE;
       const clusterId = analytics[a + ANALYTICS_CLUSTER_OFFSET];
       const anomalyScore = analytics[a + ANALYTICS_ANOMALY_OFFSET];
       const communityId = analytics[a + ANALYTICS_COMMUNITY_OFFSET];
       const centrality = analytics[a + ANALYTICS_CENTRALITY_OFFSET];
-      const ssspDistance = analytics[a + ANALYTICS_SSSP_OFFSET];
 
       // Anomaly highlight overlay: red intensity proportional to anomalyScore.
       // Knowledge nodes take it (and the community / cluster / centrality
-      // schemes) from the encoding, below; it still wins over SSSP there.
+      // schemes) from the encoding, below.
       const anomalous = qualityGates?.showAnomalies === true && anomalyScore > 0.01;
       if (isKnowledge && anomalous) return knowledgeBaseColour(node, nodeIndex, encodingCtxRef.current);
       if (anomalous) return _col.setRGB(...anomalyRgb(anomalyScore));
@@ -547,24 +545,8 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (!isKnowledge && colorScheme === 'centrality' && centrality > 0 && analyticsRef.current) {
         return rampColor(centralityRank(analyticsRef.current, centrality), _col);
       }
-
-      // SSSP distance from the active source (wire offset 28). Only paints once a
-      // run exists (maxSssp > 0) and no explicit on-demand ssspResult overrides.
-      if (colorScheme === 'sssp' && !ssspResult && maxSsspRef.current > 0) {
-        if (!Number.isFinite(ssspDistance)) return _col.set('#444444'); // unreachable
-        const max = maxSsspRef.current || 1;
-        const t = Math.min(ssspDistance / max, 1.0);
-        return _col.setRGB(Math.min(1, t * 1.2), Math.min(1, (1 - t) * 1.2), 0.1);
-      }
     }
 
-    if (ssspResult) {
-      const d = ssspResult.distances?.[node.id] ?? NaN;
-      if (String(node.id) === ssspResult.sourceNodeId) return _col.set('#00FFFF');
-      if (!isFinite(d)) return _col.set('#666666');
-      const nd = ssspResult.normalizedDistances?.[node.id] || 0;
-      return _col.setRGB(Math.min(1, nd * 1.2), Math.min(1, (1 - nd) * 1.2), 0.1);
-    }
     if (mode === 'agent') {
       return _col.set(AGENT_STATUS_MAP[node.metadata?.status?.toLowerCase() || 'active'] || '#2ECC71');
     }
@@ -590,7 +572,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // has no slot for) the active encoder runs inline on the same inputs, so
     // the colour never depends on which path produced it.
     return knowledgeBaseColour(node, nodeIndex, encodingCtxRef.current);
-  }, [ssspResult, hierarchyMap, connectionCountMap, qualityGates, baseNodeColor, colorScheme, cyclicIds]);
+  }, [distances, hierarchyMap, connectionCountMap, qualityGates, baseNodeColor, colorScheme, cyclicIds]);
 
   // Progressive reveal: ramp up visible instance count over frames so nodes
   // appear in waves (~120 nodes/frame at 60fps → full 1090 in ~0.15s).
@@ -653,25 +635,18 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     // Refresh per-node analytics from the main-thread store every ~30 frames
     // (~0.5s at 60fps). The store is fed by V3 binary frames (cluster_id at
     // wire offset 36) and returns a render-index-aligned buffer (stride 5).
-    // ADR-031 D6: an analytic colorScheme (community/cluster/centrality/sssp)
+    // ADR-031 D6: an analytic colorScheme (community/cluster/centrality)
     // also consumes the buffer, so refresh for it even when the gates are off.
     analyticsFrameRef.current++;
     const analyticColorScheme =
       colorScheme === 'community' || colorScheme === 'cluster' ||
-      colorScheme === 'centrality' || colorScheme === 'sssp';
+      colorScheme === 'centrality';
     if (analyticsFrameRef.current % 30 === 1 &&
         (analyticColorScheme || qualityGates?.showAnomalies ||
-         qualityGates?.showCentrality || qualityGates?.showSSSP)) {
+         qualityGates?.showCentrality)) {
       const buf = nodeAnalyticsStore.getIndexedBuffer(props.nodeIdToIndexMap);
       if (buf) {
         analyticsRef.current = buf;
-        // Maximum for the SSSP colour ramp (cheap stride scan).
-        let maxS = 0;
-        for (let b = 0; b < buf.length; b += ANALYTICS_STRIDE) {
-          const s = buf[b + ANALYTICS_SSSP_OFFSET];
-          if (Number.isFinite(s) && s > maxS) maxS = s;
-        }
-        maxSsspRef.current = maxS;
         analyticsVersionRef.current++; // invalidate colour cache on fresh analytics
       }
     }
@@ -891,7 +866,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     }
 
     // --- Colour cache: recompute + upload only when colour inputs change -----
-    const colorHash = `${nodeCount}-${connectionCountMap.size}-${colorScheme}-${cyclicIds?.size ?? ''}-${baseNodeColor ?? ''}-${selectedNodeId ?? ''}-${ssspResult ? 's' : ''}-${qualityGates?.showAnomalies ? 1 : 0}${qualityGates?.showCentrality ? 1 : 0}${qualityGates?.showSSSP ? 1 : 0}-${analyticsVersionRef.current}-${heatEnabled ? 1 : 0}-${timelineVersion}-e${encVersion}-m${maskVersion}-${_greyStyle.greyoutMix}-${backgroundHex ?? ''}`;
+    const colorHash = `${nodeCount}-${connectionCountMap.size}-${colorScheme}-${cyclicIds?.size ?? ''}-${baseNodeColor ?? ''}-${selectedNodeId ?? ''}-${distancesVersion}-${qualityGates?.showAnomalies ? 1 : 0}${qualityGates?.showCentrality ? 1 : 0}-${analyticsVersionRef.current}-${heatEnabled ? 1 : 0}-${timelineVersion}-e${encVersion}-m${maskVersion}-${_greyStyle.greyoutMix}-${backgroundHex ?? ''}`;
     if (colorHash !== prevColorHashRef.current) {
       prevColorHashRef.current = colorHash;
       const ectx = encodingCtxRef.current;
@@ -971,7 +946,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         const selRender = selectedNodeId ? props.nodeIdToIndexMap.get(selectedNodeId) ?? -1 : -1;
         for (let i = 0; i < visCount; i++) {
           const ri = posIdxCache[i];
-          forced[i] = ri === selRender || ((ri < mask.length ? mask[ri] : 0) & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) ? 1 : 0;
+          forced[i] = ri === selRender || ((ri < mask.length ? mask[ri] : 0) & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED | HIGHLIGHT_PATH)) ? 1 : 0;
         }
         selectGemLod({
           positions, renderIndex: posIdxCache, count: visCount,
