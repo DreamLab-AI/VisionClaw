@@ -79,6 +79,15 @@ describe('label budget (ADR-2186)', () => {
       expect(run(f, { budget: 2, dynamicBudget: 1, selectedBudget: 0 }).map(([i]) => i)).toEqual([1, 2]);
     });
 
+    it('no neighbour is labelled across the ring of the selected node', () => {
+      const bits = new Uint8Array([HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR]);
+      // the selected node's own label is far above it; the neighbour's falls on the node
+      const boxOf = (i: number, out: LabelBox) => { out.x0 = 480; out.x1 = 520; out.y0 = i ? 495 : 300; out.y1 = out.y0 + 10; };
+      const f = { ...frame(2, { priority: [1, 2], bits, sx: [500, 500], sy: [500, 510] }), boxOf };
+      expect(run(f).map(([i]) => i)).toEqual([0, 1]);
+      expect(run({ ...f, focalPx: 20 }).map(([i]) => i)).toEqual([0]);
+    });
+
     it('nothing is labelled under a panel, except the selected node', () => {
       const covered = [{ x0: 400, y0: 0, x1: 600, y1: 400 }, { x0: -900, y0: 0, x1: -10, y1: 2000 }];
       const f = { ...make({}), boxOf: box, covered };

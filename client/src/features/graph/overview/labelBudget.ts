@@ -116,6 +116,8 @@ export interface LabelFrame {
   boxOf?: LabelBoxOf;
   /** Overlays that cover part of the view (view px): only the selected or hovered node is labelled there. */
   covered?: readonly LabelBox[] | null;
+  /** Radius of the ring round a selected or hovered node, CSS px: other labels keep off it. */
+  focalPx?: number;
   /** Collision cell size, CSS px. */
   cellW: number;
   cellH: number;
@@ -231,7 +233,10 @@ export function selectLabels(f: LabelFrame, b: LabelBudgets, grid: CollisionGrid
   const selCap = Math.max(0, b.selectedBudget);
   for (let i = 0; i < n; i++) {
     // selected / hovered: always (highlightLevel never greys them)
-    if ((f.bits[i] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) && f.onScreen[i] !== 0) { push(i, TIER_SELECTION); sel++; }
+    if ((f.bits[i] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) && f.onScreen[i] !== 0) {
+      push(i, TIER_SELECTION); sel++;
+      if (f.focalPx) grid.take({ x0: f.sx[i] - f.focalPx, x1: f.sx[i] + f.focalPx, y0: f.sy[i] - f.focalPx, y1: f.sy[i] + f.focalPx });
+    }
   }
   for (let r = 0; r < n && sel < selCap; r++) {
     const i = f.order[r];

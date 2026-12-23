@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GroupName } from './groupNames';
+import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
 import { highlightMask } from '../state/highlightMask';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
@@ -241,6 +242,7 @@ export class LabelBudgetRunner {
       sx: this.sx, sy: this.sy, onScreen: this.onScreen, viewWidth: W, viewHeight: H,
       boxOf: this.nodeBox,
       covered,
+      focalPx: FOCAL_RING_PX / 2,
       names: { count: names.length, boxOf: this.nameBox },
       clusters: { count: this._clusters.count, sx: this._clusters.sx, sy: this._clusters.sy, boxOf: this.clusterBox },
       // Finer than a label, so a box marks little more than it covers.
