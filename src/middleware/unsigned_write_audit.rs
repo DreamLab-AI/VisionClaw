@@ -32,7 +32,9 @@
 //! ([`AuthenticatedUser`]) is in the request extensions when it records. The
 //! body is hashed as the handler reads it, never buffered here. A failed
 //! write, a refused request and a safe method (GET, HEAD, OPTIONS) record
-//! nothing. If the store is missing or the insert fails, the write has already
+//! nothing, except that a corpus reload ending in a server error is recorded
+//! with that status: a reload is not one transaction, and may have cleared or
+//! stored pages before it failed. If the store is missing or the insert fails, the write has already
 //! happened, so the response is returned unchanged and the miss is logged at
 //! error level.
 
@@ -220,7 +222,8 @@ where
         Box::pin(async move {
             let res = svc.call(req).await?;
             let status = res.status();
-            if !status.is_success() {
+            let partial = surface == Surface::CorpusReload && status.is_server_error();
+            if !status.is_success() && !partial {
                 return Ok(res);
             }
             let actor = res
