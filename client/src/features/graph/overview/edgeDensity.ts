@@ -9,10 +9,17 @@
  * edges over more pixels, so they strengthen with zoom. Emphasised edges
  * (selection, hover) ignore the scale: the shader draws them at alpha 1.
  *
- * The geometry is measured when positions change (at most once a second, a
- * sample of edges); the per-frame part is arithmetic on three numbers.
+ * Links greyed out by a filter, a selection or the relation legend are measured
+ * apart: they must not hold back the links that are left, and their own opacity
+ * is scaled by the density of the whole set, or thousands of them would still
+ * add up to a slab.
+ *
+ * The geometry is measured from a sample of edges when positions or the
+ * greyed-out set change, at most every OverviewLayer DENSITY_*_MS; the per-frame
+ * part is arithmetic on a few numbers.
  */
 import { robustBounds } from '../../../utils/robustBounds';
+import { isMerged, nearestGraphVertex, separatedFrame, Vertex, type Vec3 } from '../triLayout';
 import { OVERVIEW_EDGE_BASE_OPACITY } from './edgeStyle';
 
 export const DENSITY_TARGET_COVERAGE = 0.35;
@@ -25,9 +32,10 @@ export interface EdgeGeometryStats {
   edgeCount: number;
   /** Mean drawn edge length, world units. */
   meanLength: number;
-  /** Robust radius of the node body, world units, and its centre. */
+  /** Radius of a disc as large as the graph bodies the edges lie in, world units. */
   radius: number;
-  centre: [number, number, number];
+  /** Centre of each of those bodies. */
+  centres: Vec3[];
 }
 
 export interface EdgeSample {
@@ -37,24 +45,55 @@ export interface EdgeSample {
   pick?: ArrayLike<number> | null;
 }
 
-export function edgeGeometryStats(positions: ArrayLike<number>, nodeCount: number, edges: EdgeSample): EdgeGeometryStats | null {
+/**
+ * Statistics of the edges `counts` accepts (all of them without it). The area is
+ * that of the nodes those edges touch, body by body: the knowledge and ontology
+ * bodies stand apart, and the empty space between them carries no lines.
+ */
+export function edgeGeometryStats(
+  positions: ArrayLike<number>, nodeCount: number, edges: EdgeSample, counts?: (edge: number) => boolean,
+): EdgeGeometryStats | null {
   const n = Math.min(nodeCount, Math.floor(positions.length / 3));
   if (n <= 0 || edges.count <= 0) return null;
-  const bounds = robustBounds(positions, n);
-  if (!bounds) return null;
+  const frame = separatedFrame();
+  const merged = isMerged(frame);
+  const rows: [number[], number[]] = [[], []];
+  const met = new Set<number>();
+  const meet = (i: number, p: Vec3) => {
+    if (met.has(i)) return;
+    met.add(i);
+    rows[!merged && nearestGraphVertex(frame, p) === Vertex.Ontology ? 1 : 0].push(p[0], p[1], p[2]);
+  };
   const stride = Math.max(1, Math.floor(edges.count / SAMPLE));
   let sum = 0;
+  let sampled = 0;
   let seen = 0;
   for (let k = 0; k < edges.count; k += stride) {
+    sampled++;
     const i = edges.pick ? edges.pick[k] : k;
-    const a = edges.src[i] * 3;
-    const b = edges.tgt[i] * 3;
-    const d = Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]);
+    const a = edges.src[i];
+    const b = edges.tgt[i];
+    if (a >= n || b >= n || (counts && !counts(i))) continue;
+    const pa: Vec3 = [positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]];
+    const pb: Vec3 = [positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]];
+    const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
     if (!Number.isFinite(d)) continue;
     sum += d;
     seen++;
+    meet(a, pa);
+    meet(b, pb);
   }
-  return seen ? { edgeCount: edges.count, meanLength: sum / seen, radius: bounds.radius, centre: bounds.centre } : null;
+  if (seen === 0) return null;
+  const total = rows[0].length + rows[1].length;
+  // A body with next to none of the nodes says nothing about where the lines are.
+  const bounds = rows.filter((r) => r.length >= 0.1 * total).map((r) => robustBounds(r, r.length / 3)).filter((b) => b !== null);
+  if (bounds.length === 0) return null;
+  return {
+    edgeCount: Math.round((edges.count * seen) / sampled),
+    meanLength: sum / seen,
+    radius: Math.sqrt(bounds.reduce((r2, b) => r2 + b.radius ** 2, 0)),
+    centres: bounds.map((b) => b.centre),
+  };
 }
 
 /**
@@ -85,6 +124,11 @@ export function edgeDensityScale(stats: EdgeGeometryStats | null, view: EdgeDens
   return densityAlphaScale(exposure, OVERVIEW_EDGE_BASE_OPACITY);
 }
 
+/** Distance from the camera to the nearest of the measured bodies. */
+export function densityDistance(stats: EdgeGeometryStats, camera: { x: number; y: number; z: number }): number {
+  return Math.min(...stats.centres.map(([x, y, z]) => Math.hypot(camera.x - x, camera.y - y, camera.z - z)));
+}
+
 /**
  * A stored Edge Opacity keeps its meaning: at or below the default it scales
  * the density-aware alpha in proportion; raised above the default the density
@@ -94,4 +138,35 @@ export function densityUserBlend(scale: number, setting: number | undefined, set
   if (typeof setting !== 'number' || !(setting > settingDefault) || !(settingMax > settingDefault)) return scale;
   const t = Math.min(1, (setting - settingDefault) / (settingMax - settingDefault));
   return scale + (1 - scale) * t;
+}
+
+/** How far the other links recede while a node is selected. */
+export const SELECTION_BACKGROUND_SCALE = 0.35;
+
+/** Factors on the two opacities the edge shader takes. */
+export interface EdgeAlphaScales {
+  /** On the opacity of links drawn normally. */
+  lit: number;
+  /** On the grey-out opacity. */
+  grey: number;
+}
+
+export interface EdgeAlphaInput extends Omit<EdgeDensityView, 'distance'> {
+  camera: { x: number; y: number; z: number };
+  /** The stored Edge Opacity, its default and the top of its slider. */
+  setting: number | undefined;
+  settingDefault: number;
+  settingMax: number;
+  /** A node is selected: its own links are drawn at full strength, the others step back. */
+  selection: boolean;
+}
+
+/** The per-frame scales from the statistics of the `lit` links and of `all` of them. */
+export function edgeAlphaScales(all: EdgeGeometryStats | null, lit: EdgeGeometryStats | null, v: EdgeAlphaInput): EdgeAlphaScales {
+  const scale = (stats: EdgeGeometryStats | null) => {
+    if (!stats) return 1;
+    const density = edgeDensityScale(stats, { ...v, distance: densityDistance(stats, v.camera) });
+    return densityUserBlend(density, v.setting, v.settingDefault, v.settingMax) * (v.selection ? SELECTION_BACKGROUND_SCALE : 1);
+  };
+  return { lit: scale(lit), grey: scale(all) };
 }

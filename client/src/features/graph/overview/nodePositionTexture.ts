@@ -73,14 +73,14 @@ export class NodePositionTexture {
     return tex;
   }
 
+  /** Whether any node was SELECTED at the last upload (background links recede then). */
+  hasSelection = false;
+
   /**
    * Refill from the drawn positions (xyz per render index) and the highlight
    * mask (one byte of bits per render index). Returns true when it uploaded.
    * No allocation unless the slot count outgrows the texture.
    */
-  /** Whether any node was SELECTED at the last upload (background links recede then). */
-  hasSelection = false;
-
   update(positions: Float32Array, nodeCount: number, mask: Uint8Array, maskVersion: number): boolean {
     const n = Math.max(0, Math.min(nodeCount, Math.floor(positions.length / 3)));
     const posSame = this.snapshot.matches(positions);

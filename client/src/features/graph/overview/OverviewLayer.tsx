@@ -22,13 +22,14 @@ import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
-import { highlightMask } from '../state/highlightMask';
+import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED } from '../state/highlightMask';
+import { relationVisibility } from '../state/relationVisibility';
 import { resolveOverviewEdgeCapacity } from '../state/overviewEdgeCapacity';
 import type { EdgePlan } from '../hooks/edgeBufferPlan';
 import type { GemNodesHandle } from '../components/GemNodes';
 import { NodePositionTexture } from './nodePositionTexture';
 import { selectDrawnEdges, overviewEdgeOpacity, EDGE_OPACITY_SLIDER_MAX } from './edgeStyle';
-import { densityUserBlend, edgeDensityScale, edgeGeometryStats, type EdgeGeometryStats } from './edgeDensity';
+import { edgeAlphaScales, edgeGeometryStats, type EdgeGeometryStats } from './edgeDensity';
 import { publishOverviewEdgeReport, resetOverviewEdgeReport } from './overviewEdgeStore';
 import { OverviewEdgeLines, type OverviewEdgeData, type OverviewEdgeStyle } from './OverviewEdgeLines';
 import { OverviewNodes } from './OverviewNodes';
@@ -36,9 +37,17 @@ import { useRefVersion } from '../hooks/useEdgePointsHolder';
 
 /** Shortest time between two measurements of the edge geometry while positions move. */
 const DENSITY_REMEASURE_MS = 1000;
+/** The same when what is greyed out changed: the user did that and is watching. */
+const DENSITY_MASK_REMEASURE_MS = 200;
 
-/** How far the other links recede while a node is selected. */
-const SELECTION_BACKGROUND_SCALE = 0.35;
+/** Whether an edge is drawn normally: neither end greyed out, its relation not dimmed. */
+export function litEdges(data: OverviewEdgeData): ((edge: number) => boolean) | undefined {
+  const mask = highlightMask.getMask();
+  const dimmed = data.typeIdx && data.types ? relationVisibility.mask(data.types) : null;
+  if (highlightMask.presentFlags === 0 && !dimmed?.includes(1)) return undefined;
+  const greyed = (i: number) => i < mask.length && highlightLevel(mask[i]) === HIGHLIGHT_LEVEL_GREYED;
+  return (e) => !greyed(data.src[e]) && !greyed(data.tgt[e]) && !(dimmed && dimmed[data.typeIdx![e]]);
+}
 
 export const OverviewTextureContext = createContext<NodePositionTexture | null>(null);
 export const useOverviewPositionTexture = () => useContext(OverviewTextureContext);
@@ -76,9 +85,10 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
   useEffect(() => () => positions.dispose(), [positions]);
 
   // Edge geometry for the density-aware alpha: re-measured when the drawn set
-  // changes, and at most once a second while positions move.
-  const densityRef = useRef<EdgeGeometryStats | null>(null);
-  const densityAge = useRef({ at: 0, data: null as OverviewEdgeData | null, stale: true });
+  // changes, soon after what is greyed out changes, and at most once a second
+  // while positions move.
+  const densityRef = useRef<{ all: EdgeGeometryStats | null; lit: EdgeGeometryStats | null }>({ all: null, lit: null });
+  const densityAge = useRef({ at: 0, data: null as OverviewEdgeData | null, mask: -1, relations: -1, stale: true });
   const edgeDataForDensity = useRef<OverviewEdgeData | null>(null);
 
   useFrame(() => {
@@ -91,11 +101,13 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     setOverviewPositions(true);
     const data = edgeDataForDensity.current;
     const now = performance.now();
-    if (data !== age.data || (age.stale && now - age.at >= DENSITY_REMEASURE_MS)) {
-      densityRef.current = data ? edgeGeometryStats(p, nodeCount, data) : null;
-      age.at = now;
-      age.data = data;
-      age.stale = false;
+    const greying = highlightMask.version !== age.mask || relationVisibility.version !== age.relations;
+    const wait = greying ? DENSITY_MASK_REMEASURE_MS : DENSITY_REMEASURE_MS;
+    if (data !== age.data || ((age.stale || greying) && now - age.at >= wait)) {
+      const all = data ? edgeGeometryStats(p, nodeCount, data) : null;
+      const lit = data ? litEdges(data) : undefined;
+      densityRef.current = { all, lit: data && lit ? edgeGeometryStats(p, nodeCount, data, lit) : all };
+      densityAge.current = { at: now, data, mask: highlightMask.version, relations: relationVisibility.version, stale: false };
     }
   }, -0.4);
   useEffect(() => () => setOverviewPositions(false), []);
@@ -137,20 +149,18 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     greyoutOpacity: greyOpacity,
   }), [oe.widthPx, oe.maxWidthPx, oe.fadeNearPx, oe.fadeFarPx, oe.minOpacity, edgeOpacity, greyOpacity]);
 
-  const alphaScale = useCallback((camera: THREE.Camera, viewHeightPx: number) => {
-    const stats = densityRef.current;
-    if (!stats) return 1;
-    const [x, y, z] = stats.centre;
-    const scale = edgeDensityScale(stats, {
-      distance: Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z),
+  const alphaScale = useCallback((camera: THREE.Camera, viewHeightPx: number) => edgeAlphaScales(
+    densityRef.current.all, densityRef.current.lit, {
+      camera: camera.position,
       fovDeg: (camera as THREE.PerspectiveCamera).fov ?? 75,
       viewHeightPx,
       widthPx: oe.widthPx,
-    });
-    const alpha = densityUserBlend(scale, edgeOpacitySetting, DEFAULT_EDGES_SETTINGS.opacity, EDGE_OPACITY_SLIDER_MAX);
-    // With a selection, the other links step back so the selected node's can be followed.
-    return positions.hasSelection ? alpha * SELECTION_BACKGROUND_SCALE : alpha;
-  }, [edgeOpacitySetting, oe.widthPx, positions]);
+      setting: edgeOpacitySetting,
+      settingDefault: DEFAULT_EDGES_SETTINGS.opacity,
+      settingMax: EDGE_OPACITY_SLIDER_MAX,
+      selection: positions.hasSelection,
+    },
+  ), [edgeOpacitySetting, oe.widthPx, positions]);
 
   const nodeStyle = useMemo(() => ({
     spriteSizePx: gv.nodes.spriteSizePx,
