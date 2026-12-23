@@ -79,6 +79,10 @@ const PALM_OFF_COS: f32 = 0.64;
 const PALM_GAZE_COS: f32 = 0.866;
 const PALM_MAX_SPEED: f32 = 0.3;
 
+/// A palm lower than this under the eyes is resting: standing arms hang about 0.8 m down
+/// and hands in a lap about 0.65 m, a hand held up to point under 0.5 m.
+const RAISED_DROP_M: f32 = 0.55;
+
 /// Touch: how near in front of a panel a fingertip takes over from the ray, how far it may
 /// push through or draw back before the ray returns, and where a press begins and ends.
 const TOUCH_ENTER_M: f32 = 0.10;
@@ -131,6 +135,9 @@ pub struct HandOut {
     pub palm_charge: f32,
     /// True for the one frame on which that hold completes.
     pub summon: bool,
+    /// The hand is held up, not resting low: only then may it move the user or call the
+    /// menu and the panel. Pinch and fist work anywhere.
+    pub raised: bool,
 }
 
 impl HandOut {
@@ -145,6 +152,7 @@ impl HandOut {
             touching: false,
             palm_charge: 0.0,
             summon: false,
+            raised: false,
         }
     }
 }
@@ -381,9 +389,11 @@ impl HandGesture {
             self.palm_spent = false;
         }
 
+        let raised = head.is_none_or(|h| j[PALM].y >= h.position.y - RAISED_DROP_M);
+
         self.touch(j, surfaces, index_curl);
-        self.hold_step(index_curl, curl(MIDDLE_TIP), dt);
-        let summon = self.palm(j, head, index_curl.max(most_curled(&curl)), dt);
+        self.hold_step(index_curl, curl(MIDDLE_TIP), raised, dt);
+        let summon = self.palm(j, head, index_curl.max(most_curled(&curl)), raised, dt);
 
         let (aim_origin, aim_dir) = self.aim(j, head, dt);
         let mut out = HandOut {
@@ -396,6 +406,7 @@ impl HandGesture {
             touching: self.touching,
             palm_charge: (self.palm_t / PALM_HOLD_S).min(1.0),
             summon,
+            raised,
         };
         if let Some((at, dir)) = self.touch_ray(j, surfaces) {
             out.aim_origin = at;
@@ -422,7 +433,7 @@ impl HandGesture {
         self.menu_armed = false;
     }
 
-    fn hold_step(&mut self, index_curl: f32, middle_curl: f32, dt: f32) {
+    fn hold_step(&mut self, index_curl: f32, middle_curl: f32, raised: bool, dt: f32) {
         let held = match self.hold {
             Hold::None => false,
             Hold::Pinch => self.pinch >= RELEASE_THRESHOLD,
@@ -445,6 +456,7 @@ impl HandGesture {
         self.fist_armed |= self.fist < RELEASE_THRESHOLD;
         self.menu_armed |= self.middle < RELEASE_THRESHOLD;
         let menu_shape = self.menu_armed
+            && raised
             && self.middle >= ACTIVATION_THRESHOLD
             && self.pinch < RELEASE_THRESHOLD
             && index_curl < INDEX_FIST_CURL
@@ -470,6 +482,7 @@ impl HandGesture {
         j: &[V3; JOINT_COUNT],
         head: Option<Head>,
         most_curled: f32,
+        raised: bool,
         dt: f32,
     ) -> bool {
         let looked_at = head.is_some_and(|h| {
@@ -477,6 +490,7 @@ impl HandGesture {
                 >= PALM_GAZE_COS
         });
         let showing = self.palm_facing
+            && raised
             && !self.palm_spent
             && self.hold == Hold::None
             && looked_at
@@ -904,6 +918,9 @@ impl HandGestures {
     #[func]
     fn travel_begin(&mut self, hand: i32) {
         let h = slot(hand);
+        if !self.out[h].raised {
+            return; // a resting hand moves nobody
+        }
         self.travel[h] = Travel::begin(self.out[h].aim_origin, self.out[h].aim_dir);
     }
 
@@ -1584,6 +1601,45 @@ mod tests {
             "{:?}",
             out.aim_dir
         );
+    }
+
+    /// The same shape, resting in the lap: 65 cm under the eyes.
+    fn lap(mut j: [V3; JOINT_COUNT]) -> [V3; JOINT_COUNT] {
+        let drop = V3::new(0.0, j[PALM].y - (HEAD.position.y - 0.65), 0.0);
+        for p in &mut j {
+            *p -= drop;
+        }
+        j
+    }
+
+    #[test]
+    fn a_palm_resting_in_the_lap_summons_nothing_even_when_looked_at() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            let palm = lap(palm_up(side, Shape::Open));
+            // Turned flat, palm to the head, and looked straight at.
+            let to_head = unit_or(HEAD.position - palm[PALM], V3::y());
+            let was = V3::new(0.0, 0.0, 1.0);
+            let tip = Rotation3::rotation_between(&was, &to_head).unwrap();
+            let at = palm[PALM];
+            let j = palm.map(|p| tip * (p - at) + at);
+            let head = Head {
+                position: HEAD.position,
+                forward: unit_or(at - HEAD.position, -V3::z()),
+            };
+            assert!(!(0..200).any(|_| r.g.step(Some(&j), Some(head), &[], DT).summon));
+        });
+    }
+
+    #[test]
+    fn a_hand_at_rest_is_not_raised_and_cannot_open_the_menu() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            assert!(r.shape(Shape::Open, 10).raised);
+            assert!(!r.feed(&lap(ahead(side, Shape::Open)), 30).raised);
+            let out = r.feed(&lap(ahead(side, Shape::MiddlePinch(0.012))), 60);
+            assert!(!out.menu);
+        });
     }
 
     #[test]
