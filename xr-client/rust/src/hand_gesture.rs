@@ -86,7 +86,6 @@ const TOUCH_LEAVE_M: f32 = 0.12;
 const TOUCH_THROUGH_M: f32 = 0.10;
 const TOUCH_PRESS_M: f32 = 0.006;
 const TOUCH_RELEASE_M: f32 = 0.020;
-const TOUCH_EDGE_M: f32 = 0.01;
 /// The touching ray starts this far in front of the panel.
 const TOUCH_RAY_M: f32 = 0.10;
 
@@ -214,10 +213,7 @@ fn over(s: &Surface, tip: &V3) -> Option<(f32, V3, bool)> {
     let normal = s.half_x.cross(&s.half_y).try_normalize(1.0e-9)?;
     let to = tip - s.centre;
     let depth = to.dot(&normal);
-    let inside = |half: &V3| {
-        let len = half.norm();
-        to.dot(half).abs() <= len * (len + TOUCH_EDGE_M)
-    };
+    let inside = |half: &V3| to.dot(half).abs() <= half.norm_squared();
     Some((depth, normal, inside(&s.half_x) && inside(&s.half_y)))
 }
 
@@ -1551,6 +1547,17 @@ mod tests {
                 assert!(!r.feed(&j, 1).menu);
             }
         });
+    }
+
+    #[test]
+    fn a_finger_just_off_the_edge_of_a_panel_does_not_press() {
+        let mut r = Rig::new(Side::Right);
+        r.surfaces = vec![panel()];
+        // The fingertip is at x = 0.25; the panel's right edge is 5 mm short of it.
+        r.surfaces[0].centre.x = 0.25 - 0.005 - 0.4;
+        r.feed(&finger(Side::Right, Shape::Point, 0.05), 10);
+        let out = r.feed(&finger(Side::Right, Shape::Point, 0.0), 10);
+        assert_eq!((out.touching, out.trigger), (false, 0.0));
     }
 
     #[test]
