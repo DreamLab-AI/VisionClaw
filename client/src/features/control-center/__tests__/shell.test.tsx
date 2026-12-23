@@ -18,6 +18,8 @@ import { ControlCenter } from '../ControlCenter';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { REGISTRY } from '../registry/settingsRegistry';
+import { exploreStore } from '../../graph/explore/exploreStore';
+import { exploreNodes } from '../../graph/explore/__tests__/fixtures';
 
 // settingsApi.getSettingsByPaths is the only network surface the ensure/hydration
 // path can reach; stub it so nothing hits the wire even if a spy is bypassed.
@@ -169,6 +171,39 @@ describe('ControlCenter shell', () => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
     expect(useControlCenterUI.getState().drawerTab).toBeNull();
+  });
+
+  it('"/" focuses the search box, also when it appears only after the graph has loaded', async () => {
+    render(<ControlCenter showStats={false} enableBloom={false} />);
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' });
+    });
+    expect(screen.queryByRole('searchbox')).toBeNull(); // no graph yet: "Waiting for the graph to load…"
+    const nodes = exploreNodes();
+    act(() => {
+      exploreStore.setTable({
+        nodes,
+        indexMap: new Map(nodes.map((n, i) => [String(n.id), i])),
+        nodeFilter: { includeLinkedPages: false },
+      });
+    });
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  });
+
+  it('a pending "/" does not take focus from a field the user moved to', async () => {
+    render(
+      <>
+        <input aria-label="elsewhere" />
+        <ControlCenter showStats={false} enableBloom={false} />
+      </>,
+    );
+    act(() => {
+      fireEvent.keyDown(window, { key: '/' });
+    });
+    screen.getByLabelText('elsewhere').focus();
+    await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
+    expect(document.activeElement).toBe(screen.getByLabelText('elsewhere'));
   });
 
   it('a collapsed dock is inert (out of the tab order), not only aria-hidden', () => {

@@ -1,26 +1,20 @@
 import { Command } from './types';
 import { commandRegistry } from './CommandRegistry';
-import { 
-  Settings, 
-  HelpCircle, 
-  RefreshCw, 
-  Download, 
+import {
+  Settings,
+  HelpCircle,
+  RefreshCw,
+  Download,
   Upload,
-  Palette,
   Maximize2,
   Eye,
-  EyeOff,
   RotateCcw,
   Save,
-  Moon,
-  Sun,
   Terminal,
-  Search,
-  Undo2,
-  Redo2
 } from 'lucide-react';
 import { useSettingsStore } from '../../store/settingsStore';
-import { helpRegistry } from '../help/HelpRegistry';
+import { useControlCenterUI } from '../control-center/state/useControlCenterUI';
+import { REGISTRY } from '../control-center/registry/settingsRegistry';
 
 // Register default categories
 export function registerDefaultCategories() {
@@ -59,10 +53,13 @@ export function registerDefaultCategories() {
   });
 }
 
-// Register default commands
+/**
+ * Every command here must do something the user can see (defaultCommands.test.ts).
+ * `shortcut` is only a badge: the palette binds nothing but Ctrl/Cmd+K, so give one
+ * only to a key that is bound elsewhere.
+ */
 export function registerDefaultCommands() {
   const commands: Command[] = [
-    
     {
       id: 'nav.settings',
       title: 'Open Settings',
@@ -71,33 +68,20 @@ export function registerDefaultCommands() {
       icon: Settings,
       keywords: ['preferences', 'config', 'configuration'],
       handler: () => {
-        
-        window.dispatchEvent(new CustomEvent('open-settings'));
+        const ui = useControlCenterUI.getState();
+        // The section last open, or the first one.
+        ui.openGroup(ui.activeGroup ?? REGISTRY[0].id);
       }
     },
     {
       id: 'nav.help',
       title: 'Show Help',
-      description: 'Display help and documentation',
+      description: 'Show the keyboard shortcuts',
       category: 'navigation',
       icon: HelpCircle,
       keywords: ['docs', 'documentation', 'guide'],
       handler: () => {
-        window.dispatchEvent(new CustomEvent('show-help'));
-      }
-    },
-    
-    
-    {
-      id: 'help.search',
-      title: 'Search Help Topics',
-      description: 'Search through all available help content',
-      category: 'help',
-      icon: Search,
-      keywords: ['find', 'lookup', 'support'],
-      handler: () => {
-        
-        window.dispatchEvent(new CustomEvent('search-help'));
+        window.dispatchEvent(new CustomEvent('show-keyboard-shortcuts'));
       }
     },
     {
@@ -110,43 +94,6 @@ export function registerDefaultCommands() {
       keywords: ['hotkeys', 'bindings', 'keys'],
       handler: () => {
         window.dispatchEvent(new CustomEvent('show-keyboard-shortcuts'));
-      }
-    },
-    {
-      id: 'help.tour',
-      title: 'Start Tutorial Tour',
-      description: 'Begin an interactive tour of the application',
-      category: 'help',
-      icon: HelpCircle,
-      keywords: ['guide', 'walkthrough', 'onboarding'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('start-tour'));
-      }
-    },
-
-    
-    {
-      id: 'settings.undo',
-      title: 'Undo Settings Change',
-      description: 'Undo the last settings change',
-      category: 'settings',
-      icon: Undo2,
-      shortcut: { key: 'z', ctrl: true },
-      keywords: ['revert', 'back'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('settings-undo'));
-      }
-    },
-    {
-      id: 'settings.redo',
-      title: 'Redo Settings Change',
-      description: 'Redo the last undone settings change',
-      category: 'settings',
-      icon: Redo2,
-      shortcut: { key: 'z', ctrl: true, shift: true },
-      keywords: ['forward', 'restore'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('settings-redo'));
       }
     },
     {
@@ -208,15 +155,12 @@ export function registerDefaultCommands() {
         input.click();
       }
     },
-
-    
     {
       id: 'view.fullscreen',
       title: 'Toggle Fullscreen',
       description: 'Enter or exit fullscreen mode',
       category: 'view',
       icon: Maximize2,
-      shortcut: { key: 'f', ctrl: true, shift: true },
       keywords: ['maximize', 'full'],
       handler: () => {
         if (!document.fullscreenElement) {
@@ -227,40 +171,11 @@ export function registerDefaultCommands() {
       }
     },
     {
-      id: 'view.theme.toggle',
-      title: 'Toggle Theme',
-      description: 'Switch between light and dark theme',
-      category: 'view',
-      icon: Palette,
-      keywords: ['dark', 'light', 'mode'],
-      handler: () => {
-        const currentTheme = document.documentElement.getAttribute('data-theme');
-        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', newTheme);
-        localStorage.setItem('theme', newTheme);
-      }
-    },
-    {
-      id: 'view.refresh',
-      title: 'Refresh View',
-      description: 'Refresh the current view',
-      category: 'view',
-      icon: RefreshCw,
-      shortcut: { key: 'r', ctrl: true },
-      keywords: ['reload'],
-      handler: () => {
-        window.dispatchEvent(new CustomEvent('refresh-view'));
-      }
-    },
-
-    
-    {
       id: 'system.reload',
       title: 'Reload Application',
       description: 'Reload the entire application',
       category: 'system',
       icon: RefreshCw,
-      shortcut: { key: 'r', ctrl: true, shift: true },
       keywords: ['restart'],
       handler: () => {
         window.location.reload();
@@ -272,10 +187,8 @@ export function registerDefaultCommands() {
       description: 'Save all pending changes',
       category: 'system',
       icon: Save,
-      shortcut: { key: 's', ctrl: true },
       handler: async () => {
         await useSettingsStore.getState().flushPendingUpdates();
-        window.dispatchEvent(new CustomEvent('save-all'));
       }
     }
   ];
