@@ -17,6 +17,7 @@ import type { WebSocketErrorFrame, SettingsUpdatedMessage } from './types';
 import { emit, notifyMessageHandlers } from './connectionManager';
 import { handleErrorFrame } from './binaryProtocol';
 import { isFilterResponseExpected, clearFilterResponseExpectation } from './filterSync';
+import { offerSharedFilter } from './sharedFilterOffer';
 import { noteServerLoad, noteTopologyRevision } from './topologyRevision';
 import { useNodeFilterCountStore, parseFilterCounts } from '../../features/graph/explore/nodeFilterCountStore';
 
@@ -203,8 +204,7 @@ function handleSettingsUpdated(message: SettingsUpdatedMessage) {
 
   if (category === 'nodeFilter') {
     if (message.settings && typeof message.settings === 'object') {
-      useSettingsStore.getState().set('nodeFilter', message.settings, true);
-      logger.info('[SettingsUpdated] Applied nodeFilter settings from peer update');
+      offerSharedFilter(message.settings as Record<string, unknown>);
     } else {
       logger.warn('[SettingsUpdated] nodeFilter settingsUpdated message missing settings payload; ignoring');
     }
