@@ -1809,10 +1809,11 @@ func _hand_rows() -> Array[Array]:
 		["", ""],
 		["[b][color=#79dfef]PANEL & MOVE[/color][/b]", ""],
 		["Hold an open palm to your face", "Bring this panel in front of you"],
-		["Fist while near this panel", "Pick up & move the panel"],
+		["Fist on the panel itself", "Pick up & move the panel"],
 		["Touch a button, or point and pinch", "Click it"],
 		["Pinch and hold at the floor, then let go", "Teleport there"],
 		["Pinch at nothing and pull sideways", "Turn"],
+		["Turning, teleport, menus and this panel", "need your hand raised to about your chest"],
 	]
 
 

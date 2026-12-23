@@ -565,6 +565,8 @@ func test_help_and_cues_name_what_is_in_use() -> void:
 	_point(scene, RIGHT, "open", FAR)
 	assert_string_contains(scene.hud._help_text.text, "Pinch on a node")
 	assert_string_contains(scene.hud._help_text.text, "Pinch and hold at the floor", "a quick pinch goes nowhere")
+	assert_string_contains(scene.hud._help_text.text, "Fist on the panel itself")
+	assert_string_contains(scene.hud._help_text.text, "need your hand raised")
 	assert_false(scene.hud._help_text.text.contains("rigger"), "no buttons a hand does not have")
 	assert_true(scene._hands.get_node("RightHand").visible)
 	scene.summon_hud()
