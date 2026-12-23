@@ -65,6 +65,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         1,
         "the test binary itself, as the second process in the role-change race tests",
     ),
+    (
+        "src/services/speech_service.rs",
+        1,
+        "the test binary itself, to read the log of a spoken task in the test that it stays out",
+    ),
 ];
 
 const SPAWN_CALLS: &[&str] = &["Command::new(", "libc::fork(", "libc::exec", ".exec()"];
