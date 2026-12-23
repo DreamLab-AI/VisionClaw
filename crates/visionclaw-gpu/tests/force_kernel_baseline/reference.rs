@@ -40,9 +40,7 @@
 //! no terms must come back exactly zero.
 
 use crate::fixtures::Fixture;
-use crate::harness::{
-    flags, kind, ForceInputs, ForceKernel, Relationship, SemanticConfig, SimParams,
-};
+use crate::harness::{flags, kind, ForceInputs, Relationship, SemanticConfig, SimParams};
 
 /// `f32` machine epsilon.
 pub const EPS_F32: f64 = f32::EPSILON as f64;
@@ -98,23 +96,15 @@ fn norm(a: [f64; 3]) -> f64 {
 
 /// Reference for one force pass.
 ///
-/// `which == Stability` reproduces `force_pass_with_stability_kernel`
-/// (lines 2228-2555) as written: no `gravity` term and no class-based
-/// repulsion modulation, everything else as the main kernel (lines 460-867).
-pub fn force_pass(
-    fx: &Fixture,
-    p: &SimParams,
-    inp: &ForceInputs,
-    which: ForceKernel,
-) -> Vec<RefForce> {
+/// Both force kernels run the same body (`write_node_force`), so there is one reference for both.
+pub fn force_pass(fx: &Fixture, p: &SimParams, inp: &ForceInputs) -> Vec<RefForce> {
     let n = fx.n();
     let csr = fx.csr();
-    let main = which == ForceKernel::Main;
     let mut out = vec![RefForce::default(); n];
     for (i, acc) in out.iter_mut().enumerate() {
         let me = p64(fx.pos[i]);
 
-        // Repulsion, lines 518-616 (main) / 2306-2373 (stability). The grid is
+        // Repulsion (`add_pair_repulsion`). The grid is
         // built with cell >= cutoff, so the 3x3x3 stencil sees every pair
         // inside the cutoff; the reference walks all pairs.
         if p.feature_flags & flags::REPULSION != 0 {
@@ -151,17 +141,14 @@ pub fn force_pass(
                         / (d + p.repulsion_softening_epsilon as f64);
                 } else {
                     rep = p.repel_k as f64 / (dsq + p.repulsion_softening_epsilon as f64);
-                    if main {
-                        match &inp.class_id {
-                            Some(cid) if cid[i] != 0 && cid[j] != 0 => {
-                                rep *= if cid[i] == cid[j] { 0.1 } else { 3.0 };
-                            }
-                            _ => {
-                                let ch = |k: usize| {
-                                    inp.class_charge.as_ref().map_or(1.0, |c| c[k] as f64)
-                                };
-                                rep *= ch(i) * ch(j);
-                            }
+                    match &inp.class_id {
+                        Some(cid) if cid[i] != 0 && cid[j] != 0 => {
+                            rep *= if cid[i] == cid[j] { 0.1 } else { 3.0 };
+                        }
+                        _ => {
+                            let ch =
+                                |k: usize| inp.class_charge.as_ref().map_or(1.0, |c| c[k] as f64);
+                            rep *= ch(i) * ch(j);
                         }
                     }
                 }
@@ -171,7 +158,7 @@ pub fn force_pass(
             }
         }
 
-        // Springs, lines 618-652 and edge_spring_scale (lines 422-458).
+        // Springs (`edge_spring_scale`).
         if p.feature_flags & flags::SPRINGS != 0 {
             let use_sssp = inp.sssp.is_some() && p.feature_flags & flags::SSSP_SPRING_ADJUST != 0;
             let s = inp.spring_scale.as_ref().map_or(1.0, |v| v[i] as f64);
@@ -217,17 +204,17 @@ pub fn force_pass(
             }
         }
 
-        // Centring, lines 654-656, and gravity, lines 659-663 (main only).
+        // Centring and gravity.
         if p.feature_flags & flags::CENTERING != 0 {
             let k = p.center_gravity_k as f64;
             acc.add_scaled(me, -k, k * norm(me));
         }
-        if main && p.gravity != 0.0 {
+        if p.gravity != 0.0 {
             let g = p.gravity as f64;
             acc.add_scaled(me, -g, g * norm(me));
         }
 
-        // Constraints, lines 667-843 / 2417-2529.
+        // Constraints.
         if p.feature_flags & flags::CONSTRAINTS != 0 {
             constraints(fx, p, inp, i, acc);
         }

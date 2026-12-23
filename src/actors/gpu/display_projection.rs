@@ -44,7 +44,7 @@ impl From<visionclaw_domain::models::Population> for GraphPopulation {
 }
 
 impl GraphPopulation {
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         match self {
             GraphPopulation::Knowledge => 0,
             GraphPopulation::Ontology => 1,
@@ -192,6 +192,20 @@ pub(crate) fn project_display<T: HasPosition>(
     populations: &[GraphPopulation],
     params: &LayoutParams,
 ) -> DisplayMode {
+    let centroids = match display_mode(params, populations.len()) {
+        DisplayMode::Triangle => population_centroids(items, populations),
+        _ => [Vec3::ZERO; 3],
+    };
+    project_display_about(items, populations, params, &centroids)
+}
+
+/// [`project_display`] about given population centres instead of the ones `items` have now.
+pub(crate) fn project_display_about<T: HasPosition>(
+    items: &mut [T],
+    populations: &[GraphPopulation],
+    params: &LayoutParams,
+    centroids: &[Vec3; 3],
+) -> DisplayMode {
     let mode = display_mode(params, populations.len());
     match mode {
         DisplayMode::Identity => {}
@@ -202,7 +216,6 @@ pub(crate) fn project_display<T: HasPosition>(
         }
         DisplayMode::Triangle => {
             let frame = TriangleFrame::separated();
-            let centroids = population_centroids(items, populations);
             for (item, &pop) in items.iter_mut().zip(populations) {
                 let p = item.position_mut();
                 let mut local = *p - centroids[pop.index()];

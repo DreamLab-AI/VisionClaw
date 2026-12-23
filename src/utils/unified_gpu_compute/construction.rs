@@ -1,7 +1,7 @@
 //! Construction and initialization of the `UnifiedGPUCompute` struct.
 
 use super::buffers::{Extent, GraphSizedBuffers};
-use super::types::{curandState, Aabb, GPUPerformanceMetrics};
+use super::types::{curandState, Aabb, ForceExtras, GPUPerformanceMetrics};
 use crate::models::constraints::ConstraintData;
 pub use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
@@ -94,6 +94,8 @@ pub struct UnifiedGPUCompute {
     pub(crate) hold_overlay: super::hold_overlay::HoldOverlay,
     /// Device address last written to the kernels' `g_edge_rest_snapshot` (0 = overlay off).
     pub(crate) edge_rest_bound: std::sync::atomic::AtomicU64,
+    /// The optional force inputs last written to the kernels' `g_force_extras`.
+    pub(crate) force_extras_bound: ForceExtras,
     /// Multiplier on `spring_k` and `max_force` while the spring term runs (a hold only).
     pub(crate) hold_spring_gain: f32,
 
@@ -110,6 +112,12 @@ pub struct UnifiedGPUCompute {
     pub(crate) sort_values_out: DeviceBuffer<i32>,
     pub(crate) cell_start: DeviceBuffer<i32>,
     pub(crate) cell_end: DeviceBuffer<i32>,
+    /// The grid buffers above describe the last step. False after an all-pairs step, which builds
+    /// no grid; see `ensure_spatial_grid`.
+    pub(crate) spatial_grid_current: bool,
+    /// Forces one repulsion path instead of the measured choice, so a test can compare the two.
+    #[cfg(test)]
+    pub(crate) repulsion_path_override: Option<super::types::RepulsionPath>,
 
     pub num_nodes: usize,
     pub num_edges: usize,
@@ -117,8 +125,12 @@ pub struct UnifiedGPUCompute {
     pub(crate) allocated_edges: usize,
     pub max_grid_cells: usize,
     pub(crate) iteration: i32,
+    /// The (temperature, cooling rate) being annealed, or `None` to start again at the next
+    /// integrated step. See `sync_anneal_start`.
+    pub(crate) annealing: Option<(f32, f32)>,
 
-    pub(crate) zero_buffer: Vec<i32>,
+    /// The "low grid occupancy" warning has been logged for the current sparse spell.
+    pub(crate) sparse_grid_reported: bool,
 
     pub(crate) cell_buffer_growth_factor: f32,
     pub(crate) max_allowed_grid_cells: usize,
@@ -279,6 +291,9 @@ pub struct UnifiedGPUCompute {
     /// criterion. Persistent so the stability kernel (which runs *before* the
     /// force pass in a tick) sees the previous tick's magnitudes.
     pub(crate) node_constraint_force: DeviceBuffer<f32>,
+    pub(crate) repulsion_out_x: DeviceBuffer<f32>,
+    pub(crate) repulsion_out_y: DeviceBuffer<f32>,
+    pub(crate) repulsion_out_z: DeviceBuffer<f32>,
 
     /// ADR-070 D3.1 (P2): sparse compute mask. When `compute_mask_len > 0` the
     /// masked force pass evaluates only these node indices (built host-side by
@@ -407,6 +422,9 @@ impl UnifiedGPUCompute {
             degree_weight,
             repulsion_strength,
             node_constraint_force,
+            repulsion_out_x,
+            repulsion_out_y,
+            repulsion_out_z,
             compute_mask,
             edge_row_offsets,
             edge_col_indices,
@@ -501,6 +519,7 @@ impl UnifiedGPUCompute {
             edge_rest_snapshot,
             hold_overlay: Default::default(),
             edge_rest_bound: std::sync::atomic::AtomicU64::new(0),
+            force_extras_bound: ForceExtras::default(),
             hold_spring_gain: super::HOLD_SPRING_GAIN,
             force_x,
             force_y,
@@ -511,13 +530,17 @@ impl UnifiedGPUCompute {
             sort_values_out,
             cell_start,
             cell_end,
+            spatial_grid_current: false,
+            #[cfg(test)]
+            repulsion_path_override: None,
             num_nodes,
             num_edges,
             allocated_nodes,
             allocated_edges,
             max_grid_cells,
+            annealing: None,
             iteration: 0,
-            zero_buffer: vec![0i32; max_grid_cells],
+            sparse_grid_reported: false,
 
             dist,
             current_frontier,
@@ -640,6 +663,9 @@ impl UnifiedGPUCompute {
 
             // ADR-070 D2.2 / D3.1 buffers (num_nodes-sized, mask inactive at start).
             node_constraint_force,
+            repulsion_out_x,
+            repulsion_out_y,
+            repulsion_out_z,
             compute_mask,
             compute_mask_len: 0,
         };

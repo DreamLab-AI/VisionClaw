@@ -1312,6 +1312,18 @@ pub async fn get_quality_gate_settings(
     HttpResponse::Ok().json(with_stored_layout_mode(&state, gates).await)
 }
 
+/// The simulation parameters a quality-gate write puts into effect: the stored physics with the
+/// compute mode from `gpu_acceleration` (0 = Basic/CPU, 2 = Advanced/GPU). `enabled` stays the
+/// stored value: it is the user's freeze switch, and a quality-gate write must not move it.
+pub(crate) fn quality_gate_sim_params(
+    physics: &PhysicsSettings,
+    gates: &QualityGateSettings,
+) -> crate::models::simulation_params::SimulationParams {
+    let mut params: crate::models::simulation_params::SimulationParams = physics.into();
+    params.compute_mode = if gates.gpu_acceleration { 2 } else { 0 };
+    params
+}
+
 /// PUT /api/settings/quality-gates
 /// Accepts partial JSON updates -- missing fields retain their persisted or default values.
 /// Returns updated state (QE Fix #2). Persists to SQLite repository.
@@ -1436,15 +1448,7 @@ pub async fn update_quality_gate_settings(
     match state.settings_addr.send(GetSettings).await {
         Ok(Ok(full_settings)) => {
             let physics = &full_settings.visualisation.graphs.knowledge.physics;
-            let mut sim_params: crate::models::simulation_params::SimulationParams = physics.into();
-
-            // gpu_acceleration -> compute_mode (0 = Basic/CPU, 2 = Advanced/GPU)
-            if settings.gpu_acceleration {
-                sim_params.compute_mode = 2;
-            } else {
-                sim_params.compute_mode = 0;
-            }
-            sim_params.enabled = settings.gpu_acceleration;
+            let sim_params = quality_gate_sim_params(physics, &settings);
 
             // The layout mode is not applied here: it is the stored `physics.layoutMode`
             // (ADR-2140), already part of `sim_params`, and a quality-gate PUT that names a
@@ -1917,13 +1921,33 @@ pub async fn delete_profile(
 /// document, or the default mode when the store cannot answer. The ontology-constraint on/off
 /// switch is kept too (ADR-2192): like the mode it is an operator choice, not a tuning value,
 /// and an operator who switched the constraints off and then reset a collapsed layout must not
-/// get them back. Their strength is tuning and resets.
+/// get them back. Their strength is tuning and resets. The freeze switch (`enabled`) is kept for
+/// the same reason: only the switch itself ends a freeze, so a reset of a frozen layout places the
+/// nodes afresh and leaves them still.
 pub(crate) fn reset_document_for(stored: Option<&PhysicsSettings>) -> PhysicsSettings {
     let mut doc = reset_document(stored.map(|p| p.layout_mode).unwrap_or_default());
     if let Some(p) = stored {
         doc.ontology_constraints_enabled = p.ontology_constraints_enabled;
+        doc.enabled = p.enabled;
     }
     doc
+}
+
+/// Put `physics` into the settings actor's in-memory document. The next physics patch and the next
+/// quality-gate write both build on that copy, so one left behind the store would bring back the
+/// values a reset has just replaced.
+async fn mirror_physics_in_memory(state: &AppState, physics: &PhysicsSettings) {
+    let mut settings = match state.settings_addr.send(GetSettings).await {
+        Ok(Ok(settings)) => settings,
+        Ok(Err(e)) => return warn!("Layout reset: settings actor not updated: {}", e),
+        Err(e) => return warn!("Layout reset: settings actor unreachable: {}", e),
+    };
+    settings.visualisation.graphs.knowledge.physics = physics.clone();
+    match state.settings_addr.send(UpdateSettings { settings }).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => warn!("Layout reset: settings actor not updated: {}", e),
+        Err(e) => warn!("Layout reset: settings actor unreachable: {}", e),
+    }
 }
 
 /// The canonical physics defaults for a layout reset, keeping the active layout mode.
@@ -2006,6 +2030,7 @@ pub async fn reset_layout(
                 );
             } else {
                 info!("Persisted canonical physics default to SQLite on reset");
+                mirror_physics_in_memory(&state, &reset_physics).await;
             }
         }
         Err(e) => warn!(
@@ -2590,6 +2615,24 @@ mod reset_layout_mode_tests {
         assert!(!doc.ontology_constraints_enabled, "switched off stays off");
         assert_eq!(doc.ontology_constraint_strength, 0.6);
         assert!(reset_document_for(None).ontology_constraints_enabled);
+    }
+
+    /// Only the switch ends a freeze: a reset of a frozen layout must not start it again.
+    #[test]
+    fn the_reset_leaves_the_freeze_switch_as_it_is() {
+        for enabled in [false, true] {
+            let stored = PhysicsSettings {
+                enabled,
+                repel_k: 321.0,
+                ..PhysicsSettings::default()
+            };
+            let doc = reset_document_for(Some(&stored));
+            assert_eq!(doc.enabled, enabled);
+            assert_eq!(doc.repel_k, PhysicsSettings::default().repel_k);
+            let sim = crate::models::simulation_params::SimulationParams::from(&doc);
+            assert_eq!(sim.enabled, enabled, "and that is what the device is sent");
+        }
+        assert!(reset_document_for(None).enabled);
     }
 
     #[test]

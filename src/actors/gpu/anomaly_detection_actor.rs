@@ -231,7 +231,11 @@ impl Handler<RunAnomalyDetection> for AnomalyDetectionActor {
                         let k_neighbors = internal_k_neighbors.unwrap_or(5);
                         let threshold = internal_threshold.unwrap_or(0.5);
 
-                        match unified_compute.run_lof_anomaly_detection(k_neighbors, threshold) {
+                        // An all-pairs physics step builds no grid, and LOF reads one.
+                        let lof = unified_compute.ensure_spatial_grid().and_then(|()| {
+                            unified_compute.run_lof_anomaly_detection(k_neighbors, threshold)
+                        });
+                        match lof {
                             Ok(lof_result) => {
                                 // Task #74: LOF is GPU-only (the Err branch below surfaces
                                 // a failure rather than substituting a CPU path). Record
