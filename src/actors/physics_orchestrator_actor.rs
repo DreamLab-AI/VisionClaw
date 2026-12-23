@@ -2829,6 +2829,50 @@ mod freeze_switch_tests {
         assert!((damping - initial.damping).abs() < 1e-5, "{damping}");
     }
 
+    /// The GPU actor alone ends an initial layout. An equilibrium pause would leave it to be
+    /// continued by the next settings write.
+    #[actix::test]
+    async fn an_initial_layout_is_not_auto_paused() {
+        use crate::actors::messages::InitialLayout;
+        use visionclaw_domain::models::node::Node;
+        let mut initial = params(false, 100.0);
+        initial.auto_pause_config.enabled = true;
+        initial.auto_pause_config.pause_on_equilibrium = true;
+        initial.auto_pause_config.equilibrium_check_frames = 1;
+        initial.auto_pause_config.equilibrium_energy_threshold = 1.0;
+        let gpu = ForceComputeActor::headless().start();
+        let mut graph = GraphData::new();
+        graph.nodes.push(Node::new_with_id("page".into(), Some(0)));
+        // An edgeless graph must be still for fifty checks, well within the first wait.
+        let mut actor =
+            PhysicsOrchestratorActor::new(initial, Some(gpu.clone()), Some(Arc::new(graph)));
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 0);
+        assert!(steps_over_a_while(&addr).await > 0, "still arranging");
+        assert!(!addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+    }
+
+    /// What the replaced GPU actor said about its layout does not hold for the new one.
+    #[actix::test]
+    async fn a_replaced_gpu_actor_takes_its_initial_layout_with_it() {
+        use crate::actors::messages::{ForceComputeActorReplaced, GPUInitialized, InitialLayout};
+        let addr = start(params(false, 100.0)).await;
+        addr.send(InitialLayout { running: true }).await.unwrap();
+        assert!(steps_over_a_while(&addr).await > 0, "control");
+        addr.send(ForceComputeActorReplaced {
+            addr: ForceComputeActor::headless().start(),
+        })
+        .await
+        .unwrap();
+        addr.send(GPUInitialized).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0);
+    }
+
     /// GPU initialisation can fail once without a word. While the layout is frozen no step runs,
     /// so the heartbeat has to notice that the attempt has timed out and start another.
     #[actix::test]

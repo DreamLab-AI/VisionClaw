@@ -7102,6 +7102,101 @@ mod freeze_tests {
         assert!(actor.is_arranging());
     }
 
+    /// Test probe: finish a step with the layout at rest.
+    #[derive(actix::Message)]
+    #[rtype(result = "()")]
+    struct ComeToRest;
+
+    impl Handler<ComeToRest> for ForceComputeActor {
+        type Result = ();
+        fn handle(&mut self, _: ComeToRest, _: &mut Self::Context) {
+            self.settle_stable_frames = Self::SETTLE_FRAME_THRESHOLD;
+            self.after_step(true);
+        }
+    }
+
+    /// The orchestrator is frozen until the GPU actor says it is laying a graph out, whether the
+    /// stored settings or the orchestrator's address reach that actor last, and is frozen again
+    /// once the layout ends or the user takes over.
+    #[actix::test]
+    async fn the_orchestrator_hears_of_an_initial_layout_and_of_its_end() {
+        use crate::actors::messages::SetPhysicsOrchestratorAddr;
+        use crate::actors::physics_orchestrator_actor::{
+            GetPhysicsStatus, PhysicsOrchestratorActor,
+        };
+        for settings_last in [true, false] {
+            let gpu = moving().start();
+            // No graph of its own, so it asks for no step: only its state is read.
+            let orchestrator =
+                PhysicsOrchestratorActor::new(params(false), Some(gpu.clone()), None).start();
+            let paused = || async {
+                actix::clock::sleep(std::time::Duration::from_millis(30)).await;
+                orchestrator.send(GetPhysicsStatus).await.unwrap().is_paused
+            };
+            assert!(paused().await, "stored off");
+
+            let addr = SetPhysicsOrchestratorAddr {
+                addr: orchestrator.clone(),
+            };
+            if settings_last {
+                gpu.send(addr).await.unwrap();
+                set(&gpu, params(false)).await;
+            } else {
+                set(&gpu, params(false)).await;
+                gpu.send(addr).await.unwrap();
+            }
+            assert!(!paused().await, "arranging, settings last: {settings_last}");
+
+            gpu.send(ComeToRest).await.unwrap();
+            assert!(paused().await, "laid out");
+
+            // A reset would arrange it again; switching on and off ends that too.
+            set(&gpu, params(true)).await;
+            for on in [true, false] {
+                orchestrator
+                    .send(UpdateSimulationParams { params: params(on) })
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            assert!(paused().await, "switched off");
+        }
+
+        // Switched on during the layout, the orchestrator must forget it, or a later off would
+        // not stop the steps.
+        let gpu = moving().start();
+        let orchestrator =
+            PhysicsOrchestratorActor::new(params(false), Some(gpu.clone()), None).start();
+        gpu.send(SetPhysicsOrchestratorAddr {
+            addr: orchestrator.clone(),
+        })
+        .await
+        .unwrap();
+        set(&gpu, params(false)).await;
+        for on in [true, false] {
+            orchestrator
+                .send(UpdateSimulationParams { params: params(on) })
+                .await
+                .unwrap()
+                .unwrap();
+            actix::clock::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        assert!(
+            orchestrator.send(GetPhysicsStatus).await.unwrap().is_paused,
+            "off after on"
+        );
+    }
+
+    /// A breaker tripped by the previous positions would skip every step of the new ones.
+    #[test]
+    fn a_new_initial_layout_re_arms_a_tripped_breaker() {
+        let mut actor = moving();
+        actor.simulation_params.enabled = false;
+        actor.simulation_halted = true;
+        actor.begin_initial_layout();
+        assert!(!actor.simulation_halted && actor.is_arranging());
+    }
+
     /// The step that was in flight when the switch went off finishes as a live step does, which
     /// clears the latch; freezing again at its end restores it.
     #[test]
