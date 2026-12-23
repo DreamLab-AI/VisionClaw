@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -170,3 +170,15 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/handlers/socket_flow_handler/types.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verified 2026-12-23 (node holds while physics is off)
+
+Item by item against the merged tree, by reading the code and with the library tests passing (4,668 workspace tests, 0 failures; GPU tests were not forced to run):
+- Items 1 and 2: `hold_registry.rs` and the socket handlers are as described.
+- Item 3: `step_overrides` keeps `warmup > 0 || any_held || settling`; the 2 s window and 5 s expiry are unchanged. It now applies only while physics is on (item 12).
+- Items 4 to 6: the reheat is withheld and `global_speed` floors at 2.0 for the same span; damping is the stored value.
+- Items 8 and 9: the overlay, the Verlet path and the gain of 20 on `spring_k` and `max_force` are unchanged; both force kernels now share one force body with the same `max_force * penetration` push.
+- Item 10: `constraints_act_through_a_hold_the_settle_window_and_warmup` still covers it.
+The measured figures above were not taken again.
+
+**The decision holds.** Checked by reading the diff.
