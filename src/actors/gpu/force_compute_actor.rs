@@ -25,8 +25,8 @@ use visionclaw_domain::weighting::{
 use cudarc::driver::CudaDevice;
 
 use super::display_projection::{
-    display_mode, population_centroids, project_display, unproject_point, DisplayMode,
-    GraphPopulation, LayoutParams,
+    display_mode, population_centroids, project_display, project_display_about, unproject_point,
+    DisplayMode, GraphPopulation, LayoutParams,
 };
 
 // ---------------------------------------------------------------------------
@@ -222,6 +222,12 @@ pub struct ForceComputeActor {
     /// infinity. Stored as (node_id, position, velocity-zeroed-on-recovery).
     last_good_positions: Vec<(u32, Vec3, Vec3)>,
 
+    /// The population centres a frozen layout is displayed about, by `GraphPopulation::index`.
+    /// The display places every node relative to its population's median, so a median that
+    /// followed a held node would move the whole population. `None`: not frozen, or no node of
+    /// that population yet.
+    frozen_centroids: [Option<Vec3>; 3],
+
     /// Consecutive physics ticks whose mean per-node kinetic energy stayed below
     /// `SETTLE_KE_EPSILON`. Reset to 0 the instant KE rises above epsilon (e.g. a
     /// springK reheat). Settlement is declared when this reaches
@@ -310,6 +316,7 @@ impl ForceComputeActor {
             consecutive_bad_frames: 0,
             simulation_halted: false,
             last_good_positions: Vec::new(),
+            frozen_centroids: [None; 3],
             settle_stable_frames: 0,
             last_mean_kinetic_energy: 0.0,
             settle_paused: false,
@@ -417,6 +424,7 @@ impl ForceComputeActor {
     /// cleared the latch. With a step in flight this only latches: the step publishes.
     fn freeze(&mut self) {
         self.set_settlement_paused(true);
+        self.frozen_centroids = [None; 3];
         self.publish_frozen_frame(false);
     }
 
@@ -425,26 +433,50 @@ impl ForceComputeActor {
     /// upload (`from_device`: the resident positions replace the last step's), and each move of
     /// a held node.
     fn publish_frozen_frame(&mut self, from_device: bool) {
-        if self.is_computing || !self.is_frozen() {
+        let Some(positions) = self.frozen_frame(from_device) else {
             return;
+        };
+        if let Some(ref graph_addr) = self.graph_service_addr {
+            graph_addr.do_send(crate::actors::messages::UpdateNodePositions {
+                positions,
+                correlation_id: Some(crate::actors::messaging::MessageId::new()),
+            });
+        }
+    }
+
+    /// The display positions `publish_frozen_frame` sends, or `None` when there is nothing to show
+    /// or a step in flight will show it.
+    fn frozen_frame(
+        &mut self,
+        from_device: bool,
+    ) -> Option<Vec<(u32, crate::utils::socket_flow_messages::BinaryNodeData)>> {
+        if self.is_computing || !self.is_frozen() {
+            return None;
         }
         if from_device || self.last_good_positions.len() != self.gpu_index_to_node_id.len() {
             self.last_good_positions = match self.read_resident_positions() {
                 Ok(positions) => positions,
                 Err(e) => {
                     warn!("ForceComputeActor: frozen layout not published: {e}");
-                    return;
+                    return None;
                 }
             };
         }
         if self.last_good_positions.is_empty() {
-            return; // no graph yet: its upload publishes
+            return None; // no graph yet: its upload publishes
         }
         self.node_id_buffer.clear();
         self.position_velocity_buffer.clear();
         for (id, pos, _) in &self.last_good_positions {
             self.node_id_buffer.push(*id);
             self.position_velocity_buffer.push((*pos, Vec3::ZERO));
+        }
+        // Fixed before the pins are applied, so that they cannot shift the centres.
+        let centroids = self.display_centroids();
+        for (i, kept) in self.frozen_centroids.iter_mut().enumerate() {
+            if kept.is_none() && self.node_population.iter().any(|p| p.index() == i) {
+                *kept = Some(centroids[i]);
+            }
         }
         if HELD_NODES_MOVE_WHILE_FROZEN {
             self.sync_pinned_mask();
@@ -462,10 +494,11 @@ impl ForceComputeActor {
             self.simulation_params.axis_compression_z,
             self.simulation_params.enable_dual_disc_layout,
         );
-        project_display(
+        project_display_about(
             &mut self.position_velocity_buffer,
             &self.node_population,
             &layout,
+            &centroids,
         );
         if HELD_NODES_MOVE_WHILE_FROZEN {
             self.show_pinned_at_pin();
@@ -475,12 +508,6 @@ impl ForceComputeActor {
         if omitted > 0 {
             error!("ForceComputeActor: {omitted} nodes of the frozen layout are not finite and were omitted");
         }
-        if let Some(ref graph_addr) = self.graph_service_addr {
-            graph_addr.do_send(crate::actors::messages::UpdateNodePositions {
-                positions,
-                correlation_id: Some(crate::actors::messaging::MessageId::new()),
-            });
-        }
         // The buffer holds physics positions between frames; undo the display projection.
         for (shown, (_, pos, vel)) in self
             .position_velocity_buffer
@@ -489,6 +516,40 @@ impl ForceComputeActor {
         {
             *shown = (*pos, *vel);
         }
+        Some(positions)
+    }
+
+    /// The physics-space population centres the display is placed about: those of the working
+    /// buffer, or the fixed ones of a frozen layout.
+    fn display_centroids(&self) -> [Vec3; 3] {
+        let mut centroids =
+            population_centroids(&self.position_velocity_buffer, &self.node_population);
+        for (centroid, frozen) in centroids.iter_mut().zip(self.frozen_centroids) {
+            *centroid = frozen.unwrap_or(*centroid);
+        }
+        centroids
+    }
+
+    /// Where the nodes of a layout rest, by the identity that outlives a reload (`metadata_id`;
+    /// the numeric ids are renumbered). Nodes that share an identity are matched in graph order.
+    fn resting_by_identity<'g>(
+        graph: &'g visionclaw_domain::models::graph::GraphData,
+        resting: &[(u32, Vec3, Vec3)],
+    ) -> std::collections::HashMap<&'g str, std::collections::VecDeque<Vec3>> {
+        let mut by_identity: std::collections::HashMap<_, std::collections::VecDeque<Vec3>> =
+            std::collections::HashMap::new();
+        if graph.nodes.len() != resting.len() {
+            return by_identity;
+        }
+        for (node, (_, pos, _)) in graph.nodes.iter().zip(resting) {
+            if !node.metadata_id.is_empty() && pos.is_finite() {
+                by_identity
+                    .entry(node.metadata_id.as_str())
+                    .or_default()
+                    .push_back(*pos);
+            }
+        }
+        by_identity
     }
 
     /// The positions the engine holds, by node, at rest. Empty before a graph is uploaded.
@@ -768,12 +829,7 @@ impl ForceComputeActor {
             };
         let mode = display_mode(&layout, populations.len());
         let centroids = if mode == DisplayMode::Triangle {
-            let physics: Vec<Vec3> = self
-                .position_velocity_buffer
-                .iter()
-                .map(|(p, _)| *p)
-                .collect();
-            population_centroids(&physics, populations)
+            self.display_centroids()
         } else {
             [Vec3::ZERO; 3]
         };
@@ -1119,6 +1175,35 @@ impl ForceComputeActor {
         let mut positions_y: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.y).collect();
         let mut positions_z: Vec<f32> = graph_data.nodes.iter().map(|n| n.data.z).collect();
 
+        // The incoming positions are the stored ones, a start for a layout that will run. A frozen
+        // layout will not, so there every node that was already here stays where it rests and only
+        // the new ones take a start position.
+        let mut at_rest = vec![false; num_nodes];
+        if self.is_frozen() {
+            if let Some(resident) = self.semantic_graph.clone() {
+                let mut resting = Self::resting_by_identity(&resident, &self.last_good_positions);
+                for (i, node) in graph_data.nodes.iter().enumerate() {
+                    if let Some(p) = resting
+                        .get_mut(node.metadata_id.as_str())
+                        .and_then(|places| places.pop_front())
+                    {
+                        (positions_x[i], positions_y[i], positions_z[i]) = (p.x, p.y, p.z);
+                        at_rest[i] = true;
+                    }
+                }
+            }
+            // A population none of whose nodes stayed has no resting centre to keep.
+            for (p, kept) in self.frozen_centroids.iter_mut().enumerate() {
+                let stayed = at_rest
+                    .iter()
+                    .zip(&self.node_population)
+                    .any(|(&stays, pop)| stays && pop.index() == p);
+                if !stayed {
+                    *kept = None;
+                }
+            }
+        }
+
         // ADR-2204 D3: the per-edge weights come from the one pure weighting function under the
         // current profile (stored `hierarchyAffinity`, optional dev experiment); the CSR is built
         // from them by the same function a live re-weight uses, so the topology is identical.
@@ -1170,7 +1255,7 @@ impl ForceComputeActor {
 
             let mut isolated_count = 0usize;
             for (i, adj) in adjacency_lists.iter().enumerate() {
-                if adj.is_empty() {
+                if adj.is_empty() && !at_rest[i] {
                     // Fibonacci sphere distribution for even spacing
                     let golden_ratio = (1.0 + 5.0f32.sqrt()) / 2.0;
                     let theta = 2.0 * std::f32::consts::PI * (i as f32) / golden_ratio;
@@ -2972,6 +3057,7 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
         match (was_frozen, self.is_frozen()) {
             (false, true) => self.freeze(),
             (true, false) => {
+                self.frozen_centroids = [None; 3];
                 self.set_settlement_paused(false);
                 self.wake("physics switched on", WAKE_STEPS);
             }
@@ -3435,6 +3521,7 @@ impl Handler<UploadPositions> for ForceComputeActor {
             if result.is_ok() {
                 info!("ForceComputeActor: Position upload completed successfully");
                 actor.wake("positions uploaded", WAKE_STEPS);
+                actor.frozen_centroids = [None; 3];
                 actor.publish_frozen_frame(true);
             }
             result
@@ -4184,6 +4271,7 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         self.reheat(1.0);
         self.stability_iterations = 0;
         self.gpu_state.iteration_count = 0;
+        self.frozen_centroids = [None; 3];
         self.publish_frozen_frame(true);
 
         info!(
@@ -6563,6 +6651,115 @@ mod freeze_tests {
         };
         assert!(frame[1].1.distance(moved) < 1e-3, "{:?}", frame[1]);
         assert_eq!((frame[0].1, frame[2].1), (HOME[0], HOME[2]));
+    }
+
+    /// Moving the node that is its population's median must not move the population on screen.
+    #[test]
+    fn dragging_the_median_node_of_a_frozen_population_shifts_nobody_else() {
+        let mut actor = moving();
+        actor.node_population = vec![GraphPopulation::Ontology; 3];
+        actor.last_good_positions[0].1.x = -40.0; // x: -40, 0, 50, so node 2 is the median
+        actor.simulation_params.enabled = false;
+        actor.freeze();
+        let shown = |actor: &mut ForceComputeActor| -> Vec<Vec3> {
+            let frame = actor.frozen_frame(false).expect("a frozen frame");
+            frame
+                .iter()
+                .map(|(_, d)| Vec3::new(d.x, d.y, d.z))
+                .collect()
+        };
+        let before = shown(&mut actor);
+        let median = |a: &ForceComputeActor| {
+            population_centroids(&a.last_good_positions, &a.node_population)
+        };
+        let old_median = median(&actor);
+        // Two frames of one drag: the second starts from the median the first one left.
+        for reach in [400.0, 500.0] {
+            let hand = before[2] + Vec3::new(reach, 0.0, 0.0);
+            actor.holds.hold(1, 2, hand.to_array(), Instant::now());
+            let after = shown(&mut actor);
+            assert_ne!(median(&actor), old_median, "the drag did move the median");
+            assert_eq!((after[0], after[1]), (before[0], before[1]));
+            assert!(after[2].distance(hand) < 1e-2, "shown at the hand");
+        }
+    }
+
+    /// A sync while frozen: the ids are renumbered, one page is new and one is gone, and the
+    /// incoming positions are the stored ones. Every page that was there stays where it rests,
+    /// the isolated one included, on the device and on screen.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_graph_change_leaves_a_frozen_layout_in_place() {
+        use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
+        let graph = |names: &[&str], links: &[(u32, u32)]| {
+            let mut g = GraphData::new();
+            for (i, name) in names.iter().enumerate() {
+                let mut node = Node::new_with_id((*name).to_string(), None);
+                node.id = i as u32; // compact, as the graph actor sends them
+                (node.data.x, node.data.y, node.data.z) = (900.0 + i as f32, 0.0, 0.0);
+                g.nodes.push(node);
+            }
+            g.edges = links.iter().map(|&(s, t)| Edge::new(s, t, 1.0)).collect();
+            Arc::new(g)
+        };
+        let _cuda = cust::quick_init().expect("a CUDA device");
+        let mut actor = ForceComputeActor::new();
+        actor.simulation_params.enabled = false;
+        // One pair per stored edge, whatever its type.
+        actor.simulation_params.weighting_mode =
+            visionclaw_domain::weighting::WeightingMode::Legacy;
+        actor.initialize_own_gpu_context();
+        assert!(actor.shared_context.is_some(), "needs a CUDA device");
+        actor.pending_graph_data = Some(graph(&["a", "b", "gone", "alone"], &[(0, 1), (1, 2)]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "first upload");
+
+        // The arrangement the user froze.
+        let rest = [
+            Vec3::new(10.0, 20.0, 30.0),
+            Vec3::new(-40.0, 5.0, 0.0),
+            Vec3::new(7.0, 7.0, 7.0),
+            Vec3::new(60.0, -60.0, 1.0),
+        ];
+        let axis = |f: fn(&Vec3) -> f32| rest.iter().map(f).collect::<Vec<_>>();
+        let ctx = actor.shared_context.clone().unwrap();
+        ctx.unified_compute
+            .lock()
+            .unwrap()
+            .update_positions_only(&axis(|p| p.x), &axis(|p| p.y), &axis(|p| p.z))
+            .unwrap();
+        actor.frozen_centroids = [None; 3];
+        actor.publish_frozen_frame(true);
+        let centres = actor.frozen_centroids;
+
+        actor.pending_graph_data = Some(graph(&["new", "alone", "b", "a"], &[(2, 3), (0, 3)]));
+        actor.try_upload_pending_graph_data();
+        assert!(actor.pending_graph_data.is_none(), "second upload");
+        let now = actor.read_resident_positions().unwrap();
+        assert_eq!(
+            [now[1].1, now[2].1, now[3].1],
+            [rest[3], rest[1], rest[0]],
+            "alone, b and a keep their places"
+        );
+        assert_eq!(
+            now[0].1,
+            Vec3::new(900.0, 0.0, 0.0),
+            "the new page is seeded"
+        );
+        assert_eq!(
+            actor.last_good_positions, now,
+            "and that is what is published"
+        );
+        assert_eq!(actor.frozen_centroids, centres, "about the same centres");
+
+        // Running again, an upload starts from the incoming positions as before.
+        actor.simulation_params.enabled = true;
+        actor.pending_graph_data = Some(graph(&["a", "b"], &[(0, 1)]));
+        actor.try_upload_pending_graph_data();
+        assert_eq!(
+            actor.read_resident_positions().unwrap()[0].1,
+            Vec3::new(900.0, 0.0, 0.0)
+        );
     }
 
     /// The step that was in flight when the switch went off finishes as a live step does, which
