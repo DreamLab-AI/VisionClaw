@@ -100,7 +100,9 @@ const AUTO_PAGERANK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const AUTO_ANOMALY_INITIAL_DELAY: Duration = Duration::from_secs(8);
 const AUTO_ANOMALY_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const AUTO_ANOMALY_K_NEIGHBORS: i32 = 20;
-const AUTO_ANOMALY_RADIUS: f32 = 1.0;
+// The neighbourhood this pass has always searched: the LOF kernel used to receive the threshold
+// as its radius.
+const AUTO_ANOMALY_RADIUS: f32 = 1.5;
 const AUTO_ANOMALY_LOF_THRESHOLD: f32 = 1.5;
 const AUTO_COMPONENTS_INITIAL_DELAY: Duration = Duration::from_secs(8);
 const AUTO_COMPONENTS_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
