@@ -38,6 +38,7 @@ pub mod cloud_frame;
 pub mod domain_palette;
 pub mod frame_budget;
 pub mod gaze;
+pub mod hand_gesture;
 pub mod highlight;
 pub mod hulls;
 pub mod interaction;
