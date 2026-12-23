@@ -90,6 +90,18 @@ describe('useGraphSelection events', () => {
     expect(seen.at(-1)!.detail.metadataId).toBe('b-page');
   });
 
+  it('choosing the selected node again announces it again, by search or by click', () => {
+    const seen = record();
+    const hook = setup(graph('a'));
+    act(() => { hook.result.current.setSelectedNodeId('1'); });
+    const before = seen.length;
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { nodeId: '1' } })); });
+    act(() => { hook.result.current.setSelectedNodeId('1'); });
+    expect(seen.slice(before).map((s) => [s.type, s.detail.nodeId])).toEqual([['node-selected', '1'], ['node-selected', '1']]);
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { nodeId: '2' } })); });
+    expect(seen.slice(before + 2).map((s) => [s.type, s.detail.nodeId])).toEqual([['node-selected', '2']]);
+  });
+
   it('times the selection of an 800-link node in a 10,000-node graph', () => {
     const nodes = Array.from({ length: 10_000 }, (_, i) => mk(String(i), `Node ${i}`));
     // Neighbours sit at the end of the list: the worst case for a linear search.

@@ -3,7 +3,7 @@
  *
  * Extracted from GraphManager.tsx (Phase B1 modularisation).
  */
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import * as THREE from 'three'
 import type { GraphData, Node as GraphNode } from '../managers/graphDataManager'
 import {
@@ -92,8 +92,8 @@ function extractAttribution(
   }
 }
 
-/** The server's page identifier; both spellings are on the wire (restClient.ts). */
-function pageSlugFrom(node: GraphNode): string | undefined {
+/** The page's vault identity; both spellings are on the wire (restClient.ts). */
+function pageIdFrom(node: GraphNode): string | undefined {
   const n = node as { metadataId?: string; metadata_id?: string }
   return n.metadataId ?? n.metadata_id
 }
@@ -145,32 +145,23 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   const edgesByNode = useMemo(() => buildEdgesByNode(graphData.edges), [graphData.edges])
   const index = useMemo<GraphIndex>(() => ({ nodeById, edgesByNode }), [nodeById, edgesByNode])
 
-  // visionclaw:node-selected means "the user chose another node" and opens the Node
+  // visionclaw:node-selected means "the user chose this node" and opens the Node
   // tab. visionclaw:node-updated carries fresh detail for the node already chosen (a
   // refetch, a filter reply, an expansion) and must never open anything.
   // undefined = nothing announced yet, so the first run still reports "no selection".
   const announcedIdRef = useRef<string | null | undefined>(undefined)
-  useEffect(() => {
-    if (!selectedNodeId) {
-      if (announcedIdRef.current === null) return
-      announcedIdRef.current = null
-      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null }))
-      return
-    }
-    const node = index.nodeById.get(selectedNodeId)
+  const announce = (type: 'visionclaw:node-selected' | 'visionclaw:node-updated', id: string): void => {
+    const node = index.nodeById.get(id)
     if (!node) return
-
-    const connections = connectionsOf(index, selectedNodeId)
-    const type = announcedIdRef.current === selectedNodeId ? 'visionclaw:node-updated' : 'visionclaw:node-selected'
-    announcedIdRef.current = selectedNodeId
+    const connections = connectionsOf(index, id)
     window.dispatchEvent(new CustomEvent(type, {
       detail: {
-        nodeId: selectedNodeId,
+        nodeId: id,
         label: node.label,
-        // The page slug, when the server sent one (pageLinks.ts prefers it).
-        metadataId: pageSlugFrom(node),
+        // Stands in for the page slug when metadata carries none (pageLinks.ts).
+        metadataId: pageIdFrom(node),
         metadata: node.metadata || {},
-        connectionCount: connectionCountMap.get(selectedNodeId) || connections.length,
+        connectionCount: connectionCountMap.get(id) || connections.length,
         connections,
         // ADR-049 attribution, when the node carries assertion-version provenance
         // metadata. Undefined otherwise — the panel renders the section only when
@@ -178,7 +169,33 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
         attribution: extractAttribution(node.metadata),
       },
     }))
+  }
+  useEffect(() => {
+    if (!selectedNodeId) {
+      if (announcedIdRef.current === null) return
+      announcedIdRef.current = null
+      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null }))
+      return
+    }
+    if (!index.nodeById.has(selectedNodeId)) return
+    const type = announcedIdRef.current === selectedNodeId ? 'visionclaw:node-updated' : 'visionclaw:node-selected'
+    announcedIdRef.current = selectedNodeId
+    announce(type, selectedNodeId)
   }, [selectedNodeId, index, connectionCountMap])
+
+  // Choosing the node that is already selected changes no state, so the effect above
+  // stays silent. The user still expects to see it: the drawer may be on another tab,
+  // or showing an agent marker. Announced here instead. The ref keeps `choose` stable.
+  const reannounceRef = useRef<(id: string) => boolean>(() => false)
+  reannounceRef.current = (id) => {
+    if (id !== selectedNodeId || announcedIdRef.current !== id) return false
+    announce('visionclaw:node-selected', id)
+    return true
+  }
+  const choose = useCallback<React.Dispatch<React.SetStateAction<string | null>>>((next) => {
+    if (typeof next === 'string' && reannounceRef.current(next)) return
+    setSelectedNodeId(next)
+  }, [])
 
   // ADR-2183: selection and its neighbourhood emphasise through the highlight mask.
   // writeEmphasis skips unchanged sets, so graphData churn costs no recomposition.
@@ -239,11 +256,8 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       // Selecting the node triggers the click-to-focus effect above, which
       // performs the size-scaled eased fly-to. If the same node is re-searched
       // (selection unchanged), fly explicitly since the effect would no-op.
-      if (String(targetNode.id) === selectedNodeId) {
-        focusCameraOnNode(targetNode)
-      } else {
-        setSelectedNodeId(String(targetNode.id))
-      }
+      if (String(targetNode.id) === selectedNodeId) focusCameraOnNode(targetNode)
+      choose(String(targetNode.id))
     }
 
     const handleDeselect = () => {
@@ -257,7 +271,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
       window.removeEventListener('visionclaw:search', handleSearch)
       window.removeEventListener('visionclaw:node-deselect', handleDeselect)
     }
-  }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask])
+  }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask, choose])
 
-  return { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef }
+  return { selectedNodeId, setSelectedNodeId: choose, flyToTargetRef, flyToLookAtRef, flyToProgressRef }
 }

@@ -82,17 +82,6 @@ describe('RightDrawer', () => {
     expect(screen.getByRole('tab', { name: 'Node' })).toHaveAttribute('title', 'A renamed');
   });
 
-  it('asking for the node that is already selected shows it again', () => {
-    render(<RightDrawer />);
-    selectNode('A');
-    act(() => useControlCenterUI.getState().openDrawer('explore'));
-    const search = (nodeId: string) => act(() => { window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { nodeId } })); });
-    search('2');
-    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
-    search('1');
-    expect(useControlCenterUI.getState().drawerTab).toBe('node');
-  });
-
   it('closing the Node tab deselects the node and returns to the tab shown before it', () => {
     const deselect = vi.fn();
     window.addEventListener('visionclaw:node-deselect', deselect);

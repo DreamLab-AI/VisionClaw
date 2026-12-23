@@ -128,20 +128,12 @@ export const RightDrawer: React.FC = () => {
         setNodeLabel(String(detail.label));
       }
     };
-    // Asking for the node that is already selected changes no selection, so no
-    // node-selected follows; the user still expects to see it.
-    const onSearch = (e: Event) => {
-      const nodeId = (e as CustomEvent<NodeSelected | null>).detail?.nodeId;
-      if (nodeId !== undefined && nodeIdRef.current !== null && String(nodeId) === nodeIdRef.current) openDrawer('node');
-    };
     window.addEventListener('visionclaw:node-selected', onSelected);
     window.addEventListener('visionclaw:node-updated', onUpdated);
-    window.addEventListener('visionclaw:search', onSearch);
     window.addEventListener('visionclaw:node-deselect', onDeselect);
     return () => {
       window.removeEventListener('visionclaw:node-selected', onSelected);
       window.removeEventListener('visionclaw:node-updated', onUpdated);
-      window.removeEventListener('visionclaw:search', onSearch);
       window.removeEventListener('visionclaw:node-deselect', onDeselect);
     };
   }, [openDrawer, dismissDrawerTab]);

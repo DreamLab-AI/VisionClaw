@@ -124,6 +124,22 @@ describe('from the results to a node and back', () => {
     expect(screen.getByTestId('node-detail-panel')).not.toHaveTextContent('Old definition.');
   });
 
+  it('asking for the selected node shows it again, also after an agent marker took the panel', async () => {
+    await show(graph('x'));
+    const ask = () => act(() => { window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { nodeId: '7' } })); });
+    ask();
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    ask();
+    expect(useControlCenterUI.getState().drawerTab).toBe('node');
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', {
+      detail: { nodeId: '2147483655', label: 'Scout', metadata: { node_type: 'agent' } } })); });
+    expect(screen.getByRole('heading', { name: 'Scout' })).toBeInTheDocument();
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    ask();
+    expect(useControlCenterUI.getState().drawerTab).toBe('node');
+    expect(screen.getByRole('heading', { name: 'Robot 7' })).toBeInTheDocument();
+  });
+
   it('lists every node with no filter, but puts only the rows in view in the page', async () => {
     await show(graph('x'));
     expect(grid()).toHaveAttribute('aria-rowcount', '202');
