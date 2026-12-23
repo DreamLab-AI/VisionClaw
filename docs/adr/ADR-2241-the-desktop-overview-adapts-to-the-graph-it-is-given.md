@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ec724b97950af6f3ed6a7c35bd86829839a562d6
+verified_commit: c717334386df8284137132eb5f00a3ac03312300
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2189]
 owner: jjohare
