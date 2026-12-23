@@ -13,11 +13,22 @@ vi.mock('../../store/websocketStore', () => ({
   },
 }));
 
+const auth = vi.hoisted(() => ({ signedIn: true, notify: (_: { authenticated: boolean }) => {} }));
+vi.mock('../../services/nostrAuthService', () => ({
+  nostrAuth: {
+    isAuthenticated: () => auth.signedIn,
+    onAuthStateChanged: (handler: (state: { authenticated: boolean }) => void) => {
+      auth.notify = handler;
+      return () => {};
+    },
+  },
+}));
+
 import { useSettingsStore } from '../../store/settingsStore';
 import { ConnectionWarning } from '../ConnectionWarning';
 
 describe('ConnectionWarning', () => {
-  beforeEach(() => { socket.ready = false; });
+  beforeEach(() => { socket.ready = false; auth.signedIn = true; });
   afterEach(() => localStorage.removeItem('settings'));
 
   it('goes once connected, whatever local storage holds', () => {
@@ -27,6 +38,16 @@ describe('ConnectionWarning', () => {
     act(() => socket.notify(true));
     expect(container.innerHTML).toBe('');
     act(() => socket.notify(false));
+    expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
+  });
+
+  it('tells a signed-out visitor to sign in, not that the server is down', () => {
+    auth.signedIn = false;
+    render(<ConnectionWarning />);
+    expect(screen.getByText('You are signed out')).toBeTruthy();
+    expect(screen.queryByText('Connection to Backend Failed')).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+    act(() => auth.notify({ authenticated: true }));
     expect(screen.getByText('Connection to Backend Failed')).toBeTruthy();
   });
 
