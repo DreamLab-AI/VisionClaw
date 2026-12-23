@@ -84,7 +84,7 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
     if (!plan || !oe.enabled) return null;
     const cap = resolveOverviewEdgeCapacity(oe.capacity, plan.count);
     const pick = cap.truncated ? selectDrawnEdges(plan.weights, plan.count, cap.capacity) : null;
-    return { count: cap.drawn, src: plan.srcIdx, tgt: plan.tgtIdx, colors: plan.colors, weights: plan.weights, pick };
+    return { count: cap.drawn, src: plan.srcIdx, tgt: plan.tgtIdx, colors: plan.colors, weights: plan.weights, pick, typeIdx: plan.typeIdx, types: plan.types };
   }, [planVersion, oe.enabled, oe.capacity]);
 
   const { ref: edgeDataRef, version: edgeDataVersion } = useRefVersion(edgeData);

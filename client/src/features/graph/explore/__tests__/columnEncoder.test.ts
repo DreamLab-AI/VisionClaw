@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { communityColours } from '../../state/groupColours';
 import * as THREE from 'three';
 import { buildNodeColumns } from '../tableSchema';
 import {
-  createColumnEncoding, createSchemeLegend, rampColor, CATEGORICAL_PALETTE, NULL_COLOR, SEQUENTIAL_RAMP,
+  createColumnEncoding, createSchemeLegend, CATEGORICAL_PALETTE, NULL_COLOR,
   SIZE_FACTOR_MIN, SIZE_FACTOR_MAX,
 } from '../columnEncoder';
+import { rampColor, SEQUENTIAL_RAMP } from '../../state/analyticColours';
 import { DEFAULT_NODE_ENCODER, type EncodingContext } from '../../state/nodeEncoding';
 import { getDomainColor } from '../../utils/domainColors';
 import { ANALYTICS_STRIDE, ANALYTICS_CENTRALITY_OFFSET } from '../../../analytics/analyticsLayout';
@@ -77,11 +79,13 @@ describe('column encoder (ADR-2184 D4)', () => {
     expect(e.legend.entries[0]).toMatchObject({ kind: 'sequential', temporal: true, nulls: 6 });
   });
 
-  it('wire centrality is read live from the analytics buffer, normalised by the live maximum', () => {
+  it('wire centrality is read live from the analytics buffer, coloured by rank as the scheme is, and the legend says so', () => {
     const e = createColumnEncoding(table, 'centrality', 'none');
     const a = new Float32Array(nodes.length * ANALYTICS_STRIDE);
-    a[2 * ANALYTICS_STRIDE + ANALYTICS_CENTRALITY_OFFSET] = 4;
-    const live: EncodingContext = { ...ctx, analytics: a, maxCentrality: 4 };
+    [1, 2, 400].forEach((c, i) => { a[i * ANALYTICS_STRIDE + ANALYTICS_CENTRALITY_OFFSET] = c; });
+    const live: EncodingContext = { ...ctx, analytics: a };
+    expect(hex(colorOf(e, nodes[1], 1, live))).toBe(hex(rampColor(0.5, new THREE.Color())));
+    expect(e.legend.entries[0]).toMatchObject({ note: expect.stringMatching(/rank/i) });
     expect(hex(colorOf(e, nodes[2], 2, live))).toBe(hex(rampColor(1, new THREE.Color())));
     // without frames: no value
     expect(hex(colorOf(e, nodes[2], 2))).toBe(new THREE.Color(NULL_COLOR).getHexString().replace(/^/, '#'));
@@ -116,22 +120,26 @@ describe("legend for colorBy 'scheme' (today's look)", () => {
     expect(e.note).toMatch(/authority/);
   });
 
-  it('community: the default scheme hue per community, unassigned rows labelled', () => {
+  it('community: the shared group colours, unassigned rows labelled', () => {
+    communityColours.setCounts(new Map([[3, 2], [7, 1]]));
     const a = new Float32Array(nodes.length * ANALYTICS_STRIDE);
     a[0 * ANALYTICS_STRIDE + 2] = 3; a[1 * ANALYTICS_STRIDE + 2] = 3; a[2 * ANALYTICS_STRIDE + 2] = 7;
     const t = buildNodeColumns(nodes, { indexMap, analytics: a });
     const [e] = createSchemeLegend(t, 'community');
     if (e.kind !== 'categorical') throw new Error('categorical');
     expect(e.swatches.map((s) => [s.value, s.count])).toEqual([['3', 2], ['7', 1]]);
-    expect(e.swatches[0].color).toBe(`#${new THREE.Color().setHSL(((3 * 83) % 360) / 360, 0.65, 0.5).getHexString()}`);
+    expect(e.swatches[0].color).toBe(communityColours.css(3));
     expect(e.nullLabel).toBe('Unassigned');
     expect(e.nulls).toBe(9);
+    communityColours.clear();
   });
 
   it('type and centrality have entries; base, sssp and cycles have none', () => {
     expect(createSchemeLegend(table, 'type')[0]).toMatchObject({ kind: 'categorical', column: 'type' });
     expect(createSchemeLegend(table, undefined)[0]).toMatchObject({ column: 'type' });
-    expect(createSchemeLegend(table, 'centrality')[0]).toMatchObject({ kind: 'sequential', gradient: expect.stringContaining('linear-gradient') });
+    expect(createSchemeLegend(table, 'centrality')[0]).toMatchObject({ kind: 'sequential', note: expect.stringMatching(/by rank/i) });
     for (const s of ['base', 'sssp', 'cycles']) expect(createSchemeLegend(table, s)).toEqual([]);
+    // no detection run yet: nodes keep per-node hues, so the legend claims nothing
+    for (const s of ['community', 'cluster']) expect(createSchemeLegend(table, s)).toEqual([]);
   });
 });

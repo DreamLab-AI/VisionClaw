@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  highlightVisualFor, createHighlightVisual, edgeHighlightAlpha, edgeIsEmphasised,
+  highlightVisualFor, createHighlightVisual,
   backgroundFromSetting, EMPHASIS_SCALE, EMPHASIS_BRIGHTEN, type GreyoutStyle,
 } from '../highlightVisual';
 import {
@@ -65,19 +65,6 @@ describe('highlight level → visual (ADR-2183 D3, ADR-2182 D4)', () => {
   it('a selected node that a filter greys still emphasises; a greyed search hit stays greyed', () => {
     expect(highlightVisualFor(HIGHLIGHT_SELECTED | HIGHLIGHT_FILTERED_OUT, 1, 1, 1, style, 'emphasis', v).level).toBe(HIGHLIGHT_LEVEL_EMPHASISED);
     expect(highlightVisualFor(HIGHLIGHT_SEARCH_HIT | HIGHLIGHT_FILTERED_OUT, 1, 1, 1, style, 'emphasis', v).level).toBe(HIGHLIGHT_LEVEL_GREYED);
-  });
-});
-
-describe('edge highlight', () => {
-  it('an edge is greyed when either endpoint is', () => {
-    expect(edgeHighlightAlpha(0, 0, 0.1)).toBe(1);
-    expect(edgeHighlightAlpha(HIGHLIGHT_FILTERED_OUT, 0, 0.1)).toBe(0.1);
-    expect(edgeHighlightAlpha(0, HIGHLIGHT_FILTERED_OUT, 0.1)).toBe(0.1);
-  });
-  it('an edge is emphasised when it touches an emphasised node and neither end is greyed', () => {
-    expect(edgeIsEmphasised(HIGHLIGHT_SELECTED, 0)).toBe(true);
-    expect(edgeIsEmphasised(HIGHLIGHT_SELECTED, HIGHLIGHT_FILTERED_OUT)).toBe(false);
-    expect(edgeIsEmphasised(0, 0)).toBe(false);
   });
 });
 

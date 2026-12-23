@@ -747,10 +747,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodes={knowledgeNodes}
         perNodeVisualModeMap={perNodeVisualModeMap}
         nodePositionsRef={nodePositionsRef}
-        nodeIdToIndexMap={nodeIdToIndexMap}
-        connectionCountMap={connectionCountMap}
-        hierarchyMap={hierarchyMap}
-        settings={settings}
         nodeColorSourceRef={knowledgeGemRef}
       />
 

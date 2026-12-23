@@ -8,17 +8,18 @@
  * (edgeBufferPlan.ts); the frame runs only position maths, and skips entirely
  * when positions, plan, selection and handles are unchanged.
  */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import type { GraphData } from '../managers/graphDataManager'
 import type { GlassEdgesHandle } from '../components/GlassEdges'
 import type { GraphVisualMode } from './useGraphVisualState'
 import {
-  buildEdgePlan, createEdgeFrameBuffers, fillEdgeFrame, fillHighlightFrame,
+  buildEdgePlan, relationCounts, createEdgeFrameBuffers, fillEdgeFrame, fillHighlightFrame,
   EdgeFrameGate, type EdgeFrameBuffers, type EdgePlan,
 } from './edgeBufferPlan'
 import { createLogger } from '../../../utils/loggerConfig'
 import { highlightMask } from '../state/highlightMask'
+import { relationVisibility } from '../state/relationVisibility'
 import {
   buildEdgeAdjacency, createTubeSelectScratch, emphasisNodes, selectTubeEdges,
   type GlassTubeLod,
@@ -87,6 +88,11 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
       graphMode, visibleNodeIds, graphTypeVisuals, nodeSize],
   )
 
+  // The legend lists the relation types of exactly the edges drawn.
+  useEffect(() => { relationVisibility.publish(relationCounts(plan)) }, [plan])
+  useEffect(() => () => { relationVisibility.publish([]) }, [])
+  const dimmedRef = useRef({ plan: null as EdgePlan | null, version: -1, mask: new Uint8Array(0) as Uint8Array })
+
   // Node → edge adjacency for the tube subset; built once per plan, and only
   // while the subset path is in use.
   const subsetOn = tubeLod !== null
@@ -100,6 +106,7 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
     emphasis: new Int32Array(0),
     emphasisCount: 0,
     maskVersion: -1,
+    relationVersion: -1,
     frame: 0,
     version: 1,
     lod: null as GlassTubeLod | null,
@@ -130,15 +137,22 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
     // refiltered/cleared, so node-type visibility toggles had no effect on them.
     if (graphData.nodes.length === 0 || positions.length < graphData.nodes.length * 3) return
 
-    // Glass-tube subset (ADR-2181 D3): re-selected when the mask, plan or LOD
-    // changes, and every TUBE_REFRESH_FRAMES frames while camera or layout
+    const relationVersion = relationVisibility.version
+    const dim = dimmedRef.current
+    if (dim.plan !== plan || dim.version !== relationVersion) {
+      dim.plan = plan; dim.version = relationVersion; dim.mask = relationVisibility.mask(plan.types)
+    }
+
+    // Glass-tube subset (ADR-2181 D3): re-selected when the mask, plan, LOD
+    // or a relation toggle changes, and every TUBE_REFRESH_FRAMES frames while camera or layout
     // moves. Between refreshes only the subset's endpoints are re-filled.
     const tube = tubeRef.current
     if (tubeLod && adjacency) {
       const maskVersion = highlightMask.version
       const cam = camera.position
       const camMoved = cam.x !== tube.cam.x || cam.y !== tube.cam.y || cam.z !== tube.cam.z
-      const structural = maskVersion !== tube.maskVersion || tube.lod !== tubeLod || tube.adjacency !== adjacency
+      const structural = maskVersion !== tube.maskVersion || tube.lod !== tubeLod || tube.adjacency !== adjacency ||
+        tube.relationVersion !== relationVersion
       tube.frame++
       if (structural || (tube.frame >= TUBE_REFRESH_FRAMES && (camMoved || !gateRef.current!.positionsMatch(positions)))) {
         if (maskVersion !== tube.maskVersion || tube.adjacency !== adjacency) {
@@ -149,9 +163,10 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
         selectTubeEdges({
           plan, adjacency, positions, mask: highlightMask.getMask(),
           emphasis: tube.emphasis, emphasisCount: tube.emphasisCount,
-          camX: cam.x, camY: cam.y, camZ: cam.z, lod: tubeLod,
+          camX: cam.x, camY: cam.y, camZ: cam.z, lod: tubeLod, dimmed: dim.mask,
         }, tube.out, tube.scratch)
         tube.maskVersion = maskVersion
+        tube.relationVersion = relationVersion
         tube.lod = tubeLod
         tube.adjacency = adjacency
         tube.cam.x = cam.x; tube.cam.y = cam.y; tube.cam.z = cam.z
@@ -165,7 +180,8 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
       edgeHandle: edgeFlowRef.current,
       highlightHandle: highlightEdgeFlowRef.current,
       selectedNodeId,
-      subsetVersion: tubeLod ? tube.version : 0,
+      // Without a subset the relation toggles stand in for it (never equal to a tube version).
+      subsetVersion: tubeLod ? tube.version : -relationVersion,
     }
     // Nothing that feeds the edge buffers changed since the last frame (the
     // settled steady state): the meshes already hold this exact output.
@@ -176,13 +192,13 @@ export function useEdgeBufferComputation(opts: EdgeBufferComputationOptions): { 
 
     const emitted = tubeLod && adjacency
       ? fillEdgeFrame(plan, positions, buffers, tube.out.idx, tube.out.count)
-      : fillEdgeFrame(plan, positions, buffers)
+      : fillEdgeFrame(plan, positions, buffers, undefined, 0, dim.mask)
     const edgePointIdx = emitted * 6
 
     // Highlight edges for selected node
     if (selectedNodeId) {
       const selIdx = nodeIdToIndexMap.get(selectedNodeId) ?? -1
-      const hlCount = fillHighlightFrame(plan, positions, selIdx, buffers, adjacency)
+      const hlCount = fillHighlightFrame(plan, positions, selIdx, buffers, adjacency, dim.mask)
       const hlIdx = hlCount * 6
       if (highlightEdgeFlowRef.current) {
         highlightEdgeFlowRef.current.updatePoints(buffers.highlight, hlIdx)

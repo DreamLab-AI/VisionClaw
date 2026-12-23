@@ -100,24 +100,6 @@ export function highlightVisualFor(
   return out;
 }
 
-/**
- * Alpha of an edge from its endpoints' bits: greyed when EITHER endpoint is
- * greyed (ADR-2183 D1), else 1.
- */
-export function edgeHighlightAlpha(srcBits: number, tgtBits: number, greyoutOpacity: number): number {
-  return highlightLevel(srcBits) === HIGHLIGHT_LEVEL_GREYED || highlightLevel(tgtBits) === HIGHLIGHT_LEVEL_GREYED
-    ? clamp01(greyoutOpacity)
-    : 1;
-}
-
-/** True when an edge touches an emphasised node and neither end is greyed. */
-export function edgeIsEmphasised(srcBits: number, tgtBits: number): boolean {
-  const a = highlightLevel(srcBits);
-  const b = highlightLevel(tgtBits);
-  if (a === HIGHLIGHT_LEVEL_GREYED || b === HIGHLIGHT_LEVEL_GREYED) return false;
-  return a === HIGHLIGHT_LEVEL_EMPHASISED || b === HIGHLIGHT_LEVEL_EMPHASISED;
-}
-
 /** Parse a CSS colour string to linear RGB without three (tests, workers). Falls back to black. */
 export function backgroundFromSetting(
   hex: string | null | undefined,

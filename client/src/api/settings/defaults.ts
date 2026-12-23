@@ -154,11 +154,10 @@ export const DEFAULT_CLUSTER_HULLS = {
   // default so correct server clusters draw hulls; the JS spatial-grid fallback
   // is a separate opt-in (spatialFallback, default off) and never fabricates hulls.
   enabled: true,
-  // At 0.12 the hulls are effectively invisible against the dark scene at the
-  // default auto-fit zoom (the clustered core occupies a small screen region);
-  // 0.25 makes them legible while staying translucent enough to see the nodes
-  // and overlapping clusters through them.
-  opacity: 0.25,
+  // The outline carries the shape; the fill only tints what is inside. Without
+  // an outline 0.12 was invisible at the auto-fit zoom, and the 0.25 that fixed
+  // it hid the nodes, so the two go together.
+  opacity: 0.08,
   padding: 0.15,
   updateInterval: 30,
   maxHulls: 32,
@@ -328,7 +327,7 @@ export const DEFAULT_EDGES_SETTINGS = {
 
 export const DEFAULT_LABELS_SETTINGS = {
   enableLabels: true,
-  textColor: '#676565',
+  textColor: '#F2F5F8',
   textResolution: 32,
   textPadding: 0.3,
   billboardMode: 'camera' as const,

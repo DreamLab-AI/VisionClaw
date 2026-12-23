@@ -20,6 +20,7 @@ import * as THREE from 'three'
 import type { GraphData } from '../managers/graphDataManager'
 import type { GraphVisualMode } from './useGraphVisualState'
 import { getEdgeTypeColor } from './useGraphNodeColors'
+import { relationKey, type RelationCount } from '../state/relationVisibility'
 import { computeNodeScale } from '../utils/nodeScaling'
 
 /** Everything the plan depends on. A change to any of these needs a new plan. */
@@ -52,6 +53,17 @@ export interface EdgePlan {
   colors: Float32Array
   /** `edge.weight ?? 1.0`, one float per edge. */
   weights: Float32Array
+  /** Relation type of each edge, an index into `types`. */
+  typeIdx: Uint16Array
+  types: string[]
+}
+
+/** Edges per relation type, most first. */
+export function relationCounts(plan: EdgePlan): RelationCount[] {
+  const n = new Array<number>(plan.types.length).fill(0)
+  for (let i = 0; i < plan.count; i++) n[plan.typeIdx[i]]++
+  return plan.types.map((type, k) => ({ type, count: n[k] })).filter((r) => r.count > 0)
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type))
 }
 
 type ScaleFn = typeof computeNodeScale
@@ -77,6 +89,8 @@ export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = compute
   const tgtR = new Float64Array(cap)
   const colors = new Float32Array(cap * 3)
   const weights = new Float32Array(cap)
+  const typeIdx = new Uint16Array(cap)
+  const typeIndex = new Map<string, number>()
   const radiusById = new Map<string, number>()
 
   const radiusOf = (id: string, idx: number): number => {
@@ -108,10 +122,14 @@ export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = compute
     colors[count * 3 + 1] = c.g
     colors[count * 3 + 2] = c.b
     weights[count] = edge.weight ?? 1.0
+    const type = relationKey(edge.edgeType)
+    let ti = typeIndex.get(type)
+    if (ti === undefined) typeIndex.set(type, ti = typeIndex.size)
+    typeIdx[count] = ti
     count++
   }
 
-  return { count, srcIdx, tgtIdx, srcR, tgtR, colors, weights }
+  return { count, srcIdx, tgtIdx, srcR, tgtR, colors, weights, typeIdx, types: [...typeIndex.keys()] }
 }
 
 /** Reusable per-frame output buffers. They grow and are never shrunk. */
@@ -127,6 +145,9 @@ export interface EdgeFrameBuffers {
 export function createEdgeFrameBuffers(): EdgeFrameBuffers {
   return { points: [], colors: new Float32Array(0), weights: new Float32Array(0), highlight: [] }
 }
+
+/** Colour kept by a tube whose relation type is dimmed. */
+const DIMMED_TUBE = 0.12
 
 const tmpSrc = new THREE.Vector3()
 const tmpTgt = new THREE.Vector3()
@@ -166,11 +187,15 @@ function offsetEndpoints(
  * filled: the glass-tube feed under the overview layer (ADR-2181 D3), whose
  * cost then scales with the tube budget instead of E.
  *
+ * `dimmed` (relationVisibility.mask over `plan.types`) darkens the edges of the
+ * types switched off in the legend; tubes are opaque-shaded, so they have no
+ * alpha to lower.
+ *
  * @returns The number of edges emitted (points hold 6 numbers per edge).
  */
 export function fillEdgeFrame(
   plan: EdgePlan, positions: Float32Array, out: EdgeFrameBuffers,
-  subset?: Int32Array, subsetCount = 0,
+  subset?: Int32Array, subsetCount = 0, dimmed?: Uint8Array,
 ): number {
   const n = subset ? subsetCount : plan.count
   if (out.points.length < n * 6) out.points = new Array<number>(n * 6)
@@ -195,9 +220,10 @@ export function fillEdgeFrame(
       pts[p + 4] = tmpTgtOff.y
       pts[p + 5] = tmpTgtOff.z
       const c = emitted * 3
-      cols[c] = pColors[i * 3]
-      cols[c + 1] = pColors[i * 3 + 1]
-      cols[c + 2] = pColors[i * 3 + 2]
+      const gain = dimmed && dimmed[plan.typeIdx[i]] ? DIMMED_TUBE : 1
+      cols[c] = pColors[i * 3] * gain
+      cols[c + 1] = pColors[i * 3 + 1] * gain
+      cols[c + 2] = pColors[i * 3 + 2] * gain
       wts[emitted] = pWeights[i]
       emitted++
     }
@@ -215,6 +241,8 @@ export function fillHighlightFrame(
   plan: EdgePlan, positions: Float32Array, selIdx: number, out: EdgeFrameBuffers,
   /** Node → edge CSR (overview/tubeSelect.buildEdgeAdjacency): walk only the selected node's edges. */
   adjacency?: { offsets: Int32Array; edges: Int32Array; nodeCount: number } | null,
+  /** Types switched off in the legend are not highlighted. */
+  dimmed?: Uint8Array,
 ): number {
   if (selIdx < 0) return 0
   const useAdj = !!adjacency && selIdx < adjacency.nodeCount
@@ -226,6 +254,7 @@ export function fillHighlightFrame(
   for (let k = 0; k < n; k++) {
     const i = useAdj ? adjacency!.edges[lo + k] : k
     if (plan.srcIdx[i] !== selIdx && plan.tgtIdx[i] !== selIdx) continue
+    if (dimmed && dimmed[plan.typeIdx[i]]) continue
     if (!offsetEndpoints(plan, i, positions)) continue
     if (tmpSrcOff.distanceTo(tmpTgtOff) > 0.2) {
       const p = emitted * 6

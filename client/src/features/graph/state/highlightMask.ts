@@ -17,8 +17,8 @@
  * Sources are stored by node id, not by index, so a new graph load (a new index
  * map) recomposes the mask without the writers doing anything.
  *
- * Pure TS, no React: importable from a worker. The React hook lives in
- * `useHighlightMaskVersion.ts`.
+ * Pure TS, no React: importable from a worker. A component that must
+ * re-render on recomposition subscribes to `version`.
  */
 import { type NodeIndexResolver, sharedNodeIndexResolver, slotCountFor } from './nodeIndex';
 

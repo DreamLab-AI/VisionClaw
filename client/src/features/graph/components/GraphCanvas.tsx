@@ -235,8 +235,6 @@ const GraphCanvas: React.FC = () => {
     return (
         <div
             ref={containerRef}
-            role="img"
-            aria-label="Interactive 3D graph visualization"
             style={{
                 position: 'fixed',
                 top: 0,
@@ -264,6 +262,10 @@ const GraphCanvas: React.FC = () => {
                 </div>
             )}
 
+            {/* role="img" hides everything inside it from assistive technology, so it
+                wraps the canvas alone: the notices, timeline and splat controls below
+                stay reachable. */}
+            <div role="img" aria-label="Interactive 3D graph visualization" style={{ width: '100%', height: '100%' }}>
             <Canvas
                 gl={createGemRenderer}
                 // R3F's default (shadows = false) still sets PCFSoftShadowMap,
@@ -351,6 +353,8 @@ const GraphCanvas: React.FC = () => {
                     wispCount={sceneEffects?.wispCount ?? 48}
                     wispDriftSpeed={sceneEffects?.wispDriftSpeed ?? 1.0}
                     wispColor={sceneEffects?.wispColor}
+                    wispOpacity={sceneEffects?.wispOpacity ?? 0.4}
+                    fogOpacity={sceneEffects?.fogOpacity ?? 0.05}
                     atmosphereEnabled={sceneEffects?.fogEnabled !== false}
                     atmosphereResolution={sceneEffects?.atmosphereResolution ?? 128}
                 />
@@ -410,6 +414,7 @@ const GraphCanvas: React.FC = () => {
                 {}
                 {showStats && <Stats />}
             </Canvas>
+            </div>
 
             {/* ADR-2189 §4: Fit lives in the dock and the layout mode in the Status
                 flyout; the canvas no longer floats either over the chrome. */}

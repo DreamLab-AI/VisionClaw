@@ -7,11 +7,12 @@
  */
 import * as THREE from 'three';
 import type { Node as GraphNode } from '../managers/graphDataManager';
+import type { GroupName } from './groupNames';
 import { highlightMask } from '../state/highlightMask';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
   selectLabels, rankByPriority, labelPriorities, createLabelSelection, CollisionGrid,
-  LABEL_REFRESH_MS, type LabelBudgets, type LabelSelection,
+  LABEL_REFRESH_MS, type LabelBox, type LabelBudgets, type LabelSelection,
 } from './labelBudget';
 import {
   assignGroups, computeClusterCandidates, createClusterCandidates, createClusterGroups, createClusterScratch,
@@ -19,6 +20,31 @@ import {
 } from './clusterLabels';
 
 const _v = new THREE.Vector3();
+
+/** Drawn size of one label. Ems are of the title font (`fontPx`). */
+export interface LabelExtent {
+  /** World units the anchor (the title's lower edge) sits above the node or centroid. */
+  lift: number;
+  widthEm: number;
+  /** Title height above the anchor. */
+  upEm: number;
+  /** Extent below the anchor: metadata lines. */
+  downEm: number;
+}
+
+/** What the caller draws, so the collision boxes match it. */
+export interface LabelMeasure {
+  node(local: number, bits: number, out: LabelExtent): void;
+  cluster(candidate: number, out: LabelExtent): void;
+  /** Width and height of a community name, em. */
+  name(index: number, out: LabelExtent): void;
+}
+
+/** Without a caller's measure: an average glyph is about half an em, titles cut at 12.5 em. */
+const ESTIMATED_EM_PER_CHAR = 0.55;
+const ESTIMATED_MAX_EM = 12.5;
+/** Clear space kept round every label, em. */
+const LABEL_GAP_EM = 0.15;
 
 export class LabelBudgetRunner {
   private renderIndex = new Int32Array(0);
@@ -44,6 +70,64 @@ export class LabelBudgetRunner {
     return _v.z < 1 && _v.z > -1 && _v.x >= -1 && _v.x <= 1 && _v.y >= -1 && _v.y <= 1;
   };
   private grid = new CollisionGrid();
+  private fontPx = 13;
+  private measure: LabelMeasure | null = null;
+  private nodes: readonly GraphNode[] = [];
+  private names: readonly GroupName[] = [];
+  private readonly extent: LabelExtent = { lift: 0, widthEm: 0, upEm: 1, downEm: 0 };
+
+  /**
+   * Screen box of a label anchored at (x, y + lift, z). Labels are camera-facing
+   * quads sized from the distance to the camera, so off the view axis they draw
+   * larger than `fontPx` by distance / depth; the box follows.
+   */
+  private boxAt(x: number, y: number, z: number, out: LabelBox): void {
+    const cam = this.projCam!;
+    const e = this.extent;
+    _v.set(x, y, z);
+    const dist = _v.distanceTo(cam.position);
+    _v.y += e.lift;
+    _v.applyMatrix4(cam.matrixWorldInverse);
+    const depth = Math.max(1e-3, -_v.z);
+    const px = this.fontPx * ((cam as THREE.PerspectiveCamera).isPerspectiveCamera ? dist / depth : 1);
+    _v.applyMatrix4(cam.projectionMatrix);
+    const cx = (_v.x * 0.5 + 0.5) * this.projW;
+    const cy = (0.5 - _v.y * 0.5) * this.projH;
+    const half = (e.widthEm * 0.5 + LABEL_GAP_EM) * px;
+    out.x0 = cx - half; out.x1 = cx + half;
+    out.y0 = cy - (e.upEm + LABEL_GAP_EM) * px; out.y1 = cy + (e.downEm + LABEL_GAP_EM) * px;
+  }
+
+  /** Box of a node's label, CSS px. Valid after `run`. */
+  readonly nodeBox = (i: number, out: LabelBox): void => {
+    const e = this.extent;
+    e.lift = 0; e.upEm = 1; e.downEm = 0;
+    if (this.measure) this.measure.node(i, this.bits[i], e);
+    else e.widthEm = Math.min(ESTIMATED_MAX_EM, String(this.nodes[i].label || this.nodes[i].id).length * ESTIMATED_EM_PER_CHAR);
+    this.boxAt(this.world[i * 3], this.world[i * 3 + 1], this.world[i * 3 + 2], out);
+  };
+  /** Box of a community name moved up by `shiftEm`; far outside the view when behind the camera. */
+  private readonly nameBox = (j: number, shiftEm: number, out: LabelBox): void => {
+    const n = this.names[j];
+    const cam = this.projCam!;
+    if (_v.set(n.x, n.y, n.z).applyMatrix4(cam.matrixWorldInverse).z > -1e-3) {
+      out.x0 = out.x1 = out.y0 = out.y1 = -1e6;
+      return;
+    }
+    const e = this.extent;
+    e.lift = 0; e.upEm = 1; e.downEm = 0; e.widthEm = n.text.length * ESTIMATED_EM_PER_CHAR;
+    this.measure?.name(j, e);
+    e.upEm += shiftEm; e.downEm -= shiftEm;
+    this.boxAt(n.x, n.y, n.z, out);
+  };
+  /** Box of a cluster label, CSS px. Valid after `run`. */
+  readonly clusterBox = (j: number, out: LabelBox): void => {
+    const e = this.extent;
+    e.lift = 0; e.upEm = 1; e.downEm = 0; e.widthEm = ESTIMATED_MAX_EM;
+    this.measure?.cluster(j, e);
+    const c = this._clusters;
+    this.boxAt(c.x[j], c.y[j], c.z[j], out);
+  };
   private _selection: LabelSelection = createLabelSelection(0);
   private rankKey: { nodes: unknown; map: unknown; cc: unknown; analytics: unknown } = { nodes: null, map: null, cc: null, analytics: null };
   private lastRunMs = -Infinity;
@@ -98,7 +182,10 @@ export class LabelBudgetRunner {
     fontPx: number,
     /** ADR-2186 D2: clusters closer than this to the camera get no cluster label (0 = always). */
     clusterMinDistance = 0,
+    measure: LabelMeasure | null = null,
+    names: readonly GroupName[] = [],
   ): LabelSelection {
+    this.nodes = nodes; this.names = names; this.measure = measure; this.fontPx = fontPx;
     this.lastRunMs = nowMs;
     this.lastMaskVersion = highlightMask.version;
     const n = nodes.length;
@@ -150,9 +237,11 @@ export class LabelBudgetRunner {
     return selectLabels({
       count: n, order: this.order, priority: this.priority, bits: this.bits,
       sx: this.sx, sy: this.sy, onScreen: this.onScreen, viewWidth: W, viewHeight: H,
-      clusters: this._clusters,
-      // one cell ≈ one short label: ~8 em wide, ~1.6 lines tall
-      cellW: Math.max(24, fontPx * 8), cellH: Math.max(8, fontPx * 1.6),
+      boxOf: this.nodeBox,
+      names: { count: names.length, boxOf: this.nameBox },
+      clusters: { count: this._clusters.count, sx: this._clusters.sx, sy: this._clusters.sy, boxOf: this.clusterBox },
+      // Finer than a label, so a box marks little more than it covers.
+      cellW: Math.max(6, fontPx), cellH: Math.max(4, fontPx * 0.5),
     }, budgets, this.grid, this.mark, this._selection);
   }
 }

@@ -5,7 +5,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 
 import {
   fetchCommunityLabels, acceptLabels, planCommunityLayers, centroidOf, domainMixLine, localCommunityCounts,
-  partitionSignature, stableHslFor, type CommunityLabelEntry, type CommunityLabelsResponse,
+  partitionSignature, stableIdsOf, provenanceLine, legendShowsCommunities, leadDomainLine, type CommunityLabelEntry, type CommunityLabelsResponse,
 } from '../communityLabels';
 
 const entry = (over: Partial<CommunityLabelEntry>): CommunityLabelEntry => ({
@@ -106,13 +106,44 @@ describe('centroid, counts, colour, mix line', () => {
     expect([...counts.entries()]).toEqual([[1, 2], [2, 1]]);
     expect(partitionSignature(counts)).toBe('1:2,2:1');
   });
-  it('colour keys on the stable id, not the run id', () => {
-    expect(stableHslFor({ stableId: 7, communityId: 1 })).toEqual(stableHslFor({ stableId: 7, communityId: 99 }));
-    expect(stableHslFor({ stableId: 0, communityId: 5 })).toEqual(stableHslFor({ stableId: 5, communityId: 1 }));
+  it('maps wire ids to the stable ids colours key on', () => {
+    expect([...stableIdsOf(resp(1, [entry({ communityId: 1, stableId: 7 }), entry({ communityId: 99, stableId: 8 })]))])
+      .toEqual([[1, 7], [99, 8]]);
+    expect(stableIdsOf(null).size).toBe(0);
+  });
+  it('provenance line states the run, tolerates missing fields, and says when a run was rejected', () => {
+    const now = Date.parse('2026-12-23T12:00:00Z');
+    const run = { algorithm: 'leiden', resolution: 1, modularity: 0.62, accepted: true, communityCount: 21, computedAt: '2026-12-23T11:57:00Z' };
+    expect(provenanceLine(run, now)).toBe('Leiden, res 1.0, Q 0.62, 21 groups, 3 min ago');
+    expect(provenanceLine({ ...run, computedAt: now / 1000 - 180 }, now)).toBe('Leiden, res 1.0, Q 0.62, 21 groups, 3 min ago');
+    expect(provenanceLine({ algorithm: 'louvain', modularity: 0.18, accepted: false }, now)).toBe('Last run rejected: Louvain, Q 0.18');
+    expect(provenanceLine({}, now)).toBeNull();
+    expect(provenanceLine(undefined, now)).toBeNull();
   });
   it('mix line marks cross-domain', () => {
     const e = entry({ domainMix: [{ domain: 'spatial-computing', share: 0.4 }, { domain: 'ai', share: 0.3 }], crossDomain: true });
     expect(domainMixLine(e)).toBe('spatial computing 40% · ai 30% · cross-domain');
     expect(domainMixLine(entry({}))).toBe('ai 75%');
+  });
+});
+
+describe('leadDomainLine', () => {
+  it('names the largest domain and keeps the cross-domain marker', () => {
+    expect(leadDomainLine({ domainMix: [{ domain: 'supply-chains', share: 0.44 }, { domain: 'ai', share: 0.3 }], crossDomain: true }))
+      .toBe('supply chains 44% · cross-domain');
+    expect(leadDomainLine({ domainMix: [], crossDomain: false })).toBe('');
+  });
+});
+
+describe('legendShowsCommunities', () => {
+  const vis = (colorScheme: string, explore: Record<string, unknown> = {}) =>
+    ({ graphs: { knowledge: { nodes: { colorScheme } } }, graphView: { explore } });
+  it('is true only while the legend is on and has community rows', () => {
+    expect(legendShowsCommunities(vis('community'))).toBe(true);
+    expect(legendShowsCommunities(vis('domain', { colorBy: 'community' }))).toBe(true);
+    expect(legendShowsCommunities(vis('community', { colorBy: 'scheme', showLegend: false }))).toBe(false);
+    expect(legendShowsCommunities(vis('community', { colorBy: 'quality_score' }))).toBe(false);
+    expect(legendShowsCommunities(vis('domain'))).toBe(false);
+    expect(legendShowsCommunities(undefined)).toBe(false);
   });
 });
