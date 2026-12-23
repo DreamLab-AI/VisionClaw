@@ -24,6 +24,25 @@ const USERS = '/admin/rbac/users';
 // A repeated write would ask the signer again for a change the person asked for once.
 const ONCE = { retries: 0 };
 
+/**
+ * How long to wait for a signer that shows no answer. The shared client's own time limit starts
+ * only once the request is signed. The server refuses a signature made for a request over 60
+ * seconds old, and the request itself may take 30, so after this a late approval changes nothing.
+ */
+const NO_ANSWER_MS = 95_000;
+
+async function answered<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject({ status: 0, late: true }), NO_ANSWER_MS);
+  });
+  try {
+    return await Promise.race([request, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchMe(): Promise<Me | null> {
   const { data } = await unifiedApiClient.get<{ pubkey?: unknown; role?: unknown }>('/admin/rbac/whoami');
   return data && typeof data.pubkey === 'string' && isRole(data.role)
@@ -32,7 +51,7 @@ export async function fetchMe(): Promise<Me | null> {
 }
 
 export async function fetchAssignments(): Promise<Assignment[]> {
-  const { data } = await unifiedApiClient.get<{ users?: unknown }>(USERS);
+  const { data } = await answered(unifiedApiClient.get<{ users?: unknown }>(USERS));
   if (!data || !Array.isArray(data.users)) throw new Error('The server sent a list this screen cannot read.');
   return data.users.flatMap((raw: Record<string, unknown>) =>
     typeof raw?.pubkey === 'string' && isRole(raw.role)
@@ -47,13 +66,24 @@ export async function fetchAssignments(): Promise<Assignment[]> {
 }
 
 export async function assignRole(pubkey: string, role: Role): Promise<void> {
-  await unifiedApiClient.put(`${USERS}/${pubkey}/role`, { role }, ONCE);
+  await answered(unifiedApiClient.put(`${USERS}/${pubkey}/role`, { role }, ONCE));
 }
 
-/** Remove a stored role; resolves to the role the server now treats the key as holding. */
-export async function removeRole(pubkey: string): Promise<Role | null> {
-  const { data } = await unifiedApiClient.delete<{ reverted_to?: unknown }>(`${USERS}/${pubkey}/role`, ONCE);
-  return isRole(data?.reverted_to) ? data.reverted_to : null;
+export interface Removal {
+  /** The role the server now treats the key as holding, if it said. */
+  revertedTo: Role | null;
+  /** False when there was no stored role left to remove. */
+  hadRole: boolean;
+}
+
+export async function removeRole(pubkey: string): Promise<Removal> {
+  const { data } = await answered(
+    unifiedApiClient.delete<{ reverted_to?: unknown; had_explicit_role?: unknown }>(`${USERS}/${pubkey}/role`, ONCE),
+  );
+  return {
+    revertedTo: isRole(data?.reverted_to) ? data.reverted_to : null,
+    hadRole: data?.had_explicit_role !== false,
+  };
 }
 
 /** Device keys of the headsets the signed-in person has paired. Empty when that cannot be read. */
@@ -80,11 +110,20 @@ export function describeFailure(error: unknown): Failure {
   const said = (e?.data as { error?: unknown } | undefined)?.error;
   const reason = typeof said === 'string' ? said : null;
 
-  if (status === 0) return { kind: 'unreachable', message: 'The server could not be reached.' };
+  if ((error as { late?: boolean } | undefined)?.late) {
+    return {
+      kind: 'unreachable',
+      message: 'There was no answer in time from your signer or the server. Approving the old request now changes nothing.',
+    };
+  }
+  // 502 and 504 come from a proxy that lost the server, which may still have done what was asked.
+  if (status === 0 || status === 502 || status === 504) {
+    return { kind: 'unreachable', message: 'The server could not be reached.' };
+  }
   if (status === 401) {
     return {
       kind: 'signed-out',
-      message: 'Your sign-in has expired, or the request was not signed. Sign in again, then reopen this screen.',
+      message: 'The server did not accept your sign-in, or the request was not signed. Read the list again and approve it in your signer. If that does not help, sign in again.',
     };
   }
   if (status === 403) {

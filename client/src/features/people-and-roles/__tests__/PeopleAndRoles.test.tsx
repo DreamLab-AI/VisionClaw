@@ -232,6 +232,7 @@ describe('giving a role', () => {
     fireEvent.change(keyBox(), { target: { value: nip19.npubEncode(NEWCOMER) } });
     fireEvent.click(grant());
     expect(await screen.findByTestId(`role-row-${NEWCOMER}`)).toBeTruthy();
+    await waitFor(() => expect((keyBox() as HTMLInputElement).value).toBe(''));
     expect(api.put).toHaveBeenCalledTimes(1);
     expect(api.put).toHaveBeenCalledWith(`/admin/rbac/users/${NEWCOMER}/role`, { role: 'viewer' }, { retries: 0 });
     expect(screen.getByRole('status').textContent).toContain('Viewer');
@@ -332,6 +333,119 @@ describe('while a change is waiting to be signed', () => {
     expect((grant() as HTMLButtonElement).disabled).toBe(true);
     expect((within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => finish({ data: {} }));
+  });
+});
+
+describe('a change whose fate is not simple', () => {
+  const chooseViewerFor = (key: string) => {
+    fireEvent.change(keyBox(), { target: { value: nip19.npubEncode(key) } });
+    fireEvent.click(grant());
+  };
+
+  it('is still waiting after the screen is closed and opened again, and then says what happened', async () => {
+    const dialog = await open();
+    let finish!: (v: unknown) => void;
+    api.put.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    chooseViewerFor(NEWCOMER);
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'People and roles' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Waiting for your signer');
+    expect((grant() as HTMLButtonElement).disabled).toBe(true);
+
+    users = [row(NEWCOMER, 'viewer'), ...users];
+    await act(async () => finish({ data: {} }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now has the Viewer role'));
+    expect(rowOf(NEWCOMER)).toBeTruthy();
+    expect((grant() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('forgets an outcome once it has been read and the screen closed', async () => {
+    const dialog = await open();
+    api.put.mockResolvedValue({ data: {} });
+    chooseViewerFor(NEWCOMER);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now has'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'People and roles' }));
+    await screen.findByTestId(`role-row-${OWNER}`);
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('stops waiting for a signer that never answers', async () => {
+    await open();
+    api.put.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      chooseViewerFor(NEWCOMER);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(61_000)));
+      // An approval may still be on its way to the server.
+      expect(screen.getByRole('status').textContent).toContain('Waiting');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(screen.getByRole('alert').textContent).toContain('no answer in time');
+      expect((grant() as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that a refused signature changed nothing, and does not ask for a new sign-in', async () => {
+    await open();
+    // The shared client sends the request unsigned when the signer says no.
+    api.put.mockRejectedValue(apiError(401));
+    chooseViewerFor(NEWCOMER);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Nothing was changed');
+    expect(alert.textContent).toContain('signer');
+    expect(alert.textContent).not.toMatch(/sign in again/i);
+    expect(rowOf(EDITOR)).toBeTruthy();
+  });
+
+  it.each([0, 502, 504])('looks at the list when the answer to a change that worked is lost (%i)', async (status) => {
+    await open();
+    api.put.mockImplementation(async () => {
+      users = [row(NEWCOMER, 'viewer'), ...users];
+      throw apiError(status);
+    });
+    chooseViewerFor(NEWCOMER);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('now has the Viewer role'));
+    expect(screen.getByRole('status').textContent).toContain('answer was lost');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not send somebody to a list that could not be read again', async () => {
+    await open();
+    api.put.mockImplementation(async () => {
+      listFailure = apiError(0);
+      throw apiError(0);
+    });
+    chooseViewerFor(NEWCOMER);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('list below may be out of date');
+    listFailure = null;
+    users = [row(NEWCOMER, 'viewer'), ...users];
+    fireEvent.click(screen.getByRole('button', { name: 'Read the list again' }));
+    expect(await screen.findByTestId(`role-row-${NEWCOMER}`)).toBeTruthy();
+  });
+
+  it('drops the list and controls at a refusal of the right itself, even if the list cannot be read after', async () => {
+    await open();
+    api.put.mockImplementation(async () => {
+      listFailure = apiError(0);
+      throw apiError(403);
+    });
+    chooseViewerFor(NEWCOMER);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull());
+    expect(screen.queryByTestId(`role-row-${OWNER}`)).toBeNull();
+  });
+
+  it('says so when the person already had no role to remove', async () => {
+    await open();
+    api.delete.mockResolvedValue({ data: { reverted_to: 'viewer', had_explicit_role: false } });
+    fireEvent.click(within(rowOf(EDITOR)).getByRole('button', { name: /^Remove/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, remove role' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('already had no role'));
   });
 });
 
@@ -477,14 +591,14 @@ describe('when things go wrong', () => {
     await open();
     expect(screen.getByRole('alert').textContent).toContain('could not be reached');
     listFailure = null;
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Read the list again' }));
     expect(await screen.findByTestId(`role-row-${EDITOR}`)).toBeTruthy();
   });
 
   it('shows no controls when the sign-in has expired', async () => {
     listFailure = apiError(401);
     await open();
-    expect(screen.getByRole('alert').textContent).toContain('Sign in again');
+    expect(screen.getByRole('alert').textContent).toMatch(/sign in again/i);
     expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
@@ -498,6 +612,6 @@ describe('when things go wrong', () => {
     fireEvent.change(keyBox(), { target: { value: NEWCOMER_NPUB } });
     fireEvent.click(grant());
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull());
-    expect(screen.getByRole('alert').textContent).toContain('Sign in again');
+    expect(screen.getByRole('alert').textContent).toMatch(/sign in again/i);
   });
 });

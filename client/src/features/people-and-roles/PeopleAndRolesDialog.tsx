@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -17,16 +17,8 @@ import {
   shortNpub,
   type Role,
 } from './roleModel';
-import {
-  assignRole,
-  describeFailure,
-  fetchAssignments,
-  fetchPairedHeadsets,
-  removeRole,
-  type Assignment,
-  type Failure,
-  type Me,
-} from './rolesApi';
+import { fetchPairedHeadsets, type Assignment, type Me } from './rolesApi';
+import type { Change, RoleAdmin } from './useRoleAdmin';
 
 const FIELD =
   'rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
@@ -38,14 +30,11 @@ const PRIMARY =
 const DANGER =
   'rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-interface Change {
-  pubkey: string;
-  current: Role | undefined;
-  /** Null removes the stored role. */
-  next: Role | null;
-  fromForm?: boolean;
+/** A change as asked for on this screen. */
+interface Request extends Change {
   /** Given as plain hex for somebody who is not on the list yet. */
   unproven?: boolean;
+  fromForm?: boolean;
 }
 
 function when(seconds: number): string {
@@ -57,15 +46,6 @@ function when(seconds: number): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function done(change: Change, revertedTo: Role | null): string {
-  const who = shortNpub(change.pubkey);
-  if (change.next) return `${who} now has the ${ROLE_NAME[change.next]} role.`;
-  const removed = `Removed the role of ${who}. They can no longer enter shared headset rooms that ask for one.`;
-  return revertedTo && revertedTo !== 'viewer'
-    ? `${removed} A server setting means they are still treated as ${ROLE_NAME[revertedTo]}: give them Viewer to limit them to reading.`
-    : removed;
 }
 
 const Person: React.FC<{ pubkey: string; me: Me; headsets: string[] }> = ({ pubkey, me, headsets }) => {
@@ -98,7 +78,7 @@ const RoleRow: React.FC<{
   me: Me;
   headsets: string[];
   busy: boolean;
-  onChange: (change: Change) => void;
+  onChange: (change: Request) => void;
 }> = ({ row, me, headsets, busy, onChange }) => {
   const [chosen, setChosen] = useState<Role>(row.role);
   useEffect(() => setChosen(row.role), [row.role]);
@@ -171,7 +151,7 @@ const RoleRow: React.FC<{
 };
 
 const Confirm: React.FC<{
-  change: Change | null;
+  change: Request | null;
   me: Me;
   onAnswer: (yes: boolean) => void;
   onClosed: () => void;
@@ -230,98 +210,32 @@ const Confirm: React.FC<{
 };
 
 /** The body exists only while the dialog is open, so every opening reads afresh. */
-const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> = ({ me, onOwnRoleChanged }) => {
-  const [rows, setRows] = useState<Assignment[] | null>(null);
+const Body: React.FC<{ me: Me; admin: RoleAdmin }> = ({ me, admin }) => {
+  const { rows, outOfDate, loading, busy, failure, notice, read, send, dismiss } = admin;
   const [headsets, setHeadsets] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [notice, setNotice] = useState('');
   const [keyText, setKeyText] = useState('');
   const [keyError, setKeyError] = useState<string | null>(null);
   const [newRole, setNewRole] = useState<Role>('viewer');
-  const [pending, setPending] = useState<Change | null>(null);
+  const [pending, setPending] = useState<Request | null>(null);
   const roleSelect = useRef<HTMLSelectElement>(null);
   const asker = useRef<HTMLElement | null>(null);
   const messages = useRef<HTMLDivElement>(null);
 
-  /** Read the list. A lost right to read it takes the list, and so the controls, away. */
-  const load = useCallback(async (): Promise<Failure | null> => {
-    try {
-      setRows(await fetchAssignments());
-      return null;
-    } catch (error) {
-      const failed = describeFailure(error);
-      if (failed.kind === 'signed-out' || failed.kind === 'no-right') setRows(null);
-      return failed;
-    }
-  }, []);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setFailure(await load());
-    setLoading(false);
-  }, [load]);
-
   useEffect(() => {
-    void reload();
+    void read();
     void fetchPairedHeadsets().then(setHeadsets);
-  }, [reload]);
+    return dismiss;
+  }, [read, dismiss]);
 
-  const apply = async (change: Change) => {
-    setBusy(true);
-    setFailure(null);
-    setNotice('');
-    try {
-      // The routes take no expected role, so a change chosen from an old list would silently undo
-      // another administrator's. Read again first; only the moment while it is signed is left open.
-      let fresh: Assignment[];
-      try {
-        fresh = await fetchAssignments();
-      } catch (error) {
-        const failed = describeFailure(error);
-        if (failed.kind === 'signed-out' || failed.kind === 'no-right') setRows(null);
-        setFailure({ ...failed, message: `${failed.message} Nothing was sent.` });
-        return;
-      }
-      setRows(fresh);
-      const now = fresh.find((r) => r.pubkey === change.pubkey)?.role;
-      if (now !== change.current) {
-        const holds = now ? `now has the ${ROLE_NAME[now]} role` : 'no longer has a role';
-        setFailure({
-          kind: 'refused',
-          message: `Nothing was sent: somebody else changed this person meanwhile. ${shortNpub(change.pubkey)} ${holds}. Look at the list, then choose again.`,
-        });
-        return;
-      }
-      let revertedTo: Role | null = null;
-      if (change.next) await assignRole(change.pubkey, change.next);
-      else revertedTo = await removeRole(change.pubkey);
-      setNotice(done(change, revertedTo));
-      if (change.fromForm) setKeyText('');
-      setFailure(await load());
-      if (change.pubkey === me.pubkey) onOwnRoleChanged(change.next ?? revertedTo);
-    } catch (error) {
-      let failed = describeFailure(error);
-      if (failed.kind === 'unreachable') {
-        failed = {
-          ...failed,
-          message: `${failed.message} It is not known whether the change was made: check the list before trying again.`,
-        };
-      }
-      // The list may be out of date, or the right to see it gone.
-      const after = await load();
-      setFailure(after && (after.kind === 'signed-out' || after.kind === 'no-right') ? after : failed);
-    } finally {
-      setBusy(false);
-    }
+  const submit = async (change: Request) => {
+    if ((await send(change)) && change.fromForm) setKeyText('');
   };
 
-  const request = (change: Change) => {
+  const request = (change: Request) => {
     if (change.unproven || changeNeedsConfirm(change.current, change.next)) {
       asker.current = document.activeElement as HTMLElement | null;
       setPending(change);
-    } else void apply(change);
+    } else void submit(change);
   };
 
   const known = [me.pubkey, ...headsets, ...(rows ?? []).map((r) => r.pubkey)];
@@ -362,6 +276,7 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
     request({ pubkey: parsed.hex, current, next: newRole, fromForm: true, unproven: parsed.unproven && !current });
   };
 
+
   const parsed = parsePublicKey(keyText);
   const existing = parsed.ok ? rows?.find((r) => r.pubkey === parsed.hex) : undefined;
   const unadmitted = rows ? headsets.filter((h) => !rows.some((r) => r.pubkey === h)) : [];
@@ -385,17 +300,17 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
         {failure && (
           <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
             <span>{failure.message}</span>
-            {(failure.kind === 'unreachable' || failure.kind === 'failed') && !rows && (
-              <button type="button" className={BUTTON} onClick={() => void reload()}>Try again</button>
+            {(outOfDate || (!rows && failure.kind !== 'no-right')) && (
+              <button type="button" className={BUTTON} onClick={() => void read()}>Read the list again</button>
             )}
           </div>
         )}
         <div role="status" className={notice || busy ? 'rounded-md border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm' : 'sr-only'}>
-          {busy ? 'Waiting for your signer and the server…' : notice}
+          {busy ? 'Waiting for your signer and the server. If your signer asks, approve within a minute.' : notice}
         </div>
       </div>
 
-      {loading && <p className="text-sm text-muted-foreground">Reading roles…</p>}
+      {loading && !rows && <p className="text-sm text-muted-foreground">Reading roles…</p>}
 
       {rows && (
         <>
@@ -509,7 +424,7 @@ const Body: React.FC<{ me: Me; onOwnRoleChanged: (role: Role | null) => void }> 
         onAnswer={(yes) => {
           const change = pending;
           setPending(null);
-          if (yes && change) void apply(change);
+          if (yes && change) void submit(change);
         }}
       />
     </>
@@ -520,7 +435,7 @@ export interface PeopleAndRolesDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   me: Me;
-  onOwnRoleChanged: (role: Role | null) => void;
+  admin: RoleAdmin;
   /** Where focus goes when the dialog closes. */
   returnFocus?: React.RefObject<HTMLElement | null>;
 }
@@ -529,7 +444,7 @@ export const PeopleAndRolesDialog: React.FC<PeopleAndRolesDialogProps> = ({
   open,
   onOpenChange,
   me,
-  onOwnRoleChanged,
+  admin,
   returnFocus,
 }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
@@ -545,7 +460,7 @@ export const PeopleAndRolesDialog: React.FC<PeopleAndRolesDialogProps> = ({
       <DialogDescription>
         Who may use this server. The server checks every change; you may be asked to sign it.
       </DialogDescription>
-      <Body me={me} onOwnRoleChanged={onOwnRoleChanged} />
+      <Body me={me} admin={admin} />
     </DialogContent>
   </Dialog>
 );

@@ -7,8 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import { commandRegistry } from '../command-palette/CommandRegistry';
 import { PeopleAndRolesDialog } from './PeopleAndRolesDialog';
-import { canManageRoles, type Role } from './roleModel';
+import { canManageRoles } from './roleModel';
 import { useMyRole } from './useMyRole';
+import { useRoleAdmin } from './useRoleAdmin';
 
 const COMMAND_ID = 'people.roles';
 
@@ -16,6 +17,9 @@ export const PeopleAndRoles: React.FC = () => {
   const { me, refresh } = useMyRole();
   const [open, setOpen] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
+  const admin = useRoleAdmin(me, (role) => {
+    if (role && canManageRoles(role)) refresh();
+  });
   const allowed = me !== null && canManageRoles(me.role);
   // Somebody who has just given up the right keeps the open dialog long enough to read the outcome.
   const shown = me !== null && (allowed || open);
@@ -45,10 +49,6 @@ export const PeopleAndRoles: React.FC = () => {
     if (!next) refresh();
   };
 
-  const onOwnRoleChanged = (role: Role | null) => {
-    if (role && canManageRoles(role)) refresh();
-  };
-
   return (
     <div data-corner-item="people-and-roles">
       <button
@@ -66,7 +66,7 @@ export const PeopleAndRoles: React.FC = () => {
         open={open}
         onOpenChange={onOpenChange}
         me={me}
-        onOwnRoleChanged={onOwnRoleChanged}
+        admin={admin}
         returnFocus={chip}
       />
     </div>
