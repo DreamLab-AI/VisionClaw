@@ -79,8 +79,9 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
 
   describe('communities', () => {
     // nodes 1-4 in community 5, 5-7 in community 9, the rest unassigned
-    const communityOf = (i: number) => (i < 4 ? 5 : i < 7 ? 9 : 0);
+    let communityOf: (i: number) => number;
     beforeEach(() => {
+      communityOf = (i) => (i < 4 ? 5 : i < 7 ? 9 : 0);
       scheme = 'community';
       communityColours.setCounts(new Map([[5, 4], [9, 3]]));
       vi.spyOn(nodeAnalyticsStore, 'getIndexedBuffer').mockImplementation((map) => {
@@ -134,6 +135,31 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
       fireEvent.click(row);
       expect(row).toHaveAttribute('aria-pressed', 'false');
       expect(isFilteredOut('5')).toBe(false);
+    });
+
+    /** A detection run that swaps the ids of the two communities, seen on the next table build. */
+    const renumber = async () => {
+      communityOf = (i) => (i < 4 ? 9 : i < 7 ? 5 : 0);
+      await act(async () => { emit!({ nodes: exploreNodes(), edges: [] } as GraphData); await Promise.resolve(); });
+    };
+
+    it('a pick stays on its community when a new run gives the id to another', async () => {
+      await show();
+      fireEvent.click(screen.getByRole('button', { name: /Robot arms/ }));
+      await renumber();
+      expect([isFilteredOut('1'), isFilteredOut('5'), isFilteredOut('9')]).toEqual([false, true, true]);
+      expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('Community 94');
+    });
+
+    it('does not put a name from the previous run on the community that now has its id', async () => {
+      const labels = await fetchLabels();
+      labels.communities[0].exemplars = [{ id: 1, label: 'Node 1' }, { id: 2, label: 'Node 2' }];
+      fetchLabels.mockResolvedValue(labels);
+      await show();
+      expect(screen.getByRole('button', { name: /Robot arms/ })).toBeInTheDocument();
+      await renumber();
+      expect(screen.queryByText('Robot arms')).toBeNull();
+      expect(screen.queryByText(/Leiden/)).toBeNull();
     });
 
     it('lets go of the pick when the legend goes away', async () => {

@@ -14,16 +14,19 @@
  * a button that dims its edges (state/relationVisibility.ts). Numeric / temporal: the sequential ramp with min and max. Size: a
  * small-to-large dot pair with min and max.
  */
-import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
 import { useExploreEncoding, useExploreState, useExploreTableSource } from './useExplore';
 import { writeEmphasis } from './filterRegistry';
 import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
-import { domainMixLine, partitionSignature, provenanceLine, type CommunityLabelsResponse } from '../utils/communityLabels';
+import {
+  domainMixLine, partitionSignature, planCommunityLayers, provenanceLine, type CommunityLabelsResponse, type LocalCommunities,
+} from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
 import { rampCss } from '../state/analyticColours';
 import type { NodeColumns } from './tableSchema';
+import { followGroups } from './followGroups';
 import { getEdgeTypeColor } from '../hooks/useGraphNodeColors';
 import { relationVisibility, UNTYPED, type RelationCount } from '../state/relationVisibility';
 import { NULL_COLOR, OTHER_COLOR, type LegendEntry, type LegendModel } from './columnEncoder';
@@ -197,7 +200,9 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
   const showLegend = useSettingsStore((s) => s.settings?.visualisation?.graphView?.explore?.showLegend ?? true);
   const signature = useMemo(() => communitySignature(legend), [legend]);
   const labels = useCommunityLabels(showLegend && signature !== '', signature);
-  const named = useMemo(() => withCommunityNames(legend, labels), [legend, labels]);
+  const { table } = useExploreState();
+  const local = useMemo(() => localCommunities(table), [table]);
+  const named = useMemo(() => withCommunityNames(legend, labels, local), [legend, labels, local]);
   const actions = useLegendActions(legend, showLegend);
   const relations = useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.present);
   useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.version);
@@ -212,19 +217,42 @@ function communitySignature(legend: LegendModel): string {
   return partitionSignature(new Map([...e.swatches.map((s): [number, number] => [Number(s.value), s.count]), [0, e.other]]));
 }
 
-/** Put the server's names, and the run they come from, on the community rows. */
-export function withCommunityNames(legend: LegendModel, labels: CommunityLabelsResponse | null): LegendModel {
-  const byId = new Map((labels?.communities ?? []).map((c) => [String(c.communityId), c]));
+/** The communities the table holds, to tell which labels describe them. */
+function localCommunities(table: NodeColumns | null): LocalCommunities {
+  const byNode = new Map<number, number>();
+  const counts = new Map<number, number>();
+  const id = table?.columns.id;
+  const c = table?.columns.community;
+  if (table && id?.type === 'text' && c?.type === 'categorical') {
+    for (let i = 0; i < table.rowCount; i++) {
+      if (!table.present[i]) continue;
+      const community = c.codes[i] < 0 ? 0 : Number(c.dictionary[c.codes[i]]);
+      byNode.set(Number(id.values[i]), community);
+      if (community > 0) counts.set(community, (counts.get(community) ?? 0) + 1);
+    }
+  }
+  return { communityOf: (node) => byNode.get(node), counts };
+}
+
+/**
+ * Put the server's names, and the run they come from, on the community rows. Only
+ * labels that fit the communities held here count (the ADR-2206 freshness rule):
+ * after a new run the old names would sit on groups that took over their ids.
+ */
+export function withCommunityNames(legend: LegendModel, labels: CommunityLabelsResponse | null, local: LocalCommunities): LegendModel {
+  const { hulls, chips, stale } = planCommunityLayers(labels, local);
+  const fresh = [...hulls, ...chips].filter((c) => c.label);
+  const byId = new Map(fresh.map((c) => [String(c.communityId), c]));
+  const run = stale > 0 && hulls.length + chips.length === 0 ? null : labels?.lastRun;
   return {
     entries: legend.entries.map((e) => {
       if (e.kind !== 'categorical' || e.column !== 'community') return e;
       return {
         ...e,
-        note: provenanceLine(labels?.lastRun) ?? e.note,
+        note: provenanceLine(run) ?? e.note,
         swatches: e.swatches.map((s) => {
           const c = byId.get(s.value);
-          // More members here than the server counted: the name is from another run.
-          if (!c?.label || c.size < s.count) return { ...s, label: `Community ${s.value}` };
+          if (!c) return { ...s, label: `Community ${s.value}` };
           return { ...s, label: c.label, detail: domainMixLine(c) || undefined };
         }),
       };
@@ -255,13 +283,20 @@ function useLegendActions(legend: LegendModel, shown: boolean): LegendActions {
   const clause = store.getClause(LEGEND_WIDGET);
   const pickedColumn = clause?.kind === 'values' ? clause.column : null;
 
-  // The legend was hidden, the colouring changed, or a new run renumbered the communities: a pick that
-  // no row stands for would grey out the whole graph with nothing to click off.
-  useEffect(() => {
+  // A new run renumbers the communities: the pick moves to the ids its nodes have now. Before paint,
+  // because the table has already put the old ids on the graph. A pick that no row stands for (the
+  // group is gone, the colouring changed, the legend was hidden) would grey out the whole graph with
+  // nothing to click off, so it is released.
+  const lastTable = useRef<NodeColumns | null>(null);
+  useLayoutEffect(() => {
+    const before = lastTable.current;
+    if (table) lastTable.current = table;
     if (clause?.kind !== 'values' || !table) return;
+    const now = before && before !== table ? followGroups(before, table, clause.column, clause.values) : clause.values;
     const e = !shown ? undefined : legend.entries.find((x) => x.kind === 'categorical' && x.column === clause.column);
     const values = e?.kind === 'categorical' ? new Set([...e.swatches.map((s) => s.value), ...(e.otherValues ?? [])]) : null;
-    if (!values || !clause.values.some((v) => values.has(v))) store.setClause(LEGEND_WIDGET, null);
+    if (!values || !now.some((v) => values.has(v))) store.setClause(LEGEND_WIDGET, null);
+    else if (now !== clause.values) store.setClause(LEGEND_WIDGET, { ...clause, values: now });
   }, [legend, shown, table, clause, store]);
   useEffect(() => () => {
     writeEmphasis(LEGEND_PREVIEW, HIGHLIGHT_SEARCH_HIT, null);
