@@ -28,6 +28,7 @@ import { rampCss } from '../state/analyticColours';
 import type { NodeColumns } from './tableSchema';
 import { followGroups } from './followGroups';
 import { getEdgeTypeColor } from '../hooks/useGraphNodeColors';
+import { usePathStore } from '../paths/pathStore';
 import { relationVisibility, UNTYPED, type RelationCount } from '../state/relationVisibility';
 import { NULL_COLOR, OTHER_COLOR, type LegendEntry, type LegendModel } from './columnEncoder';
 
@@ -204,6 +205,9 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
   const local = useMemo(() => localCommunities(table), [table]);
   const named = useMemo(() => withCommunityNames(legend, labels, local), [legend, labels, local]);
   const actions = useLegendActions(legend, showLegend);
+  // The node panel explains distance colours; the scheme's own colours are not on screen.
+  const byDistance = usePathStore((s) => s.distances !== null);
+  const shown = useMemo(() => (byDistance ? { ...named, entries: named.entries.filter((e) => e.channel !== 'color') } : named), [named, byDistance]);
   const relations = useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.present);
   useSyncExternalStore(relationVisibility.subscribe, () => relationVisibility.version);
   // A dimmed relation is brought back by its row, so without rows none stays dimmed.
@@ -212,7 +216,7 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
     return () => { relationVisibility.restoreAll(); };
   }, [showLegend]);
   if (!showLegend) return null;
-  return <LegendView legend={named} actions={actions} relations={relations} {...props} />;
+  return <LegendView legend={shown} actions={actions} relations={relations} {...props} />;
 };
 
 /** The community rows as a partition signature; '' when communities are not in the legend. */

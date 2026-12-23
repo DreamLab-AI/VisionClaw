@@ -64,18 +64,21 @@ function provenanceOf(edge: GraphEdge): ConnectionProvenance {
 
 /** Every edge of `nodeId`, seen from it. */
 export function connectionsOf(index: GraphIndex, nodeId: string): NodeConnection[] {
-  return (index.edgesByNode.get(nodeId) ?? []).map((e) => {
-    const outgoing = String(e.source) === nodeId;
-    const id = String(outgoing ? e.target : e.source);
-    const relation = e.edgeType || e.label;
-    return {
-      id,
-      label: index.nodeById.get(id)?.label || id,
-      relation: relation && relation !== UNTYPED ? relation : null,
-      direction: outgoing ? 'outgoing' : 'incoming',
-      provenance: provenanceOf(e),
-    };
-  });
+  return (index.edgesByNode.get(nodeId) ?? []).map((e) => connectionFrom(index, nodeId, e));
+}
+
+/** One edge of `nodeId`, seen from it. */
+export function connectionFrom(index: GraphIndex, nodeId: string, e: GraphEdge): NodeConnection {
+  const outgoing = String(e.source) === nodeId;
+  const id = String(outgoing ? e.target : e.source);
+  const relation = e.edgeType || e.label;
+  return {
+    id,
+    label: index.nodeById.get(id)?.label || id,
+    relation: relation && relation !== UNTYPED ? relation : null,
+    direction: outgoing ? 'outgoing' : 'incoming',
+    provenance: provenanceOf(e),
+  };
 }
 
 /** Ids of the distinct nodes joined to `nodeId`, itself excluded. */

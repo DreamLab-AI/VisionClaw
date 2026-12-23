@@ -10,9 +10,11 @@ import {
   highlightMask as sharedMask, type HighlightMask,
   HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_SEARCH_HIT,
 } from '../state/highlightMask'
-import { SOURCE, writeEmphasis } from '../explore/filterRegistry'
+import { SOURCE, showPathNodes, writeEmphasis } from '../explore/filterRegistry'
 import { heldSelection, releaseView, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
+import { useNodePaths } from '../paths/useNodePaths'
+import { pathNodeIds, type NodePath } from '../paths/pathStore'
 import { buildEdgesByNode, buildNodeById, connectionsOf, neighbourIds, type GraphIndex } from '../utils/graphIndex'
 
 export interface GraphSelectionOptions {
@@ -52,6 +54,8 @@ export interface GraphSelectionReturn {
   /** The node centre the camera + controls should look at during the fly-to. */
   flyToLookAtRef: React.MutableRefObject<THREE.Vector3 | null>
   flyToProgressRef: React.MutableRefObject<number>
+  /** The path being shown to the selected node, if any. */
+  path: NodePath | null
 }
 
 /**
@@ -152,6 +156,8 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   const edgesByNode = useMemo(() => buildEdgesByNode(graphData.edges), [graphData.edges])
   const index = useMemo<GraphIndex>(() => ({ nodeById, edgesByNode }), [nodeById, edgesByNode])
 
+  const path = useNodePaths(index, selectedNodeId)
+
   // visionclaw:node-selected means "the user chose this node" and opens the Node
   // tab. visionclaw:node-updated carries fresh detail for the node already chosen (a
   // refetch, a filter reply, an expansion) and must never open anything.
@@ -215,10 +221,13 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     }
     const neighbours = neighbourIds(index, selectedNodeId)
     writeEmphasis(SOURCE.SELECTION, HIGHLIGHT_SELECTED, [selectedNodeId], mask)
-    writeEmphasis(SOURCE.NEIGHBOURS, HIGHLIGHT_FOCUS_NEIGHBOUR, neighbours, mask)
+    // Beside a path the neighbours would bury it: a hub has over a thousand.
+    writeEmphasis(SOURCE.NEIGHBOURS, HIGHLIGHT_FOCUS_NEIGHBOUR, path?.links ? null : neighbours, mask)
     // ADR-2185 D3: the widgets narrow to the selection and its neighbourhood.
     explore.setGraphSelection([selectedNodeId, ...neighbours])
-  }, [selectedNodeId, index, mask, explore])
+  }, [selectedNodeId, index, mask, explore, path])
+
+  useEffect(() => { showPathNodes(path && pathNodeIds(path), mask) }, [path, mask])
 
   // Click-to-focus: when the selection changes (node click, neighbour click, or
   // search), ease the camera to look at + approach the node. Guarded by
@@ -280,5 +289,5 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
     }
   }, [graphData.nodes, nodeById, nodeIdToIndexMap, connectionCountMap, camera, nodePositionsRef, selectedNodeId, mask, choose])
 
-  return { selectedNodeId, setSelectedNodeId: choose, flyToTargetRef, flyToLookAtRef, flyToProgressRef }
+  return { selectedNodeId, setSelectedNodeId: choose, flyToTargetRef, flyToLookAtRef, flyToProgressRef, path }
 }

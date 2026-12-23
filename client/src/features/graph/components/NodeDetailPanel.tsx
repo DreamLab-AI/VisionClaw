@@ -5,6 +5,7 @@ import type { NodeConnection } from '../utils/graphIndex';
 import { NodeConnections } from './NodeConnections';
 import { PinControls } from '../pins/PinControls';
 import { drawnPosition } from '../pins/pinStore';
+import { PathControls } from '../paths/PathControls';
 
 /**
  * Assertion-version attribution (ADR-049) threaded into the node-selected event
@@ -264,6 +265,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         )}
 
         {!isAgent && <PageFacts detail={detail} />}
+        {!isAgent && <PathControls nodeId={detail.nodeId} label={detail.label} onOpen={handleNeighborClick} />}
         {!isAgent && <PinControls nodeId={detail.nodeId} />}
 
         {connections.length > 0 && (

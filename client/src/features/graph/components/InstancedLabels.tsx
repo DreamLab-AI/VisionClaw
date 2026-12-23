@@ -20,6 +20,7 @@ import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/h
 import { fitTitle, measureEm } from '../../../rendering/text/textLayout';
 import { clusterLabelText } from '../overview/clusterLabels';
 import { groupNames } from '../overview/groupNames';
+import { linkWords, SOURCE_COLOUR, type NodeDistances } from '../paths/pathStore';
 import { glyphCapacityFor, type LabelBudgets } from '../overview/labelBudget';
 
 /** ADR-2186 label settings, defaults under the stored values. */
@@ -156,12 +157,6 @@ interface HierarchyNodeLike {
   childIds: string[];
 }
 
-interface SSSPResult {
-  sourceNodeId: string;
-  distances?: Record<string, number>;
-  normalizedDistances?: Record<string, number>;
-}
-
 export interface InstancedLabelsProps {
   nodes: GraphNode[];
   nodeIdToIndexMap: Map<string, number>;
@@ -173,7 +168,7 @@ export interface InstancedLabelsProps {
   connectionCountMap: Map<string, number>;
   hierarchyMap: Map<string, HierarchyNodeLike>;
   graphTypeVisuals: GraphTypeVisualsSettings | undefined;
-  ssspResult: SSSPResult | null;
+  distances: NodeDistances | null;
 }
 
 /** Hard ceiling of the glyph buffer; the live size is glyphCapacityFor(budgets) (ADR-2186 D1). */
@@ -193,22 +188,17 @@ function buildLabelLines(
   showMetadata: boolean,
   connectionCountMap: Map<string, number>,
   hierarchyMap: Map<string, HierarchyNodeLike>,
-  ssspResult: SSSPResult | null,
+  distances: NodeDistances | null,
 ): LabelLine[] {
   const lines: LabelLine[] = [];
 
-  // SSSP distance overlay
-  if (ssspResult && ssspResult.distances) {
-    const dist = ssspResult.distances[node.id];
-    let distanceInfo: string;
-    if (node.id === ssspResult.sourceNodeId) distanceInfo = 'Source (0)';
-    else if (dist === undefined || !isFinite(dist)) distanceInfo = 'Unreachable';
-    else distanceInfo = `Distance: ${dist.toFixed(2)}`;
-
-    const dColor = node.id === ssspResult.sourceNodeId ? '#00FFFF'
-      : (!isFinite(ssspResult.distances[node.id] || 0) ? '#666666' : '#FFFF00');
+  if (distances) {
+    const hops = distances.hops.get(String(node.id));
     lines.push({ text: labelText, color: textColor, fontSize });
-    lines.push({ text: distanceInfo, color: dColor, fontSize: fontSize * 0.7 });
+    lines.push({
+      text: hops === undefined ? 'not joined' : hops === 0 ? 'start' : `${linkWords(hops)} away`,
+      color: hops === undefined ? '#B0BEC5' : hops === 0 ? SOURCE_COLOUR : '#FFFFFF', fontSize: fontSize * 0.7,
+    });
     return lines;
   }
 
@@ -299,7 +289,7 @@ export const InstancedLabels: React.FC<InstancedLabelsProps> = (props) => {
     connectionCountMap: props.connectionCountMap,
     hierarchyMap: props.hierarchyMap,
     graphTypeVisuals: props.graphTypeVisuals,
-    ssspResult: props.ssspResult,
+    distances: props.distances,
   };
 
   return <InstancedLabelsGlyph {...forwardedProps} />;
@@ -314,7 +304,7 @@ type GlyphProps = InstancedLabelsProps;
 const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
   nodes: allNodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
-  hierarchyMap, graphTypeVisuals, ssspResult,
+  hierarchyMap, graphTypeVisuals, distances,
 }) => {
   const { camera, size } = useThree();
   const meshRef = useRef<THREE.Mesh>(null);
@@ -576,7 +566,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       const node = nodes[i];
       return buildLabelLines(
         node, modeOf(node), titleOf(i).text, textColor, fontSize, fontSize * META_SCALE,
-        metadataEnabled && (bits & METADATA_BITS) !== 0, connectionCountMap, hierarchyMap, ssspResult,
+        metadataEnabled && (bits & METADATA_BITS) !== 0, connectionCountMap, hierarchyMap, distances,
       );
     };
     const measure: LabelMeasure = {
@@ -591,7 +581,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
         const mode = modeOf(node);
         out.lift = radiusOf(node, mode) + textPadding * em;
         out.upEm = atlas.lineHeight;
-        if (mode !== 'agent' && !ssspResult?.distances && (bits & METADATA_BITS) === 0) { out.widthEm = titleOf(i).em; return; }
+        if (mode !== 'agent' && !distances && (bits & METADATA_BITS) === 0) { out.widthEm = titleOf(i).em; return; }
         // More than a plain title: measure the lines that will be drawn.
         out.widthEm = 0;
         linesOf(i, bits, 1).forEach((line, k) => {
