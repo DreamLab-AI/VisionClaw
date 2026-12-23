@@ -484,3 +484,41 @@ func test_a_credential_in_a_configured_address_is_not_copied_about() -> void:
 	await _start("ws://127.0.0.1:9")
 	_panel().show_address("wss://me:hunter2@h:1", [] as Array[String])
 	assert_false(_panel()._entry.text.contains("hunter2"))
+
+
+func test_a_redirect_does_not_leave_the_pinned_connection() -> void:
+	var trusted: RefCounted = _server()
+	var elsewhere: RefCounted = _server(false)
+	trusted.redirect_to = "http://127.0.0.1:%d/taken" % elsewhere.port()
+	var pem: String = trusted.certificate.save_to_string()
+	var at: String = "127.0.0.1:%d" % trusted.port()
+	assert_true(NetTrust.pin(at, {"fingerprint": _fingerprint(pem), "pem": pem}))
+	var http := HTTPRequest.new()
+	add_child_autofree(http)
+	NetTrust.secure_request(http, "https://" + at)
+	var got: Array = []
+	http.request_completed.connect(func(r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray) -> void: got.append(r))
+	assert_eq(http.request("https://%s/x" % at, ["Authorization: Nostr signed"]), OK)
+	await _until(func() -> bool: return not got.is_empty())
+	await _settle(0.5)
+	assert_eq(elsewhere.dialled, 0)
+
+
+func test_no_request_of_the_scene_follows_a_redirect() -> void:
+	await _start("ws://127.0.0.1:9")
+	for r: Node in _scene.find_children("*", "HTTPRequest", true, false):
+		if r.name != &"DocHttp":
+			assert_eq((r as HTTPRequest).max_redirects, 0, str(r.name))
+
+
+func test_plain_http_beside_an_encrypted_socket_is_marked() -> void:
+	# Nothing is there to answer, which the engine reports as errors.
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	OS.set_environment("XR_BACKEND_HTTP", "http://192.0.2.7:3001")
+	await _start("wss://127.0.0.1:9")
+	_scene._guide._line("")
+	assert_string_contains(_scene.hud._conn_status_label.text, "not encrypted")
+
+
+func test_no_message_suggests_giving_up_encryption() -> void:
+	assert_false(Guide.words({"kind": "not_tls", "authority": "h:1"})[1].contains("http://"))

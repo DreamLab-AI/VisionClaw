@@ -104,6 +104,14 @@ static func authority_of(base: String) -> String:
 	return str(ServerTrust.read_address(base).get("authority", ""))
 
 
+## Holds `req` to what is known of `base`. No redirect is followed: one would lead off the
+## connection that was judged, to another server or to plain http, with the request's
+## signature on it.
+static func secure_request(req: HTTPRequest, base: String) -> void:
+	req.set_tls_options(tls_options(base))
+	req.max_redirects = 0
+
+
 ## True for plain ws or http to another machine: what is sent can be read on the way.
 static func is_exposed(base: String) -> bool:
 	var a: Dictionary = ServerTrust.read_address(base)

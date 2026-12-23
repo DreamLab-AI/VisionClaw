@@ -238,7 +238,7 @@ func make_http(req_name: String, timeout_sec: float) -> HTTPRequest:
 	var req := HTTPRequest.new()
 	req.name = req_name
 	req.timeout = timeout_sec
-	req.set_tls_options(NetTrust.tls_options(http_base()))
+	NetTrust.secure_request(req, http_base())
 	add_child(req)
 	_http.append(req)
 	return req

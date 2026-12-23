@@ -135,7 +135,7 @@ func trust_requests() -> void:
 			continue
 		var owner_conn: Node = r.get_parent()
 		var base: String = owner_conn.http_base() if owner_conn in _scene._conns.values() else _scene._http_base()
-		(r as HTTPRequest).set_tls_options(NetTrust.tls_options(base))
+		NetTrust.secure_request(r as HTTPRequest, base)
 
 
 # --- what the connections say ----------------------------------------------------------
@@ -154,7 +154,7 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 		_asked = ""
 	if panel != null and panel.screen in ["busy", "first_use", "changed", "problem"]:
 		_close()
-	if NetTrust.is_exposed(base) and not _warned:
+	if exposed() and not _warned:
 		_warned = true
 		_hud.flash_notice("Not encrypted: others on the network can read and change what is sent. Use https if the server offers it.", 12.0)
 	elif _waiting:
@@ -203,7 +203,7 @@ static func words(problem: Dictionary) -> PackedStringArray:
 		"refused":
 			return ["Nothing listens there", "%s is there, but nothing answers on that port. Check the port, and that the server has started." % at]
 		"not_tls":
-			return ["Not an encrypted server", "%s does not answer with encryption. Check the port. Use http:// only if you accept that others can read what is sent." % at]
+			return ["Not an encrypted server", "%s does not answer with encryption. Check the port and the address." % at]
 		"needs_tls":
 			return ["Use https", "%s accepts encrypted connections only. Begin the address with https://" % at]
 		"first_use":
@@ -294,6 +294,12 @@ func _close() -> void:
 
 # --- small things -----------------------------------------------------------------------
 
+## Whether anything sent to the server in use can be read on the way: a socket, or the HTTP
+## address beside it, which may be set on its own.
+func exposed() -> bool:
+	return _scene._conns.values().any(func(c: Node) -> bool:
+		return NetTrust.is_exposed(c.ws_base) or NetTrust.is_exposed(c.http_base()))
+
 func _server() -> Dictionary:
 	return {
 		"ws": HeadsetConfig.value("XR_BACKEND_WS"),
@@ -333,7 +339,7 @@ func _standalone() -> bool:
 
 func _line(text: String) -> void:
 	if _hud != null and _hud.has_method("set_server_line"):
-		_hud.set_server_line(text if text != "" else ("not encrypted" if NetTrust.is_exposed(_scene._vc_conn.ws_base) else ""))
+		_hud.set_server_line(text if text != "" else ("not encrypted" if exposed() else ""))
 
 
 func _opened(cue: String = "") -> void:

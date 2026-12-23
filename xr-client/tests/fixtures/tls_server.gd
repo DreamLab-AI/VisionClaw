@@ -12,6 +12,8 @@ var served: Array[String] = []
 ## Connections taken, whether or not they got that far.
 var dialled: int = 0
 var certificate: X509Certificate = null
+## Where plain requests are sent on to, if anywhere.
+var redirect_to: String = ""
 var _tcp := TCPServer.new()
 var _options: TLSOptions = null
 var _peers: Array[Dictionary] = []
@@ -90,6 +92,10 @@ func _serve(p: Dictionary) -> bool:
 	var headers := {}
 	for line: String in (p["got"] as String).split("\r\n"):
 		headers[line.get_slice(":", 0).to_lower()] = line.get_slice(":", 1).strip_edges()
+	if redirect_to != "" and not headers.has("sec-websocket-key"):
+		stream.put_data(("HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % redirect_to).to_ascii_buffer())
+		p["got"] = ""
+		return true
 	if not headers.has("sec-websocket-key"):
 		stream.put_data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_ascii_buffer())
 		p["got"] = ""
