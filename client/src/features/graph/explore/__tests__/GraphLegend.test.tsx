@@ -1,26 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, within, act } from '@testing-library/react';
+import { render, screen, within, act, fireEvent } from '@testing-library/react';
 import type { GraphData } from '../../managers/graphDataManager';
 import { exploreNodes } from './fixtures';
 
 let explore: Record<string, unknown> = {};
 vi.mock('../../../../store/settingsStore', () => {
-  const state = () => ({ settings: { nodeFilter: { includeLinkedPages: false }, visualisation: { graphView: { explore } } } });
+  const state = () => ({ settings: { nodeFilter: { includeLinkedPages: false }, visualisation: { graphView: { explore }, graphs: { knowledge: { nodes: { colorScheme: scheme } } } } } });
   const useSettingsStore = (sel: (s: unknown) => unknown) => sel(state());
   useSettingsStore.getState = state;
   return { useSettingsStore };
 });
+const fetchLabels = vi.hoisted(() => vi.fn());
+vi.mock('../../utils/communityLabels', async (orig) => ({
+  ...(await orig<typeof import('../../utils/communityLabels')>()), fetchCommunityLabels: fetchLabels,
+}));
+let scheme = 'type';
 let emit: ((d: GraphData) => void) | null = null;
 vi.mock('../../managers/graphDataManager', () => ({
   graphDataManager: { onGraphDataChange: (l: (d: GraphData) => void) => { emit = l; return () => { emit = null; }; } },
 }));
 
 import { GraphLegend, LegendView } from '../GraphLegend';
+import { exploreStore } from '../exploreStore';
+import { isFilteredOut } from '../filterRegistry';
+import { highlightMask } from '../../state/highlightMask';
+import { communityColours } from '../../state/groupColours';
+import { nodeAnalyticsStore } from '../../../analytics/store/nodeAnalyticsStore';
 import { nodeEncoding, DEFAULT_NODE_ENCODER } from '../../state/nodeEncoding';
 
 describe('<GraphLegend/> (ADR-2184 D4)', () => {
-  beforeEach(() => { explore = { colorBy: 'scheme', sizeBy: 'none', showLegend: true }; });
+  beforeEach(() => { explore = { colorBy: 'scheme', sizeBy: 'none', showLegend: true }; scheme = 'type'; fetchLabels.mockReset().mockResolvedValue(null); });
 
   it('renders categorical swatches with counts, other and no-value rows', () => {
     render(<LegendView legend={{ entries: [{
@@ -64,5 +74,73 @@ describe('<GraphLegend/> (ADR-2184 D4)', () => {
     expect(nodeEncoding.getEncoder().color).not.toBe(DEFAULT_NODE_ENCODER.color);
     unmount();
     expect(nodeEncoding.getEncoder()).toBe(DEFAULT_NODE_ENCODER);
+  });
+
+  describe('communities', () => {
+    // nodes 1-4 in community 5, 5-7 in community 9, the rest unassigned
+    const communityOf = (i: number) => (i < 4 ? 5 : i < 7 ? 9 : 0);
+    beforeEach(() => {
+      scheme = 'community';
+      communityColours.setCounts(new Map([[5, 4], [9, 3]]));
+      vi.spyOn(nodeAnalyticsStore, 'getIndexedBuffer').mockImplementation((map) => {
+        const a = new Float32Array(map.size * 5);
+        for (let i = 0; i < map.size; i++) a[i * 5 + 2] = communityOf(i);
+        return a;
+      });
+      fetchLabels.mockResolvedValue({
+        generation: 1,
+        communities: [{ communityId: 5, stableId: 77, size: 4, coreSize: 0, coreIds: [], label: 'Robot arms', terms: [], domainMix: [{ domain: 'robotics', share: 1 }], crossDomain: false, exemplars: [], hasHull: false }],
+        lastRun: { algorithm: 'leiden', resolution: 1, modularity: 0.62, accepted: true, communityCount: 2 },
+      });
+    });
+
+    const show = async () => {
+      const view = render(<GraphLegend />);
+      await act(async () => { emit!({ nodes: exploreNodes(), edges: [] } as GraphData); await Promise.resolve(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      return view;
+    };
+
+    it('shows names with counts, the domain mix as a tooltip, and one provenance line', async () => {
+      await show();
+      const row = screen.getByRole('button', { name: /Robot arms/ });
+      expect(row).toHaveTextContent('4');
+      expect(row.closest('li')).toHaveAttribute('title', 'Robot arms: robotics 100%');
+      expect(screen.getByRole('button', { name: /Community 9/ })).toBeInTheDocument();
+      expect(screen.getByText('Leiden, res 1.0, Q 0.62, 2 groups')).toBeInTheDocument();
+      expect(fetchLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it('has no provenance line when the server reports no run', async () => {
+      fetchLabels.mockResolvedValue({ generation: 1, communities: [] });
+      await show();
+      expect(screen.queryByText(/res 1\.0|Q 0/)).toBeNull();
+    });
+
+    it('a click isolates the community, a second click releases it; hover highlights', async () => {
+      await show();
+      const row = screen.getByRole('button', { name: /Robot arms/ });
+      fireEvent.mouseEnter(row);
+      expect(highlightMask.activeSources()).toContain('emph:legend');
+      fireEvent.mouseLeave(row);
+      expect(highlightMask.activeSources()).not.toContain('emph:legend');
+      fireEvent.click(row);
+      expect(row).toHaveAttribute('aria-pressed', 'true');
+      expect([isFilteredOut('1'), isFilteredOut('5'), isFilteredOut('9')]).toEqual([false, true, true]);
+      fireEvent.click(screen.getByRole('button', { name: /Community 9/ }), { shiftKey: true });
+      expect([isFilteredOut('1'), isFilteredOut('5'), isFilteredOut('9')]).toEqual([false, false, true]);
+      fireEvent.click(row);
+      fireEvent.click(row);
+      expect(row).toHaveAttribute('aria-pressed', 'false');
+      expect(isFilteredOut('5')).toBe(false);
+    });
+
+    it('lets go of the pick when the legend goes away', async () => {
+      const { unmount } = await show();
+      fireEvent.click(screen.getByRole('button', { name: /Robot arms/ }));
+      expect(exploreStore.activeCount()).toBe(1);
+      unmount();
+      expect(exploreStore.activeCount()).toBe(0);
+    });
   });
 });

@@ -10,7 +10,7 @@ import { HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SEARCH_HIT, highlightLevel, highlight
 import { DEFAULT_CLUSTER_HULLS } from '../../../api/settings/defaults';
 import {
   localCommunityCounts,
-  partitionSignature, planCommunityLayers, stableIdsOf,
+  partitionSignature, planCommunityLayers,
 } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
 import { hullCentre, keepHullPoints, type Point3 } from '../utils/hullOutliers';
@@ -276,8 +276,6 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
 
   const signature = useMemo(() => partitionSignature(localCounts), [localCounts]);
   const labels = useCommunityLabels(!!enabled, signature);
-  // The names carry the stable ids that community colours hang on.
-  useEffect(() => { if (labels) communityColours.setStableIds(stableIdsOf(labels)); }, [labels]);
 
   const layers = useMemo(() => {
     const a = analyticsRef.current;

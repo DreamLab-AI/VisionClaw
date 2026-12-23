@@ -29,9 +29,24 @@ export interface CommunityLabelEntry {
   hasHull: boolean;
 }
 
+/** The detection run behind the labels. Older servers send none; read every field as optional. */
+export interface CommunityRun {
+  algorithm?: string;
+  resolution?: number;
+  modularity?: number;
+  /** false: the run failed the quality gate and its groups were not applied. */
+  accepted?: boolean;
+  communityCount?: number;
+  unassignedCount?: number;
+  /** RFC 3339, or epoch seconds or milliseconds. */
+  computedAt?: string | number;
+  executionPath?: string;
+}
+
 export interface CommunityLabelsResponse {
   generation: number;
   communities: CommunityLabelEntry[];
+  lastRun?: CommunityRun | null;
 }
 
 function isLabels(v: unknown): v is CommunityLabelsResponse {
@@ -162,6 +177,31 @@ export function centroidOf(
     x += px; y += py; z += pz; n++;
   }
   return n === 0 ? null : [x / n, y / n, z / n];
+}
+
+function ago(at: string | number | undefined, now: number): string | null {
+  if (at === undefined || at === null) return null;
+  const ms = typeof at === 'number' ? (at < 1e12 ? at * 1000 : at) : Date.parse(at);
+  if (!Number.isFinite(ms)) return null;
+  const min = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  return min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`;
+}
+
+/** "Leiden, res 1.0, Q 0.62, 21 groups, 3 min ago"; null when the server reports no run. */
+export function provenanceLine(run: CommunityRun | null | undefined, now: number = Date.now()): string | null {
+  if (!run) return null;
+  const parts: string[] = [];
+  if (run.algorithm) parts.push(run.algorithm.charAt(0).toUpperCase() + run.algorithm.slice(1));
+  if (Number.isFinite(run.resolution)) parts.push(`res ${run.resolution!.toFixed(1)}`);
+  if (Number.isFinite(run.modularity)) parts.push(`Q ${run.modularity!.toFixed(2)}`);
+  if (Number.isFinite(run.communityCount)) parts.push(`${run.communityCount} group${run.communityCount === 1 ? '' : 's'}`);
+  const when = ago(run.computedAt, now);
+  if (when) parts.push(when);
+  if (parts.length === 0) return null;
+  const line = parts.join(', ');
+  return run.accepted === false ? `Last run rejected: ${line}` : line;
 }
 
 /** "AI 62% · Graphics 21%", with a cross-domain marker. */

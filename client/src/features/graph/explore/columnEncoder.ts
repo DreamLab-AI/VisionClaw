@@ -78,7 +78,15 @@ const hslHex = (h: number, s: number, l: number) => `#${new THREE.Color().setHSL
 
 // --- Legend model ----------------------------------------------------------------
 
-export interface LegendSwatch { value: string; color: string; count: number }
+export interface LegendSwatch {
+  value: string;
+  color: string;
+  count: number;
+  /** Shown in place of `value`. */
+  label?: string;
+  /** Tooltip: what the group is about. */
+  detail?: string;
+}
 
 interface LegendCommon {
   /** Title override (default: the column name). */
@@ -89,6 +97,8 @@ interface LegendCommon {
 
 export type LegendEntry =
   | (LegendCommon & { channel: 'color'; kind: 'categorical'; column: string; swatches: LegendSwatch[]; other: number; nulls: number;
+      /** Values under "other", when the row can stand for them. */ otherValues?: string[];
+      /** False when the rows count nodes the column itself does not hold. */ selectable?: boolean;
       /** Colours of the "other" and no-value rows (default OTHER_COLOR, NULL_COLOR). */ otherColor?: string; nullColor?: string;
       /** Label of the no-value row (default "No value"). */ nullLabel?: string })
   | (LegendCommon & { channel: 'color' | 'size'; kind: 'sequential'; column: string; temporal: boolean; min: number; max: number; nulls: number;
@@ -230,7 +240,7 @@ function categoricalColor(table: NodeColumns, def: ColumnDef): ColorPart {
     legend: {
       channel: 'color', kind: 'categorical', column: name,
       swatches: shown.map(([value, count]) => ({ value, color: colorOf(value), count })),
-      other, nulls,
+      other, nulls, otherValues: ranked.slice(LEGEND_MAX_SWATCHES).map(([v]) => v),
     },
   };
 }
@@ -310,31 +320,34 @@ export function createColumnEncoding(
 // --- Legend for the default 'scheme' encoding ---------------------------------------
 
 /** Value counts of a categorical column over delivered rows, falling back to `fallback` per row. */
-function categoryCounts(table: NodeColumns, name: string, fallback?: string): { counts: Map<string, number>; nulls: number } {
+function categoryCounts(table: NodeColumns, name: string, fallback?: string): { counts: Map<string, number>; nulls: number; fromFallback: boolean } {
   const counts = new Map<string, number>();
   let nulls = 0;
   const c = table.columns[name];
+  let fromFallback = false;
   const f = fallback ? table.columns[fallback] : undefined;
   for (let i = 0; i < table.rowCount; i++) {
     if (!table.present[i]) continue;
     let v: string | undefined;
     if (c?.type === 'categorical' && c.codes[i] >= 0) v = c.dictionary[c.codes[i]];
-    else if (f?.type === 'categorical' && f.codes[i] >= 0) v = f.dictionary[f.codes[i]];
+    else if (f?.type === 'categorical' && f.codes[i] >= 0) { v = f.dictionary[f.codes[i]]; fromFallback = true; }
     if (v === undefined) nulls++; else counts.set(v, (counts.get(v) ?? 0) + 1);
   }
-  return { counts, nulls };
+  return { counts, nulls, fromFallback };
 }
 
 function schemeCategorical(
   table: NodeColumns, column: string, title: string, colorOf: (v: string) => string,
   opts: { fallback?: string; note?: string } = {},
 ): LegendEntry {
-  const { counts, nulls } = categoryCounts(table, column, opts.fallback);
+  const { counts, nulls, fromFallback } = categoryCounts(table, column, opts.fallback);
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return {
     channel: 'color', kind: 'categorical', column, title, note: opts.note,
     swatches: ranked.slice(0, LEGEND_MAX_SWATCHES).map(([value, count]) => ({ value, color: colorOf(value), count })),
     other: ranked.slice(LEGEND_MAX_SWATCHES).reduce((s, [, n]) => s + n, 0),
+    otherValues: ranked.slice(LEGEND_MAX_SWATCHES).map(([v]) => v),
+    selectable: !fromFallback,
     nulls,
   };
 }
@@ -350,6 +363,7 @@ function groupLegend(
     channel: 'color', kind: 'categorical', column, title: `Colour: ${column === 'cluster' ? 'Cluster' : 'Community'}`,
     swatches: named.map(([value, count]) => ({ value, color: groups.css(Number(value)), count })),
     other: ranked.reduce((s, [v, n]) => s + (groups.isNamed(Number(v)) ? 0 : n), 0),
+    otherValues: ranked.filter(([v]) => !groups.isNamed(Number(v))).map(([v]) => v),
     otherColor: GROUP_OTHER,
     nulls, nullLabel: 'Unassigned', nullColor: GROUP_NONE,
   };

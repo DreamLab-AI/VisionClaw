@@ -7,13 +7,21 @@
  * menus lane positions it through `className` / `style`.
  *
  * Categorical: one swatch per value with its node count, "other" and "no value"
- * rows. Numeric / temporal: the sequential ramp with min and max. Size: a
+ * rows. Hover or focus highlights a row's nodes; a click greys out the rest
+ * (`filter:explore:legend`, so "Clear filters" clears it) and a second click
+ * brings them back. Shift-click adds a row. Communities show the server's names
+ * and the detection run behind them. Numeric / temporal: the sequential ramp with min and max. Size: a
  * small-to-large dot pair with min and max.
  */
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { GlassPanel } from '../../control-center/primitives/GlassPanel';
-import { useExploreEncoding, useExploreTableSource } from './useExplore';
+import { useExploreEncoding, useExploreState, useExploreTableSource } from './useExplore';
+import { writeEmphasis } from './filterRegistry';
+import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
+import { domainMixLine, partitionSignature, provenanceLine, type CommunityLabelsResponse } from '../utils/communityLabels';
+import { useCommunityLabels } from '../utils/useCommunityLabels';
+import type { NodeColumns } from './tableSchema';
 import { NULL_COLOR, OTHER_COLOR, rampCss, type LegendEntry, type LegendModel } from './columnEncoder';
 
 const nf = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
@@ -39,6 +47,11 @@ const css = {
     width: 10, height: 10, borderRadius: '50%', background: color, flex: '0 0 auto',
     boxShadow: '0 0 0 1px rgba(255,255,255,0.25)',
   }),
+  button: (pressed: boolean): React.CSSProperties => ({
+    display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '1px 4px', margin: '0 -4px',
+    boxSizing: 'content-box', border: 0, borderRadius: 4, font: 'inherit', color: 'inherit', textAlign: 'left',
+    cursor: 'pointer', background: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
+  }),
   value: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as React.CSSProperties,
   count: { opacity: 0.7, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties,
   ramp: { height: 8, borderRadius: 4, background: rampCss(), margin: '4px 0 2px' } as React.CSSProperties,
@@ -46,35 +59,62 @@ const css = {
   section: { marginTop: 8 } as React.CSSProperties,
 };
 
-const Section: React.FC<{ entry: LegendEntry }> = ({ entry }) => {
+/** What a row does; omitted, the rows are plain text. */
+export interface LegendActions {
+  /** Values isolated in `column`, empty when none. */
+  picked(column: string): readonly string[];
+  pick(column: string, values: readonly string[], add: boolean): void;
+  /** Highlight the nodes holding one of `values`, or stop with `null`. */
+  preview(column: string, values: readonly string[] | null): void;
+}
+
+const Row: React.FC<{
+  color: string; label: string; detail?: string; count: number;
+  column: string; values?: readonly string[]; actions?: LegendActions;
+}> = ({ color, label, detail, count, column, values, actions }) => {
+  const body = (
+    <>
+      <span style={css.swatch(color)} aria-hidden="true" />
+      <span style={css.value}>{label}</span>
+      <span style={css.count}>{nf.format(count)}</span>
+    </>
+  );
+  const title = detail ? `${label}: ${detail}` : undefined;
+  if (!actions || !values?.length) return <li style={css.row} title={title}>{body}</li>;
+  const picked = new Set(actions.picked(column));
+  const pressed = values.every((v) => picked.has(v));
+  return (
+    <li title={title}>
+      <button type="button" aria-pressed={pressed} style={css.button(pressed)}
+        onClick={(e) => actions.pick(column, values, e.shiftKey)}
+        onMouseEnter={() => actions.preview(column, values)} onMouseLeave={() => actions.preview(column, null)}
+        onFocus={() => actions.preview(column, values)} onBlur={() => actions.preview(column, null)}>
+        {body}
+      </button>
+    </li>
+  );
+};
+
+const Section: React.FC<{ entry: LegendEntry; actions?: LegendActions }> = ({ entry, actions }) => {
   const name = columnLabel(entry.column);
   const title = entry.title ?? `${entry.channel === 'color' ? 'Colour' : 'Size'}: ${name}`;
   const titleId = `graph-legend-${entry.channel}-${entry.column}`;
   if (entry.kind === 'categorical') {
+    const rowActions = entry.selectable === false ? undefined : actions;
     return (
       <section style={css.section} aria-labelledby={titleId} data-testid={`legend-${entry.channel}`}>
         <div id={titleId} style={css.title}>{title}</div>
         <ul style={css.list}>
           {entry.swatches.map((s) => (
-            <li key={s.value} style={css.row}>
-              <span style={css.swatch(s.color)} aria-hidden="true" />
-              <span style={css.value}>{s.value}</span>
-              <span style={css.count}>{nf.format(s.count)}</span>
-            </li>
+            <Row key={s.value} color={s.color} label={s.label ?? s.value} detail={s.detail} count={s.count}
+              column={entry.column} values={[s.value]} actions={rowActions} />
           ))}
           {entry.other > 0 && (
-            <li style={css.row}>
-              <span style={css.swatch(entry.otherColor ?? OTHER_COLOR)} aria-hidden="true" />
-              <span style={css.value}>Other</span>
-              <span style={css.count}>{nf.format(entry.other)}</span>
-            </li>
+            <Row color={entry.otherColor ?? OTHER_COLOR} label="Other" count={entry.other}
+              column={entry.column} values={entry.otherValues} actions={rowActions} />
           )}
           {entry.nulls > 0 && (
-            <li style={css.row}>
-              <span style={css.swatch(entry.nullColor ?? NULL_COLOR)} aria-hidden="true" />
-              <span style={css.value}>{entry.nullLabel ?? 'No value'}</span>
-              <span style={css.count}>{nf.format(entry.nulls)}</span>
-            </li>
+            <Row color={entry.nullColor ?? NULL_COLOR} label={entry.nullLabel ?? 'No value'} count={entry.nulls} column={entry.column} />
           )}
         </ul>
         {entry.note && <div style={css.count}>{entry.note}</div>}
@@ -107,12 +147,12 @@ const Section: React.FC<{ entry: LegendEntry }> = ({ entry }) => {
 };
 
 /** Presentational legend for a model (exported for tests and custom hosts). */
-export const LegendView: React.FC<{ legend: LegendModel } & React.HTMLAttributes<HTMLDivElement>> = ({ legend, style, ...rest }) => {
+export const LegendView: React.FC<{ legend: LegendModel; actions?: LegendActions } & React.HTMLAttributes<HTMLDivElement>> = ({ legend, actions, style, ...rest }) => {
   if (legend.entries.length === 0) return null;
   return (
     <GlassPanel elevation="overlay" role="group" aria-label="Graph legend" data-testid="graph-legend"
       data-scene-occluder="" style={{ ...css.panel, ...style }} {...rest}>
-      {legend.entries.map((e) => <Section key={`${e.channel}:${e.column}`} entry={e} />)}
+      {legend.entries.map((e) => <Section key={`${e.channel}:${e.column}`} entry={e} actions={actions} />)}
     </GlassPanel>
   );
 };
@@ -127,8 +167,92 @@ export const GraphLegend: React.FC<React.HTMLAttributes<HTMLDivElement>> = (prop
   useExploreTableSource();
   const legend = useExploreEncoding();
   const showLegend = useSettingsStore((s) => s.settings?.visualisation?.graphView?.explore?.showLegend ?? true);
+  const signature = useMemo(() => communitySignature(legend), [legend]);
+  const labels = useCommunityLabels(showLegend && signature !== '', signature);
+  const named = useMemo(() => withCommunityNames(legend, labels), [legend, labels]);
+  const actions = useLegendActions(legend, showLegend);
   if (!showLegend) return null;
-  return <LegendView legend={legend} {...props} />;
+  return <LegendView legend={named} actions={actions} {...props} />;
 };
+
+/** The community rows as a partition signature; '' when communities are not in the legend. */
+function communitySignature(legend: LegendModel): string {
+  const e = legend.entries.find((x) => x.kind === 'categorical' && x.column === 'community');
+  if (e?.kind !== 'categorical') return '';
+  return partitionSignature(new Map([...e.swatches.map((s): [number, number] => [Number(s.value), s.count]), [0, e.other]]));
+}
+
+/** Put the server's names, and the run they come from, on the community rows. */
+export function withCommunityNames(legend: LegendModel, labels: CommunityLabelsResponse | null): LegendModel {
+  const byId = new Map((labels?.communities ?? []).map((c) => [String(c.communityId), c]));
+  return {
+    entries: legend.entries.map((e) => {
+      if (e.kind !== 'categorical' || e.column !== 'community') return e;
+      return {
+        ...e,
+        note: provenanceLine(labels?.lastRun) ?? e.note,
+        swatches: e.swatches.map((s) => {
+          const c = byId.get(s.value);
+          // More members here than the server counted: the name is from another run.
+          if (!c?.label || c.size < s.count) return { ...s, label: `Community ${s.value}` };
+          return { ...s, label: c.label, detail: domainMixLine(c) || undefined };
+        }),
+      };
+    }),
+  };
+}
+
+/** The legend's own crossfilter widget and emphasis source. */
+export const LEGEND_WIDGET = 'legend';
+const LEGEND_PREVIEW = 'emph:legend';
+
+/** Ids of the rows whose categorical `column` holds one of `values`. */
+function idsHolding(table: NodeColumns | null, column: string, values: readonly string[]): string[] {
+  const c = table?.columns[column];
+  const id = table?.columns.id;
+  if (!table || id?.type !== 'text' || !c) return [];
+  const wanted = new Set(values);
+  const out: string[] = [];
+  for (let i = 0; i < table.rowCount; i++) {
+    const v = c.type === 'categorical' ? c.dictionary[c.codes[i]] : c.type === 'boolean' && c.values[i] >= 0 ? String(c.values[i] === 1) : undefined;
+    if (table.present[i] && v !== undefined && wanted.has(v)) out.push(id.values[i]!);
+  }
+  return out;
+}
+
+function useLegendActions(legend: LegendModel, shown: boolean): LegendActions {
+  const { store, table, version } = useExploreState();
+  const clause = store.getClause(LEGEND_WIDGET);
+  const pickedColumn = clause?.kind === 'values' ? clause.column : null;
+
+  // The legend was hidden, the colouring changed, or a new run renumbered the communities: a pick that
+  // no row stands for would grey out the whole graph with nothing to click off.
+  useEffect(() => {
+    if (clause?.kind !== 'values' || !table) return;
+    const e = !shown ? undefined : legend.entries.find((x) => x.kind === 'categorical' && x.column === clause.column);
+    const values = e?.kind === 'categorical' ? new Set([...e.swatches.map((s) => s.value), ...(e.otherValues ?? [])]) : null;
+    if (!values || !clause.values.some((v) => values.has(v))) store.setClause(LEGEND_WIDGET, null);
+  }, [legend, shown, table, clause, store]);
+  useEffect(() => () => {
+    writeEmphasis(LEGEND_PREVIEW, HIGHLIGHT_SEARCH_HIT, null);
+    // Without the legend there is no row left to release the pick.
+    if (store.getClause(LEGEND_WIDGET)) store.setClause(LEGEND_WIDGET, null);
+  }, [store]);
+
+  return useMemo<LegendActions>(() => ({
+    picked: (column) => (clause?.kind === 'values' && column === pickedColumn ? clause.values : []),
+    pick: (column, values, add) => {
+      const now = clause?.kind === 'values' && pickedColumn === column ? clause.values : [];
+      const on = values.every((v) => now.includes(v)) && now.length > 0;
+      const rest = now.filter((v) => !values.includes(v));
+      const next = add ? (on ? rest : [...rest, ...values]) : on && rest.length === 0 ? [] : [...values];
+      store.setClause(LEGEND_WIDGET, next.length ? { kind: 'values', column, values: next } : null);
+    },
+    preview: (column, values) => {
+      writeEmphasis(LEGEND_PREVIEW, HIGHLIGHT_SEARCH_HIT, values && idsHolding(table, column, values));
+    },
+    // `version` covers a clause changed elsewhere ("Clear filters")
+  }), [store, table, clause, pickedColumn, version]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 export default GraphLegend;
