@@ -29,7 +29,7 @@
 //! Louvain path's host loops, so NO new CUDA kernels are required.
 
 use super::clustering::safe_download;
-use super::community::modularity_csr;
+use super::community::{modularity_at_resolution, modularity_csr};
 use super::construction::UnifiedGPUCompute;
 use super::types::GpuCommunityOutput;
 use anyhow::{anyhow, Result};
@@ -264,7 +264,7 @@ impl UnifiedGPUCompute {
         let mut seed_comm: Vec<i32> = (0..n0 as i32).collect();
 
         let mut best_labels: Vec<i32> = orig_to_super.clone();
-        let mut best_modularity = f32::NEG_INFINITY;
+        let mut best_quality = f32::NEG_INFINITY;
         let mut total_iterations = 0u32;
         let mut any_converged = false;
 
@@ -341,21 +341,22 @@ impl UnifiedGPUCompute {
             // Candidate final labels = P community of every original node.
             let composed: Vec<i32> = orig_to_super.iter().map(|&s| p_dense[s as usize]).collect();
             let (composed_dense, _) = compact(&composed);
-            let modularity = modularity_csr(
+            let quality = modularity_at_resolution(
                 &composed_dense,
                 &offsets_host0,
                 &indices_host0,
                 &weights_host0,
                 &degrees_host0,
                 total_weight,
+                resolution,
             );
 
             if level_converged {
                 any_converged = true;
             }
-            let improved_level = modularity > best_modularity + 1e-6;
-            if modularity > best_modularity {
-                best_modularity = modularity;
+            let improved_level = quality > best_quality + 1e-6;
+            if quality > best_quality {
+                best_quality = quality;
                 best_labels = composed_dense.clone();
             }
 
@@ -460,15 +461,24 @@ impl UnifiedGPUCompute {
         let (labels, sizes) = compact_with_sizes(&best_labels);
         let num_communities = sizes.len();
 
+        let modularity = modularity_csr(
+            &labels,
+            &offsets_host0,
+            &indices_host0,
+            &weights_host0,
+            &degrees_host0,
+            total_weight,
+        );
+
         info!(
             "GPU Leiden (multi-level): {} communities, modularity={:.4}, iterations={}, converged={}",
-            num_communities, best_modularity, total_iterations, any_converged
+            num_communities, modularity, total_iterations, any_converged
         );
 
         Ok((
             labels,
             num_communities,
-            best_modularity,
+            modularity,
             total_iterations,
             sizes,
             any_converged,

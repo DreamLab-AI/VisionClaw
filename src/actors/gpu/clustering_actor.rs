@@ -357,8 +357,8 @@ impl ClusteringActor {
         let actual_modularity = modularity;
 
         // ADR-031 D1 modularity gate: a partition below Q=0.3 has no meaningful
-        // community structure (it is statistical noise). Fail closed — leave every
-        // node at community_id=0 rather than publishing a spurious partition. The
+        // community structure (it is statistical noise). Reject it and leave the last
+        // accepted partition in place rather than publishing a spurious one. The
         // GPU-returned `modularity` is computed on the ORIGINAL graph with the final
         // labels and is authoritative.
         //
@@ -375,14 +375,16 @@ impl ClusteringActor {
                 .collect();
             if let Ok(mut map) = analytics_map.write() {
                 accepted = apply_modularity_gate(&mut map, &node_ids, &ranks, modularity);
-                // ADR-2206: record the run as the wire now carries it (post-gate ids), so
-                // communities keep a stable identity and clients can tell runs apart.
-                let published: Vec<(u32, u32)> = node_ids
-                    .iter()
-                    .map(|&id| (id, map.get(&id).map_or(0, |a| a.community_id)))
-                    .collect();
-                published_run = Some(published);
                 if accepted {
+                    // ADR-2206: record the run as the wire now carries it, so communities keep
+                    // a stable identity and clients can tell runs apart. A rejected run leaves
+                    // the wire, and so the generation, as they were.
+                    published_run = Some(
+                        node_ids
+                            .iter()
+                            .map(|&id| (id, map.get(&id).map_or(0, |a| a.community_id)))
+                            .collect(),
+                    );
                     info!(
                         "ClusteringActor: Populated node_analytics with community assignments for {} nodes (modularity {:.4})",
                         node_labels.len(), modularity
@@ -390,7 +392,7 @@ impl ClusteringActor {
                 } else {
                     info!(
                         "ClusteringActor: community partition rejected (modularity {:.4} < {:.2}); \
-                         node_analytics.community_id reset to 0",
+                         the last accepted partition stays",
                         modularity, MODULARITY_GATE
                     );
                 }
@@ -1004,7 +1006,7 @@ fn build_communities(
 
 /// ADR-031 D1: a partition whose Newman modularity is below this threshold has no
 /// meaningful community structure (it is statistical noise), so it is rejected and
-/// every node is left at `community_id = 0`. Strict `<`, so exactly 0.30 accepts.
+/// the last accepted partition stays. Strict `<`, so exactly 0.30 accepts.
 pub(crate) const MODULARITY_GATE: f32 = 0.3;
 
 /// Minimum GPU node count below which any clustering run is refused outright.
@@ -1116,9 +1118,10 @@ fn gpu_position_spread(
     (read(&uc.pos_in_x), read(&uc.pos_in_y), read(&uc.pos_in_z))
 }
 
-/// The effect of a finished community run on the analytics map (ADR-031 D1 + D3). Every entry's
-/// `community_id` is cleared first; then, when `modularity >= MODULARITY_GATE`, node
-/// `node_ids[i]` gets `labels[i] + 1` and the older grouping in `cluster_id` is cleared.
+/// The effect of a finished community run on the analytics map (ADR-031 D1 + D3). A partition
+/// with `modularity < MODULARITY_GATE` is rejected and changes nothing, so the last accepted
+/// grouping stays on screen. An accepted one replaces every `community_id`, with node
+/// `node_ids[i]` getting `labels[i] + 1`, and clears the older grouping in `cluster_id`.
 /// Returns whether the partition was accepted.
 ///
 /// Labels count from 0 and the wire reserves 0 for "in no community", hence the `+ 1`; a
@@ -1130,13 +1133,11 @@ pub(crate) fn apply_modularity_gate(
     labels: &[i32],
     modularity: f32,
 ) -> bool {
-    for entry in map.values_mut() {
-        entry.community_id = 0;
-    }
     if modularity < MODULARITY_GATE {
         return false;
     }
     for entry in map.values_mut() {
+        entry.community_id = 0;
         entry.cluster_id = 0;
     }
     for (&node_id, &label) in node_ids.iter().zip(labels.iter()) {
@@ -1175,11 +1176,16 @@ mod gate_tests {
     }
 
     #[test]
-    fn rejects_below_gate_and_resets_all_to_zero() {
+    fn rejects_below_gate_and_keeps_the_last_accepted_run() {
         let mut m = map_with(&[10, 20, 30]);
+        for e in m.values_mut() {
+            e.cluster_id = 4;
+        }
         let accepted = apply_modularity_gate(&mut m, &[10, 20, 30], &[1, 1, 2], 0.2999);
         assert!(!accepted);
-        assert!(m.values().all(|e| e.community_id == 0));
+        assert!(m
+            .values()
+            .all(|e| e.community_id == 999 && e.cluster_id == 4));
     }
 
     #[test]
