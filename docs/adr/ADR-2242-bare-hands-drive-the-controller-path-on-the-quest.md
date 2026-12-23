@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
+verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -48,3 +48,9 @@ relates: [ADR-2033, ADR-2134, ADR-2236]
 
 ## Verification
 `rust/src/hand_gesture.rs` unit tests on synthetic joints; `xr-client/tests/unit/test_hand_input.gd` (the real GraphScene driven by synthetic `XRHandTracker`s), `test_headset_config.gd` and `test_xr_config.gd`. Images: `tests/visual/hands_capture.gd`. The arm64 library was built, and the export wrote its manifest and stopped at Gradle for want of the Android SDK. **Partial** because no APK exists and no headset has run any of this.
+
+## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
+
+The review of this record's first implementation: decisions 2 and 3 above now state the raised-hand, near-panel, edge and focus rules. The thresholds are still unmeasured on people.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
