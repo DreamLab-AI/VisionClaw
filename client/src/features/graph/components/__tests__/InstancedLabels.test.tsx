@@ -96,6 +96,17 @@ describe('InstancedLabels', () => {
     expect(drawn().startsWith('Title1')).toBe(true);
   });
 
+  it('keeps the lowest detail line of a selected node above the node', async () => {
+    await mount();
+    highlightMask.setEmphasis('selection', HIGHLIGHT_SELECTED, ['1']);
+    tick();
+    const g = live.geometry as THREE.InstancedBufferGeometry;
+    const nodeY = positions.current[1];
+    const n = drawn().indexOf('Title', 1) > 0 ? drawn().indexOf('Title', 1) : g.instanceCount;
+    const bottoms = Array.from({ length: n }, (_, i) => g.getAttribute('aLabelPos').getY(i) + g.getAttribute('aLocalOffset').getY(i));
+    expect(Math.min(...bottoms)).toBeGreaterThan(nodeY);
+  });
+
   it('keeps the glyphs drawn, on their nodes, through a camera move', async () => {
     await mount();
     const g = live.geometry as THREE.InstancedBufferGeometry;

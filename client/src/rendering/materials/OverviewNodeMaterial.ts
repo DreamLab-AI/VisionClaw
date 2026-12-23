@@ -68,6 +68,13 @@ export const SPRITE_RIM_FULL_PX = 10;
 /** Halo size multiple (the bloom source is wider than the sprite). */
 export const HALO_SCALE = 2.5;
 
+/**
+ * Least diameter (CSS px) of the ring round the selected or hovered node. In the
+ * halo pass that node is drawn in front of everything, so it can be found under
+ * its neighbours and at any distance.
+ */
+export const FOCAL_RING_PX = 40;
+
 /** The sprite material (TSL; WebGPURenderer compiles it for either backend). */
 export async function createTslOverviewNodeMaterial(
   uniforms: OverviewNodeUniforms,
@@ -78,7 +85,7 @@ export async function createTslOverviewNodeMaterial(
   const T = (await import('three/tsl')) as any;
   const {
     Fn, float, int, vec3, vec4, ivec2, uniform, instancedBufferAttribute, positionGeometry,
-    cameraViewMatrix, cameraProjectionMatrix, varyingProperty, select, clamp, mix, dot, length, smoothstep,
+    cameraViewMatrix, cameraProjectionMatrix, varyingProperty, select, clamp, max, mix, dot, length, smoothstep,
     Discard, If,
   } = T;
   const halo = uniforms.uHalo.value > 0.5;
@@ -99,6 +106,7 @@ export async function createTslOverviewNodeMaterial(
   const vAlpha = varyingProperty('float', 'vOnAlpha');
   const vCorner = varyingProperty('vec2', 'vOnCorner');
   const vSize = varyingProperty('float', 'vOnSize');
+  const vFocal = varyingProperty('float', 'vOnFocal');
 
   const vertex = Fn(() => {
     const i = int(aIndex.add(0.5));
@@ -124,6 +132,12 @@ export async function createTslOverviewNodeMaterial(
     if (halo) {
       size.mulAssign(HALO_SCALE);
       alpha.assign(select(emph, float(0.6), float(0)));
+      const focal = p.w.greaterThan(2.5); // LEVEL_FOCAL
+      vFocal.assign(select(focal, float(1), float(0)));
+      If(focal, () => {
+        size.assign(max(size, float(FOCAL_RING_PX)));
+        clip.z.assign(clip.w.mul(0.0005));
+      });
     }
     clip.xy.addAssign(positionGeometry.xy.mul(size.mul(0.5)).div(u.res.mul(0.5)).mul(clip.w));
     vColor.assign(col);
@@ -141,7 +155,9 @@ export async function createTslOverviewNodeMaterial(
       // Premultiplied: the halo blends with `max` (below), which applies no alpha
       // weighting of its own, so the falloff has to be in the colour.
       const ha = vAlpha.mul(float(1).sub(smoothstep(0, 1, r)));
-      return vec4(vColor.mul(ha), ha);
+      const px = float(2).div(max(vSize, 1)); // one pixel, in units of r
+      const ring = vFocal.mul(float(1).sub(smoothstep(px.mul(2.5), px.mul(3.5), float(1).sub(r)))).mul(smoothstep(0, px, float(1).sub(r)));
+      return vec4(max(vColor.mul(ha), vec3(ring)), max(ha, ring));
     }
     const a = vAlpha.mul(float(1).sub(smoothstep(0.85, 1, r)));
     // A sprite of a few pixels is mostly rim, so the dark rim would hide its

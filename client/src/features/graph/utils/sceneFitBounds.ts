@@ -356,7 +356,7 @@ export interface LabelRoom { side: number; top: number; bottom: number }
 /** Room kept clear around fitted points, CSS px: a label is centred above its node. */
 export const FIT_LABEL_ROOM: LabelRoom = { side: 84, top: 36, bottom: 14 };
 /** The same round a selection: the camera is close, so labels draw larger, and the node's own has detail lines. */
-export const FOCUS_LABEL_ROOM: LabelRoom = { side: 150, top: 72, bottom: 44 };
+export const FOCUS_LABEL_ROOM: LabelRoom = { side: 150, top: 104, bottom: 44 };
 /** Most of a small free rectangle the label room may take, per side. */
 const FIT_ROOM_MAX = 0.25;
 /** Nearest the points fit puts the camera to the closest point. */
