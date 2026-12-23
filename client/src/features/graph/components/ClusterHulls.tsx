@@ -1,17 +1,17 @@
-import { getDomainColor, DEFAULT_DOMAIN_COLOR as DEFAULT_COLOR } from '../utils/domainColors';
+import { DEFAULT_DOMAIN_COLOR as DEFAULT_COLOR } from '../utils/domainColors';
 import React, { useRef, useMemo, useEffect, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import { ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET } from '../../analytics/analyticsLayout';
-import { communityHsl } from '../state/analyticColours';
+import { clusterColours, communityColours, GROUP_OTHER } from '../state/groupColours';
 import { Html } from '@react-three/drei';
 import { writeEmphasis } from '../explore/filterRegistry';
 import { HIGHLIGHT_SEARCH_HIT } from '../state/highlightMask';
 import {
   domainMixLine, localCommunityCounts,
-  partitionSignature, planCommunityLayers, stableHslFor,
+  partitionSignature, planCommunityLayers, stableIdsOf,
   type CommunityLabelEntry,
 } from '../utils/communityLabels';
 import { useCommunityLabels } from '../utils/useCommunityLabels';
@@ -59,32 +59,24 @@ const SPATIAL_TARGET_CELLS = 96;
 
 // ADR-031 D6: the label/domain cluster-key fabrication heuristic was removed.
 // Hulls now group strictly by server-provided cluster_id; unclustered nodes
-// get no hull. The numeric cluster palette below colours the server clusters.
+// get no hull. Colours come from the shared group rule (state/groupColours.ts).
 
-// GPU cluster palette for numeric cluster IDs
-const GPU_CLUSTER_COLORS = [
+/** Colours of the opt-in spatial-grid regions, by rank. */
+const SPATIAL_COLORS = [
   '#4FC3F7', '#81C784', '#FFB74D', '#CE93D8', '#FFD54F',
   '#EF5350', '#4DB6AC', '#FF7043', '#78909C', '#AED581',
   '#F48FB1', '#80DEEA', '#FFCC80', '#B39DDB', '#A5D6A7',
   '#90CAF9', '#FFAB91', '#80CBC4', '#FFF176', '#E6EE9C',
 ];
 
-function getDomainHullColor(domain: string): string {
-  // Handle GPU cluster IDs (cluster-1, cluster-2, etc.)
-  const clusterMatch = domain.match(/^cluster-(\d+)$/);
-  if (clusterMatch) {
-    const idx = parseInt(clusterMatch[1], 10) % GPU_CLUSTER_COLORS.length;
-    return GPU_CLUSTER_COLORS[idx];
-  }
-  return getDomainColor(domain);
-}
-
-// ADR-031 D6: Louvain community hull colour, the community node colour
-// (state/analyticColours.communityHsl), so a hull and its member nodes read as
-// the same region.
-const _communityHullColor = new THREE.Color();
-function getCommunityHullColor(communityId: number): string {
-  return `#${_communityHullColor.setHSL(...communityHsl(communityId)).getHexString()}`;
+/**
+ * Hull colour of a cluster or community. Both groupings draw on one palette, so
+ * a hull stays grey while the nodes are coloured by the other grouping: a blue
+ * cluster around nodes of the blue community would claim they are the same.
+ */
+function hullColour(kind: 'cluster' | 'community', id: number, colorScheme: string): string {
+  if (colorScheme === (kind === 'cluster' ? 'community' : 'cluster')) return GROUP_OTHER;
+  return (kind === 'cluster' ? clusterColours : communityColours).css(id);
 }
 
 interface ClusterPoint {
@@ -233,6 +225,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   // ---- Early exit if feature is disabled ----
   // ADR-2189 merge A: hulls follow visualisation.clusterHulls.enabled only
   // (Show Clusters is retired; colour by cluster is the colour scheme).
+  const colorScheme = String(settings?.visualisation?.graphs?.knowledge?.nodes?.colorScheme ?? 'type');
   const clusterHullsEnabled = settings?.visualisation?.clusterHulls?.enabled;
   const enabled = clusterHullsEnabled;
   const opacity = settings?.visualisation?.clusterHulls?.opacity ?? 0.08;
@@ -273,6 +266,8 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
 
   const signature = useMemo(() => partitionSignature(localCounts), [localCounts]);
   const labels = useCommunityLabels(!!enabled, signature);
+  // The names carry the stable ids that community colours hang on.
+  useEffect(() => { if (labels) communityColours.setStableIds(stableIdsOf(labels)); }, [labels]);
 
   const layers = useMemo(() => {
     const a = analyticsRef.current;
@@ -327,7 +322,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (!(clusterId > 0)) continue;
         const key = `cluster-${clusterId}`;
         let arr = map.get(key);
-        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, getDomainHullColor(key)); }
+        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, hullColour('cluster', clusterId, colorScheme)); }
         arr.push(node.id);
       }
       return { map, colorByKey };
@@ -340,8 +335,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
       for (const e of layers.hulls) {
         const key = `community-core-${e.communityId}`;
         map.set(key, e.coreIds.map(String));
-        _communityHullColor.setHSL(...stableHslFor(e));
-        colorByKey.set(key, `#${_communityHullColor.getHexString()}`);
+        colorByKey.set(key, hullColour('community', e.communityId, colorScheme));
       }
       return { map, colorByKey };
     }
@@ -364,7 +358,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         if (!(communityId > 0)) continue;
         const key = `community-${communityId}`;
         let arr = map.get(key);
-        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, getCommunityHullColor(communityId)); }
+        if (!arr) { arr = []; map.set(key, arr); colorByKey.set(key, hullColour('community', communityId, colorScheme)); }
         arr.push(node.id);
       }
       return { map, colorByKey };
@@ -390,7 +384,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
     // Spatial clusters carry no semantic key; hullEntries colours them by rank.
     return { map: buildSpatialClusters(pts, SPATIAL_TARGET_CELLS), colorByKey };
     // Deps intentionally narrowed; react-hooks/exhaustive-deps is not enforced in this config.
-  }, [nodes, nodeIdToIndexMap, nodePositionsRef, tick, settings?.visualisation?.clusterHulls?.spatialFallback, settings?.visualisation?.clusterHulls?.communityFallback, layers]);
+  }, [nodes, nodeIdToIndexMap, nodePositionsRef, tick, settings?.visualisation?.clusterHulls?.spatialFallback, settings?.visualisation?.clusterHulls?.communityFallback, layers, colorScheme]);
 
   // ---- Build hull geometries from current positions ----
   const hullEntries = useMemo(() => {
@@ -439,7 +433,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         // rank from the palette so neighbouring regions stay visually separable.
         // Real cluster_id / domain hulls keep their semantic colour.
         const color = key.startsWith('sp-')
-          ? GPU_CLUSTER_COLORS[rank % GPU_CLUSTER_COLORS.length]
+          ? SPATIAL_COLORS[rank % SPATIAL_COLORS.length]
           : (colorByKey.get(key) ?? DEFAULT_COLOR);
         entries.push({ key, color, geometry });
       }
@@ -540,8 +534,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
         </mesh>
       ))}
       {labelAnchors.map(({ entry, at }) => {
-        _communityHullColor.setHSL(...stableHslFor(entry));
-        const colour = `#${_communityHullColor.getHexString()}`;
+        const colour = communityColours.css(entry.communityId);
         return (
           <Html portal={overlayPortal} key={`label-${entry.communityId}`} position={at} center distanceFactor={400} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
             <div data-testid="community-label" style={{ color: colour, textAlign: 'center', whiteSpace: 'nowrap', textShadow: '0 0 4px #000', font: '600 13px system-ui, sans-serif' }}>

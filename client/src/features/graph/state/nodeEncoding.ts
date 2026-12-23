@@ -10,8 +10,9 @@
  * hands knowledge nodes to it (`knowledgeBaseColour`), and its scale is
  * `computeNodeScale(...) * nodeSize`, as GemNodes sizes gems. It covers the
  * anomaly overlay, the community / cluster / centrality analytic schemes (the
- * formulas in `analyticColours.ts`, each falling through when the node has no
- * value), and the type / domain / base
+ * rules in `groupColours.ts` and `analyticColours.ts`; centrality falls through
+ * when the node has no value, the group schemes only while no group exists), and
+ * the type / domain / base
  * schemes with their authority + connection modulation. It leaves to the renderer
  * the overlays that are not node attributes: the `cycles` and `sssp` schemes, an
  * on-demand SSSP result, ontology / agent populations, timeline tint and
@@ -33,7 +34,8 @@ import {
   ANALYTICS_CENTRALITY_OFFSET,
 } from '../../analytics/analyticsLayout';
 import { type NodeIndexResolver, sharedNodeIndexResolver, slotCountFor } from './nodeIndex';
-import { anomalyRgb, centralityHsl, clusterHsl, communityHsl } from './analyticColours';
+import { anomalyRgb, centralityHsl } from './analyticColours';
+import { clusterColours, communityColours } from './groupColours';
 
 /** The `visualisation.graphs.knowledge.nodes.colorScheme` values. */
 export type NodeColorScheme =
@@ -92,9 +94,9 @@ function defaultColor(node: GraphNode, index: number, ctx: EncodingContext, out:
       return;
     }
     const community = a[b + ANALYTICS_COMMUNITY_OFFSET];
-    if (scheme === 'community' && community > 0) { out.setHSL(...communityHsl(community)); return; }
+    if (scheme === 'community' && communityColours.active) { communityColours.paint(community, out); return; }
     const cluster = a[b + ANALYTICS_CLUSTER_OFFSET];
-    if (scheme === 'cluster' && cluster > 0) { out.setHSL(...clusterHsl(cluster)); return; }
+    if (scheme === 'cluster' && clusterColours.active) { clusterColours.paint(cluster, out); return; }
     const centrality = a[b + ANALYTICS_CENTRALITY_OFFSET];
     if (scheme === 'centrality' && centrality > 0) {
       out.setHSL(...centralityHsl(centrality / (ctx.maxCentrality || 1)));

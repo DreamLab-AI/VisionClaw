@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { communityColours } from '../../state/groupColours';
 import * as THREE from 'three';
 import { buildNodeColumns } from '../tableSchema';
 import {
@@ -116,16 +117,18 @@ describe("legend for colorBy 'scheme' (today's look)", () => {
     expect(e.note).toMatch(/authority/);
   });
 
-  it('community: the default scheme hue per community, unassigned rows labelled', () => {
+  it('community: the shared group colours, unassigned rows labelled', () => {
+    communityColours.setCounts(new Map([[3, 2], [7, 1]]));
     const a = new Float32Array(nodes.length * ANALYTICS_STRIDE);
     a[0 * ANALYTICS_STRIDE + 2] = 3; a[1 * ANALYTICS_STRIDE + 2] = 3; a[2 * ANALYTICS_STRIDE + 2] = 7;
     const t = buildNodeColumns(nodes, { indexMap, analytics: a });
     const [e] = createSchemeLegend(t, 'community');
     if (e.kind !== 'categorical') throw new Error('categorical');
     expect(e.swatches.map((s) => [s.value, s.count])).toEqual([['3', 2], ['7', 1]]);
-    expect(e.swatches[0].color).toBe(`#${new THREE.Color().setHSL(((3 * 83) % 360) / 360, 0.65, 0.5).getHexString()}`);
+    expect(e.swatches[0].color).toBe(communityColours.css(3));
     expect(e.nullLabel).toBe('Unassigned');
     expect(e.nulls).toBe(9);
+    communityColours.clear();
   });
 
   it('type and centrality have entries; base, sssp and cycles have none', () => {

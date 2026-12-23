@@ -7,7 +7,6 @@
  * `GET /api/analytics/communities/labels` (docs/PROTOCOL-registry.md).
  */
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
-import { communityHsl } from '../state/analyticColours';
 
 export interface DomainShare { domain: string; share: number }
 export interface Exemplar { id: number; label: string }
@@ -15,7 +14,7 @@ export interface Exemplar { id: number; label: string }
 export interface CommunityLabelEntry {
   /** The id on the wire (`community_id`) for the run the labels describe. */
   communityId: number;
-  /** Stable across detection runs (Jaccard match); colours key on this. */
+  /** Stable across detection runs (Jaccard match); colours key on this (state/groupColours.ts). */
   stableId: number;
   /** Members the caller may see; equals the client's own count when fresh. */
   size: number;
@@ -141,9 +140,9 @@ export function planCommunityLayers(
   return out;
 }
 
-/** Hull and label colour: keyed on the stable id so it survives a re-run. */
-export function stableHslFor(entry: Pick<CommunityLabelEntry, 'stableId' | 'communityId'>): ReturnType<typeof communityHsl> {
-  return communityHsl(entry.stableId > 0 ? entry.stableId : entry.communityId);
+/** Stable id per wire id, the key community colours hang on. */
+export function stableIdsOf(labels: CommunityLabelsResponse | null): Map<number, number> {
+  return new Map((labels?.communities ?? []).map((c) => [c.communityId, c.stableId]));
 }
 
 /** Centroid of the points `ids` map to in `positions` (xyz triples); null if none resolve. */

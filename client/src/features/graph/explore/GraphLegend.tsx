@@ -64,14 +64,14 @@ const Section: React.FC<{ entry: LegendEntry }> = ({ entry }) => {
           ))}
           {entry.other > 0 && (
             <li style={css.row}>
-              <span style={css.swatch(OTHER_COLOR)} aria-hidden="true" />
+              <span style={css.swatch(entry.otherColor ?? OTHER_COLOR)} aria-hidden="true" />
               <span style={css.value}>Other</span>
               <span style={css.count}>{nf.format(entry.other)}</span>
             </li>
           )}
           {entry.nulls > 0 && (
             <li style={css.row}>
-              <span style={css.swatch(NULL_COLOR)} aria-hidden="true" />
+              <span style={css.swatch(entry.nullColor ?? NULL_COLOR)} aria-hidden="true" />
               <span style={css.value}>{entry.nullLabel ?? 'No value'}</span>
               <span style={css.count}>{nf.format(entry.nulls)}</span>
             </li>

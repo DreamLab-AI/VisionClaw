@@ -8,8 +8,8 @@
  * Palettes follow the repo's conventions:
  *  - `domain` / `source_domain` use `getDomainColor`, so colour-by-domain matches
  *    today's knowledge look and the hulls;
- *  - wire `community` / `cluster` use the default encoder's golden-angle hue
- *    formulas (nodeEncoding.ts), so the analytics schemes and the column agree;
+ *  - wire `community` / `cluster` use the shared group rule (state/groupColours.ts),
+ *    so the analytics schemes, the column and the hulls agree;
  *  - other categoricals take the DOMAIN_COLORS Material-300 family in frequency
  *    order, with a neutral "other" past the palette;
  *  - ordered categoricals (maturity), numeric and temporal columns take a
@@ -30,7 +30,8 @@ import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { NodeEncoder, EncodingContext } from '../state/nodeEncoding';
 import { DEFAULT_NODE_ENCODER, isSchemeColorBy } from '../state/nodeEncoding';
 import { ANALYTICS_STRIDE } from '../../analytics/analyticsLayout';
-import { centralityHsl, clusterHsl, communityHsl } from '../state/analyticColours';
+import { centralityHsl } from '../state/analyticColours';
+import { clusterColours, communityColours, GROUP_NONE, GROUP_OTHER, type GroupColours } from '../state/groupColours';
 import { DEFAULT_DOMAIN_COLOR, getDomainColor } from '../utils/domainColors';
 import { getTypeColor } from '../hooks/useGraphNodeColors';
 import {
@@ -88,6 +89,7 @@ interface LegendCommon {
 
 export type LegendEntry =
   | (LegendCommon & { channel: 'color'; kind: 'categorical'; column: string; swatches: LegendSwatch[]; other: number; nulls: number;
+      /** Colours of the "other" and no-value rows (default OTHER_COLOR, NULL_COLOR). */ otherColor?: string; nullColor?: string;
       /** Label of the no-value row (default "No value"). */ nullLabel?: string })
   | (LegendCommon & { channel: 'color' | 'size'; kind: 'sequential'; column: string; temporal: boolean; min: number; max: number; nulls: number;
       /** CSS gradient of the ramp (default: the sequential ramp). */ gradient?: string });
@@ -148,8 +150,22 @@ const normalise = (v: number, lo: number, hi: number) => (hi > lo ? (v - lo) / (
 
 interface ColorPart { color: NodeEncoder['color']; legend: LegendEntry }
 
+/** The shared colour rule of a wire group column, or null for any other column. */
+function groupColoursOf(def: ColumnDef): GroupColours | null {
+  if (def.source.from !== 'wire') return null;
+  return def.name === 'community' ? communityColours : def.name === 'cluster' ? clusterColours : null;
+}
+
 function categoricalColor(table: NodeColumns, def: ColumnDef): ColorPart {
   const name = def.name;
+  const groups = groupColoursOf(def);
+  if (groups) {
+    const read = accessor(def);
+    return {
+      color: (node, idx, ctx, out) => { groups.paint(Number(read(node, idx, ctx)), out); },
+      legend: { ...groupLegend(table, name, groups), title: undefined },
+    };
+  }
   const get = accessor(def);
   const c = table.columns[name];
   // counts per value over delivered rows
@@ -193,10 +209,6 @@ function categoricalColor(table: NodeColumns, def: ColumnDef): ColorPart {
   let colorOf: (v: string) => string;
   if (name === 'domain' || name === 'source_domain') {
     colorOf = (v) => getDomainColor(v);
-  } else if (def.source.from === 'wire' && name === 'community') {
-    colorOf = (v) => hslHex(...communityHsl(Number(v)));
-  } else if (def.source.from === 'wire' && name === 'cluster') {
-    colorOf = (v) => hslHex(...clusterHsl(Number(v)));
   } else {
     const assigned = new Map(ranked.slice(0, CATEGORICAL_PALETTE.length).map(([v], i) => [v, CATEGORICAL_PALETTE[i]]));
     colorOf = (v) => assigned.get(v) ?? OTHER_COLOR;
@@ -315,15 +327,31 @@ function categoryCounts(table: NodeColumns, name: string, fallback?: string): { 
 
 function schemeCategorical(
   table: NodeColumns, column: string, title: string, colorOf: (v: string) => string,
-  opts: { fallback?: string; note?: string; nullLabel?: string } = {},
+  opts: { fallback?: string; note?: string } = {},
 ): LegendEntry {
   const { counts, nulls } = categoryCounts(table, column, opts.fallback);
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return {
-    channel: 'color', kind: 'categorical', column, title, note: opts.note, nullLabel: opts.nullLabel,
+    channel: 'color', kind: 'categorical', column, title, note: opts.note,
     swatches: ranked.slice(0, LEGEND_MAX_SWATCHES).map(([value, count]) => ({ value, color: colorOf(value), count })),
     other: ranked.slice(LEGEND_MAX_SWATCHES).reduce((s, [, n]) => s + n, 0),
     nulls,
+  };
+}
+
+/** Legend rows of a wire group column: one per coloured group, the rest under "Other". */
+function groupLegend(
+  table: NodeColumns, column: string, groups: GroupColours,
+): Extract<LegendEntry, { kind: 'categorical' }> {
+  const { counts, nulls } = categoryCounts(table, column);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]));
+  const named = ranked.filter(([v]) => groups.isNamed(Number(v)));
+  return {
+    channel: 'color', kind: 'categorical', column, title: `Colour: ${column === 'cluster' ? 'Cluster' : 'Community'}`,
+    swatches: named.map(([value, count]) => ({ value, color: groups.css(Number(value)), count })),
+    other: ranked.reduce((s, [v, n]) => s + (groups.isNamed(Number(v)) ? 0 : n), 0),
+    otherColor: GROUP_OTHER,
+    nulls, nullLabel: 'Unassigned', nullColor: GROUP_NONE,
   };
 }
 
@@ -351,11 +379,9 @@ export function createSchemeLegend(table: NodeColumns | null, colorScheme: strin
       return [schemeCategorical(table, 'type', 'Colour: Type', (v) => `#${getTypeColor(v).getHexString()}`,
         { note: MODULATION_NOTE })];
     case 'community':
-      return [schemeCategorical(table, 'community', 'Colour: Community',
-        (v) => hslHex(...communityHsl(Number(v))), { note: FALLTHROUGH_NOTE, nullLabel: 'Unassigned' })];
+      return [groupLegend(table, 'community', communityColours)];
     case 'cluster':
-      return [schemeCategorical(table, 'cluster', 'Colour: Cluster',
-        (v) => hslHex(...clusterHsl(Number(v))), { note: FALLTHROUGH_NOTE, nullLabel: 'Unassigned' })];
+      return [groupLegend(table, 'cluster', clusterColours)];
     case 'centrality': {
       const d = numericDomain(table, 'centrality');
       return [{

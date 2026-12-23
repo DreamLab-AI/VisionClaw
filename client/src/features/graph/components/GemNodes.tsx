@@ -32,7 +32,8 @@ import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type 
 import { selectGemLod, createGemLodScratch, cameraMoved, GEM_BUDGET } from '../overview/gemLod';
 import { PositionSnapshot } from '../hooks/edgeBufferPlan';
 import { isOverviewLive } from '../overview/overviewLive';
-import { anomalyRgb, centralityHsl, clusterHsl, communityHsl } from '../state/analyticColours';
+import { anomalyRgb, centralityHsl } from '../state/analyticColours';
+import { clusterColours, communityColours } from '../state/groupColours';
 import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
@@ -528,11 +529,14 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       if (isKnowledge && anomalous) return knowledgeBaseColour(node, nodeIndex, encodingCtxRef.current);
       if (anomalous) return _col.setRGB(...anomalyRgb(anomalyScore));
 
-      // Community (Louvain, wire offset 44): deterministic hue per community.
-      if (!isKnowledge && colorScheme === 'community' && communityId > 0) return _col.setHSL(...communityHsl(communityId));
-
-      // Cluster (DBSCAN/k-means, wire offset 36): golden-angle hue per cluster.
-      if (!isKnowledge && colorScheme === 'cluster' && clusterId > 0) return _col.setHSL(...clusterHsl(clusterId));
+      // Community (wire offset 44) and cluster (wire offset 36): the shared group
+      // rule. An agent in no group keeps its status colour.
+      if (!isKnowledge && colorScheme === 'community' && communityColours.active && (communityId > 0 || mode === 'ontology')) {
+        return communityColours.paint(communityId, _col);
+      }
+      if (!isKnowledge && colorScheme === 'cluster' && clusterColours.active && (clusterId > 0 || mode === 'ontology')) {
+        return clusterColours.paint(clusterId, _col);
+      }
 
       // Centrality (PageRank, normalised, wire offset 48). Scaled by the live
       // maximum so the (tiny, sum-to-1) PageRank values span the full ramp.

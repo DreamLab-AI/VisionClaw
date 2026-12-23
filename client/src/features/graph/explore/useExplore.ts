@@ -18,6 +18,7 @@ import { nodeEncoding as sharedEncoding, type NodeEncoding } from '../state/node
 import { exploreStore, type ExploreStore } from './exploreStore';
 import { createColumnEncoding, createSchemeLegend, type LegendModel } from './columnEncoder';
 import { isSchemeColorBy } from '../state/nodeEncoding';
+import { clusterColours, communityColours } from '../state/groupColours';
 import { createTableBuilder, type TableBuilder } from './tableBuilder';
 
 /** How often the live analytics columns (centrality, community, …) are re-read while mounted. */
@@ -144,6 +145,16 @@ export function useActiveFilterCount(store: ExploreStore = exploreStore): number
 
 // --- encoding --------------------------------------------------------------------
 
+function useGroupColourVersion(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      const offs = [communityColours.subscribe(cb), clusterColours.subscribe(cb)];
+      return () => offs.forEach((off) => off());
+    },
+    () => communityColours.version + clusterColours.version,
+  );
+}
+
 /**
  * Install the column encoder for the colorBy / sizeBy settings and return the
  * legend. Restores the default encoder on unmount or when both are default.
@@ -158,11 +169,13 @@ export function useExploreEncoding(
   const sizeBy = useSettingsStore((s) => s.settings?.visualisation?.graphView?.explore?.sizeBy ?? 'none');
   const colorScheme = useSettingsStore((s) => String(s.settings?.visualisation?.graphs?.knowledge?.nodes?.colorScheme ?? 'type'));
   const { table } = useExploreState(store);
-  const result = useMemo(() => createColumnEncoding(table, colorBy, sizeBy), [table, colorBy, sizeBy]);
+  // Community and cluster colours can change under the same table.
+  const groups = useGroupColourVersion();
+  const result = useMemo(() => createColumnEncoding(table, colorBy, sizeBy), [table, colorBy, sizeBy, groups]);
   // colorBy 'scheme': the legend describes today's look under nodes.colorScheme.
   const legend = useMemo<LegendModel>(() => (isSchemeColorBy(colorBy)
     ? { entries: [...createSchemeLegend(table, colorScheme), ...result.legend.entries] }
-    : result.legend), [colorBy, colorScheme, table, result]);
+    : result.legend), [colorBy, colorScheme, table, result, groups]);
   useEffect(() => {
     encoding.setEncoder(result.encoder);
     return () => { encoding.setEncoder(null); };

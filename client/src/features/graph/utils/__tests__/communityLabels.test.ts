@@ -5,7 +5,7 @@ vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: 
 
 import {
   fetchCommunityLabels, acceptLabels, planCommunityLayers, centroidOf, domainMixLine, localCommunityCounts,
-  partitionSignature, stableHslFor, type CommunityLabelEntry, type CommunityLabelsResponse,
+  partitionSignature, stableIdsOf, type CommunityLabelEntry, type CommunityLabelsResponse,
 } from '../communityLabels';
 
 const entry = (over: Partial<CommunityLabelEntry>): CommunityLabelEntry => ({
@@ -106,9 +106,10 @@ describe('centroid, counts, colour, mix line', () => {
     expect([...counts.entries()]).toEqual([[1, 2], [2, 1]]);
     expect(partitionSignature(counts)).toBe('1:2,2:1');
   });
-  it('colour keys on the stable id, not the run id', () => {
-    expect(stableHslFor({ stableId: 7, communityId: 1 })).toEqual(stableHslFor({ stableId: 7, communityId: 99 }));
-    expect(stableHslFor({ stableId: 0, communityId: 5 })).toEqual(stableHslFor({ stableId: 5, communityId: 1 }));
+  it('maps wire ids to the stable ids colours key on', () => {
+    expect([...stableIdsOf(resp(1, [entry({ communityId: 1, stableId: 7 }), entry({ communityId: 99, stableId: 8 })]))])
+      .toEqual([[1, 7], [99, 8]]);
+    expect(stableIdsOf(null).size).toBe(0);
   });
   it('mix line marks cross-domain', () => {
     const e = entry({ domainMix: [{ domain: 'spatial-computing', share: 0.4 }, { domain: 'ai', share: 0.3 }], crossDomain: true });
