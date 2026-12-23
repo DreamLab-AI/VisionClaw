@@ -32,9 +32,10 @@ export interface WasmSceneEffectsState {
   wisps: WispFieldBridge | null;
   /**
    * Call each frame with delta time and camera position.
+   * `particleDrift` scales the particles' clock only (1 = as simulated).
    * No-op if WASM is not loaded.
    */
-  update: (dt: number, cameraX: number, cameraY: number, cameraZ: number) => void;
+  update: (dt: number, cameraX: number, cameraY: number, cameraZ: number, particleDrift?: number) => void;
 }
 
 interface UseWasmSceneEffectsOptions {
@@ -72,8 +73,8 @@ export function useWasmSceneEffects(
 
   // Stable update function that reads from refs (no re-renders).
   const update = useCallback(
-    (dt: number, cameraX: number, cameraY: number, cameraZ: number) => {
-      particlesRef.current?.update(dt, cameraX, cameraY, cameraZ);
+    (dt: number, cameraX: number, cameraY: number, cameraZ: number, particleDrift = 1) => {
+      particlesRef.current?.update(dt * particleDrift, cameraX, cameraY, cameraZ);
       atmosphereRef.current?.update(dt);
       wispsRef.current?.update(dt, cameraX, cameraY, cameraZ);
     },
