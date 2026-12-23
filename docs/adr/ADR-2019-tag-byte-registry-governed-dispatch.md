@@ -7,8 +7,8 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: eba81532aced55cd53edc37655571a49e3846c04
-verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, src/protocols/binary_settings_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
+verified_commit: ef618c814880098d6f2ec393e543e72253b70df6
+verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
 repo: visionclaw
@@ -318,3 +318,11 @@ Governed-path change since `81e711267`: `xr-client/rust/src/binary_protocol.rs` 
 ## Re-verification — 2026-11-10 (`eba81532a`)
 
 Governed-path change since `7bd25427e`: `xr-client/rust/src/binary_protocol.rs`: `cargo fmt` (`05a057268`, layout only) and the clippy clean-up (`f3d5acc43`), the `stream_live` signal (`:1315`) and `set_local_quality_filter` (`:1749`). No tag byte, opcode constant, dispatch arm or registry entry is allocated or changed; a grep of the diff for `PROTOCOL_`, `OPCODE_`, `MSG_` and hex tag literals returns nothing. Current dispatch anchors: `decode_position_frame_with_sequence` `:671`, `OPCODE_BROADCAST_ACK` `:723`, `MSG_AGENT_ACTION` `:1028`, the agent-action route at the head of `emit_frame` `:2812`. `docs/reference/binary-protocol.md` was rewritten in the same slice (`eba81532a`) to describe only the dispatch this record governs (V5/V3, `0x23`, `0x34`). **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
+
+## Re-verification — 2026-12-23 (`ef618c814`)
+
+- `src/protocols/binary_settings_protocol.rs`, which earlier sections cite, is deleted: no module declared it. The settings `0x05` this record governs is in the built copy, `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` (`:255` written, `:383` read), and `verified_paths` now names that file. The two copies used the same tag values; the built one differs in fixes to delta encoding, compression and non-finite numbers.
+- `src/utils/binary_protocol.rs`: `encode_position_frame` is now the only position encoder and writes the V5 envelope directly. A test compares its bytes with the previous encoder's, and the shared fixtures are pinned to it (`adr_2019_shared_fixture_equivalence`). `MultiplexedMessage`, `ControlFrame` and the `MessageType` values only they used (`0x00`, `0x03`) are removed; nothing sent them. The remaining values are `0x02` (inbound, answered), `0x23` and `0x34`. Unknown position versions are still refused.
+- `0x44` is allocated but staged: `/ws/presence` decodes every binary frame as `0x43`, so an inbound `0x44` is refused. The room actor can encode and fan it out, but only its tests ask it to.
+
+No tag byte is allocated or changed. **Decision unaffected.** Checked by reading the diff and running the server library's `binary_protocol` and `adr_20` tests; no live socket was used.
