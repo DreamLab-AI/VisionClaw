@@ -26,3 +26,8 @@ it('names the config after every import, so the build keeps the colour values', 
   const source = readFileSync(entry, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   expect(source.indexOf('@config')).toBeGreaterThan(source.lastIndexOf('@import'));
 });
+
+it('tells the browser the page is dark, so scrollbars and form controls are not drawn light', async () => {
+  const { css } = await postcss([tailwind()]).process(readFileSync(entry, 'utf8'), { from: entry });
+  expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*dark/);
+}, 60_000);
