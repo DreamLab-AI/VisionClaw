@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bf02b0977792b32dc87101b48db89729d2ae3201
+verified_commit: 280c7c95971cf7b07fa848c3426e3574fb761335
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -297,3 +297,7 @@ The decision holds.
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
 `src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. `src/middleware/rate_limit.rs`: the client key comes from the TCP peer unless a trusted proxy names another; the memory-cloud budget is per user and does not use it. The decision holds.
+
+## Re-verification — 2026-12-23 (`280c7c959`)
+
+Branch `revamp/client-connection`. The one governed change since `bf02b0977` is in `GraphCanvas.tsx`: it mounts `KeepView`, which carries the camera across a rebuild of the canvas after a lost graphics device. `EmbeddingCloudLayer` is mounted as before, with the same setting. Checked by reading the diff.
