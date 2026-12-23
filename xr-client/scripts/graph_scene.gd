@@ -142,14 +142,6 @@ func _log_volumes(delta: float) -> void:
 	print("GraphScene volumes: %s" % " ".join(parts))
 
 
-# True while the overlay volume is drawn: shown and its connection up. The ray,
-# labels, drag, beams and hulls all live in its frame and read its pack slot.
-func _overlay_live() -> bool:
-	var v: Node3D = _volumes.get(OVERLAY_VOLUME, null)
-	var conn: Node = _conn_for_volume(OVERLAY_VOLUME)
-	return v != null and bool(v.visible_state) and conn != null and conn.is_connected_now()
-
-
 # A hidden or offline overlay volume must leave nothing pickable: select its
 # slot and empty it, so the ray, beams and hulls (which read the active slot's
 # render ids) find no node the user cannot see.
@@ -988,8 +980,7 @@ const LABEL_TITLE_FONT: int = 32
 const LABEL_DETAIL_FONT: int = 20
 const LABEL_DETAIL_OFFSET_M: float = 0.028
 # Label overlays with a distance-fade alpha at or below this are treated as not
-# showing: the node's own fade (Rust LABEL_FADE_ALPHA, 30 %) tracks exactly the
-# labels the user can actually read.
+# showing, so their node does not turn see-through either.
 const LABEL_VISIBLE_MIN_A: float = 0.05
 var _label_pool: Array = []                   # Array[Node3D] anchors, each Title+Detail
 var _label_accum: float = 0.0
@@ -1274,8 +1265,8 @@ var _teleport_pulse_applied: bool = false
 @onready var graph_root: Node3D = $GraphRoot
 @onready var nodes_multi: MultiMeshInstance3D = $GraphRoot/NodesMulti
 # Transparent twin of NodesMulti (gem_faded.tres): the nodes whose proximity/grab
-# label is showing are packed here by Rust at 30 % alpha so the co-located text
-# reads through the sphere. Optional — the scene works without it (no fade).
+# label is showing within arm's length are packed here by Rust at 30 % alpha so
+# labels behind the sphere read through it. Optional — the scene works without it (no fade).
 @onready var nodes_faded_multi: MultiMeshInstance3D = get_node_or_null("GraphRoot/NodesFadedMulti")
 @onready var edges_multi: MultiMeshInstance3D = $GraphRoot/EdgesMulti
 # Node halo as camera-facing quads (replaces gem.tres's sphere next_pass).
@@ -1991,114 +1982,166 @@ func _init_label_pool() -> void:
 		_label_pool.append(anchor)
 
 
+# The visible, online volumes whose nodes may be labelled, the focused one first: it has
+# first call on the budget.
+func _label_volumes() -> Array[StringName]:
+	var out: Array[StringName] = []
+	for vid: StringName in ([_focused_volume] as Array[StringName]) + VOLUME_ORDER:
+		if out.has(vid) or not VolumePicker.pickable(_volumes.get(vid, null), _sources.get(vid, null)):
+			continue
+		var client: RefCounted = _sources[vid].conn.client
+		if client != null and client.has_method("nodes_near_masked"):
+			out.append(vid)
+	return out
+
+
+# The VisionClaw volume that draws `node_id`, by its class; the overlay volume when the
+# class is not known.
+func _volume_of_node(node_id: int) -> StringName:
+	var cls: int = _vc_conn.class_of(node_id) if _vc_conn != null else -1
+	if cls >= 0:
+		for vid: StringName in VOLUME_ORDER:
+			if VOLUME_BINDINGS[vid]["conn"] == &"visionclaw" and int(VOLUME_BINDINGS[vid]["mask"]) & (1 << cls):
+				return vid
+	return OVERLAY_VOLUME
+
+
+# One refresh's label candidates. A wire id names a node only within its connection, so
+# the budget ranks rows of this table rather than ids.
+class LabelRows:
+	extends RefCounted
+	var vols: Array[StringName] = []
+	var ids := PackedInt32Array()
+	var _index: Dictionary = {}      # [volume, id] -> row
+
+	func row(vid: StringName, id: int) -> int:
+		var key: Array = [vid, id]
+		if not _index.has(key):
+			_index[key] = ids.size()
+			vols.append(vid)
+			ids.append(id)
+		return _index[key]
+
+
 # Priority-ranked label budget (ADR-2188 D5, ADR-2186): the held, selected and
 # hovered nodes are pinned (always labelled, with their detail line); query
-# variables come next; then the candidates in front of the eye within
-# LabelBudget.LABEL_REACH_M, ranked by Rust (centrality, then degree; greyed-out
-# and unlabelled nodes dropped) and thinned by a coarse angular collision grid,
-# up to LabelBudget.DEFAULT_BUDGET. Runs at LABEL_UPDATE_SEC cadence, not per
-# frame; reuses the pool. Ranked labels show a title only (one draw call each).
+# variables come next; then, for each visible volume, the candidates in front of the
+# eye within LabelBudget.LABEL_REACH_M, ranked by Rust (centrality, then degree;
+# greyed-out and unlabelled nodes dropped). The focused volume's come first, the
+# others take turns. One overlap test and one budget (LabelBudget.DEFAULT_BUDGET)
+# cover all volumes. Runs at LABEL_UPDATE_SEC cadence,
+# not per frame; reuses the pool. Ranked labels show a title only (one draw call each).
 func _update_proximity_labels() -> void:
 	if _label_pool.is_empty():
 		return
-	if _binary_client == null or graph_root == null or not _binary_client.has_method("nodes_near") or not _overlay_live():
-		_hide_all_labels()
-		return
 	var cam: XRCamera3D = _find_xr_camera()
-	if cam == null:
+	var vols: Array[StringName] = _label_volumes()
+	if cam == null or vols.is_empty():
 		_hide_all_labels()
 		return
 	_sync_query_highlight()
 	var cam_xf: Transform3D = cam.global_transform
-	var cam_world: Vector3 = cam_xf.origin
-	var gxf: Transform3D = graph_root.global_transform
-	var cam_server: Vector3 = gxf.affine_inverse() * cam_world
-	# Reach tracks the fit scale: a fixed world-metre reach maps to a larger
-	# server-space radius when the graph is scaled down.
-	var reach_server: float = LabelBudget.LABEL_REACH_M / maxf(_graph_scale, 0.0001)
-	var near: PackedInt32Array = _binary_client.nodes_near(cam_server, reach_server, LabelBudget.CANDIDATES)
-	var overlay_mask: int = int(VOLUME_BINDINGS[OVERLAY_VOLUME]["mask"])
-	# Labels sit in GraphRoot's frame, which is the overlay volume's: a node drawn in
-	# another volume would be labelled in the wrong place. Keep only candidates of
-	# this volume that are in front of the eye; their grid cell feeds the collision test.
-	var cells: Dictionary = {}
-	var candidates := PackedInt32Array()
-	for id: int in near:
-		var cls: int = _vc_conn.class_of(id) if _vc_conn != null else -1
-		if cls >= 0 and not (overlay_mask & (1 << cls)):
-			continue
-		var cell: Variant = LabelBudget.cell_of(cam_xf, gxf * _binary_client.node_position(id), LabelBudget.CELL_RAD * _label_text_scale)
-		if cell == null:
-			continue
-		cells[id] = cell
-		candidates.append(id)
+	var rows := LabelRows.new()
+	var by_volume: Array = []       # one ranked PackedInt32Array of rows per volume
+	for vid: StringName in vols:
+		by_volume.append(_ranked_rows(vid, cam_xf, rows))
 	var pinned := PackedInt32Array()
-	for held: int in _held_ids(OVERLAY_VOLUME):
-		pinned.append(held)
-	if _sel_node >= 0 and _sel_volume == OVERLAY_VOLUME:
-		pinned.append(_sel_node)
-	if HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and _last_targeted_vol == OVERLAY_VOLUME:
-		pinned.append(_last_targeted_id)
+	for hand: int in 2:
+		if _grab_id[hand] != -1 and vols.has(_grab_vol[hand]):
+			pinned.append(rows.row(_grab_vol[hand], _grab_id[hand]))
+	if _sel_node >= 0 and vols.has(_sel_volume):
+		pinned.append(rows.row(_sel_volume, _sel_node))
+	if HighlightWriter.hover_live(_last_targeted_ms, Time.get_ticks_msec()) and vols.has(_last_targeted_vol):
+		pinned.append(rows.row(_last_targeted_vol, _last_targeted_id))
 	var ranked := PackedInt32Array()
 	for mid: int in _query.marked_ids():
-		ranked.append(mid)
-	if _binary_client.has_method("rank_labels"):
-		ranked.append_array(_binary_client.rank_labels(candidates))
-	else:
-		ranked.append_array(candidates)
-	var shown: PackedInt32Array = LabelBudget.select(pinned, ranked, _label_budget, cells)
-	var labelled: PackedInt32Array = PackedInt32Array()
+		var mvol: StringName = _volume_of_node(mid)
+		if vols.has(mvol):
+			ranked.append(rows.row(mvol, mid))
+	if _focused_volume == vols[0]:
+		ranked.append_array(by_volume.pop_front())
+	ranked.append_array(LabelBudget.interleave(by_volume))
+	var shown: PackedInt32Array = LabelBudget.select(pinned, ranked, _label_budget,
+		func(r: int) -> Variant: return _title_rect(rows, r, cam_xf))
+	var near_ids: Dictionary = {}   # connection id -> labelled nodes near the eye
 	for i: int in range(_label_pool.size()):
 		var anchor: Node3D = _label_pool[i]
-		if i >= shown.size():
-			anchor.visible = false
-			continue
-		var node_id: int = shown[i]
-		var is_pinned: bool = pinned.has(node_id)
-		var server_pos: Vector3 = _binary_client.node_position(node_id)
-		var world_pos: Vector3 = gxf * server_pos
-		anchor.global_position = world_pos
-		anchor.visible = true
-		var title: Label3D = anchor.get_node("Title")
-		var detail: Label3D = anchor.get_node("Detail")
-		# Prefix a query variable's label with its ?vN badge so a marked node reads
-		# as the variable it stands for.
-		var vlabel: String = _query.var_name(node_id)
-		var base_label: String = _binary_client.label_of(node_id)
-		if base_label.is_empty():
-			base_label = "#%d" % node_id
-		if vlabel != "":
-			title.text = "%s  %s" % [vlabel, base_label]
-		else:
-			title.text = base_label
-		# Fold badge: a representative shows "(+N)" for the members collapsed into it.
-		if _binary_client.has_method("fold_badge_of"):
-			var badge: int = _binary_client.fold_badge_of(node_id)
-			if badge > 0:
-				title.text += "  (+%d)" % badge
-		# Detail line only on pinned labels (selected / hovered / held), so a ranked
-		# label is one draw call. Agent task line (ADR-140, Pillar 3 / P4) wins.
-		var d: String = ""
-		if is_pinned:
-			d = _binary_client.detail_of(node_id)
-			if _binary_client.has_method("agent_task"):
-				var task: String = _binary_client.agent_task(node_id)
-				if task != "":
-					d = "⚙ %s" % task
-		detail.text = d
-		detail.visible = d != ""
-		# Fade with distance; pinned labels and query variables are always fully shown.
-		var a: float = 1.0
-		if not is_pinned and not _query.is_marked(node_id):
-			a = LabelBudget.fade(cam_world.distance_to(world_pos))
-		title.modulate = Color(1.0, 1.0, 1.0, a)
-		detail.modulate = Color(0.8, 0.85, 0.95, a)
-		# The node's own see-through fade (Rust LABEL_FADE_ALPHA) is for text sitting
-		# inside a near sphere: only pinned labels and those within SPHERE_FADE_M get
-		# it, so the ranked overview hubs further out stay opaque.
-		if a > LABEL_VISIBLE_MIN_A and (is_pinned or cam_world.distance_to(world_pos) <= LabelBudget.SPHERE_FADE_M):
-			labelled.append(node_id)
-	_set_labelled_nodes(labelled)
+		anchor.visible = i < shown.size()
+		if anchor.visible:
+			var r: int = shown[i]
+			_place_label(anchor, rows.vols[r], rows.ids[r], pinned.has(r), cam_xf, near_ids)
+	for cid: StringName in _conns:
+		_set_labelled_nodes(_conns[cid], near_ids.get(cid, PackedInt32Array()))
+
+
+# `vid`'s label candidates near the eye in priority order, as rows of `rows`.
+func _ranked_rows(vid: StringName, cam_xf: Transform3D, rows: LabelRows) -> PackedInt32Array:
+	var src = _sources[vid]
+	var client: RefCounted = src.conn.client
+	var xf: Transform3D = _content_xf(vid)
+	# Reach is in world metres; graph space is scaled by the volume's own fit.
+	var reach: float = LabelBudget.LABEL_REACH_M / maxf(_uniform_scale(xf), 1.0e-6)
+	var near: PackedInt32Array = client.nodes_near_masked(xf.affine_inverse() * cam_xf.origin, reach, LabelBudget.CANDIDATES, int(src.mask))
+	var out := PackedInt32Array()
+	for id: int in client.rank_labels(near):
+		out.append(rows.row(vid, id))
+	return out
+
+
+# Where row `r`'s title would print, as an angular Rect2; null when out of view.
+func _title_rect(rows: LabelRows, r: int, cam_xf: Transform3D) -> Variant:
+	var src = _sources[rows.vols[r]]
+	var id: int = rows.ids[r]
+	var at: Vector3 = LabelBudget.stand_off(_content_xf(rows.vols[r]) * src.position_of(id), src.drawn_radius_of(id), cam_xf, _label_text_scale)
+	return LabelBudget.rect_of(cam_xf, at, src.conn.client.label_of(id).length(), _label_text_scale)
+
+
+# Fills one pooled anchor for node `node_id` of volume `vid` and stands it clear of the
+# node's sphere. Adds the node to `near_ids` when its sphere should turn see-through.
+func _place_label(anchor: Node3D, vid: StringName, node_id: int, is_pinned: bool, cam_xf: Transform3D, near_ids: Dictionary) -> void:
+	var src = _sources[vid]
+	var client: RefCounted = src.conn.client
+	var cid: StringName = VOLUME_BINDINGS[vid]["conn"]
+	var is_vc: bool = cid == &"visionclaw"
+	var title: Label3D = anchor.get_node("Title")
+	var detail: Label3D = anchor.get_node("Detail")
+	var text: String = client.label_of(node_id)
+	if text.is_empty():
+		text = "#%d" % node_id
+	# Prefix a query variable's label with its ?vN badge so a marked node reads
+	# as the variable it stands for.
+	var vlabel: String = _query.var_name(node_id) if is_vc else ""
+	title.text = text if vlabel == "" else "%s  %s" % [vlabel, text]
+	# Fold badge: a representative shows "(+N)" for the members collapsed into it.
+	if client.has_method("fold_badge_of"):
+		var badge: int = client.fold_badge_of(node_id)
+		if badge > 0:
+			title.text += "  (+%d)" % badge
+	# Detail line only on pinned labels (selected / hovered / held), so a ranked
+	# label is one draw call. Agent task line (ADR-140, Pillar 3 / P4) wins.
+	var d: String = ""
+	if is_pinned:
+		d = client.detail_of(node_id)
+		if is_vc and client.has_method("agent_task"):
+			var task: String = client.agent_task(node_id)
+			if task != "":
+				d = "⚙ %s" % task
+	detail.text = d
+	detail.visible = d != ""
+	var node_pos: Vector3 = _content_xf(vid) * src.position_of(node_id)
+	anchor.global_position = LabelBudget.stand_off(node_pos, src.drawn_radius_of(node_id), cam_xf,
+		_label_text_scale, LABEL_DETAIL_OFFSET_M if detail.visible else 0.0)
+	# Fade with distance; pinned labels and query variables are always fully shown.
+	var dist: float = cam_xf.origin.distance_to(node_pos)
+	var a: float = 1.0 if is_pinned or vlabel != "" else LabelBudget.fade(dist)
+	title.modulate = Color(1.0, 1.0, 1.0, a)
+	detail.modulate = Color(0.8, 0.85, 0.95, a)
+	# A sphere this close can cover labels behind it, so it turns to glass; further out
+	# the nodes stay solid.
+	if a > LABEL_VISIBLE_MIN_A and dist <= LabelBudget.SPHERE_FADE_M:
+		var near: PackedInt32Array = near_ids.get(cid, PackedInt32Array())
+		near.append(node_id)
+		near_ids[cid] = near
 
 
 # ADR-2188 D4: query variables are the headset's search hits (SEARCH_HIT bit).
@@ -2263,18 +2306,17 @@ func _write_selection_highlight() -> void:
 func _hide_all_labels() -> void:
 	for anchor: Node3D in _label_pool:
 		anchor.visible = false
-	_set_labelled_nodes(PackedInt32Array())
+	for cid: StringName in _conns:
+		_set_labelled_nodes(_conns[cid], PackedInt32Array())
 
 
-# Co-proximate label fade: the nodes whose label overlay is showing drop to 30 %
-# alpha (Rust LABEL_FADE_ALPHA) for exactly the duration of the display, so the
-# text sitting inside the sphere reads through it. Rust eases the alpha and routes
-# those nodes to the transparent NodesFadedMulti pass (see _update_multimesh); the
-# opaque NodesMulti material never changes.
-func _set_labelled_nodes(ids: PackedInt32Array) -> void:
-	if _binary_client == null or not _binary_client.has_method("set_labelled"):
-		return
-	_binary_client.set_labelled(ids)
+# Near label fade: labelled nodes within LabelBudget.SPHERE_FADE_M drop to 30 % alpha
+# (Rust LABEL_FADE_ALPHA) so a sphere at arm's length does not hide the labels behind it.
+# Rust eases the alpha and routes those nodes to the transparent NodesFadedMulti pass
+# (see _update_multimesh); the opaque NodesMulti material never changes.
+func _set_labelled_nodes(conn: Node, ids: PackedInt32Array) -> void:
+	if conn != null and conn.client != null and conn.client.has_method("set_labelled"):
+		conn.client.set_labelled(ids)
 
 
 # Eye-gaze capability probe (copresence brief §Godot API availability; the

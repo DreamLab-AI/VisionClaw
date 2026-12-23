@@ -495,6 +495,28 @@ pub fn build_drag_msg(msg_type: &str, node_id: u32, position: Option<[f32; 3]>) 
     serde_json::json!({ "type": msg_type, "data": data }).to_string()
 }
 
+/// Whether a node's class bit is set in `mask`; false for an unrecorded class.
+fn class_in_mask(class: Option<u8>, mask: i64) -> bool {
+    mask > 0 && class.is_some_and(|c| c < 63 && mask & (1i64 << c) != 0)
+}
+
+/// Ids within `radius` of `center` whose class is in `mask`, nearest first, at most
+/// `max`. An id with no recorded class is never selected.
+pub fn nodes_near_in_mask(
+    store: &crate::render_store::RenderStore,
+    center: [f32; 3],
+    radius: f32,
+    max: usize,
+    mask: i64,
+    class_of: impl Fn(u32) -> Option<u8>,
+) -> Vec<i32> {
+    store
+        .nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
+        .into_iter()
+        .map(|id| id as i32)
+        .collect()
+}
+
 /// Ids from `ids` whose class code bit is set in `mask` (bit `1 << class_code`, XR phase-1
 /// contract §1: knowledge `0b0001`, ontology `0b0010`, agent `0b0100`, plain/Codescape `0b1000`).
 /// An id with no recorded class is skipped. Order follows `ids`. Pure, so the `cfg(test)` module
@@ -509,11 +531,7 @@ pub fn ids_for_class_mask(
     }
     ids.iter()
         .copied()
-        .filter(|&id| {
-            class_of(id)
-                .map(|c| c < 63 && mask & (1i64 << c) != 0)
-                .unwrap_or(false)
-        })
+        .filter(|&id| class_in_mask(class_of(id), mask))
         .map(|id| id as i32)
         .collect()
 }
@@ -2568,6 +2586,28 @@ impl BinaryProtocolClient {
         PackedInt32Array::from(out.as_slice())
     }
 
+    /// [`Self::nodes_near`] over the node classes in `mask` only (as
+    /// [`Self::node_ids_for_mask`]), filtered before the cap: one volume's label
+    /// candidates, however many of another volume's nodes are nearer in graph space.
+    #[func]
+    fn nodes_near_masked(
+        &self,
+        center: Vector3,
+        radius: f32,
+        max: u32,
+        mask: i64,
+    ) -> PackedInt32Array {
+        let ids = nodes_near_in_mask(
+            &self.store,
+            [center.x, center.y, center.z],
+            radius,
+            max as usize,
+            mask,
+            |id| self.node_class.get(&id).copied(),
+        );
+        PackedInt32Array::from(ids.as_slice())
+    }
+
     /// Case-insensitive label search: node ids whose label matches `query`,
     /// prefix matches ranked before substring matches, ties by centrality desc,
     /// capped at `max`. Drives the wand search overlay (Wave 1).
@@ -3472,6 +3512,37 @@ mod tests {
             .map(|u| (u.node_id, (node_class_code(u.kind), u.position)))
             .collect();
         (ids, map)
+    }
+
+    #[test]
+    fn nodes_near_in_mask_is_not_starved_by_a_nearer_class() {
+        use crate::render_store::RenderStore;
+        let mut store = RenderStore::new();
+        // 100 ontology nodes (class 1) crowd the eye; two knowledge nodes sit behind.
+        for id in 0..100u32 {
+            store.upsert(id, [0.01 * id as f32, 0.0, 0.0], 0, 0.0, 0.0);
+        }
+        store.upsert(200, [3.0, 0.0, 0.0], 0, 0.0, 0.0);
+        store.upsert(201, [2.0, 0.0, 0.0], 0, 0.0, 0.0);
+        let class_of = |id: u32| match id {
+            0..=99 => Some(1),
+            200 | 201 => Some(0),
+            _ => None,
+        };
+        let near = |mask, max| nodes_near_in_mask(&store, [0.0; 3], 5.0, max, mask, class_of);
+        assert_eq!(
+            near(0b0001, 64),
+            vec![201, 200],
+            "nearest first, own class only"
+        );
+        assert_eq!(near(0b0001, 1), vec![201], "the cap still holds");
+        assert_eq!(near(0b0010, 64).len(), 64);
+        assert!(near(0, 64).is_empty());
+        // Unmasked, the same query never reaches them: the fault this guards.
+        assert!(store
+            .nodes_near([0.0; 3], 5.0, 64)
+            .iter()
+            .all(|&id| id < 100));
     }
 
     #[test]

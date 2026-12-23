@@ -912,11 +912,18 @@ new MultiMesh was added and the draw-call count is unchanged.
 - **Label budget (D5).** Labels are chosen by priority, not proximity
   (`GraphScene._update_proximity_labels`, `scripts/graph_scene.gd:1868`;
   `scripts/label_budget.gd`).
-  - **Candidates.** Up to 64 within 1.5 m and inside a 55° half-angle of the view.
-  - **Order.** Pinned nodes first (held, selected and hovered; at most 4, with their
-    detail line), then query variables, then Rust's ranking (`rank_labels`,
-    `rust/src/binary_protocol.rs:2490`: centrality, then degree, then id; greyed
-    and unlabelled dropped), thinned on a 2.5° angular collision grid.
+  - **Candidates.** For every visible, online volume, up to 192 of its own nodes within
+    1.5 m, in that volume's frame. The class filter runs before the cap
+    (`nodes_near_masked`), so one volume's crowd cannot starve another's.
+  - **Order.** Pinned nodes first (held, selected and hovered, in any volume; at most 4,
+    with their detail line), then query variables, then the focused volume's nodes, then
+    the other volumes in turn. Within a volume Rust ranks them (`rank_labels`:
+    centrality, then degree, then id; greyed and unlabelled dropped). Nodes more than
+    55° off the view direction are left out, and so is a title whose rectangle would
+    print over one already chosen.
+  - **Placement.** A title stands above its node's drawn sphere and level with the
+    sphere's near face (`LabelBudget.stand_off`), so its own node never covers it.
+    Titles keep the depth test: a nearer node can still pass in front of one.
   - **Budget.** `DEFAULT_BUDGET` is 8 (`label_budget.gd:23`), against the desktop's
     40 + 40 + 100 (ADR-2186 D1). Draw calls set it: each visible Label3D is one call
     and the scene measures 31–34 of 50, so ranked labels draw a title only and the
@@ -925,8 +932,8 @@ new MultiMesh was added and the draw-call count is unchanged.
     in the central field. The fade runs from full at 1 m to zero at 1.5 m.
   - **See-through.** Only pinned labels and those within 0.5 m
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
-    30 % see-through pass, so the text reads through a near sphere and the ranked
-    hubs further out stay opaque.
+    30 % see-through pass, so a sphere at arm's length does not hide the titles behind
+    it. The ranked hubs further out stay opaque.
 - **Caps audit (P4).** Two caps are now sized from the data or visible: the edge
   draw ceiling (with the readout), and the label pool (with its budget explained
   above). The others are unchanged:

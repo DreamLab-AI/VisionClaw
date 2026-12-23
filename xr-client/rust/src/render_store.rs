@@ -107,9 +107,9 @@ struct NodeMeta {
 /// Floats per node instance in the MultiMesh buffer (12 transform + 4 colour + 4 custom).
 pub const NODE_STRIDE: usize = 20;
 
-/// Alpha a node settles to while its proximity/grab label overlay is showing.
-/// The label sits co-located with the node, so the sphere must read as glass for
-/// the text inside it to be legible; 30 % keeps the node's colour and silhouette.
+/// Alpha a node settles to while its label shows within arm's length. The title
+/// stands clear of its own sphere, but a sphere that close can cover the labels
+/// behind it; 30 % keeps the node's colour and silhouette.
 pub const LABEL_FADE_ALPHA: f32 = 0.3;
 /// Per-build alpha step of the label fade. `build_node_buffer` runs at ~45 Hz on
 /// the desktop-Vive path, so 0.1/build is a ~0.15 s ramp each way — fast enough to
@@ -1755,6 +1755,18 @@ impl RenderStore {
     /// Ids of nodes within `radius` (server space) of `center`, nearest first,
     /// capped at `max`. A plain O(N) scan — fine at 13k for a few-Hz query.
     pub fn nodes_near(&self, center: [f32; 3], radius: f32, max: usize) -> Vec<u32> {
+        self.nodes_near_where(center, radius, max, |_| true)
+    }
+
+    /// [`Self::nodes_near`] over the nodes `keep` accepts. The filter runs before the
+    /// cap, so a crowd of rejected nodes near `center` cannot starve the others.
+    pub fn nodes_near_where(
+        &self,
+        center: [f32; 3],
+        radius: f32,
+        max: usize,
+        keep: impl Fn(u32) -> bool,
+    ) -> Vec<u32> {
         let r2 = radius * radius;
         let mut hits: Vec<(f32, u32)> = Vec::new();
         for slot in 0..self.ids.len() {
@@ -1773,6 +1785,7 @@ impl RenderStore {
         // its representative once and the cap isn't spent on invisible members.
         let ranked: Vec<u32> = hits.into_iter().map(|(_, id)| id).collect();
         let mut vis = self.canonical_visible(ranked);
+        vis.retain(|&id| keep(id));
         vis.truncate(max);
         vis
     }
