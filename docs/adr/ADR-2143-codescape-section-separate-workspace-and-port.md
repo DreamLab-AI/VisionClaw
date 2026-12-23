@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: eddba8f33b7257ae57e7e25744e4695be919e439
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -467,3 +467,5 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line citations only, on top of 0.1.29 noted above. The Codescape rows are unchanged. The kernel arities it depends on are too (30 and 29).
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client line citation moved by one line (the acknowledgement send). The Codescape rows and the frozen wire are unchanged. **The decision holds.** Checked by reading the diff; no test was run for this stamp.
