@@ -38,6 +38,28 @@ pub(crate) fn safe_upload<T: Default + Clone + cust::memory::DeviceCopy>(
 }
 
 impl UnifiedGPUCompute {
+    /// The graph node id held by each buffer slot. Read it under the same lock as the results it
+    /// names: a copy kept from an earlier run misnames nodes after a graph change. An engine
+    /// whose ids were never uploaded (all zero) is an error, because a slot is not a node id.
+    pub fn slot_node_ids(&self) -> Result<Vec<u32>> {
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for node ids: {}", e))?;
+        let ids = safe_download(&self.node_graph_id, self.num_nodes)?;
+        if ids.len() > 1 && ids.iter().all(|&id| id == 0) {
+            return Err(anyhow!("no node id map was uploaded for this graph"));
+        }
+        Ok(ids.into_iter().map(|id| id as u32).collect())
+    }
+
+    /// Row offsets and column indices of the resident CSR (both directions of every edge).
+    pub fn adjacency(&self) -> Result<(Vec<i32>, Vec<i32>)> {
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for edges: {}", e))?;
+        let offsets = safe_download(&self.edge_row_offsets, self.num_nodes + 1)?;
+        let entries = offsets[self.num_nodes].max(0) as usize;
+        Ok((offsets, safe_download(&self.edge_col_indices, entries)?))
+    }
+
     pub fn run_kmeans(
         &mut self,
         num_clusters: usize,
