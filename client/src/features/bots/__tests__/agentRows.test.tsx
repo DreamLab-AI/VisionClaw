@@ -95,4 +95,21 @@ describe('agent rows', () => {
     render(<Harness />);
     expect(screen.getByText(/No agents reporting/)).toBeInTheDocument();
   });
+
+  it('rebuilds a few times a second at most under a flood of frames, and ends up current', () => {
+    vi.useFakeTimers();
+    let renders = 0;
+    const Count = () => { renders++; return <p data-testid="target">{useAgentRows()[0]?.targetNodeId}</p>; };
+    render(<Count />);
+    heard([act23(DEMO)]);
+    const before = renders;
+    for (let i = 1; i <= 100; i++) {
+      heard([act23(DEMO, { targetNodeId: 100 + i })]);
+      act(() => { vi.advanceTimersByTime(10); });
+    }
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(renders - before).toBeLessThanOrEqual(8);
+    expect(screen.getByTestId('target')).toHaveTextContent('200');
+    vi.useRealTimers();
+  });
 });

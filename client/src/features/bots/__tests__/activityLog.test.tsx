@@ -80,4 +80,13 @@ describe('agent activity feed', () => {
     rerender(<ActivityLogPanel filter={{ wireId: REAL, name: 'Indexer' }} />);
     expect(screen.getByText('No activity received from Indexer.')).toBeInTheDocument();
   });
+
+  it('tells a screen reader what the line shows: demo, intent and time', () => {
+    const at = new Date(2026, 0, 2, 14, 5, 9);
+    const payload = new TextEncoder().encode(JSON.stringify({ intent: 'tidying' }));
+    useAgentActivityStore.getState().push([action(DEMO, { payload })], at.getTime());
+    render(<ActivityLogPanel />);
+    const name = screen.getByRole('button', { name: /Architect updated/ }).getAttribute('aria-label');
+    for (const part of ['demo', 'tidying', at.toLocaleTimeString()]) expect(name).toContain(part);
+  });
 });

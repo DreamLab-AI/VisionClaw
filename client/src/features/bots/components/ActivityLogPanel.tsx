@@ -27,6 +27,60 @@ const ACTION_ACCENT: Record<AgentActionType, string> = {
   [AgentActionType.Transform]: 'border-l-teal-400',
 };
 
+interface ActivityLineProps {
+  entry: AgentActionFeedEntry;
+  name: string;
+  /** The target's label; undefined when it is not loaded. */
+  label: string | undefined;
+}
+
+/** Memoised: an arriving action adds one line, it does not redraw the two hundred below it. */
+const ActivityLine = React.memo<ActivityLineProps>(({ entry, name, label }) => {
+  const verb = agentActionVerb(entry.actionType);
+  const target = entry.targetNodeId;
+  const targetText = target ? label ?? `node #${getActualNodeId(target)} (not loaded)` : '';
+  const demo = isVirtualAgentId(entry.sourceAgentId);
+  const at = new Date(entry.ts);
+  const time = at.toLocaleTimeString();
+  const body = (
+    <>
+      <span className="flex items-center gap-1.5">
+        <span className="truncate font-medium">{name}</span>
+        {demo && <DemoBadge />}
+        <time className="ml-auto flex-shrink-0 text-muted-foreground" dateTime={at.toISOString()}>{time}</time>
+      </span>
+      <span className="block break-words">
+        {verb} <span className={label ? 'text-primary' : 'text-muted-foreground'}>{targetText}</span>
+        {entry.intent && <span className="text-muted-foreground"> · {entry.intent}</span>}
+        {entry.verification && <span className="ml-1 rounded bg-emerald-500/15 px-1 text-emerald-300">verified: {entry.verification}</span>}
+      </span>
+    </>
+  );
+  const box = `block w-full rounded border-l-2 bg-white/5 px-1.5 py-1 text-left text-[11px] ${ACTION_ACCENT[entry.actionType] ?? 'border-l-sky-400'}`;
+  // The label replaces the button's content for a screen reader, so it carries everything the line shows.
+  const spoken = [
+    `${name} ${verb} ${label}`, demo && 'demo agent', entry.intent, entry.verification && `verified: ${entry.verification}`, time,
+  ].filter(Boolean).join(', ');
+  return (
+    <li data-testid="activity-row">
+      {label !== undefined ? (
+        <button
+          type="button"
+          title={`Fly to ${label}`}
+          aria-label={`${spoken}: fly camera to node`}
+          onClick={() => focusNodeById(target)}
+          className={`${box} hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className={box}>{body}</div>
+      )}
+    </li>
+  );
+});
+ActivityLine.displayName = 'ActivityLine';
+
 export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, filter, onShowAll }) => {
   const all = useAgentActivityStore(s => s.entries);
   const names = useAgentActivityStore(s => s.names);
@@ -44,49 +98,6 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
   useEffect(() => {
     if (autoScroll && listRef.current) listRef.current.scrollTop = 0;
   }, [all, autoScroll]);
-
-  const line = (entry: AgentActionFeedEntry) => {
-    const id = entry.sourceAgentId;
-    const name = agentName(id);
-    const verb = agentActionVerb(entry.actionType);
-    const target = entry.targetNodeId;
-    const label = target ? nodeLabel(target) : undefined;
-    const targetText = target ? label ?? `node #${getActualNodeId(target)} (not loaded)` : '';
-    const body = (
-      <>
-        <span className="flex items-center gap-1.5">
-          <span className="truncate font-medium">{name}</span>
-          {isVirtualAgentId(id) && <DemoBadge />}
-          <time className="ml-auto flex-shrink-0 text-muted-foreground" dateTime={new Date(entry.ts).toISOString()}>
-            {new Date(entry.ts).toLocaleTimeString()}
-          </time>
-        </span>
-        <span className="block break-words">
-          {verb} <span className={label ? 'text-primary' : 'text-muted-foreground'}>{targetText}</span>
-          {entry.intent && <span className="text-muted-foreground"> · {entry.intent}</span>}
-          {entry.verification && <span className="ml-1 rounded bg-emerald-500/15 px-1 text-emerald-300">verified: {entry.verification}</span>}
-        </span>
-      </>
-    );
-    const box = `block w-full rounded border-l-2 bg-white/5 px-1.5 py-1 text-left text-[11px] ${ACTION_ACCENT[entry.actionType] ?? 'border-l-sky-400'}`;
-    return (
-      <li key={entry.id} data-testid="activity-row">
-        {label !== undefined ? (
-          <button
-            type="button"
-            title={`Fly to ${label}`}
-            aria-label={`${name} ${verb} ${label}: fly camera to node`}
-            onClick={() => focusNodeById(target)}
-            className={`${box} hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            {body}
-          </button>
-        ) : (
-          <div className={box}>{body}</div>
-        )}
-      </li>
-    );
-  };
 
   return (
     <section className={className} aria-label="Agent activity" data-testid="agent-activity">
@@ -129,7 +140,14 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({ className, f
       ) : (
         // Focusable so that the list scrolls by keyboard when no line is a button.
         <ul ref={listRef} tabIndex={0} aria-label="Agent actions, newest first" className="max-h-48 space-y-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {entries.map(line)}
+          {entries.map(e => (
+            <ActivityLine
+              key={e.id}
+              entry={e}
+              name={agentName(e.sourceAgentId)}
+              label={e.targetNodeId ? nodeLabel(e.targetNodeId) : undefined}
+            />
+          ))}
         </ul>
       )}
     </section>
