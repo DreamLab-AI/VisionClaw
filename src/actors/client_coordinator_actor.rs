@@ -360,6 +360,8 @@ pub struct BroadcastResult {
     pub sent: usize,
     /// Bytes handed to clients' mailboxes.
     pub bytes: usize,
+    /// Clients that accepted the message. A client in none of the lists was not tried.
+    pub delivered_clients: Vec<usize>,
     pub congested_clients: Vec<usize>,
     pub closed_clients: Vec<usize>,
 }
@@ -372,6 +374,7 @@ impl BroadcastResult {
             Ok(()) => {
                 self.sent += 1;
                 self.bytes += len;
+                self.delivered_clients.push(client_id);
             }
             // Full = the socket actor has not drained its mailbox yet (the peer
             // is momentarily not reading). Skip this frame for it; evicting it
@@ -462,15 +465,28 @@ impl ClientManager {
         self.clients.get(&client_id)
     }
 
-    /// Track congestion from one broadcast: start the clock for clients whose
-    /// mailbox was full, stop it for every other registered client.
+    /// Track congestion from one broadcast: start the clock for clients whose mailbox was full,
+    /// stop it for clients it reached. A client that was not tried keeps its clock: another
+    /// client's acknowledgement says nothing about this one. (The clock also stops on an
+    /// acknowledgement and when the stream finds nothing to send, so a client that recovered and
+    /// then went quiet is not evicted for a stall that is over.)
     pub fn record_congestion(&mut self, result: &BroadcastResult, now: Instant) {
-        for (id, client) in self.clients.iter_mut() {
-            if result.congested_clients.contains(id) {
+        for id in &result.congested_clients {
+            if let Some(client) = self.clients.get_mut(id) {
                 client.congested_since.get_or_insert(now);
-            } else {
+            }
+        }
+        for id in &result.delivered_clients {
+            if let Some(client) = self.clients.get_mut(id) {
                 client.congested_since = None;
             }
+        }
+    }
+
+    /// No client can be sent positions at present, so none can be stalling on them.
+    fn nothing_to_stream(&mut self) {
+        for client in self.clients.values_mut() {
+            client.congested_since = None;
         }
     }
 
@@ -587,7 +603,8 @@ impl ClientManager {
     /// arrive and from the safety timer.
     pub fn pump_all(&mut self, cx: &PumpContext<'_>, seq: &mut u64) -> BroadcastResult {
         let mut result = BroadcastResult::default();
-        if cx.cache.is_empty() || self.clients.is_empty() {
+        if cx.cache.is_empty() {
+            self.nothing_to_stream();
             return result;
         }
         // Fail closed: with the visibility filter on, "no classification has arrived yet" must not
@@ -597,6 +614,7 @@ impl ClientManager {
             log::warn!(
                 "positions withheld: node classification (visibility policy) has not arrived yet"
             );
+            self.nothing_to_stream();
             return result;
         }
         let mut drop_sets: HashMap<Option<String>, std::collections::HashSet<u32>> = HashMap::new();
@@ -641,6 +659,7 @@ impl ClientManager {
         };
         // Nothing is sent, and nothing the client holds is forgotten, until its set is computed.
         let Some(allowed) = client.filter.filtered_node_ids.as_ref() else {
+            client.congested_since = None;
             return;
         };
         if client.stream.is_waiting(cx.now, cx.settings.ack_timeout) {
@@ -687,6 +706,7 @@ impl ClientManager {
             .stream
             .plan(cx.cache, &visible, &analytics_key, cx.settings);
         if ids.is_empty() {
+            client.congested_since = None;
             return;
         }
         let chunk: Vec<BinaryNodeDataClient> = ids
@@ -709,7 +729,10 @@ impl ClientManager {
 
     /// The client acknowledged chunk `seq`. Returns the number of nodes acknowledged.
     pub fn acknowledge(&mut self, client_id: usize, seq: u64) -> Option<usize> {
-        self.clients.get_mut(&client_id)?.stream.acknowledge(seq)
+        let client = self.clients.get_mut(&client_id)?;
+        // Even a late acknowledgement shows that the client is reading.
+        client.congested_since = None;
+        client.stream.acknowledge(seq)
     }
 
     /// Serialize positions into a V5 binary frame.
@@ -1238,9 +1261,6 @@ impl ClientCoordinatorActor {
     /// Send each client its next chunk where one is due (ADR-2141): called when new positions
     /// arrive, after an acknowledgement (for that client) and from the safety timer.
     fn pump(&mut self, only: Option<usize>) {
-        if self.position_cache.is_empty() {
-            return;
-        }
         let analytics_guard = self.node_analytics.read().ok();
         let analytics_ref = analytics_guard.as_deref();
         let cx = PumpContext {
@@ -2837,6 +2857,81 @@ mod tests {
             c.session_closes.load(std::sync::atomic::Ordering::SeqCst),
             1
         );
+    }
+
+    /// While the layout moves, other clients acknowledge many times a second, and each
+    /// acknowledgement pumps only its own client. That used to clear every other client's clock,
+    /// so a stalled client was never evicted while anyone else was being served.
+    #[actix::test]
+    async fn a_stalled_client_is_evicted_while_another_keeps_acknowledging() {
+        let mut m = ClientManager::new();
+        let c = stalled_client(Duration::from_millis(100));
+        let stalled = m.register_client(c.recipients);
+        let t0 = Instant::now();
+        for _ in 0..40 {
+            let r = m.broadcast_to_all(vec![0u8; 8]);
+            m.record_congestion(&r, t0);
+        }
+        let (r, _frames) = capture_client();
+        let reading = m.register_client(r);
+        admit(&mut m, reading);
+        let (nta, set, mut seq) = (loaded(), stream(100, 0.0, 500), 0u64);
+        for (ms, evicted) in [
+            (0, vec![]),
+            (50, vec![]),
+            (99, vec![]),
+            (100, vec![stalled]),
+        ] {
+            let now = t0 + Duration::from_millis(ms);
+            let mut moved = node(1);
+            moved.x = 10.0 + ms as f32;
+            let cache = HashMap::from([(1, moved)]);
+            let cx = PumpContext {
+                cache: &cache,
+                nta: &nta,
+                settings: &set,
+                analytics: None,
+                now,
+            };
+            let result = m.pump_client(reading, &cx, &mut seq);
+            assert_eq!(result.delivered_clients, vec![reading]);
+            m.record_congestion(&result, now);
+            assert_eq!(m.evict_stalled(now), evicted, "at {ms} ms");
+            assert_eq!(m.acknowledge(reading, seq), Some(1));
+        }
+        assert!(m.get_client(reading).is_some());
+    }
+
+    /// The other side of leaving untried clients alone: one that was congested, drained its mailbox
+    /// and holds the latest positions gets no further delivery to clear its clock.
+    #[actix::test]
+    async fn a_client_that_recovers_and_goes_quiet_is_kept() {
+        for acknowledges_late in [false, true] {
+            let mut m = ClientManager::new();
+            let c = stalled_client(Duration::from_millis(100));
+            let id = m.register_client(c.recipients);
+            admit(&mut m, id);
+            let cache = cache_of(3);
+            let (nta, set, mut seq) = (loaded(), stream(100, 0.25, 60_000), 0u64);
+            pump_all_now(&mut m, &cache, &nta, &set, &mut seq);
+            if !acknowledges_late {
+                m.acknowledge(id, seq);
+            }
+            let t0 = Instant::now();
+            for _ in 0..40 {
+                let r = m.broadcast_to_all(vec![0u8; 8]);
+                m.record_congestion(&r, t0);
+            }
+            assert!(m.get_client(id).unwrap().congested_since.is_some());
+            actix::clock::sleep(Duration::from_millis(20)).await; // the probe drains
+            if acknowledges_late {
+                m.acknowledge(id, seq);
+            } else {
+                let quiet = pump_all_now(&mut m, &cache, &nta, &set, &mut seq);
+                assert_eq!(quiet.sent, 0, "it holds everything");
+            }
+            assert!(m.evict_stalled(t0 + Duration::from_secs(10)).is_empty());
+        }
     }
 
     /// A client that drains again before its stall timeout is not evicted.

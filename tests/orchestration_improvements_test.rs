@@ -90,6 +90,7 @@ mod broadcast_result_tests {
         let r = BroadcastResult {
             sent: 5,
             bytes: 0,
+            delivered_clients: vec![1],
             congested_clients: vec![3],
             closed_clients: vec![2, 4],
         };
