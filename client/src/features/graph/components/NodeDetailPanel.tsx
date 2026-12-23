@@ -3,6 +3,8 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import { nodePageUrl } from '../utils/pageLinks';
 import type { NodeConnection } from '../utils/graphIndex';
 import { NodeConnections } from './NodeConnections';
+import { PinControls } from '../pins/PinControls';
+import { drawnPosition } from '../pins/pinStore';
 
 /**
  * Assertion-version attribution (ADR-049) threaded into the node-selected event
@@ -262,10 +264,14 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         )}
 
         {!isAgent && <PageFacts detail={detail} />}
+        {!isAgent && <PinControls nodeId={detail.nodeId} />}
 
         {connections.length > 0 && (
           <section aria-label="Connections">
-            <h3 style={sectionHeadingStyle}>Connections ({connections.length})</h3>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <h3 style={sectionHeadingStyle}>Connections ({connections.length})</h3>
+              {!isAgent && <ExpandRelationsButton nodeId={detail.nodeId} label={detail.label} />}
+            </div>
             <NodeConnections nodeId={detail.nodeId} connections={connections} onOpen={handleNeighborClick} />
           </section>
         )}
@@ -306,6 +312,23 @@ const sectionHeadingStyle: React.CSSProperties = {
   letterSpacing: 0.5,
   color: '#888',
 };
+
+/** The keyboard route to the canvas's right-click menu. */
+const ExpandRelationsButton: React.FC<{ nodeId: string; label: string }> = ({ nodeId, label }) => (
+  <button
+    type="button"
+    aria-haspopup="menu"
+    onClick={(e) => {
+      const at = e.currentTarget.getBoundingClientRect();
+      window.dispatchEvent(new CustomEvent('visionclaw:node-contextmenu', {
+        detail: { nodeId, label, x: at.left, y: at.bottom + 4, position: drawnPosition(nodeId) },
+      }));
+    }}
+    style={{ background: 'transparent', border: 'none', color: '#8ecfff', cursor: 'pointer', fontSize: 11, fontFamily: 'inherit', textDecoration: 'underline' }}
+  >
+    Expand relations
+  </button>
+);
 
 const NOT_RECORDED = 'not recorded';
 

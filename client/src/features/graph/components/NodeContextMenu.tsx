@@ -6,6 +6,8 @@ import {
   type ExpandDirection,
 } from '../../../api/graphExpandApi';
 import { graphDataManager, type Node, type Edge } from '../managers/graphDataManager';
+import { pinNode, unpinAll, unpinNode, useNodePin } from '../pins/pinStore';
+import { SHARED_LAYOUT_NOTE } from '../pins/PinControls';
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 
 const logger = createLogger('NodeContextMenu');
@@ -30,7 +32,8 @@ interface MenuItem {
 const EXPAND_LIMIT = 25;
 
 /**
- * Right-click additive-expansion menu (Graph2VR desktop migration).
+ * Node menu: pin and unpin, and additive expansion (Graph2VR desktop migration).
+ * Opened by a right-click on the canvas or by "Expand relations" in the node panel.
  *
  * Flow: node right-click → GraphManager dispatches `visionclaw:node-contextmenu`
  * → this menu fetches GET /relations, lists "Expand: <label> (N)" per predicate
@@ -45,6 +48,9 @@ export const NodeContextMenu: React.FC = () => {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Where focus was when the menu opened, so closing it does not strand the keyboard.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const pin = useNodePin(detail?.nodeId ?? null);
   // Monotonic token: every open bumps it; a relations response is applied only
   // if its token still matches. Prevents node A's predicates landing in node B's
   // menu when the user right-clicks B before A's fetch resolves.
@@ -52,6 +58,9 @@ export const NodeContextMenu: React.FC = () => {
 
   const close = useCallback(() => {
     requestIdRef.current++; // invalidate any in-flight relations fetch
+    // Focus that has already moved elsewhere (a click outside) stays there.
+    if (menuRef.current?.contains(document.activeElement)) openerRef.current?.focus();
+    openerRef.current = null;
     setDetail(null);
     setItems([]);
     setStatus('idle');
@@ -65,6 +74,8 @@ export const NodeContextMenu: React.FC = () => {
       const d = (event as CustomEvent<ContextMenuDetail>).detail;
       if (!d) return;
       const token = ++requestIdRef.current;
+      const from = document.activeElement;
+      if (from instanceof HTMLElement && !menuRef.current?.contains(from)) openerRef.current = from;
       setDetail(d);
       setItems([]);
       setNotice(null);
@@ -92,6 +103,26 @@ export const NodeContextMenu: React.FC = () => {
     return () => window.removeEventListener('visionclaw:node-contextmenu', handler);
   }, []);
 
+  const menuItems = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+  // Start on the first item; again when the relations arrive, if there was none before.
+  useEffect(() => {
+    if (detail && !menuRef.current?.contains(document.activeElement)) menuItems()[0]?.focus({ preventScroll: true });
+  }, [detail, status]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') { close(); return; }
+    const all = menuItems();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = e.key === 'ArrowDown' ? (at + 1) % all.length
+      : e.key === 'ArrowUp' ? (at <= 0 ? all.length : at) - 1
+        : e.key === 'Home' ? 0
+          : e.key === 'End' ? all.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    all[to]?.focus();
+  };
+
   // Dismiss on outside click / Escape.
   useEffect(() => {
     if (!detail) return;
@@ -110,7 +141,7 @@ export const NodeContextMenu: React.FC = () => {
   }, [detail, close]);
 
   const handleExpand = useCallback(async (item: MenuItem) => {
-    if (!detail) return;
+    if (!detail || busyKey !== null) return;
     const key = `${item.direction}:${item.edgeType}`;
     setBusyKey(key);
     setNotice(null);
@@ -155,27 +186,38 @@ export const NodeContextMenu: React.FC = () => {
       setNotice('Expansion failed');
       setBusyKey(null);
     }
-  }, [detail, close]);
+  }, [detail, busyKey, close]);
 
   if (!detail) return null;
 
+  const itemStyle: React.CSSProperties = {
+    display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: '#ddd',
+    cursor: 'pointer', padding: '7px 12px', fontSize: 12.5, fontFamily: 'inherit',
+  };
+  const pinBusy = pin.pending !== null;
+
   // Clamp position so the menu stays on-screen.
   const MENU_W = 260;
+  const MENU_MAX_H = 380; // room for the pin items above the relations
   const left = Math.min(detail.x, window.innerWidth - MENU_W - 8);
-  const top = Math.min(detail.y, window.innerHeight - 320);
+  const top = Math.min(detail.y, window.innerHeight - MENU_MAX_H - 8);
 
   return (
     <div
       ref={menuRef}
       role="menu"
-      aria-label={`Expand ${detail.label}`}
+      aria-label={`Actions for ${detail.label}`}
+      // The hotkeys and the drawer leave Esc to an open popper, found by this
+      // attribute. Without it, Esc here would also close the drawer behind the menu.
+      data-radix-popper-content-wrapper=""
+      onKeyDown={onMenuKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       style={{
         position: 'fixed',
         left: Math.max(8, left),
         top: Math.max(8, top),
         width: MENU_W,
-        maxHeight: 320,
+        maxHeight: MENU_MAX_H,
         overflowY: 'auto',
         backgroundColor: 'rgba(10, 10, 30, 0.96)',
         backdropFilter: 'blur(12px)',
@@ -202,6 +244,26 @@ export const NodeContextMenu: React.FC = () => {
         {detail.label}
       </div>
 
+      {pin.known && (
+        <div style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: 6 }}>
+          {/* The menu stays open until the server answers, so its answer is seen here. */}
+          <button type="button" role="menuitem" aria-disabled={pinBusy} style={itemStyle}
+            onClick={() => { if (!pinBusy) pinNode(detail.nodeId); }}>Pin</button>
+          <button type="button" role="menuitem" aria-disabled={pinBusy} style={itemStyle}
+            onClick={() => { if (!pinBusy) unpinNode(detail.nodeId); }}>Unpin</button>
+          {pin.pinnedCount > 0 && (
+            <button type="button" role="menuitem" style={itemStyle} 
+              // This item goes away once its pins are released, and focus must not go with it.
+              onClick={() => { unpinAll(); menuItems()[0]?.focus(); }}>Unpin all ({pin.pinnedCount})</button>
+          )}
+          <div role="status" style={{ padding: '2px 12px', fontSize: 11, color: '#6fdca0' }}>
+            {pin.pending === 'nodePin' ? 'Pinning…' : pin.pending === 'nodeUnpin' ? 'Unpinning…' : pin.pinned ? 'Pinned here' : ''}
+          </div>
+          {pin.problem && <div role="alert" style={{ padding: '2px 12px', fontSize: 11.5, color: '#e6a24a' }}>{pin.problem}</div>}
+          <div style={{ padding: '2px 12px', fontSize: 11, color: '#999' }}>{SHARED_LAYOUT_NOTE}</div>
+        </div>
+      )}
+
       {status === 'loading' && (
         <div style={{ padding: '10px 12px', color: '#888' }}>Loading relations…</div>
       )}
@@ -219,8 +281,9 @@ export const NodeContextMenu: React.FC = () => {
         return (
           <button
             key={key}
+            type="button"
             role="menuitem"
-            disabled={busyKey !== null}
+            aria-disabled={busyKey !== null}
             onClick={() => handleExpand(item)}
             style={{
               display: 'flex',
