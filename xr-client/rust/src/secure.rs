@@ -452,8 +452,9 @@ fn parse(der: &[u8]) -> Option<Parsed> {
 /// A name that a certificate is for, which is what mbedTLS must be told to look for when the
 /// server is reached by another.
 pub fn name_in(pem: &str) -> Option<String> {
-    let name = parse(&der_of(pem)?)?.names.into_iter().next()?;
-    Some(name.replacen('*', "any", 1))
+    let names = parse(&der_of(pem)?)?.names;
+    let dns = names.iter().find(|n| n.parse::<IpAddr>().is_err());
+    Some(dns.or(names.first())?.replacen('*', "any", 1))
 }
 
 /// Checks one handshake's certificate, and says in `verdict` what was wrong with it.

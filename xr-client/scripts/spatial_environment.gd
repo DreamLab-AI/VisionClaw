@@ -17,6 +17,7 @@ var _target_id: int = -1
 var _last_target_msec: int = 0
 var _reduced_motion: bool = true
 var _low_cost: bool = false
+var _floor_hidden: bool = false
 var _node_materials: Array[Material] = []
 var _node_meshes: Array[MultiMeshInstance3D] = []
 var _edge_material: ShaderMaterial
@@ -131,7 +132,7 @@ func set_visual_comfort(reduced_motion: bool, low_cost: bool) -> void:
     _low_cost = low_cost
     var floor_instance := get_node_or_null("SpatialFloor") as MeshInstance3D
     if floor_instance != null:
-        floor_instance.visible = not low_cost
+        floor_instance.visible = not low_cost and not _floor_hidden
     # MSAA is desktop-only. Under the Compat renderer the OpenXR multiview
     # swapchain cannot be multisampled: enabling it leaves the eye framebuffers
     # incomplete (GL_INVALID_FRAMEBUFFER_OPERATION every frame) and the headset
@@ -189,6 +190,11 @@ func _bind_hud() -> void:
         hud.connect("control_pressed", _on_visual_control)
     if hud.has_method("set_visual_comfort"):
         hud.call("set_visual_comfort", _reduced_motion, _low_cost)
+
+## No drawn floor while the real one shows (passthrough.gd).
+func set_floor_hidden(hidden: bool) -> void:
+    _floor_hidden = hidden
+    (get_node("SpatialFloor") as MeshInstance3D).visible = not _low_cost and not hidden
 
 func _on_visual_control(action: String) -> void:
     if action.begins_with("visual_motion:"):

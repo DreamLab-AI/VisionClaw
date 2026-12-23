@@ -405,6 +405,9 @@ var _scale_down: Button = null
 var _scale_up: Button = null
 var _notice_until_ms: int = 0
 var _hint_bar_notice_mode: bool = false
+var _overlays: Array[Control] = []
+var _server_line: String = ""
+var _room_toggle: CheckButton = null
 
 
 func _ready() -> void:
@@ -814,6 +817,13 @@ func _build_headset_page() -> VBoxContainer:
 	_haptics_button = _action_btn("Haptics: On", "haptics_toggle", "Controller vibration on hover, grab and press")
 	gh.add_child(_haptics_button)
 	page.add_child(gh)
+	_room_toggle = _press_fire(CheckButton.new()) as CheckButton
+	_room_toggle.name = "RoomToggle"
+	_room_toggle.text = "See the room"
+	_room_toggle.custom_minimum_size.y = BTN_H
+	_room_toggle.toggled.connect(func(v: bool) -> void: control_pressed.emit("passthrough:1" if v else "passthrough:0"))
+	page.add_child(_room_toggle)
+	set_passthrough(false, false)
 	page.add_child(_group_header("Performance"))
 	page.add_child(_comfort_toggle("Low-cost visuals", "visual_quality", false, "Reduce visual cost for slower hardware"))
 	set_headset_controls(600, true)
@@ -1653,7 +1663,13 @@ func _build_session_page() -> VBoxContainer:
 	status_row.name = "ConnectionStatusRow"
 	_conn_status_label = _mk_label("Connection: off", "Graph socket state")
 	_conn_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_conn_status_label.clip_text = true
+	_conn_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_row.add_child(_conn_status_label)
+	var server := _action_btn("Server…", "server_address", "Choose another server, or type its address")
+	server.name = "ServerButton"
+	server.size_flags_horizontal = Control.SIZE_FILL
+	status_row.add_child(server)
 	var reconnect := _press_fire(Button.new()) as Button
 	reconnect.text = "Reconnect"
 	reconnect.custom_minimum_size = Vector2(0, BTN_H)
@@ -1845,7 +1861,9 @@ func _controller_rows() -> Array[Array]:
 		["[b][color=#79dfef]PANEL & MOVE[/color][/b]", ""],
 		["Hold the Menu button (or A/X)", "Bring this panel in front of you"],
 		["One grip while near this panel", "Pick up & move the panel"],
-		["Trackpad / thumbstick", "Fly through the graph"],
+		["Trackpad, or LEFT thumbstick", "Fly through the graph"],
+		["RIGHT thumbstick sideways", "Turn"],
+		["RIGHT thumbstick forward, then let go", "Teleport to the ring on the floor"],
 		["Point at the panel + trigger", "Click a button"],
 		["", ""],
 		["[b][color=#79dfef]BEAT[/color][/b]", ""],
@@ -2121,8 +2139,31 @@ func _refresh_overlay_shield() -> void:
 	if _root == null:
 		return
 	var overlay_up := (document_panel != null and document_panel.visible) \
-		or (intervention_panel != null and intervention_panel.visible)
+		or (intervention_panel != null and intervention_panel.visible) \
+		or _overlays.any(func(o: Control) -> bool: return o.visible)
 	_root.visible = not overlay_up
+
+
+## Puts another full-panel screen over the pages (the connection panel). Whoever shows or
+## hides it calls `_refresh_overlay_shield`.
+func add_overlay(overlay: Control) -> void:
+	_overlays.append(overlay)
+	hud_control.add_child(overlay)
+	_refresh_overlay_shield()
+
+
+## What the Session page says of the server beside on or off ("" for nothing).
+func set_server_line(text: String) -> void:
+	_server_line = text
+	_update_conn_status_label()
+
+
+## The Headset page's switch for seeing the room: `offered` is whether this headset can.
+func set_passthrough(offered: bool, on: bool) -> void:
+	_room_toggle.set_pressed_no_signal(on)
+	_room_toggle.disabled = not offered
+	_room_toggle.set_meta(HINT_META, "Show the room around you behind the graph" if offered \
+			else "This headset does not offer its cameras to VisionClaw")
 
 
 # Dev-only layout-overflow guard: warn ONCE per tab per session if a page's
@@ -2196,6 +2237,8 @@ func _update_conn_status_label() -> void:
 	if _conn_status_label == null:
 		return
 	var state: String = "Connection: on" if _connected else "Connection: off"
+	if not _server_line.is_empty():
+		state += " (%s)" % _server_line
 	var text: String = state if _backend_line.is_empty() else "%s · %s" % [state, _backend_line]
 	if not _selection_line.is_empty():
 		text += " · %s" % _selection_line

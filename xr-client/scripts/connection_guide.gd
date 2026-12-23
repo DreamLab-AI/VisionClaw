@@ -1,0 +1,326 @@
+extends Node
+
+## Leads the wearer to a server (ADR-2246): which one, whether to trust it, and what to do
+## when it does not let them in. GraphScene dials and reports here; this decides what the
+## connection panel shows, stores the outcome, and keeps the scene's HTTP requests to the
+## same certificates as its sockets.
+##
+## The panel opens by itself only for a question (a certificate, an approval, a headset with
+## no server yet) or for the answer to something done on it. Any other fault is a line on the
+## Session page, as a server that is merely down must not cover the panel.
+
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
+const ConnectionPanel := preload("res://scripts/connection_panel.gd")
+
+var panel: PanelContainer = null
+var _scene: Node3D = null
+var _hud: Node3D = null
+# Set while the wearer waits for an attempt they asked for on the panel.
+var _waiting: bool = false
+# The question last put, so that a repeat of it does not open the panel again.
+var _asked: String = ""
+var _warned: bool = false
+# Bring the panel in front once the head is tracked: a new headset has nothing else to show.
+var _place_panel: bool = false
+
+
+func setup(scene: Node3D, hud: Node3D) -> void:
+	_scene = scene
+	_hud = hud
+	if hud == null or not hud.has_method("add_overlay"):
+		return
+	panel = ConnectionPanel.new()
+	hud.add_overlay(panel)
+	panel.address_chosen.connect(_on_address_chosen)
+	panel.trusted.connect(_on_trusted)
+	panel.forgotten.connect(_on_forgotten)
+	panel.retry_pressed.connect(retry)
+	panel.closed.connect(_close)
+	for conn: Node in scene._conns.values():
+		conn.failed.connect(_on_failed)
+		conn.connected_changed.connect(_on_connected)
+
+
+## Whether there is a server to dial. A headset on its own that was never given one is asked
+## for it instead of dialling itself.
+func has_server(standalone: bool = OS.has_feature("android")) -> bool:
+	return not standalone or HeadsetConfig.value("XR_BACKEND_WS") != ""
+
+
+func ask_address(note: String = "") -> void:
+	if panel == null:
+		return
+	var recent: Array[String] = []
+	for e: Dictionary in NetTrust.recent():
+		recent.append(str(e["ws"]))
+	if note == "" and OS.get_environment("XR_BACKEND_WS") != "":
+		note = "This app was started with a server address. What you choose here lasts until it is closed."
+	panel.show_address(HeadsetConfig.value("XR_BACKEND_WS"), recent, note)
+	_opened()
+
+
+## Asks for the first server, in front of the wearer.
+func ask_first_address() -> void:
+	ask_address("Welcome. This headset needs the address of a VisionClaw server, for example https://server.local:3001")
+	_place_panel = true
+
+
+func _physics_process(_delta: float) -> void:
+	if not _place_panel:
+		return
+	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
+	var pose: XRPose = head.get_pose(&"default") if head != null else null
+	if pose != null and pose.has_tracking_data:
+		_place_panel = false
+		_scene.summon_hud()
+
+
+## Dial again now, after the wearer asked for it.
+func retry() -> void:
+	_waiting = true
+	_asked = ""
+	panel.show_busy(_authority())
+	_opened()
+	_scene.redial()
+
+
+## The room refused this headset's key: it has no role on the server.
+func not_admitted(pubkey_hex: String) -> void:
+	_waiting = false
+	_line("waiting for approval")
+	# The server was reached and is the right one: come back to it next time.
+	_keep()
+	if panel == null or not _ask("approval " + pubkey_hex):
+		return
+	panel.show_approval(_authority(), ServerTrust.short_npub(pubkey_hex), ServerTrust.npub(pubkey_hex))
+	_opened("This headset needs approval")
+
+
+## The room let this headset in.
+func admitted() -> void:
+	var asked: bool = _asked.begins_with("approval")
+	if asked:
+		_asked = ""
+		_line("")
+		_hud.flash_notice("You have been let in.", 8.0)
+	if panel != null and (panel.screen == "approval" or (panel.screen == "busy" and _graph_up())):
+		_close()
+
+
+## The room could not be reached, although the graph may be.
+func room_failed(problem: Dictionary) -> void:
+	if _waiting and panel != null and _graph_up():
+		_waiting = false
+		var says: PackedStringArray = words(problem)
+		panel.show_problem(says[0], says[1])
+
+
+## Gives every HTTP request of the scene the certificate its server must show.
+func trust_requests() -> void:
+	for r: Node in _scene.find_children("*", "HTTPRequest", true, false):
+		# Documents come from a public site, not from this server.
+		if r.name == &"DocHttp":
+			continue
+		var owner_conn: Node = r.get_parent()
+		var base: String = owner_conn.http_base() if owner_conn in _scene._conns.values() else _scene._http_base()
+		(r as HTTPRequest).set_tls_options(NetTrust.tls_options(base))
+
+
+# --- what the connections say ----------------------------------------------------------
+
+func _on_connected(conn_id: StringName, up: bool) -> void:
+	if not up:
+		return
+	var base: String = _scene._conns[conn_id].ws_base
+	NetTrust.store(NetTrust.authority_of(base))  # it may have shown a public certificate
+	if conn_id != &"visionclaw":
+		return
+	if not _asked.begins_with("approval"):
+		_line("")
+	_keep()
+	if _asked != "" and not _asked.begins_with("approval"):
+		_asked = ""
+	if panel != null and panel.screen in ["busy", "first_use", "changed", "problem"]:
+		_close()
+	if NetTrust.is_exposed(base) and not _warned:
+		_warned = true
+		_hud.flash_notice("Not encrypted: others on the network can read and change what is sent. Use https if the server offers it.", 12.0)
+	elif _waiting:
+		_hud.flash_notice("Connected to %s" % _authority(), 6.0)
+	_waiting = false
+
+
+func _on_failed(conn_id: StringName, problem: Dictionary) -> void:
+	var question: bool = NetTrust.asks_wearer(problem)
+	# Codescape is optional, so only a certificate of its own is worth a question.
+	if conn_id != &"visionclaw" and not question:
+		return
+	if int(problem.get("status", 0)) == 403 and str(problem.get("detail", "")).contains("permission") \
+			and _scene._nostr_secret_present:
+		not_admitted(str(_scene._nostr_auth.pubkey_hex()))
+		return
+	var says: PackedStringArray = words(problem)
+	if conn_id == &"visionclaw":
+		_line(says[0].to_lower())
+	if panel == null:
+		return
+	if question:
+		var cert: Dictionary = problem.get("certificate", {})
+		if not _ask("%s %s %s" % [problem["kind"], problem["authority"], cert.get("fingerprint", "")]) and not _waiting:
+			return
+		_waiting = false
+		if str(problem["kind"]) == "first_use":
+			panel.show_first_use(problem)
+			_opened("Is this your server?")
+		else:
+			panel.show_changed(problem)
+			_opened("The server's certificate has changed")
+	elif _waiting or (_standalone() and _ask("problem " + str(problem.get("kind", "")))):
+		_waiting = false
+		panel.show_problem(says[0], says[1])
+		_opened("Not connected")
+
+
+## A title and an explanation for a failure (rust/src/secure.rs `ProblemKind`).
+static func words(problem: Dictionary) -> PackedStringArray:
+	var at: String = str(problem.get("authority", "the server"))
+	var cert: Dictionary = problem.get("certificate", {})
+	match str(problem.get("kind", "")):
+		"unreachable":
+			return ["Cannot be reached", "Nothing answers at %s. Check the address, that the server is on, and that this headset is on the same network." % at]
+		"refused":
+			return ["Nothing listens there", "%s is there, but nothing answers on that port. Check the port, and that the server has started." % at]
+		"not_tls":
+			return ["Not an encrypted server", "%s does not answer with encryption. Check the port. Use http:// only if you accept that others can read what is sent." % at]
+		"needs_tls":
+			return ["Use https", "%s accepts encrypted connections only. Begin the address with https://" % at]
+		"first_use":
+			return ["Certificate not confirmed", ""]
+		"changed", "public_lost":
+			return ["Certificate changed", ""]
+		"self_signed":
+			return ["Wrong certificate", "%s signs its own certificate. That can be confirmed only for a server on your own network." % at]
+		"expired":
+			return ["Certificate expired", "The certificate of %s ran out on %s. It must be renewed on the server. Check this headset's date as well." % [at, cert.get("not_after", "")]]
+		"not_yet_valid":
+			return ["Certificate not valid yet", "The certificate of %s is for a later date. Check the date of this headset and of the server." % at]
+		"wrong_host":
+			var names: Array = cert.get("names", [])
+			return ["Wrong certificate", "%s shows a certificate for another name: %s. Use that name, or check the address." % [at, ", ".join(names.slice(0, 4))]]
+		"unknown_issuer":
+			return ["Wrong certificate", "The certificate of %s was issued by somebody this headset does not know. Use a certificate from a public authority, or one that the server signs itself." % at]
+		"bad_certificate", "tls_failed":
+			return ["No safe connection", "%s and this headset could not agree on encryption: %s" % [at, problem.get("detail", "")]]
+		"http":
+			match int(problem.get("status", 0)):
+				401:
+					return ["Sign-in refused", "%s did not accept this headset's signature. Check that the headset's date and time are right." % at]
+				403:
+					if str(problem.get("detail", "")).contains("Origin"):
+						return ["Refused", "%s does not accept visitors under this address. Its owner must add the address to the allowed origins." % at]
+					return ["Refused", "%s refused this headset: %s" % [at, problem.get("detail", "")]]
+				404, 502, 503, 504:
+					return ["VisionClaw is not there", "%s answers, but VisionClaw does not (HTTP %d). It may still be starting, or the address may need a path." % [at, int(problem["status"])]]
+				429:
+					return ["Too many tries", "%s asks to wait. The headset will try again by itself." % at]
+			return ["Refused", "%s answered with HTTP %d." % [at, int(problem.get("status", 0))]]
+	return ["Not connected", "%s does not answer as VisionClaw does: %s" % [at, problem.get("detail", "")]]
+
+
+# --- what the wearer decides --------------------------------------------------------------
+
+func _on_address_chosen(base: String) -> void:
+	if base == "":
+		ask_address()
+		return
+	var server := {"ws": base, "http": "", "codescape": ""}
+	var before: Dictionary = _server()
+	if before["ws"] != "":
+		NetTrust.add_recent(before)
+	for e: Dictionary in NetTrust.recent():
+		if NetTrust.authority_of(str(e["ws"])) == NetTrust.authority_of(base) and str(e["ws"]) == base:
+			server = e  # with whatever else was set for it
+	HeadsetConfig.chosen = {
+		"XR_BACKEND_WS": base,
+		"XR_BACKEND_HTTP": str(server.get("http", "")),
+		"XR_CODESCAPE_WS": str(server.get("codescape", "")),
+	}
+	_waiting = true
+	_asked = ""
+	_warned = false
+	_line("")
+	panel.show_busy(_authority())
+	_scene.use_server()
+	trust_requests()
+
+
+func _on_trusted(problem: Dictionary) -> void:
+	if not NetTrust.pin(str(problem["authority"]), problem.get("certificate", {})):
+		panel.show_problem("Wrong certificate", "The certificate could not be stored, so it is not trusted.")
+		return
+	trust_requests()
+	retry()
+
+
+# The old certificate no longer counts; the new one is then a first use, with its own question.
+func _on_forgotten(problem: Dictionary) -> void:
+	NetTrust.forget(str(problem["authority"]))
+	trust_requests()
+	retry()
+
+
+func _close() -> void:
+	_waiting = false
+	panel.dismiss()
+	_hud._refresh_overlay_shield()
+
+
+# --- small things -----------------------------------------------------------------------
+
+func _server() -> Dictionary:
+	return {
+		"ws": HeadsetConfig.value("XR_BACKEND_WS"),
+		"http": HeadsetConfig.value("XR_BACKEND_HTTP"),
+		"codescape": HeadsetConfig.value("XR_CODESCAPE_WS"),
+	}
+
+
+# The server in use has answered: remember it, and start with it next time if it was chosen here.
+func _keep() -> void:
+	var server: Dictionary = _server()
+	if server["ws"] == "":
+		return
+	NetTrust.add_recent(server)
+	if HeadsetConfig.chosen.has("XR_BACKEND_WS") and OS.get_environment("XR_BACKEND_WS") == "":
+		NetTrust.save_server(server)
+
+
+func _authority() -> String:
+	return NetTrust.authority_of(_scene._vc_conn.ws_base)
+
+
+# True the first time in a row that `question` comes up.
+func _ask(question: String) -> bool:
+	var fresh: bool = question != _asked
+	_asked = question
+	return fresh
+
+
+func _graph_up() -> bool:
+	return _scene._vc_conn.is_connected_now()
+
+
+func _standalone() -> bool:
+	return OS.has_feature("android")
+
+
+func _line(text: String) -> void:
+	if _hud != null and _hud.has_method("set_server_line"):
+		_hud.set_server_line(text if text != "" else ("not encrypted" if NetTrust.is_exposed(_scene._vc_conn.ws_base) else ""))
+
+
+func _opened(cue: String = "") -> void:
+	_hud._refresh_overlay_shield()
+	if cue != "":
+		_scene._cue_hud(cue)

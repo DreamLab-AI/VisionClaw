@@ -1,0 +1,364 @@
+extends "res://addons/gut/test.gd"
+
+# Reaching a server from inside the headset (ADR-2246), through the production scene and real
+# encrypted sockets: choosing it, confirming its certificate, a certificate that changes, and
+# a key without a role.
+
+const HeadsetConfig := preload("res://scripts/headset_config.gd")
+const NetTrust := preload("res://scripts/net_trust.gd")
+const TlsServer := preload("res://tests/fixtures/tls_server.gd")
+const Guide := preload("res://scripts/connection_guide.gd")
+
+var _servers: Array = []
+var _scene: Node3D = null
+var _env := {}
+
+
+func before_each() -> void:
+	_wipe()
+	for name: String in ["XR_BACKEND_WS", "XR_BACKEND_HTTP", "XR_CODESCAPE_WS"]:
+		_env[name] = OS.get_environment(name)
+		OS.unset_environment(name)
+
+
+func after_each() -> void:
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.FAILURE
+	if _scene != null:
+		for conn: Node in _scene._conns.values():
+			conn.close()
+		_scene._presence_client.close()
+		_scene.queue_free()
+		_scene = null
+		await get_tree().process_frame
+	for s: RefCounted in _servers:
+		ServerTrust.forget("127.0.0.1:%d" % s.port())
+		s.stop()
+	_servers.clear()
+	_wipe()
+	for name: String in _env:
+		if _env[name] != "":
+			OS.set_environment(name, _env[name])
+
+
+func _wipe() -> void:
+	HeadsetConfig.chosen = {}
+	if FileAccess.file_exists(HeadsetConfig.TEST_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH))
+
+
+func _server(encrypted: bool = true) -> RefCounted:
+	# A refused handshake is an engine error on both sides, and here it is what is wanted.
+	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
+	var s: RefCounted = TlsServer.new(encrypted)
+	_servers.append(s)
+	return s
+
+
+func _saved() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	cfg.load(HeadsetConfig.TEST_PATH)
+	return cfg
+
+
+# The scene, dialling `base`, stepped by `_until`.
+func _start(base: String) -> void:
+	HeadsetConfig.chosen = {"XR_BACKEND_WS": base}
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(_scene)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_scene.set_physics_process(false)
+
+
+func _until(done: Callable, seconds: float = 8.0) -> bool:
+	var t0: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(seconds * 1000.0):
+		for s: RefCounted in _servers:
+			s.poll()
+		if _scene != null:
+			_scene._physics_process(0.011)
+		if done.call():
+			return true
+		await get_tree().process_frame
+	return false
+
+
+# Real time: an engine timer also counts the slow frame before it.
+func _settle(seconds: float) -> void:
+	await _until(func() -> bool: return false, seconds)
+
+
+func _panel() -> PanelContainer:
+	return _scene._guide.panel
+
+
+func _screen(want: String) -> bool:
+	return await _until(func() -> bool: return _panel().screen == want)
+
+
+func _button(text: String) -> Button:
+	for b: Node in _panel().find_children("*", "Button", true, false):
+		if (b as Button).text == text:
+			return b
+	return null
+
+
+func _press(text: String) -> void:
+	var b: Button = _button(text)
+	assert_not_null(b, "a button that says '%s'" % text)
+	if b != null:
+		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS)
+		b.pressed.emit()
+
+
+func _press_twice(text: String, again: String) -> void:
+	_press(text)
+	_press(again)
+	assert_not_null(_button(again), "a bounce is not a second press")
+	await _settle(0.45)
+	_press(again)
+
+
+func _up() -> bool:
+	return _scene._vc_conn.is_connected_now()
+
+
+func test_a_self_signed_server_is_confirmed_once_and_a_change_is_refused() -> void:
+	var server: RefCounted = _server()
+	var base: String = "wss://127.0.0.1:%d" % server.port()
+	await _start(base)
+	assert_true(await _screen("first_use"))
+	assert_eq(server.served.size(), 0, "nothing was asked of it")
+	var shown: String = _panel().problem["certificate"]["fingerprint"]
+	var pairs: PackedStringArray = []
+	for l: Node in _panel().find_child("Fingerprint", true, false).get_children():
+		pairs.append((l as Label).text)
+	assert_eq(":".join(pairs), shown, "all of it is on the screen")
+	assert_eq(pairs.size(), 32)
+	assert_false(_scene.hud._root.visible, "nothing behind the question can be pressed")
+
+	_press("Do not trust")
+	assert_true(_scene.hud._root.visible)
+	var dialled: int = server.dialled
+	await _until(func() -> bool: return false, 3.0)
+	assert_eq(server.dialled, dialled, "a question is not asked again and again")
+	assert_false(_up())
+
+	_scene._on_hud_reconnect()
+	_scene._guide.retry()
+	assert_true(await _screen("first_use"))
+	await _press_twice("Trust this server", "Press again to trust it")
+	assert_true(await _until(_up), "connected after two presses")
+	assert_eq(_panel().screen, "", "and out of the way")
+	assert_true(await _until(func() -> bool:
+		return server.served.any(func(path: String) -> bool: return path.begins_with("/api/"))),
+			"the scene's own requests accept that certificate too")
+	assert_eq(_saved().get_value("servers", "127.0.0.1:%d" % server.port())["fingerprint"], shown)
+
+	server.new_certificate()
+	server.drop()
+	assert_true(await _screen("changed"))
+	assert_eq(_panel().problem["expected"], shown)
+	assert_ne(_panel().problem["certificate"]["fingerprint"], shown)
+	assert_false(_up())
+	await _press_twice("It was replaced", "Press again to look at the new one")
+	assert_true(await _screen("first_use"), "a new certificate needs its own confirmation")
+	assert_false(_saved().has_section_key("servers", "127.0.0.1:%d" % server.port()))
+
+
+func test_a_pin_outlives_the_app_and_old_settings_are_kept() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("headset", "room_urn", "urn:visionclaw:room:sha256-12-deadbeefcafe")
+	cfg.save(HeadsetConfig.TEST_PATH)
+	var crypto := Crypto.new()
+	var pem: String = crypto.generate_self_signed_certificate(crypto.generate_rsa(2048)).save_to_string()
+	var print_: String = _fingerprint(pem)
+	for authority: String in ["home.local:3001", "[fd00::1]:3001"]:
+		assert_true(NetTrust.pin(authority, {"fingerprint": print_, "pem": pem}))
+		ServerTrust.forget(authority)
+		assert_true(ServerTrust.known(authority).is_empty())
+	NetTrust.restore()
+	for authority: String in ["home.local:3001", "[fd00::1]:3001"]:
+		assert_eq(ServerTrust.known(authority)["fingerprint"], print_)
+		ServerTrust.forget(authority)
+	assert_eq(_saved().get_value("headset", "room_urn"), "urn:visionclaw:room:sha256-12-deadbeefcafe")
+	assert_false(NetTrust.pin("home.local:3001", {"fingerprint": print_.replace(print_.left(2), "00"), "pem": pem}))
+
+
+func _fingerprint(pem: String) -> String:
+	var b64: String = pem.get_slice("-----", 2).replace("\n", "").replace("\r", "")
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(Marshalls.base64_to_raw(b64))
+	var hex: String = ctx.finish().hex_encode().to_upper()
+	var pairs: PackedStringArray = []
+	for i: int in range(0, 64, 2):
+		pairs.append(hex.substr(i, 2))
+	return ":".join(pairs)
+
+
+func test_http_requests_are_held_to_the_same_certificate() -> void:
+	var server: RefCounted = _server()
+	var base: String = "https://127.0.0.1:%d" % server.port()
+	var http := HTTPRequest.new()
+	add_child_autofree(http)
+	assert_ne(await _fetch(http, base), HTTPRequest.RESULT_SUCCESS, "not trusted, so nothing is fetched")
+	assert_eq(server.served.size(), 0, "nothing was asked of it")
+	var pem: String = server.certificate.save_to_string()
+	assert_true(NetTrust.pin("127.0.0.1:%d" % server.port(), {"fingerprint": _fingerprint(pem), "pem": pem}))
+	assert_eq(await _fetch(http, base), HTTPRequest.RESULT_SUCCESS, "although it names another host")
+	assert_eq(server.served.size(), 1)
+	server.new_certificate()
+	assert_ne(await _fetch(http, base), HTTPRequest.RESULT_SUCCESS)
+	assert_eq(server.served.size(), 1)
+
+
+func _fetch(http: HTTPRequest, base: String) -> int:
+	var got: Array = []
+	http.set_tls_options(NetTrust.tls_options(base))
+	http.request_completed.connect(func(r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray) -> void: got.append(r), CONNECT_ONE_SHOT)
+	assert_eq(http.request(base + "/x"), OK)
+	await _until(func() -> bool: return not got.is_empty())
+	return got[0] if not got.is_empty() else -1
+
+
+func test_every_request_of_the_scene_exists_when_certificates_are_given_out() -> void:
+	await _start("ws://127.0.0.1:9")
+	var asked: Array[String] = []
+	for r: Node in _scene.find_children("*", "HTTPRequest", true, false):
+		asked.append(str(r.name))
+	assert_gt(asked.size(), 10)
+	assert_has(asked, "DocHttp")
+	await _until(func() -> bool: return false, 0.3)
+	assert_eq(_scene.find_children("*", "HTTPRequest", true, false).size(), asked.size())
+
+
+func test_choosing_a_server_moves_there_and_remembers_both() -> void:
+	var old: RefCounted = _server(false)
+	var new: RefCounted = _server(false)
+	await _start("ws://127.0.0.1:%d" % old.port())
+	assert_true(await _until(_up))
+	_scene.hud.control_pressed.emit("server_address")
+	assert_eq(_panel().screen, "address")
+	_press("Clear")
+	for c: String in "127.0.0.1:%d" % new.port():
+		_press(c)
+	assert_eq(_panel().typed, "127.0.0.1:%d" % new.port())
+	_press("Connect")
+	assert_true(await _screen("problem"), "https was meant, and this server has none")
+	assert_string_contains(_panel()._title.text, "Not an encrypted server")
+	assert_eq(_saved().get_value("headset", "backend_ws", ""), "ws://127.0.0.1:%d" % old.port(), "only a server that answers is kept")
+	_press("Change address")
+	_panel()._set_typed("http://127.0.0.1:%d" % new.port())
+	_press("Connect")
+	assert_true(await _until(_up))
+	assert_has(new.served, "/wss")
+	assert_eq(_saved().get_value("headset", "backend_ws"), "ws://127.0.0.1:%d" % new.port())
+	var recent: Array = NetTrust.recent().map(func(e: Dictionary) -> String: return e["ws"])
+	assert_eq(recent, ["ws://127.0.0.1:%d" % new.port(), "wss://127.0.0.1:%d" % new.port(), "ws://127.0.0.1:%d" % old.port()])
+
+
+func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
+	await _start("ws://127.0.0.1:9")
+	var chosen: Array[String] = []
+	_scene._guide.ask_address()
+	_panel().address_chosen.disconnect(_scene._guide._on_address_chosen)
+	_panel().address_chosen.connect(func(b: String) -> void: chosen.append(b))
+	_panel()._set_typed("http://192.0.2.7:3001")
+	_press("Connect")
+	assert_eq(chosen, [] as Array[String])
+	assert_string_contains(_panel()._body.text, "not encrypted")
+	await _settle(0.45)
+	_press("Connect anyway")
+	assert_eq(chosen, ["ws://192.0.2.7:3001"] as Array[String])
+	_panel()._set_typed("https://me:secret@192.0.2.7")
+	_press("Connect")
+	assert_eq(chosen.size(), 1, "no credential in an address")
+	assert_true(NetTrust.is_exposed("ws://192.0.2.7:3001"))
+	for safe: String in ["ws://localhost:4000", "ws://127.0.0.1:4000", "wss://192.0.2.7"]:
+		assert_false(NetTrust.is_exposed(safe), safe)
+
+
+func test_a_key_without_a_role_is_told_what_to_do_and_asks_again_slowly() -> void:
+	var server: RefCounted = _server(false)
+	server.refuse_room = 4403
+	await _start("ws://127.0.0.1:%d" % server.port())
+	_scene._nostr_secret_present = true
+	var key: String = _scene._nostr_auth.pubkey_hex()
+	assert_true(await _screen("approval"))
+	await _until(func() -> bool: return _scene._presence_reconnect_timer > 0.0)
+	assert_true(await _until(_up), "the graph may be open to visitors")
+	assert_eq(_panel().screen, "approval", "which does not take the message away")
+	var short: String = (_panel().find_child("ShortKey", true, false) as Label).text
+	var whole: String = (_panel().find_child("WholeKey", true, false) as Label).text.replace(" ", "").replace("\n", "")
+	assert_eq(whole, ServerTrust.npub(key))
+	assert_eq(short, "%s…%s" % [whole.left(10), whole.right(6)])
+	assert_almost_eq(_scene._presence_reconnect_timer, 60.0, 5.0)
+	_press("Try now")
+	assert_eq(_panel().screen, "busy")
+	assert_true(await _screen("approval"), "refused again")
+	_press("Close")
+	_scene._on_presence_kicked(4403, "not_admitted")
+	_scene._on_presence_connection_changed(false)
+	assert_eq(_panel().screen, "", "said once")
+	assert_eq(_scene._presence_reconnect_timer, 60.0)
+	_scene._on_presence_connection_changed(true)
+	assert_string_contains(_scene.hud._notice_text, "let in")
+
+
+func test_a_headset_with_no_server_is_asked_for_one() -> void:
+	await _start("ws://127.0.0.1:9")
+	HeadsetConfig.chosen = {}
+	assert_false(_scene._guide.has_server(true))
+	assert_true(_scene._guide.has_server(false), "a desktop has its default")
+	_scene._guide.ask_first_address()
+	assert_eq(_panel().screen, "address")
+	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
+	var mine: bool = head == null
+	if mine:
+		head = XRPositionalTracker.new()
+		head.name = &"head"
+		XRServer.add_tracker(head)
+	var cam: XRCamera3D = _scene.get_node("XROrigin3D/XRCamera3D")
+	cam.current = true
+	head.set_pose(&"default", Transform3D(Basis.IDENTITY, Vector3(0.0, 1.6, 0.0)), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	_scene._guide._physics_process(0.01)
+	assert_true(_scene._hud_in_view(), "the panel is in front")
+	if mine:
+		XRServer.remove_tracker(head)
+
+
+func test_every_failure_has_words_and_none_offers_to_skip_the_check() -> void:
+	for kind: String in ["unreachable", "refused", "not_tls", "needs_tls", "self_signed", "expired", "not_yet_valid",
+			"wrong_host", "unknown_issuer", "bad_certificate", "tls_failed", "protocol"]:
+		var w: PackedStringArray = Guide.words({"kind": kind, "authority": "h:1", "detail": "x"})
+		assert_eq(w.size(), 2)
+		assert_string_contains(w[1], "h:1")
+	for status: int in [401, 403, 404, 429, 500, 502]:
+		assert_string_contains(Guide.words({"kind": "http", "authority": "h:1", "status": status})[1], "h:1")
+
+
+func test_the_panel_fits_and_has_only_glyphs_of_its_font() -> void:
+	await _start("ws://127.0.0.1:9")
+	var p: PanelContainer = _panel()
+	var cert := {"fingerprint": "AB:".repeat(31) + "CD", "names": ["server.local", "192.168.0.10"], "not_after": "2030-01-01"}
+	var recent: Array[String] = ["wss://a-rather-long-name.example.org:3001", "wss://b", "ws://c", "wss://d"]
+	var screens: Array[Callable] = [
+		func() -> void: p.show_address(recent[0], recent, "A note that is as long as the longest one the guide gives, on two lines if it must be."),
+		func() -> void: p.show_first_use({"kind": "first_use", "authority": "server.local:3001", "certificate": cert}),
+		func() -> void: p.show_changed({"kind": "changed", "authority": "server.local:3001", "certificate": cert, "expected": cert["fingerprint"]}),
+		func() -> void: p.show_approval("server.local:3001", "npub1abcde…uvwxyz", "npub1" + "q".repeat(58)),
+		func() -> void: p.show_problem("Wrong certificate", Guide.words({"kind": "unknown_issuer", "authority": recent[0]})[1]),
+	]
+	var font: Font = load("res://fonts/HudSans-SemiBold.ttf")
+	for show: Callable in screens:
+		show.call()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var need: Vector2 = p.get_combined_minimum_size()
+		assert_lte(need.y, 768.0, p.screen)
+		assert_lte(need.x, 1248.0, p.screen)
+		for c: Node in p.find_children("*", "", true, false):
+			if c is Label or c is Button:
+				for ch: String in str(c.text).replace("\n", ""):
+					assert_true(font.has_char(ch.unicode_at(0)), "'%s' on %s" % [ch, p.screen])

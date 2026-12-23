@@ -1,0 +1,53 @@
+extends "res://addons/gut/test.gd"
+
+# The room behind the graph (ADR-2246): off unless chosen, offered only where the runtime can.
+
+const Passthrough := preload("res://scripts/passthrough.gd")
+
+
+func _make() -> Node3D:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child_autofree(scene)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	return scene
+
+
+func test_only_an_alpha_blend_runtime_offers_it() -> void:
+	assert_false(Passthrough.offers([XRInterface.XR_ENV_BLEND_MODE_OPAQUE]), "SteamVR with a Vive")
+	assert_false(Passthrough.offers([]))
+	assert_true(Passthrough.offers([XRInterface.XR_ENV_BLEND_MODE_OPAQUE, XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND]))
+	assert_eq(int(ProjectSettings.get_setting("xr/openxr/environment_blend_mode")), 0, "off at the start")
+
+
+func test_where_it_is_not_offered_the_switch_is_grey_and_does_nothing() -> void:
+	var scene: Node3D = await _make()
+	var toggle: CheckButton = scene.hud._room_toggle
+	assert_true(toggle.disabled)
+	var env: Environment = scene.get_node("WorldEnvironment").environment
+	scene.hud.control_pressed.emit("passthrough:1")
+	assert_false(scene._room.on)
+	assert_eq(env.background_mode, Environment.BG_SKY)
+	assert_false(toggle.button_pressed)
+
+
+func test_the_room_replaces_sky_and_floor_and_they_come_back() -> void:
+	var scene: Node3D = await _make()
+	var space: Node3D = scene.get_node("SpatialEnvironment")
+	space.set_visual_comfort(true, false)
+	var drawn_floor: Node3D = space.get_node("SpatialFloor")
+	var env: Environment = scene.get_node("WorldEnvironment").environment
+	var clear: bool = get_viewport().transparent_bg
+	assert_true(drawn_floor.visible)
+	scene._room.clear_scene(true)
+	assert_eq(env.background_mode, Environment.BG_COLOR)
+	assert_lt(env.background_color.a, 1.0)
+	assert_true(get_viewport().transparent_bg)
+	assert_false(drawn_floor.visible)
+	space.set_visual_comfort(true, false)
+	assert_false(drawn_floor.visible, "a comfort switch does not bring it back")
+	scene._room.clear_scene(false)
+	assert_eq(env.background_mode, Environment.BG_SKY)
+	assert_eq(get_viewport().transparent_bg, clear)
+	assert_true(drawn_floor.visible)
