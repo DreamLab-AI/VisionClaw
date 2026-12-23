@@ -15,10 +15,10 @@ vi.mock('../../../features/graph/managers/graphDataManager', () => ({
   graphDataManager: { getGraphType: () => 'knowledge', updateNodePositions: vi.fn().mockResolvedValue(0) },
 }));
 const { signing } = vi.hoisted(() => ({
-  signing: { devMode: true, sign: vi.fn<() => Promise<string[]>>().mockResolvedValue([]) },
+  signing: { devMode: true, prompts: false, sign: vi.fn<() => Promise<string[]>>().mockResolvedValue([]) },
 }));
 vi.mock('../../../services/nostrAuthService', () => ({
-  nostrAuth: { isDevMode: () => signing.devMode, getCurrentUser: () => null },
+  nostrAuth: { isDevMode: () => signing.devMode, mayPromptToSign: () => signing.prompts, getCurrentUser: () => null },
 }));
 vi.mock('../../../services/signedWebSocketProtocols', () => ({
   signedWebSocketProtocols: () => signing.sign(),
@@ -78,6 +78,7 @@ describe('reconnect', () => {
     vi.stubGlobal('WebSocket', StubSocket);
     StubSocket.made = [];
     signing.devMode = true;
+    signing.prompts = false;
     signing.sign.mockReset().mockResolvedValue([]);
   });
   afterEach(() => {
@@ -151,6 +152,37 @@ describe('reconnect', () => {
     finish(['visionclaw']);
     await settle();
     expect(StubSocket.made).toHaveLength(0);
+  });
+
+  it('asks an extension to sign only once the server answers', async () => {
+    signing.devMode = false;
+    signing.prompts = true;
+    const probe = vi.fn().mockResolvedValue({ status: 502 });
+    vi.stubGlobal('fetch', probe);
+    connect();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(probe.mock.calls.length).toBeGreaterThan(100);
+    expect(probe.mock.calls[0][0]).toBe(`${window.location.origin}/api/healthz`);
+    expect(signing.sign).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+    probe.mockRejectedValue(new TypeError('offline'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signing.sign).not.toHaveBeenCalled();
+    // A server without the route still counts as up.
+    probe.mockResolvedValue({ status: 404 });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(signing.sign).toHaveBeenCalledTimes(1);
+    expect(StubSocket.made).toHaveLength(1);
+  });
+
+  it('does not probe when nothing would prompt', async () => {
+    signing.devMode = false;
+    const probe = vi.fn();
+    vi.stubGlobal('fetch', probe);
+    connect();
+    await settle();
+    expect(probe).not.toHaveBeenCalled();
+    expect(StubSocket.made).toHaveLength(1);
   });
 
   it('opens one socket for two callers that connect while signing', async () => {

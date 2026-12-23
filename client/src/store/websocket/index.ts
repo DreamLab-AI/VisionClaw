@@ -53,6 +53,7 @@ import {
   resetBinaryState,
 } from './binaryProtocol';
 
+import { serverReachable } from './serverReachable';
 import { heldTopologyRevision, resetTopologyRevision } from './topologyRevision';
 import {
   setupFilterSubscription,
@@ -161,6 +162,10 @@ export const useWebSocketStore = create<WebSocketState>()(
         }
 
         const signedUpgrade = !nostrAuth.isDevMode();
+        if (signedUpgrade && nostrAuth.mayPromptToSign() && !(await serverReachable(state.url))) {
+          throw new Error('Server not reachable; not asking the extension to sign');
+        }
+        if (startedIn !== generation) return;
         const protocols = signedUpgrade
           ? await signedWebSocketProtocols(state.url, nostrAuth)
           : [];
