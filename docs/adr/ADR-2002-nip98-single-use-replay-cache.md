@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 24013ddff9de3f78c28ca51bbaeb7b9dc257cf16
+verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -338,3 +338,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `docs/SECURITY-profiles.md`: what the locks cannot see, as the two notes above describe. `src/utils/nip98.rs` is unchanged since the last check.
 
 **The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/SECURITY-profiles.md`: line citations into `src/` point at the current lines. The replay rules are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.

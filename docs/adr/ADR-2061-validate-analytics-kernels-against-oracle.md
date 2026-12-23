@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -304,3 +304,7 @@ Re-stamped 2026-11-10 at `fd7525907`: `docs/GPU-wire-abi.md` 0.1.10 widens invar
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/GPU-wire-abi.md` no longer names embedded PTX copies, because there are none. The trust table and the conformance tests are unchanged. **The decision holds.** Checked by reading the change; the GPU tests were not run for this stamp.
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The trust table is unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a820b9cedd2660d514de67da91a8bf88c8a78a8
+verified_commit: f6ab36f32cd1300a28fde4a60e8fc77d8af60d7d
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -212,3 +212,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 01196ca74..b188b0397 -- src/actor
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/GPU-wire-abi.md` no longer names embedded PTX copies, because there are none. The coordinator and its supervisors are unchanged. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`f6ab36f32`)
+
+`docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The coordinator and its supervisors are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
