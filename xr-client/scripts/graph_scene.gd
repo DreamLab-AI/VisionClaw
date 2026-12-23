@@ -3555,6 +3555,8 @@ const HUD_SUMMON_M: float = 1.0
 const HUD_SUMMON_DROP_M: float = 0.1
 # Size and distance of a panel summoned by a bare hand: 0.55 m away, where a finger reaches it.
 const HUD_TOUCH_SCALE: float = 0.55
+# How near the panel's face a bare fist must close to pick it up.
+const HUD_HAND_GRAB_M: float = 0.1
 # A panel centre within this angle of the view direction counts as seen.
 const HUD_SEEN_DEG: float = 35.0
 const HUD_CUE_SEC: float = 8.0
@@ -3672,11 +3674,22 @@ func _update_hud_grab() -> void:
 		# Only a squeeze that begins at the panel picks it up; a closed hand passing by does not.
 		if not _grip[_hand_of(controller)].edge:
 			continue
-		if controller.global_position.distance_to(panel_pos) < 0.4:
+		if _near_panel_to_grab(controller, panel, panel_pos):
 			_hud_grab_controller = controller
 			_hud_grab_offset = controller.global_transform.affine_inverse() * hud.global_transform
 			_pulse(controller, 0.4, 0.05)
 			break
+
+
+# Whether a squeeze here picks the panel up: within 40 cm of its centre for a controller. A
+# panel summoned to a bare hand hangs where both hands work, so a hand must be at its face.
+func _near_panel_to_grab(controller: XRController3D, panel: Node3D, panel_pos: Vector3) -> bool:
+	if panel == null or _hands == null or not _hands.is_hand(_hand_of(controller)):
+		return controller.global_position.distance_to(panel_pos) < 0.4
+	var local: Vector3 = panel.global_transform.affine_inverse() * controller.global_position
+	var half := Vector3(HUD_QUAD_W, HUD_QUAD_H, 0.0) * 0.5
+	var nearest: Vector3 = panel.global_transform * local.clamp(-half, half)
+	return controller.global_position.distance_to(nearest) < HUD_HAND_GRAB_M
 
 
 # Wand-ray → HUD SubViewport input forwarding. The HUD is a SubViewport rendered

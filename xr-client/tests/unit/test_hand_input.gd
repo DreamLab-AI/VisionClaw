@@ -421,6 +421,21 @@ func test_others_see_a_bare_hand_where_it_is_while_it_touches_a_panel() -> void:
 	await _free(scene)
 
 
+func test_two_fists_scale_even_with_the_panel_summoned_to_hand() -> void:
+	var scene: Node3D = await _make_scene()
+	_point(scene, LEFT, "open", FAR)
+	_point(scene, RIGHT, "open", FAR)
+	scene.summon_hud()
+	var at := [Transform3D(Basis.IDENTITY, Vector3(-0.2, 1.3, -0.3)), Transform3D(Basis.IDENTITY, Vector3(0.2, 1.3, -0.3))]
+	for shape: String in ["open", "fist"]:
+		for hand: int in [LEFT, RIGHT]:
+			_hands[hand].show(shape, at[hand])
+		_step(scene, 30)
+	assert_null(scene._hud_grab_controller, "not the panel")
+	assert_true(scene._two_hand_active)
+	await _free(scene)
+
+
 # --- what the user is told ------------------------------------------------------------------
 
 func test_help_and_cues_name_what_is_in_use() -> void:
