@@ -458,6 +458,8 @@ export interface FilterConfirmedMessage extends BaseWebSocketMessage {
   data: {
     visible_nodes: number;
     total_nodes: number;
+    /** Names the graph this answer leaves the client with; only in the answer to a filter_update. */
+    topologyRevision?: string;
   };
 }
 

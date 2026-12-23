@@ -17,6 +17,7 @@ import type { WebSocketErrorFrame, SettingsUpdatedMessage } from './types';
 import { emit, notifyMessageHandlers } from './connectionManager';
 import { handleErrorFrame } from './binaryProtocol';
 import { isFilterResponseExpected, clearFilterResponseExpectation } from './filterSync';
+import { noteServerLoad, noteTopologyRevision } from './topologyRevision';
 import { useNodeFilterCountStore, parseFilterCounts } from '../../features/graph/explore/nodeFilterCountStore';
 
 const logger = createLogger('WebSocketStore');
@@ -129,6 +130,7 @@ export function handleTextMessage(
     // ADR-2192: the server sends the counts once it has recomputed this client's filter.
     const counts = parseFilterCounts(message.data);
     if (counts) useNodeFilterCountStore.getState().setCounts(counts.visible, counts.total);
+    noteTopologyRevision(message.data?.topologyRevision);
     emit('filterApplied', {
       visibleNodes: message.data?.visible_nodes,
       totalNodes: message.data?.total_nodes
@@ -282,6 +284,7 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
           `[WebSocket] Skipping initialGraphLoad setGraphData: REST already loaded ${existingNodeCount} nodes, ` +
           `WS only has ${nodes.length}. Positions will arrive via binary stream.`
         );
+        noteServerLoad(false);
         emit('graphDataUpdated', {
           nodeCount: existingNodeCount,
           edgeCount: 0,
@@ -337,10 +340,14 @@ function handleInitialGraphLoad(message: WebSocketMessage) {
     };
   }).filter((edge: { source: string; target: string }) => edge.source !== 'undefined' && edge.target !== 'undefined');
 
-  graphDataManager.offerServerGraphLoad(
+  const offered = graphDataManager.offerServerGraphLoad(
     { nodes: transformedNodes, edges: transformedEdges },
     { isFilterResponse },
-  ).then(outcome => {
+  );
+  // The graph is replaced before the first await, so its version is already the new one. A load
+  // held for REST may yet be dropped, so it counts as left out.
+  noteServerLoad(!restInFlight);
+  offered.then(outcome => {
     if (outcome === 'deferred') return;
     logger.info(`[WebSocket] Graph updated with ${transformedNodes.length} nodes from server filter`);
     emit('graphDataUpdated', {

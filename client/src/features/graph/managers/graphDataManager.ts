@@ -47,6 +47,7 @@ class GraphDataManager {
   // ── Topology cache (ADR-03 D5) ─────────────────────────────────────────
   private lastGraphData:     GraphData | null = null;
   private lastGraphDataHash: string | null    = null;
+  private graphVersion:      number           = 0;
 
   // ── Node ID maps ────────────────────────────────────────────────────────
   public  nodeIdMap:        Map<string, number> = new Map();
@@ -345,6 +346,7 @@ class GraphDataManager {
   // ── Topology management ───────────────────────────────────────────────
 
   public async setGraphData(data: GraphData): Promise<void> {
+    this.graphVersion++;
     if (debugState.isEnabled()) {
       logger.info(`Setting ${this.graphType} graph data: ${data.nodes.length} nodes, ${data.edges.length} edges`);
     }
@@ -401,6 +403,11 @@ class GraphDataManager {
     if (debugState.isDataDebugEnabled()) {
       logger.debug(`Graph data updated: ${validatedData.nodes.length} nodes, ${validatedData.edges.length} edges`);
     }
+  }
+
+  /** Changes on every load, edit or clearing of the graph, even one that turns out identical. */
+  public getGraphVersion(): number {
+    return this.graphVersion;
   }
 
   // ── Graph queries ─────────────────────────────────────────────────────

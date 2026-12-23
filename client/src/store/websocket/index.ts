@@ -59,6 +59,7 @@ import {
   resetBinaryState,
 } from './binaryProtocol';
 
+import { heldTopologyRevision, resetTopologyRevision } from './topologyRevision';
 import {
   setupFilterSubscription,
   cleanupFilterSubscriptions,
@@ -392,7 +393,11 @@ export const useWebSocketStore = create<WebSocketState>()(
         // in handleInitialGraphLoad lets it through (see filterSync.ts).
         expectFilterResponseFor(filter);
 
-        state.sendMessage('filter_update', filterWireBody(filter));
+        const topologyRevision = heldTopologyRevision();
+        state.sendMessage('filter_update', {
+          ...filterWireBody(filter),
+          ...(topologyRevision && { topologyRevision }),
+        });
 
         logger.info('Filter update sent to server', filter);
       },
@@ -505,6 +510,7 @@ export const useWebSocketStore = create<WebSocketState>()(
         resetReconnect();
         resetBinaryState();
         resetFilterState();
+        resetTopologyRevision();
 
         set(createResetPatch());
       },
