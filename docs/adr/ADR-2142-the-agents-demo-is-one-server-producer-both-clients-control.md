@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7bd25427e17c9592ef8cb9c07b632005fb10438c
+verified_commit: 235d71462c7824fa58f11ce0268fbf78c7432f49
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -112,3 +112,5 @@ Governed-path changes since `abcf36db1`:
 **Effect on this record.** The Context line "the client coordinator sends them to every client" is no longer exact: a client receives only the actions it may see. Decision 6's reason ("the frames go to every client, so a target is never a node some client may not see") no longer holds as stated. The rule it justifies still stands: the director still picks only public, non-agent nodes (`demo_graph_from`, `agent_demo_director.rs:491-508`). The per-client filter is now a second guard, so a non-public target is withheld rather than leaked. Decision 1 holds: the director is still the only demo producer and the wire is the same `0x23` frame.
 
 **Decision holds; D6's rationale is amended by this note.** Re-run: `git diff abcf36db1..7bd25427e -- <verified_paths>`. Checked by reading that diff and the coordinator handler; no test was re-run for this stamp.
+
+Re-verified 2026-12-23 at 235d71462. `virtualAgents.ts` gains one constant, `AGENT_MARKER_RADIUS` (2.2, the value the marker already used), so that the label can stand one radius above the marker. The label still takes its position from the marker map; the reserved ids, the 30 s expiry and the hover point are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed on the same code (2481 tests).
