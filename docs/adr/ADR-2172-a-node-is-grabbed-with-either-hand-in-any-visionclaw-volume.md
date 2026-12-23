@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 77358b7fc5cf58eafb24c538189df8463efe9b38
+verified_commit: a034ffa42d84987e9e193225f4c47161ef03ac7b
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -231,3 +231,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 `graph_scene.gd`: the node grab itself is untouched. A bare fist now picks the panel up only at its face, so it no longer takes a two-hand squeeze from the graph; bare hands release what they hold when the headset takes the focus.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
+
+Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Hands grab through the same per-hand state as controllers, and the room does not take part in a grab.
+
+**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
