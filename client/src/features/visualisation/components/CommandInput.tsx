@@ -11,6 +11,7 @@ import { planInsightIntent } from './insightIntents';
 import { runGrouping } from '../../control-center/hooks/useGroupingRun';
 import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
+import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
 
@@ -135,8 +136,8 @@ function buildSettingsContext(): string {
 // through the existing /api/settings/* REST API.
 async function dispatchToSettingsLLM(
   command: string,
-  addStatus: (text: string) => void,
-): Promise<void> {
+  addStatus: (text: string, isAnswer?: boolean) => void,
+): Promise<boolean> {
   addStatus('Asking the settings assistant to interpret your request...');
   try {
     const res = await unifiedApiClient.post<{
@@ -147,10 +148,14 @@ async function dispatchToSettingsLLM(
     const envelope = res.data ?? {};
     const payload = envelope.data ?? envelope;
     if (payload.taskId) {
-      addStatus(`Settings assistant working (task ${String(payload.taskId).slice(0, 8)})...`);
-    } else if (payload.message) {
-      addStatus(payload.message);
+      // The assistant works on its own and does not report back here.
+      addStatus(
+        `Sent to the settings assistant (task ${String(payload.taskId).slice(0, 8)}). Any change it makes will appear in the view.`,
+        true,
+      );
+      return true;
     }
+    addStatus(payload.message ?? 'The settings assistant did not take the request');
   } catch (e) {
     const status = (e as { status?: number } | null)?.status;
     addStatus(
@@ -159,7 +164,15 @@ async function dispatchToSettingsLLM(
         : `Settings assistant error: ${e instanceof Error ? e.message : 'unknown'}`,
     );
   }
+  addStatus(NOTHING_CHANGED, true);
+  return false;
 }
+
+/** Shown when a command was not carried out: what the box can do without the assistant. */
+const NOTHING_CHANGED =
+  'Nothing was changed. This box understands: spread out, tight, damp; show or hide labels, hulls, '
+  + 'orphans, knowledge or ontology; edge opacity 40%; group by topic; find a concept; what are the '
+  + 'main themes; which concepts are outliers; show agents.';
 
 /** Edge Opacity slider range (registry look.ts `edgeOpacity`): 0 to 0.3. */
 const EDGE_OPACITY_MAX = 0.3;
@@ -327,6 +340,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
       description:
         'Node opacity is not a setting: nodes are drawn opaque. Edge Opacity (Look › Edges) and '
         + 'Gem Transmission (Look › Close-up nodes) are the nearest controls.',
+      isAnswer: true,
     });
   }
 
@@ -449,7 +463,7 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     const searchTerm = cmd.replace(/^(focus|find|search)\s*(on|for)?\s*/i, '').trim();
     if (searchTerm.length > 1) {
       actions.push({
-        description: `Searching for "${searchTerm}" — use the graph to navigate`,
+        description: `Searching for "${searchTerm}"`,
         localAction: () => {
           // Dispatch a custom event that the graph can listen for
           window.dispatchEvent(new CustomEvent('visionclaw:search', { detail: { query: searchTerm } }));
@@ -464,28 +478,27 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: `Saving graph view "${viewName}" to your Pod`,
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const ss = useSettingsStore.getState();
-          const settings = ss?.settings;
-          const viewData = {
-            filters: settings?.nodeFilter,
-            physics: {
-              repelK: settings?.visualisation?.graphs?.knowledge?.physics?.repelK,
-              springK: settings?.visualisation?.graphs?.knowledge?.physics?.springK,
-              restLength: settings?.visualisation?.graphs?.knowledge?.physics?.restLength,
-              centerGravityK: settings?.visualisation?.graphs?.knowledge?.physics?.centerGravityK,
-              scalingRatio: settings?.visualisation?.graphs?.knowledge?.physics?.scalingRatio,
-              globalSpeed: settings?.visualisation?.graphs?.knowledge?.physics?.globalSpeed,
-              damping: settings?.visualisation?.graphs?.knowledge?.physics?.damping,
-            },
-            clusters: settings?.qualityGates,
-            nodeTypeVisibility: settings?.visualisation?.graphs?.knowledge?.nodes?.nodeTypeVisibility,
-          };
-          await solidPod.saveGraphView(viewName, viewData);
-        } catch (e) {
-          console.error('Failed to save view:', e);
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const ss = useSettingsStore.getState();
+        const settings = ss?.settings;
+        const viewData = {
+          filters: settings?.nodeFilter,
+          physics: {
+            repelK: settings?.visualisation?.graphs?.knowledge?.physics?.repelK,
+            springK: settings?.visualisation?.graphs?.knowledge?.physics?.springK,
+            restLength: settings?.visualisation?.graphs?.knowledge?.physics?.restLength,
+            centerGravityK: settings?.visualisation?.graphs?.knowledge?.physics?.centerGravityK,
+            scalingRatio: settings?.visualisation?.graphs?.knowledge?.physics?.scalingRatio,
+            globalSpeed: settings?.visualisation?.graphs?.knowledge?.physics?.globalSpeed,
+            damping: settings?.visualisation?.graphs?.knowledge?.physics?.damping,
+          },
+          clusters: settings?.qualityGates,
+          nodeTypeVisibility: settings?.visualisation?.graphs?.knowledge?.nodes?.nodeTypeVisibility,
+        };
+        if (!(await solidPod.saveGraphView(viewName, viewData))) {
+          throw new Error(`view "${viewName}" was not saved. Is your Pod connected?`);
         }
+        return `View "${viewName}" saved to your Pod.`;
       },
     });
   }
@@ -495,26 +508,22 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: `Loading graph view "${viewName}" from your Pod`,
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const view = await solidPod.loadGraphView(viewName);
-          if (view) {
-            const writes: SettingWrite[] = [];
-            if (view.physics) {
-              // Keep only the stored values: a saved view may carry unset (undefined) keys.
-              const physics = Object.fromEntries(
-                Object.entries(view.physics as Record<string, unknown>).filter(([, v]) => v !== undefined),
-              );
-              writes.push(...physicsWrites(physics));
-            }
-            if (view.nodeTypeVisibility) {
-              writes.push({ path: 'visualisation.graphs.knowledge.nodes.nodeTypeVisibility', value: view.nodeTypeVisibility });
-            }
-            applySettingWrites(writes);
-          }
-        } catch (e) {
-          console.error('Failed to load view:', e);
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const view = await solidPod.loadGraphView(viewName);
+        if (!view) throw new Error(`no saved view called "${viewName}" was found in your Pod`);
+        const writes: SettingWrite[] = [];
+        if (view.physics) {
+          // Keep only the stored values: a saved view may carry unset (undefined) keys.
+          const physics = Object.fromEntries(
+            Object.entries(view.physics as Record<string, unknown>).filter(([, v]) => v !== undefined),
+          );
+          writes.push(...physicsWrites(physics));
         }
+        if (view.nodeTypeVisibility) {
+          writes.push({ path: 'visualisation.graphs.knowledge.nodes.nodeTypeVisibility', value: view.nodeTypeVisibility });
+        }
+        applySettingWrites(writes);
+        return `View "${viewName}" loaded.`;
       },
     });
   }
@@ -523,47 +532,22 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
     actions.push({
       description: 'Listing saved graph views from your Pod',
       localAction: async () => {
-        try {
-          const solidPod = (await import('../../../services/SolidPodService')).default;
-          const views = await solidPod.listGraphViews();
-          if (views.length > 0) {
-            window.dispatchEvent(new CustomEvent('visionclaw:status', {
-              detail: { message: `Saved views: ${views.join(', ')}` }
-            }));
-          }
-        } catch (e) {
-          console.error('Failed to list views:', e);
-        }
+        const solidPod = (await import('../../../services/SolidPodService')).default;
+        const views = await solidPod.listGraphViews();
+        return views.length > 0
+          ? `Saved views: ${views.join(', ')}`
+          : 'No saved views were found in your Pod.';
       },
     });
   }
 
-  // "show agents" / "inject agents" / "show swarm" — inject mock claude-flow agents
-  if ((lower.includes('inject') || lower.includes('show')) && (lower.includes('agent') || lower.includes('swarm'))) {
-    // Don't conflict with visibility-only commands like "show agent nodes"
-    if (!lower.includes('node') && !lower.includes('only')) {
-      actions.push({
-        description: 'Injecting mock claude-flow swarm agents into graph',
-        localAction: async () => {
-          try {
-            const res = await unifiedApiClient.post<{ injected?: number }>('/bots/mock-agents', {
-              agents: [
-                { id: 'claude-opus', label: 'Claude Opus 4.6', type: 'coordinator', status: 'active' },
-                { id: 'coder-1', label: 'Coder Agent', type: 'coder', status: 'active' },
-                { id: 'reviewer-1', label: 'QE Reviewer', type: 'reviewer', status: 'thinking' },
-                { id: 'researcher-1', label: 'Research Agent', type: 'researcher', status: 'active' },
-                { id: 'memory-1', label: 'RuVector Memory', type: 'memory', status: 'idle' },
-              ],
-            });
-            window.dispatchEvent(new CustomEvent('visionclaw:status', {
-              detail: { message: `Injected ${res.data?.injected ?? 0} agents into graph` },
-            }));
-          } catch (e) {
-            console.error('Failed to inject mock agents:', e);
-          }
-        },
-      });
-    }
+  // "show agents" / "show swarm": open Agent Ops, which lists the agents the server
+  // reports. "show agent nodes" and "only agents" are visibility commands instead.
+  if (lower.includes('show') && /\b(?:agents?|swarm)\b/.test(lower) && !lower.includes('node') && !lower.includes('only')) {
+    actions.push({
+      description: 'Opening Agent Ops, which lists the running agents',
+      localAction: () => { window.dispatchEvent(new CustomEvent(OPEN_AGENT_OPS_EVENT)); },
+    });
   }
 
   // No deterministic match — hand the raw command to the settings-aware LLM.
@@ -709,7 +693,10 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
 
       const actions = parseCommandToActions(cmd);
 
+      // The closing line may only claim what happened: settings written, or steps skipped.
       let heldForReview = false;
+      let wroteSettings = false;
+      let skipped = false;
       for (const action of actions) {
         addStatus(action.description, !!action.isAnswer);
         if (action.isLlmFallback) {
@@ -728,18 +715,22 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
             const answer = await executeAction(action);
             if (answer) addStatus(answer, true);
           } catch (error) {
+            skipped = true;
             addStatus(`Skipped: ${error instanceof Error ? error.message : 'request failed'}`);
           }
         } else {
           const answer = await executeAction(action);
           if (answer) addStatus(answer, true);
+          if (action.writes?.length) wroteSettings = true;
         }
         await new Promise(r => setTimeout(r, 300));
       }
 
-      addStatus(heldForReview ? 'Review the suggestion below' : 'Configuration applied');
+      if (heldForReview) addStatus('Review the suggestion below');
+      else if (skipped) addStatus('Finished, but the step marked Skipped did not run');
+      else if (wroteSettings) addStatus('Configuration applied');
     } catch (error) {
-      addStatus(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      addStatus(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`, true);
     }
 
     setIsProcessing(false);
