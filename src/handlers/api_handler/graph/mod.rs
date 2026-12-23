@@ -449,7 +449,7 @@ pub(crate) fn graph_data_projection(
             );
             filtered_nodes
                 .into_iter()
-                .filter(|n| filter.filtered_node_ids.contains(&n.id))
+                .filter(|n| filter.admits(n.id))
                 .collect()
         }
         None => filtered_nodes,

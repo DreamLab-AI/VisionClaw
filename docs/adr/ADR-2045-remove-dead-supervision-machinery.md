@@ -280,3 +280,14 @@ own tests and one drain test in `tests/orchestration_improvements_test.rs` used 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth` are those of the amendment above. `crates/visionclaw-actors/src/supervisor.rs` is deleted, so it leaves `verified_paths`. **The decision holds:** `GraphServiceSupervisor` is the only supervisor outside the GPU tree.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `src/actors/graph_service_supervisor.rs`: `UpdateGraphData` and `AddNodesFromMetadata` tell clients of a change after it is applied, not before.
+- `tests/orchestration_improvements_test.rs`: one new field in a `BroadcastResult` literal.
+
+Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

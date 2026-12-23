@@ -8,7 +8,7 @@ use crate::settings::api::settings_routes::UserFilter;
 
 /// The `filter_update` frame's filter as the coordinator message. The frame's keys are snake
 /// case (`includeLinkedPages`/`serverRemove` are also read in camel case); a key the frame
-/// omits takes its shipped default.
+/// omits takes its shipped default, except the linked-page scope, which then stays as it is.
 pub(crate) fn filter_update_from_wire(
     client_id: usize,
     filter_data: &serde_json::Value,
@@ -42,12 +42,61 @@ pub(crate) fn filter_update_from_wire(
             .get("max_nodes")
             .and_then(|v| v.as_i64())
             .map(|n| n as i32),
-        include_linked_pages: flag(
-            &["includeLinkedPages", "include_linked_pages"],
-            d.include_linked_pages,
-        ),
+        include_linked_pages: ["includeLinkedPages", "include_linked_pages"]
+            .iter()
+            .find_map(|k| filter_data.get(*k))
+            .and_then(|v| v.as_bool()),
         server_remove: flag(&["server_remove", "serverRemove"], d.server_remove),
+        held_topology: None,
     }
+}
+
+/// The `topologyRevision` a `filter_update` names, if any: the graph the client still holds from
+/// an earlier connection. Opaque to clients, which return the string they were given.
+fn claimed_revision(filter_data: &serde_json::Value) -> Option<String> {
+    filter_data
+        .get("topologyRevision")
+        .and_then(|v| v.as_str())
+        .filter(|r| !r.is_empty())
+        .map(str::to_string)
+}
+
+/// Add the graph the client claims to hold, and pass the update on. The connect-time load's cap
+/// comes from the settings; without it the claim is dropped and the client is sent the graph.
+fn apply_with_held_topology(
+    act: &SocketFlowServer,
+    update: crate::actors::messages::UpdateClientFilter,
+    revision: String,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    use crate::actors::messages::{GetSettings, HeldTopology};
+    let settings = act
+        .app_state
+        .settings_addr
+        .send(GetSettings)
+        .timeout(std::time::Duration::from_secs(1));
+    // `wait`, not `spawn`: a later filter_update must not overtake this one.
+    ctx.wait(
+        actix::fut::wrap_future::<_, SocketFlowServer>(settings).map(move |settings, act, ctx| {
+            let held_topology = match settings {
+                Ok(Ok(s)) => Some(HeldTopology {
+                    revision,
+                    connect_load_limit: super::types::resolve_initial_node_limit(
+                        s.visualisation.graphs.knowledge.physics.initial_node_limit,
+                    ),
+                }),
+                _ => {
+                    warn!("filter_update: settings not read, sending the graph");
+                    None
+                }
+            };
+            let update = crate::actors::messages::UpdateClientFilter {
+                held_topology,
+                ..update
+            };
+            apply_filter(act, update, ctx);
+        }),
+    );
 }
 
 /// Handle "authenticate" message -- NIP-98 and legacy token/pubkey paths.
@@ -292,10 +341,32 @@ pub(crate) fn handle_filter_update(
             update.enabled, update.quality_threshold, update.filter_by_quality
         );
 
-        let cm_addr = act.client_manager_addr.clone();
-        let pubkey = act.pubkey.clone();
+        match claimed_revision(filter_data) {
+            Some(revision) => apply_with_held_topology(act, update, revision, ctx),
+            None => apply_filter(act, update, ctx),
+        }
+    } else {
+        warn!("filter_update received but client_id not yet assigned - registration may still be in progress");
+        let error_msg = serde_json::json!({
+            "type": "error",
+            "message": "Client registration in progress, please retry filter update in a moment"
+        });
+        if let Ok(msg_str) = serde_json::to_string(&error_msg) {
+            ctx.text(msg_str);
+        }
+    }
+}
 
-        ctx.spawn(
+/// Hand a filter to the coordinator, which answers the client, and store a signed-in user's.
+fn apply_filter(
+    act: &SocketFlowServer,
+    update: crate::actors::messages::UpdateClientFilter,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    let cm_addr = act.client_manager_addr.clone();
+    let pubkey = act.pubkey.clone();
+
+    ctx.spawn(
             actix::fut::wrap_future::<_, SocketFlowServer>(async move {
                 match cm_addr.send(update.clone()).await {
                     Ok(Ok(())) => (true, pubkey, update),
@@ -375,16 +446,6 @@ pub(crate) fn handle_filter_update(
                 }
             }),
         );
-    } else {
-        warn!("filter_update received but client_id not yet assigned - registration may still be in progress");
-        let error_msg = serde_json::json!({
-            "type": "error",
-            "message": "Client registration in progress, please retry filter update in a moment"
-        });
-        if let Ok(msg_str) = serde_json::to_string(&error_msg) {
-            ctx.text(msg_str);
-        }
-    }
 }
 
 /// Handle ontology validation requests.
@@ -557,12 +618,34 @@ mod filter_update_wire_tests {
             d["filterByAuthority"]
         );
         assert_eq!(serde_json::json!(u.filter_mode), d["filterMode"]);
+        // Not stated, so the session keeps its scope; a fresh filter's is the shipped default.
+        assert_eq!(u.include_linked_pages, None);
+        let mut filter = crate::actors::client_coordinator_actor::ClientFilter::default();
+        crate::actors::client_filter::apply_filter_update(&mut filter, &u).unwrap();
         assert_eq!(
-            serde_json::json!(u.include_linked_pages),
+            serde_json::json!(filter.include_linked_pages),
             d["includeLinkedPages"]
         );
         assert_eq!(serde_json::json!(u.server_remove), d["serverRemove"]);
         assert_eq!(u.max_nodes, None);
+    }
+
+    #[test]
+    fn only_a_non_empty_string_is_a_claimed_revision() {
+        use super::claimed_revision;
+        let of = |v: serde_json::Value| claimed_revision(&v);
+        assert_eq!(
+            of(serde_json::json!({ "topologyRevision": "a-1-b" })),
+            Some("a-1-b".to_string())
+        );
+        for absent in [
+            serde_json::json!({}),
+            serde_json::json!({ "topologyRevision": null }),
+            serde_json::json!({ "topologyRevision": "" }),
+            serde_json::json!({ "topologyRevision": 3 }),
+        ] {
+            assert_eq!(of(absent), None);
+        }
     }
 
     #[test]
@@ -574,7 +657,8 @@ mod filter_update_wire_tests {
                 "server_remove": true, "filter_mode": "and", "max_nodes": 50
             }),
         );
-        assert!(u.enabled && u.include_linked_pages && u.server_remove);
+        assert!(u.enabled && u.server_remove);
+        assert_eq!(u.include_linked_pages, Some(true));
         assert_eq!(u.quality_threshold, 0.9);
         assert_eq!(u.filter_mode, "and");
         assert_eq!(u.max_nodes, Some(50));

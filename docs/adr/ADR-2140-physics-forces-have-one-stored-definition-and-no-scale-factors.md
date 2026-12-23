@@ -277,3 +277,11 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
 `src/models/simulation_params.rs`: one comment now names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. No field, conversion or assertion changed. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
+
+- `src/settings/api/settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the client coordinator. It is not a physics value; the physics write path, its validator and the stored definition are untouched.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

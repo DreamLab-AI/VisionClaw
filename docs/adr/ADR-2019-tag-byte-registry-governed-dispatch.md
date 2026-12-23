@@ -8,7 +8,7 @@ activation_status: live
 supersedes: []
 superseded_by: []
 verified_commit: 3cfb03d1cdc6a03fe51508e6bb94907cce24eb8d
-verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, src/protocols/binary_settings_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
+verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
 repo: visionclaw
@@ -328,3 +328,19 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** Tag dispatch and the rejection of unknown tags are unchanged.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification — 2026-12-23 (`ef618c814`)
+
+- `src/protocols/binary_settings_protocol.rs`, which earlier sections cite, is deleted: no module declared it. The settings `0x05` this record governs is in the built copy, `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` (`:255` written, `:383` read), and `verified_paths` now names that file. The two copies used the same tag values; the built one differs in fixes to delta encoding, compression and non-finite numbers.
+- `src/utils/binary_protocol.rs`: `encode_position_frame` is now the only position encoder and writes the V5 envelope directly. A test compares its bytes with the previous encoder's, and the shared fixtures are pinned to it (`adr_2019_shared_fixture_equivalence`). `MultiplexedMessage`, `ControlFrame` and the `MessageType` values only they used (`0x00`, `0x03`) are removed; nothing sent them. The remaining values are `0x02` (inbound, answered), `0x23` and `0x34`. Unknown position versions are still refused.
+- `0x44` is allocated but staged: `/ws/presence` decodes every binary frame as `0x43`, so an inbound `0x44` is refused. The room actor can encode and fan it out, but only its tests ask it to.
+
+No tag byte is allocated or changed. **Decision unaffected.** Checked by reading the diff and running the server library's `binary_protocol` and `adr_20` tests; no live socket was used.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `ef618c814`:
+
+- `src/utils/binary_protocol.rs`: `NodeClassFlags::is_empty`, and the encoder writes its fields through `as_chunks_mut`. No tag byte, and no byte of any frame, changes.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

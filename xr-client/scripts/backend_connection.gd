@@ -309,6 +309,8 @@ func set_quality_filter(enabled: bool, quality_threshold: float = 0.4) -> bool:
 ## src/handlers/socket_flow_handler/filter_auth.rs. The server answers with a
 ## filtered initialGraphLoad and `filter_update_success`, which graph_parity.gd
 ## already handles. `server_remove` stays false: the headset only ever greys.
+## `include_linked_pages` is left out: the server then keeps to the stored setting,
+## which the headset does not know. Sending false froze linked pages in place.
 func send_filter_update(enabled: bool, quality_threshold: float = 0.4) -> bool:
 	if client == null or not client.has_method("send_text"):
 		return false
@@ -320,7 +322,6 @@ func send_filter_update(enabled: bool, quality_threshold: float = 0.4) -> bool:
 		"filter_by_quality": enabled,
 		"filter_by_authority": false,
 		"filter_mode": "and",
-		"include_linked_pages": false,
 		"server_remove": false,
 	}
 	client.send_text(JSON.stringify(payload))

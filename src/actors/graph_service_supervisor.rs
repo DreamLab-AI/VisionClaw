@@ -930,20 +930,24 @@ impl Handler<msgs::UpdateGraphData> for GraphServiceSupervisor {
     type Result = ResponseActFuture<Self, Result<(), String>>;
 
     fn handle(&mut self, msg: msgs::UpdateGraphData, ctx: &mut Self::Context) -> Self::Result {
-        // Live linkage: full topology replacement — signal connected clients.
-        // (Debounce window comfortably outlasts the mailbox forward below.)
-        self.notify_graph_updated(ctx, "graph_data_replaced");
+        // Live linkage: full topology replacement — signal connected clients, once the new graph
+        // is in place: the notification reads each client's streamed node set from it.
+        let self_addr = ctx.address();
         if let Some(ref graph_state_addr) = self.graph_state {
             let addr = graph_state_addr.clone();
             Box::pin(
                 async move {
-                    addr.send(msg).await.unwrap_or_else(|e| {
+                    let result = addr.send(msg).await.unwrap_or_else(|e| {
                         error!(
                             "Failed to forward UpdateGraphData to GraphStateActor: {}",
                             e
                         );
                         Err(format!("Message forwarding failed: {}", e))
-                    })
+                    });
+                    self_addr.do_send(NotifyGraphUpdated {
+                        reason: "graph_data_replaced",
+                    });
+                    result
                 }
                 .into_actor(self),
             )
@@ -960,18 +964,22 @@ impl Handler<msgs::AddNodesFromMetadata> for GraphServiceSupervisor {
     type Result = ResponseFuture<Result<(), String>>;
 
     fn handle(&mut self, msg: msgs::AddNodesFromMetadata, ctx: &mut Self::Context) -> Self::Result {
-        // Live linkage: bulk node ingest — signal connected clients.
-        self.notify_graph_updated(ctx, "nodes_added");
+        // Live linkage: bulk node ingest — signal connected clients once the nodes are in.
+        let self_addr = ctx.address();
         if let Some(ref graph_state_addr) = self.graph_state {
             let addr = graph_state_addr.clone();
             Box::pin(async move {
-                addr.send(msg).await.unwrap_or_else(|e| {
+                let result = addr.send(msg).await.unwrap_or_else(|e| {
                     error!(
                         "Failed to forward AddNodesFromMetadata to GraphStateActor: {}",
                         e
                     );
                     Err(format!("Message forwarding failed: {}", e))
-                })
+                });
+                self_addr.do_send(NotifyGraphUpdated {
+                    reason: "nodes_added",
+                });
+                result
             })
         } else {
             Box::pin(async { Err("GraphStateActor not initialized".to_string()) })

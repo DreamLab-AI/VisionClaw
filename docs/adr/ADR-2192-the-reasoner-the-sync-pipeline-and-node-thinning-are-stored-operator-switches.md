@@ -136,3 +136,13 @@ One governed file changed in `fc5075037..e428d8610`:
 - `client/src/features/control-center/registry/groups/motion.ts`: seven layout rows (spring strength, repulsion, spacing, scaling ratio, SSSP alpha, global speed, damping) gained a note shown when the current mode ignores them, and four descriptions were reworded. Keys, paths and ranges are unchanged, and so are the `ontologyConstraintsEnabled` and `ontologyConstraintStrength` rows this record decides.
 
 **The decision holds.** Read from the diff. The client's tests pass; the server was not changed or run.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `client_coordinator_actor.rs`, `client_filter.rs`: the set the counts describe is now the set that is streamed, whether or not the filter is enabled. The answer to a `filter_update` is the graph, then the counts; if the client names the graph it already holds (`topologyRevision`), it is the counts alone. An unreadable graph still gives `filter_update_error`. `maxNodes`, its ranking and its opt-in are untouched.
+- `settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the coordinator, which applies it to sessions that have not stated their own (the headset).
+- `graph/mod.rs`: `ClientFilter::admits` in place of a set lookup.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

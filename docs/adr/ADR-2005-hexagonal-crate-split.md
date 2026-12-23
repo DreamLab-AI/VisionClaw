@@ -624,3 +624,14 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `Cargo.toml`: unused dependencies go. The workspace members and exclusions are unchanged.
 
 **The decision holds.** No crate gained a dependency on another layer; the workspace's `layer_direction` test passes.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `client_coordinator_actor.rs`, `client_filter.rs`, `graph_state_actor.rs`, `graph_service_supervisor.rs`: what each socket is streamed, when a stalled one is closed, and an unread position snapshot removed. All stay in the root crate.
+- `crates/visionclaw-actors/src/messages/`: `HeldTopology` and `StoredLinkedPageScope` added, the unread snapshot's messages removed. They are plain data, so they belong in this crate; `src/actors/messages/` re-exports them.
+
+No crate, dependency or module moved.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

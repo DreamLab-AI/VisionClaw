@@ -150,3 +150,11 @@ Governed changes in `bd1b49b28..94ec690d8`:
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
 `docs/DATA-authority-erasure.md`: line citations into `src/` point at the current lines. The erasure rules are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `6fde3c088`:
+
+- `src/handlers/api_handler/graph/mod.rs`: one line asks `ClientFilter::admits` whether a node is in the set, because the set is now optional. The visibility gate still runs before it.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

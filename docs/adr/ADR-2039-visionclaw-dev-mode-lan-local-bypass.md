@@ -240,3 +240,11 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The bypass, its switch and its release stub are untouched. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
+
+- `src/handlers/socket_flow_handler/filter_auth.rs`: `handle_filter_update` reads an optional `topologyRevision` and leaves an unstated linked-page scope alone. `handle_authenticate`, which holds the bypass, is identical (compared with `origin/main` by diff).
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

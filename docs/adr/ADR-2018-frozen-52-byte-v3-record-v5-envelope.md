@@ -322,3 +322,13 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** The 52-byte record and the V5 envelope are read exactly as before.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `eba81532a`:
+
+- `src/utils/binary_protocol.rs`: `encode_position_frame` replaces `encode_node_data_extended_with_sssp` and its unused wrappers. It writes the V5 header and the records into one buffer and finds each class flag in a map instead of by scanning lists. `MultiplexedMessage` and `ControlFrame` are deleted; neither was sent.
+
+The record is still 52 bytes with the same fields in the same places. `the_map_encoder_gives_the_scanning_encoders_bytes` compares it with the previous encoder, kept in the tests, over every overlap of classes; `the_v5_envelope_is_purely_additive_over_the_real_v3_body` and the shared V3 fixture pass. The server has no other position encoder, so it sends only V5 frames; the decoder still accepts a bare V3 one.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.

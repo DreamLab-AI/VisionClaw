@@ -453,3 +453,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
 `docs/PROTOCOL-registry.md`: line citations into `src/` point at the current lines. The Codescape rows are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`1b3873f23`)
+
+Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
+
+- `docs/PROTOCOL-registry.md` 0.1.29: `topologyRevision`, `lastRun`, the linked-page scope, and corrections to `0x44` and slots 28 and 32. The Codescape rows are unchanged, and no frame layout or tag changes.
+
+**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
