@@ -457,15 +457,15 @@ impl UnifiedGPUCompute {
         );
 
         // cell_start/cell_end are per-frame scratch: every physics step zeroes
-        // them from zero_buffer and refills them with compute_cell_bounds_kernel,
+        // them and refills them with compute_cell_bounds_kernel,
         // so there is nothing to carry across a resize. Allocate fresh zeroed
         // buffers into temporaries first, then commit all bookkeeping together.
         //
         // The previous implementation copied the old contents back with a
         // length-checked copy that REQUIRES src.len() == dest.len(); on a real
         // growth (e.g. 32768 → 2097152) that check failed and the `?` aborted
-        // mid-resize, leaving cell_start/cell_end grown but max_grid_cells and
-        // zero_buffer stale at the old size. The next grid kernel then indexed
+        // mid-resize, leaving cell_start/cell_end grown but max_grid_cells
+        // stale at the old size. The next grid kernel then indexed
         // the grown buffer with the stale dimension → out-of-bounds write → a
         // sticky CUDA illegal-memory-access that poisoned the context and froze
         // the whole physics pipeline.
@@ -488,7 +488,6 @@ impl UnifiedGPUCompute {
 
         let old_memory = self.total_memory_allocated;
         self.max_grid_cells = new_size;
-        self.zero_buffer = vec![0i32; new_size];
         self.resize_count += 1;
         self.total_memory_allocated = Self::calculate_memory_usage(
             self.allocated_nodes,

@@ -97,7 +97,7 @@ pub struct PhysicsOrchestratorActor {
     /// rest detection scale-free — it keys on whether energy is *still decreasing*,
     /// not on an absolute (or sqrt(N)-scaled) floor that a frustrated FA2 layout
     /// never reaches.
-    settle_ref_per_node_energy: f64,
+    settle_ref_mean_energy: f64,
 
     /// The original damping value saved before a fast-settle override, so it can be
     /// restored after settling completes.
@@ -175,18 +175,16 @@ impl PhysicsOrchestratorActor {
     /// relative descent of per-node energy, with no node-count term. Re-arms itself
     /// during warmup (when `past_warmup` is false) so every settle re-entry that
     /// resets `fast_settle_iteration_count` automatically resets the tracker.
-    fn note_settle_energy(&mut self, energy: f64, node_count: usize, past_warmup: bool) -> bool {
-        let energy_valid = energy.is_finite();
-        let n = node_count.max(1) as f64;
-        let per_node_energy = energy / n;
-
-        if !past_warmup || !energy_valid {
-            self.settle_ref_per_node_energy = f64::MAX;
+    ///
+    /// `mean_energy` is already per node (`PhysicsStepCompleted::kinetic_energy`).
+    fn note_settle_energy(&mut self, mean_energy: f64, past_warmup: bool) -> bool {
+        if !past_warmup || !mean_energy.is_finite() {
+            self.settle_ref_mean_energy = f64::MAX;
             self.settle_rest_run = 0;
-        } else if self.settle_ref_per_node_energy == f64::MAX
-            || per_node_energy < self.settle_ref_per_node_energy * (1.0 - Self::SETTLE_REL_IMPROVE)
+        } else if self.settle_ref_mean_energy == f64::MAX
+            || mean_energy < self.settle_ref_mean_energy * (1.0 - Self::SETTLE_REL_IMPROVE)
         {
-            self.settle_ref_per_node_energy = per_node_energy;
+            self.settle_ref_mean_energy = mean_energy;
             self.settle_rest_run = 0;
         } else {
             self.settle_rest_run += 1;
@@ -230,7 +228,7 @@ impl PhysicsOrchestratorActor {
             fast_settle_iteration_count: 0,
             fast_settle_complete: false,
             settle_rest_run: 0,
-            settle_ref_per_node_energy: f64::MAX,
+            settle_ref_mean_energy: f64::MAX,
             pre_settle_damping: None,
             pipeline_step_pending: false,
             pipeline_step_pending_since: None,
@@ -1862,8 +1860,7 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
             // latch never fired and the system streamed at 60Hz forever instead of
             // backing off. note_settle_energy() declares rest once per-node energy
             // STOPS DECREASING (scale-free, no node-count term); see its docs.
-            let per_node_energy = energy / self.last_node_count.max(1) as f64;
-            let converged = self.note_settle_energy(energy, self.last_node_count, past_warmup);
+            let converged = self.note_settle_energy(energy, past_warmup);
             let exhausted = self.fast_settle_iteration_count >= max_settle_iterations;
 
             if converged {
@@ -1891,11 +1888,11 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
 
                 info!(
                     "PhysicsOrchestratorActor: FastSettle converged after {} iterations \
-                     (energy plateau: per_node_energy={:.6} held within {:.1}% for {} frames, summed_energy={:.6}, n={}); \
+                     (energy plateau: mean_energy={:.6} held within {:.1}% for {} frames, n={}); \
                      transitioning to Continuous mode @ 16ms cadence (ambient motion kept live for XR)",
-                    self.fast_settle_iteration_count, per_node_energy,
+                    self.fast_settle_iteration_count, energy,
                     Self::SETTLE_REL_IMPROVE * 100.0, Self::SETTLE_REST_FRAMES,
-                    energy, self.last_node_count
+                    self.last_node_count
                 );
 
                 // Fall through to schedule the next step at the Continuous cadence.
@@ -2264,7 +2261,6 @@ mod tests {
         let params = fast_settle_params(2000, 0.005, 0.75);
         let mut actor = PhysicsOrchestratorActor::new(params, None, None);
         actor.gpu_initialized = true;
-        actor.last_node_count = 100;
 
         // While energy keeps dropping ≥1%/frame, the graph is "still settling":
         // the plateau run resets every frame and we never converge — even though
@@ -2273,7 +2269,7 @@ mod tests {
         for _ in 0..50 {
             e *= 0.90; // 10% drop/frame — well past SETTLE_REL_IMPROVE
             assert!(
-                !actor.note_settle_energy(e, 100, true),
+                !actor.note_settle_energy(e, true),
                 "must not converge while energy is still descending"
             );
         }
@@ -2287,7 +2283,7 @@ mod tests {
         let frames = PhysicsOrchestratorActor::SETTLE_REST_FRAMES;
         let mut converged = false;
         for i in 0..frames {
-            converged = actor.note_settle_energy(e, 100, true);
+            converged = actor.note_settle_energy(e, true);
             if i + 1 < frames {
                 assert!(
                     !converged,
@@ -2310,13 +2306,12 @@ mod tests {
     async fn fast_settle_does_not_converge_during_warmup() {
         let params = fast_settle_params(2000, 0.005, 0.75);
         let mut actor = PhysicsOrchestratorActor::new(params, None, None);
-        actor.last_node_count = 100;
 
         // Flat, tiny energy for far longer than SETTLE_REST_FRAMES — but past_warmup
         // is false, so it must never latch and must stay re-armed.
         for _ in 0..(PhysicsOrchestratorActor::SETTLE_REST_FRAMES * 2) {
             assert!(
-                !actor.note_settle_energy(0.001, 100, false),
+                !actor.note_settle_energy(0.001, false),
                 "must never converge during warmup"
             );
         }
@@ -2325,7 +2320,7 @@ mod tests {
             "warmup keeps the plateau run re-armed at 0"
         );
         assert_eq!(
-            actor.settle_ref_per_node_energy,
+            actor.settle_ref_mean_energy,
             f64::MAX,
             "warmup holds the plateau reference at MAX so the first post-warmup frame seeds it"
         );

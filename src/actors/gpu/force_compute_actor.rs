@@ -360,7 +360,7 @@ impl ForceComputeActor {
     }
 
     /// Fold one tick's mean per-node KE into the settlement tracker. Called from
-    /// the physics loop after `step_kinetic_energy` is computed. A real compute
+    /// the physics loop after the frame's mean energy is computed. A real compute
     /// tick means the loop is running, so it clears any stale pause latch.
     fn update_settlement(&mut self, mean_ke: f64) {
         self.last_mean_kinetic_energy = mean_ke;
@@ -2362,13 +2362,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
                         "Reheating physics with factor {:.2} to break equilibrium after parameter change",
                         reheat_factor
                     );
-                    if let Err(e) = unified_compute.inject_velocity_perturbation(reheat_factor) {
-                        warn!("Failed to inject velocity perturbation: {}", e);
-                    }
                 }
-                if impulse > 0.0 {
-                    if let Err(e) = unified_compute.inject_velocity_perturbation(impulse) {
-                        warn!("Failed to inject velocity impulse: {}", e);
+                for factor in [reheat_factor, impulse] {
+                    if factor > 0.0 && velocity_carries_over(&sim_params, elastic_overlay) {
+                        if let Err(e) = unified_compute.inject_velocity_perturbation(factor) {
+                            warn!("Failed to inject velocity perturbation: {}", e);
+                        }
                     }
                 }
 
@@ -2455,6 +2454,10 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     gpu_memory_mb
                                 );
                             }
+
+                            // Mean kinetic energy per node. A failed read-back leaves no new
+                            // figure, so the last one stands.
+                            let mut mean_energy = actor.last_mean_kinetic_energy;
 
                             // Process positions for broadcast
                             if let (Ok((pos_x, pos_y, pos_z)), Ok((vel_x, vel_y, vel_z))) =
@@ -2579,6 +2582,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                         .sum();
                                     total / actor.position_velocity_buffer.len() as f64
                                 };
+                                mean_energy = frame_ke;
                                 let ke_diverged = !frame_ke.is_finite() || frame_ke > MAX_KINETIC_ENERGY;
 
                                 let frame_is_bad = nan_count > 0 || oob_count > 0 || ke_diverged;
@@ -2743,25 +2747,10 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                       actor.iteration_count(), actor.gpu_state.gpu_failure_count, actor.skipped_frames, actor.last_step_duration_ms);
                             }
 
-                            // Compute kinetic energy from velocity buffer for convergence detection.
-                            // KE = 0.5 * sum(vx^2 + vy^2 + vz^2), averaged over node count.
-                            let step_kinetic_energy = if actor.position_velocity_buffer.is_empty() {
-                                0.0_f64
-                            } else {
-                                let total_ke: f64 = actor.position_velocity_buffer.iter()
-                                    .map(|(_pos, vel)| {
-                                        0.5 * (vel.x as f64 * vel.x as f64
-                                             + vel.y as f64 * vel.y as f64
-                                             + vel.z as f64 * vel.z as f64)
-                                    })
-                                    .sum();
-                                total_ke / actor.position_velocity_buffer.len() as f64
-                            };
-
                             // Fold this tick's mean KE into the honest settlement
                             // tracker (consecutive sub-epsilon frames). Surfaced by
                             // GetSettlementState / GetCurrentPositions.
-                            actor.update_settlement(step_kinetic_energy);
+                            actor.update_settlement(mean_energy);
 
                             // Sequential pipeline: notify orchestrator that this step is done
                             // so it can trigger broadcast and schedule the next step.
@@ -2770,7 +2759,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     step_duration_ms: actor.last_step_duration_ms,
                                     nodes_broadcast: actor.position_velocity_buffer.len() as u32,
                                     iteration: actor.gpu_state.iteration_count,
-                                    kinetic_energy: step_kinetic_energy,
+                                    kinetic_energy: mean_energy,
                                     skipped: false,
                                 });
                             }
@@ -5073,6 +5062,14 @@ pub(crate) struct StepOverrides {
     pub hold_springs: bool,
 }
 
+/// Whether the next step reads the velocities it starts from. ForceAtlas2 adaptive speed sets each
+/// velocity from the force alone, so a perturbation written before such a step is discarded, and
+/// writing one costs a round trip of all three velocity arrays. The elastic overlay (a hold and its
+/// settle window) always integrates with Verlet, which accumulates velocity.
+fn velocity_carries_over(params: &SimulationParams, elastic_overlay: bool) -> bool {
+    elastic_overlay || !params.adaptive_speed
+}
+
 /// Decide the stability bypass, damping and reheat for one step.
 ///
 /// * While any node is held, by any client, the GPU steps every tick and the settings reheat is
@@ -6135,6 +6132,39 @@ mod constraint_schedule_tests {
         g.stream.synchronize().expect("sync");
         let (x, y, z) = g.get_node_positions().expect("positions");
         [x[node], y[node], z[node]]
+    }
+
+    /// The claim behind `velocity_carries_over`: a perturbation written before an adaptive step
+    /// changes nothing, and before a Verlet step (adaptive speed off, or a hold) it does.
+    #[test]
+    #[ignore = "needs a CUDA device; see tests/force_kernel_baseline/README.md"]
+    fn a_velocity_perturbation_matters_only_where_the_step_reads_velocity() {
+        for (adaptive_speed, overlay) in [(true, false), (true, true), (false, false)] {
+            let s = SimulationParams {
+                adaptive_speed,
+                spring_k: 5.0,
+                ..settings()
+            };
+            let run = |perturb: bool| -> Option<[f32; 3]> {
+                let (_ctx, mut g) = engine()?;
+                for _ in 0..3 {
+                    if perturb {
+                        g.inject_velocity_perturbation(1.0).expect("perturb");
+                    }
+                    g.set_hold_overlay(overlay);
+                    g.execute_physics_step_with_bypass(&s, true).expect("step");
+                }
+                Some(pos(&mut g, 9))
+            };
+            let (Some(calm), Some(shaken)) = (run(false), run(true)) else {
+                return;
+            };
+            assert_eq!(
+                calm != shaken,
+                velocity_carries_over(&s, overlay),
+                "adaptive {adaptive_speed}, overlay {overlay}"
+            );
+        }
     }
 
     /// A layout at rest is skipped by the stability gate, so a changed force does nothing until

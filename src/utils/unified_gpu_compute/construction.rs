@@ -129,7 +129,8 @@ pub struct UnifiedGPUCompute {
     /// integrated step. See `sync_anneal_start`.
     pub(crate) annealing: Option<(f32, f32)>,
 
-    pub(crate) zero_buffer: Vec<i32>,
+    /// The "low grid occupancy" warning has been logged for the current sparse spell.
+    pub(crate) sparse_grid_reported: bool,
 
     pub(crate) cell_buffer_growth_factor: f32,
     pub(crate) max_allowed_grid_cells: usize,
@@ -539,7 +540,7 @@ impl UnifiedGPUCompute {
             max_grid_cells,
             annealing: None,
             iteration: 0,
-            zero_buffer: vec![0i32; max_grid_cells],
+            sparse_grid_reported: false,
 
             dist,
             current_frontier,

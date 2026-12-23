@@ -309,14 +309,17 @@ impl UnifiedGPUCompute {
             cell_size: mut auto_tuned_cell_size,
             cells: mut num_grid_cells,
         } = plan;
-        let occupancy = self.get_grid_occupancy(num_grid_cells);
-        if occupancy < 0.1 {
-            warn!("Low grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider larger cell size.",
-                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
-        } else if occupancy > 2.0 {
-            warn!("High grid occupancy detected: {:.1}% (avg {:.1} nodes/cell). Consider smaller cell size.",
-                  occupancy * 100.0, self.num_nodes as f32 / num_grid_cells as f32);
+        // A sparse grid is a property of the layout, not of one step: say so once, and again only
+        // after it has recovered.
+        let sparse = self.get_grid_occupancy(num_grid_cells) < 0.1;
+        if sparse && !self.sparse_grid_reported {
+            warn!(
+                "Low grid occupancy: {:.2} nodes per cell over {} cells. Consider a larger cell size.",
+                self.num_nodes as f32 / num_grid_cells as f32,
+                num_grid_cells
+            );
         }
+        self.sparse_grid_reported = sparse;
 
         if num_grid_cells > self.max_grid_cells {
             self.resize_cell_buffers(num_grid_cells)?;
@@ -453,14 +456,12 @@ impl UnifiedGPUCompute {
         std::mem::swap(&mut self.sorted_node_indices, &mut self.sort_values_out);
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 3);
 
-        if self.cell_start.len() != self.zero_buffer.len() {
-            return Err(anyhow!(
-                "cell_start/zero_buffer size mismatch: cell_start={} elements, zero_buffer={} elements, max_grid_cells={}, num_grid_cells={}",
-                self.cell_start.len(), self.zero_buffer.len(), self.max_grid_cells, num_grid_cells
-            ));
+        // SAFETY: stream-ordered memsets over whole live allocations; the only readers, the kernels
+        // below, run later on the same stream.
+        unsafe {
+            self.cell_start.set_32_async(0, &self.stream)?;
+            self.cell_end.set_32_async(0, &self.stream)?;
         }
-        safe_copy_to_device(&mut self.cell_start, &self.zero_buffer, "cell_start")?;
-        safe_copy_to_device(&mut self.cell_end, &self.zero_buffer, "cell_end")?;
 
         let cell_block_size = block_size;
         // One thread per SORTED NODE, not per cell: the kernel guards on `idx >= num_nodes`
@@ -566,13 +567,13 @@ impl UnifiedGPUCompute {
         if self.iteration == 0 {
             info!(
                 "GPU execute() iter=0 buffer audit: num_nodes={}, allocated_nodes={}, num_edges={}, allocated_edges={}, \
-                 max_grid_cells={}, zero_buffer={}, cell_start={}, cell_end={}, \
+                 max_grid_cells={}, cell_start={}, cell_end={}, \
                  pos_in_x={}, vel_in_x={}, force_x={}, mass={}, \
                  active_node_count={}, should_skip_physics={}, \
                  aabb_num_blocks={}, aabb_block_results={}, partial_ke={}, \
                  repulsion_strength={}, degree_weight={}, edge_row_offsets={}, edge_col_indices={}",
                 self.num_nodes, self.allocated_nodes, self.num_edges, self.allocated_edges,
-                self.max_grid_cells, self.zero_buffer.len(), self.cell_start.len(), self.cell_end.len(),
+                self.max_grid_cells, self.cell_start.len(), self.cell_end.len(),
                 self.pos_in_x.len(), self.vel_in_x.len(), self.force_x.len(), self.mass.len(),
                 self.active_node_count.len(), self.should_skip_physics.len(),
                 self.aabb_num_blocks, self.aabb_block_results.len(), self.partial_kinetic_energy.len(),
