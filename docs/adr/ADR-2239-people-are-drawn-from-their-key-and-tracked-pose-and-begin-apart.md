@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5e2bbe4a3b4a35a5a9ca67eca5124723c47936cc
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -46,3 +46,9 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 
 ## Verification
 `xr-client/tests/unit/test_person_look.gd`, `test_start_spot.gd` (eight scenes that join at once), `test_avatar_budget.gd` and `test_did_badge.gd`. Run at the verified commit.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). How people are drawn and placed is untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

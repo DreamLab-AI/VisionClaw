@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 81e71126779b0b312b93ab459058ee8977233331
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [xr-client/visionclaw_xr_gdext.gdextension, xr-client/rust/Cargo.toml]
 owner: jjohare
 review_trigger: the Invariant 1 headset re-test on 4.8 (pass or fail); Godot 4.8-beta3, RC or stable; a godot-rust release with an api-4-8 feature; the Quest/Android XR export being unfrozen
@@ -70,3 +70,9 @@ Re-verified after merging feat/splats (ADR-2170, Gaussian splat scenes). The gov
 Governed-path change since the last stamp: `xr-client/rust/Cargo.toml` (`6b811f7a1`) adds `base64 = "0.22"` for the signed upgrade subprotocol. The gdextension manifest and the Godot 4.8-beta target are unchanged. **Decision unaffected.**
 
 Re-run: `git diff 5c94c3cbd..81e711267 -- xr-client/visionclaw_xr_gdext.gdextension xr-client/rust/Cargo.toml`. Read from the diff and the repair record; the repair's own test results are in that record and were not repeated here.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`Cargo.toml`: `rustls`, `tokio-rustls`, `webpki-roots`, `x509-parser` and `bech32`, and `rcgen` for tests. The `godot` crate and the engine version are unchanged, and the library loads in 4.8-beta2.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

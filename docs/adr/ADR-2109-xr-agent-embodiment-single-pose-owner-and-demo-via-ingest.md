@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -345,3 +345,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 `graph_scene.gd`: for bare hands only, what is sent as this user's hand pose, when travel may start, when the panel may be picked up or summoned, and release on loss of focus; lowered bare hands no longer start gaze-dwell selection. The pose message is unchanged, and `agent_choreography.gd` is still the only writer of an agent's pose.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). `graph_scene.gd`: it asks for a server when there is none, changes server on request, waits for the wearer over a certificate, and turns and teleports with a right thumbstick. The agents' poses, their single writer and `AgentsRoot` are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: e4744face04f30d5b7572b22ccf67aad43b735c8
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -231,3 +231,9 @@ Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`:
 `graph_scene.gd`: the node grab itself is untouched. A bare fist now picks the panel up only at its face, so it no longer takes a two-hand squeeze from the graph; bare hands release what they hold when the headset takes the focus.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). `backend_connection.gd`: its HTTP requests get the confirmed certificate, and a refused or questioned dial no longer retries quickly. `graph_scene.gd`: it asks for a server when there is none, changes server on request, waits for the wearer over a certificate, and turns and teleports with a right thumbstick. `spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. Grabbing is untouched; the stick does nothing while something is held.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

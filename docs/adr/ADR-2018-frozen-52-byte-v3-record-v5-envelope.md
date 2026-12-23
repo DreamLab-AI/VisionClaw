@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e6dc1d0c81f15b5ffc7351280aaca8d802973e60
+verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -350,3 +350,9 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 `xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that no scene called, among them `ingest_frame` (used only by tests), `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.
 
 **The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+
+## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+
+`binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). The decoder, the record size and the wire constants are untouched.
+
+**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.

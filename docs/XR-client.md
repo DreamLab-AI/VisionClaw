@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.42
+version: 0.1.43
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.43 (2026-12-23): reaching a server from inside the headset (ADR-2246, proposed): wss/https with trust on first use, the connection panel, the approval message, the room behind the graph (needs the OpenXR Vendors plugin on a Quest), thumbstick turn and teleport. Transport says what is encrypted. Invariants untouched. Local TLS servers, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.42 (2026-12-23): bare hands on the Quest (ADR-2242, proposed): new section; the Quest divergence note now says what builds. A standalone headset has its own settings file and key. Invariants untouched. Rust unit, headless GUT and software-GL evidence only: no headset, no APK."
   - "0.1.41 (2026-12-23): how other people look, and where they begin (ADR-2239): head with a visor, a body hung from the head, a colour and marking from the key, one-line badge, starting spots. No invariant changed. Headless GUT and software-GL evidence only, no headset."
   - "0.1.40 (2026-12-23): people in the same room (ADR-2236, ADR-2237): the headset sends its pose; one room frame; peers at life size under PeersRoot; the badge says who checked a key; close reasons shown. Invariant 6 now says that presence needs a key with a role; Invariant 11 added. Headless GUT and software-GL evidence only, no headset."
@@ -334,6 +335,17 @@ and the **V5 wrapper** (`0x05` + 8-byte broadcast seq) — see VC protocol doc a
 README gdext-class table. HTTP origin for writes is derived by swapping the ws
 scheme (`_http_base`, `graph_scene.gd:1141-1152`) or `XR_BACKEND_HTTP`.
 
+**Encryption (ADR-2246, proposed; no headset evidence).** `secure.rs` opens every
+socket (graph, position stream, presence, Codescape). `wss://` accepts a certificate
+from a public authority, or the self-signed one whose SHA-256 fingerprint the wearer
+confirmed for that `host:port`; anything else is refused with its reason, in the
+`connection_failed` signal. `net_trust.gd` keeps the pins in `user://headset.cfg` and
+gives the same certificate to Godot's HTTP requests. `ws://` to the same device is as
+before; to another host it works and is marked "not encrypted". There is no way to skip
+the check. `connection_guide.gd` runs the panel (System › Connection › Server…), and
+a dial waits for the wearer instead of retrying when their answer is needed. A refusal
+(401, 403, room close code 4403) is retried once a minute. Voice opens no connection yet.
+
 ### Deploy ceremony (desktop OpenXR)
 The verified way onto a headset today is not the APK — it is the Compatibility
 renderer on native X11 driving SteamVR (README line 81). HP-Desktop is reached
@@ -413,6 +425,9 @@ dev bearer 401s in release builds (`graph_scene.gd:85-90`).
 - **Change of source.** A tracked controller wins at once; a hand takes over after 0.25 s. The node is untracked for a frame between them, so nothing is carried across. Joints that the runtime infers from a held controller are ignored. Help and cues follow the source.
 - **Android only.** The OpenXR hand extensions are enabled by `.android` project settings; a tethered headset asks for nothing new. On Android the renderer is Compatibility too, the display runs at up to 90 Hz with the physics tick to match, foveation is on, and low-cost visuals are the default.
 - **Settings and key.** `headset_config.gd`: the environment, else `user://headset.cfg`; on Android only, a key made on the device and kept in app-private storage.
+- **Reaching a server (ADR-2246).** A headset with no address opens the connection panel in front of the wearer. A key without a role is shown to be approved. See Transport.
+- **The room behind the graph (ADR-2246).** System › Headset › See the room; off by default, and grey unless the runtime reports an alpha blend mode. On a Quest that takes the OpenXR Vendors plugin, which is not installed. `passthrough.gd` clears the background, dims the room and strengthens links. Never offered on a Vive.
+- **Thumbsticks (ADR-2246).** On controllers whose main input is a thumbstick, the right one turns by 30° and teleports as hands do, and the left one flies (`stick_travel.gd`). Trackpads fly as before.
 - **Cost.** 1 656 triangles and one draw call a hand.
 
 ### Rendering offload and edge stride (INVARIANT 16)
