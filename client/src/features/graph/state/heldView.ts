@@ -20,9 +20,12 @@ export function trackSelection(id: string | null): void {
   selectedNodeId = id;
 }
 
-/** Take the current view; the next canvas to mount starts from it. */
+/**
+ * Take the current view; the next canvas to mount starts from it. A canvas that never came up
+ * has no camera to read, so a view still held from before it is kept.
+ */
 export function holdView(): void {
-  held = { camera: readCamera?.() ?? null, selectedNodeId };
+  held = { camera: readCamera?.() ?? held?.camera ?? null, selectedNodeId };
 }
 
 export function releaseView(): void {

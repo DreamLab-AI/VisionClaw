@@ -15,6 +15,34 @@ export function onDeviceLoss(listener: Listener): () => void {
   return () => { listeners.delete(listener); };
 }
 
+type StartListener = (error: unknown) => void;
+const startListeners = new Set<StartListener>();
+
+/** Hear how each attempt to create a renderer ended: null when it worked, else the error. */
+export function onRendererStart(listener: StartListener): () => void {
+  startListeners.add(listener);
+  return () => { startListeners.delete(listener); };
+}
+
+/**
+ * React Three Fiber does not await its renderer factory where an error boundary could see it,
+ * so a rejected factory leaves a blank canvas and no message. Report it here instead.
+ */
+export async function reportStart<T>(canvas: { isConnected: boolean } | undefined, create: () => Promise<T>): Promise<T> {
+  // An attempt may end after its canvas was replaced; that one says nothing about the new canvas.
+  const tell = (error: unknown) => {
+    if (canvas?.isConnected !== false) startListeners.forEach((listener) => listener(error));
+  };
+  try {
+    const renderer = await create();
+    tell(null);
+    return renderer;
+  } catch (error) {
+    tell(error ?? new Error('Renderer creation failed'));
+    throw error;
+  }
+}
+
 /** Report losses from `renderer`, whichever backend it runs on. three's own handler still runs. */
 export function watchDeviceLoss(renderer: {
   onDeviceLost?: (info: DeviceLossInfo) => void;
