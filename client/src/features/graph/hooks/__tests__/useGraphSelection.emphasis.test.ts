@@ -82,3 +82,89 @@ describe('useGraphSelection → highlight mask', () => {
     later.hook.unmount();
   });
 });
+
+describe('useGraphSelection → framing (ADR-2243)', () => {
+  const W = 1280, H = 800;
+  /** The legend and drawer as they stand once a node is selected. */
+  const overlays = [{ left: 890, top: 0, right: W, bottom: H }, { left: 620, top: 460, right: 880, bottom: 690 }];
+
+  function frameSetup(positions: [number, number, number][]) {
+    const nodes = positions.map((_, i) => mk(String(i), `n${i}`));
+    const edges = nodes.slice(1).map((n, i) => ({ id: `e${i}`, source: '0', target: n.id }));
+    const graphData = { nodes, edges } as unknown as GraphData;
+    const nodeIdToIndexMap = new Map(nodes.map((n, i) => [n.id, i]));
+    const mask = new HighlightMask(() => nodeIdToIndexMap);
+    const explore = new ExploreStore(mask);
+    explore.setTable({ nodes, indexMap: nodeIdToIndexMap });
+    const camera = new THREE.PerspectiveCamera(75, W / H, 0.1, 5000);
+    camera.position.set(50, 200, 900);
+    camera.lookAt(0, 0, 0);
+    const canvas = document.createElement('canvas');
+    Object.defineProperty(canvas, 'clientWidth', { value: W });
+    Object.defineProperty(canvas, 'clientHeight', { value: H });
+    const hook = renderHook(() => useGraphSelection({
+      graphData, nodeIdToIndexMap, nodePositionsRef: { current: new Float32Array(positions.flat()) },
+      connectionCountMap: new Map([['0', edges.length]]), camera, canvas, mask, explore,
+    }));
+    /** Screen position of node `i` once the flight has arrived. */
+    const arrive = (i: number) => {
+      const cam = camera.clone();
+      cam.position.copy(hook.result.current.flyToTargetRef.current!);
+      cam.lookAt(hook.result.current.flyToLookAtRef.current!);
+      cam.updateMatrixWorld();
+      const v = new THREE.Vector3(...positions[i]).project(cam);
+      return { x: (v.x * 0.5 + 0.5) * W, y: (0.5 - v.y * 0.5) * H };
+    };
+    return { hook, mask, arrive, camera };
+  }
+  const show = (rects: typeof overlays) => {
+    document.querySelectorAll('[data-scene-occluder]').forEach((e) => e.remove());
+    for (const r of rects) {
+      const el = document.createElement('div');
+      el.setAttribute('data-scene-occluder', '');
+      el.getBoundingClientRect = () => ({ ...r, width: r.right - r.left, height: r.bottom - r.top }) as DOMRect;
+      document.body.append(el);
+    }
+  };
+  const covered = (p: { x: number; y: number }) =>
+    p.x < 0 || p.y < 0 || p.x > W || p.y > H || overlays.some((r) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom);
+  const spread = (n: number): [number, number, number][] =>
+    [[10, 20, 30], ...Array.from({ length: n }, (_, i) => [10 + 60 * Math.cos(i), 20 + 60 * Math.sin(i * 1.7), 30 + 40 * Math.sin(i)] as [number, number, number])];
+
+  it.each([3, 347])('a node with %i links and its neighbours come clear of every panel', (n) => {
+    show(overlays);
+    const { hook, arrive } = frameSetup(spread(n));
+    act(() => { hook.result.current.setSelectedNodeId('0'); });
+    expect(covered(arrive(0))).toBe(false);
+    let hidden = 0;
+    for (let i = 1; i <= n; i++) if (covered(arrive(i))) hidden++;
+    expect(hidden).toBeLessThanOrEqual(n > 12 ? n * 0.1 : 0);
+    show([]);
+  });
+
+  it('frames again when the drawer opens after the click, unless the user took the camera', () => {
+    for (const taken of [false, true]) {
+      show([]);
+      const { hook } = frameSetup(spread(3));
+      act(() => { hook.result.current.setSelectedNodeId('0'); });
+      const first = hook.result.current.flyToTargetRef.current!;
+      if (taken) hook.result.current.endFocus();
+      show(overlays);
+      const t = performance.now();
+      for (let dt = 0; dt < 1500; dt += 50) hook.result.current.tickFocus(t + dt);
+      expect(hook.result.current.flyToTargetRef.current === first).toBe(taken);
+      hook.unmount();
+    }
+    show([]);
+  });
+
+  it('a filtered-out neighbour does not widen the framing', () => {
+    const at = (filtered: boolean) => {
+      const { hook, mask } = frameSetup([...spread(3), [900, 0, 0]]);
+      if (filtered) mask.setFilter('f', ['0', '1', '2', '3'], 'include');
+      act(() => { hook.result.current.setSelectedNodeId('0'); });
+      return hook.result.current.flyToTargetRef.current!.distanceTo(new THREE.Vector3(10, 20, 30));
+    };
+    expect(at(true)).toBeLessThan(at(false) * 0.5);
+  });
+});

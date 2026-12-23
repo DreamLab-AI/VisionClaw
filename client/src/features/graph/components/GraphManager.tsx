@@ -207,7 +207,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const [activeLayoutMode, setActiveLayoutMode] = useState<string>('')
   const [layoutTransitioning, setLayoutTransitioning] = useState(false)
 
-  const { tickFit: tickCameraFit } = useCameraAutoFit(nodePositionsRef, graphData.nodes.length)
+  const { tickFit: tickCameraFit, holdCamera } = useCameraAutoFit(nodePositionsRef, graphData.nodes.length)
 
   // Bulk arrays live behind stable refs (see useEdgePointsHolder): never a prop.
   const { ref: edgePointsRef, version: edgePointsVersion, set: setEdgePoints } = useEdgePointsHolder()
@@ -246,7 +246,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     pendingUpdate: null as BinaryNodeData | null,
   })
 
-  const { camera, size } = useThree()
+  const { camera, size, gl } = useThree()
   const controls = useThree(s => s.controls)
   const nodeSettings = knowledgeSettings?.nodes || settings?.visualisation?.nodes
 
@@ -337,12 +337,13 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   })
 
   // === Selection state + camera fly-to + search events ===
-  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef } = useGraphSelection({
+  const { selectedNodeId, setSelectedNodeId, flyToTargetRef, flyToLookAtRef, flyToProgressRef, tickFocus, endFocus } = useGraphSelection({
     graphData,
     nodeIdToIndexMap,
     nodePositionsRef,
     connectionCountMap,
     camera,
+    canvas: gl.domElement,
   })
 
   // ADR-2183 D2: useGraphSelection is the sole writer of the selection and
@@ -382,18 +383,20 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       addEventListener?: (t: string, f: () => void) => void
       removeEventListener?: (t: string, f: () => void) => void
     } | null
-    const onFit = () => cancelFlyTo()
-    window.addEventListener(CAMERA_FIT_EVENT, onFit)
-    ctl?.addEventListener?.('start', cancelFlyTo)
+    const release = () => { cancelFlyTo(); endFocus() }
+    window.addEventListener(CAMERA_FIT_EVENT, release)
+    ctl?.addEventListener?.('start', release)
     return () => {
-      window.removeEventListener(CAMERA_FIT_EVENT, onFit)
-      ctl?.removeEventListener?.('start', cancelFlyTo)
+      window.removeEventListener(CAMERA_FIT_EVENT, release)
+      ctl?.removeEventListener?.('start', release)
     }
-  }, [controls, cancelFlyTo])
+  }, [controls, cancelFlyTo, endFocus])
 
   // === Priority -2 useFrame: SAB reads, layout transition LERP, label pos, camera fly-to ===
   useFrame((state, delta) => {
     animationStateRef.current.time = state.clock.elapsedTime
+
+    tickFocus(performance.now())
 
     // Camera fly-to animation (click-to-focus / search). ~600ms envelope. Both
     // the camera position and the OrbitControls pivot are interpolated from a
@@ -407,6 +410,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       // Capture start endpoints once per new fly (destination object identity).
       if (flyCapturedForRef.current !== dest) {
         flyCapturedForRef.current = dest
+        holdCamera()
         flyStartPosRef.current = flyStartPosBuf.current.copy(camera.position)
         flyStartTargetRef.current = ctl?.target
           ? flyStartTargetBuf.current.copy(ctl.target)
