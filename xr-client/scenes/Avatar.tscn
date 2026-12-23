@@ -1,27 +1,20 @@
-[gd_scene load_steps=9 format=3 uid="uid://b3xravatar01vc"]
+[gd_scene load_steps=7 format=3 uid="uid://b3xravatar01vc"]
 
 [ext_resource type="Script" path="res://scripts/avatar.gd" id="1_avatar"]
 
-[sub_resource type="SphereMesh" id="SphereMesh_head"]
-radius = 0.12
-height = 0.24
-radial_segments = 16
-rings = 8
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_head"]
-albedo_color = Color(0.7, 0.85, 1, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_hand"]
-size = Vector3(0.06, 0.04, 0.12)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hand"]
-albedo_color = Color(0.85, 0.7, 1, 1)
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_person"]
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+roughness = 0.6
 
 [sub_resource type="SphereMesh" id="SphereMesh_voice"]
 radius = 0.03
 height = 0.06
 radial_segments = 8
 rings = 4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_voice"]
+shading_mode = 0
 
 [sub_resource type="TorusMesh" id="TorusMesh_near"]
 inner_radius = 0.24
@@ -37,18 +30,15 @@ albedo_color = Color(0.7, 0.85, 1, 1)
 script = ExtResource("1_avatar")
 
 [node name="Head" type="MeshInstance3D" parent="."]
-mesh = SubResource("SphereMesh_head")
-material_override = SubResource("StandardMaterial3D_head")
+material_override = SubResource("StandardMaterial3D_person")
+
+[node name="Body" type="MeshInstance3D" parent="."]
 
 [node name="LeftHand" type="MeshInstance3D" parent="."]
 visible = false
-mesh = SubResource("BoxMesh_hand")
-material_override = SubResource("StandardMaterial3D_hand")
 
 [node name="RightHand" type="MeshInstance3D" parent="."]
 visible = false
-mesh = SubResource("BoxMesh_hand")
-material_override = SubResource("StandardMaterial3D_hand")
 
 [node name="NearRing" type="MeshInstance3D" parent="."]
 visible = false
@@ -57,16 +47,16 @@ mesh = SubResource("TorusMesh_near")
 material_override = SubResource("StandardMaterial3D_near")
 
 [node name="Nameplate" type="Label3D" parent="Head"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
-pixel_size = 0.0011
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.085)
+pixel_size = 0.00078
 text = ""
 font_size = 64
 outline_size = 14
 billboard = 1
 
 [node name="DidBadge" type="Label3D" parent="Head"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.26, 0)
-pixel_size = 0.0011
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0.085)
+pixel_size = 0.0006
 text = "? unverified"
 modulate = Color(1, 0.72, 0.28, 1)
 font_size = 36
@@ -74,9 +64,10 @@ outline_size = 10
 billboard = 1
 
 [node name="VoiceIndicator" type="MeshInstance3D" parent="Head"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.18, 0.13)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.32, 0.085)
 visible = false
 mesh = SubResource("SphereMesh_voice")
+material_override = SubResource("StandardMaterial3D_voice")
 
 [node name="VoicePlayer" type="AudioStreamPlayer3D" parent="Head"]
 unit_size = 1.0

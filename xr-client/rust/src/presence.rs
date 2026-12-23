@@ -532,6 +532,11 @@ impl PresenceClientNode {
     #[signal]
     fn roster_reset();
 
+    /// `avatar_joined` has now been emitted for each person who was in the room before this one.
+    /// Whoever follows came later.
+    #[signal]
+    fn roster_complete();
+
     #[signal]
     fn avatar_joined(did: GString, display_name: GString, avatar_id: GString);
 
@@ -685,6 +690,7 @@ impl PresenceClientNode {
                 for peer in peers {
                     self.emit_joined(peer);
                 }
+                self.base_mut().emit_signal("roster_complete", &[]);
             }
             PresenceInbound::AvatarJoined {
                 local_id,

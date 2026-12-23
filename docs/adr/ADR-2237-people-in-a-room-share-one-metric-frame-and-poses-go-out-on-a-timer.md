@@ -7,14 +7,14 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 631985936fab7dd43e4e3e7a5afa71f7ba22a533
+verified_commit: 5e2bbe4a3b4a35a5a9ca67eca5124723c47936cc
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
 repo: visionclaw
 domain: XR-client
 depends_on: [ADR-2236]
-relates: [ADR-2020, ADR-2109, ADR-2157]
+relates: [ADR-2020, ADR-2109, ADR-2157, ADR-2239]
 evidence_class: source+test
 acceptance_boundary: Unit tests, headless scene tests, software-rendered images and two clients on a real presence socket in one process. It does not establish anything in a headset, between two headsets, over a real network or against Codescape.
 ---
@@ -42,7 +42,7 @@ acceptance_boundary: Unit tests, headless scene tests, software-rendered images 
 - A pose waits up to 33 ms on the server for the timer.
 - A client whose answers take longer than 200 ms gets fewer than 30 frames a second, and is never sent old ones.
 - Two headsets cannot share a key in one room: the second puts the first out.
-- Everyone starts at the same origin, so two people who join and do not move stand in each other. Each sees the other faded, with a ring on the floor.
+- Everyone's tracking origin starts at the same place, so people would begin inside each other. ADR-2239 gives them starting spots.
 - Since arrangements are not shared, a person pointing at a node points at the same place in the room for everyone, and at the same node only if their volumes have not been moved.
 
 ## Verification
