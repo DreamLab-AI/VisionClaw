@@ -71,7 +71,8 @@ pub use broadcast_messages::{
 
 pub use client_messages::{
     AuthenticateClient, BroadcastAudience, BroadcastMessage, ClientBroadcastAck, GetClientCount,
-    SendToClientBinary, SendToClientText, SessionReadAccess, UnregisterClient, UpdateClientFilter,
+    HeldTopology, SendToClientBinary, SendToClientText, SessionReadAccess, UnregisterClient,
+    UpdateClientFilter,
 };
 
 // ---------------------------------------------------------------------------

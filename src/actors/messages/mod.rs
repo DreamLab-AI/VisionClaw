@@ -149,7 +149,7 @@ pub use ontology_messages::{
 pub use client_messages::{
     AuthenticateClient, BroadcastAgentActionFrame, BroadcastAudience, BroadcastMessage,
     ClientBroadcastAck, ClientRecipients, CloseClientSession, ConfigureStream, GetClientCount,
-    PublishPositions, RegisterClient, RelayToUserSessions, SendInitialGraphLoad,
+    HeldTopology, PublishPositions, RegisterClient, RelayToUserSessions, SendInitialGraphLoad,
     SendToClientBinary, SendToClientText, SessionReadAccess, SetGraphServiceAddress,
     TransportCloser, UnregisterClient, UpdateClientFilter,
 };

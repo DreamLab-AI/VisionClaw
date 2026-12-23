@@ -130,6 +130,19 @@ pub struct UpdateClientFilter {
     /// Opt-in server-side removal (absent = false: grey-out only, ADR-2183 D2).
     #[serde(default)]
     pub server_remove: bool,
+    /// The graph the client says it already holds. Absent, the reply carries the graph.
+    #[serde(default)]
+    pub held_topology: Option<HeldTopology>,
+}
+
+/// What a `filter_update` says about the graph its client already holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldTopology {
+    /// The `topologyRevision` of the reply that graph came with.
+    pub revision: String,
+    /// Most nodes the capped load sent on every connect can carry. That load may replace the held
+    /// graph, so the server needs it to tell whether the client still holds it.
+    pub connect_load_limit: usize,
 }
 
 // ---------------------------------------------------------------------------

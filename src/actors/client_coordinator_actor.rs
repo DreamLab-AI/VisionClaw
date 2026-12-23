@@ -52,6 +52,8 @@ pub struct ClientState {
     /// congested broadcasts; `None` once a broadcast reaches it again. A
     /// client congested for longer than `addr.stall_timeout` is evicted.
     pub congested_since: Option<Instant>,
+    /// The revision of the graph last sent to this client in answer to a `filter_update`.
+    pub last_graph_sent: Option<String>,
     /// What this client has acknowledged and the chunk in flight (ADR-2141).
     pub stream: ClientStream,
 }
@@ -74,20 +76,17 @@ pub(crate) fn recompute_scope(
     view
 }
 
-/// The graph a `filter_update` reply carries for one client: its scope ([`recompute_scope`]), so
-/// private nodes not owned by the caller, their edges and their names in visible metadata never
-/// leave.
-pub(crate) fn filter_update_reply(
-    filter: &mut ClientFilter,
-    graph_data: &Arc<GraphData>,
-    caller_pubkey: Option<&str>,
-    visibility_filter_on: bool,
+/// The graph a `filter_update` reply carries for one client: the part of its `view` in its scope
+/// ([`recompute_scope`] gives both), so private nodes not owned by the caller, their edges and
+/// their names in visible metadata never leave.
+fn graph_in_scope(
+    filter: &ClientFilter,
+    view: &GraphData,
 ) -> (
     Vec<crate::utils::socket_flow_messages::InitialNodeData>,
     Vec<crate::utils::socket_flow_messages::InitialEdgeData>,
 ) {
     use crate::utils::socket_flow_messages::{InitialEdgeData, InitialNodeData};
-    let view = recompute_scope(filter, graph_data, caller_pubkey, visibility_filter_on);
     let nodes = view
         .nodes
         .iter()
@@ -124,14 +123,124 @@ pub(crate) fn filter_update_reply(
     (nodes, edges)
 }
 
+/// The graph a client with this filter and identity is answered with (the parity tests' view of
+/// the reply).
+#[cfg(test)]
+pub(crate) fn filter_update_reply(
+    filter: &mut ClientFilter,
+    graph_data: &Arc<GraphData>,
+    caller_pubkey: Option<&str>,
+    visibility_filter_on: bool,
+) -> (
+    Vec<crate::utils::socket_flow_messages::InitialNodeData>,
+    Vec<crate::utils::socket_flow_messages::InitialEdgeData>,
+) {
+    let view = recompute_scope(filter, graph_data, caller_pubkey, visibility_filter_on);
+    graph_in_scope(filter, &view)
+}
+
+/// Names the graph [`graph_in_scope`] gives, positions apart (the stream carries those).
+///
+/// `epoch` changes with every graph change and server start, so a graph that changes and changes
+/// back gets a new name: the client may have fetched the one in between over REST. The digest
+/// covers a change the coordinator has not been told of, and what this caller may see of it.
+fn topology_revision(epoch: &str, filter: &ClientFilter, view: &GraphData) -> String {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    /// Feeds the digest in large blocks: the fields are a few bytes each.
+    struct Fields(std::io::BufWriter<Sha256>);
+    impl Fields {
+        fn raw(&mut self, bytes: &[u8]) {
+            self.0
+                .write_all(bytes)
+                .expect("a digest accepts every write");
+        }
+        /// Length first, so that adjacent fields cannot run into each other.
+        fn text(&mut self, text: &str) {
+            self.raw(&(text.len() as u64).to_le_bytes());
+            self.raw(text.as_bytes());
+        }
+        fn optional(&mut self, text: Option<&str>) {
+            self.raw(&[u8::from(text.is_some())]);
+            self.text(text.unwrap_or_default());
+        }
+    }
+
+    let mut h = Fields(std::io::BufWriter::with_capacity(1 << 16, Sha256::new()));
+    for node in view.nodes.iter().filter(|n| filter.admits(n.id)) {
+        h.raw(b"n");
+        h.raw(&node.id.to_le_bytes());
+        h.text(&node.metadata_id);
+        h.text(&node.label);
+        h.optional(node.owl_class_iri.as_deref());
+        h.optional(node.node_type.as_deref());
+        let mut metadata: Vec<_> = node.metadata.iter().collect();
+        metadata.sort_unstable();
+        h.raw(&(metadata.len() as u64).to_le_bytes());
+        for (key, value) in metadata {
+            h.text(key);
+            h.text(value);
+        }
+    }
+    for edge in &view.edges {
+        if !(filter.admits(edge.source) && filter.admits(edge.target)) {
+            continue;
+        }
+        h.raw(b"e");
+        h.text(&edge.id);
+        h.raw(&edge.source.to_le_bytes());
+        h.raw(&edge.target.to_le_bytes());
+        h.raw(&edge.weight.to_le_bytes());
+        h.optional(edge.edge_type.as_deref());
+        h.raw(&[u8::from(
+            crate::services::inferred_edge_materialiser::edge_is_inferred(edge),
+        )]);
+    }
+    let digest =
+        h.0.into_inner()
+            .expect("a digest accepts every write")
+            .finalize();
+    let digest: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{epoch}-{digest}")
+}
+
+/// Whether the client certainly still holds the graph `revision` names, so that its reply can be
+/// counts alone. Any doubt is a no: a wrong yes leaves it with an old graph.
+///
+/// Every connection is first sent a load of at most `connect_load_limit` nodes, which a client
+/// applies when it is no smaller than what it holds. That is harmless only if the load is smaller,
+/// or is the whole view (clients drop linked-page stubs themselves). With removal in effect a
+/// client takes a smaller load too, so then the graph is always sent.
+fn holds_graph(
+    client: &ClientState,
+    held: &HeldTopology,
+    revision: &str,
+    view_nodes: usize,
+) -> bool {
+    let connect_load = view_nodes.min(held.connect_load_limit);
+    held.revision == revision
+        && client
+            .last_graph_sent
+            .as_deref()
+            .is_none_or(|sent| sent == revision)
+        && !(client.filter.enabled && client.filter.server_remove)
+        && (connect_load < client.filter.visible_nodes() || connect_load == view_nodes)
+}
+
 /// The `filter_update_success` frame that carries a client's filter counts once its recompute
-/// is done: `visible_nodes` streamed of `total_nodes` in its graph view (ADR-2192).
-pub(crate) fn filter_counts_message(visible: usize, total: usize) -> String {
-    serde_json::json!({
-        "type": "filter_update_success",
-        "data": { "visible_nodes": visible, "total_nodes": total }
-    })
-    .to_string()
+/// is done: `visible_nodes` streamed of `total_nodes` in its graph view (ADR-2192). `revision`
+/// names the graph the client now holds; it is given only in the reply to a `filter_update`.
+pub(crate) fn filter_counts_message(
+    visible: usize,
+    total: usize,
+    revision: Option<&str>,
+) -> String {
+    let mut data = serde_json::json!({ "visible_nodes": visible, "total_nodes": total });
+    if let Some(revision) = revision {
+        data["topologyRevision"] = revision.into();
+    }
+    serde_json::json!({ "type": "filter_update_success", "data": data }).to_string()
 }
 
 /// The `filter_update_error` frame sent when a filter recompute could not read the graph, so
@@ -163,6 +272,8 @@ pub(crate) fn refresh_all_filters(manager: &mut ClientManager, graph: &Arc<Graph
             .do_send(SendToClientText(filter_counts_message(
                 client.filter.visible_nodes(),
                 client.filter.considered_nodes,
+                // No graph comes with these counts, so they must not name one.
+                None,
             )));
         n += 1;
     }
@@ -445,6 +556,7 @@ impl ClientManager {
             settings_override: None,
             ephemeral_session: false,
             congested_since: None,
+            last_graph_sent: None,
             stream: ClientStream::new(),
         };
 
@@ -808,6 +920,9 @@ pub struct ClientCoordinatorActor {
     /// Counts graph changes. A graph read that spans one is stale and is repeated.
     graph_generation: u64,
 
+    /// Distinguishes this run of the server in a topology revision.
+    run_id: String,
+
     /// A refresh of every client's node set is on its way.
     refresh_pending: bool,
 
@@ -897,6 +1012,7 @@ impl ClientCoordinatorActor {
             client_manager: Arc::new(RwLock::new(ClientManager::new())),
             graph_source: None,
             graph_generation: 0,
+            run_id: uuid::Uuid::new_v4().simple().to_string(),
             refresh_pending: false,
             broadcast_sequence: 0,
             stream_settings: StreamSettings {
@@ -1080,42 +1196,59 @@ impl ClientCoordinatorActor {
         });
     }
 
-    /// Recompute one client's node set after its filter changed and answer it with the counts and
-    /// the graph.
-    fn answer_filter_update(&mut self, client_id: usize, ctx: &mut Context<Self>) {
+    /// Recompute one client's node set after its filter changed and answer it: with the graph and
+    /// the counts, or with the counts alone if it already holds that graph.
+    fn answer_filter_update(
+        &mut self,
+        client_id: usize,
+        held: Option<HeldTopology>,
+        ctx: &mut Context<Self>,
+    ) {
         self.with_graph(ctx, move |act, graph, ctx| {
             let failed = graph.is_err();
+            let epoch = format!("{}-{}", act.run_id, act.graph_generation);
             if let Ok(mut manager) = act.client_manager.write() {
                 let Some(client) = manager.get_client_mut(client_id) else {
                     return;
                 };
                 match graph {
                     Ok(graph) => {
-                        let (nodes, edges) = filter_update_reply(
+                        let view = recompute_scope(
                             &mut client.filter,
                             &graph,
                             client.pubkey.as_deref(),
                             visionclaw_domain::utils::visibility_filter::filter_enabled(),
                         );
-                        info!(
-                            "Sending filtered graph to client {}: {} nodes, {} edges",
-                            client_id,
-                            nodes.len(),
-                            edges.len()
-                        );
+                        let revision = topology_revision(&epoch, &client.filter, &view);
+                        if held
+                            .is_some_and(|h| holds_graph(client, &h, &revision, view.nodes.len()))
+                        {
+                            info!("Client {} already holds this graph: counts only", client_id);
+                        } else {
+                            let (nodes, edges) = graph_in_scope(&client.filter, &view);
+                            info!(
+                                "Sending filtered graph to client {}: {} nodes, {} edges",
+                                client_id,
+                                nodes.len(),
+                                edges.len()
+                            );
+                            client
+                                .addr
+                                .initial_load
+                                .do_send(SendInitialGraphLoad { nodes, edges });
+                            client.last_graph_sent = Some(revision.clone());
+                        }
                         // "Showing N of M" (ADR-2192): the counts the client's node-filter panel
-                        // shows, sent once the recompute is done.
+                        // shows. They come after the graph, so a client that has the revision has
+                        // the graph it names, even if the connection drops in between.
                         client
                             .addr
                             .text
                             .do_send(SendToClientText(filter_counts_message(
                                 client.filter.visible_nodes(),
                                 client.filter.considered_nodes,
+                                Some(&revision),
                             )));
-                        client
-                            .addr
-                            .initial_load
-                            .do_send(SendInitialGraphLoad { nodes, edges });
                     }
                     // Always answer (ADR-2192): the panel shows why, not a stale count.
                     Err(reason) => {
@@ -1908,7 +2041,7 @@ impl Handler<UpdateClientFilter> for ClientCoordinatorActor {
             );
 
             drop(manager);
-            self.answer_filter_update(msg.client_id, ctx);
+            self.answer_filter_update(msg.client_id, msg.held_topology, ctx);
             Ok(())
         } else {
             Err(format!("Client {} not found", msg.client_id))
@@ -1922,10 +2055,14 @@ mod tests {
     #[test]
     fn filter_count_frames_carry_counts_or_the_reason() {
         let ok: serde_json::Value =
-            serde_json::from_str(&super::filter_counts_message(2500, 9688)).unwrap();
+            serde_json::from_str(&super::filter_counts_message(2500, 9688, None)).unwrap();
         assert_eq!(ok["type"], "filter_update_success");
         assert_eq!(ok["data"]["visible_nodes"], 2500);
         assert_eq!(ok["data"]["total_nodes"], 9688);
+        assert!(ok["data"].get("topologyRevision").is_none());
+        let named: serde_json::Value =
+            serde_json::from_str(&super::filter_counts_message(1, 2, Some("r"))).unwrap();
+        assert_eq!(named["data"]["topologyRevision"], "r");
         let err: serde_json::Value = serde_json::from_str(&super::filter_counts_error_message(
             "graph could not be read",
         ))
@@ -3204,6 +3341,250 @@ mod tests {
             crate::utils::binary_protocol::is_knowledge_node(id),
             "classified from the new graph"
         );
+    }
+
+    /// What a session was sent, in order: "graph" for a graph load, else the text frame.
+    struct ReplyCapture(Arc<std::sync::Mutex<Vec<String>>>);
+    impl Actor for ReplyCapture {
+        type Context = Context<Self>;
+    }
+    impl Handler<SendToClientText> for ReplyCapture {
+        type Result = ();
+        fn handle(&mut self, m: SendToClientText, _: &mut Self::Context) {
+            self.0.lock().unwrap().push(m.0);
+        }
+    }
+    impl Handler<SendInitialGraphLoad> for ReplyCapture {
+        type Result = ();
+        fn handle(&mut self, _: SendInitialGraphLoad, _: &mut Self::Context) {
+            self.0.lock().unwrap().push("graph".into());
+        }
+    }
+    impl Handler<SendToClientBinary> for ReplyCapture {
+        type Result = ();
+        fn handle(&mut self, _: SendToClientBinary, _: &mut Self::Context) {}
+    }
+    impl Handler<CloseClientSession> for ReplyCapture {
+        type Result = ();
+        fn handle(&mut self, _: CloseClientSession, _: &mut Self::Context) {}
+    }
+
+    /// One connection that sends filter updates.
+    struct FilterSession {
+        coordinator: Addr<ClientCoordinatorActor>,
+        id: usize,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl FilterSession {
+        async fn connect(coordinator: &Addr<ClientCoordinatorActor>) -> Self {
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let addr = ReplyCapture(seen.clone()).start();
+            let recipients = ClientRecipients::new(
+                addr.clone().recipient(),
+                addr.clone().recipient(),
+                addr.clone().recipient(),
+                addr.recipient(),
+            );
+            let id = coordinator
+                .send(RegisterClient { recipients })
+                .await
+                .unwrap()
+                .unwrap();
+            Self {
+                coordinator: coordinator.clone(),
+                id,
+                seen,
+            }
+        }
+
+        /// Send a filter update claiming `held`; returns whether a graph came back, and the
+        /// revision the counts named.
+        async fn update(
+            &self,
+            held: Option<&str>,
+            change: impl FnOnce(&mut UpdateClientFilter),
+        ) -> (bool, String) {
+            self.seen.lock().unwrap().clear();
+            let mut update = filter_update(self.id);
+            update.held_topology = held.map(|revision| HeldTopology {
+                revision: revision.into(),
+                connect_load_limit: 3000,
+            });
+            change(&mut update);
+            self.coordinator.send(update).await.unwrap().unwrap();
+            actix::clock::sleep(Duration::from_millis(30)).await;
+            let seen = self.seen.lock().unwrap();
+            let counts: serde_json::Value = serde_json::from_str(seen.last().unwrap()).unwrap();
+            assert_eq!(counts["type"], "filter_update_success", "counts come last");
+            let revision = counts["data"]["topologyRevision"].as_str().unwrap();
+            (seen.iter().any(|f| f == "graph"), revision.to_string())
+        }
+    }
+
+    fn unchanged(_: &mut UpdateClientFilter) {}
+
+    #[actix::test]
+    async fn a_reconnecting_client_is_sent_the_graph_only_if_its_own_is_out_of_date() {
+        let (coordinator, graph) = coordinator_over(pages(1..=5, &[4]), Duration::ZERO);
+        let first = FilterSession::connect(&coordinator).await;
+        let (sent, r1) = first.update(None, unchanged).await;
+        assert!(sent, "no revision: the graph, as before");
+        let (sent, again) = first.update(Some(&r1), unchanged).await;
+        assert!(!sent, "the revision it was just given");
+        assert_eq!(again, r1);
+
+        let second = FilterSession::connect(&coordinator).await;
+        assert_eq!(
+            second.update(Some(&r1), unchanged).await,
+            (false, r1.clone())
+        );
+        let grey_only = |u: &mut UpdateClientFilter| {
+            u.enabled = true;
+            u.quality_threshold = 0.9;
+        };
+        assert!(
+            !second.update(Some(&r1), grey_only).await.0,
+            "a filter that only greys nodes leaves the graph as it is"
+        );
+        assert!(second.update(Some("something-else"), unchanged).await.0);
+
+        // Wider scope: another graph.
+        let third = FilterSession::connect(&coordinator).await;
+        let (sent, wide) = third
+            .update(Some(&r1), |u| u.include_linked_pages = true)
+            .await;
+        assert!(sent);
+        assert_ne!(wide, r1);
+        // Back again, still naming r1 because the wide reply had not arrived when it was sent.
+        assert!(
+            third.update(Some(&r1), unchanged).await.0,
+            "it was sent another graph since"
+        );
+
+        // A changed label, before the coordinator has been told of any change.
+        let mut renamed = (*pages(1..=5, &[4])).clone();
+        renamed.nodes[0].label = "renamed".into();
+        *graph.lock().unwrap() = Ok(Arc::new(renamed));
+        let fourth = FilterSession::connect(&coordinator).await;
+        assert!(fourth.update(Some(&r1), unchanged).await.0);
+
+        // Changed back, and announced: the client may have fetched the graph in between.
+        *graph.lock().unwrap() = Ok(pages(1..=5, &[4]));
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(1..=5, &[]),
+        });
+        let fifth = FilterSession::connect(&coordinator).await;
+        let (sent, r2) = fifth.update(Some(&r1), unchanged).await;
+        assert!(sent);
+        assert_ne!(r2, r1);
+    }
+
+    /// Counts sent because the graph changed come without a graph, so they name none: a client
+    /// that stored it would claim a graph it never received.
+    #[actix::test]
+    async fn counts_sent_on_a_graph_change_carry_no_revision() {
+        let (coordinator, _) = coordinator_over(pages(1..=5, &[]), Duration::ZERO);
+        let session = FilterSession::connect(&coordinator).await;
+        coordinator.do_send(UpdateNodeTypeArrays {
+            arrays: graph_of(1..=5, &[]),
+        });
+        actix::clock::sleep(Duration::from_millis(30)).await;
+        let seen = session.seen.lock().unwrap();
+        assert!(seen.iter().any(|f| f.contains("filter_update_success")));
+        assert!(seen.iter().all(|f| !f.contains("topologyRevision")));
+    }
+
+    /// The capped load every connection starts with can replace the graph a client held.
+    #[actix::test]
+    async fn a_graph_the_connect_load_may_have_replaced_is_sent_again() {
+        // 6 nodes in view, 4 in scope (two linked-page stubs).
+        let (coordinator, _) = coordinator_over(pages(1..=6, &[5, 6]), Duration::ZERO);
+        let first = FilterSession::connect(&coordinator).await;
+        let (_, r) = first.update(None, unchanged).await;
+        for (limit, sent) in [(3, false), (4, true), (5, true), (6, false)] {
+            let session = FilterSession::connect(&coordinator).await;
+            let capped = |u: &mut UpdateClientFilter| {
+                u.held_topology.as_mut().unwrap().connect_load_limit = limit;
+            };
+            assert_eq!(
+                session.update(Some(&r), capped).await.0,
+                sent,
+                "cap {limit}"
+            );
+        }
+        let removing = |u: &mut UpdateClientFilter| {
+            u.enabled = true;
+            u.server_remove = true;
+        };
+        let session = FilterSession::connect(&coordinator).await;
+        let (_, r) = session.update(None, removing).await;
+        let session = FilterSession::connect(&coordinator).await;
+        assert!(session.update(Some(&r), removing).await.0, "removal is on");
+    }
+
+    /// The revision follows what the caller may see and nothing else that differs per read.
+    #[test]
+    fn the_revision_names_the_callers_view_of_the_graph() {
+        let revision = |graph: &Arc<GraphData>, caller: Option<&str>| {
+            let mut filter = ClientFilter::default();
+            let view = recompute_scope(&mut filter, graph, caller, true);
+            topology_revision("e", &filter, &view)
+        };
+        let public = pages(1..=3, &[]);
+        assert_eq!(revision(&public, None), revision(&public, Some("owner")));
+
+        let mut moved = (*public).clone();
+        moved.nodes[1].data.x += 5.0;
+        assert_eq!(
+            revision(&Arc::new(moved), None),
+            revision(&public, None),
+            "positions are streamed, not named"
+        );
+
+        let mut hidden = (*public).clone();
+        hidden.nodes[2].metadata.remove("public");
+        hidden.nodes[2]
+            .metadata
+            .insert("owner_pubkey".into(), "owner".into());
+        let hidden = Arc::new(hidden);
+        assert_ne!(revision(&hidden, None), revision(&public, None));
+        assert_ne!(revision(&hidden, None), revision(&hidden, Some("owner")));
+
+        let mut linked = (*public).clone();
+        linked
+            .edges
+            .push(visionclaw_domain::models::edge::Edge::new(1, 2, 1.0));
+        assert_ne!(revision(&Arc::new(linked), None), revision(&public, None));
+    }
+
+    /// Not a check, a measurement: `cargo test revision_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "measurement"]
+    fn revision_time_for_9500_nodes_and_145000_edges() {
+        let mut graph = (*pages(1..=9_500, &[])).clone();
+        for i in 0..145_000u32 {
+            graph.edges.push(visionclaw_domain::models::edge::Edge::new(
+                1 + i % 9_500,
+                1 + i * 7 % 9_500,
+                1.0,
+            ));
+        }
+        let graph = Arc::new(graph);
+        let mut filter = ClientFilter::default();
+        let view = recompute_scope(&mut filter, &graph, None, true);
+        for _ in 0..3 {
+            let t = Instant::now();
+            let revision = topology_revision("e", &filter, &view);
+            let hashed = t.elapsed();
+            let reply = graph_in_scope(&filter, &view);
+            println!(
+                "revision {hashed:?} ({} bytes), building the reply {:?}, {} edges",
+                revision.len(),
+                t.elapsed() - hashed,
+                reply.1.len()
+            );
+        }
     }
 
     /// Revocation: a node that turns private stops being sent to a session that may not see it AND
