@@ -97,7 +97,8 @@ export const BotsDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
 
   useEffect(() => {
-    if (pollingData.agents.length > 0 || pollingData.edges.length > 0) {
+    // Any successful poll is authoritative, including an empty one.
+    if (pollingData.lastUpdate > 0) {
       setBotsData({
         nodeCount: pollingData.agents.length,
         edgeCount: pollingData.edges.length,

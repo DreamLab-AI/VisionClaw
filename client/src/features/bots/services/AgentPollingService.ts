@@ -257,15 +257,15 @@ export class AgentPollingService {
       }
 
       
-      if (hasChanged) {
-        this.callbacks.forEach(callback => {
-          try {
-            callback(data);
-          } catch (error) {
-            logger.error('Error in polling callback:', error);
-          }
-        });
-      }
+      // Every successful poll is delivered, changed or not: the consumer decides what to redraw, and
+      // it needs the success itself to clear an earlier error and to see an empty roster.
+      this.callbacks.forEach(callback => {
+        try {
+          callback(data);
+        } catch (error) {
+          logger.error('Error in polling callback:', error);
+        }
+      });
 
     } catch (error) {
       this.handlePollingError(error as Error);
@@ -346,7 +346,8 @@ export class AgentPollingService {
       completedTasks: data.metadata?.completed_tasks || 0,
       // Structural identity only — positions change every physics tick
       // and must NOT be included or the service stays permanently "active"
-      nodeIds: data.nodes?.map(n => n.id).join(',')
+      nodeIds: data.nodes?.map(n => n.id).join(','),
+      states: data.nodes?.map(n => `${n.metadata?.status}:${n.metadata?.workload}`).join(',')
     };
     return JSON.stringify(relevant);
   }

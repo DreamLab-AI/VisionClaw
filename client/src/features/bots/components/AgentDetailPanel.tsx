@@ -46,7 +46,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   onAgentSelect
 }) => {
   const { botsData } = useBotsData();
-  const [selectedAgent, setSelectedAgent] = useState<BotsAgent | null>(null);
+  const [pickedId, setPickedId] = useState<string | undefined>(undefined);
   const [taskDescription, setTaskDescription] = useState('');
   const [taskStatus, setTaskStatus] = useState<{
     id?: string;
@@ -61,20 +61,11 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   }>({ status: 'idle' });
 
 
-  useEffect(() => {
-    if (!botsData || !botsData.agents) {
-      setSelectedAgent(null);
-      return;
-    }
-
-    if (selectedAgentId) {
-      const agent = botsData.agents.find(a => a.id === selectedAgentId);
-      setSelectedAgent(agent || null);
-    } else if (botsData.agents.length > 0 && !selectedAgent) {
-      
-      setSelectedAgent(botsData.agents[0]);
-    }
-  }, [botsData, selectedAgentId, selectedAgent]);
+  // Read from the roster on every render: a held record goes stale, and the agent may have left.
+  const agents = botsData?.agents ?? [];
+  const selectedAgent: BotsAgent | null = selectedAgentId
+    ? agents.find(a => a.id === selectedAgentId) ?? null
+    : agents.find(a => a.id === pickedId) ?? agents[0] ?? null;
 
   // A newly-selected agent may have a different interruptibility, so clear any
   // disclosed "not interruptible" state when the selection changes.
@@ -84,7 +75,7 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
   const handleAgentChange = (value: string) => {
     const agent = botsData?.agents.find(a => a.id === value);
-    setSelectedAgent(agent || null);
+    setPickedId(agent?.id);
     if (onAgentSelect && agent) {
       onAgentSelect(agent.id);
     }
