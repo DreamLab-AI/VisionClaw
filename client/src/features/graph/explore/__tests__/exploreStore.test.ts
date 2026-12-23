@@ -52,6 +52,24 @@ describe('ExploreStore → highlight mask (ADR-2185 D3)', () => {
     expect(mask.activeSources()).toEqual([widgetSource('categories')]);
   });
 
+  it('litVersion moves with the lit rows, and a graph selection leaves both alone', () => {
+    const { store, mask, nodes, index } = setup();
+    const rows = store.litRows();
+    const lit = store.litVersion;
+    const version = store.version;
+    store.setGraphSelection(['1', '2']);
+    store.setGraphSelection(null);
+    expect(store.version).toBe(version + 2);
+    expect(store.litVersion).toBe(lit);
+    expect(store.litRows()).toEqual(rows);
+    const seen = [lit];
+    const moved = (change: () => void) => { change(); expect(store.litVersion).toBeGreaterThan(seen.at(-1)!); seen.push(store.litVersion); };
+    moved(() => store.setClause('search', { kind: 'search', query: 'robot' }));
+    moved(() => store.clearAll());
+    moved(() => writeFilter(SOURCE.SETTINGS_FILTER, ['7'], 'exclude', mask));
+    moved(() => store.setTable({ nodes, indexMap: index }));
+  });
+
   it('an empty search clause is no clause', () => {
     const { store, mask } = setup();
     store.setClause('search', { kind: 'search', query: '   ' });

@@ -39,6 +39,7 @@ export class ExploreStore {
   private _table: NodeColumns | null = null;
   private _xf: Crossfilter | null = null;
   private _version = 0;
+  private _litVersion = 0;
   private readonly clauses = new Map<string, Clause>();
   private readonly listeners = new Set<ExploreListener>();
   private readonly mask: HighlightMask;
@@ -50,6 +51,8 @@ export class ExploreStore {
   }
 
   get version(): number { return this._version; }
+  /** Changes only when `litRows()` may have: a graph selection leaves it alone. */
+  get litVersion(): number { return this._litVersion; }
   get table(): NodeColumns | null { return this._table; }
   get crossfilter(): Crossfilter | null { return this._xf; }
 
@@ -82,11 +85,11 @@ export class ExploreStore {
     const prev = this.clauses.get(GRAPH_SELECTION_CLAUSE);
     if (!set || set.size === 0) {
       if (!prev) return;
-      this.setContext(GRAPH_SELECTION_CLAUSE, null);
+      this.setGraphSelectionClause(null);
       return;
     }
     if (prev?.kind === 'ids' && prev.ids.size === set.size && [...set].every((id) => prev.ids.has(id))) return;
-    this.setContext(GRAPH_SELECTION_CLAUSE, { kind: 'ids', ids: set, mode: 'include' });
+    this.setGraphSelectionClause({ kind: 'ids', ids: set, mode: 'include' });
   }
 
   /** Size of the graph-selection context (0 when none). */
@@ -111,10 +114,10 @@ export class ExploreStore {
     return this._xf?.rowsPassing(GRAPH_SELECTION_CLAUSE) ?? [];
   }
 
-  private setContext(name: string, clause: Clause | null): void {
-    if (clause) this.clauses.set(name, clause); else this.clauses.delete(name);
-    this._xf?.setClause(name, clause);
-    this.bump();
+  private setGraphSelectionClause(clause: Clause | null): void {
+    if (clause) this.clauses.set(GRAPH_SELECTION_CLAUSE, clause); else this.clauses.delete(GRAPH_SELECTION_CLAUSE);
+    this._xf?.setClause(GRAPH_SELECTION_CLAUSE, clause);
+    this.bump(false);
   }
 
   /** Mirror non-explore filter sources (the settings grey-out) as `ext:` clauses. */
@@ -176,8 +179,9 @@ export class ExploreStore {
     writeFilter(widgetSource(widget), ids, 'include', this.mask);
   }
 
-  private bump(): void {
+  private bump(litRowsChanged = true): void {
     this._version++;
+    if (litRowsChanged) this._litVersion++;
     for (const l of this.listeners) l();
   }
 }

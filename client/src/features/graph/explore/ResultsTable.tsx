@@ -76,8 +76,9 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({ store, table, gridRe
   const ref = gridRef ?? ownRef;
   const baseId = useId();
 
+  // litVersion, not version: sorting 10,000 rows again on every selection is wasted work.
   const rows = useMemo(() => sortRows(table, store.litRows(), sort),
-    [table, store, store.version, sort]);
+    [table, store, store.litVersion, sort]);
   const idOf = (row: number) => cellText(table, 'id', row);
   // A shorter list can leave the old offset past its end.
   const maxTop = Math.max(0, rows.length * ROW_HEIGHT - VIEW_HEIGHT);
