@@ -1,5 +1,4 @@
 // Rebuild: KE velocity fix applied
-use visionclaw_server::ports::ontology_repository::OntologyRepository;
 use visionclaw_server::services::nostr_service::NostrService;
 // SettingsActor removed - OptimizedSettingsActor in AppState is the single source of truth
 use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
@@ -693,47 +692,8 @@ async fn main() -> std::io::Result<()> {
 
     info!("Skipping bots orchestrator connection during startup (will connect on-demand)");
 
-    info!("Loading ontology graph from Oxigraph store (ADR-11)...");
-
-    let graph_data_option = match app_state.ontology_repository.load_ontology_graph().await {
-        Ok(graph_arc) => {
-            let graph = graph_arc.as_ref();
-            if !graph.nodes.is_empty() {
-                info!(
-                    "Loaded ontology graph from database: {} nodes, {} edges",
-                    graph.nodes.len(),
-                    graph.edges.len()
-                );
-                info!("Ontology classes loaded but NOT sent to actor (KG nodes will be loaded via ReloadGraphFromDatabase)");
-                Some((*graph_arc).clone())
-            } else {
-                info!("📂 Ontology database is empty - waiting for GitHub sync to populate");
-                info!("Ontology classes will be loaded after sync extracts OWL data");
-                None
-            }
-        }
-        Err(e) => {
-            error!("⚠️  Failed to load ontology graph from database: {}", e);
-            error!("⚠️  Graph will be empty until GitHub sync completes");
-            None
-        }
-    };
-
-    // CRITICAL FIX: Do NOT send ontology graph via UpdateGraphData!
-    // This would overwrite the KG nodes that should be loaded via ReloadGraphFromDatabase.
-    // The architecture is: KG nodes (from GitHub sync) with owl_class_iri links to ontology.
-    // ReloadGraphFromDatabase (sent in app_state.rs) will load all KG nodes from database.
-    // UpdateGraphData here would overwrite them with only the 1 ontology root node.
-    //
-    // Keeping graph_data_option for potential future use but not sending it to actor.
-
-    if let Some(_graph_data) = graph_data_option {
-        info!("⏭️  Ontology graph loaded but not sent to actor (will use KG nodes from ReloadGraphFromDatabase instead)");
-        info!("Ontology classes are available via API endpoints but nodes come from KG sync");
-    } else {
-        info!("⏳ GraphServiceActor will be populated by ReloadGraphFromDatabase from existing KG nodes");
-        info!("If no KG nodes exist, you can trigger GitHub sync via /api/admin/sync endpoint");
-    }
+    // Do not send the ontology graph with UpdateGraphData: it would replace the nodes that
+    // ReloadGraphFromDatabase is loading. Ontology classes are served by the API.
 
     info!("Starting HTTP server...");
 
