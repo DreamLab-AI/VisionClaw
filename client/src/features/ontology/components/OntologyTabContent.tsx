@@ -2,9 +2,9 @@
  * OntologyTabContent — the control-panel "Ontology" tab body. This is the JSX
  * render site that mounts the previously-orphaned ontology panels (PRD-018
  * WS-2/WS-4, ADR-099 D4):
- *   - OntologyPanel              (already wired — management/validation)
- *   - OntologyBrowser            (class/property tree — was orphaned)
- *   - InferencePanel             (reasoning report — was orphaned)
+ *   - OntologyPanel              (ontology counts and validation)
+ *   - OntologyBrowser            (class/property tree)
+ *   - InferencePanel             (reasoning report)
  *   - SparqlConsole              (read-only server-side SELECT — new)
  *   - OntologyExplorationControls (TBox/ABox, focus/isolate, graph_type, inferred toggle)
  *
