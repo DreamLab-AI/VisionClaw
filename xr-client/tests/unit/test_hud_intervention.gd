@@ -90,23 +90,32 @@ func _settle(hud: Node3D) -> void:
 	hud._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
 
 
-func test_one_press_decides_nothing_and_the_second_decides():
-	for i: int in 2:
-		var hud: Node3D = await _make_hud()
-		var b: Button = _buttons(hud)[i]
-		var plain: String = b.text
-		hud.show_case("case-20", "x")
-		watch_signals(hud)
-		b.pressed.emit()
-		assert_signal_not_emitted(hud, "decision_submitted", "%s: one press decides nothing" % plain)
-		assert_ne(b.text, plain, "%s: the button asks for the second press" % plain)
-		_settle(hud)
-		b.pressed.emit()
-		assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-20", ["approve", "reject"][i]])
-		assert_signal_emit_count(hud, "decision_submitted", 1)
-		assert_eq(b.text, plain, "%s: the button is plain again" % plain)
-		hud.queue_free()
-		await get_tree().process_frame
+func test_one_press_on_approve_decides_nothing_and_the_second_decides():
+	await _check_two_presses_decide(0, "approve")
+
+
+func test_one_press_on_deny_decides_nothing_and_the_second_decides():
+	await _check_two_presses_decide(1, "reject")
+
+
+# One watched HUD per test: a GUT without our signal_watcher.gd patch
+# (addons/README.md) never returns from a test that watched and freed two.
+func _check_two_presses_decide(index: int, outcome: String) -> void:
+	var hud: Node3D = await _make_hud()
+	var b: Button = _buttons(hud)[index]
+	var plain: String = b.text
+	hud.show_case("case-20", "x")
+	watch_signals(hud)
+	b.pressed.emit()
+	assert_signal_not_emitted(hud, "decision_submitted", "%s: one press decides nothing" % plain)
+	assert_ne(b.text, plain, "%s: the button asks for the second press" % plain)
+	_settle(hud)
+	b.pressed.emit()
+	assert_signal_emitted_with_parameters(hud, "decision_submitted", ["case-20", outcome])
+	assert_signal_emit_count(hud, "decision_submitted", 1)
+	assert_eq(b.text, plain, "%s: the button is plain again" % plain)
+	hud.queue_free()
+	await get_tree().process_frame
 
 
 func test_a_bounce_of_the_trigger_is_not_a_second_press():
@@ -143,8 +152,7 @@ func test_another_summary_disarms_the_confirmation():
 	await _check_a_changed_case_disarms("case-23", "another summary")
 
 
-# One HUD per test: GUT 9.6.1 never returns from a test that watched two freed
-# objects that emitted nothing.
+# One HUD per test, for the reason given at _check_two_presses_decide.
 func _check_a_changed_case_disarms(case_id: String, summary: String) -> void:
 	var hud: Node3D = await _make_hud()
 	hud.show_case("case-23", "x")
