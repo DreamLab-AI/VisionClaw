@@ -5,7 +5,6 @@ use crate::middleware::{RateLimit, RequireAuth};
 use crate::ok_json;
 
 // Existing submodules
-mod real_gpu_functions;
 
 // WebSocket integration module
 pub mod websocket_integration;
@@ -164,7 +163,7 @@ pub async fn get_community_statistics(
     ok_json!(serde_json::json!({
         "success": true,
         "message": "Use /community/detect to run community detection first",
-        "available_algorithms": ["label_propagation"],
+        "available_algorithms": ["leiden", "louvain", "label_propagation"],
         "performance_hints": {
             "label_propagation": "Fast, good for large networks",
             "recommended_max_iterations": 100,
