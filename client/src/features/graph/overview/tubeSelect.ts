@@ -13,7 +13,7 @@
  *      layer) already draws them, and drawing them twice z-fights. Links that
  *      only join two neighbours of the selection stay overview lines: round a
  *      hub there are thousands of them and as tubes they filled the view;
- *   2. close-zoom edges: edges touching the nodes nearest the camera within
+ *   2. close-zoom edges (none while a node is selected, so its own links stand out): edges touching the nodes nearest the camera within
  *      `maxDistance` (nearest node first), while the budget lasts.
  *
  * The total never exceeds `budget`. The result is in plan edge order so the
@@ -167,7 +167,9 @@ export function selectTubeEdges(
 
   // 2. close-zoom edges around the nearest nodes
   const lim2 = lod.maxDistance > 0 ? lod.maxDistance * lod.maxDistance : 0;
-  if (lim2 > 0 && count < budget) {
+  let selecting = false;
+  for (let k = 0; k < emphasisCount && !selecting; k++) selecting = (bitsOf(emphasis[k]) & HIGHLIGHT_SELECTED) !== 0;
+  if (lim2 > 0 && !selecting && count < budget) {
     const nodeCount = Math.min(adjacency.nodeCount, Math.floor(positions.length / 3));
     let m = 0;
     for (let n = 0; n < nodeCount; n++) {

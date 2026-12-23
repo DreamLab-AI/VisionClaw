@@ -78,6 +78,9 @@ export class NodePositionTexture {
    * mask (one byte of bits per render index). Returns true when it uploaded.
    * No allocation unless the slot count outgrows the texture.
    */
+  /** Whether any node was SELECTED at the last upload (background links recede then). */
+  hasSelection = false;
+
   update(positions: Float32Array, nodeCount: number, mask: Uint8Array, maskVersion: number): boolean {
     const n = Math.max(0, Math.min(nodeCount, Math.floor(positions.length / 3)));
     const posSame = this.snapshot.matches(positions);
@@ -90,6 +93,7 @@ export class NodePositionTexture {
       for (const l of this.listeners) l();
     }
     const d = this.data;
+    let seen = 0;
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
       const i4 = i * 4;
@@ -98,7 +102,9 @@ export class NodePositionTexture {
       d[i4 + 2] = positions[i3 + 2];
       const bits = i < mask.length ? mask[i] : 0;
       d[i4 + 3] = bits & FOCAL ? LEVEL_FOCAL : i < mask.length ? highlightLevel(bits) : 1;
+      seen |= bits;
     }
+    this.hasSelection = (seen & HIGHLIGHT_SELECTED) !== 0;
     this._count = n;
     this.snapshot.record(positions);
     this.maskVersion = maskVersion;

@@ -74,6 +74,12 @@ describe('tube subset (ADR-2181 D3)', () => {
     expect(run(f, mask, { maxDistance: 0, budget: 10 })).toEqual([]);
   });
 
+  it('a selection stops the close-zoom tubes, so its own links are the only tubes round it', () => {
+    const f = fixture(6, pairs);
+    const mask = new Uint8Array(6); mask[5] = HIGHLIGHT_SELECTED;
+    expect(run(f, mask, { maxDistance: 1000, budget: 10 })).toEqual([]);
+  });
+
   it('emphasis edges take priority over close-zoom edges under a tight budget', () => {
     const f = fixture(6, pairs);
     const mask = new Uint8Array(6); mask[5] = HIGHLIGHT_HOVERED; // far from the camera

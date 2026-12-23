@@ -37,6 +37,9 @@ import { useRefVersion } from '../hooks/useEdgePointsHolder';
 /** Shortest time between two measurements of the edge geometry while positions move. */
 const DENSITY_REMEASURE_MS = 1000;
 
+/** How far the other links recede while a node is selected. */
+const SELECTION_BACKGROUND_SCALE = 0.35;
+
 export const OverviewTextureContext = createContext<NodePositionTexture | null>(null);
 export const useOverviewPositionTexture = () => useContext(OverviewTextureContext);
 
@@ -144,8 +147,10 @@ export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePosit
       viewHeightPx,
       widthPx: oe.widthPx,
     });
-    return densityUserBlend(scale, edgeOpacitySetting, DEFAULT_EDGES_SETTINGS.opacity, EDGE_OPACITY_SLIDER_MAX);
-  }, [edgeOpacitySetting, oe.widthPx]);
+    const alpha = densityUserBlend(scale, edgeOpacitySetting, DEFAULT_EDGES_SETTINGS.opacity, EDGE_OPACITY_SLIDER_MAX);
+    // With a selection, the other links step back so the selected node's can be followed.
+    return positions.hasSelection ? alpha * SELECTION_BACKGROUND_SCALE : alpha;
+  }, [edgeOpacitySetting, oe.widthPx, positions]);
 
   const nodeStyle = useMemo(() => ({
     spriteSizePx: gv.nodes.spriteSizePx,

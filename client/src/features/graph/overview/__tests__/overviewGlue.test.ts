@@ -18,6 +18,10 @@ describe('NodePositionTexture focal level', () => {
     const mask = new Uint8Array([HIGHLIGHT_SELECTED, HIGHLIGHT_FOCUS_NEIGHBOUR, HIGHLIGHT_HOVERED, HIGHLIGHT_SEARCH_HIT]);
     t.update(new Float32Array(12), 4, mask, 1);
     expect([0, 1, 2, 3].map((i) => t.slot(i)[3])).toEqual([LEVEL_FOCAL, 2, LEVEL_FOCAL, 2]);
+    expect(t.hasSelection).toBe(true);
+    // a hover alone is not a selection
+    t.update(new Float32Array(12), 4, new Uint8Array([0, 0, HIGHLIGHT_HOVERED, 0]), 2);
+    expect(t.hasSelection).toBe(false);
   });
 });
 
