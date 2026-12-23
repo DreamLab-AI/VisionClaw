@@ -70,14 +70,14 @@ export const AgentOpsSurface: React.FC = () => {
   );
 
   return (
-    <div className="relative flex flex-col items-start gap-2" data-corner-item="agents">
+    <div className="cc-corner-raised relative flex flex-col items-start gap-2" data-corner-item="agents">
       {open && (
         <GlassPanel
           elevation="overlay"
           data-testid="agent-ops-panel"
           role="region"
           aria-label="Agent operations"
-          className="w-80 max-h-[70vh] overflow-y-auto p-3 text-foreground"
+          className="cc-corner-raised__panel w-80 overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Agent Ops</span>
