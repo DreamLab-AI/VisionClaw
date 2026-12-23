@@ -42,6 +42,12 @@ const MUTUAL_GAZE_DOT: float = 0.9
 const RECONNECT_BASE_DELAY_SEC: float = 2.0
 const RECONNECT_MAX_DELAY_SEC: float = 60.0
 
+# Presence close codes the user is told about (docs/reference/websocket-protocol.md).
+const PRESENCE_NOT_ADMITTED: int = 4403
+const PRESENCE_ROOM_FULL: int = 4409
+const PRESENCE_REPLACED: int = 4410
+const PRESENCE_NOTICE_SEC: float = 12.0
+
 # Render budgets, sized for the lowest-spec headset we intend to support
 # (Quest 3 standalone, a planned target) and therefore comfortably safe on the
 # currently deployed Vive/SteamVR desktop rig.
@@ -997,6 +1003,10 @@ var _presence_ws_url: String = ""
 var _room_urn: String = ""
 var _display_name: String = ""
 var _nostr_secret_hex: String = ""
+# This key's place in the room was taken by a newer session: do not go back in unasked.
+var _presence_replaced: bool = false
+# The last refusal the user was told of, so that each retry does not repeat it.
+var _presence_refusal: int = 0
 # Presence (/ws/presence) reconnect state. Each graph connection owns its own
 # backoff inside BackendConnection, so no socket's retry can disturb another's.
 var _presence_reconnect_attempts: int = 0
@@ -3182,6 +3192,8 @@ func connect_to_server(
 
 
 func _reset_reconnect_state() -> void:
+	_presence_replaced = false
+	_presence_refusal = 0
 	_presence_reconnect_attempts = 0
 	_presence_reconnect_timer = -1.0
 
@@ -5014,10 +5026,12 @@ func _on_presence_connection_changed(connected: bool) -> void:
 	if connected:
 		_presence_reconnect_attempts = 0
 		_presence_reconnect_timer = -1.0
+		_presence_refusal = 0
 	else:
 		# Who is in the room is not known while it cannot be heard.
 		_clear_avatars()
-		_schedule_presence_reconnect()
+		if not _presence_replaced:
+			_schedule_presence_reconnect()
 
 
 func _on_topology_updated(_edge_count: int) -> void:
@@ -5219,9 +5233,30 @@ func _slugify(s: String) -> String:
 	return out
 
 
-func _on_presence_kicked(reason: String) -> void:
-	push_warning("GraphScene: kicked from presence -- %s" % reason)
-	_schedule_presence_reconnect()
+# The server ended the presence session, or refused it (close codes in
+# docs/reference/websocket-protocol.md). The lost connection is reported next and schedules
+# the next try; here the user is told what trying again cannot mend, once.
+func _on_presence_kicked(code: int, reason: String) -> void:
+	push_warning("GraphScene: presence ended by the server -- %d %s" % [code, reason])
+	if code == PRESENCE_REPLACED:
+		# This key has joined from elsewhere. Going back in would put that session out, which
+		# would come back in turn; so stay out until the user joins again.
+		_presence_replaced = true
+	if code == _presence_refusal:
+		return
+	_presence_refusal = code
+	var text: String = ""
+	match code:
+		PRESENCE_REPLACED:
+			text = "You joined this room from another device. Join again to be seen from here."
+		PRESENCE_NOT_ADMITTED:
+			text = "You cannot see others here: this room admits only people with a role on the server."
+			if _nostr_secret_hex.strip_edges().is_empty():
+				text = "You cannot see others here: this headset has no key of its own (XR_NOSTR_SECRET)."
+		PRESENCE_ROOM_FULL:
+			text = "You cannot see others here: the room is full."
+	if text != "" and hud != null and hud.has_method("flash_notice"):
+		hud.flash_notice(text, PRESENCE_NOTICE_SEC)
 
 
 # --- Radial node context menu (visual query builder, flagship) --------------

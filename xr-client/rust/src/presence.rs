@@ -34,7 +34,7 @@ use visionclaw_xr_presence::{
     AvatarId, AvatarMetadata, Did, PoseFrame, RoomId, Transform, WireError,
 };
 
-use crate::ports::{Signer, SignerError, TransportError, WsMessage, WsTransport};
+use crate::ports::{CloseReason, Signer, SignerError, TransportError, WsMessage, WsTransport};
 
 #[cfg(not(test))]
 use godot::prelude::*;
@@ -51,6 +51,8 @@ pub enum PresenceError {
     Protocol(String),
     #[error("server rejected handshake: {0}")]
     Rejected(String),
+    #[error("server closed the connection: {} ({})", .0.text, .0.code)]
+    Closed(CloseReason),
 }
 
 // --- wire message types (match server serde tags exactly) --------------------
@@ -363,7 +365,8 @@ impl<T: WsTransport, S: Signer> PresenceClient<T, S> {
             WsMessage::Binary(_) => Err(PresenceError::Protocol(
                 "expected text handshake frame, got binary".into(),
             )),
-            WsMessage::Close => Err(PresenceError::Rejected(
+            WsMessage::Close(Some(reason)) => Err(PresenceError::Closed(reason)),
+            WsMessage::Close(None) => Err(PresenceError::Rejected(
                 "server closed during handshake".into(),
             )),
         }
@@ -433,9 +436,8 @@ pub enum PresenceInbound {
         avatar_id: String,
     },
     Pose(SiblingBatch),
-    Kicked {
-        reason: String,
-    },
+    /// The server ended the session, or refused to begin it, and said why. `Disconnected` follows.
+    Kicked(CloseReason),
 }
 
 /// Someone else in the room.
@@ -543,8 +545,10 @@ impl PresenceClientNode {
         right_rot: Quaternion,
     );
 
+    /// The server ended the session or refused it. `code` is the websocket close code
+    /// (`docs/reference/websocket-protocol.md`). `connection_changed(false)` follows.
     #[signal]
-    fn presence_kicked(reason: GString);
+    fn presence_kicked(code: i64, reason: GString);
 
     #[signal]
     fn connection_changed(connected: bool);
@@ -686,9 +690,14 @@ impl PresenceClientNode {
                     .emit_signal("avatar_left", &[Variant::from(GString::from(avatar_id))]);
             }
             PresenceInbound::Pose(batch) => self.emit_batch(&batch),
-            PresenceInbound::Kicked { reason } => {
-                self.base_mut()
-                    .emit_signal("presence_kicked", &[Variant::from(GString::from(reason))]);
+            PresenceInbound::Kicked(reason) => {
+                self.base_mut().emit_signal(
+                    "presence_kicked",
+                    &[
+                        Variant::from(i64::from(reason.code)),
+                        Variant::from(GString::from(reason.text)),
+                    ],
+                );
             }
         }
     }
@@ -852,6 +861,26 @@ mod tests {
         assert_eq!(v["room_id"], sample_room().as_str());
         assert_eq!(v["metadata"]["display_name"], "alice");
         assert!(v["metadata"]["model_uri"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_refused_entry_says_why() {
+        let (transport, inbox) = FakeWsTransport::new();
+        let signer = Arc::new(FakeSigner::new());
+        let mut client = PresenceClient::new(Arc::new(transport), signer, sample_room());
+        let reason = CloseReason {
+            code: 4403,
+            text: "not admitted to this room".into(),
+        };
+        inbox.send(WsMessage::Text(challenge_json())).await.unwrap();
+        inbox
+            .send(WsMessage::Close(Some(reason.clone())))
+            .await
+            .unwrap();
+        match client.handshake("alice".into(), None).await {
+            Err(PresenceError::Closed(why)) => assert_eq!(why, reason),
+            other => panic!("expected the server's reason, got {other:?}"),
+        }
     }
 
     #[tokio::test]

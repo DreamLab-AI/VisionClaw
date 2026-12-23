@@ -410,6 +410,40 @@ func test_a_lost_connection_or_a_new_session_leaves_no_avatars():
 	await get_tree().process_frame
 
 
+func test_a_replaced_session_does_not_go_back_in_and_a_dropped_one_does():
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	scene._on_presence_connection_changed(false)
+	assert_gt(scene._presence_reconnect_timer, 0.0, "a dropped connection is tried again")
+	scene._reset_reconnect_state()
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	scene._on_presence_connection_changed(false)
+	assert_gt(scene._presence_reconnect_timer, 0.0, "a role may be given later")
+	scene._reset_reconnect_state()
+	scene._on_presence_kicked(4410, "replaced")
+	scene._on_presence_connection_changed(false)
+	assert_lt(scene._presence_reconnect_timer, 0.0, "the newer session is left alone")
+	scene._reset_reconnect_state()
+	assert_false(scene._presence_replaced, "joining again is the user's to ask for")
+	scene.free()
+
+
+func test_a_refusal_is_told_once_and_again_after_a_good_session():
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	assert_string_contains(scene.hud._notice_text, "XR_NOSTR_SECRET", "a headset without a key is told so")
+	scene.hud._notice_text = ""
+	scene._on_presence_kicked(4403, "not admitted to this room")
+	assert_eq(scene.hud._notice_text, "", "each retry does not repeat it")
+	scene._on_presence_connection_changed(true)
+	scene._nostr_secret_hex = "ab".repeat(32)
+	scene._on_presence_kicked(4403, "no longer admitted to this room")
+	assert_string_contains(scene.hud._notice_text, "role", "a key without a role is told so")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
 func test_graph_scene_avatar_leave_nonexistent_is_safe():
 	var packed: PackedScene = load("res://scenes/GraphScene.tscn")
 	var scene: Node3D = packed.instantiate()
