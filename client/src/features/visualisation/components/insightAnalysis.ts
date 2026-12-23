@@ -146,9 +146,14 @@ export interface InsightAnswer {
   ids: string[];
 }
 
-/** The graph id in an anomaly record: a plain id, or the same id written `node_12`. */
 const anomalyNodeId = (a: { nodeId?: string | number; node_id?: string | number }): string =>
-  String(a.nodeId ?? a.node_id ?? '').replace(/^node_/, '');
+  String(a.nodeId ?? a.node_id ?? '');
+
+/**
+ * `node_12` is a position in the server's GPU buffer, not graph id 12. Reading it
+ * as an id would name, and filter to, the wrong concept.
+ */
+const isBufferSlot = (id: string) => /^node_\d+$/.test(id);
 
 /**
  * Truthful answer to an anomaly-detection response (`anomalies`, `total`). The
@@ -172,7 +177,12 @@ export function anomalyAnswer(
     .map((a) => byId.get(anomalyNodeId(a)))
     .filter((n): n is AnalysisNode => n !== undefined)
     .map((n) => ({ id: String(n.id), label: labelOf(n) }));
-  const missing = found.length > 0 && known.length === 0 ? ' None of them is in the graph on screen.' : '';
+  let missing = '';
+  if (found.some((a) => isBufferSlot(anomalyNodeId(a)))) {
+    missing = ' The server did not say which concepts they are, so they cannot be named or filtered here.';
+  } else if (found.length > 0 && known.length === 0) {
+    missing = ' None of them is in the graph on screen.';
+  }
   return {
     text: `${total} ${total === 1 ? 'concept is' : 'concepts are'} isolated in the current layout, drawn in red.${missing}`,
     nodes: known.slice(0, 5),
