@@ -18,7 +18,6 @@
 
 import React, { useState } from 'react';
 import { Activity, Bot } from 'lucide-react';
-import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useWebSocketStatus } from './useConnectionTelemetry';
 import { useSpacePilot } from './useSpacePilot';
 import { StatusFlyout } from './StatusFlyout';
