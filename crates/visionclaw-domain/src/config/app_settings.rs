@@ -233,12 +233,6 @@ impl AppFullSettings {
     fn validate_cross_field_constraints(&self) -> Result<(), validator::ValidationErrors> {
         let mut errors = validator::ValidationErrors::new();
 
-        if self.visualisation.graphs.knowledge.physics.gravity != 0.0
-            && !self.visualisation.graphs.knowledge.physics.enabled
-        {
-            errors.add("physics", ValidationError::new("physics_enabled_required"));
-        }
-
         if let Err(validation_error) =
             validate_bloom_glow_settings(&self.visualisation.glow, &self.visualisation.bloom)
         {
@@ -271,9 +265,6 @@ impl AppFullSettings {
                     }
                     "invalid_port" => "Port must be between 1 and 65535".to_string(),
                     "invalid_percentage" => "Value must be between 0 and 100".to_string(),
-                    "physics_enabled_required" => {
-                        "Physics must be enabled when gravity is configured".to_string()
-                    }
                     _ => format!("Invalid value for {}", camel_case_field),
                 })
                 .collect();
@@ -309,6 +300,17 @@ mod partial_persistence_tests {
                 .rendering
                 .ambient_light_intensity
         );
+    }
+
+    /// `enabled = false` is the freeze switch; it is valid whatever the force values are.
+    #[test]
+    fn physics_can_be_switched_off_while_gravity_is_set() {
+        let mut settings = AppFullSettings::default();
+        let physics = &mut settings.visualisation.graphs.knowledge.physics;
+        physics.gravity = 0.002;
+        physics.enabled = false;
+        let result = settings.validate_cross_field_constraints();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[test]

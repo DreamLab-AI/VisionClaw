@@ -319,6 +319,17 @@ impl PhysicsOrchestratorActor {
         }
     }
 
+    /// The user's freeze switch (`physics.enabled`) is off. Nothing but the switch itself ends
+    /// this: not a settings change, a drag, a force-resume or a settle cycle.
+    fn is_frozen(&self) -> bool {
+        !self.simulation_params.enabled
+    }
+
+    /// No step may be scheduled: the layout is frozen by the user, or paused by the engine.
+    fn is_halted(&self) -> bool {
+        self.is_frozen() || self.simulation_params.is_physics_paused
+    }
+
     fn stop_simulation(&mut self) {
         self.simulation_running.store(false, Ordering::SeqCst);
         info!("Physics simulation stopped");
@@ -329,13 +340,13 @@ impl PhysicsOrchestratorActor {
 
         // In FastSettle mode, skip ticks once settling is complete.
         if self.fast_settle_complete {
-            if self.simulation_params.is_physics_paused {
+            if self.is_halted() {
                 self.handle_physics_paused_state(ctx);
             }
             return;
         }
 
-        if self.simulation_params.is_physics_paused {
+        if self.is_halted() {
             self.handle_physics_paused_state(ctx);
             return;
         }
@@ -404,6 +415,11 @@ impl PhysicsOrchestratorActor {
     }
 
     fn handle_physics_paused_state(&mut self, ctx: &mut Context<Self>) {
+        if self.is_frozen() {
+            // A timer armed before the freeze must not end it.
+            self.force_resume_timer = None;
+            return;
+        }
         if let Some(resume_time) = self.force_resume_timer {
             if resume_time.elapsed() > Duration::from_millis(500) {
                 self.resume_physics(ctx);
@@ -739,7 +755,22 @@ impl PhysicsOrchestratorActor {
         }
     }
 
+    /// Stop stepping and latch settlement, so telemetry reports at-rest rather than freezing at
+    /// the last tick's unsettled value.
+    fn pause_physics(&mut self) {
+        self.simulation_params.is_physics_paused = true;
+        self.force_resume_timer = None;
+        if let Some(ref gpu_addr) = self.gpu_compute_addr {
+            gpu_addr.do_send(crate::actors::messages::SetPhysicsSettled { settled: true });
+        }
+        self.broadcast_physics_paused();
+    }
+
     fn resume_physics(&mut self, ctx: &mut Context<Self>) {
+        if self.is_frozen() {
+            debug!("Physics is switched off; resume request ignored");
+            return;
+        }
         if self.simulation_params.is_physics_paused {
             self.simulation_params.is_physics_paused = false;
             self.simulation_params.equilibrium_stability_counter = 0;
@@ -1037,6 +1068,11 @@ impl Actor for PhysicsOrchestratorActor {
     fn started(&mut self, ctx: &mut Self::Context) {
         info!("Physics Orchestrator Actor started");
 
+        // Honour a stored `enabled = false` from the first tick.
+        if self.is_frozen() {
+            self.pause_physics();
+        }
+
         // Start the physics simulation loop immediately
         // GPU initialization will happen when GPU address and graph data are available
         self.start_simulation_loop(ctx);
@@ -1173,12 +1209,7 @@ impl Handler<PhysicsPauseMessage> for PhysicsOrchestratorActor {
         info!("Physics pause requested: pause={}", msg.pause);
 
         if msg.pause {
-            self.simulation_params.is_physics_paused = true;
-            // A paused loop stops ticking; latch settlement so telemetry reports
-            // at-rest rather than freezing at the last tick's unsettled value.
-            if let Some(ref gpu_addr) = self.gpu_compute_addr {
-                gpu_addr.do_send(crate::actors::messages::SetPhysicsSettled { settled: true });
-            }
+            self.pause_physics();
         } else {
             self.resume_physics(ctx);
         }
@@ -1206,6 +1237,12 @@ impl Handler<NodeInteractionMessage> for PhysicsOrchestratorActor {
         info!("Node interaction detected: {:?}", msg.interaction_type);
 
         track_hold_owner(&mut self.held_nodes, &msg);
+
+        // A drag does not wake a frozen layout. Whether the held node itself still follows the
+        // hand is decided in ForceComputeActor::publish_frozen_frame, not here.
+        if self.is_frozen() {
+            return Ok(());
+        }
 
         if self
             .simulation_params
@@ -1327,6 +1364,8 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
         let auto_balance_just_enabled =
             !self.simulation_params.auto_balance && msg.params.auto_balance;
 
+        let was_enabled = self.simulation_params.enabled;
+
         // Detect settle_mode change so we can reset the fast-settle state.
         let settle_mode_changed = self.simulation_params.settle_mode != msg.params.settle_mode;
 
@@ -1374,6 +1413,17 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             self.auto_balance_last_check = None;
         }
 
+        // The freeze switch. Applied before the settle logic below, which must see the new value.
+        // The parameters themselves (forwarded at the end) carry `enabled` to the GPU actor, which
+        // publishes the final frame.
+        if was_enabled && self.is_frozen() {
+            info!("PhysicsOrchestratorActor: physics switched off; layout frozen");
+            self.pause_physics();
+        } else if !was_enabled && !self.is_frozen() {
+            info!("PhysicsOrchestratorActor: physics switched on");
+            self.resume_physics(ctx);
+        }
+
         // Reset fast-settle state when settle mode changed OR physics params changed.
         // This triggers a new convergence cycle under the updated force parameters.
         if settle_mode_changed || physics_changed {
@@ -1391,7 +1441,8 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
 
             // If physics was paused (from previous settle or equilibrium), unpause
             // and restart the pipeline so the GPU can re-converge under new params.
-            if self.simulation_params.is_physics_paused {
+            // A frozen layout keeps the new values and uses them once it is switched on.
+            if self.simulation_params.is_physics_paused && !self.is_frozen() {
                 self.simulation_params.is_physics_paused = false;
                 self.broadcast_physics_resumed();
                 info!("PhysicsOrchestratorActor: Unpausing physics for new settle cycle");
@@ -1412,7 +1463,10 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // OLD params and its PhysicsStepCompleted may arrive with stale KE.
             // Without this, schedule_next_pipeline_step silently drops the re-kick.
             self.pipeline_step_pending = false;
-            if self.simulation_running.load(Ordering::SeqCst) && self.gpu_initialized {
+            if self.simulation_running.load(Ordering::SeqCst)
+                && self.gpu_initialized
+                && !self.is_halted()
+            {
                 self.schedule_next_pipeline_step(ctx, Duration::ZERO);
             }
         }
@@ -1499,7 +1553,10 @@ impl Handler<FlushParameterTransitions> for PhysicsOrchestratorActor {
         _msg: FlushParameterTransitions,
         _ctx: &mut Self::Context,
     ) -> Self::Result {
+        // The pause is engine state, not a parameter: a flush must not clear it.
+        let paused = self.simulation_params.is_physics_paused;
         self.simulation_params = self.target_params.clone();
+        self.simulation_params.is_physics_paused = paused;
         info!("Parameter transitions flushed");
     }
 }
@@ -1615,9 +1672,7 @@ impl Handler<crate::actors::messages::GPUInitialized> for PhysicsOrchestratorAct
         }
 
         // GPU is ready -- kick the sequential pipeline if it's not already running.
-        if self.simulation_running.load(Ordering::SeqCst)
-            && !self.simulation_params.is_physics_paused
-        {
+        if self.simulation_running.load(Ordering::SeqCst) && !self.is_halted() {
             self.schedule_next_pipeline_step(ctx, Duration::ZERO);
         }
 
@@ -1766,7 +1821,7 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
 
         // If physics is paused (e.g. equilibrium auto-pause), don't schedule more
         // steps.  The pipeline will be re-kicked when physics resumes.
-        if self.simulation_params.is_physics_paused {
+        if self.is_halted() {
             return;
         }
 
@@ -2441,5 +2496,165 @@ mod tests {
             );
             actix::clock::sleep(Duration::from_millis(20)).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod freeze_switch_tests {
+    //! `physics.enabled` is the dock's "Physics" switch. Off means the layout stays still until
+    //! the switch is turned on again, whatever else happens.
+    use super::*;
+    use crate::models::simulation_params::{SettleMode, SimulationParams};
+
+    fn params(enabled: bool, repel_k: f32) -> SimulationParams {
+        SimulationParams {
+            enabled,
+            repel_k,
+            settle_mode: SettleMode::Continuous,
+            ..Default::default()
+        }
+    }
+
+    /// An orchestrator driving a GPU actor without a device: every step request is answered (as
+    /// a skip), so the pipeline keeps scheduling exactly as it does live.
+    async fn start(initial: SimulationParams) -> Addr<PhysicsOrchestratorActor> {
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(initial, Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        addr
+    }
+
+    async fn set(addr: &Addr<PhysicsOrchestratorActor>, params: SimulationParams) {
+        addr.send(UpdateSimulationParams { params })
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Steps requested over a span long enough for the 200 ms heartbeat and the 500 ms
+    /// interaction timer to have acted.
+    async fn steps_over_a_while(addr: &Addr<PhysicsOrchestratorActor>) -> u64 {
+        // Let a step that was already scheduled finish first.
+        actix::clock::sleep(Duration::from_millis(60)).await;
+        let before = addr.send(GetPhysicsStatus).await.unwrap();
+        actix::clock::sleep(Duration::from_millis(900)).await;
+        let after = addr.send(GetPhysicsStatus).await.unwrap();
+        after.performance.total_steps - before.performance.total_steps
+    }
+
+    #[actix::test]
+    async fn switching_physics_off_stops_the_steps_and_on_restarts_them() {
+        let addr = start(params(true, 100.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0, "control: it runs");
+
+        set(&addr, params(false, 100.0)).await;
+        assert_eq!(steps_over_a_while(&addr).await, 0, "off must stop stepping");
+        assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+
+        set(&addr, params(true, 100.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0, "on must resume");
+    }
+
+    #[actix::test]
+    async fn nothing_but_the_switch_restarts_a_frozen_layout() {
+        let addr = start(params(true, 100.0)).await;
+        set(&addr, params(false, 100.0)).await;
+
+        // A later force change, and the resume the settings route sends after every write.
+        set(&addr, params(false, 450.0)).await;
+        addr.send(ForceResumePhysics {
+            reason: "Physics settings updated via API".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "a repelK change");
+
+        // A settle-mode change begins a new settle cycle when physics is on.
+        let mut settle = params(false, 450.0);
+        settle.settle_mode = SettleMode::default();
+        set(&addr, settle).await;
+        assert_eq!(steps_over_a_while(&addr).await, 0, "a new settle cycle");
+
+        for interaction_type in [NodeInteractionType::Dragged, NodeInteractionType::Released] {
+            addr.send(NodeInteractionMessage {
+                node_id: 1,
+                holder: 1,
+                interaction_type,
+                position: None,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(steps_over_a_while(&addr).await, 0, "a drag");
+        }
+
+        addr.send(PhysicsPauseMessage {
+            pause: false,
+            reason: "test".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        addr.send(FlushParameterTransitions).await.unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "a resume and a flush");
+
+        // The new force value was kept for when it is switched on.
+        set(&addr, params(true, 450.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0);
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert_eq!(status.current_params.repel_k, 450.0);
+    }
+
+    #[actix::test]
+    async fn a_layout_stored_frozen_boots_frozen() {
+        let addr = start(params(false, 100.0)).await;
+        assert_eq!(steps_over_a_while(&addr).await, 0);
+        addr.send(crate::actors::messages::GPUInitialized)
+            .await
+            .unwrap();
+        assert_eq!(steps_over_a_while(&addr).await, 0, "GPU ready");
+        set(&addr, params(true, 100.0)).await;
+        assert!(steps_over_a_while(&addr).await > 0);
+    }
+
+    /// A quality-gate write sets the compute mode from `gpu_acceleration` and leaves the switch at
+    /// its stored value, in either position.
+    #[actix::test]
+    async fn a_quality_gate_write_leaves_the_switch_alone() {
+        use crate::config::PhysicsSettings;
+        use crate::settings::api::settings_routes::quality_gate_sim_params;
+        use crate::settings::models::QualityGateSettings;
+        for enabled in [false, true] {
+            for gpu_acceleration in [false, true] {
+                let physics = PhysicsSettings {
+                    enabled,
+                    ..Default::default()
+                };
+                let gates = QualityGateSettings {
+                    gpu_acceleration,
+                    ..Default::default()
+                };
+                let params = quality_gate_sim_params(&physics, &gates);
+                assert_eq!(params.enabled, enabled);
+                assert_eq!(params.compute_mode, if gpu_acceleration { 2 } else { 0 });
+            }
+        }
+
+        let physics = PhysicsSettings {
+            enabled: false,
+            ..Default::default()
+        };
+        let addr = start(params(false, 100.0)).await;
+        set(
+            &addr,
+            quality_gate_sim_params(&physics, &QualityGateSettings::default()),
+        )
+        .await;
+        assert_eq!(steps_over_a_while(&addr).await, 0);
     }
 }

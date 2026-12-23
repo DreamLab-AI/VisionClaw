@@ -59,6 +59,11 @@ const MAX_KINETIC_ENERGY: f64 = 1.0e9;
 /// divergence means the layout has exploded and must be frozen.
 const MAX_CONSECUTIVE_BAD_FRAMES: u32 = 5;
 
+/// The one rule for "may a held node be moved by hand while physics is switched off?". The owner
+/// has not decided it, so the present behaviour stands: the held node follows the hand and every
+/// other node keeps still. Set it to `false` to make the freeze total.
+const HELD_NODES_MOVE_WHILE_FROZEN: bool = true;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicsStats {
     pub iteration_count: u32,
@@ -364,6 +369,112 @@ impl ForceComputeActor {
         if !paused {
             self.settle_stable_frames = 0;
         }
+    }
+
+    /// The user's freeze switch (`physics.enabled`) is off: no step runs and no node moves,
+    /// except a held one (`HELD_NODES_MOVE_WHILE_FROZEN`).
+    fn is_frozen(&self) -> bool {
+        !self.simulation_params.enabled
+    }
+
+    /// Latch settlement and publish the frame the layout rests at. Called when the switch goes
+    /// off, and again by a step that was in flight at that moment, which would otherwise have
+    /// cleared the latch. With a step in flight this only latches: the step publishes.
+    fn freeze(&mut self) {
+        self.set_settlement_paused(true);
+        self.publish_frozen_frame(false);
+    }
+
+    /// Publish one full snapshot of the frozen layout, with zero velocities. The only source of
+    /// position broadcasts while no step runs: it carries the final frame, a graph or position
+    /// upload (`from_device`: the resident positions replace the last step's), and each move of
+    /// a held node.
+    fn publish_frozen_frame(&mut self, from_device: bool) {
+        if self.is_computing || !self.is_frozen() {
+            return;
+        }
+        if from_device || self.last_good_positions.len() != self.gpu_index_to_node_id.len() {
+            self.last_good_positions = match self.read_resident_positions() {
+                Ok(positions) => positions,
+                Err(e) => {
+                    warn!("ForceComputeActor: frozen layout not published: {e}");
+                    return;
+                }
+            };
+        }
+        if self.last_good_positions.is_empty() {
+            return; // no graph yet: its upload publishes
+        }
+        self.node_id_buffer.clear();
+        self.position_velocity_buffer.clear();
+        for (id, pos, _) in &self.last_good_positions {
+            self.node_id_buffer.push(*id);
+            self.position_velocity_buffer.push((*pos, Vec3::ZERO));
+        }
+        if HELD_NODES_MOVE_WHILE_FROZEN {
+            self.sync_pinned_mask();
+            self.apply_node_pins();
+        }
+        for (kept, (pos, vel)) in self
+            .last_good_positions
+            .iter_mut()
+            .zip(&self.position_velocity_buffer)
+        {
+            (kept.1, kept.2) = (*pos, *vel);
+        }
+
+        let layout = LayoutParams::new(
+            self.simulation_params.axis_compression_z,
+            self.simulation_params.enable_dual_disc_layout,
+        );
+        project_display(
+            &mut self.position_velocity_buffer,
+            &self.node_population,
+            &layout,
+        );
+        if HELD_NODES_MOVE_WHILE_FROZEN {
+            self.show_pinned_at_pin();
+        }
+        let (positions, omitted) =
+            complete_snapshot(&self.node_id_buffer, &self.position_velocity_buffer);
+        if omitted > 0 {
+            error!("ForceComputeActor: {omitted} nodes of the frozen layout are not finite and were omitted");
+        }
+        if let Some(ref graph_addr) = self.graph_service_addr {
+            graph_addr.do_send(crate::actors::messages::UpdateNodePositions {
+                positions,
+                correlation_id: Some(crate::actors::messaging::MessageId::new()),
+            });
+        }
+        // The buffer holds physics positions between frames; undo the display projection.
+        for (shown, (_, pos, vel)) in self
+            .position_velocity_buffer
+            .iter_mut()
+            .zip(&self.last_good_positions)
+        {
+            *shown = (*pos, *vel);
+        }
+    }
+
+    /// The positions the engine holds, by node, at rest. Empty before a graph is uploaded.
+    fn read_resident_positions(&self) -> Result<Vec<(u32, Vec3, Vec3)>, String> {
+        if self.gpu_state.num_nodes == 0 {
+            return Ok(Vec::new());
+        }
+        let ctx = self.shared_context.as_ref().ok_or("no GPU context")?;
+        let mut compute = match ctx.unified_compute.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let (xs, ys, zs) = compute
+            .get_node_positions()
+            .map_err(|e| format!("position read-back failed: {e}"))?;
+        Ok(self
+            .gpu_index_to_node_id
+            .iter()
+            .zip(xs.iter().zip(&ys).zip(&zs))
+            .map(|(&id, ((&x, &y), &z))| (id, Vec3::new(x, y, z), Vec3::ZERO))
+            .collect())
     }
 
     /// Build the live settlement telemetry snapshot from tracked state.
@@ -895,6 +1006,15 @@ impl ForceComputeActor {
     /// Upload pending graph data to the GPU compute engine.
     /// Called when both shared_context and pending_graph_data become available.
     fn try_upload_pending_graph_data(&mut self) {
+        let pending = self.pending_graph_data.is_some();
+        self.upload_pending_graph_data();
+        if pending && self.pending_graph_data.is_none() {
+            // No step will publish the new graph while the layout is frozen.
+            self.publish_frozen_frame(true);
+        }
+    }
+
+    fn upload_pending_graph_data(&mut self) {
         let (Some(ref ctx), Some(ref graph_data)) =
             (&self.shared_context, &self.pending_graph_data)
         else {
@@ -1988,6 +2108,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
             };
         }
 
+        // The freeze switch is off-limits to every caller, not only the orchestrator's scheduler.
+        if self.is_frozen() {
+            notify_skip!(self);
+            return Box::pin(futures::future::ready(Ok(())).into_actor(self));
+        }
+
         // Circuit breaker: if the simulation has been halted due to sustained
         // divergence, do not step the GPU or broadcast. The layout is frozen at
         // the last-known-good positions until a recovery (UpdateSimulationParams
@@ -2240,7 +2366,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         };
 
         Box::pin(fut.into_actor(self).map(move |result, actor, _ctx| {
-            match result {
+            let outcome = match result {
                 Ok((gpu_result, execution_duration, positions_result, velocities_result, _correlation_id, _iteration, step_start)) => {
                     // Decay reheat factor gradually over ~30 steps so the layout has
                     // enough iterations to explore structure before settling. Multiply
@@ -2653,7 +2779,12 @@ impl Handler<ComputeForces> for ForceComputeActor {
                     actor.gpu_state.complete_operation(&GPUOperation::ForceComputation);
                     Err(e)
                 }
+            };
+            if actor.is_frozen() {
+                // The switch went off while this step was in flight.
+                actor.freeze();
             }
+            outcome
         }))
     }
 }
@@ -2803,11 +2934,20 @@ impl Handler<SetRadialLayout> for ForceComputeActor {
 impl Handler<UpdateSimulationParams> for ForceComputeActor {
     type Result = Result<(), String>;
 
-    fn handle(
-        &mut self,
-        mut msg: UpdateSimulationParams,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
+    fn handle(&mut self, msg: UpdateSimulationParams, _ctx: &mut Self::Context) -> Self::Result {
+        let was_frozen = self.is_frozen();
+        let result = self.apply_simulation_params(msg);
+        match (was_frozen, self.is_frozen()) {
+            (false, true) => self.freeze(),
+            (true, false) => self.set_settlement_paused(false),
+            _ => {}
+        }
+        result
+    }
+}
+
+impl ForceComputeActor {
+    fn apply_simulation_params(&mut self, mut msg: UpdateSimulationParams) -> Result<(), String> {
         // The layout mode is the stored `physics.layoutMode` (ADR-2140) and arrives with the
         // parameters, already resolved by `From<&PhysicsSettings>`; the actor neither
         // preserves nor fills it.
@@ -2833,6 +2973,10 @@ impl Handler<UpdateSimulationParams> for ForceComputeActor {
                 validation_errors
             ));
         }
+
+        // The freeze switch is not a force input, so it is applied before the "unchanged" gate
+        // below, which does not look at it.
+        self.simulation_params.enabled = msg.params.enabled;
 
         // ADR-2204 D3/D5: the weighting profile (`hierarchyAffinity`, `weightingMode`,
         // `hubDamping`, `weightMin`, `weightMax`) is a weight input, not a kernel parameter, so
@@ -3249,9 +3393,10 @@ impl Handler<UploadPositions> for ForceComputeActor {
             }
         };
 
-        Box::pin(fut.into_actor(self).map(|result, _actor, _ctx| {
+        Box::pin(fut.into_actor(self).map(|result, actor, _ctx| {
             if result.is_ok() {
                 info!("ForceComputeActor: Position upload completed successfully");
+                actor.publish_frozen_frame(true);
             }
             result
         }))
@@ -3287,6 +3432,9 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         if msg.reheat {
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
+        if changed {
+            self.publish_frozen_frame(false);
+        }
         debug!(
             "ForceComputeActor: PinNodePositions — {} pinned total (this msg: +{} pins, -{} unpins, reheat={})",
             self.holds.positions().len(),
@@ -3315,6 +3463,8 @@ impl Handler<HoldNodes> for ForceComputeActor {
         self.reheat_factor = 0.0;
         self.pending_impulse = 0.0;
         self.release_settle_until = None;
+        // No step will show the move while the layout is frozen.
+        self.publish_frozen_frame(false);
     }
 }
 
@@ -3994,6 +4144,7 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
         self.reheat_factor = 1.0;
         self.stability_iterations = 0;
         self.gpu_state.iteration_count = 0;
+        self.publish_frozen_frame(true);
 
         info!(
             "ForceComputeActor: Positions reset to uniform sphere (r={:.1}, {} nodes) — full reheat triggered",
@@ -6145,5 +6296,138 @@ mod constraint_source_tests {
         a.replace_constraint_cache(Vec::new());
         assert_eq!(a.constraint_source_counts(), (1, 0));
         assert_eq!(a.cached_constraint_buffer.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod freeze_tests {
+    //! `physics.enabled = false` as the GPU actor sees it: no step runs, rest is latched, and only
+    //! a node a hand is holding moves.
+    use super::*;
+
+    /// A frozen-frame probe: the resting positions and whether the layout reports itself settled.
+    #[derive(actix::Message)]
+    #[rtype(result = "Result<(Vec<(u32, Vec3, Vec3)>, bool, u32), ()>")]
+    struct ProbeFrame;
+
+    impl Handler<ProbeFrame> for ForceComputeActor {
+        type Result = Result<(Vec<(u32, Vec3, Vec3)>, bool, u32), ()>;
+        fn handle(&mut self, _: ProbeFrame, _: &mut Self::Context) -> Self::Result {
+            Ok((
+                self.last_good_positions.clone(),
+                self.settlement_snapshot().is_settled,
+                self.gpu_state.iteration_count,
+            ))
+        }
+    }
+
+    const HOME: [Vec3; 3] = [
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(50.0, 0.0, 0.0),
+        Vec3::new(0.0, 50.0, 0.0),
+    ];
+
+    /// An actor whose last step left three moving nodes.
+    fn moving() -> ForceComputeActor {
+        let mut actor = ForceComputeActor::headless();
+        actor.gpu_index_to_node_id = vec![0, 1, 2];
+        actor.gpu_state.num_nodes = 3;
+        actor.last_good_positions = (0..3)
+            .map(|i| (i as u32, HOME[i], Vec3::new(1.0, 2.0, 3.0)))
+            .collect();
+        actor
+    }
+
+    fn params(enabled: bool) -> SimulationParams {
+        SimulationParams {
+            enabled,
+            ..Default::default()
+        }
+    }
+
+    async fn set(a: &Addr<ForceComputeActor>, params: SimulationParams) {
+        a.send(UpdateSimulationParams { params })
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[actix::test]
+    async fn switching_off_latches_rest_and_leaves_a_still_final_frame() {
+        let a = moving().start();
+        set(&a, params(false)).await;
+        let (frame, settled, _) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert!(settled, "a frozen layout reports itself settled");
+        for (i, (id, pos, vel)) in frame.iter().enumerate() {
+            assert_eq!((*id, *pos, *vel), (i as u32, HOME[i], Vec3::ZERO));
+        }
+
+        // Changing a force while frozen neither moves anything nor clears the latch.
+        let mut p = params(false);
+        p.repel_k += 100.0;
+        set(&a, p.clone()).await;
+        a.send(ComputeForces {
+            correlation_id: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let (after, settled, steps) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert_eq!((after, settled, steps), (frame, true, 0));
+
+        p.enabled = true;
+        set(&a, p).await;
+        assert!(
+            !a.send(ProbeFrame).await.unwrap().unwrap().1,
+            "running again"
+        );
+    }
+
+    #[actix::test]
+    async fn a_held_node_follows_the_hand_while_every_other_node_keeps_still() {
+        let a = moving().start();
+        set(&a, params(false)).await;
+        let target = Vec3::new(10.0, -20.0, 30.0);
+        a.send(HoldNodes {
+            holder: 1,
+            holds: vec![(1, target.to_array())],
+        })
+        .await
+        .unwrap();
+        a.send(ReleaseNodes {
+            holder: 1,
+            nodes: vec![1],
+        })
+        .await
+        .unwrap();
+        let (frame, settled, _) = a.send(ProbeFrame).await.unwrap().unwrap();
+        assert!(settled);
+        let moved = if HELD_NODES_MOVE_WHILE_FROZEN {
+            target
+        } else {
+            HOME[1]
+        };
+        assert!(frame[1].1.distance(moved) < 1e-3, "{:?}", frame[1]);
+        assert_eq!((frame[0].1, frame[2].1), (HOME[0], HOME[2]));
+    }
+
+    /// The step that was in flight when the switch went off finishes as a live step does, which
+    /// clears the latch; freezing again at its end restores it.
+    #[test]
+    fn a_step_in_flight_does_not_undo_the_freeze() {
+        let mut actor = moving();
+        actor.is_computing = true;
+        actor.simulation_params.enabled = false;
+        actor.freeze();
+        assert_ne!(
+            actor.last_good_positions[0].2,
+            Vec3::ZERO,
+            "left to the step"
+        );
+        actor.update_settlement(5.0);
+        actor.is_computing = false;
+        actor.freeze();
+        assert!(actor.settlement_snapshot().is_settled);
+        assert_eq!(actor.last_good_positions[0].2, Vec3::ZERO);
     }
 }

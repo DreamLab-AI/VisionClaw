@@ -1312,6 +1312,18 @@ pub async fn get_quality_gate_settings(
     HttpResponse::Ok().json(with_stored_layout_mode(&state, gates).await)
 }
 
+/// The simulation parameters a quality-gate write puts into effect: the stored physics with the
+/// compute mode from `gpu_acceleration` (0 = Basic/CPU, 2 = Advanced/GPU). `enabled` stays the
+/// stored value: it is the user's freeze switch, and a quality-gate write must not move it.
+pub(crate) fn quality_gate_sim_params(
+    physics: &PhysicsSettings,
+    gates: &QualityGateSettings,
+) -> crate::models::simulation_params::SimulationParams {
+    let mut params: crate::models::simulation_params::SimulationParams = physics.into();
+    params.compute_mode = if gates.gpu_acceleration { 2 } else { 0 };
+    params
+}
+
 /// PUT /api/settings/quality-gates
 /// Accepts partial JSON updates -- missing fields retain their persisted or default values.
 /// Returns updated state (QE Fix #2). Persists to SQLite repository.
@@ -1436,15 +1448,7 @@ pub async fn update_quality_gate_settings(
     match state.settings_addr.send(GetSettings).await {
         Ok(Ok(full_settings)) => {
             let physics = &full_settings.visualisation.graphs.knowledge.physics;
-            let mut sim_params: crate::models::simulation_params::SimulationParams = physics.into();
-
-            // gpu_acceleration -> compute_mode (0 = Basic/CPU, 2 = Advanced/GPU)
-            if settings.gpu_acceleration {
-                sim_params.compute_mode = 2;
-            } else {
-                sim_params.compute_mode = 0;
-            }
-            sim_params.enabled = settings.gpu_acceleration;
+            let sim_params = quality_gate_sim_params(physics, &settings);
 
             // The layout mode is not applied here: it is the stored `physics.layoutMode`
             // (ADR-2140), already part of `sim_params`, and a quality-gate PUT that names a
