@@ -379,7 +379,7 @@ impl HandGesture {
         }
 
         self.touch(j, surfaces, index_curl);
-        self.hold_step(index_curl, dt);
+        self.hold_step(index_curl, curl(MIDDLE_TIP), dt);
         let summon = self.palm(j, head, index_curl.max(most_curled(&curl)), dt);
 
         let (aim_origin, aim_dir) = self.aim(j, head, dt);
@@ -419,7 +419,7 @@ impl HandGesture {
         self.menu_armed = false;
     }
 
-    fn hold_step(&mut self, index_curl: f32, dt: f32) {
+    fn hold_step(&mut self, index_curl: f32, middle_curl: f32, dt: f32) {
         let held = match self.hold {
             Hold::None => false,
             Hold::Pinch => self.pinch >= RELEASE_THRESHOLD,
@@ -444,7 +444,9 @@ impl HandGesture {
         let menu_shape = self.menu_armed
             && self.middle >= ACTIVATION_THRESHOLD
             && self.pinch < RELEASE_THRESHOLD
-            && index_curl < INDEX_FIST_CURL;
+            && index_curl < INDEX_FIST_CURL
+            // A thumb resting on a curled finger is how a hand points, not a pinch.
+            && middle_curl < INDEX_FIST_CURL;
         self.menu_t = if menu_shape { self.menu_t + dt } else { 0.0 };
         if self.fist_armed && self.fist >= ACTIVATION_THRESHOLD {
             self.hold = Hold::Fist;
@@ -1535,6 +1537,20 @@ mod tests {
         }
         assert_eq!(steps, [0, 0, 1, 0, 1, 0, -1]);
         assert_eq!(t.end(true), None);
+    }
+
+    /// Thumb tip laid on the curled middle finger, index out: how many people point.
+    #[test]
+    fn a_pointing_hand_with_its_thumb_on_a_curled_finger_is_not_the_menu_button() {
+        both(|side| {
+            let mut r = Rig::new(side);
+            r.shape(Shape::Open, 10);
+            let mut j = ahead(side, Shape::Point);
+            j[THUMB_TIP] = j[MIDDLE_TIP];
+            for _ in 0..90 {
+                assert!(!r.feed(&j, 1).menu);
+            }
+        });
     }
 
     #[test]
