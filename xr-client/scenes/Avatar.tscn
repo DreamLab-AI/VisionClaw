@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3 uid="uid://b3xravatar01vc"]
+[gd_scene load_steps=11 format=3 uid="uid://b3xravatar01vc"]
 
 [ext_resource type="Script" path="res://scripts/avatar.gd" id="1_avatar"]
 
@@ -32,6 +32,16 @@ height = 0.06
 radial_segments = 8
 rings = 4
 
+[sub_resource type="TorusMesh" id="TorusMesh_near"]
+inner_radius = 0.24
+outer_radius = 0.27
+rings = 32
+ring_segments = 6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_near"]
+shading_mode = 0
+albedo_color = Color(0.7, 0.85, 1, 1)
+
 [node name="Avatar" type="Node3D"]
 script = ExtResource("1_avatar")
 
@@ -48,6 +58,12 @@ material_override = SubResource("StandardMaterial3D_hand")
 visible = false
 mesh = SubResource("BoxMesh_hand")
 material_override = SubResource("StandardMaterial3D_hand")
+
+[node name="NearRing" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+mesh = SubResource("TorusMesh_near")
+material_override = SubResource("StandardMaterial3D_near")
 
 [node name="Nameplate" type="Label3D" parent="Head"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)

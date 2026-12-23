@@ -337,7 +337,7 @@ func test_graph_scene_avatar_join_adds_child():
 	add_child(scene)
 	await get_tree().process_frame
 
-	var spawner: Node3D = scene.get_node("GraphRoot/AvatarSpawner")
+	var spawner: Node3D = scene.get_node("PeersRoot/AvatarSpawner")
 	var before_count: int = spawner.get_child_count()
 
 	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
@@ -359,7 +359,7 @@ func test_graph_scene_avatar_leave_removes_child():
 	scene._on_avatar_joined("did:nostr:abc123", "Bob", "avatar_002")
 	await get_tree().process_frame
 
-	var spawner: Node3D = scene.get_node("GraphRoot/AvatarSpawner")
+	var spawner: Node3D = scene.get_node("PeersRoot/AvatarSpawner")
 	var count_after_join: int = spawner.get_child_count()
 
 	scene._on_avatar_left("avatar_002")
@@ -370,6 +370,75 @@ func test_graph_scene_avatar_leave_removes_child():
 	assert_eq(spawner.get_child_count(), count_after_join - 1, "avatar leave removes child from spawner")
 	assert_false(scene._avatars.has("avatar_002"), "avatar removed from dictionary")
 
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func _scene_with_peer() -> Node3D:
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	# As in a headset; headless, the flat camera is the current one.
+	(scene.get_node("XROrigin3D/XRCamera3D") as Camera3D).current = true
+	scene._on_avatar_joined("did:nostr:abc123", "Alice", "avatar_001")
+	return scene
+
+
+func test_a_peer_keeps_their_size_and_place_whatever_the_graph_does():
+	var scene: Node3D = await _scene_with_peer()
+	scene.graph_root.transform = Transform3D(Basis().scaled(Vector3.ONE * 0.03), Vector3(0, 1.3, -1.6))
+	scene._on_avatar_pose_updated("avatar_001", Vector3(2, 1.6, -1), Quaternion.IDENTITY,
+			false, false, Vector3.ZERO, Quaternion.IDENTITY, Vector3.ZERO, Quaternion.IDENTITY)
+	var head: Node3D = scene._avatars["avatar_001"].get_node("Head")
+	assert_almost_eq(head.global_transform.basis.get_scale(), Vector3.ONE, Vector3.ONE * 0.001, "life size")
+	assert_almost_eq(head.global_position, Vector3(2, 1.6, -1), Vector3.ONE * 0.001, "where they said, at once")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+# The LOD pass measures the head. The avatar node itself stays at the room's origin.
+func test_detail_follows_the_head_and_a_very_close_one_fades():
+	var scene: Node3D = await _scene_with_peer()
+	var av: Node3D = scene._avatars["avatar_001"]
+	var cam: Vector3 = scene._find_xr_camera().global_position
+	var at := func(offset: Vector3) -> void:
+		scene._on_avatar_pose_updated("avatar_001", cam + offset, Quaternion.IDENTITY,
+				false, false, Vector3.ZERO, Quaternion.IDENTITY, Vector3.ZERO, Quaternion.IDENTITY)
+		av._ease(1.0)
+		# The pass runs on every second call.
+		scene._update_lod()
+		scene._update_lod()
+	scene._update_lod()
+	scene._update_lod()
+	assert_false(av.visible, "nobody is drawn before they have said where they are")
+	at.call(Vector3(0, 0, -2))
+	assert_true(av.visible)
+	assert_eq(av._lod_level, 0, "near")
+	assert_eq(av._solidity, 1.0, "solid at 2 m")
+	assert_false(av.get_node("NearRing").visible)
+	at.call(Vector3(0, 0, -20))
+	assert_eq(av._lod_level, 2, "far")
+	at.call(Vector3(0, 0, -100))
+	assert_false(av.visible, "culled")
+	at.call(Vector3(0, 0, -0.7))
+	assert_true(av.visible)
+	assert_between(av._solidity, 0.1, 0.9, "fading")
+	at.call(Vector3(0, 0, -0.3))
+	assert_eq(av._solidity, 0.0, "gone")
+	assert_eq(av.get_node("Head").material_override.albedo_color.a, 0.0)
+	assert_false(av.get_node("Head/Nameplate").visible, "no name across the view")
+	var ring: Node3D = av.get_node("NearRing")
+	assert_true(ring.visible, "a ring marks where they stand")
+	assert_almost_eq(ring.global_position, Vector3(cam.x, 0.02, cam.z - 0.3), Vector3.ONE * 0.001, "on the floor")
+	scene.queue_free()
+	await get_tree().process_frame
+
+
+func test_avatars_fade_one_at_a_time():
+	var scene: Node3D = await _scene_with_peer()
+	scene._on_avatar_joined("did:nostr:def456", "Bob", "avatar_002")
+	scene._avatars["avatar_001"].set_viewer_distance(0.1)
+	assert_eq(scene._avatars["avatar_002"].get_node("Head").material_override.albedo_color.a, 1.0)
 	scene.queue_free()
 	await get_tree().process_frame
 

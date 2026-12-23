@@ -1296,10 +1296,12 @@ var _teleport_pulse_applied: bool = false
 # Work-beam layer (ADR-140, Pillar 2 / P3): the reserved AgentMulti MultiMesh, now
 # carrying one cylinder per active agent→target-node beam (agent_beam material).
 @onready var agent_multi: MultiMeshInstance3D = $GraphRoot/AgentMulti
-@onready var avatar_spawner: Node3D = $GraphRoot/AvatarSpawner
 # Embodiments live under unit-scale roots, never under GraphRoot: an avatar must
 # keep its physical size while the graph is fitted/zoomed (the old GraphRoot
-# parenting shrank the 0.15 m orb to ~5 mm).
+# parenting shrank the 0.15 m orb to ~5 mm). PeersRoot is the room frame that people in
+# the same room share (docs/XR-client.md), so it is never moved, turned or scaled.
+@onready var peers_root: Node3D = $PeersRoot
+@onready var avatar_spawner: Node3D = $PeersRoot/AvatarSpawner
 @onready var agents_root: Node3D = $AgentsRoot
 @onready var agent_spawner: Node3D = $AgentsRoot/AgentSpawner
 @onready var agent_effects_root: Node3D = $AgentEffectsRoot
@@ -3623,10 +3625,13 @@ func _update_lod() -> void:
 	var cam_pos: Vector3 = camera.global_position
 	for avatar_id: String in _avatars:
 		var av: Node3D = _avatars[avatar_id]
-		var dist: float = cam_pos.distance_to(av.global_position)
-		var level: int = _lod_policy.classify_distance(dist)
-		if av.has_method("set_lod_level"):
-			av.set_lod_level(level)
+		# Nobody is drawn before they have said where they are.
+		if not av.is_placed():
+			av.visible = false
+			continue
+		var dist: float = cam_pos.distance_to(av.head_position())
+		av.set_lod_level(_lod_policy.classify_distance(dist))
+		av.set_viewer_distance(dist)
 
 
 # World metres per graph unit in GraphRoot (the overlay volume's Content scale);

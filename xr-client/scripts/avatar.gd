@@ -1,9 +1,19 @@
 extends Node3D
 
+## Another person in the room. The avatar's own space is the room frame (docs/XR-client.md):
+## metres, floor at y = 0. The node itself stays at the frame's origin and its head and hands move,
+## so "where this person is" is [method head_position], never `global_position`.
+
 ## Default hand offsets relative to head when full hand tracking data is unavailable.
 const DEFAULT_HAND_OFFSET_Y: float = -0.4
 const DEFAULT_HAND_OFFSET_X: float = 0.25
 const INTERPOLATION_SPEED: float = 12.0
+
+## A head nearer than this to the viewer's begins to fade, and is gone at the second distance: a
+## body that fills the view is worse than none. A ring on the floor then marks where they stand.
+const FADE_FROM_M: float = 0.9
+const FADE_GONE_M: float = 0.5
+const NEAR_RING_HEIGHT_M: float = 0.02
 
 const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
 const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
@@ -14,6 +24,7 @@ const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 @onready var nameplate: Label3D = $Head/Nameplate
 @onready var did_badge: Label3D = $Head/DidBadge
 @onready var voice_indicator: MeshInstance3D = $Head/VoiceIndicator
+@onready var near_ring: MeshInstance3D = $NearRing
 
 ## Identity carried from the presence join (graph_scene.gd:431 sets `did` meta).
 var _did: String = ""
@@ -32,6 +43,37 @@ var _target_right_basis: Basis = Basis.IDENTITY
 var _has_left: bool = false
 var _has_right: bool = false
 var _has_received_pose: bool = false
+
+## How solid the body is, 0..1 (see FADE_FROM_M).
+var _solidity: float = 1.0
+
+
+func _ready() -> void:
+	# The scene's materials are shared by every avatar; each fades on its own.
+	for part: MeshInstance3D in [head, left_hand, right_hand]:
+		part.material_override = part.material_override.duplicate()
+
+
+## Whether it is known where this person is.
+func is_placed() -> bool:
+	return _has_received_pose
+
+
+## Where this person's head is, in the world.
+func head_position() -> Vector3:
+	return head.global_position
+
+
+## Tells the avatar how far its head is from the viewer's.
+func set_viewer_distance(metres: float) -> void:
+	_solidity = smoothstep(FADE_GONE_M, FADE_FROM_M, metres)
+	for part: MeshInstance3D in [head, left_hand, right_hand]:
+		var mat: StandardMaterial3D = part.material_override
+		mat.albedo_color.a = _solidity
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if _solidity >= 1.0 \
+				else BaseMaterial3D.TRANSPARENCY_ALPHA
+	near_ring.visible = _solidity < 1.0
+	_set_label_visibility(_lod_level == 0 and _solidity > 0.0)
 
 
 func set_display_name(display_name: String) -> void:
@@ -87,6 +129,7 @@ func apply_pose(
 	right_pos: Vector3 = Vector3.ZERO,
 	right_rot: Quaternion = Quaternion.IDENTITY
 ) -> void:
+	var first: bool = not _has_received_pose
 	_has_received_pose = true
 	_target_head_pos = head_pos
 	_target_head_basis = Basis(head_rot)
@@ -109,15 +152,24 @@ func apply_pose(
 			_target_right_pos = right_pos
 			_target_right_basis = Basis(right_rot)
 
+	if first:
+		# Appear where they are, rather than fly there from the room's origin.
+		_ease(1.0)
+
 
 func _process(delta: float) -> void:
 	if not _has_received_pose:
 		return
-	var weight: float = clampf(INTERPOLATION_SPEED * delta, 0.0, 1.0)
+	_ease(clampf(INTERPOLATION_SPEED * delta, 0.0, 1.0))
 
+
+# Move the body `weight` of the way to where the last pose put it.
+func _ease(weight: float) -> void:
 	if head != null:
 		head.transform.origin = head.transform.origin.lerp(_target_head_pos, weight)
 		head.transform.basis = _slerp_rotation(head.transform.basis, _target_head_basis, weight)
+		if near_ring != null:
+			near_ring.position = Vector3(head.position.x, NEAR_RING_HEIGHT_M, head.position.z)
 
 	if left_hand != null:
 		left_hand.visible = _has_left and _lod_level < 2
