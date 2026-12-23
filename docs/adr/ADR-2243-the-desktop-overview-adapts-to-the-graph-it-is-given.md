@@ -1,5 +1,5 @@
 ---
-id: ADR-2241
+id: ADR-2243
 title: The desktop overview adapts to the size and shape of the graph it is given
 date: 2026-12-23
 decision_status: proposed
@@ -18,7 +18,7 @@ evidence_class: source+test
 acceptance_boundary: "Vitest unit tests and software-rendered captures of the live corpus (9,909 nodes, 20,000 of 179,996 edges drawn) with fixed positions. Not measured on a real GPU or a live server; no frame timings."
 ---
 
-# ADR-2241 — The desktop overview adapts to the size and shape of the graph it is given
+# ADR-2243 — The desktop overview adapts to the size and shape of the graph it is given
 
 ## Context
 On the live corpus the fixed overview alpha covered about nine pixels in ten and hid node colour. Every node was in the ontology body, so ADR-2180's knowledge-body fit framed an empty vertex.

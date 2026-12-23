@@ -363,4 +363,4 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 ## Re-verification — 2026-12-23 (`ec724b979`)
 
-`sceneFitBounds.ts`: the `'knowledge'` scope now takes the body that holds the graph and frames its outline (ADR-2241, proposed). The `'graphs'` and `'scene'` results, which the Camera and Done-rule clauses rest on, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
+`sceneFitBounds.ts`: the `'knowledge'` scope now takes the body that holds the graph and frames its outline (ADR-2243, proposed). The `'graphs'` and `'scene'` results, which the Camera and Done-rule clauses rest on, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.

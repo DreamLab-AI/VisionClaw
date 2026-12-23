@@ -412,4 +412,4 @@ The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from se
 
 ## Re-verification — 2026-12-23 (`ec724b979`)
 
-`RightDrawer.tsx`: when the memory cloud is on, a visitor who cannot use it (signed out, or refused by the server) is shown Explore rather than Memory; the Memory tab stays (ADR-2241, proposed, amending §3). One drawer, three tabs, no occlusion change. **The decision holds.** `RightDrawer.test.tsx` passes.
+`RightDrawer.tsx`: when the memory cloud is on, a visitor who cannot use it (signed out, or refused by the server) is shown Explore rather than Memory; the Memory tab stays (ADR-2243, proposed, amending §3). One drawer, three tabs, no occlusion change. **The decision holds.** `RightDrawer.test.tsx` passes.
