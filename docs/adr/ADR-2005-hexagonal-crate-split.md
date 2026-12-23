@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1eb37f599643f2203d8b3e3edac4b9789742f693
+verified_commit: 0f46c4fe4a8290f75408cadf11770e5ab8ad88fe
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -652,6 +652,10 @@ No crate, workspace member or dependency between crates moved.
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
+
+The supervisor schedules one community run after a graph load, and the clustering actor remembers the last chosen run. No crate boundary or dependency changes.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
