@@ -1,5 +1,6 @@
 extends Node3D
 const AvatarScript := preload("res://scripts/avatar.gd")
+const StartSpot := preload("res://scripts/start_spot.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 # XR phase 1 (ADR-2158/2159): one connection per content source, three volumes.
 const BackendConnection := preload("res://scripts/backend_connection.gd")
@@ -945,6 +946,7 @@ var _eye_gaze_supported: bool = false
 var _lod_recompute: bool = false
 
 var _avatars: Dictionary = {}
+var _start: StartSpot = StartSpot.new()
 # Node positions/targets, colours, centrality and edge selection live in the Rust
 # render store (BinaryProtocolClient): it owns the hunt and packs the MultiMesh
 # buffers, so no per-node graph state is mirrored in GDScript (PRD-008 perf).
@@ -1371,6 +1373,9 @@ func _ready() -> void:
 		_presence_client.connect("avatar_joined", Callable(self, "_on_avatar_joined"))
 		_presence_client.connect("avatar_left", Callable(self, "_on_avatar_left"))
 		_presence_client.connect("roster_reset", Callable(self, "_clear_avatars"))
+		# An older library does not say when the list is complete; then everybody starts where they are.
+		if _presence_client.has_signal("roster_complete"):
+			_presence_client.connect("roster_complete", Callable(self, "_on_roster_complete"))
 		_presence_client.connect("avatar_pose_updated", Callable(self, "_on_avatar_pose_updated"))
 		if _presence_client.has_signal("connection_changed"):
 			_presence_client.connect("connection_changed", Callable(self, "_on_presence_connection_changed"))
@@ -3130,6 +3135,8 @@ func _put_physics_body(body: Dictionary) -> bool:
 
 
 func _on_hud_join_requested(room_urn: String) -> void:
+	if room_urn != _room_urn:
+		_start.start_over()
 	_room_urn = room_urn
 	_reset_reconnect_state()
 	_attempt_connect()
@@ -3245,6 +3252,7 @@ func _connect_presence() -> void:
 		return
 	# Another session, perhaps of another room: nobody from the last one is known to be here.
 	_clear_avatars()
+	_start.interrupted()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
 	if _presence_client.has_method("join"):
@@ -3263,6 +3271,7 @@ func _physics_process(delta: float) -> void:
 		conn.poll(delta)
 	if _presence_client != null and _presence_client.has_method("poll"):
 		_presence_client.poll()
+	_update_start(delta)
 	_send_own_pose()
 	_update_lod()
 	_update_presses()
@@ -5037,6 +5046,7 @@ func _on_presence_connection_changed(connected: bool) -> void:
 	else:
 		# Who is in the room is not known while it cannot be heard.
 		_clear_avatars()
+		_start.interrupted()
 		if not _presence_replaced:
 			_schedule_presence_reconnect()
 
@@ -5095,6 +5105,7 @@ func _on_avatar_joined(did: String, display_name: String, avatar_id: String) -> 
 
 
 func _on_avatar_left(avatar_id: String) -> void:
+	_start.no_longer_awaited(avatar_id)
 	if not _avatars.has(avatar_id):
 		return
 	var av: Node = _avatars[avatar_id]
@@ -5112,6 +5123,9 @@ func _send_own_pose() -> void:
 	var cam: Node3D = _find_xr_camera()
 	if _presence_client == null or cam == null or not _presence_client.has_method("send_pose"):
 		return
+	# The first pose tells the others which spot is taken.
+	if _start.state == StartSpot.State.WAITING:
+		return
 	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
 	var head: Transform3D = to_room * cam.global_transform
 	var left: Transform3D = to_room * left_controller.global_transform
@@ -5128,6 +5142,68 @@ func _clear_avatars() -> void:
 		_on_avatar_left(avatar_id)
 
 
+# --- starting spots (start_spot.gd, docs/XR-client.md) ---
+
+# The rig as this scene last left it. If it is anywhere else, the user has moved it.
+var _rig_home: Transform3D = Transform3D.IDENTITY
+
+
+# Everybody who was in the room before this headset has been listed.
+func _on_roster_complete() -> void:
+	_start.begin(_avatars.keys())
+
+
+func _update_start(delta: float) -> void:
+	if _start.state != StartSpot.State.WAITING:
+		return
+	_start.tick(delta)
+	if _user_has_moved():
+		_start.settle()
+		return
+	if not _start.is_ready():
+		return
+	if _choose_start() < 0:
+		_start.settle()
+		return
+	# A jump, so in the dark. Another transition may be under way: then again next tick, but not for
+	# ever, since nobody sees this person until it is done.
+	if _portals == null or _start.overdue() > 2.0:
+		_take_start_spot()
+	else:
+		_portals.change_in_dark(_take_start_spot)
+
+
+# Or holds a node or a box, which a jump would carry along.
+func _user_has_moved() -> bool:
+	return _grab_id[0] != -1 or _grab_id[1] != -1 or _box_grab_ctrl != null or _two_hand_active \
+			or _teleport_active or (_portals != null and _portals.entered_id() != &"") \
+			or not ($XROrigin3D as Node3D).transform.is_equal_approx(_rig_home)
+
+
+func _choose_start() -> int:
+	var people := PackedVector3Array()
+	var to_room: Transform3D = peers_root.global_transform.affine_inverse()
+	for av: Node3D in _avatars.values():
+		if av.is_placed():
+			people.append(to_room * av.head_position())
+	var cam: Node3D = $XROrigin3D/XRCamera3D
+	return StartSpot.choose(to_room * cam.global_position, people, _start.silent())
+
+
+# Chosen again here: somebody may have come or gone while the view went dark.
+func _take_start_spot() -> void:
+	if _start.state != StartSpot.State.WAITING:
+		return
+	var chosen: int = -1 if _user_has_moved() else _choose_start()
+	_start.settle()
+	if chosen < 0:
+		return
+	var origin: Node3D = $XROrigin3D
+	var head: Vector3 = ($XROrigin3D/XRCamera3D as Node3D).position
+	origin.transform = StartSpot.rig_at(StartSpot.spot(chosen), head, origin.position.y)
+	_rig_home = origin.transform
+
+
 func _on_avatar_pose_updated(
 	avatar_id: String,
 	head_pos: Vector3,
@@ -5141,6 +5217,7 @@ func _on_avatar_pose_updated(
 ) -> void:
 	if not _avatars.has(avatar_id):
 		return
+	_start.no_longer_awaited(avatar_id)
 	var av: Node3D = _avatars[avatar_id]
 	if av.has_method("apply_pose"):
 		# Forward articulated hand transforms so remote avatars get real hands;
