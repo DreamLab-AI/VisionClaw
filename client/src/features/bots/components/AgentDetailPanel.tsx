@@ -66,9 +66,11 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 
   // Read from the roster on every render: a held record goes stale, and the agent may have left.
   const agents = botsData?.agents ?? [];
-  const selectedAgent: BotsAgent | null = selectedAgentId
-    ? agents.find(a => a.id === selectedAgentId) ?? null
-    : agents.find(a => a.id === pickedId) ?? agents[0] ?? null;
+  // The first agent is only the starting choice. It is then held: this panel can stop an agent, so the one it
+  // acts on must not change because another left or sorted ahead.
+  const currentId = selectedAgentId ?? pickedId ?? agents[0]?.id;
+  if (currentId !== undefined && currentId !== pickedId) setPickedId(currentId);
+  const selectedAgent: BotsAgent | null = agents.find(a => a.id === currentId) ?? null;
   const wireId = selectedAgent?.wireId;
   const lifecycle = useAgentTargetStore(s => (wireId === undefined ? undefined : s.agents.get(agentWireId(wireId))));
   const state = agentState(lifecycle, selectedAgent ?? undefined);

@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 
 vi.mock('../../../bots/agentDemo', () => ({ useAgentDemo: () => ({ running: true, error: null, busy: false, toggle: vi.fn() }) }));
-vi.mock('../../../bots/contexts/BotsDataContext', () => ({ useBotsDataOptional: () => ({ botsData: { agents: [] } }) }));
+const roster = vi.hoisted(() => ({ agents: [] as unknown[] }));
+vi.mock('../../../bots/contexts/BotsDataContext', () => ({ useBotsDataOptional: () => ({ botsData: roster }) }));
 vi.mock('../../../bots/components/AgentDetailPanel', () => ({ AgentDetailPanel: () => <div data-testid="detail" /> }));
 vi.mock('../../../bots/chain/ChainPaymentsPanel', () => ({ ChainPaymentsPanel: () => <div /> }));
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: { getData: vi.fn(async () => ({})) } }));
@@ -19,7 +20,7 @@ import { agentMarkerSelection } from '../../../bots/agentSelection';
 const demoIds = [1, 2, 3, 4, 5, 6].map(n => 0x8000d000 + n);
 
 describe('Agent Ops with demo agents and an empty roster', () => {
-  beforeEach(() => useAgentTargetStore.getState().clear());
+  beforeEach(() => { roster.agents = []; useAgentTargetStore.getState().clear(); });
   afterEach(cleanup);
 
   it('counts the agents on screen and selects a clicked marker', () => {
@@ -37,5 +38,35 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     expect(screen.getByRole('button', { name: /Architect/, pressed: true })).toBeInTheDocument();
     expect(screen.queryByTestId('detail')).toBeNull();
     expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('nothing to steer');
+  });
+
+  it('selects the marker clicked, not a roster agent that shares its name', () => {
+    roster.agents = [{ id: 'task-9', wireId: 0x02000009, name: 'Architect', type: 'architect', status: 'active' }];
+    render(<AgentOpsSurface />);
+    act(() => useAgentTargetStore.getState().pushActions(
+      [{ sourceAgentId: demoIds[0], targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }],
+    ));
+    act(() => {
+      window.dispatchEvent(new CustomEvent('visionclaw:node-selected', {
+        detail: agentMarkerSelection(demoIds[0], undefined, 'Architect'),
+      }));
+    });
+    expect(screen.getByRole('button', { name: /Architect demo/, pressed: true })).toBeInTheDocument();
+  });
+
+  it('does not fall back to steering another agent when the selected one leaves', () => {
+    roster.agents = [
+      { id: 'task-1', wireId: 0x02000001, name: 'First', type: 'coder', status: 'active' },
+      { id: 'task-2', wireId: 0x02000002, name: 'Second', type: 'coder', status: 'active' },
+    ];
+    const { rerender } = render(<AgentOpsSurface />);
+    act(() => { screen.getByTestId('agent-ops-toggle').click(); });
+    act(() => { screen.getByRole('button', { name: /^Second/ }).click(); });
+    expect(screen.getByTestId('detail')).toBeInTheDocument();
+    roster.agents = roster.agents.slice(0, 1);
+    rerender(<AgentOpsSurface />);
+    act(() => useAgentTargetStore.getState().clear());
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.getByTestId('agent-ops-panel')).toHaveTextContent('The selected agent has left');
   });
 });

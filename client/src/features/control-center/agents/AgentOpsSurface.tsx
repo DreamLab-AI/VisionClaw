@@ -41,10 +41,11 @@ export const AgentOpsSurface: React.FC = () => {
   useEffect(() => {
     const onSelected = (event: Event) => {
       const detail = (event as CustomEvent).detail as NodeSelectedDetail | null;
-      const rosterId = resolveSelectedAgentId(detail, agents);
-      const row = rowsRef.current.find(r =>
-        rosterId ? r.rosterId === rosterId
-          : isAgentNodeDetail(detail) && r.wireId !== undefined && String(r.wireId) === detail?.nodeId);
+      // A marker names its agent by wire id; the looser matches (name, DID) could pick a namesake.
+      const marked = isAgentNodeDetail(detail)
+        ? rowsRef.current.find(r => r.wireId !== undefined && String(r.wireId) === detail?.nodeId) : undefined;
+      const rosterId = marked ? null : resolveSelectedAgentId(detail, agents);
+      const row = marked ?? (rosterId ? rowsRef.current.find(r => r.rosterId === rosterId) : undefined);
       if (row) {
         setSelectedKey(row.key);
         setOpen(true);
@@ -126,7 +127,9 @@ export const AgentOpsSurface: React.FC = () => {
           <ChainPaymentsPanel className="mb-3 pt-2 border-t border-white/10" />
 
           <div className="pt-2 border-t border-white/10">
-            {selected && !selected.rosterId ? (
+            {selectedKey && !selected ? (
+              <p className="text-xs text-muted-foreground">The selected agent has left. Select another to steer it.</p>
+            ) : selected && !selected.rosterId ? (
               <p className="text-xs text-muted-foreground">
                 {selected.name} has no roster record, so there is nothing to steer.
               </p>
