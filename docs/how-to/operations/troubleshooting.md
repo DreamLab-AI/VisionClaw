@@ -1062,8 +1062,8 @@ docker-compose logs | grep -E "agent.*fail|spawn.*error|mcp.*timeout"
 
 **GPU profiling**:
 ```bash
-# Run GPU test suite
-./scripts/run-gpu-test-suite.sh
+# Run the GPU gate (see its header for card selection)
+./scripts/gpu-physics-gate.sh
 
 # Profile GPU kernels
 docker exec visionclaw-container nvprof ./target/release/visionclaw

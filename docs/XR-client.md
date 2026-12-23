@@ -1557,3 +1557,8 @@ Offered only for a splat asset whose manifest carries a `stage` (the Sentinel ha
 - **Guest.** The ontology volume is a cube (1.2–3 m) on the sight line from the eye to the focus, at most 4 m out from the start (the wand ray is 5 m), at least 0.3 m off the floor and at most 1.5 m above the eye. No membrane; its nodes pick and grab (ADR-2172). Knowledge and Codescape are hidden until leave.
 - **Scale.** Viewer scale = `metresPerUnit` × a multiplier (0.25 to 2, stored in `xr.merged_splat_scale`); a step re-scales about the user's floor point. Every change lands in full dark.
 - **Artefact.** The graph's transparent layers draw over nearer splat content (the entered splat is the backdrop; ADR-2170 decision 2 is amended for this mode only).
+
+## Retired code (ADR-2238)
+
+Deleted code in this area (the browser headset probe, collaboration and VR modes, LiveKit voice, the first SpaceMouse controller) is indexed by feature,
+with the commit to mine, in [ADR-2238](adr/ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md).
