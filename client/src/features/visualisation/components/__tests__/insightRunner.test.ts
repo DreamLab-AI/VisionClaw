@@ -34,8 +34,8 @@ describe('runInsightFollowUp', () => {
   });
   it('anomalies answer from a zero-result response, wrapped or not', async () => {
     const plan = planInsightIntent('find the outliers')!;
-    expect(await runInsightFollowUp(plan, { anomalies: [], total: 0 })).toMatch(/no outliers/i);
-    expect(await runInsightFollowUp(plan, { data: { anomalies: [], total: 0 } })).toMatch(/no outliers/i);
+    expect(await runInsightFollowUp(plan, { anomalies: [], total: 0 })).toMatchObject({ text: expect.stringMatching(/no outliers/i) });
+    expect(await runInsightFollowUp(plan, { data: { anomalies: [], total: 0 } })).toMatchObject({ text: expect.stringMatching(/no outliers/i) });
   });
   it('hierarchy without a concept writes no emphasis and returns no extra line', async () => {
     const plan = planInsightIntent('show the backbone of the ontology')!;

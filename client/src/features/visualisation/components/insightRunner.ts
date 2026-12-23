@@ -11,7 +11,7 @@ import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import type { InsightPlan } from './insightIntents';
 import {
   anomalyAnswer, authoredHubs, bridgeSet, gapConcepts, hierarchyNeighbourhood,
-  type AnalysisEdge, type AnalysisNode,
+  type AnalysisEdge, type AnalysisNode, type InsightAnswer,
 } from './insightAnalysis';
 
 export const INSIGHT_EMPHASIS_SOURCE = `${EMPHASIS_PREFIX}insight`;
@@ -36,7 +36,7 @@ async function waitForCentrality(nodes: readonly AnalysisNode[], timeoutMs = 600
 }
 
 /** Run the follow-up for `plan`; returns the answer line to show, or undefined when there is none. */
-export async function runInsightFollowUp(plan: InsightPlan, response?: unknown): Promise<string | undefined> {
+export async function runInsightFollowUp(plan: InsightPlan, response?: unknown): Promise<string | InsightAnswer | undefined> {
   const data = await graphDataManager.getGraphData();
   const nodes = data.nodes as unknown as AnalysisNode[];
   const edges = data.edges as unknown as AnalysisEdge[];

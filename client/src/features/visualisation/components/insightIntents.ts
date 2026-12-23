@@ -116,7 +116,7 @@ export function planInsightIntent(cmd: string): InsightPlan | null {
   if (/\boutliers?\b|\banomal|(?:doesn'?t|does not|don'?t|do not|didn'?t)\s+fit|\bmisfits?\b|\bodd one/.test(lower)) {
     return {
       id: 'anomalies',
-      answer: 'Running structural anomaly detection (LOF) on concepts whose links look unlike their neighbours.',
+      answer: 'Looking for concepts that are isolated in the current layout, set against their nearest neighbours (LOF).',
       followUp: 'anomalies',
       writes: [{ path: ANOMALY_OVERLAY, value: true }],
       requests: [{ method: 'POST', endpoint: '/api/analytics/anomaly/detect', body: { method: 'lof', kNeighbors: 10 } }],

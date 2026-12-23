@@ -11,6 +11,8 @@ import { planInsightIntent } from './insightIntents';
 import { runGrouping } from '../../control-center/hooks/useGroupingRun';
 import { planLayoutCommands } from './layoutCommands';
 import { runInsightFollowUp } from './insightRunner';
+import type { InsightAnswer } from './insightAnalysis';
+import { AnswerNodes } from './AnswerNodes';
 import { OPEN_AGENT_OPS_EVENT } from '../../control-center/agents/AgentOpsSurface';
 import { MACROS_BY_ID } from '../../control-center/registry/macros';
 import { DEFAULT_EDGES_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from '../../../api/settings/defaults';
@@ -26,6 +28,8 @@ interface StatusLine {
   /** An answer to the user's question: stays readable until the next command.
    *  Progress lines ("Processing…", "Configuration applied") fade out. */
   isAnswer?: boolean;
+  /** Concepts the answer names, drawn as links and offered as a filter. */
+  about?: InsightAnswer;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,6 +55,8 @@ function validateCommand(cmd: string): { valid: boolean; message: string } {
   return { valid: true, message: '' };
 }
 
+type ActionAnswer = string | InsightAnswer;
+
 interface SettingsAction {
   description: string;
   /**
@@ -65,9 +71,9 @@ interface SettingsAction {
   endpoint?: string;
   method?: string;
   body?: Record<string, unknown>;
-  localAction?: () => void | string | undefined | Promise<void | string | undefined>;
-  /** Runs with the endpoint's response body; a returned string becomes a status line. */
-  afterRequest?: (response: unknown) => Promise<string | undefined>;
+  localAction?: () => void | ActionAnswer | undefined | Promise<void | ActionAnswer | undefined>;
+  /** Runs with the endpoint's response body; what it returns becomes a status line. */
+  afterRequest?: (response: unknown) => Promise<ActionAnswer | undefined>;
   /** The description is an answer to the user's question, not a progress line. */
   isAnswer?: boolean;
   /** A failure is reported as a status line and the remaining actions still run.
@@ -561,11 +567,11 @@ function parseCommandToActions(cmd: string): SettingsAction[] {
   return actions;
 }
 
-async function executeAction(action: SettingsAction): Promise<string | undefined> {
+async function executeAction(action: SettingsAction): Promise<ActionAnswer | undefined> {
   if (action.writes?.length) {
     applySettingWrites(action.writes);
   }
-  let answer: string | undefined;
+  let answer: ActionAnswer | undefined;
   if (action.grouping) {
     const outcome = await runGrouping(action.grouping.method, action.grouping.params);
     if (!outcome.ok) throw new Error(outcome.message);
@@ -573,7 +579,7 @@ async function executeAction(action: SettingsAction): Promise<string | undefined
   }
   if (action.localAction) {
     const out = await action.localAction();
-    if (typeof out === 'string') answer = out;
+    if (out) answer = out;
   }
   if (action.endpoint) {
     // Route through unifiedApiClient so the auth interceptor injects credentials
@@ -667,14 +673,16 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
     void useSettingsStore.getState().ensureLoaded(ALL_PATHS);
   }, []);
 
-  const addStatus = useCallback((text: string, isAnswer = false) => {
+  const addStatus = useCallback((line: ActionAnswer, isAnswer = false) => {
+    const text = typeof line === 'string' ? line : line.text;
+    const about = typeof line !== 'string' && line.ids.length > 0 ? line : undefined;
     const id = ++statusIdRef.current;
     setStatusLines(prev => {
       // Keep every answer of the current command; cap only the progress lines.
       const answers = prev.filter(l => l.isAnswer);
       const progress = prev.filter(l => !l.isAnswer).slice(-4);
       const kept = prev.filter(l => answers.includes(l) || progress.includes(l));
-      return [...kept, { id, text, timestamp: Date.now(), isAnswer }];
+      return [...kept, { id, text, timestamp: Date.now(), isAnswer, about }];
     });
   }, []);
 
@@ -853,7 +861,10 @@ export const CommandInput: React.FC<CommandInputProps> = ({ isCollapsed }) => {
       {statusLines.length > 0 && (
         <div className="mt-2 min-h-[20px] space-y-0.5">
           {statusLines.map(line => (
-            <StatusText key={line.id} text={line.text} timestamp={line.timestamp} isAnswer={line.isAnswer} />
+            <React.Fragment key={line.id}>
+              <StatusText text={line.text} timestamp={line.timestamp} isAnswer={line.isAnswer} />
+              {line.about && <AnswerNodes answer={line.about} />}
+            </React.Fragment>
           ))}
         </div>
       )}
