@@ -259,7 +259,6 @@ data/oxigraph/
 data/sqlite/
 *.sqlite3
 
-agentbox/.env.solid-pods
 # Godot editor cache (xr-client)
 xr-client/.godot/
 # Written by xr-client/tools/export.sh into an exported tree; never tracked.

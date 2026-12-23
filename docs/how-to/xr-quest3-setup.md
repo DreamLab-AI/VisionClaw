@@ -161,7 +161,7 @@ presence indicator almost always means `/ws/presence` is 401/404.
 ### Voice
 
 Voice is provided by the deployment's voice plane rather than configured in the
-XR client itself; see the [voice documentation](../../agentbox/voice/README.md) for the
+XR client itself; see the voice documentation (Agentbox, private: `voice/README.md`) for the
 operator console and room wiring.
 
 ---

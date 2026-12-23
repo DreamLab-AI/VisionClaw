@@ -125,6 +125,14 @@ Provenance records and their query endpoints make attribution inspectable on imp
 
 </details>
 
+## Stratum is the agent runtime
+
+[Stratum](https://github.com/DreamLab-AI/stratum) runs the agent workspaces this project uses. This repository pins it as the `stratum-node/` submodule, at release `v0.1.0-alpha.30`, for reference and for checks that read its shipped profiles (`STRATUM_SDK=stratum-node`). Nothing in the build reads it, so a plain clone builds without it. It replaced the `agentbox/` submodule on 23 December 2026; Agentbox is now a private repository.
+
+```sh
+git submodule update --init stratum-node
+```
+
 ## Codescape is a separate product
 
 [Codescape](https://github.com/DreamLab-AI/codescape) visualises source code and collaboration rather than the knowledge corpus. This repository mounts it as the `codescape/` submodule and supplies the host compose/proxy contract. Codescape has its own Cargo workspace, lockfile, data directory, client and acceptance evidence.
