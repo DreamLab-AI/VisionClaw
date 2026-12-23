@@ -1,9 +1,9 @@
 /**
  * Rings on the knowledge gems.
  *
- * A ring marks a gem, so it is drawn where a gem is: every gem of a small
- * graph, the near gems of a large one (the gem LOD, ADR-2182 D2), and always
- * the selected and hovered nodes. A ring per node at overview zoom was three
+ * A ring marks a gem, so it is drawn where a gem is: the near gems plus the
+ * selected and hovered nodes while the gem LOD runs (ADR-2182 D2), otherwise
+ * every gem. A ring per node at overview zoom was three
  * quarters of the scene's triangles, for something smaller than its sprite.
  *
  * The spin runs in the vertex shader. A frame writes an instance only when the
@@ -17,8 +17,7 @@ import * as THREE from 'three';
 import type { GemNodesHandle, GemOverviewSource } from './GemNodes';
 import { createRingGeometry, createTslRingMaterial, type RingUniforms } from '../../../rendering/materials/KnowledgeRingMaterial';
 import { useOverviewMaterial } from '../overview/useOverviewMaterial';
-import { SPRITE_POPULATION_MIN } from '../overview/gemLod';
-import { HIGHLIGHT_HOVERED, HIGHLIGHT_SELECTED, highlightMask } from '../state/highlightMask';
+import { highlightMask } from '../state/highlightMask';
 
 interface KnowledgeRingsProps {
   /** The knowledge population, in the order GemNodes draws it. */
@@ -37,19 +36,12 @@ const ROTATION_SPEED = 0.5;
  * Local indices of the nodes to ring, into `out`; returns how many.
  * `source.gems` is the gem LOD (1 = drawn), null while every gem is drawn.
  */
-export function selectRings(
-  source: GemOverviewSource, eligible: Uint8Array, mask: Uint8Array, out: Int32Array,
-): number {
+export function selectRings(source: GemOverviewSource, eligible: Uint8Array, out: Int32Array): number {
   const n = Math.min(source.count, eligible.length, out.length);
-  const all = !source.gems && n < SPRITE_POPULATION_MIN;
   let k = 0;
   for (let i = 0; i < n; i++) {
-    if (!eligible[i]) continue;
-    const ri = source.renderIndex[i];
-    if (ri < 0) continue;
-    const on = all || (source.gems ? source.gems[i] !== 0
-      : ri < mask.length && (mask[ri] & (HIGHLIGHT_SELECTED | HIGHLIGHT_HOVERED)) !== 0);
-    if (on) out[k++] = i;
+    if (!eligible[i] || source.renderIndex[i] < 0) continue;
+    if (!source.gems || source.gems[i] !== 0) out[k++] = i;
   }
   return k;
 }
@@ -99,7 +91,7 @@ export const KnowledgeRings: React.FC<KnowledgeRingsProps> = ({ nodes, perNodeVi
       r.maskVersion !== highlightMask.version;
     if (fresh) {
       if (r.idx.length < eligible.length) r.idx = new Int32Array(eligible.length);
-      r.count = selectRings(source, eligible, highlightMask.getMask(), r.idx);
+      r.count = selectRings(source, eligible, r.idx);
       r.geometry = geometry; r.eligible = eligible; r.gemVersion = source.gemVersion; r.maskVersion = highlightMask.version;
       // The next render brings a larger geometry; until then the first rings that fit are drawn.
       if (r.count > capacity) setCapacity(2 ** Math.ceil(Math.log2(r.count)));

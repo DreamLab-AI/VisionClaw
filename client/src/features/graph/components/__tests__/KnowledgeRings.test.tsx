@@ -21,7 +21,7 @@ vi.mock('../../overview/useOverviewMaterial', () => ({
 
 import { KnowledgeRings } from '../KnowledgeRings';
 import type { GemNodesHandle, GemOverviewSource } from '../GemNodes';
-import { highlightMask, HIGHLIGHT_SELECTED } from '../../state/highlightMask';
+import { highlightMask } from '../../state/highlightMask';
 
 const N = 1200;
 const nodes = Array.from({ length: N }, (_, i) => ({ id: String(i) }));
@@ -59,15 +59,10 @@ describe('KnowledgeRings', () => {
     expect(centres()).toEqual([3, 9]);
   });
 
-  it('while no gem LOD runs, a large graph rings the selection and a small one every gem', () => {
+  it('rings every knowledge gem while no gem LOD runs, whatever their number', () => {
     source.gems = null;
-    mask[5] = HIGHLIGHT_SELECTED;
-    const { unmount } = mount(); tick();
-    expect(centres()).toEqual([5]);
-    unmount();
-    source.count = 20;
-    mount(nodes.slice(0, 20)); tick();
-    expect(geometry.instanceCount).toBe(19);
+    mount(); tick(); tick();
+    expect(geometry.instanceCount).toBe(N - 1);
   });
 
   it('a settled frame spins the rings without writing an instance', () => {
