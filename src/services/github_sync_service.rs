@@ -82,6 +82,10 @@ const PUBLICATION_RULE: &str = "2026-12-21";
 pub struct SyncStatistics {
     pub total_files: usize,
     pub kg_files_processed: usize,
+    /// File name of each published page this sync stored. A page that was held
+    /// back, could not be read, or whose batch was not written is not here, so
+    /// there can be fewer than `kg_files_processed`.
+    pub processed_pages: Vec<String>,
     pub ontology_files_processed: usize,
     pub skipped_files: usize,
     pub errors: Vec<String>,
@@ -330,6 +334,7 @@ impl GitHubSyncService {
         let mut stats = SyncStatistics {
             total_files: 0,
             kg_files_processed: 0,
+            processed_pages: Vec::new(),
             ontology_files_processed: 0,
             skipped_files: 0,
             errors: Vec::new(),
@@ -1866,6 +1871,7 @@ impl GitHubSyncService {
         scope: SyncScope<'_>,
     ) -> Result<PageVerdicts, String> {
         let mut verdicts = PageVerdicts::new();
+        let mut published = Vec::new();
         let mut batch_nodes = std::collections::HashMap::new();
         let mut batch_edges = std::collections::HashMap::new();
         let mut public_pages = std::collections::HashSet::new();
@@ -1934,10 +1940,11 @@ impl GitHubSyncService {
                     {
                         Ok(()) => {
                             stats.kg_files_processed += 1;
-                            verdicts.insert(
-                                file.path.clone(),
-                                page_is_admitted(&content, &file, scope),
-                            );
+                            let admitted = page_is_admitted(&content, &file, scope);
+                            if admitted {
+                                published.push(file.name.clone());
+                            }
+                            verdicts.insert(file.path.clone(), admitted);
                         }
                         Err(e) => {
                             warn!("Error processing {}: {}", file.name, e);
@@ -2028,6 +2035,8 @@ impl GitHubSyncService {
             warn!("Batch is empty after processing — nothing to save");
         }
 
+        // Named only now that the batch is in the store.
+        stats.processed_pages.append(&mut published);
         Ok(verdicts)
     }
 

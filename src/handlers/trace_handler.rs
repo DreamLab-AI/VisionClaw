@@ -19,6 +19,7 @@ use actix_web::{web, HttpResponse};
 use log::debug;
 use serde::Deserialize;
 
+use crate::middleware::RequireAuth;
 use crate::services::liveness_harness::CANARY_REC11_TRACE;
 use crate::services::provenance_trace::{ProvenanceTraceService, TRACE_WINDOW_MS};
 use crate::AppState;
@@ -72,6 +73,12 @@ pub async fn unified_trace(state: web::Data<AppState>, q: web::Query<TraceQuery>
     HttpResponse::Ok().json(trace)
 }
 
+/// Power user, like the broker's case history: the trace names who decided what,
+/// and it must not open with `RBAC_PUBLIC_READS`.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg.route("/trace", web::get().to(unified_trace));
+    cfg.service(
+        web::resource("/trace")
+            .wrap(RequireAuth::power_user())
+            .route(web::get().to(unified_trace)),
+    );
 }

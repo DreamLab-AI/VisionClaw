@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.11
+version: 0.1.12
 status: draft-for-ratification
 changelog:
+  - "0.1.12 (2026-12-23): The boot-time profile assertion (ADR-2038) is described as built throughout; decision traces and KPI lineage need a power user under public reads."
   - "0.1.11 (2026-12-22): The entry on query-string tokens corrected; it still described /wss/agent-events as it was before 0.1.10."
   - "0.1.10 (2026-12-22): Every socket passes one check; no socket reads a query-string token; signed addresses are compared with configured origins; a claimed body hash is checked; login takes a fresh NIP-98 event only."
   - "0.1.9 (2026-12-21): Dev bypass is off by default; an unassigned pubkey is a Viewer; query-string tokens are ignored in release builds except on /wss/agent-events for legacy sessions; Agentbox items closed."
@@ -231,10 +232,18 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   posture ≈ `demo-open`. This is a deliberate compatibility trade-off (matches
   legacy ADR-142 open-by-default) and **stays**: the profile it realises is now
   named and ratified by ADR-2027, so the earlier "needs a named profile"
-  condition is met. What remains open is *machine* selection — nothing at boot
-  asserts the running env matches a named profile (ADR-2038, `proposed`).
+  condition is met. The running env is checked against the named profiles at
+  boot (ADR-2038, built: `assert_effective_profile_or_exit`,
+  `src/config/security_profile.rs`): any finding, a missing declaration
+  included, stops a non-debug build before it listens.
   The code default and the compose default are two distinct facts and are cited
   separately here per ADR-2087.
+- **What public reads show.** With `RBAC_PUBLIC_READS=1` anonymous callers read
+  the graph and `/api/kpi/summary`. The routes that name who proposed or decided
+  something need a power user in every profile: `/api/trace`,
+  `/api/insight-loop/trace` (and `/{case_id}`), `/api/decisions/{urn}/trace`,
+  `/api/kpi/lineage/{snapshot_id}` and `/api/broker/*`
+  (`tests/governance_reads_auth.rs`).
 - **Unassigned authenticated pubkey is a Viewer by code default**
   (`UserRole::default_authenticated`, `src/models/rbac.rs`). The development
   compose service opts into `editor` through `RBAC_DEFAULT_ROLE`; an unrecognised
@@ -341,8 +350,8 @@ ADR-2012 is partial: report mode is reachable with acknowledgement in a non-debu
   actual `:139-152` (query lookup at `:148`); re-cites the open-by-default bullet
   to `docker-compose.unified.yml:111-112` / `rbac_gate.rs:135-141` /
   `main.rs:746-768`; and records that ADR-2027 satisfies the "needs a named,
-  ratified profile" condition while machine selection remains ADR-2038's open
-  item. Compose defaults are unchanged — demo-open is ADR-2027's decision.
+  ratified profile" condition. Machine selection was ADR-2038's open item then;
+  it has since landed (below). Compose defaults are unchanged — demo-open is ADR-2027's decision.
 - **ADR-2086** — Assert in CI that release images exclude the `dev-auth` cargo
   feature, implementing ADR-2037's decision as an actual gate in
   `.github/workflows/ci.yml`. `src/main.rs:154-156` remains the no-op hygiene stub

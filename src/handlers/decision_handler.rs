@@ -4,14 +4,14 @@
 //! surface exposes two endpoints:
 //!
 //!   POST /decisions/record        — mint + write a DecisionRecord (AUTHED)
-//!   GET  /decisions/{urn}/trace    — bounded, derived reachability (anon read)
+//!   GET  /decisions/{urn}/trace    — bounded, derived reachability (power user)
 //!
 //! `/record` cites no human-signed decision and has no caller left, so it is off
 //! unless `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1`
 //! ([`crate::middleware::unsigned_write_switch`]).
 //!
-//! `/record` is the ONLY mutating route, so — exactly like the ontology-agent
-//! `/propose` door — it is the only one wrapped in `RequireAuth::authenticated()`.
+//! `/record` is the ONLY mutating route; like the ontology-agent `/propose`
+//! door it is wrapped in `RequireAuth::authenticated()`.
 //! The deciding principal is the AUTHENTICATED `did:nostr` pubkey, NEVER a body
 //! field: the URN scope and any attribution derive from `auth.pubkey` so a
 //! caller cannot self-assert another agent's decision (ADR-048 §Attribution,
@@ -319,13 +319,18 @@ pub async fn trace_decision(
 // Route configuration
 // ---------------------------------------------------------------------------
 
-/// Mount the decision surface. `/record` is nested in its own sub-scope so it
-/// alone carries `RequireAuth::authenticated()` (the single write door), while
-/// `/trace` stays an anonymous read — mirroring the ontology-agent split.
+/// Mount the decision surface. `/record` is nested in its own sub-scope with
+/// `RequireAuth::authenticated()` (the single write door). `/trace` needs a
+/// power user, like the broker's decision history, also when
+/// `RBAC_PUBLIC_READS` is on.
 pub fn configure_decision_routes(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/decisions")
-            .route("/{urn}/trace", web::get().to(trace_decision))
+            .service(
+                web::resource("/{urn}/trace")
+                    .wrap(RequireAuth::power_user())
+                    .route(web::get().to(trace_decision)),
+            )
             .service(
                 web::scope("/record")
                     .wrap(actix_web::middleware::from_fn(

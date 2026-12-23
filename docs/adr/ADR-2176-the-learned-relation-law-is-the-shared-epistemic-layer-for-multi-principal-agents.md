@@ -158,3 +158,11 @@ Branch `revamp/stream-delivery`. Governed changes since `6fde3c088`:
 - `src/handlers/api_handler/graph/mod.rs`: one line asks `ClientFilter::admits` whether a node is in the set, because the set is now optional. The visibility gate still runs before it.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` runs the corpus sync and reload for power users. `docs/DATA-authority-erasure.md`: a section on speech. The decision, still proposed, does not depend on either. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` reports sync errors. `docs/DATA-authority-erasure.md`: two more receivers of a transcript are named. The decision, still proposed, does not depend on either. Checked by reading the diff.

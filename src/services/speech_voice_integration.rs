@@ -34,7 +34,10 @@ impl VoiceSwarmIntegration for SpeechService {
     ) -> Result<VoiceTag, String> {
         match VoiceCommand::parse(&text, session_id.clone()) {
             Ok(mut voice_cmd) => {
-                debug!("Parsed voice command: {:?}", voice_cmd.parsed_intent);
+                debug!(
+                    "Parsed voice command: {}",
+                    crate::services::speech_service::describe_intent(&voice_cmd.parsed_intent)
+                );
 
                 let tagged_cmd = tag_manager
                     .create_tagged_command(voice_cmd.clone(), true, SpeechOptions::default(), None)

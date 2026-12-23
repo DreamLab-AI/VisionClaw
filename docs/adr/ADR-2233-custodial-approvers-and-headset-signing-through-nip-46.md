@@ -670,3 +670,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 **The decision holds.** The two presses, the reasoning line, the pairing page and the signer states are unchanged.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/handlers/enrichment_proposals_handler.rs`: a write-back holds a lock from its append until its commit mark, so a regeneration cannot erase it. Who may decide, how a decision is verified and how it is labelled are unchanged. The decision holds. Checked by reading the diff.

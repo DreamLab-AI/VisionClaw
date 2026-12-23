@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 04e751249be5024d8d06b21e425e89e7a0197173
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -497,3 +497,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/kpi_compute.rs`: formatting only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`kpi_compute.rs`: a summary is computed and saved at most once in five minutes, and reads in between get the last one; the definitions of the measures are unchanged. `broker_inbox_handler.rs`: one more read route, `GET /decisions/unsigned-writes`. `/api/trace` reports the same fields but now needs a power user, and the activation check signs its requests. The decision holds. Checked by reading the diff.

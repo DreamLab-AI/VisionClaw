@@ -514,3 +514,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. No profile, flag or check changed. **The decision holds.**
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/services/role_store.rs`: the unsigned-write record is read by page, newest first, and serialises. Role lookup, role writes and their defaults are unchanged. The three profiles and their flags are unchanged. The decision holds. Checked by reading the diff.

@@ -248,3 +248,11 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 - `src/handlers/socket_flow_handler/filter_auth.rs`: `handle_filter_update` reads an optional `topologyRevision` and leaves an unstated linked-page scope alone. `handle_authenticate`, which holds the bypass, is identical (compared with `origin/main` by diff).
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/settings/auth_extractor.rs`: a signed caller's power-user standing comes from the stored role, and a refusal answers 403. `try_dev_bypass` and its compile-time and run-time conditions are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/settings/auth_extractor.rs`: the caller also carries whether its key is on the power-user list, which pinning asks; the development bypass sets it, as it did before. The conditions of `try_dev_bypass` are unchanged. The decision holds. Checked by reading the diff.

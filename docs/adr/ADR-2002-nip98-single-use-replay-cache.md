@@ -342,3 +342,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
 `docs/SECURITY-profiles.md`: line citations into `src/` point at the current lines. The replay rules are unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`docs/SECURITY-profiles.md`: the boot-time profile check is described as built, and the routes that need a power user under public reads are listed. The replay cache is untouched. The decision holds. Checked by reading the diff.

@@ -146,3 +146,11 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 - `graph/mod.rs`: `ClientFilter::admits` in place of a set lookup.
 
 **The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Re-verification — 2026-12-23 (`04e751249`)
+
+`src/services/github_sync_service.rs`: the sync statistics also list the pages stored (`processed_pages`), so the older reload routes can keep their reply shapes. Otherwise `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` runs that same sync, so it now follows the stored quality gates too. The switches are unchanged. The decision holds. Checked by reading the diff.
+
+## Re-verification — 2026-12-23 (`8c2dfb76c`)
+
+`src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. `src/handlers/api_handler/graph/mod.rs`: `POST /graph/update` reports sync errors. The switches are unchanged. The decision holds. Checked by reading the diff.
