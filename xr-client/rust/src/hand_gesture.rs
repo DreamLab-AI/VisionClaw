@@ -285,6 +285,13 @@ impl HandGesture {
         dt: f32,
     ) -> HandOut {
         let dt = dt.clamp(1.0e-3, 0.1);
+        // A head that is not a number would stay in the ray's filter for good.
+        let head = head.filter(|h| {
+            h.position
+                .iter()
+                .chain(h.forward.iter())
+                .all(|c| c.is_finite())
+        });
         let believed = joints.filter(|j| {
             j.iter().all(|p| p.iter().all(|c| c.is_finite()))
                 && self.wrist.is_none_or(|w| {
@@ -1558,6 +1565,25 @@ mod tests {
         r.feed(&finger(Side::Right, Shape::Point, 0.05), 10);
         let out = r.feed(&finger(Side::Right, Shape::Point, 0.0), 10);
         assert_eq!((out.touching, out.trigger), (false, 0.0));
+    }
+
+    #[test]
+    fn a_head_that_is_not_a_number_does_not_spoil_the_ray_for_good() {
+        let mut r = Rig::new(Side::Right);
+        r.shape(Shape::Open, 10);
+        let lost = Head {
+            position: V3::repeat(f32::NAN),
+            forward: V3::repeat(f32::NAN),
+        };
+        let j = ahead(Side::Right, Shape::Open);
+        let out = r.g.step(Some(&j), Some(lost), &[], DT);
+        assert!(out.aim_dir.iter().all(|c| c.is_finite()));
+        let out = r.feed(&j, 10);
+        assert!(
+            out.aim_dir.iter().all(|c| c.is_finite()),
+            "{:?}",
+            out.aim_dir
+        );
     }
 
     #[test]
