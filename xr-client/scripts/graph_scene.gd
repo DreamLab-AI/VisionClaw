@@ -5127,7 +5127,7 @@ func _on_node_targeted(node_id: int, _distance: float) -> void:
 			_pulse(_ctrl_at(_grab_eval_hand) if _grab_eval_hand in [0, 1] else null, 0.15, 0.02)
 
 
-func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
+func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 	# node_grabbed fires synchronously inside evaluate_ray, which names no hand:
 	# _update_interaction records the evaluating hand and its volumes first.
 	var hand: int = _grab_eval_hand
@@ -5135,6 +5135,14 @@ func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
 		return
 	if _trigger_claim[hand] == "used":
 		return
+	var ctrl: XRController3D = _ctrl_at(hand)
+	# The tube is wider than the cone trigger_pick used, so it can catch a node behind an
+	# agent when the cone found none. The nearer agent keeps the press here as well.
+	if _trigger_claim[hand] != "node" and ctrl != null:
+		var aim: Vector3 = -ctrl.global_transform.basis.z.normalized()
+		if _agent_distance(ctrl.global_position, aim) < (position - ctrl.global_position).dot(aim):
+			_set_claim(hand, "agent")
+			return
 	# Double-click = two grabs of the SAME node within the window → open the node's
 	# linked page in the HUD instead of grabbing. The grab this second press would
 	# start is suppressed cleanly (we return before the grab begins), and the press is
@@ -5148,7 +5156,6 @@ func _on_node_grabbed(node_id: int, _position: Vector3) -> void:
 	_dc_last_id[hand] = node_id
 	_dc_last_time[hand] = now
 	var vid: StringName = _grab_volume_of(node_id)
-	var ctrl: XRController3D = _ctrl_at(hand)
 	var ctrl_basis: Variant = ctrl.global_transform.basis if ctrl != null else null
 	if _begin_grab(hand, vid, node_id, ctrl.global_position if ctrl != null else Vector3.ZERO, ctrl_basis):
 		# The Rust tube may catch a node on a press the cone gave to a frame or nothing.
