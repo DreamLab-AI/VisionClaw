@@ -103,7 +103,7 @@ export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = (
 
       {rosterDown && (
         <p role="status" data-testid="roster-unavailable" className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
-          Agent roster unavailable: the server is not answering. Roster records shown are the last received. Retrying.
+          Agent roster unavailable: the last request for it failed. Roster records shown are the last received. Retrying.
         </p>
       )}
 
