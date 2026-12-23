@@ -473,8 +473,8 @@ pub fn encode_position_frame(
             a.community_id.to_le_bytes(),
             a.centrality.to_le_bytes(),
         ];
-        for (slot, field) in record.chunks_exact_mut(4).zip(fields) {
-            slot.copy_from_slice(&field);
+        for (slot, field) in record.as_chunks_mut().0.iter_mut().zip(fields) {
+            *slot = field;
         }
         buffer.extend_from_slice(&record);
     }
