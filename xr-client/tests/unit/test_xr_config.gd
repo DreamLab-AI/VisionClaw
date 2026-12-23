@@ -99,4 +99,6 @@ func test_the_quest_manifest_offers_hands_without_requiring_them():
 	var src := _read("res://addons/visionclaw_quest/quest_export.gd")
 	assert_string_contains(src, "oculus.software.handtracking\\\" android:required=\\\"false")
 	assert_string_contains(src, "com.oculus.intent.category.VR")
+	# Meta: the high rate is for fitness and rhythm apps, and it turns off keyboard tracking.
+	assert_false(src.contains("handtracking.frequency"))
 	assert_true(ProjectSettings.get_setting("editor_plugins/enabled").has("res://addons/visionclaw_quest/plugin.cfg"))
