@@ -195,6 +195,16 @@ describe('RightDrawer', () => {
     expect(useControlCenterUI.getState().drawerTab).toBe('memory');
   });
 
+  it('closing a node does not bring back a Memory tab that was refused meanwhile', () => {
+    render(<RightDrawer />);
+    setCloud(true);
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: { nodeId: '1', label: 'A' } })); });
+    expect(useControlCenterUI.getState().drawerTab).toBe('node');
+    act(() => useMemoryCloudStore.setState({ status: 'forbidden' }));
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: null })); });
+    expect(useControlCenterUI.getState().drawerTab).toBe('explore');
+  });
+
   it('leaves a Memory tab the user chose where it is when access is refused', () => {
     render(<RightDrawer />);
     setCloud(true);

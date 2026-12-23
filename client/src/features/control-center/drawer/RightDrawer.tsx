@@ -144,8 +144,10 @@ export const RightDrawer: React.FC = () => {
   // The memory tab exists while the cloud is on. Switching the cloud on shows
   // it if the drawer is closed (the explorer used to appear on its own).
   const prevCloudRef = useRef(false);
-  // True while the Memory tab is showing only because the drawer opened it itself.
+  // True while Memory is the drawer's own choice: until the user picks a tab or closes
+  // the drawer. A look at a node keeps it, because closing the node returns to Memory.
   const unaskedMemoryRef = useRef(false);
+  const memoryShownRef = useRef(false);
   const cloudRefused = useMemoryCloudStore((s) => s.status === 'forbidden');
   useEffect(() => {
     if (cloudOn && !prevCloudRef.current && useControlCenterUI.getState().drawerTab === null) {
@@ -160,9 +162,11 @@ export const RightDrawer: React.FC = () => {
   // A signed-in visitor without power-user access only finds out when the server
   // refuses the cloud.
   useEffect(() => {
-    if (tab !== 'memory') {
-      if (tab !== null) unaskedMemoryRef.current = false;
-    } else if (cloudRefused && unaskedMemoryRef.current) {
+    if (tab === 'explore' || tab === null) {
+      if (memoryShownRef.current) unaskedMemoryRef.current = false;
+      memoryShownRef.current = false;
+    } else if (tab === 'memory') memoryShownRef.current = true;
+    if (tab === 'memory' && cloudRefused && unaskedMemoryRef.current) {
       unaskedMemoryRef.current = false;
       openDrawer('explore');
     }
@@ -243,6 +247,7 @@ export const RightDrawer: React.FC = () => {
       if (next < 0) return;
       e.preventDefault();
       const id = tabs[next].id;
+      unaskedMemoryRef.current = false;
       openDrawer(id);
       tabRefs.current[id]?.focus();
     },
@@ -313,7 +318,7 @@ export const RightDrawer: React.FC = () => {
                 aria-controls={panelId(t.id)}
                 tabIndex={selected ? 0 : -1}
                 title={t.id === 'node' && nodeLabel ? nodeLabel : undefined}
-                onClick={() => openDrawer(t.id)}
+                onClick={() => { unaskedMemoryRef.current = false; openDrawer(t.id); }}
                 onKeyDown={onTabKeyDown}
                 className={
                   'px-2.5 py-1 rounded-full text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
