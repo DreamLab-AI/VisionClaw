@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/models/simulation_params.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu]
 owner: jjohare
 review_trigger: any new SimParams field, or a driver/toolkit change altering the 212-byte size
@@ -240,3 +240,9 @@ Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/model
 The merged tree of the revamp branches. `visionclaw_unified.cu`: both force kernels now call one body, `write_node_force`; a separate kernel can sum repulsion over every pair; new inputs arrive through module globals. `SimParams` keeps its fields and its 212-byte assertion (`visionclaw_unified.cu:118`), and the force kernels keep 30 and 29 parameters.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`visionclaw_unified.cu`: `ForceExtras` grows by two trailing fields. `SimParams` keeps its 212 bytes, its field order and both size assertions.
+
+**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.

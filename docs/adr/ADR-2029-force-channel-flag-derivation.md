@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 79ce9dde5c0be36df9725cf6c3140c3ff120eab5
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -287,3 +287,9 @@ Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/model
 The merged tree of the revamp branches. `src/utils/unified_gpu_compute/execution.rs`: the step chooses between the grid and all-pairs repulsion, binds the class buffers through `g_force_extras`, and restarts the anneal when its settings change. The all-pairs kernel runs only when `ENABLE_REPULSION` is set, so the flags still decide which forces act, and they are derived as before.
 
 **The decision holds.** Checked by reading the diff; no test was run for this stamp.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`execution.rs` binds the pinned mask and the follow share while the hold springs run. No feature flag is added, and `execute_physics_step` is still the one place flags are derived.
+
+**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.

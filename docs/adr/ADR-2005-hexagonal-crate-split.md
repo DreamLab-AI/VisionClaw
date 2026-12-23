@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -650,5 +650,11 @@ No crate, workspace member or dependency between crates moved.
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+`force_compute_actor.rs` builds the pinned mask from the hold registry. No crate boundary or dependency changes.
 
 **The decision holds.** Checked by reading the diff.

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 8343477df1f0805a541ff913cfe054efceedf991
+verified_commit: 65727989b64988c4c2b7f70ea21caeff74c559e4
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -184,3 +184,9 @@ Item by item against the merged tree, by reading the code and with the library t
 The measured figures above were not taken again.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
+
+Merged with the combined revamp branch, so items 11 and 12 are together for the first time. Item 11 acts only inside a GPU step, and item 12 covers the time when no step runs, so they do not overlap: with physics off a held node moves and nobody follows.
+
+The server library tests passed (2,326), with the 44 force-kernel tests and the hold and pin tests on an RTX A6000. **Item 11 is still proposed.** Not established: how it feels in a headset or browser.
