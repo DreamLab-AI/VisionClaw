@@ -1,4 +1,5 @@
 extends Node3D
+const AvatarScript := preload("res://scripts/avatar.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 # XR phase 1 (ADR-2158/2159): one connection per content source, three volumes.
 const BackendConnection := preload("res://scripts/backend_connection.gd")
@@ -903,7 +904,7 @@ var _link_layer: Node3D = null
 var _link_join_accum: float = 0.0
 var _link_sig: Array = []
 const DEFAULT_ROOM_URN := "urn:visionclaw:room:sha256-12-deadbeefcafe"
-const DEFAULT_DISPLAY_NAME := "XR User"
+const DEFAULT_DISPLAY_NAME := AvatarScript.DEFAULT_DISPLAY_NAME
 
 # RES-a / ADR-130 D3 liveness canary the on-device selection loop fires once,
 # the first time the selection arbiter resolves a non-origin agent-node
@@ -5082,14 +5083,9 @@ func _on_avatar_joined(did: String, display_name: String, avatar_id: String) -> 
 	avatar_spawner.add_child(avatar)
 	avatar.set_meta("avatar_id", avatar_id)
 	avatar.set_meta("did", did)
-	# M1 (PRD-023 WP-9): render the did:nostr the presence join carried. The
-	# badge reads unverified until the client runs the Schnorr-challenge check
-	# (ADR-130 Decision 6) — the server-vouched roster DID is not client-trusted
-	# on presentation (invariant 2).
-	if avatar.has_method("set_avatar_identity"):
-		avatar.set_avatar_identity(display_name, did, false)
-	elif avatar.has_method("set_display_name"):
-		avatar.set_display_name(display_name)
+	# The server lets nobody in who has not signed its challenge, so it has checked the key.
+	# This headset has not, and the badge says which (ADR-130 Decision 6).
+	avatar.set_avatar_identity(display_name, did, AvatarScript.Proof.SERVER)
 	_avatars[avatar_id] = avatar
 
 	if _voice_router != null and _voice_router.has_method("attach_track"):

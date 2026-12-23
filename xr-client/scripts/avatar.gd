@@ -15,7 +15,20 @@ const FADE_FROM_M: float = 0.9
 const FADE_GONE_M: float = 0.5
 const NEAR_RING_HEIGHT_M: float = 0.02
 
+## The name a headset gives when its user has set none (XR_DISPLAY_NAME).
+const DEFAULT_DISPLAY_NAME: String = "XR User"
+
+## Who has seen this person prove that they hold their key.
+enum Proof {
+	NOBODY,
+	## The server, by the signed challenge at the door. It is the server's word.
+	SERVER,
+	## This headset, by checking a signature itself. Nothing does so yet.
+	THIS_HEADSET,
+}
+
 const COLOR_VERIFIED: Color = Color(0.75, 1.0, 0.82)
+const COLOR_SERVER_CHECKED: Color = Color(0.82, 0.87, 0.94)
 const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 
 @onready var head: MeshInstance3D = $Head
@@ -28,7 +41,7 @@ const COLOR_UNVERIFIED: Color = Color(1.0, 0.72, 0.28)
 
 ## Identity carried from the presence join (graph_scene.gd:431 sets `did` meta).
 var _did: String = ""
-var _verified: bool = false
+var _proof: Proof = Proof.NOBODY
 
 ## Current LOD level (0=High, 1=Med, 2=Low, 3=Culled).
 var _lod_level: int = 0
@@ -81,29 +94,42 @@ func set_display_name(display_name: String) -> void:
 		nameplate.text = display_name
 
 
-## Render the actor's did:nostr identity (M1, PRD-023 WP-9). The badge shows the
-## display name on the nameplate and a short-DID (…last8) here; `verified`
-## reflects the Schnorr-challenge check (ADR-130 Decision 6). An unverified claim
-## renders visually distinct (amber + "?") and is never mistaken for a trusted
-## identity — the invariant-2 counter to a self-reported nameplate.
-func set_avatar_identity(display_name: String, did: String, verified: bool) -> void:
+## Shows who this person says they are, and who has checked it (M1, PRD-023 WP-9; ADR-130
+## Decision 6). The name is the person's own choice and nobody checks it. The key is what
+## identifies them, and `proof` says who saw them prove that they hold it.
+func set_avatar_identity(display_name: String, did: String, proof: Proof) -> void:
 	_did = did
-	_verified = verified
-	set_display_name(display_name)
+	_proof = proof
+	set_display_name(shown_name(display_name, did))
 	_refresh_did_badge()
 
 
-func set_verified(verified: bool) -> void:
-	_verified = verified
+func set_proof(proof: Proof) -> void:
+	_proof = proof
 	_refresh_did_badge()
+
+
+## The name to show. People who have not chosen one are told apart by the end of their key.
+static func shown_name(display_name: String, did: String) -> String:
+	var chosen: String = display_name.strip_edges()
+	if chosen != "" and chosen != DEFAULT_DISPLAY_NAME:
+		return chosen
+	return ("%s %s" % [DEFAULT_DISPLAY_NAME, did.right(4)]).strip_edges()
 
 
 func _refresh_did_badge() -> void:
 	if did_badge == null:
 		return
-	var mark: String = "✓" if _verified else "?"
-	did_badge.text = "%s %s" % [mark, _short_did(_did)]
-	did_badge.modulate = COLOR_VERIFIED if _verified else COLOR_UNVERIFIED
+	match _proof:
+		Proof.THIS_HEADSET:
+			did_badge.text = "✓ %s" % _short_did(_did)
+			did_badge.modulate = COLOR_VERIFIED
+		Proof.SERVER:
+			did_badge.text = "%s, key checked by server" % _short_did(_did)
+			did_badge.modulate = COLOR_SERVER_CHECKED
+		_:
+			did_badge.text = "? %s" % _short_did(_did)
+			did_badge.modulate = COLOR_UNVERIFIED
 
 
 # "…<last8>" of the did:nostr pubkey hex; empty DID reads "unverified".
